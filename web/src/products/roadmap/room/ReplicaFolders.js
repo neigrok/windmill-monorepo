@@ -2,8 +2,10 @@
 // each write one of the domain's acts through the session, out of the Undo stack. Making, changing and filing answer
 // `{ complete, result, refusal }`: whether it was taken, what the act answered, and the domain's refusal where it refused,
 // which the surface says beside its own field; neither where the store did not take it, which the session has reported. A
-// delete and an ungroup are held nine seconds, and `restore` within the hold takes one back.
+// delete and an ungroup are held nine seconds, and `restore` within the hold takes one back. A guide is written as its
+// draft saves it, so one with no words is none.
 
+import { GuideDraft } from '../guide/GuideDraft.js';
 import { BoundaryFailure } from '../reportFailure.js';
 import { ChangeFolder, CreateFolder, DeleteFolder, FileRoadmap, SettleFolderTwins, UngroupFolder } from '../domain/folders.js';
 
@@ -17,11 +19,12 @@ export class ReplicaFolders {
   // A new folder, with the root `roadmap` filed in it in the same write where one is named; its result is `{ folder, was }`,
   // `was` the folder that roadmap was in.
   create({ name, guide = '', roadmap = null }) {
-    return this.#write(new CreateFolder(name, { guide, roadmap }), 'createFolder');
+    return this.#write(new CreateFolder(name, { guide: new GuideDraft('', guide).saved, roadmap }), 'createFolder');
   }
 
-  change(folder, changes) {
-    return this.#write(new ChangeFolder(folder, changes), 'changeFolder');
+  change(folder, { guide, ...changes }) {
+    const written = guide === undefined ? changes : { ...changes, guide: new GuideDraft('', guide).saved };
+    return this.#write(new ChangeFolder(folder, written), 'changeFolder');
   }
 
   // A root filed in a folder, or in none (null); its result is the folder it was in, and filing it back there is the Undo.

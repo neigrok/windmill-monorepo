@@ -18,7 +18,7 @@ export const RowTools = createContext(null);
 // `fullDesktop`, the room's reading of its own width, Find folds to an icon.
 export function RoadmapIdentity({
   band, fullDesktop = false, view, role, title, loading = false, back = null, switcher, recovery = null, progress, onSwitchView,
-  graphUnavailable = false, onGraphUnavailable, guide = null, sheetGuide = null, guideOpen = false, find, display = null, sheet, onBottom,
+  graphUnavailable = false, onGraphUnavailable, guide = null, sheetGuide = null, guideOpen = false, filing = null, find, display = null, sheet, onBottom,
 }) {
   const bar = useRef(null);
   const [tools, setTools] = useState(null);
@@ -133,7 +133,7 @@ export function RoadmapIdentity({
           </div>
         </RowTools.Provider>
       )}
-      {open === 'sheet' && <RoadmapSheet sheet={sheet} guide={sheetGuide} guideOpen={guideOpen} band={band} onClose={close} />}
+      {open === 'sheet' && <RoadmapSheet sheet={sheet} guide={sheetGuide} guideOpen={guideOpen} filing={filing} band={band} onClose={close} />}
     </div>
   );
 }

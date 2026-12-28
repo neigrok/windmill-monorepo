@@ -1,10 +1,11 @@
 import React, { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { AlertCircle, BookOpen, Check, ChevronRight, Pencil, Plus, X } from 'lucide-react';
+import { AlertCircle, BookOpen, Check, ChevronRight, Folder, Pencil, Plus, X } from 'lucide-react';
 import { Button } from '../../../design-system';
 import { focusableElements } from '../../../design-system/feedback/dialogFocus.js';
 import { track } from '../../../telemetry/beacon.js';
 import { DISCARD_DRAFT, GUIDE, LABELS, guideCounter } from '../copy.js';
+import { openFolder } from '../folders/folderVisit.js';
 import { t } from '../i18n/index.js';
 import { OpeningGlyph } from '../OpeningMarks.jsx';
 import { reportRoadmapFailure } from '../reportFailure.js';
@@ -40,10 +41,12 @@ function caretFoot(box, offset = box.selectionEnd) {
   return foot;
 }
 
-// Reading and writing hold the window: everything beneath is inert and a press outside asks to leave.
+// Reading and writing hold the window: everything beneath is inert and a press outside asks to leave. A roadmap's guide, or
+// a folder's, whose `scope` is `folder`: it is named as one, says who reads it, and its events carry the scope.
 export function GuideNote({ guide, band }) {
   const phone = band === 'phone';
-  const { owner, above } = guide;
+  const { owner, above, scope } = guide;
+  const ofFolder = scope === 'folder';
   const opening = guide.opened.writing;
   const text = withLineFeeds(guide.text);
   const written = hasGuide(guide.text);
@@ -125,7 +128,7 @@ export function GuideNote({ guide, band }) {
       setDiscarding(true);
       return;
     }
-    if (draft) track('roadmap_guide', { step: 'cancel' });
+    if (draft) track('roadmap_guide', { step: 'cancel', scope });
     leave();
   };
 
@@ -148,7 +151,7 @@ export function GuideNote({ guide, band }) {
   // stands lower and shorter than the text did.
   const begin = (via, offset, landed = false) => {
     if (!owner) return;
-    track('roadmap_guide', { step: 'edit', via });
+    track('roadmap_guide', { step: 'edit', via, scope });
     resumeAt.current = stacked ? stack.current.scrollTop : null;
     const scroll = proseScroll();
     flushSync(() => {
@@ -161,7 +164,7 @@ export function GuideNote({ guide, band }) {
   // The line moves no focus: it stands under the control the person used, the field after ⌘↩ or the footer's button.
   const save = async () => {
     if (!savable || saving || discarding) return;
-    if (standing?.act === 'retry') track('roadmap_guide', { step: 'retry', reason: line.says });
+    if (standing?.act === 'retry') track('roadmap_guide', { step: 'retry', reason: line.says, scope });
     setSaving(true);
     const reason = await guide.save(draft);
     setSaving(false);
@@ -184,7 +187,7 @@ export function GuideNote({ guide, band }) {
     } catch (error) {
       if (error?.name !== 'NotAllowedError' && error?.name !== 'SecurityError') reportRoadmapFailure('roadmap-guide-copy', error);
     }
-    track('roadmap_guide', { step: 'copy', outcome });
+    track('roadmap_guide', { step: 'copy', outcome, scope });
     if (attempt !== copyAttempt.current) return;
     setLine((before) => before && { says: outcome === 'copied' ? 'copied' : 'copy-failed', refusal, nth: before.nth + 1 });
   };
@@ -193,7 +196,7 @@ export function GuideNote({ guide, band }) {
   const loadLatest = () => {
     if (saving) return;
     copyAttempt.current += 1;
-    track('roadmap_guide', { step: 'loadLatest' });
+    track('roadmap_guide', { step: 'loadLatest', scope });
     setLine(null);
     setCaret({ offset: text.length, scroll: 0 });
     setDraft(new GuideDraft(guide.text));
@@ -396,7 +399,7 @@ export function GuideNote({ guide, band }) {
   // A room change discards a changed draft; closing restores the connected entry or roadmap title.
   useEffect(() => () => {
     copyAttempt.current += 1;
-    if (!settled.current && held.current?.changed) track('roadmap_guide', { step: 'discard' });
+    if (!settled.current && held.current?.changed) track('roadmap_guide', { step: 'discard', scope });
     requestAnimationFrame(() => {
       if (document.activeElement !== document.body && document.activeElement?.isConnected && !document.activeElement.closest('[inert]')) return;
       const target = [
@@ -412,9 +415,11 @@ export function GuideNote({ guide, band }) {
   const title = writing
     ? (hasGuide(draft.base) ? t('roadmap.guide.edit') : GUIDE.add)
     : owner ? GUIDE.title : GUIDE.authorsNote;
-  const audience = guide.deviceOnly
-    ? t('roadmap.guide.deviceDisclosure')
+  const audience = ofFolder ? (guide.deviceOnly ? t('roadmap.folder.guideDevice') : t('roadmap.folder.guideAudience'))
+    : guide.deviceOnly ? t('roadmap.guide.deviceDisclosure')
     : phone ? t('roadmap.guide.disclosurePhone') : t('roadmap.guide.disclosure');
+  const Subject = ofFolder ? Folder : BookOpen;
+  const subject = ofFolder ? t('roadmap.folder.guideName', { folder: guide.roadmapTitle }) : guide.roadmapTitle;
   const paperClasses = ['st-guide-paper'];
   if (entering) paperClasses.push('is-entering');
   if (phone) paperClasses.push('st-guide-paper--phone');
@@ -470,19 +475,21 @@ export function GuideNote({ guide, band }) {
       {text}
     </p>
   );
-  // A guide from above is plain text under its tree's name, with no caret and no tint. The name goes into that tree
-  // while the note reads; while it writes, leaving the draft is Cancel's to ask, so the name is drawn and does not act.
+  // A guide from above is plain text under the name of its folder or its tree, with no caret and no tint. The name goes to
+  // that folder among the person's roadmaps, or into that tree, while the note reads; while it writes, leaving the draft is
+  // Cancel's to ask, so the name is drawn and does not act.
   const fromAbove = above.map((from) => {
+    const visit = from.folder ? () => openFolder(from.folder) : openTree && (() => openTree(from.treeId, 'guide'));
     const name = <>
-      <OpeningGlyph face="open" size={14} />
-      <span>{from.title}</span>
+      {from.folder ? <Folder size={14} strokeWidth={1.67} absoluteStrokeWidth aria-hidden /> : <OpeningGlyph face="open" size={14} />}
+      <span>{from.folder ? t('roadmap.folder.guideName', { folder: from.title }) : from.title}</span>
       <ChevronRight size={14} strokeWidth={1.67} absoluteStrokeWidth aria-hidden />
     </>;
     return (
-      <React.Fragment key={from.treeId}>
+      <React.Fragment key={from.folder ?? from.treeId}>
         <div className="st-guide-from">
-          {openTree && !writing
-            ? <button type="button" className="st-guide-from-name" onClick={() => openTree(from.treeId, 'guide')}>{name}</button>
+          {visit && !writing
+            ? <button type="button" className="st-guide-from-name" onClick={visit}>{name}</button>
             : <p className="st-guide-from-name">{name}</p>}
           <p className="st-guide-from-text">{from.text}</p>
         </div>
@@ -532,11 +539,11 @@ export function GuideNote({ guide, band }) {
           {!phone && <BookOpen size={20} strokeWidth={1.67} aria-hidden />}
           <div className="st-guide-identity">
             {phone ? <>
-              <p><BookOpen size={14} strokeWidth={1.67} aria-hidden /><span>{guide.roadmapTitle}</span></p>
+              <p><Subject size={14} strokeWidth={1.67} aria-hidden /><span>{subject}</span></p>
               <h2 id={titleId}>{title}</h2>
             </> : <>
-              <h2 id={titleId}>{owner ? GUIDE.title : GUIDE.authorsNote}</h2>
-              <p><span>{guide.roadmapTitle}</span></p>
+              <h2 id={titleId}>{ofFolder ? title : owner ? GUIDE.title : GUIDE.authorsNote}</h2>
+              <p>{ofFolder && <Folder size={14} strokeWidth={1.67} absoluteStrokeWidth aria-hidden />}<span>{subject}</span></p>
             </>}
           </div>
           {phone && !writing && owner && (written || stacked) && (
@@ -645,7 +652,7 @@ export function GuideNote({ guide, band }) {
             <div>
               <Button variant="secondary" size={phone ? 'lg' : 'md'} onClick={() => setDiscarding(false)}>{DISCARD_DRAFT.keepEditing}</Button>
               <Button variant="danger" size={phone ? 'lg' : 'md'} onClick={() => {
-                track('roadmap_guide', { step: 'discard' });
+                track('roadmap_guide', { step: 'discard', scope });
                 leave();
               }}>{DISCARD_DRAFT.discard}</Button>
             </div>

@@ -1,0 +1,536 @@
+/* The person's folders of roadmaps (flow Folders, F.01–F.07): the sections of Your roadmaps, the menus that act on a
+   folder and move a roadmap, and the questions they ask. */
+
+.st-folders {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+.st-folder-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border-radius: var(--radius-mark);
+}
+
+.st-folder-head > h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.st-folder-fold {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-mark);
+  background: none;
+  color: var(--text-primary);
+  text-align: left;
+  font: 600 16px/24px var(--font-text);
+}
+
+button.st-folder-fold {
+  cursor: pointer;
+}
+
+.st-folder-fold > svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.st-folder-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-folder-count {
+  flex: none;
+  color: var(--text-tertiary);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.st-folder-none {
+  margin: 0 0 var(--space-3);
+  color: var(--text-secondary);
+  font: 600 16px/24px var(--font-text);
+}
+
+.st-folder-none > .st-folder-count {
+  margin-left: 4px;
+}
+
+.st-folder-more,
+.st-roadmaps-move {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.st-folder-more.is-open,
+.st-roadmaps-move.is-open {
+  background: var(--surface-hover);
+}
+
+.st-folder-fold:focus-visible,
+.st-folder-more:focus-visible,
+.st-roadmaps-move:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .st-folder-more:hover,
+  .st-roadmaps-move:hover {
+    background: var(--surface-hover);
+  }
+}
+
+/* The rows slide as a folder folds. They clip only while they slide and while they are folded, so an open folder's menus
+   reach past them. */
+.st-folder-rows {
+  display: grid;
+  grid-template-rows: 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: var(--space-3);
+  transition: grid-template-rows 180ms var(--ease-standard), margin-top 180ms var(--ease-standard);
+}
+
+.st-folder-rows.is-folded {
+  grid-template-rows: 0fr;
+  margin-top: 0;
+}
+
+.st-folder-clip {
+  min-height: 0;
+  animation: st-folder-open 180ms;
+}
+
+.is-folded > .st-folder-clip {
+  overflow: hidden;
+  visibility: hidden;
+  animation: none;
+  transition: visibility 0s 180ms;
+}
+
+@keyframes st-folder-open {
+  from, to { overflow: hidden; }
+}
+
+.st-folder-empty {
+  margin: 0;
+  padding: 20px 24px;
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-frame);
+  color: var(--text-secondary);
+  font: 400 14px/20px var(--font-text);
+}
+
+.st-folder-empty > svg {
+  margin: 0 2px;
+  vertical-align: -3px;
+}
+
+/* Move to folder stands over the row's link, under a pointer or the keyboard's focus. */
+.st-roadmaps-row > .st-folder-menu {
+  position: relative;
+}
+
+.st-roadmaps-move {
+  opacity: 0;
+}
+
+.st-roadmaps-row:hover .st-roadmaps-move,
+.st-roadmaps-row:focus-within .st-roadmaps-move,
+.st-roadmaps-move.is-open {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .st-roadmaps-move {
+    opacity: 1;
+  }
+}
+
+.st-folder-menu {
+  flex: none;
+  display: inline-flex;
+}
+
+.st-folder-menu > .st-room-menu-popover {
+  width: 260px;
+}
+
+/* A folder just made, kept or come back to, and the roadmaps an act has just moved. */
+.st-folder-flash,
+.st-roadmaps-row.is-flashed {
+  animation: st-folder-flash 700ms var(--ease-standard);
+}
+
+.st-roadmaps-row.is-arrived {
+  animation: st-folder-arrive 240ms var(--ease-standard);
+}
+
+@keyframes st-folder-flash {
+  from { box-shadow: 0 0 0 2px var(--accent-gold-400); }
+  to { box-shadow: 0 0 0 2px transparent; }
+}
+
+@keyframes st-folder-arrive {
+  from { opacity: 0; translate: 0 -12px; }
+}
+
+/* The phone's Roadmap sheet's Folder row, as the guide's row beside it. */
+.st-folder-entry {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px 0 16px;
+  border: 0;
+  border-radius: var(--radius-mark);
+  background: none;
+  color: var(--text-primary);
+  text-align: left;
+  font: 700 15px/20px var(--font-text);
+  cursor: pointer;
+}
+
+.st-folder-entry > svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.st-folder-entry > .st-folder-entry-place {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
+
+/* A group's folder over its roadmaps, in the title menu and the phone's sheet. */
+.st-folder-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 8px 4px;
+  color: var(--text-tertiary);
+  font: 500 12px/16px var(--font-text);
+}
+
+.st-folder-label > svg {
+  flex: none;
+}
+
+.st-folder-label > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.st-roadmap-sheet-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.st-roadmap-sheet-group > .st-folder-label {
+  padding: 10px 2px 8px;
+}
+
+/* The name rewritten in its head. */
+.st-folder-name-field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.st-folder-head:has(.st-folder-name-field),
+.st-folder-fold:has(.st-folder-name-field) {
+  align-items: flex-start;
+}
+
+.st-folder-fold:has(.st-folder-name-field) > svg {
+  margin-top: 8px;
+}
+
+.st-folder-name-field > input {
+  box-sizing: border-box;
+  width: min(100%, 320px);
+  margin-left: -8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-mark);
+  outline: none;
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1.5px var(--accent-terracotta-400);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.st-folder-name-field > input[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--color-danger);
+}
+
+.st-folder-name-refusal {
+  display: block;
+  color: var(--color-danger);
+  font: 400 12px/16px var(--font-text);
+}
+
+.st-folder-name-refusal:not(:empty) {
+  padding-top: 8px;
+}
+
+/* A folder's sheets on a phone: a menu's sheet (roomMenu.css) with its rows at 52 and their glyphs at 20. */
+.st-board-sheet--menu.st-folder-sheet {
+  gap: 0;
+  padding: var(--space-2) var(--space-2) calc(34px + env(safe-area-inset-bottom, 0px));
+}
+
+.st-folder-sheet .st-room-menu-row {
+  min-height: 52px;
+  gap: 14px;
+  padding-inline: var(--space-4);
+}
+
+.st-folder-sheet .st-room-menu-icon,
+.st-folder-sheet .st-room-menu-check {
+  width: 20px;
+  height: 20px;
+}
+
+.st-folder-sheet .st-room-menu-label {
+  font: 400 16px/24px var(--font-text);
+}
+
+.st-folder-sheet .st-folder-sheet-glyph {
+  flex: none;
+  margin-right: 6px;
+  color: var(--text-secondary);
+}
+
+.st-folder-sheet .st-board-sheet-title {
+  overflow-wrap: anywhere;
+  font: 600 20px/28px var(--font-text);
+}
+
+.st-folder-sheet-about {
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-2);
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 14px/20px var(--font-text);
+}
+
+.st-folder-name-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.st-folder-trouble {
+  margin: 0;
+  color: var(--color-danger);
+  font: 400 14px/20px var(--font-text);
+}
+
+.st-folder-name-sheet > .st-folder-name-form,
+.st-folder-sheet-buttons {
+  padding: var(--space-2) var(--space-4) 0;
+}
+
+.st-folder-sheet-buttons {
+  display: flex;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.st-folder-discard {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+}
+
+.st-folder-discard [role="dialog"]:focus {
+  outline: none;
+}
+
+/* The question before a folder goes with its roadmaps. */
+.st-folder-going-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0;
+  padding-right: 24px;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  font: 600 20px/28px var(--font-text);
+}
+
+.st-folder-going-glyph {
+  flex: none;
+  margin-top: 3px;
+  color: var(--color-danger);
+}
+
+.st-folder-going {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 16px;
+  color: var(--text-secondary);
+  font: 400 14px/20px var(--font-text);
+}
+
+.st-folder-going > p,
+.st-folder-going > ul {
+  margin: 0;
+}
+
+.st-folder-going > ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius-surface);
+  background: var(--surface-sunken);
+  list-style: none;
+}
+
+.st-folder-going li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+
+.st-folder-going li > svg {
+  flex: none;
+  color: var(--text-tertiary);
+}
+
+.st-folder-going li > strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.st-folder-going li > span {
+  color: var(--text-tertiary);
+}
+
+.st-folder-going > .st-folder-cost {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-mark);
+  background: var(--color-danger-bg);
+  color: var(--text-primary);
+  font: 400 12px/16px var(--font-text);
+}
+
+.st-folder-cost > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--color-danger);
+}
+
+.st-folder-answers {
+  display: flex;
+  gap: 10px;
+}
+
+.st-board-sheet.st-folder-delete-sheet {
+  overflow: hidden;
+}
+
+.st-folder-delete-sheet > .st-folder-going {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px var(--space-4) 0;
+}
+
+.st-folder-delete-sheet > .st-folder-answers {
+  flex: none;
+  flex-direction: column-reverse;
+  padding: 16px var(--space-4) 0;
+}
+
+@media (max-width: 743px) {
+  .st-folders {
+    gap: 32px;
+  }
+
+  .st-folder-fold {
+    min-height: 44px;
+  }
+
+  .st-folder-more,
+  .st-roadmaps-move {
+    width: 44px;
+    height: 44px;
+  }
+
+  .st-folder-head > .st-folder-menu {
+    margin-right: -12px;
+  }
+
+  .st-roadmaps-row > .st-folder-menu {
+    margin: -6px -10px -6px 0;
+  }
+
+  .st-roadmaps-move {
+    color: var(--text-tertiary);
+    opacity: 1;
+  }
+
+  .st-folder-going-title {
+    padding-right: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-folder-rows,
+  .is-folded > .st-folder-clip {
+    transition: none;
+  }
+
+  .st-folder-clip,
+  .st-folder-flash,
+  .st-roadmaps-row.is-flashed,
+  .st-roadmaps-row.is-arrived {
+    animation: none;
+  }
+}

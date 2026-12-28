@@ -97,6 +97,32 @@ test('Chromium: the title menu reads as I.12 draws it, its guide last after a ha
   });
 });
 
+test('Chromium: with folders the title menu groups its rows, the open roadmap’s folder first and No folder last, and a search lists them flat, each saying its folder', async () => {
+  const windmill = { id: 'f_windmill', name: 'Windmill' };
+  const home = { id: 'f_home', name: 'Home' };
+  const tree = (id, title, folder) => ({ id, title, origin: 'server', done: 1, total: 4, folder });
+  const rows = [tree('bike', 'Fix the bike', home), tree('garden', 'Plant a garden', home), tree('sail', 'Learn to sail', windmill), tree('site', 'Ship the website', windmill),
+    tree('store', 'Launch on the store', windmill), tree('run', 'Run a 10k', null), tree('cook', 'Cook dinners', null), tree('read', 'Read more', null), tree('trip', 'Plan the trip', null)];
+  await withSwitcher(rows, async (page) => {
+    await openMenu(page);
+    await page.getByRole('menuitem').filter({ hasText: 'Plan the trip' }).waitFor();
+    const read = () => page.locator('.st-switcher-menu').evaluate((surface) => ({
+      groups: [...surface.querySelectorAll('.st-folder-label')].map((label) => [label.textContent,
+        [...label.closest('[role="group"]').querySelectorAll('.st-switcher-name')].map((name) => name.textContent)]),
+      rows: [...surface.querySelectorAll('.st-switcher-row')].map((row) => row.querySelector('.st-switcher-name').parentElement.textContent),
+    }));
+    assert.deepEqual((await read()).groups, [
+      ['Windmill', ['Learn to sail', 'Ship the website', 'Launch on the store']],
+      ['Home', ['Fix the bike', 'Plant a garden']],
+      ['No folder', ['Run a 10k', 'Cook dinners', 'Read more', 'Plan the trip']],
+    ]);
+
+    await page.locator('.st-switcher-menu input[type="search"]').fill('the');
+    assert.deepEqual(await read(), { groups: [], rows: ['Fix the bikeHome · 1 of 4 · synced', 'Ship the websiteWindmill · 1 of 4 · synced',
+      'Launch on the storeWindmill · 1 of 4 · synced', 'Plan the trip1 of 4 · synced'] });
+  });
+});
+
 for (const engine of ['Chromium', 'WebKit']) {
   test(`${engine}: a long title menu ends 16px above the window's edge, its field, heading and foot standing while the rows scroll to the last, and a search shrinks it to what it finds`, async () => {
     const rows = Array.from({ length: 40 }, (_, index) => ({ id: `tree-${index}`, title: `Roadmap ${index + 1}`, origin: 'server', done: 1, total: 4 }));

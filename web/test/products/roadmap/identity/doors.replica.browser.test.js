@@ -122,7 +122,7 @@ test('Your roadmaps keeps its title alone while the device’s copy has not open
       waiting: { opened: false, title: 'Your roadmaps', rows: 0 },
       rows: ['Learn to row', 'Learn to sail'],
       failures: [],
-      events: [['roadmap_load', { outcome: 'unopened' }], ['roadmap_your_roadmaps', { step: 'shown', count: '2-5' }]],
+      events: [['roadmap_load', { outcome: 'unopened' }], ['roadmap_your_roadmaps', { step: 'shown', count: '2-5', folders: '0' }]],
     });
   } finally {
     await context.close();

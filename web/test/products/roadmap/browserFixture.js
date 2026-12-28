@@ -19,7 +19,7 @@ export const roomPage = '<body style="container: st-room / inline-size">';
 export const beacon = `
 export const SESSION_KEY_STORAGE = 'windmill:beacon:key';
 export const DEV_OPT_IN_STORAGE = 'windmill:beacon:dev';
-export function track(name, props) { (window.events ??= []).push({ name, props }); }
+export function track(name, props) { (window.events ??= []).push({ name, props: props && JSON.parse(JSON.stringify(props)) }); }
 export function reportError(error) { (window.reportedErrors ??= []).push(String(error)); }
 export function routeFamily(route) { return route; }
 `;

@@ -140,7 +140,7 @@ export class ReplicaReading {
     this.opened = roadmap;
     this.served = roadmap.served;
     this.openWrites(this.owns(roadmap));
-    if (this.owns(roadmap)) return opened({ seed: roadmap.seed, overlay: roadmap.marks, workspace: roadmap.workspace, guides: roadmap.guides });
+    if (this.owns(roadmap)) return opened({ seed: roadmap.seed, overlay: roadmap.marks, workspace: roadmap.workspace, guides: roadmap.guides, filed: roadmap.filed });
     const { subtrees, ...overlay } = await this.ownerMarks(roadmap.seed);
     this.subtrees = subtrees;
     return opened({ seed: roadmap.seedOf(this.treeId, subtrees), overlay: this.demo ? stagedMarks() : overlay, workspace: null, guides: roadmap.guides });
@@ -204,7 +204,7 @@ export class ReplicaReading {
   // Each change the replica draws after the room opened, handed on in the room's shapes; what the device tells of the
   // person's own changes as it opens and after each change; the server's tail of the roadmap's activity once it answers,
   // where the server held the roadmap as the room opened.
-  follow({ onTree, onProgress, onWorkspace, onGuides, onLanding, onActivity }) {
+  follow({ onTree, onProgress, onWorkspace, onGuides, onFiled, onLanding, onActivity }) {
     if (this.ready && this.room) this.room.sessionRef.current = this.writes;
     let shown = this.opened;
     let own = this.ready;
@@ -222,6 +222,7 @@ export class ReplicaReading {
         onLanding(this.landing());
       }
       onGuides(roadmap.guides);
+      if (own) onFiled(roadmap.filed);
     });
     if (this.served) this.repository.loadActivity({ limit: 200, signal: this.stopped.signal })
       .then((events) => { if (!this.closed && events.length) onActivity(events); });
@@ -318,14 +319,23 @@ export class ReplicaReading {
     return this.engine ? this.roadmap().nextUp() : { kind: 'unread' };
   }
 
-  // The person's roadmaps a step of `from` may open, as the tree picker lists them, and what the death of the roadmap `id`
+  // The person's roadmaps a step of `from` may open, as the tree picker lists them, and what the death of roadmaps
   // takes from their others, as a delete's question counts it; null before the engine stands, as the list is.
   openable(from) {
     return this.engine ? this.roadmap().openable(from) : null;
   }
 
-  openersOf(id) {
-    return this.engine ? this.roadmap().openersOf(id) : null;
+  openersOf(...ids) {
+    return this.engine ? this.roadmap().openersOf(...ids) : null;
+  }
+
+  // How many roadmaps stand under one of the person's, at any depth, as a folder's delete counts them.
+  subtreesUnder(id) { return this.engine ? this.roadmap().subtreesUnder(id) : 0; }
+
+  // The person's folder that holds a name, `{ id, name }`, as the domain compares names; null where none does.
+  folderNamed(name) {
+    const folder = this.engine ? this.roadmap().account.folders.named(name) : null;
+    return folder && { id: folder.id, name: folder.name };
   }
 
   // An address of one of the person's roadmaps, a root or a subtree, as the tree picker reads one and a way back names it:

@@ -779,14 +779,14 @@ test('with the switch on a roadmap’s deletion lands on the person’s roadmaps
         'roadmap_sheet {"step":"open","door":"switcher"}',
         'roadmap_sheet {"step":"delete","door":"switcher","openers":"none","place":"account"}',
         'roadmap_deletion {"step":"held"}',
-        'roadmap_your_roadmaps {"step":"shown","count":"1"}',
+        'roadmap_your_roadmaps {"step":"shown","count":"1","folders":"0"}',
         'roadmap_deletion {"step":"undo","outcome":"cancelled"}',
         'roadmap_sheet {"step":"open","door":"switcher"}',
         'roadmap_sheet {"step":"delete","door":"switcher","openers":"none","place":"account"}',
         'roadmap_deletion {"step":"held"}',
-        'roadmap_your_roadmaps {"step":"shown","count":"1"}',
+        'roadmap_your_roadmaps {"step":"shown","count":"1","folders":"0"}',
       ],
-      told: { reloaded: ['roadmap_your_roadmaps {"step":"shown","count":"1"}'], issues: [] },
+      told: { reloaded: ['roadmap_your_roadmaps {"step":"shown","count":"1","folders":"0"}'], issues: [] },
       failures: [],
     });
     await page.close();

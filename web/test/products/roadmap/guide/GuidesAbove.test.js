@@ -74,3 +74,16 @@ test('an entry without a tree id or a text is not the contract’s shape, and th
   }
   assert.deepEqual(guidesAbove({ guides: [null, 7] }, options), { shaped: false, above: [] });
 });
+
+test('a folder’s guide stands first with the folder it is written on, and one that names neither a tree nor a folder is not the contract’s shape', () => {
+  const reply = { guides: [
+    { folder: 'f_windmill', title: 'Windmill', text: 'Something small every week.' },
+    { treeId: 't_year', title: 'My year', text: 'Three things this year.' },
+    { title: 'Nowhere', text: 'Written on nothing.' },
+  ] };
+
+  assert.deepEqual(guidesAbove(reply, { treeId: 't_sail', untitled: 'Untitled roadmap' }), { shaped: false, above: [
+    { folder: 'f_windmill', title: 'Windmill', text: 'Something small every week.' },
+    { treeId: 't_year', title: 'My year', text: 'Three things this year.' },
+  ] });
+});

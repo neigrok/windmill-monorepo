@@ -88,7 +88,7 @@ test('the room follows each change the replica draws: a step deleted elsewhere i
     await reading.read({ signal: new AbortController().signal });
     const followed = [];
     reading.follow({ onTree: (seed) => followed.push(['tree', seed.nodes.map((step) => [step.id, step.prerequisites])]),
-      onProgress: (marks) => followed.push(['marks', [...marks.completed], marks.completedAt]), onWorkspace: () => {}, onGuides: () => {},
+      onProgress: (marks) => followed.push(['marks', [...marks.completed], marks.completedAt]), onWorkspace: () => {}, onGuides: () => {}, onFiled: () => {},
       onLanding: () => {}, onActivity: () => {} });
 
     committed(await a.runner.runAct(new DeleteStep(tree, steps.dock)));
@@ -129,7 +129,7 @@ test('the device tells its own changes once: a new step that follows past a step
       repository: { loadProgress: async () => assert.fail('an owner reads their own marks'), loadActivity: async () => [] } });
     await reading.read({ signal: new AbortController().signal });
     const landed = [];
-    reading.follow({ onTree: () => {}, onProgress: () => {}, onWorkspace: () => {}, onGuides: () => {}, onLanding: (lines) => landed.push(lines), onActivity: () => {} });
+    reading.follow({ onTree: () => {}, onProgress: () => {}, onWorkspace: () => {}, onGuides: () => {}, onFiled: () => {}, onLanding: (lines) => landed.push(lines), onActivity: () => {} });
 
     committed(await b.runner.runAct(new DeleteStep(tree, steps.wind)));
     committed(await b.runner.runAct(new DeleteStep(tree, steps.dock)));
@@ -248,7 +248,7 @@ test('a reader’s step that owns a subtree stands on what the server says the s
 
     const followed = [];
     reading.follow({ onTree: (seed) => followed.push(pills(seed)), onProgress: () => assert.fail('a reader is shown the owner’s marks the server read'),
-      onWorkspace: () => {}, onGuides: () => {}, onLanding: () => {}, onActivity: () => {} });
+      onWorkspace: () => {}, onGuides: () => {}, onFiled: () => {}, onLanding: () => {}, onActivity: () => {} });
     committed(await a.runner.runAct(new ChangeStep(tree, steps.bay, { label: 'Cross the sound' })));
     await a.sync();
     await until(() => followed.length >= 1);
@@ -286,7 +286,7 @@ test('the demo is a reader’s room even in the list of the account that owns it
 
     const followed = [];
     reading.follow({ onTree: (seed) => followed.push(pills(seed)), onProgress: () => assert.fail('the demo shows its staged marks, not its owner’s'),
-      onWorkspace: () => assert.fail('the demo shows no owner’s workspace'), onGuides: () => {}, onLanding: (lines) => assert.deepEqual(lines, []), onActivity: () => {} });
+      onWorkspace: () => assert.fail('the demo shows no owner’s workspace'), onGuides: () => {}, onFiled: () => {}, onLanding: (lines) => assert.deepEqual(lines, []), onActivity: () => {} });
     committed(await a.runner.runAct(new ChangeStep(tree, steps.tack, { label: 'Tack upwind' })));
     committed(await a.runner.runAct(Complete(tree, steps.dock)));
     await a.sync();
@@ -772,7 +772,7 @@ test('a roadmap another device deleted takes the device’s note of it along: on
 
     const room = reading(open);
     await room.read({ signal: new AbortController().signal });
-    room.follow({ onTree: () => {}, onProgress: () => {}, onWorkspace: () => {}, onGuides: () => {}, onLanding: () => {}, onActivity: () => {} });
+    room.follow({ onTree: () => {}, onProgress: () => {}, onWorkspace: () => {}, onGuides: () => {}, onFiled: () => {}, onLanding: () => {}, onActivity: () => {} });
     const { DeleteRoadmap } = await import('../../../../src/products/roadmap/domain/roadmaps.js');
     committed(await b.runner.runAct(new DeleteRoadmap(closed)));
     committed(await b.runner.runAct(new DeleteRoadmap(open)));
@@ -1025,7 +1025,7 @@ test('a reader’s room whose reads of the owner’s marks and of the activity f
       const reading = new ReplicaReading({ treeId: tree, timers: a.env.timers, reported, report: (operation, error) => reports.push([visit, operation, error ?? null]),
         session: { getSnapshot: () => snapshot, subscribe: () => () => {} } });
       overlays.push((await reading.read({ signal: new AbortController().signal })).overlay);
-      reading.follow({ onTree: () => {}, onProgress: () => {}, onWorkspace: () => {}, onGuides: () => {}, onLanding: () => {}, onActivity: (events) => feeds.push(events) });
+      reading.follow({ onTree: () => {}, onProgress: () => {}, onWorkspace: () => {}, onGuides: () => {}, onFiled: () => {}, onLanding: () => {}, onActivity: (events) => feeds.push(events) });
       await until(() => asked.length === overlays.length * 2);
       reading.close();
     }
@@ -1056,7 +1056,7 @@ test('a room asks the server for its roadmap’s activity only where the server 
     const reading = new ReplicaReading({ treeId: tree, session: { getSnapshot: () => snapshot, subscribe: () => () => {} }, report: (operation) => reports.push(operation) });
     const { seed } = await reading.read({ signal: new AbortController().signal });
     const from = asked.length;
-    reading.follow({ onTree() {}, onProgress() {}, onWorkspace() {}, onGuides() {}, onLanding() {}, onActivity: () => assert.fail('a lost read brings no feed') });
+    reading.follow({ onTree() {}, onProgress() {}, onWorkspace() {}, onGuides() {}, onFiled() {}, onLanding() {}, onActivity: () => assert.fail('a lost read brings no feed') });
     await until(() => reports.length === asked.length - from).catch(() => {});
     reading.close();
     return { state: engine.getSnapshot().state, mine: seed.mine, asked: asked.slice(from), reports };
