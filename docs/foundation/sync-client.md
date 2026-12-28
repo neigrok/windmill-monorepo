@@ -800,13 +800,13 @@ socket, what it follows, what a message changes and what is pulled for it.
   whole. Any other brings a pull of its scope, and so does one that covers more of what a person sent than one turn lets
   go of. One of more rows than one turn takes, 64, is left to that pull whole, as those are whose rows the server leaves
   out for their size. There the replica differs from the reference, which applies all of them at once: 600 rows held the
-  store for 20 to 100 ms. While a pull of the scope is out nothing is applied, and the scope is pulled once more after it. The message
-  itself is not kept, since that pull brings the same.
+  store for 20 to 100 ms. While a pull of the scope is out nothing is applied, and the scope is pulled once more after
+  it. The message itself is not kept, since that pull brings the same.
 - **What a message answers**: `applied`, `pull`, `gone`, `not-found`, `ignored`, `outside` or `paused`, which a host
   may count and need not read.
 - **A scope in doubt** (engine.md §7.9) is one the server ended where the replica knows better. It is pulled alone
   after a sleep that doubles up to thirty seconds, which `next.pull` names among the rest, and followed again once its
-  rows came.
+  rows came. A pull of it that failed puts its next one off in the same way.
 - **What another tab holds open** moves the set, so its `scopes` and `bye` make a pull due where they change anything.
 
 **What a host does with the socket, exactly,** in the same lane:
@@ -2412,7 +2412,7 @@ and it is a projection until step 9 of §12 builds the module.
   for some 4,800 lines, 16 KB for each 1,000. Its B, what a product adds, brought it to 538.8 KB: 30.2 KB for
   some 1,230 lines, 24 KB for each 1,000, the dearest rate so far. Step 5b, one account change over several stores,
   brought it to 541.9 KB. Step 7b, the act and the readers, brought it to 560.0 KB: 18 KB. Step 7's A, pulling, brought
-  it to 602.5 KB: 42.5 KB. Its B, the live channel, brought it to 618.4 KB: 16 KB. The forgetting and the journal's
+  it to 602.5 KB: 42.5 KB. Its B, the live channel, brought it to 619.9 KB: 17 KB. The forgetting and the journal's
   part of an answer are unwritten.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
@@ -2507,7 +2507,7 @@ and it is a projection until step 9 of §12 builds the module.
   | 50 and 6,000 | 18 to 24 ms | 14 to 28.5 ms |
   | 500 and 6,000 | 39 to 62 ms | 26 to 28 ms |
 
-  At a load of 14 to 17 the four took 1.0, 6.6, 13 and 19 to 20.5 ms at best, and 5, 36, 53 and 67 at worst. So the
+  At a load of 7 the four took 1.0 to 1.2, 6.5 to 7.1, 12.5 to 17.1 and 18.1 to 20.5 ms over three runs. So the
   last may hold a write longer than 16 ms, mostly for the queue's 6,000 search keys, which are walked for the scopes
   they name. The lever left, unused, is a turn of its own for reconciling the set, before the one that asks. It changes
   what a host does.

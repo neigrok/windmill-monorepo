@@ -2,9 +2,9 @@ use sync_conformance::errors::HostError;
 use sync_conformance::probe::load_probe_registry;
 use sync_conformance::replica::client_steps::{StepCall, StepHost, starting_actor};
 use sync_conformance::replica::memory_host::MemoryHost;
-use sync_core::cursor::Cursor;
+use sync_core::cursor::{Cursor, CursorKey};
 use sync_core::digest::Digest;
-use sync_core::id::{ReplicaId, ScopeRef};
+use sync_core::id::{GestureId, RecordId, ReplicaId, ScopeRef};
 use sync_core::json::Json;
 use sync_core::row::Row;
 use sync_core::seq::Seq;
@@ -16,7 +16,10 @@ use sync_replica::errors::Refusal;
 use sync_replica::heard::live::LiveWord;
 use sync_replica::heard::peer::PeerPost;
 use sync_replica::heard::presence::PresenceWord;
+use sync_replica::heard::puller::PullerWord;
+use sync_replica::heard::sender::SenderWord;
 use sync_replica::instance::open::{OpenScope, TabId};
+use sync_replica::instance::sender::ServerAsk;
 use sync_replica::limits::Limits;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::model::replica_meta::Binding;
@@ -119,13 +122,28 @@ fn asked(decided: &Decided) -> Vec<String> {
 
 // The answer to the pull that is out, taken whole by a device whose sleeps are half of the longest they may be. It answers its last turn.
 fn answer(host: &mut MemoryHost<'_>, pages: &[String], mono: u64) -> Decided {
+    answer_as(host, "John Doe", "ep-1", pages, mono)
+}
+
+// The same for whoever the server took the device for, under the epoch it is in. A replica of another epoch is given a new id.
+fn answer_as(
+    host: &mut MemoryHost<'_>,
+    account: &str,
+    epoch: &str,
+    pages: &[String],
+    mono: u64,
+) -> Decided {
     let step = json(&format!(
-        r#"{{"response":{{"status":200,"body":{{"as":"John Doe","epoch":"ep-1","serverTime":5000,"pages":[{}]}}}}}}"#,
+        r#"{{"response":{{"status":200,"body":{{"as":"{account}","epoch":"{epoch}","serverTime":5000,"pages":[{}]}}}}}}"#,
         pages.join(",")
     ));
     let half = [128, 0, 0, 0, 0, 0, 0, 0];
-    let call = StepCall::pull_response(&step, starting_actor(), at(mono), &[], &[], &half);
+    let replica = [ReplicaId::new("rp_000000000000000000000000000000b2").unwrap()];
+    // The test's one tab keeps its actor through it.
+    let renewed = [starting_actor()];
     loop {
+        let tab = starting_actor();
+        let call = StepCall::pull_response(&step, tab, at(mono), &replica, &renewed, &half);
         let decided = host.decide_step(&call, None).unwrap();
         if !decided.next().again() {
             return decided;
@@ -442,6 +460,147 @@ fn a_tree_in_doubt_is_pulled_alone_after_growing_sleeps_and_followed_once_it_is_
     assert_eq!(back.pull(), Some(due + 74_100));
 }
 
+// The account's own scope cannot end, so such a word of it is doubted. A change of it that follows shows it is there, and it is followed again at once.
+#[test]
+fn a_change_of_a_scope_in_doubt_ends_the_doubt() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    pull(&mut host, 1);
+    answer(&mut host, &[page("self/probe", &[], 1)], 2);
+    open(&mut host, false, 3);
+
+    let (doubted, next) = frame(&mut host, &ending("gone", "self/probe"), 4);
+    assert_eq!((doubted.as_str(), next.pull()), ("ignored", Some(504)));
+    let one = [card("card0001", "First", 2)];
+    let (taken, next) = frame(&mut host, &change(&one, 2, &one), 5);
+
+    assert_eq!(taken, "applied");
+    assert_eq!(said(&next), ["sub self/probe"]);
+    assert_eq!(cards(&host), ["First"]);
+}
+
+// The pull that was to settle the doubt had no answer, and a later one a server too busy for it. Each puts the scope's next off by a longer sleep, which an end that is said again meanwhile leaves as it is.
+#[test]
+fn a_scope_in_doubt_whose_pull_brought_nothing_sleeps_longer() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    pull(&mut host, 1);
+    answer(&mut host, &[page("self/probe", &[], 1)], 2);
+    open(&mut host, false, 3);
+    let gone = r#"{"scope":"self/probe","kind":"gone"}"#.to_string();
+    let frame_gone = ending("gone", "self/probe");
+    assert_eq!(frame(&mut host, &frame_gone, 10).1.pull(), Some(510));
+    assert_eq!(asked(&pull(&mut host, 510)), ["self/probe"]);
+
+    let unanswered = PullerWord::Unanswered {
+        moment: at(600),
+        live: true,
+        drawn: [128, 0, 0, 0, 0, 0, 0, 0],
+    };
+    assert_eq!(host.hear(&Heard::Puller(unanswered)).pull(), Some(1_100));
+    assert_eq!(asked(&pull(&mut host, 1_100)), ["self/probe"]);
+    let ended = answer(&mut host, std::slice::from_ref(&gone), 1_200);
+    assert_eq!(ended.next().pull(), Some(1_600));
+    assert_eq!(asked(&pull(&mut host, 1_600)), ["self/probe"]);
+
+    let busy = r#"{"response":{"status":503,"body":{"as":"John Doe","epoch":"ep-1","error":"busy","serverTime":5000}}}"#;
+    let half = [128, 0, 0, 0, 0, 0, 0, 0];
+    let busy = StepCall::pull_response(&json(busy), starting_actor(), at(1_700), &[], &[], &half);
+    let retried = host.decide_step(&busy, None).unwrap().next().pull().unwrap();
+    assert_eq!(asked(&pull(&mut host, retried)), ["self/probe"]);
+    let ended = answer(&mut host, &[gone], retried);
+    assert_eq!((retried, ended.next().pull()), (2_200, Some(3_700)));
+}
+
+// It is followed for half a second, and again for one after the socket was closed: neither is long enough to start its sleeps from the shortest.
+#[test]
+fn the_time_a_socket_was_closed_counts_for_no_scope_that_was_doubted() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    pull(&mut host, 1);
+    answer(&mut host, &[page("self/probe", &[], 1)], 2);
+    open(&mut host, false, 3);
+    let gone = ending("gone", "self/probe");
+    assert_eq!(frame(&mut host, &gone, 10).1.pull(), Some(510));
+    pull(&mut host, 510);
+    answer(&mut host, &[page("self/probe", &[], 1)], 510);
+
+    let moment = at(1_000);
+    host.hear(&Heard::Live(LiveWord::Closed { moment }));
+    open(&mut host, false, 40_000);
+    let (_, next) = frame(&mut host, &gone, 41_000);
+
+    assert_eq!(next.pull(), Some(42_000));
+}
+
+// Another tab over the same store heard that the tree ended, and this one, which followed it too, hears a late change of it.
+#[test]
+fn a_change_of_a_tree_another_tab_saw_end_brings_nothing_back() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    host.request(&StepCall::subscribe(&tree("b_00000001"))).unwrap();
+    pull(&mut host, 1);
+    let pages = [
+        page("self/probe", &[], 1),
+        page("tree/b_00000001", &[], 1),
+        page("self/overlay/b_00000001", &[], 1),
+    ];
+    answer(&mut host, &pages, 2);
+    open(&mut host, false, 3);
+
+    let this_tab = host.instance();
+    frame(&mut host, &ending("gone", "tree/b_00000001"), 4);
+    let ended = host.query(&StepCall::device()).unwrap();
+    let late = change(&[], 2, &[]).replace("self/probe", "tree/b_00000001");
+    let late = Frame::new("1", late.into_bytes(), None, this_tab, at(5));
+    let decided = host.decide(&Call::new(Request::Frame(Box::new(late)))).unwrap();
+
+    assert_eq!(
+        decided.answer().unwrap().canonical().as_str(),
+        r#""outside""#
+    );
+    assert_eq!(decided.next().pull(), Some(300_002));
+    assert_eq!(host.query(&StepCall::device()).unwrap(), ended);
+}
+
+// A socket may still tell of a tree this tab has closed. Its end is no word on a tree nobody has open.
+#[test]
+fn a_message_of_a_tree_outside_the_set_says_nothing() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    pull(&mut host, 1);
+    answer(&mut host, &[page("self/probe", &[], 1)], 2);
+    open(&mut host, false, 3);
+    let before = host.query(&StepCall::device()).unwrap();
+
+    let (taken, next) = frame(&mut host, &ending("gone", "tree/b_00000001"), 4);
+
+    assert_eq!((taken.as_str(), next.pull()), ("outside", Some(300_002)));
+    assert_eq!(host.query(&StepCall::device()).unwrap(), before);
+}
+
+// A tree made on another device is known here by its record, which the socket brings.
+#[test]
+fn a_tree_whose_record_the_socket_brings_is_pulled_at_once() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    pull(&mut host, 1);
+    answer(&mut host, &[page("self/probe", &[], 1)], 2);
+    open(&mut host, false, 3);
+
+    let board = r#"{"born":"1000:0:r_cccccccccccc","f":{"title":["Board","1000:0:r_cccccccccccc"]},"id":"b_00000001",
+        "life":["alive","1000:0:r_cccccccccccc"],"rc":1000,"ru":1000,"seq":2,"t":"board"}"#;
+    let board = [board.to_string()];
+    let (taken, next) = frame(&mut host, &change(&board, 2, &board), 4);
+
+    assert_eq!(taken, "applied");
+    assert!(next.pull().is_some_and(|due| due <= 4));
+    assert_eq!(
+        asked(&pull(&mut host, 4)),
+        ["tree/b_00000001", "self/overlay/b_00000001"]
+    );
+}
+
 // The server ends a scope the replica has no word against. It is told nothing more of it, and neither of its overlay.
 #[test]
 fn a_tree_that_ended_is_let_go_of_with_its_overlay() {
@@ -506,6 +665,10 @@ fn every_scope_is_pulled_after_a_socket_failed_and_none_after_it_was_closed() {
     let moment = at(22);
     let closed = host.hear(&Heard::Live(LiveWord::Closed { moment }));
     assert_eq!((closed.pull(), closed.live()), (None, false));
+
+    let moment = at(23);
+    let back = host.hear(&Heard::Presence(PresenceWord::Front { moment }));
+    assert_eq!((back.pull(), back.live()), (Some(23), true));
 }
 
 // The socket was opened with nobody signed in, and its last message comes after John Doe signed in under the same replica. It was served to nobody, which says nothing of his credential. The socket is closed, and one of his own takes its place.
@@ -534,13 +697,11 @@ fn a_message_of_the_socket_before_a_person_signed_in_changes_nothing_of_his() {
     );
     host.request(&sign_in).unwrap();
     let late = r#"{"op":"gone","as":null,"scope":"tree/b_00000001"}"#;
-    let (taken, _) = frame_under(&mut host, nobody, late, 4);
+    let (taken, _) = frame_under(&mut host, nobody.clone(), late, 4);
     assert_eq!(taken, "outside");
 
     let moment = at(5);
-    host.hear(&Heard::Puller(
-        sync_replica::heard::puller::PullerWord::Wake { moment },
-    ));
+    host.hear(&Heard::Puller(PullerWord::Wake { moment }));
     let pulled = pull(&mut host, 5);
     assert_eq!(
         asked(&pulled),
@@ -549,12 +710,285 @@ fn a_message_of_the_socket_before_a_person_signed_in_changes_nothing_of_his() {
     assert_eq!(said(pulled.next()), Vec::<String>::new());
     assert!(!pulled.next().live());
 
+    // Read whole, his scopes are followed over a socket of his own and not over this one.
+    let pages = ["self/probe", "tree/b_00000001", "self/overlay/b_00000001"];
+    let read = answer(&mut host, &pages.map(|scope| page(scope, &[], 1)), 5);
+    assert_eq!(said(read.next()), Vec::<String>::new());
+    assert!(!read.next().live());
+
+    // One asked for before he signed in opens only now, and is to be closed like the first.
+    let moment = at(6);
+    assert!(host.hear(&Heard::Live(LiveWord::Closed { moment })).live());
+    let late = host.hear(&Heard::Live(LiveWord::Opened {
+        binding: nobody,
+        missed: false,
+        moment: at(6),
+    }));
+    assert_eq!((said(&late), late.live()), (Vec::new(), false));
+
     let moment = at(6);
     assert!(host.hear(&Heard::Live(LiveWord::Closed { moment })).live());
     assert_eq!(
         said(&open(&mut host, false, 7)),
         ["sub self/probe tree/b_00000001 self/overlay/b_00000001"]
     );
+}
+
+// What was doubted of John's own scope says nothing of Jane's, which has the same name.
+#[test]
+fn a_doubt_does_not_outlive_the_person_it_was_of() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    pull(&mut host, 1);
+    answer(&mut host, &[page("self/probe", &[], 1)], 2);
+    open(&mut host, false, 3);
+    let (doubted, _) = frame(&mut host, &ending("gone", "self/probe"), 4);
+    assert_eq!(doubted, "ignored");
+
+    let ids = [
+        "rp_000000000000000000000000000000a2",
+        "rp_000000000000000000000000000000c1",
+    ];
+    let ids = ids.map(|id| ReplicaId::new(id).unwrap());
+    host.request(&StepCall::sign_out(
+        &json(r#"{"op":"signOut","choice":"keep"}"#),
+        &ids[..1],
+    ))
+    .unwrap();
+    let jane = json(r#"{"account":"Jane Roe","decisions":{"probe":"add"}}"#);
+    host.request(&StepCall::sign_in(&jane, &ids[1..])).unwrap();
+    let moment = at(5);
+    host.hear(&Heard::Puller(PullerWord::Wake { moment }));
+
+    assert_eq!(asked(&pull(&mut host, 5)), ["self/probe"]);
+    answer_as(
+        &mut host,
+        "Jane Roe",
+        "ep-1",
+        &[page("self/probe", &[], 1)],
+        6,
+    );
+    host.hear(&Heard::Live(LiveWord::Closed { moment: at(7) }));
+    open(&mut host, false, 7);
+
+    let gone = ending("gone", "self/probe").replace("John Doe", "Jane Roe");
+    assert_eq!(frame(&mut host, &gone, 8).1.pull(), Some(508));
+}
+
+// The server tells the end of the account's own scope twice, and as the page of a pull too. The first word begins the doubt, and each leaves one pull to come.
+#[test]
+fn an_end_nobody_believes_is_doubted_once_whichever_way_it_comes() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    pull(&mut host, 1);
+    let page = r#"{"scope":"self/probe","kind":"gone"}"#.to_string();
+
+    let by_page = answer(&mut host, &[page], 2);
+    assert_eq!(by_page.next().pull(), Some(502));
+    let opened = open(&mut host, false, 3);
+    assert_eq!(said(&opened), Vec::<String>::new());
+    let (_, by_frame) = frame(&mut host, &ending("gone", "self/probe"), 100);
+    assert_eq!(by_frame.pull(), Some(502));
+}
+
+// A tree is in doubt, and then its record says it was deleted. Nothing asks for it any more.
+#[test]
+fn a_tree_in_doubt_whose_record_died_is_not_pulled() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    let board = |life: &str, seq: u64| {
+        format!(
+            r#"{{"born":"1000:0:r_cccccccccccc","id":"b_00000001","life":["{life}","{seq}000:0:r_cccccccccccc"],"rc":1000,"ru":1000,"seq":{seq},"t":"board"}}"#
+        )
+    };
+    pull(&mut host, 1);
+    answer(&mut host, &[page("self/probe", &[board("alive", 1)], 1)], 2);
+    pull(&mut host, 3);
+    let both = ["tree/b_00000001", "self/overlay/b_00000001"];
+    answer(&mut host, &both.map(|scope| page(scope, &[], 1)), 4);
+    open(&mut host, false, 5);
+
+    let not_found = ending("not-found", "tree/b_00000001");
+    assert_eq!(frame(&mut host, &not_found, 100).1.pull(), Some(600));
+    let dead = [board("dead", 2)];
+    frame(&mut host, &change(&dead, 2, &dead), 200);
+
+    assert_eq!(asked(&pull(&mut host, 200)), Vec::<String>::new());
+    assert_eq!(asked(&pull(&mut host, 600)), Vec::<String>::new());
+}
+
+// Closing a tree leaves nothing to pull, and still asks for a run of the puller, which has the socket let go of it.
+#[test]
+fn a_tree_that_is_closed_is_let_go_of_by_the_socket_with_the_next_run() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    host.request(&StepCall::subscribe(&tree("b_00000001"))).unwrap();
+    pull(&mut host, 1);
+    let scopes = ["self/probe", "tree/b_00000001", "self/overlay/b_00000001"];
+    answer(&mut host, &scopes.map(|scope| page(scope, &[], 1)), 2);
+    open(&mut host, false, 3);
+
+    let close = StepCall::unsubscribe(&tree("b_00000001"), starting_actor());
+    let closed = host.decide_step(&close, None).unwrap();
+    assert!(closed.next().pull().is_some_and(|due| due <= 3));
+    let run = pull(&mut host, 3);
+
+    assert_eq!(asked(&run), Vec::<String>::new());
+    assert_eq!(
+        said(run.next()),
+        ["unsub tree/b_00000001 self/overlay/b_00000001"]
+    );
+}
+
+// John's delete of one tree can still be undone, and so can his revival of another he deleted. Neither tree is given up on the server's word while its record lives on either side of what is held.
+#[test]
+fn a_tree_whose_record_is_alive_on_one_side_of_a_held_change_does_not_end() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    for id in ["b_00000001", "b_00000002"] {
+        host.request(&StepCall::subscribe(&tree(id))).unwrap();
+    }
+    let boards = ["b_00000001", "b_00000002"].map(|id| {
+        format!(
+            r#"{{"born":"1000:0:r_cccccccccccc","id":"{id}","life":["alive","1000:0:r_cccccccccccc"],"rc":1000,"ru":1000,"seq":1,"t":"board"}}"#
+        )
+    });
+    pull(&mut host, 1);
+    answer(&mut host, &[page("self/probe", &boards, 1)], 2);
+
+    let changes = [
+        r#""opts":{"hold":true},"changes":[{"op":"delete","t":"board","id":"b_00000001"}]"#,
+        r#""opts":{},"changes":[{"op":"delete","t":"board","id":"b_00000002"}]"#,
+        r#""opts":{"hold":true},"changes":[{"op":"revive","t":"board","id":"b_00000002"}]"#,
+    ];
+    for (order, change) in changes.iter().enumerate() {
+        let step = json(&format!(
+            r#"{{"op":"commit","scope":"self/probe",{change}}}"#
+        ));
+        let binding = host.query(&StepCall::binding()).unwrap();
+        let binding = json(binding.as_str());
+        let minted = [GestureId::new(&format!("g{order}"))];
+        let commit = StepCall::commit(&step, &binding, starting_actor(), at(2), &minted, &[]);
+        host.request(&commit).unwrap();
+    }
+
+    let trees = asked(&pull(&mut host, 3));
+    answer(
+        &mut host,
+        &trees.iter().map(|scope| page(scope, &[], 1)).collect::<Vec<String>>(),
+        4,
+    );
+    open(&mut host, false, 5);
+
+    let words = ["tree/b_00000001", "tree/b_00000002"].map(|scope| ending("not-found", scope));
+    let taken = words.map(|word| frame(&mut host, &word, 6).0);
+
+    assert_eq!(taken, ["ignored", "ignored"]);
+}
+
+// The device holds one of the two cards the second change wrote. The third does not follow on what it holds.
+#[test]
+fn a_change_over_a_half_read_one_is_left_to_a_pull() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    let cards_there = ["card0001", "card0002", "card0003"].map(|id| card(id, "Big task", 2));
+    let whole = page("self/probe", &cards_there[..1], 2);
+    let end = json(&whole).get("cursor").unwrap().as_str().unwrap().to_string();
+    let key = CursorKey::new("card", RecordId::named("card0001"));
+    let halfway = Cursor::live("ep-1", Seq::new(2).unwrap(), Some(key)).encode();
+    pull(&mut host, 1);
+    answer(&mut host, &[whole.replace(&end, &halfway)], 2);
+    open(&mut host, false, 3);
+
+    let (taken, _) = frame(&mut host, &change(&cards_there[2..], 3, &cards_there), 4);
+
+    assert_eq!(taken, "pull");
+    assert_eq!(cards(&host), ["Big task"]);
+}
+
+// The server would end a tree it holds no record of.
+#[test]
+fn a_tree_whose_record_is_still_to_be_sent_is_not_followed() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let queued = r#","outbox":[{"localId":"g1/0","gestureId":"g1","lineage":"John Doe","scope":"self/probe","state":"ready",
+        "commitOrder":1,"releaseAt":0,"stamp":"1000:0:r_aaaaaaaaaaaa","intent":{"scope":"self/probe","gestureId":"g1",
+        "d":[{"t":"board","id":"b_00000001","born":"1000:0:r_aaaaaaaaaaaa","life":["alive","1000:0:r_aaaaaaaaaaaa"]}]}}]"#;
+    let mut host = started(&probe, &johns(queued));
+
+    assert_eq!(asked(&pull(&mut host, 1)), ["self/probe"]);
+    answer(&mut host, &[page("self/probe", &[], 1)], 2);
+
+    assert_eq!(said(&open(&mut host, false, 3)), ["sub self/probe"]);
+}
+
+// The address answers for another product's registry: nothing is asked of it, over a socket neither.
+#[test]
+fn a_replica_whose_server_serves_another_registry_keeps_no_socket() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    pull(&mut host, 1);
+    answer(&mut host, &[page("self/probe", &[], 1)], 2);
+    assert!(open(&mut host, false, 3).live());
+
+    let another = r#"{"as":"John Doe","epoch":"ep-1","minSchema":1,"registry":"another","schema":1,"serverTime":5000}"#;
+    let step = json(&format!(
+        r#"{{"response":{{"status":200,"body":{another}}}}}"#
+    ));
+    let hello = StepCall::hello(&step, starting_actor(), &at(4), &[0; 8]);
+    let stopped = host.decide_step(&hello, None).unwrap();
+
+    assert!(!stopped.next().live());
+}
+
+// A push had no answer, and its next is some way off. Somebody who comes to the app does not wait for it.
+#[test]
+fn a_return_to_the_front_asks_the_server_for_the_push_at_once() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    let unanswered = SenderWord::Unanswered {
+        moment: at(100),
+        live: false,
+        drawn: [128, 0, 0, 0, 0, 0, 0, 0],
+    };
+    assert_eq!(
+        host.hear(&Heard::Sender(unanswered)).ask(),
+        Some(ServerAsk::Push { at: 600 })
+    );
+
+    host.hear(&Heard::Presence(PresenceWord::Behind));
+    let back = host.hear(&Heard::Presence(PresenceWord::Front { moment: at(200) }));
+
+    assert_eq!(back.ask(), Some(ServerAsk::Push { at: 200 }));
+}
+
+// The server was restored, which a pull tells: the replica has another id from then on, and the socket was opened under the one before. What was doubted before says nothing of the restored scope.
+#[test]
+fn a_socket_and_a_doubt_do_not_outlive_a_restored_server() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = started(&probe, &johns(""));
+    pull(&mut host, 1);
+    answer(&mut host, &[page("self/probe", &[], 1)], 2);
+    open(&mut host, false, 3);
+    let gone = ending("gone", "self/probe");
+    assert_eq!(frame(&mut host, &gone, 4).1.pull(), Some(504));
+    pull(&mut host, 504);
+
+    let anew = Cursor::live("ep-2", Seq::new(1).unwrap(), None).encode();
+    let page = page("self/probe", &[], 1);
+    let before = json(&page).get("cursor").unwrap().as_str().unwrap().to_string();
+    let anew = [page.replace(&before, &anew)];
+    let renewed = answer_as(&mut host, "John Doe", "ep-2", &anew, 505);
+    assert_eq!(
+        (said(renewed.next()), renewed.next().live()),
+        (Vec::new(), false)
+    );
+
+    pull(&mut host, 506);
+    answer_as(&mut host, "John Doe", "ep-2", &anew, 507);
+    let moment = at(600);
+    assert!(host.hear(&Heard::Live(LiveWord::Closed { moment })).live());
+    assert_eq!(said(&open(&mut host, false, 600)), ["sub self/probe"]);
+    assert_eq!(frame(&mut host, &gone, 700).1.pull(), Some(1_200));
 }
 
 // The server took John Doe for signed out: nothing is applied, the socket is closed, and nothing is asked before his credential is back.
@@ -573,6 +1007,9 @@ fn a_message_served_to_another_pauses_the_replica_and_closes_the_socket() {
     assert_eq!(taken, "paused");
     assert_eq!((next.pull(), next.live()), (None, false));
     assert_eq!(cards(&host), Vec::<String>::new());
+
+    let ended = host.hear(&Heard::Live(LiveWord::Ended { moment: at(5) }));
+    assert_eq!((ended.pull(), ended.live()), (None, false));
 }
 
 // Its host takes the socket for broken, as it would one that ended.

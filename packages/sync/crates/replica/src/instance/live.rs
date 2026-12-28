@@ -99,11 +99,11 @@ impl Live {
         self
     }
 
-    // The one place where what is followed changes by the client's word, with the frames that say so: a socket that is closed, or is to be, is told nothing.
+    // The one place where what is followed changes by the client's word, with the frames that say so: a closed socket is told nothing.
     pub fn follow(self, wanted: &BTreeSet<ScopeRef>) -> (Self, Vec<LiveFrame>) {
         let following = match self {
-            Self::Open(following) if !following.outlived => following,
-            live @ (Self::Open(_) | Self::Closed) => return (live, Vec::new()),
+            Self::Open(following) => following,
+            Self::Closed => return (Self::Closed, Vec::new()),
         };
 
         let left: Vec<ScopeRef> = following.scopes.difference(wanted).cloned().collect();
