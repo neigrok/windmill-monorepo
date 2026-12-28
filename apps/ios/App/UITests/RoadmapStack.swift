@@ -13,7 +13,8 @@ import XCTest
     let session: String
   }
 
-  // An account as a browser reads it by sync: its roadmaps, each step by its label, and Coach's conversations.
+  // An account as a browser reads it by sync: its roadmaps, each step by its label, its folders, each with the titles of the
+  // roadmaps in it, and Coach's conversations.
   struct Read: Decodable {
     struct Roadmap: Decodable {
       let tree: String
@@ -31,12 +32,18 @@ import XCTest
       let subtasks: [String]
     }
 
+    struct Folder: Decodable, Equatable {
+      let name: String
+      let roadmaps: [String]
+    }
+
     struct Thread: Decodable {
       let title: String
       let messages: Int
     }
 
     let roadmaps: [Roadmap]
+    let folders: [Folder]
     let threads: [Thread]
     let proposals: [String]
 
@@ -179,6 +186,13 @@ import XCTest
 
   func deleteRoadmap(_ tree: String, account: Int = 0) throws {
     _ = try browser("delete-roadmap", ["tree": tree], account: account)
+  }
+
+  // A folder a browser makes, with the roadmap it then files in it.
+  func makeFolder(_ name: String, holding tree: String, account: Int = 0, file: StaticString = #filePath, line: UInt = #line) throws {
+    struct Made: Decodable { let refused: [String] }
+    let answer = try browser("make-folder", ["name": name, "roadmap": tree], account: account)
+    XCTAssertEqual(try JSONDecoder().decode(Made.self, from: answer).refused, [], file: file, line: line)
   }
 
   func read(account: Int = 0) throws -> Read { try JSONDecoder().decode(Read.self, from: browser("read", [:], account: account)) }
