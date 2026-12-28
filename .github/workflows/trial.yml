@@ -20,12 +20,12 @@ permissions:
 jobs:
   store:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 75
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       max-parallel: 4
       matrix:
-        case: [calls, mistakes]
+        case: [lowering, calls, mistakes]
     steps:
       - uses: actions/checkout@v5
         with:
