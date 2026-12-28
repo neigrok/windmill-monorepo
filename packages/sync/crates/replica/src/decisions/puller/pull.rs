@@ -11,6 +11,7 @@ use crate::instance::value::Instance;
 use crate::limits::Limits;
 use crate::model::device_meta::DeviceMeta;
 use crate::model::outbox_entry::EntryState;
+use crate::model::references::RecordName;
 use crate::model::replica_meta::Replicas;
 use crate::outcome::{Decided, DecidedAnswer};
 use crate::puller::reconciled::Reconciled;
@@ -176,6 +177,14 @@ impl Pull {
         wanted: &[ScopeRef],
         limits: &Limits,
     ) -> Result<(Vec<ScopeRef>, Vec<ScopeRef>), Stopped> {
+        // What is queued for the records that govern the first of them is asked of the store together, and not in a round for each.
+        let governed = wanted.iter().take(limits.pull_max_scopes());
+        let governed = governed.filter_map(|scope| Self::governor(work.registry(), scope));
+        let handle = work.meta().handle();
+        let writing = governed.map(|name| KeySet::touching(handle, name.type_name(), name.id()));
+        let writing: Vec<KeySet> = writing.collect();
+        Queue::read(reader, work.registry(), &writing, &Ending::none())?.ok_or(Stopped::Lacking)?;
+
         let mut pulled = Vec::new();
         let mut awaiting = Vec::new();
         for scope in wanted {
@@ -215,17 +224,12 @@ impl Pull {
         reader: &mut SliceReader<'_>,
         scope: &ScopeRef,
     ) -> Result<bool, Stopped> {
-        let (ScopeRef::Tree(tree) | ScopeRef::Overlay(tree)) = scope else {
-            return Ok(false);
-        };
         let registry = work.registry();
-        let Some(governor) = registry.governor().map(|governor| registry.type_decl_by_id(governor))
-        else {
+        let Some(governor) = Self::governor(registry, scope) else {
             return Ok(false);
         };
 
-        let id = RecordId::named(tree.as_str());
-        let writing = KeySet::touching(work.meta().handle(), governor.name(), &id);
+        let writing = KeySet::touching(work.meta().handle(), governor.type_name(), governor.id());
         let writing = Queue::read(reader, registry, &[writing], &Ending::none())?;
         let writing = writing.ok_or(Stopped::Lacking)?;
         let mut unanswered = writing.entries().iter().filter(|entry| match entry.state() {
@@ -234,10 +238,20 @@ impl Pull {
         });
         Ok(unanswered.any(|entry| {
             let mut effects = entry.effects().into_iter();
-            effects.any(|(_, delta)| {
-                let name = delta.name();
-                name.type_name() == governor.name() && *name.id() == id && delta.creates()
-            })
+            effects.any(|(_, delta)| *delta.name() == governor && delta.creates())
         }))
+    }
+
+    // The record that governs a tree or an overlay; none of another scope.
+    fn governor(registry: &Registry, scope: &ScopeRef) -> Option<RecordName> {
+        let (ScopeRef::Tree(tree) | ScopeRef::Overlay(tree)) = scope else {
+            return None;
+        };
+
+        let governor = registry.type_decl_by_id(registry.governor()?);
+        Some(RecordName::new(
+            governor.name(),
+            RecordId::named(tree.as_str()),
+        ))
     }
 }
