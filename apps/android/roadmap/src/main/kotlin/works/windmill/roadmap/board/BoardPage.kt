@@ -229,17 +229,16 @@ private fun BoardBar(
                     enabled = hasSteps,
                 )
 
-                room.doors.onDetails?.let { onDetails ->
-                    MenuDivider()
-                    MenuItem(
-                        stringResource(R.string.roadmap_details),
-                        onClick = {
-                            isMenuOpen = false
-                            onDetails(roadmap.id)
-                        },
-                        symbol = Design.drawable.info,
-                    )
-                }
+                MenuDivider()
+                MenuItem(
+                    stringResource(R.string.roadmap_details),
+                    onClick = {
+                        isMenuOpen = false
+                        room.work.settle()
+                        pages.openAbout()
+                    },
+                    symbol = Design.drawable.info,
+                )
             }
         }
     }

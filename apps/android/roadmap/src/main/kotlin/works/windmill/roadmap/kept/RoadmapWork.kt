@@ -82,6 +82,27 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
             Ended.NotWritten -> Refusal.Other
         }
 
+    // The same for what a roadmap says of itself. A refusal is told, wherever the person has gone since.
+    fun change(roadmap: String, change: RoadmapChange, onEnd: (isMade: Boolean) -> Unit = {}) {
+        scope.launch {
+            val refusal = when (val ended = store.change(roadmap, change)) {
+                is Ended.Made -> null
+                is Ended.Refused -> ended.why
+                Ended.NotWritten -> Refusal.Other
+            }
+            refusal?.let(::refuse)
+            onEnd(refusal == null)
+        }
+    }
+
+    // The roadmap as it stands once the person has said where its file goes.
+    fun export(roadmap: OpenRoadmap, shownName: String, write: suspend (String) -> Boolean) {
+        scope.launch {
+            val file = roadmap.exported(shownName)
+            if (file == null || !write(file.text)) refuse(Refusal.NotExported)
+        }
+    }
+
     // None for a step that has not been touched.
     fun mark(step: String): Boolean? = settling[step]
 

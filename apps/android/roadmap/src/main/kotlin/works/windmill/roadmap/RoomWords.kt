@@ -78,7 +78,7 @@ internal fun time(at: Instant, clock: Clock): String {
 internal fun kindName(kind: Kind): String = kind.name ?: stringResource(hueName(kind.hue))
 
 @StringRes
-private fun hueName(hue: Hue): Int = when (hue) {
+internal fun hueName(hue: Hue): Int = when (hue) {
     Hue.Terracotta -> R.string.terracotta
     Hue.Olive -> R.string.olive
     Hue.Gold -> R.string.gold
@@ -109,5 +109,6 @@ internal fun refusalWords(why: Refusal): String = when (why) {
     Refusal.ChangedElsewhere, Refusal.Overtaken -> stringResource(R.string.roadmap_changed_elsewhere)
     Refusal.Unfit -> stringResource(R.string.steps_cannot_be_added)
     Refusal.NothingOpens -> stringResource(R.string.nothing_opens_link)
+    Refusal.NotExported -> stringResource(R.string.file_not_saved)
     Refusal.Other -> stringResource(R.string.not_saved)
 }

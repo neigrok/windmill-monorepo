@@ -23,6 +23,7 @@ import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.Plan
 import works.windmill.roadmap.kept.Refusal
+import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.RoadmapStore
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.StepChange
@@ -110,7 +111,7 @@ interface RoadmapMoment {
     // The ids that a choice made on a Board stands for.
     suspend fun steps(chosen: Chosen): Set<String>
 
-    suspend fun rename(title: String): RoadmapEnd<Unit>
+    suspend fun change(change: RoadmapChange): RoadmapEnd<Unit>
 
     suspend fun readPlan(text: String): Plan?
 
@@ -250,9 +251,10 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
     override suspend fun create(roadmap: NewRoadmap) =
         changeList({ it.create(roadmap) }) { now -> now.listed.any { it.id == roadmap.id } }
 
-    override suspend fun rename(roadmap: String, title: String): Ended<Unit> {
-        val ended = change(roadmap, { it.rename(title) }, { it.roadmap.title == title.trim() })
-        refreshList()
+    // The list shows the name, and nothing else of what a roadmap says of itself.
+    override suspend fun change(roadmap: String, change: RoadmapChange): Ended<Unit> {
+        val ended = change(roadmap, { it.change(change) }) { now -> now.shows(change) }
+        if (change is RoadmapChange.Rename) refreshList()
 
         return ended
     }
@@ -363,6 +365,22 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
 
             shelf.open(roadmap).also { if (it is Asked.Read) read[roadmap] = it.moment }
         }
+    }
+}
+
+// Whether a change has come to be, for one whose answer was lost.
+private suspend fun RoadmapMoment.shows(change: RoadmapChange): Boolean {
+    if (change is RoadmapChange.Rename) return roadmap.title == change.title.trim()
+    val about = roadmap.about() ?: return false
+
+    return when (change) {
+        is RoadmapChange.Rename -> true
+        is RoadmapChange.WriteGuide -> about.guide == change.words.text
+        is RoadmapChange.MakeKind -> about.wearer(change.hue)?.id != null
+        is RoadmapChange.NameKind -> about.kind(change.kind)?.kind?.name.orEmpty() == change.name.trim()
+        is RoadmapChange.DescribeKind -> about.kind(change.kind)?.description == change.description.trim()
+        is RoadmapChange.RecolourKind -> about.kind(change.kind.copy(hue = change.hue))?.kind?.hue == change.hue
+        is RoadmapChange.DeleteKind -> about.kinds.none { it.id == change.id }
     }
 }
 

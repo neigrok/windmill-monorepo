@@ -389,4 +389,44 @@
         <item quantity="other">Desbloquea %1$s pasos</item>
     </plurals>
     <string name="words_not_saved">No se pudo guardar. Lo que escribiste sigue aquí.</string>
+    <string name="add_guide">Añadir guía</string>
+    <string name="add_kind">Añadir tipo</string>
+    <plurals name="characters_left">
+        <item quantity="one">Queda %1$s</item>
+        <item quantity="many">Quedan %1$s</item>
+        <item quantity="other">Quedan %1$s</item>
+    </plurals>
+    <plurals name="characters_over">
+        <item quantity="one">Sobra %1$s</item>
+        <item quantity="many">Sobran %1$s</item>
+        <item quantity="other">Sobran %1$s</item>
+    </plurals>
+    <string name="color">Color</string>
+    <string name="delete_kind">Eliminar tipo</string>
+    <string name="edit_guide">Editar</string>
+    <string name="edit_kinds">Editar tipos…</string>
+    <string name="edit_kinds_list">Editar</string>
+    <string name="export">Exportar</string>
+    <string name="file_not_saved">No se pudo guardar el archivo.</string>
+    <string name="from_above">%1$s · de arriba</string>
+    <string name="guide">Guía</string>
+    <string name="guides">Guías</string>
+    <plurals name="guides_and_from_above">
+        <item quantity="one">Guías, +%1$s de arriba</item>
+        <item quantity="many">Guías, +%1$s de arriba</item>
+        <item quantity="other">Guías, +%1$s de arriba</item>
+    </plurals>
+    <string name="in_use">En uso</string>
+    <string name="in_use_by">En uso por %1$s</string>
+    <string name="kinds">Tipos</string>
+    <string name="newest_first">Más recientes primero</string>
+    <string name="no_guide_yet">Aún no hay guía</string>
+    <string name="oldest_first">Más antiguos primero</string>
+    <string name="order">Orden</string>
+    <string name="roadmap_order">Orden de la hoja de ruta</string>
+    <string name="stop_editing">Listo</string>
+    <string name="up_to_six_kinds">Una hoja de ruta tiene hasta seis tipos.</string>
+    <string name="what_belongs_here">¿Qué va aquí?</string>
+    <string name="working_toward">¿Qué quieres conseguir?</string>
+    <string name="worn_kinds_stay">No se puede quitar un tipo que usan los pasos.</string>
 </resources>

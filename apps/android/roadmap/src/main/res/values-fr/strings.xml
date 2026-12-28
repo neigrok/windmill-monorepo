@@ -389,4 +389,44 @@
         <item quantity="other">Débloque %1$s étapes</item>
     </plurals>
     <string name="words_not_saved">Impossible d’enregistrer. Ton texte est toujours là.</string>
+    <string name="add_guide">Ajouter un guide</string>
+    <string name="add_kind">Ajouter un type</string>
+    <plurals name="characters_left">
+        <item quantity="one">encore %1$s</item>
+        <item quantity="many">encore %1$s</item>
+        <item quantity="other">encore %1$s</item>
+    </plurals>
+    <plurals name="characters_over">
+        <item quantity="one">%1$s de trop</item>
+        <item quantity="many">%1$s de trop</item>
+        <item quantity="other">%1$s de trop</item>
+    </plurals>
+    <string name="color">Couleur</string>
+    <string name="delete_kind">Supprimer le type</string>
+    <string name="edit_guide">Modifier</string>
+    <string name="edit_kinds">Modifier les types…</string>
+    <string name="edit_kinds_list">Modifier</string>
+    <string name="export">Exporter</string>
+    <string name="file_not_saved">Impossible d’enregistrer le fichier.</string>
+    <string name="from_above">%1$s · hérité</string>
+    <string name="guide">Guide</string>
+    <string name="guides">Guides</string>
+    <plurals name="guides_and_from_above">
+        <item quantity="one">Guides, +%1$s hérité</item>
+        <item quantity="many">Guides, +%1$s hérités</item>
+        <item quantity="other">Guides, +%1$s hérités</item>
+    </plurals>
+    <string name="in_use">Utilisée</string>
+    <string name="in_use_by">Utilisée par %1$s</string>
+    <string name="kinds">Types</string>
+    <string name="newest_first">Plus récentes d’abord</string>
+    <string name="no_guide_yet">Aucun guide pour l’instant</string>
+    <string name="oldest_first">Plus anciennes d’abord</string>
+    <string name="order">Ordre</string>
+    <string name="roadmap_order">Ordre du parcours</string>
+    <string name="stop_editing">OK</string>
+    <string name="up_to_six_kinds">Un parcours compte au plus six types.</string>
+    <string name="what_belongs_here">Qu’est-ce qui va ici ?</string>
+    <string name="working_toward">Quel est ton objectif ?</string>
+    <string name="worn_kinds_stay">Un type porté par des étapes ne peut pas être retiré.</string>
 </resources>

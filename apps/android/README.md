@@ -9,7 +9,7 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 | `design` | the look: colours, type, corners, spaces, every symbol (Google's Material Symbols, rounded), the parts a screen is made of, and the stack that pages lie in |
 | `gallery` | every part of `design` on one page, with sample words, and a picture of each |
 | `shell` | the way in, the menu of the rooms, and the pages that belong to no room |
-| `journal`, `gym`, `roadmap` | a room each; so far the journal's page, the gym's routines and its workout, and the roadmap's Board with the list of all roadmaps |
+| `journal`, `gym`, `roadmap` | a room each; so far the journal's page, the gym's routines and its workout, and the roadmap's Board, a step's page and a roadmap's details, with the list of all roadmaps |
 | `app` | the one activity, the pages that can stand on it and the ways between them, and what fails told to Sentry |
 | `pictures` | takes a picture of what a module draws and holds it to the one kept; for tests alone |
 
@@ -36,7 +36,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `./gradlew :design:testDebugUnitTest` | the theme against what Figma says, and what may stand on each colour |
 | `./gradlew :gallery:testDebugUnitTest` | every part against its picture |
 | `./gradlew :journal:testDebugUnitTest` | the journal's page against its pictures, where a tap writes, when what is typed is saved, and how a page is deleted |
-| `./gradlew :roadmap:testDebugUnitTest` | the Board and a step's page against their pictures, how steps are ticked off, found, chosen, made and deleted, what is typed on a page and kept, and how much of 5,000 steps is read |
+| `./gradlew :roadmap:testDebugUnitTest` | the Board and a step's page against their pictures, how steps are ticked off, found, chosen, made and deleted, what is typed on a page and kept, how a roadmap is named, guided, ordered and exported and its kinds changed, and how much of 5,000 steps is read |
 | `./gradlew :shell:testDebugUnitTest` | the way in against its pictures, and how large its own may be |
 | `./gradlew :app:testProbeUnitTest` | the app's own tests on the Mac: Back, the pages after Android has ended the app, the frame against its pictures, and what a report of a failure holds |
 | `node words.mjs` | writes the seven languages beside English; with `--check` it says where they are not the iPhone's |
@@ -70,8 +70,9 @@ three pictures have it, and stripes stand for it in the others.
 workout the rack, the sets it plans, its two sheets, the movement that comes next, the receipt, and what the room shows
 of it while it is hidden.
 `roadmap/pictures` holds the Board, several steps chosen, a search, all roadmaps, a new roadmap, a new step, copied steps,
-a step's page, its details and the questions before a deletion: by day, by night, at the largest text, on a phone 320 dp wide, on its side and in
-German. The menus stand in a folder of their own.
+a step's page, its details and the questions before a deletion, and a roadmap's details, its guide, its kinds and one of
+them: by day, by night, at the largest text, on a phone 320 dp wide, on its side and in German. The menus stand in a
+folder of their own.
 
 A picture is held to the last step of a colour, since every machine draws the same one. A few may not come out quite the
 same on another processor: the menus, the dialogs, the sheets and the shade under them, the fade, the snackbar, and the

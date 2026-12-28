@@ -341,4 +341,41 @@
         <item quantity="other">Unlocks %1$s steps</item>
     </plurals>
     <string name="words_not_saved">Couldn’t save. Your words are still here.</string>
+    <string name="add_guide">Add guide</string>
+    <string name="add_kind">Add kind</string>
+    <plurals name="characters_left">
+        <item quantity="one">%1$s left</item>
+        <item quantity="other">%1$s left</item>
+    </plurals>
+    <plurals name="characters_over">
+        <item quantity="one">%1$s over</item>
+        <item quantity="other">%1$s over</item>
+    </plurals>
+    <string name="color">Color</string>
+    <string name="delete_kind">Delete kind</string>
+    <string name="edit_guide">Edit</string>
+    <string name="edit_kinds">Edit kinds…</string>
+    <string name="edit_kinds_list">Edit</string>
+    <string name="export">Export</string>
+    <string name="file_not_saved">The file couldn’t be saved.</string>
+    <string name="from_above">%1$s · from above</string>
+    <string name="guide">Guide</string>
+    <string name="guides">Guides</string>
+    <plurals name="guides_and_from_above">
+        <item quantity="one">Guides, +%1$s from above</item>
+        <item quantity="other">Guides, +%1$s from above</item>
+    </plurals>
+    <string name="in_use">In use</string>
+    <string name="in_use_by">In use by %1$s</string>
+    <string name="kinds">Kinds</string>
+    <string name="newest_first">Newest first</string>
+    <string name="no_guide_yet">No guide yet</string>
+    <string name="oldest_first">Oldest first</string>
+    <string name="order">Order</string>
+    <string name="roadmap_order">Roadmap order</string>
+    <string name="stop_editing">Done</string>
+    <string name="up_to_six_kinds">A roadmap has up to six kinds.</string>
+    <string name="what_belongs_here">What belongs here?</string>
+    <string name="working_toward">What are you working toward?</string>
+    <string name="worn_kinds_stay">A kind that steps wear can’t be removed.</string>
 </resources>

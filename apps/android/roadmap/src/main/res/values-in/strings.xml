@@ -293,4 +293,38 @@
         <item quantity="other">Membuka %1$s langkah</item>
     </plurals>
     <string name="words_not_saved">Tidak bisa menyimpan. Tulisanmu masih di sini.</string>
+    <string name="add_guide">Tambah panduan</string>
+    <string name="add_kind">Tambah jenis</string>
+    <plurals name="characters_left">
+        <item quantity="other">%1$s tersisa</item>
+    </plurals>
+    <plurals name="characters_over">
+        <item quantity="other">kelebihan %1$s</item>
+    </plurals>
+    <string name="color">Warna</string>
+    <string name="delete_kind">Hapus jenis</string>
+    <string name="edit_guide">Edit</string>
+    <string name="edit_kinds">Edit jenis…</string>
+    <string name="edit_kinds_list">Edit</string>
+    <string name="export">Ekspor</string>
+    <string name="file_not_saved">File-nya nggak bisa disimpan.</string>
+    <string name="from_above">%1$s · dari atas</string>
+    <string name="guide">Panduan</string>
+    <string name="guides">Panduan</string>
+    <plurals name="guides_and_from_above">
+        <item quantity="other">Panduan, +%1$s dari atas</item>
+    </plurals>
+    <string name="in_use">Dipakai</string>
+    <string name="in_use_by">Dipakai oleh %1$s</string>
+    <string name="kinds">Jenis</string>
+    <string name="newest_first">Terbaru dulu</string>
+    <string name="no_guide_yet">Belum ada panduan</string>
+    <string name="oldest_first">Terlama dulu</string>
+    <string name="order">Urutan</string>
+    <string name="roadmap_order">Urutan roadmap</string>
+    <string name="stop_editing">Selesai</string>
+    <string name="up_to_six_kinds">Roadmap memiliki hingga enam jenis.</string>
+    <string name="what_belongs_here">Apa yang masuk ke sini?</string>
+    <string name="working_toward">Apa yang sedang kamu tuju?</string>
+    <string name="worn_kinds_stay">Jenis yang dipakai langkah tidak bisa dihapus.</string>
 </resources>

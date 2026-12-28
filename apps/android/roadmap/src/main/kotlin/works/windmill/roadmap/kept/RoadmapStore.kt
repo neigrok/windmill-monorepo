@@ -51,7 +51,7 @@ interface RoadmapStore {
 
     suspend fun create(roadmap: NewRoadmap): Ended<Unit>
 
-    suspend fun rename(roadmap: String, title: String): Ended<Unit>
+    suspend fun change(roadmap: String, change: RoadmapChange): Ended<Unit>
 
     // The steps that a text holds, for a new roadmap or `into` one there is. None where it holds none.
     suspend fun readPlan(text: String, into: String?): Plan?
@@ -68,6 +68,9 @@ data class Limits(
     val note: Int,
     val subtask: Int,
     val linkTitle: Int,
+    val guide: Int,
+    val kindName: Int,
+    val kindDescription: Int,
 )
 
 data class NewStep(val id: String, val roadmap: String, val title: String, val description: String, val after: String?)
@@ -99,8 +102,8 @@ sealed interface Ended<out T> {
 
 // Full holds as many steps as a roadmap may. ChangedElsewhere is a step or a roadmap that is not as it was, or is gone.
 // Overtaken is a line that another one has taken the place of since it was typed over. Unfit is what no roadmap can hold.
-// NothingOpens is a link that no app on the phone takes.
-enum class Refusal { Full, KeepsOneStart, ChangedElsewhere, Overtaken, Unfit, NothingOpens, Other }
+// NothingOpens is a link that no app on the phone takes, and NotExported a file that could not be written.
+enum class Refusal { Full, KeepsOneStart, ChangedElsewhere, Overtaken, Unfit, NothingOpens, NotExported, Other }
 
 // What a person is asked about, and what goes with it.
 sealed interface Deletion {

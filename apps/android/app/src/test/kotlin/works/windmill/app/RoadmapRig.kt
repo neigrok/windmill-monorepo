@@ -16,6 +16,7 @@ import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.Plan
 import works.windmill.roadmap.kept.Refusal
+import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepWords
@@ -66,7 +67,7 @@ internal class Unsteady(private val shelf: RoadmapShelf) : RoadmapShelf by shelf
 
         override suspend fun delete(steps: Set<String>) = ended { moment.delete(steps) }
 
-        override suspend fun rename(title: String) = ended { moment.rename(title) }
+        override suspend fun change(change: RoadmapChange) = ended { moment.change(change) }
 
         override suspend fun add(plan: Plan) = ended { moment.add(plan) }
     }

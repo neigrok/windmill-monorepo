@@ -212,6 +212,11 @@ product's too (`written_plan`).
 - **StepPage** (`step/page.rs`): one step with all that is said of it: the steps on both of its sides, its links, and what the
   person keeps beside it (`step/workspace.rs`), with a note as it reads (`step/note_text.rs`). **StepChoices** are the steps
   it can be linked to, those that would close a loop apart.
+- **RoadmapDetails** (`details.rs`): what a roadmap says of itself: its guide, the guides of the roadmaps above it, its
+  kinds with how many steps wear each, and what one more kind would wear. **ExportedRoadmap** (`export.rs`) is all of it
+  as the written plan that a new roadmap can be made of. A guide that changed meanwhile is joined, as a step's long texts
+  are. The library takes no command that writes in its own scope (`roadmap.recolourKind`), so a recolored kind and the
+  steps that wear it are plain writes of one gesture, and a step that the phone has not received keeps its hue.
 - **StepDrafts** (`step/draft.rs`): what was typed on the pages of a roadmap's steps and not saved, in the device row
   `stepDrafts:<roadmap>`. It lies there and not with Android's saved state, which has a limit, and not in `phone.db`, which
   another transaction writes: a save lets go of the words in the same gesture that writes them, and a delete can say that

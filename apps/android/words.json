@@ -501,5 +501,54 @@
       "pt-BR": "Nenhum app aqui abre este link.",
       "ru": "Здесь нет приложения, которое откроет эту ссылку."
     }
+  },
+  {
+    "android": "Add guide",
+    "iphone": "Add Guide",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Add kind",
+    "iphone": "Add Kind",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Delete kind",
+    "iphone": "Delete Kind",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Edit kinds…",
+    "iphone": "Edit Kinds…",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Newest first",
+    "iphone": "Newest First",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Oldest first",
+    "iphone": "Oldest First",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Roadmap order",
+    "iphone": "Roadmap Order",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "The file couldn’t be saved.",
+    "iphone": "Export",
+    "why": "On the iPhone the system’s own sheet writes the file and tells of a failure.",
+    "words": {
+      "bn": "ফাইলটা সেভ করা গেল না।",
+      "de": "Die Datei ließ sich nicht sichern.",
+      "es": "No se pudo guardar el archivo.",
+      "fr": "Impossible d’enregistrer le fichier.",
+      "id": "File-nya nggak bisa disimpan.",
+      "pt-BR": "Não deu para salvar o arquivo.",
+      "ru": "Не получилось сохранить файл."
+    }
   }
 ]

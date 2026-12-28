@@ -29,6 +29,8 @@ import works.windmill.design.acts.IconButton
 import works.windmill.design.over.BottomSheet
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuChoice
+import works.windmill.design.over.MenuDivider
+import works.windmill.design.over.MenuItem
 import works.windmill.design.over.SheetHead
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
@@ -37,6 +39,7 @@ import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
+import works.windmill.roadmap.AboutPage
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.StepList
@@ -57,7 +60,7 @@ import works.windmill.roadmap.stepTitle
 fun StepDetails(step: String, roadmap: OpenRoadmap, work: RoadmapWork, pages: RoadmapPages) {
     val edit = openStep(roadmap, step, work, onGone = { pages.forgetStep(step) })
     val details = pages.open.details
-    val isOpen = details != null && details.list == null
+    val isOpen = details != null && details.list == null && pages.open.about == null
     var closesWhenSaved by remember { mutableStateOf(false) }
 
     LaunchedEffect(closesWhenSaved, edit.isSaving) {
@@ -81,7 +84,7 @@ fun StepDetails(step: String, roadmap: OpenRoadmap, work: RoadmapWork, pages: Ro
             val page = edit.page ?: return@Column
 
             NameRow(edit, work.store.limits.stepTitle, onNext = save)
-            KindRow(page, roadmap) { work.change(roadmap.id, step, it) }
+            KindRow(page, roadmap, onKinds = { pages.openAbout(AboutPage.Kinds) }) { work.change(roadmap.id, step, it) }
             if (roadmap.counts.total > 1) {
                 DoorRow(R.string.requires, under = names(page.requires)) { pages.openList(StepList.Requires) }
                 DoorRow(R.string.opens, under = names(page.opens)) { pages.openList(StepList.Opens) }
@@ -134,7 +137,7 @@ private fun NameRow(edit: StepEdit, longest: Int, onNext: () -> Unit) {
 }
 
 @Composable
-private fun KindRow(page: StepPage, roadmap: OpenRoadmap, onChange: (StepChange) -> Unit) {
+private fun KindRow(page: StepPage, roadmap: OpenRoadmap, onKinds: () -> Unit, onChange: (StepChange) -> Unit) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     val worn = page.step.row.kind
 
@@ -165,6 +168,15 @@ private fun KindRow(page: StepPage, roadmap: OpenRoadmap, onChange: (StepChange)
                     tint = kind.hue.colour,
                 )
             }
+            MenuDivider()
+            MenuItem(
+                stringResource(R.string.edit_kinds),
+                onClick = {
+                    isOpen = false
+                    onKinds()
+                },
+                symbol = Design.drawable.palette,
+            )
         }
     }
 }

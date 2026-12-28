@@ -389,4 +389,44 @@
         <item quantity="other">Libera %1$s etapas</item>
     </plurals>
     <string name="words_not_saved">Não foi possível salvar. O que você escreveu continua aqui.</string>
+    <string name="add_guide">Adicionar guia</string>
+    <string name="add_kind">Adicionar tipo</string>
+    <plurals name="characters_left">
+        <item quantity="one">%1$s sobrando</item>
+        <item quantity="many">%1$s sobrando</item>
+        <item quantity="other">%1$s sobrando</item>
+    </plurals>
+    <plurals name="characters_over">
+        <item quantity="one">%1$s a mais</item>
+        <item quantity="many">%1$s a mais</item>
+        <item quantity="other">%1$s a mais</item>
+    </plurals>
+    <string name="color">Cor</string>
+    <string name="delete_kind">Excluir tipo</string>
+    <string name="edit_guide">Editar</string>
+    <string name="edit_kinds">Editar tipos…</string>
+    <string name="edit_kinds_list">Editar</string>
+    <string name="export">Exportar</string>
+    <string name="file_not_saved">Não deu para salvar o arquivo.</string>
+    <string name="from_above">%1$s · de cima</string>
+    <string name="guide">Guia</string>
+    <string name="guides">Guias</string>
+    <plurals name="guides_and_from_above">
+        <item quantity="one">Guias, +%1$s de cima</item>
+        <item quantity="many">Guias, +%1$s de cima</item>
+        <item quantity="other">Guias, +%1$s de cima</item>
+    </plurals>
+    <string name="in_use">Em uso</string>
+    <string name="in_use_by">Em uso por %1$s</string>
+    <string name="kinds">Tipos</string>
+    <string name="newest_first">Mais recentes primeiro</string>
+    <string name="no_guide_yet">Nenhum guia ainda</string>
+    <string name="oldest_first">Mais antigas primeiro</string>
+    <string name="order">Ordem</string>
+    <string name="roadmap_order">Ordem do roteiro</string>
+    <string name="stop_editing">OK</string>
+    <string name="up_to_six_kinds">Um roteiro tem até seis tipos.</string>
+    <string name="what_belongs_here">O que entra aqui?</string>
+    <string name="working_toward">Qual é o seu objetivo?</string>
+    <string name="worn_kinds_stay">Um tipo usado por etapas não pode ser removido.</string>
 </resources>

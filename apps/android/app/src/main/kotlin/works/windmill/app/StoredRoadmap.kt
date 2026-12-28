@@ -16,6 +16,7 @@ import works.windmill.core.HeldPaste
 import works.windmill.core.HeldPlan
 import works.windmill.core.HeldRoadmap
 import works.windmill.core.HeldRoadmaps
+import works.windmill.core.KindWearers
 import works.windmill.core.LandingStep
 import works.windmill.core.LinkChange
 import works.windmill.core.LinkedSide as StoredSide
@@ -25,6 +26,7 @@ import works.windmill.core.OpenedRoadmapState
 import works.windmill.core.PlanCounts
 import works.windmill.core.RoadmapAnswer
 import works.windmill.core.RoadmapCounts
+import works.windmill.core.RoadmapDetails as StoredDetails
 import works.windmill.core.RoadmapEnd as StoredEnd
 import works.windmill.core.RoadmapHue
 import works.windmill.core.RoadmapMade
@@ -33,6 +35,7 @@ import works.windmill.core.RoadmapRefusal
 import works.windmill.core.StepKind
 import works.windmill.core.StepLosses
 import works.windmill.core.StepMark
+import works.windmill.core.TypedKind
 import works.windmill.core.TypedStep
 import works.windmill.core.readPlan as readText
 import works.windmill.core.roadmapLimits
@@ -48,9 +51,12 @@ import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Ended
 import works.windmill.roadmap.kept.Excerpt
+import works.windmill.roadmap.kept.GuideAbove
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Kind
+import works.windmill.roadmap.kept.KindKey
 import works.windmill.roadmap.kept.Landing
+import works.windmill.roadmap.kept.LegendKind
 import works.windmill.roadmap.kept.Limits
 import works.windmill.roadmap.kept.LinkedSide
 import works.windmill.roadmap.kept.Listing
@@ -63,6 +69,9 @@ import works.windmill.roadmap.kept.Openers
 import works.windmill.roadmap.kept.Plan
 import works.windmill.roadmap.kept.PlannedStep
 import works.windmill.roadmap.kept.Refusal
+import works.windmill.roadmap.kept.RoadmapAbout
+import works.windmill.roadmap.kept.RoadmapChange
+import works.windmill.roadmap.kept.RoadmapFile
 import works.windmill.roadmap.kept.Rows
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepChoices
@@ -87,6 +96,9 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
             note = limits.noteLength.toInt(),
             subtask = limits.subtaskLength.toInt(),
             linkTitle = limits.linkTitleLength.toInt(),
+            guide = limits.guideLength.toInt(),
+            kindName = limits.kindNameLength.toInt(),
+            kindDescription = limits.kindDescriptionLength.toInt(),
         )
     }
 
@@ -240,14 +252,32 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
 
         override suspend fun steps(chosen: Chosen) = lane.ask { (chosen as StoredChosen).held.steps().toSet() }
 
-        override suspend fun rename(title: String) = done { it.renameRoadmap(held, wellFormed(title)) }
+        override suspend fun change(change: RoadmapChange) = done { stored(change, it) }
+
+        private fun stored(change: RoadmapChange, device: Device): RoadmapAnswer = when (change) {
+            is RoadmapChange.Rename -> device.renameRoadmap(held, wellFormed(change.title))
+            is RoadmapChange.WriteGuide -> device.writeGuide(held, storedTyped(change.words))
+            is RoadmapChange.MakeKind -> device.createKind(held, storedHue(change.hue), TypedKind(name = null, description = null))
+            is RoadmapChange.NameKind -> stored(change.kind, TypedKind(wellFormed(change.name), description = null), device)
+            is RoadmapChange.DescribeKind -> stored(change.kind, TypedKind(name = null, wellFormed(change.description)), device)
+            is RoadmapChange.RecolourKind -> {
+                val wearers = change.kind.id?.let(KindWearers::Kind) ?: KindWearers.Hue(storedHue(change.kind.hue))
+                device.recolorKind(held, wearers, storedHue(change.hue))
+            }
+            is RoadmapChange.DeleteKind -> device.deleteKind(held, change.id)
+        }
+
+        private fun stored(kind: KindKey, words: TypedKind, device: Device): RoadmapAnswer {
+            val id = kind.id ?: return device.nameHue(held, storedHue(kind.hue), words)
+            return device.changeKind(held, id, words)
+        }
 
         override suspend fun readPlan(text: String): Plan? = lane.ask { held.readPasted(wellFormed(text))?.let(::StoredPaste) }
 
         override suspend fun add(plan: Plan) = end(lane.ask { it.pasteSteps(held, (plan as StoredPaste).held) }) { made ->
             when (made) {
                 is RoadmapMade.Steps -> made.ids
-                is RoadmapMade.Roadmap, RoadmapMade.Nothing -> emptyList()
+                is RoadmapMade.Roadmap, is RoadmapMade.Kind, RoadmapMade.Nothing -> emptyList()
             }
         }
     }
@@ -257,7 +287,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
             when (made) {
                 is RoadmapMade.Roadmap -> made.id
                 is RoadmapMade.Steps -> made.ids.single()
-                RoadmapMade.Nothing -> null
+                is RoadmapMade.Kind, RoadmapMade.Nothing -> null
             }
         }
 
@@ -303,6 +333,11 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         override suspend fun board(query: BoardQuery) = lane.ask { StoredBoard(held.board(storedQuery(query)), kindByHue) }
 
         override suspend fun page(step: String) = lane.ask { held.stepPage(step)?.let { shownPage(it, kindByHue) } }
+
+        override suspend fun about() = lane.ask { held.details()?.let(::shownAbout) }
+
+        override suspend fun exported(shownName: String) =
+            lane.ask { held.exported(wellFormed(shownName))?.let { RoadmapFile(it.name, it.text) } }
 
         override suspend fun choices(step: String, side: LinkedSide, words: String, leading: List<String>): StepChoices? {
             val stored = when (side) {
@@ -400,6 +435,17 @@ private fun shownListing(held: ListedRoadmap) = Listing(held.id, held.title?.ifB
 
 private fun shownCounts(held: RoadmapCounts) = Counts(held.done.toInt(), held.total.toInt())
 
+private fun shownAbout(held: StoredDetails) = RoadmapAbout(
+    isOwned = held.isOwnedByStep,
+    guide = held.guide,
+    above = held.guidesAbove.map { GuideAbove(it.title.ifBlank { null }, it.text) },
+    kinds = held.kinds.map {
+        val kind = Kind(shownHue(it.hue), it.name.ifBlank { null })
+        LegendKind(it.id, kind, it.description, it.steps.toInt(), it.isRemovable)
+    },
+    nextHue = held.nextHue?.let(::shownHue),
+)
+
 private fun shownKind(held: StepKind) = Kind(shownHue(held.hue), held.name.ifBlank { null })
 
 internal fun shownRow(held: BoardStep, kinds: Map<Hue, Kind>) = StepRow(
@@ -469,11 +515,11 @@ private fun storedHue(hue: Hue): RoadmapHue = when (hue) {
 internal fun shownRefusal(refusal: RoadmapRefusal): Refusal = when (refusal) {
     is RoadmapRefusal.Full -> Refusal.Full
     RoadmapRefusal.KeepsStart -> Refusal.KeepsOneStart
-    is RoadmapRefusal.StepGone, is RoadmapRefusal.OpensRoadmap, RoadmapRefusal.OwnedByStep, is RoadmapRefusal.HueWorn,
+    is RoadmapRefusal.StepGone, is RoadmapRefusal.KindGone, is RoadmapRefusal.KindWorn, is RoadmapRefusal.OpensRoadmap, RoadmapRefusal.OwnedByStep, is RoadmapRefusal.HueWorn,
     is RoadmapRefusal.ClosesLoop, RoadmapRefusal.LinksFull,
     -> Refusal.ChangedElsewhere
     is RoadmapRefusal.Overtaken -> Refusal.Overtaken
-    RoadmapRefusal.Loop, is RoadmapRefusal.Name, is RoadmapRefusal.KindText, is RoadmapRefusal.StepName,
+    RoadmapRefusal.Loop, is RoadmapRefusal.Name, is RoadmapRefusal.Guide, is RoadmapRefusal.KindText, is RoadmapRefusal.StepName,
     is RoadmapRefusal.StepDescription, is RoadmapRefusal.StepIcon, is RoadmapRefusal.StepLinks,
     is RoadmapRefusal.PageText, RoadmapRefusal.NoAddress,
     -> Refusal.Unfit
