@@ -404,6 +404,15 @@ impl OutboxEntry {
         Ok((RecordName::new(type_name, id), scope))
     }
 
+    // The scope an entry writes, by the search key a walk of the queue's index met the entry at. No body is read for it.
+    pub fn met_writing(met_at: &SearchKey) -> Result<ScopeRef, BodyError> {
+        let scope = "the scope an entry writes, which the search key of one ends with";
+        let [_, _, KeyPart::Text(written)] = met_at.parts() else {
+            return Err(KeyError::new(Self::TABLE, 2, scope).into());
+        };
+        ScopeRef::new(written).map_err(|_| KeyError::new(Self::TABLE, 2, scope).into())
+    }
+
     // What the keys of an entry's two bodies begin with, and no other key does.
     pub fn key(handle: &Handle, local_id: &LocalId) -> Vec<KeyPart> {
         vec![

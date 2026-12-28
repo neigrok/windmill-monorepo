@@ -189,8 +189,9 @@ fn a_process_that_ends_between_two_turns_of_an_answer_is_told_the_rest_of_it_aga
     assert_eq!([queued(&next, "sent"), queued(&next, "acked")], [0, 40]);
     assert_eq!(acked_through(&next), Some(40));
 
-    let scopes: Vec<String> = last.next().acked().iter().map(|scope| scope.to_string()).collect();
-    assert_eq!(scopes, ["self/probe"]);
+    let wanted = last.instance().unwrap().puller().wanted().iter();
+    let wanted: Vec<String> = wanted.map(|scope| scope.to_string()).collect();
+    assert_eq!(wanted, ["self/probe"]);
     assert_eq!(push(&mut next, 5), None);
 }
 

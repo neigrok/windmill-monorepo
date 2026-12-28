@@ -269,7 +269,7 @@ impl StepHost for MemoryHost<'_> {
         // An answer of the server's may take more turns than one, each with the instance the one before answered.
         let mut turns = 1;
         while decided.next().again() && call.goes_on_after(turns) {
-            decided = self.decide_step(call, None)?;
+            decided = self.decide_step(&call.next_turn(), None)?;
             turns += 1;
         }
 

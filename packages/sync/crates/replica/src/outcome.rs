@@ -13,6 +13,7 @@ use crate::hooks::questions::Question;
 use crate::identity::IdKind;
 use crate::instance::actor::EngineActor;
 use crate::instance::open::OpenScope;
+use crate::instance::puller::PageOutcome;
 use crate::instance::sender::{RegistryStop, ServerAsk};
 use crate::instance::value::Instance;
 use crate::lineage::signed_out_work::{RecordCount, SignedOutWork};
@@ -105,6 +106,13 @@ impl Decided {
         Self { next, ..self }
     }
 
+    // When the next pull is due, as the instance it answers says; nothing of one that answers none.
+    pub(crate) fn with_pull_due(self) -> Self {
+        let due = self.instance.as_ref().and_then(Instance::pull_due);
+        let next = self.next.clone().with_pull(due);
+        Self { next, ..self }
+    }
+
     pub(crate) fn with_events(self, events: Vec<Event>) -> Self {
         Self { events, ..self }
     }
@@ -191,6 +199,8 @@ pub enum Telemetry {
     PushMalformed,
     // An entry was refused whose origin's notice is gone, so it has one of its own.
     OrphanOriginGone,
+    // The rows of a scope are not the server's, by their digest: the kind of the scope, and where the two were held together.
+    DigestMismatch { kind: &'static str, seq: u64 },
 }
 
 impl Telemetry {
@@ -209,6 +219,10 @@ impl Telemetry {
                 .count("skipped", *skipped),
             Self::StoreCleared => ObjectBuilder::new().str("event", "sync-store-cleared"),
             Self::PushMalformed => ObjectBuilder::new().str("event", "sync-push-malformed"),
+            Self::DigestMismatch { kind, seq } => ObjectBuilder::new()
+                .str("event", "sync-digest-mismatch")
+                .str("kind", kind)
+                .count("seq", *seq),
             Self::OrphanOriginGone => ObjectBuilder::new().str("event", "sync-orphan-origin-gone"),
         };
         Canonical::new(&word.object())
@@ -219,6 +233,7 @@ impl Telemetry {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StoreChange {
     records: Vec<(ScopeRef, BTreeSet<RecordName>)>,
+    scopes: Vec<ScopeRef>,
     rows: BTreeMap<Box<str>, BTreeSet<Box<str>>>,
     entries: Vec<LocalId>,
     ended: Vec<EndedEntry>,
@@ -230,6 +245,7 @@ impl StoreChange {
     pub(crate) fn new() -> Self {
         Self {
             records: Vec::new(),
+            scopes: Vec::new(),
             rows: BTreeMap::new(),
             entries: Vec::new(),
             ended: Vec::new(),
@@ -238,12 +254,24 @@ impl StoreChange {
     }
 
     pub(crate) fn with_record(mut self, scope: &ScopeRef, name: &RecordName) -> Self {
+        if self.scopes.contains(scope) {
+            return self;
+        }
         let named = self.records.iter_mut().find(|(named, _)| named == scope);
         match named {
             Some((_, records)) => {
                 records.insert(name.clone());
             }
             None => self.records.push((scope.clone(), BTreeSet::from([name.clone()]))),
+        }
+        self
+    }
+
+    // Every record of a scope may be drawn otherwise, each it held before and each it holds now.
+    pub(crate) fn with_scope(mut self, scope: &ScopeRef) -> Self {
+        self.records.retain(|(named, _)| named != scope);
+        if !self.scopes.contains(scope) {
+            self.scopes.push(scope.clone());
         }
         self
     }
@@ -290,6 +318,11 @@ impl StoreChange {
         &self.records
     }
 
+    // The scopes that were replaced whole, or forgotten, of which no record is named: whoever observes one reads it anew.
+    pub fn scopes(&self) -> &[ScopeRef] {
+        &self.scopes
+    }
+
     // The keys of the device rows that were written or deleted, by their product.
     pub fn rows(&self) -> &BTreeMap<Box<str>, BTreeSet<Box<str>>> {
         &self.rows
@@ -313,6 +346,7 @@ impl StoreChange {
     // Whether it names nothing: a host then tells nobody.
     pub fn is_empty(&self) -> bool {
         self.records.is_empty()
+            && self.scopes.is_empty()
             && self.rows.is_empty()
             && self.entries.is_empty()
             && self.ended.is_empty()
@@ -332,6 +366,10 @@ impl StoreChange {
                 .json("records", Json::Array(records.collect()))
                 .object()
         });
+        let whole = self
+            .scopes
+            .iter()
+            .map(|scope| ObjectBuilder::new().str("scope", &scope.to_string()).object());
         let rows = self.rows.iter().map(|(product, row_keys)| {
             let row_keys = row_keys.iter().map(|row_key| Json::String(row_key.clone()));
             ObjectBuilder::new()
@@ -344,7 +382,7 @@ impl StoreChange {
         let notices = self.notices.iter().map(|scope| Json::String(scope.to_string().into()));
 
         let change = ObjectBuilder::new()
-            .json("scopes", Json::Array(scopes.collect()))
+            .json("scopes", Json::Array(scopes.chain(whole).collect()))
             .json("rows", Json::Array(rows.collect()))
             .json("entries", Json::Array(entries.collect()))
             .json("ended", Json::Array(ended.collect()))
@@ -378,6 +416,9 @@ pub enum DecidedAnswer {
     // The body of a push its host sends; none where nothing is to be sent, or nothing may be now.
     Push(Option<PushRequest>),
     PushTaken(PushTaken),
+    // The body of a pull its host sends; none where nothing is to be pulled, or nothing may be now.
+    Pull(Option<Canonical>),
+    Pulled(PullTaken),
     Greeted(Greeting),
 }
 
@@ -420,6 +461,33 @@ pub enum PushTaken {
     Halved(usize),
     // The server takes no request of this build any more.
     Upgrade,
+}
+
+// How far the answer to a pull was taken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PullTaken {
+    // What became of each page it brought, in the answer's order, as far as the turns so far went.
+    Pages(Vec<(ScopeRef, PageOutcome)>),
+    // It was asked for another replica than the active one, and nothing of it is taken.
+    OfAnother,
+    // The server takes no request of this build any more.
+    Upgrade,
+}
+
+impl PullTaken {
+    pub fn to_json(&self) -> Json {
+        match self {
+            Self::Pages(outcomes) => {
+                let outcomes = outcomes.iter().map(|(scope, outcome)| {
+                    let page = ObjectBuilder::new().str("outcome", outcome.name());
+                    page.str("scope", &scope.to_string()).object()
+                });
+                Json::Array(outcomes.collect())
+            }
+            Self::OfAnother => Json::Null,
+            Self::Upgrade => ObjectBuilder::new().str("stopped", "upgrade").object(),
+        }
+    }
 }
 
 // Whether a hello leaves the store free to ask on.
@@ -471,6 +539,9 @@ impl DecidedAnswer {
             }
             Self::Done(done) => Canonical::new(&Json::Bool(*done)),
             Self::Push(Some(request)) => request.body().clone(),
+            Self::Pull(Some(body)) => body.clone(),
+            Self::Pull(None) => Canonical::new(&Json::Null),
+            Self::Pulled(taken) => Canonical::new(&taken.to_json()),
             Self::Push(None) | Self::PushTaken(PushTaken::Whole) => Canonical::new(&Json::Null),
             Self::PushTaken(PushTaken::Halved(limit)) => {
                 Canonical::new(&ObjectBuilder::new().count("limit", *limit as u64).object())
@@ -873,7 +944,7 @@ pub struct Next {
     keyed_through: Option<Key>,
     again: bool,
     ask: Option<ServerAsk>,
-    acked: BTreeSet<ScopeRef>,
+    pull: Option<u64>,
 }
 
 impl Next {
@@ -885,7 +956,7 @@ impl Next {
             keyed_through: None,
             again: false,
             ask: None,
-            acked: BTreeSet::new(),
+            pull: None,
         }
     }
 
@@ -900,8 +971,8 @@ impl Next {
         Self { ask, ..self }
     }
 
-    pub(crate) fn with_acked(self, acked: BTreeSet<ScopeRef>) -> Self {
-        Self { acked, ..self }
+    pub(crate) fn with_pull(self, pull: Option<u64>) -> Self {
+        Self { pull, ..self }
     }
 
     pub(crate) fn with_send(mut self, outbound: Outbound) -> Self {
@@ -945,9 +1016,9 @@ impl Next {
         self.ask
     }
 
-    // The scopes in which the server accepted what a push carried: what it made of them comes with their next pull.
-    pub fn acked(&self) -> &BTreeSet<ScopeRef> {
-        &self.acked
+    // The instant of the monotonic clock from which its host asks for the next pull; none while one is out and while there is none to make. It holds for whatever answered an instance, in place of what was said before.
+    pub fn pull(&self) -> Option<u64> {
+        self.pull
     }
 }
 
@@ -984,6 +1055,11 @@ pub struct Prepared {
 impl Prepared {
     pub(crate) fn new(instance: Instance, next: Next) -> Self {
         Self { instance, next }
+    }
+
+    pub(crate) fn with_pull_due(self) -> Self {
+        let next = self.next.with_pull(self.instance.pull_due());
+        Self { next, ..self }
     }
 
     pub fn instance(&self) -> &Instance {

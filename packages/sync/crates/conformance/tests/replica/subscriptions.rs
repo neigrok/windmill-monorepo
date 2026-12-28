@@ -98,7 +98,8 @@ fn a_tree_not_found_is_asked_for_again_with_its_overlay_and_one_known_gone_stays
         by_calls.instance().canonical().as_str(),
         concat!(
             r#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[{"holders":2,"scope":"tree/b_00000001"},{"holders":1,"scope":"tree/b_00000002"},"#,
-            r#"{"holders":1,"scope":"tree/b_00000003"}],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
+            r#"{"holders":1,"scope":"tree/b_00000003"}],"peers":[]},"presence":{"present":true},"#,
+            r#""puller":{"asleep":false,"awaiting":[],"every":false,"faults":{"runs":[]},"joined":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0},"wanted":["tree/b_00000001","self/overlay/b_00000001","tree/b_00000003"]},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
         )
     );
     assert_eq!(by_calls.most_rounds().get("subscribe"), Some(&2));
@@ -144,7 +145,7 @@ fn a_decision_answers_the_instance_its_call_carried_so_a_post_prepared_between_i
     let store = MemoryStore::new();
     let started = Instance::new(starting_actor());
     let subscribe = Subscribe::new(opened("tree/b_00000001"), started.clone());
-    let call = Call::new(Request::Subscribe(subscribe));
+    let call = Call::new(Request::Subscribe(Box::new(subscribe)));
     let peer_said = Heard::Peer(PeerPost::Scopes {
         tab: TabId::new("first tab"),
         scopes: vec![opened("tree/b_00000002")],
@@ -345,7 +346,7 @@ fn over_every_corpus_device_the_door_opens_scopes_and_answers_the_subscription_s
         }
     }
 
-    // The devices each call stopped at, by the table of the body it could not read. A subscribe reads a replica's meta and what it knows of a scope; the set reads the governing type's rows and the whole queue too, and no row of another type: one of those that does not decode stops a view of its scope and not the set.
+    // The devices each call stopped at, by the table of the body it could not read. A subscribe reads a replica's meta and what it knows of a scope; the set reads the governing type's rows and what is queued for them too, and no row or entry of another type: one of those that does not decode stops a view of its scope and not the set.
     let by_table = |stopped: &BTreeSet<(&str, String)>| {
         let tables = Table::ALL.into_iter().map(|table| {
             let places = stopped.iter().filter(|(found, _)| *found == table.name());
@@ -354,7 +355,7 @@ fn over_every_corpus_device_the_door_opens_scopes_and_answers_the_subscription_s
         tables.filter(|(_, places)| *places > 0).collect::<Vec<(&str, usize)>>()
     };
     assert_eq!((devices, subscribed, gone), (1370, 661, 38));
-    assert_eq!(followed, [3154, 3334]);
+    assert_eq!(followed, [3160, 3340]);
     assert_eq!(by_table(&unopened), [("ReplicaMeta", 2)]);
-    assert_eq!(by_table(&unread), [("ReplicaMeta", 2), ("OutboxEntry", 2)]);
+    assert_eq!(by_table(&unread), [("ReplicaMeta", 2)]);
 }

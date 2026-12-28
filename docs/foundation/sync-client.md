@@ -626,17 +626,17 @@ The lists are closed enums. A request that is one corpus client step has that st
 | `decide`, from a gesture | `commit`, `commitAct`, `release`, `releaseAll`, `releaseDue`, `undo`, `requestInverse`, `releaseReversibleAct`, `dismiss`, `subscribe`, `unsubscribe`, `reconcile`, `dropDeviceRows` |
 | `decide`, from the lifecycle | `engineStart`, `beginSignIn`, `askSignIn`, `signIn`, `cancelSignIn`, `signOut`, `discardUnsent`, `reidentify`, `epochChange`, `cleanup` (rows a transaction took out of every view, engine.md §2.5), and the six of the next table |
 | `decide`, for the sender and the puller | `push` and `pull`: each names the next request and answers its body, ready to send; `pushResponse` and `hello`: what the server answered |
-| `decide`, steps a `next` names | one chunk of a page with the rows it takes, one settling slice, a frame, `releaseJoined` |
+| `decide`, the turns of one answer | `pullResponse`, called again while `next.again`: a chunk of a page's rows, a slice of its settling or a sweep in each. A frame (step 7's B) |
 | `decide`, for the proof | `seedDevice`: a canonical device written through the batch, into an empty store only (§9) |
 | `read` | the queries of §3.6; `view` (drawn, stored), `notices`, `subscriptions`, `undoOffers`, `readInverseResult`, `anonCount`, `anonymousRecords`, `countedWrites`, the sign-in questions and the sign-out counts, `freshness`, `pulledSinceStart`, `settledHolder`, `sessionAccount`, `cleanupOwed`, `standing` (where the store stands in an account change), `status`, `due`, `device` (the canonical device) |
-| `prepare` | a pull answered (status and body), a live frame, the socket opened or closed, a kick of the sender, a push or a hello that has no answer with `liveHint`, a timer that fired, a step that did not commit, what another tab said (engine.md §7.8), what `due` answered, and what the page or the app saw: visible, online, leaving, restored, leader or not |
+| `prepare` | a pull without an answer, what wakes the puller, a live frame, the socket opened or closed, a kick of the sender, a push or a hello that has no answer with `liveHint`, a timer that fired, a step that did not commit, what another tab said (engine.md §7.8), what `due` answered, and what the page or the app saw: visible, online, leaving, restored, leader or not |
 
 A decision names its own wakes: a commit its hold's deadline; a release, a numbering and a batch of results
 the next hold and whether a push is due. What another tab wrote, a tab learns from `due`: a `read` of the first
 hold, the sender's next entry and `pushRetryAt`, made when a `changed` arrives. The host hands its answer to
 `prepare`, which only brings a wake forward: a stale answer wakes a tab early, and no tab takes the writer
-because another one wrote. A chunk takes the rows its request names, and the host sizes it from how long its
-last chunk held the writer: engine.md §2.5 leaves the count to the implementation.
+because another one wrote. A chunk of a pulled page takes 64 rows and a slice of its settling 32 entries, by
+`Limits`: engine.md §2.5 leaves the count to the implementation. A host that measured longer turns may set fewer.
 `dismiss` takes one notice or several, each once (as built, step 5's N), and answers for each, in the order it
 names them, whether the active replica holds it (engine.md D-17): true for one it holds, dismissed already or
 not, and false for one it does not hold or that does not decode, which is no failure. It writes the notices it
@@ -672,8 +672,8 @@ an answer means, what is tried again and when.
 - **What `prepare` hears of it** is `kick`, that there may be something to send or the server may be back, and
   `unanswered`, with `live` and 8 random bytes, that the request that was out has no answer. Both read no store.
 - **`next` names one thing to ask**, `helloAt` or `pushAt`, the instant of the monotonic clock from which on, and
-  none while a push is out. It replaces what the host had armed. `next.acked`, in the last turn of an answer, names
-  the scopes whose entries it acked, each once, which the puller reads (step 7).
+  none while a push is out. It replaces what the host had armed. The scopes whose entries an answer acked are pulled
+  next: its last turn leaves them with the puller, in the instance.
 - **A server that takes no push at all** (a 400 to every one, a fault of its own release, or a 413 of a proxy whose
   limit is too small) is taken at its word, as the law says: a push is halved until one entry goes alone, and that entry
   ends refused, `invalid` or `too-large`, in a notice with what hangs on it. **The next push then waits** (engine.md
@@ -690,7 +690,7 @@ an answer means, what is tried again and when.
   - It ends at most five minutes after the server is mended, also with a live channel open.
   - Each 400 reports `sync-push-malformed`, so whoever runs the service hears of it with the first one.
   - **Today's web and iPhone engines have no such wait** and still drain at once. The web's calls the reference's
-    `SenderWait` but not what this adds to it, and takes the replica's with step 12.
+    `SenderWait` but not what this adds to it (`RequestWait` here), and takes the replica's with step 12.
 - **The sender's part of the instance** is memory alone: whether the hello is awaited, the wait, how often it
   failed and how many lone entries were refused in a row, the halved limit, and the push that is out: its replica, its first number, its count and how far its answer
   is taken. A new process starts without it and loses a backoff, never an entry.
@@ -728,11 +728,61 @@ rounds: the replicas' metas, then the one or two `KnownScope` records by their k
 counts the holder and writes nothing. A scope known gone is counted and told to the other tabs like any other,
 where today's engine leaves it out of what it tells: its holder still lets go once, and nothing follows it,
 since the set leaves out every scope the replica knows the end of. The decision does not read the subscription
-set, and its `next` names no pull before step 7 builds one.
+set: it leaves the scope with the puller, and `next` says when to pull (**Pulling**).
+
+**Pulling** (as built, step 7's A). Two requests and two things heard, beside `reconcile` and `unsubscribe`. The
+replica decides which scopes are read, from where, in which order, what a page means and when to ask again.
+
+- **`pull`** takes the app's version and `moment`, and answers the body to post, or none. Each run that has anything to
+  look for reads the subscription set first and lets go of what the replica holds outside it (engine.md §7.9). It then
+  names at most 16 scopes: those wanted, and those that joined the set since the last run. A tree whose record is still
+  to be sent waits until something was. A scope that a command's answer waits for goes alone, so that its fault is told
+  from another's. It answers none before the hello, while the account is signed out for its server, under a stop, and
+  while a pull is out.
+- **`PullAnswer`** is the answer's bytes read once, off the store: the envelope, where each row stands, and whether each
+  row reads. A page with a row that does not read is not taken, and the pages beside it are.
+- **`pullResponse`** takes the app's version, that answer, `live`, `moment` and a backoff's 8 random bytes. It is called
+  again, with the instance the last one answered, while `next.again`: first the clock, the account and the epoch, then
+  64 rows or 32 settled entries a turn. A page's cursor is written with its last rows, and a boot over rows a view reads
+  is staged beside them until then. So a view never shows some of each.
+- **Each turn holds to what was so when the pull went**: the replica, the epoch, the scope in the set, its cursor. Where
+  one moved, by a sign-in, a restored server or another tab, the rest of the page is let go of and the scope is asked
+  for again from where it stands.
+- **What a person wrote and has not sent** is in the queue, which no page writes. It is drawn over every row that
+  comes, and a gesture between two turns is decided over the rows that are in by then.
+- **A process that ends between two turns** leaves the old cursor and so a page that is asked for again. Rows already
+  written are written the same again, and those staged go with the next boot. Nothing half read counts as read. If the
+  cursor was in and some of the entries it covers were not yet let go of, the next pull lets them go. If the server
+  was restored in between, they are sent to it again, once.
+- **What a phone holds in memory** while it pulls is the body once, 8 bytes for each row, and the rows of the one turn.
+  The answer is never held parsed. The server's bound for an answer is 8 MB, so the highest is some 8.3 MB for 40,000
+  rows. Nothing of it is on disk before its turn: when Android ends the process, the rows not yet written are asked for
+  again. Through the door the bytes are read once each turn, which the web's step has to settle.
+- **`next.pull`** is the instant from which the next `pull` is due, or none. With nobody to call it the puller looks
+  again five minutes after an answer, and only while a person is there.
+- **One place is left for the journal** (step 4's J): `Work::end_scope`, through which a `gone`, a `not-found` or a
+  board's death ends a scope. The journal drops there what it holds of the scope. An entry that settles asks nothing of
+  it (engine.md §2.5), nor does a scope that only left the subscription set.
+
+**What a host does to pull, exactly,** beside what it does to send and in the same lane:
+
+1. It obeys the last `next` that came: at the instant `next.pull` names, or at once where it has passed, it calls
+   `pull`. None means none is due. A timer it had armed for an earlier one it lets go of.
+2. It posts the bytes `pull` answered as they are, one pull at a time, a push beside it or not, and reads the clocks
+   before and after. It makes the `PullAnswer` of the status and the whole body on another thread than the store's lane.
+3. It calls `pullResponse` with it, and again while `next.again`. Each turn queues in the lane behind what came
+   meanwhile, so a person's write waits for one turn and not for the answer. It never asks for the next turn before the
+   last one ended, and never holds the lane while the network works.
+4. A pull that failed, that timed out, or whose answer was refused `unread-answer`, it gives up for good and says
+   `pullUnanswered`. An answer that comes after that it drops.
+5. It says `woken` when the app comes to the front, when the network is back, when a credential was renewed and when
+   the account changed. Each scope is then read again from its cursor, which costs one request where nothing moved.
+6. It says `subscribe` as a screen opens a tree and `unsubscribe` as it closes it, once each.
+7. It forwards `telemetry`. A scope that `change.scopes` names was replaced whole and is read again whole.
 
 Holders are a count for each scope, as the corpus's `unsubscribe` has it, and not the identity of a holder: that
 a holder lets go once is its handle's guarantee, in the host's shell. An `unsubscribe` with no holder left
-changes nothing (step 7). Today's engine guards one race by an opening's identity: every holder gone before the
+changes nothing. Today's engine guards one race by an opening's identity: every holder gone before the
 subscribe resolved. Here it cannot be written, since the holder is counted in the decision's own turn and a
 later `unsubscribe` queues behind it (§4).
 
@@ -994,7 +1044,7 @@ in-memory state; none of it is a copy of the store.
 | `presence` | visible, online, reachable, leader, leaving, whether another tab is visible, and whether anybody is present: what the host last reported | `visible`, `online`, `unreachable`, the leadership and its `anyVisible()` | §7.4, §7.8 |
 | `open` | the trees this tab holds open, each with its holders, and those the other tabs hold | `openings`, `openScopes`, `peerScopes` | §7.8, §7.9 |
 | `sender` | the local ids of the entries in the push that is out, its backoff, the limit a too-large push set, the hello's retry | `sending`, `wait`, `pushLimit`, `helloRetryAt` | §7.4 |
-| `puller` | its backoff, the scopes to pull, those to pull alone, those in flight and the frames that wait for them, those pulled to their head since the start, whether the last pull was a batch | `pullWait`, `pullDirty`, `repullSolo`, `pullInFlight`, `deferredFrames`, `pulledWhole`, `batchPulledLast` | §7.5, §7.7, §7.9 |
+| `puller` | its backoff, the scopes to pull and those that wait for their record's create, the set as last reconciled, the pull that is out with how far its answer is taken, when it looks again uncalled. With step 7's B and C: the frames that wait for a pull, and the scopes pulled to their head since the start | `pullWait`, `pullDirty`, `repullSolo`, `pullInFlight`, `deferredFrames`, `pulledWhole`, `batchPulledLast` | §7.5, §7.7, §7.9 |
 | `gate` | a registry stop and its backoff | `registryGate.js` | §2.4 |
 | `live` | `Closed`, or `Open` with the scopes the socket follows, `Following` | `live.following` | §7.5 |
 | `doubts` | the doubts | `doubts` | §7.9 |
@@ -2295,9 +2345,9 @@ and it is a projection until step 9 of §12 builds the module.
   phases, the session and telemetry, brought it to 432.4 KB: 7.9 KB for some
   1,270 lines, 6 KB for each 1,000. That is past the budget. Step 6's A, the sender, brought it to 508.6 KB: 76.2 KB
   for some 4,800 lines, 16 KB for each 1,000. Its B, what a product adds, brought it to 538.8 KB: 30.2 KB for
-  some 1,230 lines, 24 KB for each 1,000, the dearest rate so far, with step 7 and the journal's part
-  of an answer unwritten. Step 5b, one account change over several stores, brought it to 541.9 KB.
-  Step 7b, the act and the readers, brought it to 560.0 KB: 18 KB.
+  some 1,230 lines, 24 KB for each 1,000, the dearest rate so far. Step 5b, one account change over several stores,
+  brought it to 541.9 KB. Step 7b, the act and the readers, brought it to 560.0 KB: 18 KB. Step 7's A, pulling, brought
+  it to 602.5 KB: 42.5 KB. The live channel, the forgetting and the journal's part of an answer are unwritten.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
   pieces about 570: past the budget at either. One small piece is thin ground for a rate: the second stood at
@@ -2365,6 +2415,27 @@ and it is a projection until step 9 of §12 builds the module.
   does not know. They come once in a long absence and are a stated limit: on a phone several times slower a gesture
   made in that moment may wait a second or more. The lever, unused, is a law that lets them stop midway. A push reads every answered
   entry for the births a join only guessed, 12 µs each: its lever is a search key for those alone.
+- **What the puller holds the store for, turn by turn.** Measured by hand with `pulling_costs.rs`, a release build over
+  SQLite on a laptop (M3 Pro, eleven cores) that was building other things, at a load of 12 to 38:
+
+  | What | Turns | The longest | All |
+  |---|---|---|---|
+  | 20,000 rows over an empty scope | 315 | 3.4 to 4.5 ms | 0.31 s |
+  | 20,000 rows read anew over as many, staged | 628 | 3.9 to 17 ms | 0.45 s |
+  | 20,000 rows that moved, over as many | 315 | 3.6 to 14 ms | 0.36 to 0.5 s |
+  | 2,000 answered entries a page covers | 65 | 5 ms | 0.13 s |
+  | The `pull` that asks, beside a year of rows | 1 | 0.6 ms | |
+  | The `pull` that asks, with 50 boards and 100 unsent | 1 | 2.2 ms | |
+  | With 500 boards and 100 unsent | 1 | 16 ms at best, 28 at worst | |
+  | With 50 boards and 6,000 unsent | 1 | 15 ms at best, 23 at worst | |
+  | With 500 boards and 6,000 unsent | 1 | 29 ms at best, 32 to 45 often, 114 once | |
+
+  The 4 MB of the first answer are read off the store in 40 to 60 ms. A person's write beside a year of rows waited
+  12 ms at worst over three runs, and took 0.3 ms alone at best.
+
+  The last three rows may hold a write longer than 16 ms. The boards' rows are decoded again in each round of the turn,
+  and the queue's 6,000 search keys are walked for the scopes they name. The levers are fewer rounds, and a turn of its
+  own for reconciling the set, before the one that asks.
 - **Keys named by the thousand cost their logarithm.** That Delete names 5,000 records by their keys, so the
   library's own work over them is held by counts, in `slice.rs`: named keys are a set by their type, what one
   evaluation lacks by name leaves as one selection however many keys it is, and its one answer tells of each
@@ -2468,7 +2539,7 @@ claimed and nothing is skipped in silence.
 | 5 | **The lifecycle.** Engine start, told whether anybody is present (§3.7), which makes the first instance with its actor (§4), with the store's mark of the registry its keys were made for and the putting again of §6.1; sign-in, sign-out and its phases, the session, re-identify, epoch change, the fork guard. The device row's search key by its kind comes with this step's readers (§3.6), the first to read by it, and this step's questions, the first to carry device rows, read it after. The `notices` read is this step's, whose sign-in vectors are the first to run it, and `dismiss` comes with it. A fault older than the read is mended with it: `device` answers `corrupt` where a notice's bytes do not parse, in either replica, though such a notice hides itself alone (engine.md §7.6). The step is built in pieces (below). | 284. A store keyed for another registry, older or newer, answers today's lists and caps once the start is done, and a start cut short begins again. No question carries a device row of a kind its hook did not name. The replica's state takes its account into itself (`Bound(account)`, `Dormant(account)`), so a state that has an account and a record without one cannot be written apart. | 4 |
 | 5b | **One account change over several stores.** The order of engine.md §7.10 as one pure function in `sync_replica`: from where each store stands, and the order its host names, which is the browser's, the iPhone's or Android's, which store takes which request next. The law's vectors for it, which the reference generates (L-7). **It stands** (§3.7), with `standing`, `beginSignIn` and `askSignIn`. The door carries those three and not the function, which the web takes with step 12. | A change cut short after each store goes on from where the stores stand, in each of the three orders: `account-changes/order.json` (411 vectors) and `steps.json` (12), and a sign-in, a sign-out with either answer, a cancel and a deletion over three real stores, cut before every turn of every store, in memory in the three orders and in Android's files with the process killed. Work that comes between any two turns goes only where a question counted it. | 5 |
 | 6 | **The sender and recovery.** Numbering, results, the settling of what the cursor already covers, refusal, fold, the write map, restamp, the sender's part of the instance. Content that folds into a dismissed notice shows it again (engine.md D-17): step 5's N dismisses, and the fold that clears the mark is owed here, with the vector of `refusal/fold` that pins it. The decision of an answer's last batch answers the scopes of the entries it acked, an opted command's the scope of each marker: once for an answer, never for an entry. It reads nothing of the socket (§4). | 473. | 5 |
-| 7 | **The puller and the live channel.** Pages, chunks, settling in slices, reset, frames, reconciling, doubts, the puller's part of the instance. `live`, whole, with the socket's two words for `prepare`, opened and closed (§4). `unsubscribe`, which lets one holder go, `reconcile`, and the pull a `subscribe` names; with them what a peer's `scopes(open)` and `bye` make a leader do (engine.md §7.8), which `prepare` then names in `next`. Whether the scopes a push's answer acked are pulled, once engine.md §7.5 has that trigger (after iPhone 1.0), and the pull a scope is owed after its `sub`: both need a host to send a `next`'s `send` before it runs its `run`, which this step states. The forgetting of a scope whose row, cursor or `KnownScope` does not decode (engine.md §2.5): until it stands, a read answers `corrupt` for one, `subscribe` and `subscriptions` for a `KnownScope` among them. A view may answer without an outbox entry that does not decode, which no search key finds: a start decodes what it loads and walks no whole outbox (step 5's S). Whether one should is decided again here, on a phone's figures. | All 663; `refusal/pull-faults`. | 6 |
+| 7 | **The puller and the live channel.** Pages, chunks, settling in slices, reset, frames, reconciling, doubts, the puller's part of the instance. `live`, whole, with the socket's two words for `prepare`, opened and closed (§4). `unsubscribe`, which lets one holder go, `reconcile`, and the pull a `subscribe` names; with them what a peer's `scopes(open)` and `bye` make a leader do (engine.md §7.8), which `prepare` then names in `next`. Whether the scopes a push's answer acked are pulled, once engine.md §7.5 has that trigger (after iPhone 1.0), and the pull a scope is owed after its `sub`: both need a host to send a `next`'s `send` before it runs its `run`, which this step states. The forgetting of a scope whose row, cursor or `KnownScope` does not decode (engine.md §2.5): until it stands, a read answers `corrupt` for one, `subscribe` and `subscriptions` for a `KnownScope` among them. A view may answer without an outbox entry that does not decode, which no search key finds: a start decodes what it loads and walks no whole outbox (step 5's S). Whether one should is decided again here, on a phone's figures. | 536 of the 663, all but step 4's J; `refusal/pull-faults`. | 6 |
 | 7b | **The readers.** What a product's function reads through `read` (§3.6): a record by type and id, the records of a type and a scope's `view`, each through the act so far, which is step 4's act with fewer gestures: its request and the gestures returned so far. The records that refer to one, a type's count under its cap, an anchor's place, a spent id, the device rows of a kind, a scope's queued commands and unsent gestures, its first pull, its checkpoint and its freshness; `recordId`. Those the first room reads stand since step 5's readers, without the act, which this step adds to all of them at once. A view a function reads carries each record's `seq`, `rc` and `ru` and whether a queued entry still changes it, which a product's reading of a whole scope asks. **Its gate: `commitAct` takes the ids given.** Step 4 builds the request without them, and one rule reads them: an act that drew an identity in a scope not yet born creates the governing record before that scope's first segment (engine.md §7.1). Step 9's gesture runs a product's function through these. **Stands,** but for a scope's freshness, which the live channel of step 7 brings. With it `commit/acts` is claimed, 412 of the 663. | Over every act of the corpus, the `view` through its first k gestures is the view after the act of those k segments is committed; each reader's answer is what the scope's whole view holds; the rule of the ids given by hand, since the corpus gives an act as data. | 7 |
 | 8 | **The whole replica.** The transcripts' client runner, the products' client files, the differential (§9.4), the replay fuzz (§9.5), the canary (§9.8), the latencies. | All seven transcripts, `roadmap` and `journal` `client.json`, a ledger with nothing pending. The replica implements the engine for its role. | 7 |
 | 9 | **The web's module.** `sync_replica_wasm`, its build, §9.9's checks and the store port with §9.6's proof. The port keeps every record under the bytes Rust composed, as binary keys, and its IndexedDB version rises with the layout and with the registry (§6.1). A product's gesture is first measured here. One gesture of many drops over a long queue asks for the queue's places of a list once for each drop: if the measure asks, they are asked once for all the drops of a gesture, with one stored view of those members, and not before. Many dead rows past an anchor cost as many queued places do (1,000 creates at the top over 500 dead rows: 26 s unoptimised), so the measure looks at both. A reading of names asks the queue one range for each name, 5,001 selections for 5,000 names in one round (step 5's readers): the measure says whether IndexedDB wants one range for each type in their place, as a reader over candidates asks (§3.6). A record met at many search keys crosses the door as one frame that each meeting names (X-16), before a host calls a reader over candidates. `queuedCommands` loads every entry that writes its scope (step 5's U): whether an entry that carries a command earns a key is measured here too. A commit that ends entries takes more loads than the two of any other. A supersede takes three, since the last entries of each state are asked for once its ending is planned, as many as ended and one more. A retire takes four, since a gesture that may retire is read whole before it is judged, which is a load of its own. If the measure asks, the last entries are asked from the first load, one more than the gestures named, and a gesture that touches a listed record is read whole with the other halves: neither before. The module a product loads is built without the proof's two calls, `seedDevice` and `device`, and without the device's corpus form they write and read (§10): no product asks either. The build that §9.9's corpus passes through keeps them, and is the same code beside. | The real size, load, memory and gesture against §10, the first pull with binary keys among them. Q-1 is asked here, with the figure. A tab of an older registry is closed by `versionchange` and never writes keys beside a newer one's. | 3c; its gates need 8 |
@@ -2510,6 +2581,17 @@ step 4 has pieces of the same letters.
 | B | What a product adds to it: a command's predictions in scopes beside its own (`scopedPredict`), and the hooks a product has in an answer (§3.6): `onPushResult`, and the device rows of a joined record. The generated comparison with the reference (§9.4) over both hosts, the process killed between any two statements, and the costs (§10). **Stands.** | 30 more, 403 of the 663: all of `write/push-answers`, and what of `write/scoped-predictions` and the others pulls nothing. |
 
 What of the corpus then still waits for an answer to a push waits for a pull too (step 7) or for an act (step 4's J).
+
+**Step 7 in pieces,** each a pull request, in this order.
+
+| Step 7's | What | Claims |
+|---|---|---|
+| A | Pulling (§3.7 **Pulling**): `pull` and `pullResponse`, chunks, staging and the swap, settling in slices, reset, the digest, scopes gone and not found, a new epoch by a pull's word, joined births, the waits and the runs of failed pulls, `reconcile` and `unsubscribe`, the puller's part of the instance, and the phone's engine for all of it. **Stands.** | 500 of the 663 stand with it, and the seven runs of `refusal/pull-faults`, which have no steps and so are not among the 663. |
+| B | The live channel: `live`, frames, `sub` and `unsub`, doubts, and what a peer's `scopes(open)` and `bye` make a leader do. | The 28 of `pull/pages` that hear a frame. |
+| C | The forgetting of a scope whose row, cursor or `KnownScope` does not decode, `freshness`, `pulledSinceStart`, and the generated comparison with the reference over all of it. | 8 of `refusal/undecodable`. |
+
+That makes 536 of the 663, beside the seven runs of `refusal/pull-faults`. The other 127 hold an act's Undo, and are
+step 4's J.
 
 **One count for a cap is owed,** as a piece of its own once step 4's holds and its commit's last piece stand.
 A capped type's count is read two ways today: a commit reads the cursor's count and the queue's entries in a

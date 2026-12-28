@@ -33,10 +33,22 @@ impl From<UnreadAnswer> for Stopped {
 
 impl ServerAnswer {
     pub fn new(status: u16, body: &[u8], send: ClockReading, recv: ClockReading) -> Self {
+        let read = Json::parse(body).unwrap_or(Json::Null);
+        Self::read(status, read, body.len(), send, recv)
+    }
+
+    // The same of a body that was read already, null where it is no JSON.
+    pub fn read(
+        status: u16,
+        body: Json,
+        body_bytes: usize,
+        send: ClockReading,
+        recv: ClockReading,
+    ) -> Self {
         Self {
             status,
-            body: Json::parse(body).unwrap_or(Json::Null),
-            body_bytes: body.len(),
+            body,
+            body_bytes,
             send,
             recv,
         }

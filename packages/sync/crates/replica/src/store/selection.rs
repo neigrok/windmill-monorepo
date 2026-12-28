@@ -58,6 +58,17 @@ impl KeySet {
         Self::key_range(Table::ConfirmedRow, Range::new(row_set.parts()))
     }
 
+    // Every row a replica holds of a scope, in whichever of its row sets.
+    pub fn scope_rows(handle: &Handle, scope: &ScopeRef) -> Self {
+        let within = [handle.as_str(), &scope.to_string()].map(KeyPart::text).to_vec();
+        Self::key_range(Table::ConfirmedRow, Range::new(within))
+    }
+
+    pub fn scope_spent(handle: &Handle, scope: &ScopeRef) -> Self {
+        let within = [handle.as_str(), &scope.to_string()].map(KeyPart::text).to_vec();
+        Self::key_range(Table::SpentId, Range::new(within))
+    }
+
     // The rows of one type in a row set. A row's key names its type after its row set, so they are one range of keys, which ends with the type's name whole: no row of a type that name begins is in it.
     pub fn typed_rows(row_set: &RowSet, type_name: &str) -> Self {
         let within = [row_set.parts(), vec![KeyPart::text(type_name)]].concat();
@@ -178,9 +189,28 @@ impl KeySet {
         Self::search_range(Table::OutboxEntry, SearchKey::written(handle, scope))
     }
 
+    // Every entry at each scope it writes, scope by scope.
+    pub fn writing(handle: &Handle) -> Self {
+        let within = ["written", handle.as_str()].map(KeyPart::text).to_vec();
+        Self::SearchRange {
+            table: Table::OutboxEntry,
+            range: Range::new(within),
+        }
+    }
+
     // The entries of one state, as they were committed.
     pub fn standing(handle: &Handle, state: &str) -> Self {
         Self::search_range(Table::OutboxEntry, SearchKey::state(handle, state))
+    }
+
+    // The entries of one state that were committed after another.
+    pub fn standing_after(handle: &Handle, state: &str, commit_order: u64) -> Self {
+        let standing = SearchKey::state(handle, state);
+        let range = Range::new(standing.parts().to_vec());
+        Self::SearchRange {
+            table: Table::OutboxEntry,
+            range: range.with_after(vec![KeyPart::Number(commit_order)]),
+        }
     }
 
     // The held entries whose deadline has come.

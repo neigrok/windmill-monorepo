@@ -91,6 +91,12 @@ hooks -> errors
 journal -> model
 journal -> store
 journal -> errors
+followed -> queue
+followed -> outcome
+followed -> model
+followed -> store
+followed -> errors
+sender -> followed
 sender -> queue
 sender -> hooks
 sender -> journal
@@ -101,6 +107,15 @@ sender -> store
 sender -> clock
 sender -> limits
 sender -> errors
+puller -> sender
+puller -> followed
+puller -> views
+puller -> queue
+puller -> instance
+puller -> model
+puller -> store
+puller -> clock
+puller -> errors
 lineage -> hooks
 lineage -> journal
 lineage -> model
@@ -123,6 +138,8 @@ decisions -> gestures
 decisions -> queue
 decisions -> journal
 decisions -> lineage
+decisions -> followed
+decisions -> puller
 decisions -> sender
 decisions -> limits
 decisions -> clock

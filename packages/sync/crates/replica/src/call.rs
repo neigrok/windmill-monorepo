@@ -23,6 +23,9 @@ use crate::decisions::lifecycle::hear_session::HearSession;
 use crate::decisions::lifecycle::reidentify::Reidentify;
 use crate::decisions::lifecycle::sign_in::SignIn;
 use crate::decisions::lifecycle::sign_out::SignOut;
+use crate::decisions::puller::pull::Pull;
+use crate::decisions::puller::pull_response::PullResponse;
+use crate::decisions::puller::reconcile::Reconcile;
 use crate::decisions::seed_device::SeedDevice;
 use crate::decisions::sender::hello::Hello;
 use crate::decisions::sender::push::Push;
@@ -32,6 +35,7 @@ use crate::errors::FrameFault;
 use crate::errors::Stopped;
 use crate::given::Given;
 use crate::heard::peer::PeerPost;
+use crate::heard::puller::PullerWord;
 use crate::heard::sender::SenderWord;
 use crate::hooks::questions::HookAnswer;
 use crate::identity::Minted;
@@ -65,7 +69,7 @@ use crate::store::slice::SliceReader;
 #[derive(Clone, Debug)]
 pub enum Request {
     SeedDevice(SeedDevice),
-    Subscribe(Subscribe),
+    Subscribe(Box<Subscribe>),
     Commit(Box<Commit>),
     CommitAct(Box<CommitAct>),
     EngineStart(EngineStart),
@@ -91,6 +95,9 @@ pub enum Request {
     Push(Box<Push>),
     PushResponse(Box<PushResponse>),
     Hello(Box<Hello>),
+    Pull(Box<Pull>),
+    PullResponse(Box<PullResponse>),
+    Reconcile(Box<Reconcile>),
 }
 
 impl Request {
@@ -123,6 +130,9 @@ impl Request {
             Self::Push(_) => Push::NAME,
             Self::PushResponse(_) => PushResponse::NAME,
             Self::Hello(_) => Hello::NAME,
+            Self::Pull(_) => Pull::NAME,
+            Self::PullResponse(_) => PullResponse::NAME,
+            Self::Reconcile(reconcile) => reconcile.name(),
         }
     }
 
@@ -135,7 +145,7 @@ impl Request {
     ) -> Result<Self, FrameFault> {
         let request = match name {
             SeedDevice::NAME => Self::SeedDevice(SeedDevice::decode(registry, args)?),
-            Subscribe::NAME => Self::Subscribe(Subscribe::decode(args, &mut given)?),
+            Subscribe::NAME => Self::Subscribe(Box::new(Subscribe::decode(args, &mut given)?)),
             Commit::NAME => {
                 let commit = Commit::decode(registry, args, &mut given)?;
                 Self::Commit(Box::new(commit))
@@ -167,6 +177,14 @@ impl Request {
                 Self::EpochChange(Box::new(EpochChange::decode(args, &mut given)?))
             }
             Push::NAME => Self::Push(Box::new(Push::decode(args, &mut given)?)),
+            Pull::NAME => Self::Pull(Box::new(Pull::decode(args, &mut given)?)),
+            PullResponse::NAME => {
+                let response = PullResponse::decode(registry, args, &mut given)?;
+                Self::PullResponse(Box::new(response))
+            }
+            Reconcile::NAME | Reconcile::UNSUBSCRIBE => {
+                Self::Reconcile(Box::new(Reconcile::decode(name, args, &mut given)?))
+            }
             PushResponse::NAME => {
                 Self::PushResponse(Box::new(PushResponse::decode(args, &mut given)?))
             }
@@ -211,6 +229,9 @@ impl Call {
             Request::PushResponse(response) => {
                 Request::PushResponse(Box::new(response.with_minted(minted)))
             }
+            Request::PullResponse(response) => {
+                Request::PullResponse(Box::new(response.with_minted(minted)))
+            }
             request @ (Request::SeedDevice(_)
             | Request::Subscribe(_)
             | Request::Dismiss(_)
@@ -229,7 +250,9 @@ impl Call {
             | Request::EndSession(_)
             | Request::DiscardUnsent(_)
             | Request::Push(_)
-            | Request::Hello(_)) => request,
+            | Request::Hello(_)
+            | Request::Pull(_)
+            | Request::Reconcile(_)) => request,
         };
         Self::new(request)
     }
@@ -265,7 +288,10 @@ impl Call {
             | Request::Reidentify(_)
             | Request::EpochChange(_)
             | Request::Push(_)
-            | Request::Hello(_)) => request,
+            | Request::Hello(_)
+            | Request::Pull(_)
+            | Request::PullResponse(_)
+            | Request::Reconcile(_)) => request,
         };
         Self::new(request)
     }
@@ -277,6 +303,9 @@ impl Call {
             Request::CommitAct(act) => Request::CommitAct(Box::new(act.with_draws(drawn))),
             Request::PushResponse(response) => {
                 Request::PushResponse(Box::new(response.with_draws(drawn)))
+            }
+            Request::PullResponse(response) => {
+                Request::PullResponse(Box::new(response.with_draws(drawn)))
             }
             Request::Hello(hello) => Request::Hello(Box::new(hello.with_draws(drawn))),
             request @ (Request::SeedDevice(_)
@@ -301,7 +330,9 @@ impl Call {
             | Request::DiscardUnsent(_)
             | Request::Reidentify(_)
             | Request::EpochChange(_)
-            | Request::Push(_)) => request,
+            | Request::Push(_)
+            | Request::Pull(_)
+            | Request::Reconcile(_)) => request,
         };
         Self::new(request)
     }
@@ -472,4 +503,5 @@ impl TypedQuery for Query {
 pub enum Heard {
     Peer(PeerPost),
     Sender(SenderWord),
+    Puller(PullerWord),
 }

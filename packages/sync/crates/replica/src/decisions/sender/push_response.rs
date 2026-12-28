@@ -10,7 +10,8 @@ use crate::errors::{FrameFault, Stopped};
 use crate::given::Given;
 use crate::hooks::questions::{AskedHooks, HookAnswer, HookAnswers, Hooks};
 use crate::identity::Minted;
-use crate::instance::sender::{PushOut, Sender, SenderWait};
+use crate::instance::request_wait::RequestWait;
+use crate::instance::sender::{PushOut, Sender};
 use crate::instance::value::Instance;
 use crate::limits::Limits;
 use crate::model::device_meta::DeviceMeta;
@@ -190,7 +191,12 @@ impl PushResponse {
     }
 
     fn instance_with(&self, sender: Sender) -> Instance {
-        self.instance.clone().with_sender(sender)
+        let puller = self.instance.puller().clone();
+        let puller = match self.answer.status() {
+            200 => puller.served(self.moment.mono()),
+            _ => puller,
+        };
+        self.instance.clone().with_sender(sender).with_puller(puller)
     }
 
     // What every answer tells whatever else it says: the server's time, and how long it asked for no push.
@@ -215,13 +221,13 @@ impl PushResponse {
         sender
     }
 
-    fn drawn(&self) -> Result<[u8; SenderWait::DRAWS], Stopped> {
-        let drawn = self.draws.first_chunk::<{ SenderWait::DRAWS }>();
-        drawn.copied().ok_or(Stopped::LackingDraws(SenderWait::DRAWS))
+    fn drawn(&self) -> Result<[u8; RequestWait::DRAWS], Stopped> {
+        let drawn = self.draws.first_chunk::<{ RequestWait::DRAWS }>();
+        drawn.copied().ok_or(Stopped::LackingDraws(RequestWait::DRAWS))
     }
 
     // A sleep before the next push, drawn anew.
-    fn backoff(&self, wait: SenderWait) -> Result<SenderWait, Stopped> {
+    fn backoff(&self, wait: RequestWait) -> Result<RequestWait, Stopped> {
         Ok(wait.backoff(self.moment.mono(), self.live, self.drawn()?))
     }
 
@@ -486,8 +492,11 @@ impl PushResponse {
         };
         let sender = sender.with_out(None).with_limit(None).with_wait(wait);
         let acked = out.map(|out| out.acked().clone()).unwrap_or_default();
-        let next = Next::new().with_ask(sender.ask()).with_acked(acked);
-        Ok(self.decided(&work, sender, batch).with_next(next))
+        let instance = self.instance_with(sender.clone());
+        let puller = instance.puller().clone().acked(&acked);
+        let next = Next::new().with_ask(sender.ask());
+        let decided = self.decided(&work, sender, batch).with_next(next);
+        Ok(decided.with_instance(instance.with_puller(puller)))
     }
 }
 

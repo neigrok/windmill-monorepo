@@ -1505,7 +1505,7 @@ fn over_every_corpus_device_what_a_scope_received_is_what_its_cursor_and_the_sco
     let expected = [
         ((false, false), 153),
         ((true, false), 171),
-        ((true, true), 1406),
+        ((true, true), 1410),
     ];
     assert_eq!((told, undecoded), (BTreeMap::from(expected), 1));
 }
