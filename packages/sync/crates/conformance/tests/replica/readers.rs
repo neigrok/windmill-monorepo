@@ -1509,3 +1509,45 @@ fn over_every_corpus_device_what_a_scope_received_is_what_its_cursor_and_the_sco
     ];
     assert_eq!((told, undecoded), (BTreeMap::from(expected), 1));
 }
+
+// What no device of the corpora holds: a boot's cursor with nothing staged, a page cut in the midst of a seq and a cursor of the epoch before, none of which is whole through its seq, beside one that is. And a store of no replica, which follows nothing.
+#[test]
+fn a_scope_has_a_checkpoint_only_at_the_end_of_a_live_seq_of_the_servers_epoch() {
+    let tab = EngineActor::new(Actor::new("r_aaaaaaaaaaaa").unwrap()).unwrap();
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let pulled = |host: &MemoryHost<'_>, scope: &str| {
+        let scope = ScopeRef::new(scope).unwrap();
+        host.query(&StepCall::pulled(&scope, tab)).unwrap().into_string()
+    };
+
+    let mut host = MemoryHost::new(&replica);
+    let cursors = device(
+        r#","cursors":{
+            "self/probe":{"cursor":"eyJhIjoyLCJlIjoiZXAtMSIsIm0iOiJib290IiwicyI6Mn0","digest":"617418f16c3b7b1c1b9c75a077405160ba5cc6945c7c780cbd6fd81b6bb0f1d8","booted":true},
+            "tree/b_00000001":{"cursor":"eyJlIjoiZXAtMSIsImsiOlsidGFnIiwib2FrIl0sIm0iOiJsaXZlIiwicyI6Mn0","digest":"617418f16c3b7b1c1b9c75a077405160ba5cc6945c7c780cbd6fd81b6bb0f1d8","booted":true},
+            "tree/b_00000002":{"cursor":"eyJlIjoiZXAtMCIsIm0iOiJsaXZlIiwicyI6Mn0","digest":"617418f16c3b7b1c1b9c75a077405160ba5cc6945c7c780cbd6fd81b6bb0f1d8","booted":true},
+            "tree/b_00000003":{"cursor":"eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0","digest":"617418f16c3b7b1c1b9c75a077405160ba5cc6945c7c780cbd6fd81b6bb0f1d8","booted":true}}"#,
+    );
+    host.request(&StepCall::seed_device(&cursors)).unwrap();
+    let scopes = [
+        "self/probe",
+        "tree/b_00000001",
+        "tree/b_00000002",
+        "tree/b_00000003",
+    ];
+    let received = scopes.map(|scope| pulled(&host, scope));
+    let of_no_replica = pulled(&MemoryHost::new(&replica), "self/probe");
+
+    let clean_through = |seq: &str| {
+        format!(r#"{{"checkpoint":{{"cleanSeq":{seq},"epoch":"ep-1"}},"firstPullComplete":true}}"#)
+    };
+    let [behind, clean] = ["null", "2"].map(clean_through);
+    assert_eq!(
+        received,
+        [&behind, &behind, &behind, &clean].map(String::clone)
+    );
+    assert_eq!(
+        of_no_replica,
+        r#"{"checkpoint":{"cleanSeq":null,"epoch":null},"firstPullComplete":true}"#
+    );
+}

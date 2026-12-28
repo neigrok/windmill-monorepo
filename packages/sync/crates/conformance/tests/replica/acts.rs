@@ -341,6 +341,9 @@ fn the_gestures_of_an_act_read_their_hosts_random_bytes_one_after_another() {
     let replica = Replica::new(load_probe_registry().unwrap());
     let mut host = MemoryHost::new(&replica);
     host.request(&StepCall::seed_device(&device())).unwrap();
+    let door = Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap();
+    let mut through_the_door = DoorHost::new(&door);
+    through_the_door.request(&StepCall::seed_device(&device())).unwrap();
     let binding = host.query(&StepCall::binding()).unwrap();
     let binding = Json::parse(binding.as_str().as_bytes()).unwrap();
     let commit = |segments: &str, minted: &str, draws: u8| {
@@ -356,6 +359,9 @@ fn the_gestures_of_an_act_read_their_hosts_random_bytes_one_after_another() {
         {"scope":"self/probe","changes":[{"op":"create","t":"board"}]}"#;
 
     let asked = [0, 16].map(|draws| host.request(&commit(segments, "g_act", draws)).unwrap_err());
+    let own = ScopeRef::new("self/probe").unwrap();
+    let through = StepCall::view(&own, ViewKind::Drawn).through(commit(segments, "g_act", 16));
+    let read = [host.query(&through), through_the_door.query(&through)];
     let committed = host.request(&commit(segments, "g_act", 24)).unwrap();
 
     assert_eq!(
@@ -365,6 +371,12 @@ fn the_gestures_of_an_act_read_their_hosts_random_bytes_one_after_another() {
             draws,
         })
     );
+    // A question read through the act lacks them for the act, and says so.
+    let for_the_act = Err(HostError::LacksDraws {
+        call: "commitAct",
+        draws: 24,
+    });
+    assert_eq!(read, [for_the_act.clone(), for_the_act]);
     assert_eq!(
         committed.as_str(),
         concat!(

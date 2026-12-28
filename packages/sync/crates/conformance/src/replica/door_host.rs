@@ -7,6 +7,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
 use sync_replica::clock::ClockReading;
+use sync_replica::decisions::commit_act::CommitAct;
 use sync_replica::door::{Door, Frames};
 use sync_replica::hooks::answered_push::{HeardResult, HeardResults, LandedRows, RenamedRecord};
 use sync_replica::hooks::questions::{
@@ -654,10 +655,11 @@ impl<'d> DoorHost<'d> {
                         let draws = draws.as_number().and_then(Number::safe_count);
                         let draws = draws.and_then(|draws| usize::try_from(draws).ok());
                         let draws = draws.ok_or(HostError::OutcomeUnread { place: "draws" })?;
-                        return Err(HostError::LacksDraws {
-                            call: call.name,
-                            draws,
-                        });
+                        let call = match outcome.members.get("act") {
+                            Some(_) => CommitAct::NAME,
+                            None => call.name,
+                        };
+                        return Err(HostError::LacksDraws { call, draws });
                     }
 
                     let rows = outcome.rows()?;

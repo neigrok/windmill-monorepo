@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use sync_core::declarations::registry::Registry;
 use sync_core::id::RecordId;
 use sync_core::json::Json;
@@ -103,11 +101,10 @@ impl TypedQuery for AnchorPlaceQuery {
         let handle = active.handle();
         let scope = self.of_type.scope();
 
-        // The record dropped and the one it is dropped below, in each of their forms, as a commit reads those its gesture names.
+        // The record it is dropped below, in each of its forms. Of the one dropped only the name counts: where it stands now is no part of where it lands.
         let anchor = self.below.iter();
         let anchor = anchor.map(|below| RecordName::new(self.dropped.type_name(), below.clone()));
-        let named: BTreeSet<RecordName> = anchor.chain([self.dropped.clone()]).collect();
-        let named = ViewPart::Named(named);
+        let named = ViewPart::Named(anchor.collect());
         let source = ViewSource::read(reader, registry, handle, scope, &named)?;
         let writings = named.writings(handle, scope);
         let queue = Queue::read(reader, registry, &writings, &Ending::none())?;

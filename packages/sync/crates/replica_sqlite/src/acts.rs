@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use sync_conformance::probe::load_probe_registry;
 use sync_conformance::scratch_folder::ScratchFolder;
@@ -17,7 +18,7 @@ use sync_replica::views::view::ViewKind;
 
 use crate::asked::AskedQuery;
 use crate::engine::Engine;
-use crate::entropy::SystemEntropy;
+use crate::entropy::{Entropy, SystemEntropy};
 use crate::errors::{CallError, TurnError};
 use crate::file::StoreFile;
 use crate::function::{Acted, ActingDesk, ActingFunction, WritePlan};
@@ -216,4 +217,66 @@ fn a_function_that_stages_no_gesture_takes_no_turn_of_the_store() {
         panic!("there is nothing to refuse");
     };
     assert!(written.settled().is_none());
+}
+
+// The bytes of a record's id twice over, so every second one is taken, and how many were asked for each time. Of a gesture's id it says nothing.
+struct EachIdTwice(Arc<Mutex<Vec<usize>>>);
+
+impl Entropy for EachIdTwice {
+    fn draw(&self, count: usize) -> Option<Vec<u8>> {
+        if count == 64 {
+            return Some(vec![9; count]);
+        }
+        let mut asked = self.0.lock().unwrap();
+        asked.push(count);
+        Some(vec![(asked.len() as u8).div_ceil(2); count])
+    }
+}
+
+// Three boards: the first and the last leave their ids to their type, and the one between is given the id minted for it.
+struct ThreeBoards;
+
+impl ActingFunction for ThreeBoards {
+    type Answer = String;
+
+    fn run(self, desk: &mut ActingDesk<'_, '_>) -> Result<String, TurnError> {
+        let own = ScopeRef::new("self/probe").unwrap();
+        let unnamed = r#"{"op":"create","t":"board"}"#;
+        desk.stage(gesture(&own, unnamed))?;
+
+        let board = ScopeType::new(desk.store().registry(), own.clone(), "board")?;
+        let id = desk.mint_record_id(board)?.text().unwrap();
+        desk.stage(gesture(
+            &own,
+            &format!(r#"{{"op":"create","t":"board","id":"{id}"}}"#),
+        ))?;
+        desk.stage(gesture(&own, unnamed))?;
+
+        let seen = desk.store().drawn(ScopePart::Whole(own))?;
+        Ok(seen.canonical().into_string())
+    }
+}
+
+#[test]
+fn an_act_takes_no_id_twice_and_is_committed_by_the_bytes_it_was_read_by() {
+    let folder = ScratchFolder::new("three_boards").unwrap();
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let file = StoreFile::new(&folder.new_store());
+    let entropy = Box::new(EachIdTwice(asked.clone()));
+    let (engine, _) = Engine::new(file, replica, entropy, Presence::new(true), None).unwrap();
+    asked.lock().unwrap().clear();
+
+    let acted = engine.act_through(plan(&engine), false, ThreeBoards).unwrap();
+    let Acted::Written(written) = acted else {
+        panic!("no rule of the device refuses it");
+    };
+    let own = ScopeRef::new("self/probe").unwrap();
+    let stored = engine.read(AskedQuery::View(drawn(&own))).unwrap();
+
+    let seen = written.answer();
+    let ids = ["b_11111111", "b_22222222", "b_33333333"];
+    assert_eq!(ids.map(|id| seen.contains(id)), [true; 3]);
+    assert_eq!(stored.answer().canonical().as_str(), seen);
+    assert_eq!(*asked.lock().unwrap(), [8; 5]);
 }

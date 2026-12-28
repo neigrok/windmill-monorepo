@@ -173,8 +173,12 @@ impl<'r> MemoryHost<'r> {
                         return Err(HostError::LacksIds { call, kinds });
                     }
                     if lacks.draws() > 0 {
+                        let call = match lacks.is_of_the_act() {
+                            true => CommitAct::NAME,
+                            false => query.name(),
+                        };
                         return Err(HostError::LacksDraws {
-                            call: query.name(),
+                            call,
                             draws: lacks.draws(),
                         });
                     }
