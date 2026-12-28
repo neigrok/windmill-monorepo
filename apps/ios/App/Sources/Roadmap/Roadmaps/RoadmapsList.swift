@@ -37,7 +37,6 @@ struct RoadmapsList: View {
           }.accessibilityIdentifier("roadmap-list-new")
         }
       }.roomBar(.roadmap)
-      .modifier(FolderNameAlert(folders: folders, place: .list))
       .roadmapFoot(roadmap) {}
       .onChange(of: listing.sought.isEmpty) { _, empty in
         guard !empty, !searched else { return }

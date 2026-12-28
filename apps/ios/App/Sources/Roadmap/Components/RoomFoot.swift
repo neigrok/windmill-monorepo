@@ -82,7 +82,7 @@ struct RoomFoot: ViewModifier {
         switch band {
         case .landed: DoorChevron(room: .roadmap)
         case .pasteRefused: Text("Settings").font(.subheadline.weight(.semibold)).foregroundStyle(RoadmapPalette.accent)
-        case .refused, .noText: EmptyView()
+        case .refused, .noText, .folderGone: EmptyView()
         }
       }
     }.buttonStyle(FootCapsule()).accessibilityElement(children: .combine).accessibilityIdentifier("roadmap-band")

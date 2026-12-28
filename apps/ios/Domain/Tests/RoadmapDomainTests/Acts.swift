@@ -46,7 +46,7 @@ struct RoadmapAct {
       self.init(FileRoadmap(roadmap: try input.id("roadmap"), folder: try input.optionalID("folder")), result: { $0?.json ?? .null })
       return
     case "DeleteFolder":
-      self.init(DeleteFolder(folder: try input.id("folder")), result: { .null })
+      self.init(DeleteFolder(folder: try input.id("folder"), roadmaps: try input.ids("roadmaps")), result: { .null })
       return
     case "UngroupFolder":
       self.init(UngroupFolder(folder: try input.id("folder")), result: { .null })

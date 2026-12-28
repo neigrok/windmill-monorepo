@@ -420,7 +420,11 @@ one name settle into the elder, silently, once the phone has read the whole list
 page, pushed as `Visit.folder`, with the row that opens it, its menu and the alert; + there makes a roadmap in the folder.
 `Folders/MoveRoadmap.swift` is the sheet a row's *Move* raises, where *New Folder…* makes a folder with the roadmap in it.
 *Delete Folder* asks once (`DeleteFolderQuestion`): *Delete Folder Only* leaves its roadmaps in none, and the other answer
-takes them; one with no roadmap and no guide goes at once. A folder's guide is the roadmap's guide page in a sheet of its own,
+takes the ones the question counted, a roadmap that arrived since staying in none; one with no roadmap and no guide goes at
+once. What the room holds of a folder, its page, the name typed, its guide's words, New Roadmap and the question, goes on
+with the elder where another device merged the two (`RoomFolders.follow()`). Where the folder is gone the rename ends and
+the band says why, and a guide holding words says it in its footer with *Copy* in *Save*'s place. A room with folders and no
+roadmap keeps *All Roadmaps* under *New Roadmap*. A folder's guide is the roadmap's guide page in a sheet of its own,
 and stands first among the guides from above in each roadmap of the folder. Roadmap Details files a top-level roadmap from
 its *Folder* row, which shows once the person has a folder.
 
@@ -827,7 +831,10 @@ confirmed them; `-board roadmap-many` is a phone never signed in that holds the 
 *Learn to sail* the one last open, listed in the order of their ids: no server has received them, and the board's clock
 stands still, so the newest stamp the phone holds of each is of one millisecond; `-board roadmap-folders` is such a phone
 with the folders *Windmill*, which has a guide, and *Health* over *Learn to sail* and *Learn Spanish*, and `-board
-roadmap-folders-many` the same with a ninth roadmap, so All Roadmaps finds; `-board
+roadmap-folders-many` the same with a ninth roadmap, so All Roadmaps finds; `-board roadmap-folders-gone` is the first of
+these whose *Windmill* is ungrouped, as another device would, a second after its guide or its name is written or its delete
+is asked, and `-board
+roadmap-folders-alone` holds two folders and no roadmap; `-board
 roadmap-handbook` is a phone never signed in that holds *Coastal navigation handbook*, the 5,000 steps, links and colours
 of the layout's shared fixture, read from the repository the build was made in and planted through the domain, so its
 steps' ids are the phone's, with the first 120 of the fixture's 1,800 done steps marked, since signed out each mark's

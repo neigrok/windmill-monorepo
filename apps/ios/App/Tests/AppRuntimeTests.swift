@@ -52,7 +52,8 @@ import SyncTesting
     #expect(failures().count == 1)
   }
 
-  @Test func aStoreThatDoesNotOpenIsReportedUnderItsProduct() throws {
+  // A failure is told on the telemetry's own queue, so the report comes a moment after the launch that failed.
+  @Test func aStoreThatDoesNotOpenIsReportedUnderItsProduct() async throws {
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString), journal = directory.appending(path: "journal")
     try FileManager.default.createDirectory(at: journal, withIntermediateDirectories: true)
     try Data(repeating: 0x41, count: 8_192).write(to: journal.appending(path: "sync.sqlite"))
@@ -63,8 +64,9 @@ import SyncTesting
       try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), telemetry: recorder, directory: directory,
                      service: "works.windmill.store-tests.\(UUID())", transports: ModelBackend())
     }
-    let products = recorder.failures.withLock { $0.filter { $0.name == "storage_open" }.map { $0.properties["product"] } }
-    #expect(products == ["journal"])
+    let products = { recorder.failures.withLock { $0.filter { $0.name == "storage_open" }.map { $0.properties["product"] } } }
+    for _ in 0..<500 where products().isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(products() == ["journal"])
   }
 
   // A store that never joined the account the seat holds (engine.md §7.10) joins it as the app starts, with the work it
