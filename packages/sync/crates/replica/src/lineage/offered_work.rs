@@ -4,50 +4,27 @@ use sync_core::declarations::products::ProductDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::ProductName;
 
-use crate::errors::Stopped;
-use crate::hooks::questions::AskedHooks;
 use crate::lineage::pending_work::PendingWork;
 use crate::lineage::signed_out_work::SignedOutWork;
-use crate::model::outbox_entry::{EntryState, OutboxEntry};
-use crate::outcome::StoreChange;
-use crate::queue::ending::Ending;
-use crate::queue::value::Queue;
-use crate::store::key::{Handle, Table};
-use crate::store::selection::KeySet;
-use crate::store::slice::SliceReader;
+use crate::model::outbox_entry::{EntryState, LocalId, OutboxEntry};
 
 // All the work nobody's replica offers a sign-in: its queue, once every hold in it has ended, for Undo does not survive a sign-in, and what its device rows hold.
 #[derive(Debug)]
 pub struct OfferedWork {
     entries: Vec<OutboxEntry>,
-    released: StoreChange,
+    held: Vec<LocalId>,
     pending: PendingWork,
 }
 
 impl OfferedWork {
-    // None where a slice lacks the queue.
-    pub(crate) fn read(
-        reader: &mut SliceReader<'_>,
-        registry: &Registry,
-        hooks: AskedHooks<'_>,
-        anon: &Handle,
-    ) -> Result<Option<Self>, Stopped> {
-        let queued = [KeySet::replica(Table::OutboxEntry, anon)];
-        let Some(queued) = Queue::read(reader, registry, &queued, &Ending::none())? else {
-            return Ok(None);
-        };
-
-        let held = queued.entries().iter().filter(|entry| entry.state() == EntryState::Held);
-        let released = held.fold(StoreChange::new(), |change, entry| {
-            change.with_entry(entry.local_id())
-        });
-        let entries = queued.entries().iter().map(|entry| entry.clone().released());
-
-        Ok(Some(Self {
-            entries: entries.collect(),
-            released,
-            pending: PendingWork::read(reader, registry, hooks, anon)?,
-        }))
+    // Of the queue as it stands, in the order it was committed.
+    pub fn new(queued: &[OutboxEntry], pending: PendingWork) -> Self {
+        let held = queued.iter().filter(|entry| entry.state() == EntryState::Held);
+        Self {
+            held: held.map(|entry| entry.local_id().clone()).collect(),
+            entries: queued.iter().map(|entry| entry.clone().released()).collect(),
+            pending,
+        }
     }
 
     // The queue as the ended holds leave it, in the order it was committed.
@@ -55,9 +32,9 @@ impl OfferedWork {
         &self.entries
     }
 
-    // What the holds that ended move.
-    pub fn released(&self) -> &StoreChange {
-        &self.released
+    // The entries whose hold ends.
+    pub fn held(&self) -> &[LocalId] {
+        &self.held
     }
 
     pub fn pending(&self) -> &PendingWork {

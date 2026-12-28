@@ -654,7 +654,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   - Its folders stand in one direction, which `check-dependencies.sh` holds (`REPLICA_MODULE_EDGES`): `store`, and
     over it `model`, what is at rest; `instance`, which names nothing of the crate but may name `model`, and never a
     store; `queue` and `journal`, each a value read from what is at rest; `hooks`, what a product is asked of its
-    device rows; `lineage`, over the journal and the hooks, what an account change asks and moves; `views`, over those and the queue;
+    device rows; `account_change`, over the model alone; `lineage`, over the journal and the hooks, what an account change asks and moves; `views`, over those and the queue;
     `gestures`, over the views; `heard`, over `instance`; `decisions`, over all of them, and `queries`, over all
     but `heard`, `gestures`, `hooks` and `journal`. `heard`, `decisions` and `queries` answer in `outcome`'s types. So what an instance holds is never read from a store, and no record knows of an
     instance.
@@ -740,11 +740,12 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     choice and the `Counted` work it was made for): it waits while a question is unanswered, and else binds the
     account's own replica, nobody's or a new one, with what was added under the account's lineage. `sign_out` holds
     `SignOut` and its choice, which leaves a dormant replica or none, and `discard_unsent` the giving up of a dormant
-    one. `lineage` holds the values they are made of: `SignedOutWork`, what a sign-in asks of one product;
+    one. `lineage` holds the values they are made of: `OfferedWork`, all that nobody's replica offers a sign-in once
+    its holds end, with the questions it makes; `SignedOutWork`, what a sign-in asks of one product;
     `UnsentWork`, what a sign-out asks; `PendingWork`, the device rows a product says hold work, by the hash of each;
     `Counted`, the names a question counts and an answer pins; `KeptNotices`, every notice of a replica, those that do
     not decode with them; and `Adoption`, what an account's replica takes of nobody's `AddedWork`, its entries with it.
-    `OfferedWork`, all that nobody's replica offers a sign-in once its holds end, with the questions it makes. `begin_sign_in`
+    `begin_sign_in`
     remembers whose sign-in begins, or ends the pause of the account signed in, and `ask_sign_in` answers what a
     sign-in would ask and binds nothing.
     `cancel_sign_in` ends the wait of an account's sign-in, or owes the end of the session it was by. A sign-in and its

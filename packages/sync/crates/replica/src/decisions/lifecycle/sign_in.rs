@@ -13,6 +13,7 @@ use crate::journal::value::Journal;
 use crate::lineage::adoption::{AddedWork, Adoption};
 use crate::lineage::counted::Counted;
 use crate::lineage::offered_work::OfferedWork;
+use crate::lineage::pending_work::PendingWork;
 use crate::lineage::signed_out_work::SignedOutWork;
 use crate::model::device_meta::DeviceMeta;
 use crate::model::device_row::DeviceRow;
@@ -271,11 +272,14 @@ impl SignIn {
             .map(|dormant| KeySet::replica(Table::OutboxEntry, dormant.handle()))
             .collect();
         let left = Queue::read(reader, registry, &left, &Ending::none())?;
-        let hooks = AskedHooks::new(hooks, &self.hook_answers);
-        let offered = OfferedWork::read(reader, registry, hooks, anon.handle())?;
-        let (Some(offered), Some(left)) = (offered, left) else {
+        let queued = [KeySet::replica(Table::OutboxEntry, anon.handle())];
+        let queued = Queue::read(reader, registry, &queued, &Ending::none())?;
+        let (Some(left), Some(queued)) = (left, queued) else {
             return Err(Stopped::Lacking);
         };
+        let hooks = AskedHooks::new(hooks, &self.hook_answers);
+        let pending = PendingWork::read(reader, registry, hooks, anon.handle())?;
+        let offered = OfferedWork::new(queued.entries(), pending);
         let work = offered.entries();
         let pending = offered.pending();
 
@@ -302,7 +306,8 @@ impl SignIn {
                 batch.put(&device.with_pending_sign_in(waiting));
 
                 let answer = DecidedAnswer::SignedIn(SignedIn::waiting(due));
-                let released = offered.released().clone();
+                let released =
+                    offered.held().iter().fold(StoreChange::new(), StoreChange::with_entry);
                 return Ok(Decided::new().with_change(released).with_answer(answer));
             }
         };

@@ -8,10 +8,15 @@ use crate::errors::{FrameFault, Refusal, Stopped};
 use crate::given::Given;
 use crate::hooks::questions::{AskedHooks, HookAnswer, HookAnswers, Hooks};
 use crate::lineage::offered_work::OfferedWork;
+use crate::lineage::pending_work::PendingWork;
 use crate::model::device_meta::DeviceMeta;
 use crate::model::replica_meta::{ReplicaState, Replicas};
-use crate::outcome::{Decided, DecidedAnswer, SignedIn};
+use crate::outcome::{Decided, DecidedAnswer, SignedIn, StoreChange};
+use crate::queue::ending::Ending;
+use crate::queue::value::Queue;
 use crate::store::batch::Batch;
+use crate::store::key::Table;
+use crate::store::selection::KeySet;
 use crate::store::slice::SliceReader;
 
 // What a sign-in would ask of a store nobody is signed in to, which binds nothing and remembers nothing: a host of several stores puts one question for all of them before any binds. Every hold ends before it is counted, as at a sign-in.
@@ -90,15 +95,18 @@ impl AskSignIn {
             ReplicaState::Dormant(_) => unreachable!("a dormant replica is never the active one"),
         };
 
+        let queued = [KeySet::replica(Table::OutboxEntry, anon.handle())];
+        let queued = Queue::read(reader, registry, &queued, &Ending::none())?;
         let hooks = AskedHooks::new(hooks, &self.hook_answers);
-        let offered = OfferedWork::read(reader, registry, hooks, anon.handle())?;
-        let offered = offered.ok_or(Stopped::Lacking)?;
+        let pending = PendingWork::read(reader, registry, hooks, anon.handle())?;
+        let offered = OfferedWork::new(queued.ok_or(Stopped::Lacking)?.entries(), pending);
         for entry in offered.entries() {
             batch.put(entry);
         }
 
         let due = offered.questions(registry, &self.holds_records);
         let answer = DecidedAnswer::SignedIn(SignedIn::waiting(due));
-        Ok(Decided::new().with_change(offered.released().clone()).with_answer(answer))
+        let released = offered.held().iter().fold(StoreChange::new(), StoreChange::with_entry);
+        Ok(Decided::new().with_change(released).with_answer(answer))
     }
 }

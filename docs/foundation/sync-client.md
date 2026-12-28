@@ -1000,7 +1000,12 @@ changes no behaviour and whose proof is the server's tests. Moved so:
   new code breaks both builds. Each has the one path: `sync_server` gives none of them again.
 - `order_key`: `OrderKey::before`, `between` and `dropped`, the drop rule of D-25, beside `after`; a list
   that gives no key says why (`errors::OrderKeyError`). The corpus's `fracindex/*` are a client's files,
-  and the ledger claims them whole because the core holds their rule.
+  and the ledger claims them whole because the core holds their rule. A record whose order field holds no
+  key, as `"Big task"` is none, takes no place in its list (`OrderKey::placed`), so a create or a move beside it drops
+  where the list without it has its place, and carries a key of its own. The reference throws there and writes
+  nothing. Neither server refuses what the replica makes: admission judges each value a delta writes and never the
+  list, so both take the create, a move of the record itself, which mends it, and an edit of its title. Both refuse a
+  delta that writes such a value (`invalid`), so a row can hold one only from before its field was an order field.
 
 - `receipt`: `EffectReceipt` and its `RowReceipt` (engine.md §6.4), beside `versions`, whose `SlotVersion` a
   row's receipt lists. The server's admission writes them into the detail of a `scopedEffects` command, and the
