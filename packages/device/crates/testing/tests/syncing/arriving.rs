@@ -19,7 +19,7 @@ use device_kit::store::{DataPlace, ProductStore};
 use device_kit::syncing::orders::{Heard, Question, Request};
 use device_testing::line::Line;
 use device_testing::phone::Phone;
-use device_testing::service::{self, Service};
+use device_testing::service::{self, LiveService, Service};
 use product_gym::addresses::AppOrigin;
 use product_gym::ids::MessageId;
 use product_gym::time::EpochMillis;
@@ -73,6 +73,10 @@ impl Service for ReadAnew {
             r#"{{"serverTime":{server_now},"epoch":"ep-1","as":"{account}","pages":[{{"scope":"self/gym","kind":"reset"}}]}}"#
         );
         (200, reset.into_bytes())
+    }
+
+    fn live(&self) -> Option<&dyn LiveService> {
+        self.service.live()
     }
 
     fn records(&self) -> Vec<String> {

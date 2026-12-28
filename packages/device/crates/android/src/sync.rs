@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use device_app::turn::{Lane, LaneOrder};
 use device_kit::syncing::awaits::Awaits;
-use device_kit::syncing::orders::{AskId, Heard, Order, Request};
+use device_kit::syncing::orders::{AskId, Heard, Order, Request, Socket, SocketId};
 use sync_replica::clock::ClockReading;
 
 use crate::turn::TurnOut;
@@ -111,15 +111,59 @@ impl RequestOut {
     }
 }
 
+// The socket by which a service tells of a change as it is made, whole but for the credential, which is the account's.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "SyncSocket")]
+pub struct SocketOut {
+    pub socket: u64,
+    pub path: String,
+    pub account: String,
+}
+
+impl SocketOut {
+    fn new(lane: Lane, socket: &Socket) -> SocketOut {
+        SocketOut {
+            socket: socket.id().number(),
+            path: format!("/{}{}", lane.product(), socket.path()),
+            account: socket.account().as_str().to_owned(),
+        }
+    }
+}
+
 // What is to be done for a lane, by whoever decides nothing of it. A lane has one timer: a new `WakeAfter` takes the place of the one before it, and `Rest` ends it.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 #[uniffi(name = "Order")]
 pub enum OrderOut {
-    Send { lane: LaneIo, request: RequestOut },
+    Send {
+        lane: LaneIo,
+        request: RequestOut,
+    },
     // Nobody waits for this answer any more.
-    GiveUp { lane: LaneIo, ask: u64 },
-    WakeAfter { lane: LaneIo, millis: u64 },
-    Rest { lane: LaneIo },
+    GiveUp {
+        lane: LaneIo,
+        ask: u64,
+    },
+    WakeAfter {
+        lane: LaneIo,
+        millis: u64,
+    },
+    Rest {
+        lane: LaneIo,
+    },
+    OpenLive {
+        lane: LaneIo,
+        socket: SocketOut,
+    },
+    SendLive {
+        lane: LaneIo,
+        socket: u64,
+        text: String,
+    },
+    // Nothing more of it is said to the lane, not even that it ended.
+    CloseLive {
+        lane: LaneIo,
+        socket: u64,
+    },
 }
 
 impl From<&LaneOrder> for OrderOut {
@@ -139,6 +183,19 @@ impl From<&LaneOrder> for OrderOut {
                 millis: u64::try_from(after.as_millis()).unwrap_or(u64::MAX),
             },
             Order::Rest => OrderOut::Rest { lane },
+            Order::OpenLive(socket) => OrderOut::OpenLive {
+                lane,
+                socket: SocketOut::new(ordered.lane(), socket),
+            },
+            Order::SendLive { socket, text } => OrderOut::SendLive {
+                lane,
+                socket: socket.number(),
+                text: text.to_string(),
+            },
+            Order::CloseLive(socket) => OrderOut::CloseLive {
+                lane,
+                socket: socket.number(),
+            },
         }
     }
 }
@@ -162,6 +219,10 @@ pub enum HeardIn {
     // An answer that was read before it is said.
     Received { received: Arc<ReceivedIo> },
     NoAnswer { ask: u64 },
+    LiveOpened { socket: u64 },
+    LiveMessage { socket: u64, text: String },
+    // It did not open, or it ended.
+    LiveEnded { socket: u64 },
     Woke,
     InFront,
     Behind,
@@ -174,6 +235,12 @@ impl From<HeardIn> for Heard {
         match heard {
             HeardIn::Received { received } => received.0.clone(),
             HeardIn::NoAnswer { ask } => Heard::NoAnswer(AskId::new(ask)),
+            HeardIn::LiveOpened { socket } => Heard::LiveOpened(SocketId::new(socket)),
+            HeardIn::LiveMessage { socket, text } => Heard::LiveMessage {
+                socket: SocketId::new(socket),
+                bytes: text.into_bytes(),
+            },
+            HeardIn::LiveEnded { socket } => Heard::LiveEnded(SocketId::new(socket)),
             HeardIn::Woke => Heard::Woke,
             HeardIn::InFront => Heard::InFront,
             HeardIn::Behind => Heard::Behind,

@@ -1,6 +1,9 @@
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 
-use device_kit::syncing::orders::{Question, Request};
+use device_kit::syncing::orders::{Question, Request, Socket};
 use gym_service::binding::{GymBinding, GymElsewhere};
 use gym_service::commands::dispatch::GymCommands;
 use gym_service::desk::GymDesk;
@@ -11,21 +14,27 @@ use journal_service::binding::JournalBinding;
 use journal_service::rules::JournalRules;
 use roadmap_service::binding::RoadmapBinding;
 use sync_core::clock::{EpochMs, ServerClock};
+use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::limits::ByteCount;
 use sync_memory::clock::{MemoryClock, MemoryEntropy};
 use sync_memory::credentials::MemoryCredentials;
 use sync_memory::gates::MemoryKeyHash;
-use sync_memory::publisher::MemoryPublisher;
 use sync_memory::session_replicas::MemorySessionReplicas;
 use sync_memory::store::{MemoryProductStorage, MemoryStore, finished};
 use sync_memory::tables::{AccountTable, Tables};
 use sync_server::actions::hello::Hello;
+use sync_server::actions::open_live::{OpenLive, Upgrade};
 use sync_server::actions::pull::{Pull, PullLimits};
 use sync_server::actions::push::{Push, PushLimits};
 use sync_server::admission::gates::Gates;
+use sync_server::client::ClientAddress;
 use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::envelope::{Answer, Received};
+use sync_server::live::hub::LiveHub;
+use sync_server::live::inbox::Inbox;
+use sync_server::live::outbox::Outbox;
+use sync_server::live::subscriber::Subscriber;
 use sync_server::ports::inverse::{Inverses, NoInverses};
 use sync_server::ports::principal::{Session, SessionId};
 use sync_server::ports::product::{
@@ -41,8 +50,29 @@ pub trait Service {
     // What it answers at a moment: a status and a body.
     fn answer(&self, request: &Request, server_now: u64) -> (u16, Vec<u8>);
 
+    // Where it tells of changes as they are made. None of a service that keeps no sockets.
+    fn live(&self) -> Option<&dyn LiveService>;
+
     // Every record it holds, as `scope type id`, in order.
     fn records(&self) -> Vec<String>;
+}
+
+// The sockets of a service, each by a number it gave.
+pub trait LiveService {
+    // Opens a socket for whoever it is made as, and gives it a number. None where the service refuses it.
+    fn open(&self, socket: &Socket, server_now: u64) -> Option<u64>;
+
+    // What a phone says over a socket, taken in at once.
+    fn hear(&self, socket: u64, text: &str);
+
+    // What the service has to say over a socket, or none where it closed it.
+    fn says(&self, socket: u64) -> Option<Vec<String>>;
+
+    // The phone hung up, or the line broke.
+    fn hang_up(&self, socket: u64);
+
+    // The sockets it keeps.
+    fn sockets(&self) -> Vec<u64>;
 }
 
 // What was asked at a door, as whoever hears it over a line makes it out.
@@ -55,10 +85,20 @@ pub fn question(door: &str, body: &[u8]) -> Question {
     }
 }
 
+// A socket as its service holds it, without the connection that would carry it.
+struct ServedSocket {
+    inbox: Inbox,
+    // None once the service has closed it.
+    subscriber: Option<Subscriber>,
+    outbox: Outbox,
+}
+
 struct Served<R, C, I, E> {
     engine: Engine<MemoryStore<()>, R, C, I, E, NoTables, InlineRuntime>,
     wall: Arc<MemoryClock>,
     session_replicas: MemorySessionReplicas,
+    hub: Arc<LiveHub>,
+    sockets: RefCell<BTreeMap<u64, ServedSocket>>,
 }
 
 impl<R, C, I, E> Served<R, C, I, E> {
@@ -67,6 +107,7 @@ impl<R, C, I, E> Served<R, C, I, E> {
         let tables = Tables::new(epoch.clone(), AccountTable::default(), ());
         let store = MemoryStore::new(Arc::clone(binding.registry()), tables).unwrap();
         let wall = Arc::new(MemoryClock::new(EpochMs::ZERO));
+        let hub = Arc::new(LiveHub::new(wall.clone()));
 
         let engine = Engine::new(
             ServedStore::new(store, epoch),
@@ -74,14 +115,24 @@ impl<R, C, I, E> Served<R, C, I, E> {
             EngineClock::new(ServerClock::new(0, 0).unwrap(), wall.clone()),
             Gates::new(Arc::new(MemoryKeyHash::new())),
             Arc::new(MemoryEntropy::new()),
-            Arc::new(MemoryPublisher::new()),
+            hub.clone(),
             InlineRuntime::new(),
         );
         Served {
             engine: engine.unwrap(),
             wall,
             session_replicas: MemorySessionReplicas::new(),
+            hub,
+            sockets: RefCell::new(BTreeMap::new()),
         }
+    }
+
+    // Whoever a request is made as has a session, for as long as the service answers it.
+    fn credentials(&self, account: &AccountId, expires_at: EpochMs) -> MemoryCredentials {
+        let session = SessionId::new(account.as_str());
+        let session = Session::new(session, account.clone(), expires_at);
+
+        MemoryCredentials::new(self.wall.clone()).with_session("a-session", session)
     }
 }
 
@@ -96,12 +147,8 @@ where
         let server_now = EpochMs::new(server_now).unwrap();
         self.wall.set(server_now);
 
-        let account = request.account().clone();
-        let session = SessionId::new(account.as_str());
         let expires_at = EpochMs::new(server_now.get() + 1).unwrap();
-        let session = Session::new(session, account, expires_at);
-        let credentials =
-            MemoryCredentials::new(self.wall.clone()).with_session("a-session", session);
+        let credentials = self.credentials(request.account(), expires_at);
 
         let schema = request.schema().to_string();
         let headers = [("Authorization", b"Bearer a-session".as_slice())];
@@ -130,6 +177,10 @@ where
         (answer.status().get(), body)
     }
 
+    fn live(&self) -> Option<&dyn LiveService> {
+        Some(self)
+    }
+
     fn records(&self) -> Vec<String> {
         let tables = self.engine.store().snapshot().unwrap();
         let records = tables.rows().all().map(|write| {
@@ -143,6 +194,79 @@ where
             )
         });
         records.collect()
+    }
+}
+
+impl<R, C, I, E> LiveService for Served<R, C, I, E>
+where
+    R: Rules<MemoryProductStorage<()>>,
+    C: Commands<MemoryProductStorage<()>>,
+    I: Inverses<MemoryProductStorage<()>>,
+    E: Elsewhere<MemoryProductStorage<()>>,
+{
+    fn open(&self, socket: &Socket, server_now: u64) -> Option<u64> {
+        let server_now = EpochMs::new(server_now).unwrap();
+        self.wall.set(server_now);
+
+        // It lasts for as long as the test does.
+        let expires_at = EpochMs::new(server_now.get() * 2).unwrap();
+        let credentials = self.credentials(socket.account(), expires_at);
+        let path = socket.path();
+        let (_, schema) = path.split_once("?schema=").unwrap();
+        let headers = [("Authorization", b"Bearer a-session".as_slice())];
+        let received = Received::new(Some(schema), &headers, &[]);
+        let nearby = ClientAddress::new(Ipv4Addr::LOCALHOST.into());
+        let open_live = OpenLive::new(self.engine.store(), &credentials, &self.hub);
+
+        match finished(open_live.run(&received, nearby, server_now)).unwrap() {
+            Upgrade::Open(inbox, subscriber, outbox) => {
+                let mut sockets = self.sockets.borrow_mut();
+                let number = sockets.last_key_value().map_or(1, |(last, _)| last + 1);
+                let subscriber = Some(subscriber);
+                sockets.insert(
+                    number,
+                    ServedSocket {
+                        inbox,
+                        subscriber,
+                        outbox,
+                    },
+                );
+                Some(number)
+            }
+            Upgrade::Refused(_) => None,
+        }
+    }
+
+    fn hear(&self, socket: u64, text: &str) {
+        let mut sockets = self.sockets.borrow_mut();
+        let socket = sockets.get_mut(&socket).unwrap();
+        socket.inbox.receive(text.as_bytes());
+
+        // A ping is answered as it is read, and asks nothing of whoever reads the store.
+        if text.contains("sub")
+            && let Some(subscriber) = socket.subscriber.take()
+        {
+            socket.subscriber = finished(subscriber.carry_out_next(self.engine.store()));
+        }
+    }
+
+    fn says(&self, socket: u64) -> Option<Vec<String>> {
+        let mut sockets = self.sockets.borrow_mut();
+        let outbox = &mut sockets.get_mut(&socket)?.outbox;
+
+        let mut said = vec![];
+        while let Some(text) = outbox.take().ok()? {
+            said.push(text.into_string());
+        }
+        Some(said)
+    }
+
+    fn hang_up(&self, socket: u64) {
+        self.sockets.borrow_mut().remove(&socket);
+    }
+
+    fn sockets(&self) -> Vec<u64> {
+        self.sockets.borrow().keys().copied().collect()
     }
 }
 

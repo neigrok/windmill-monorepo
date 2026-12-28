@@ -366,8 +366,12 @@ What Android does, and what the design makes of it:
 - **The app is in front** from its first activity on the screen until its last is left. The driver says so to every
   store, which opens all three; while it is in front it also says when a network is there again, and when there is none.
 - **The live connection** is one socket for each product, open only while the app is in front, carried by OkHttp like
-  every other request. When it opens, closes and is tried again is decided in `sync_replica_sqlite`, since
-  sync-client.md leaves that to the host and the driver decides nothing.
+  every other request. When it opens, closes and is tried again is decided in `device_kit`'s `syncing`, since
+  sync-client.md leaves that to the host and the driver decides nothing. A phone behind has none: what was held is
+  released and pushed as the app is left, and the socket closes then. One that breaks is told to nobody, since phones do
+  that all day; a message that cannot be read is told of by a word alone. What comes faster than a store takes it in
+  waits in OkHttp's own thread, and with it the service; past 256 messages or a megabyte the socket is closed and the
+  scopes are pulled. OkHttp itself bounds no message's length, so one that is too long is refused after it was read.
 - **What a person typed and did not save outlives the process.** A form's words are kept in the activity's saved state
   while they are small. A form that can hold much (a step's text, a chat's draft, a pasted plan, a photo) keeps them
   as the product's own device row, as `stepDrafts` and `chatDrafts` already are in roadmap's registry. The stack of
