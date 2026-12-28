@@ -202,9 +202,15 @@ fn a_network_that_is_back_and_an_app_that_is_opened_cut_the_wait_short() {
     phone.writes_page("2026-01-01");
     phone.run(60 * 60 * 1_000);
     for heard in [Heard::NetworkBack, Heard::InFront] {
+        // A wait is drawn at random and may be none at all, so another request may be out by now.
+        while phone.is_asking() {
+            phone.run(100);
+        }
         let made = phone.requests().len();
         phone.hear(heard);
         assert_eq!(phone.requests().len(), made + 1);
+    }
+    while phone.is_asking() {
         phone.run(100);
     }
 
