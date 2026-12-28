@@ -69,6 +69,9 @@ export const RoadmapSpecs = Object.freeze({
   hue: new ChoiceSpec('kind.hue', [...HUES]),
   recolourHue: new ChoiceSpec('roadmap.recolourKind.hue', [...HUES]),
   visibility: new ChoiceSpec('meta.visibility', ['private', 'public']),
+  folder: chars('tree.folder', 18, { min: 18 }),
+  folderName: chars('folder.name', 200, { min: 1, trim: true }),
+  folderGuide: chars('folder.guide', 5000),
   kindLabel: chars('kind.label', 24),
   kindDescription: chars('kind.description', 80),
   mark: new ChoiceSpec('progress.mark.status', ['complete', 'none']),
@@ -90,6 +93,16 @@ export const RoadmapSpecs = Object.freeze({
   coachProposalChanges: new CountSpec('coachProposal.changes', { min: 1, max: 100 }),
 });
 
+// ASCII case folding: A–Z read as a–z and every other character as itself, so every implementation folds alike with no
+// Unicode tables. The server's search and a folder's name fold so.
+/** @param {string} text */
+export function asciiLower(text) { return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase()); }
+
+// What a folder's name is compared by (roadmap-service.md §5.5): trimmed as the kit trims, then folded. Two present
+// folders whose names come to one key collide.
+/** @param {string} name */
+export function folderNameKey(name) { return asciiLower(name.trim()); }
+
 // The web links a person is shown and the server takes (packages/api-contract/roadmap-link-urls.json): an address that
 // starts with http:, https: or mailto:, in any case, so no link or note can carry a javascript: URL.
 export const SAFE_URL = /^(https?:|mailto:)/i;
@@ -108,7 +121,7 @@ export function typedAddress(typed) {
   if (trimmed === '') return null;
   const address = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(trimmed) ? trimmed : `https://${trimmed}`;
   const scheme = address.slice(0, address.indexOf(':'));
-  if (!['http', 'https'].includes(scheme.replace(/[A-Z]/g, (letter) => letter.toLowerCase()))) return null;
+  if (!['http', 'https'].includes(asciiLower(scheme))) return null;
   const afterScheme = address.slice(scheme.length + 3);
   const end = afterScheme.search(/[/?#]/);
   const authority = end === -1 ? afterScheme : afterScheme.slice(0, end);
@@ -145,6 +158,7 @@ export const RoadmapChecks = Object.freeze({
   wornHue: 'kind.hue.worn',
   opening: 'progress.opening',
   question: 'coachMessage.question',
+  takenName: 'folder.name.taken',
 });
 
 /** @type {import('../../../platform/domain-kit/refusals.js').Refusals<RoadmapRefusal>} */
@@ -204,6 +218,12 @@ export function gone(type, id) {
   return ActDecision.refuse(RoadmapRefusals.ofRefused(new Refused('unknown-record', { t: type, id }, null, 'predicted')));
 }
 
+// A subtree the act names where only a root is taken: it is deleted, shared and filed where its root is.
+/** @param {import('../../../platform/domain-kit/entities.js').Id<any>} id */
+export function notARoot(id) {
+  return ActDecision.refuse(RoadmapRefusals.ofRefused(new Refused('not-a-root', id.ref, null, 'predicted')));
+}
+
 // The growth rule (§7.3) heard where the gesture is made: a cap another device has not yet filled refuses here.
 /**
  * @param {import('../../../platform/domain-kit/reading.js').Capacity} capacity
@@ -216,10 +236,11 @@ export function full(capacity, growth, subject) {
 }
 
 // K-3: each scope kind's restore command, and the value equivalent to unset of each client field a restore may
-// write back, as the registry declares it. `ord` has none: every create writes it.
-export const Restore = Object.freeze({ tree: 'roadmap.restoreTree', overlay: 'roadmap.restoreOverlay' });
+// write back, as the registry declares it. `ord` and a folder's `name` have none: every create writes them.
+export const Restore = Object.freeze({ account: 'roadmap.restore', tree: 'roadmap.restoreTree', overlay: 'roadmap.restoreOverlay' });
 
 export const UNSET = Object.freeze({
+  folder: Object.freeze({ guide: '' }),
   meta: Object.freeze({ title: '', guide: '', visibility: 'private' }),
   node: Object.freeze({ label: '', icon: '', color: 'terracotta', description: '', links: Object.freeze([]) }),
   kind: Object.freeze({ hue: 'terracotta', label: '', description: '' }),

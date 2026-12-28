@@ -474,8 +474,8 @@ export class StandingRoadmap {
     const { account } = this.roadmaps;
     const text = this.tree.meta?.guide ?? '';
     if (!this.tree.own) return text === '' ? [] : [{ treeId: this.id, title: this.title, text, yours: false }];
-    return account.guides(this.id).map((guide) => ({ treeId: guide.tree, title: guide.title, text: guide.text,
-      yours: guide.own && account.trees.get(guide.tree)?.own === true }));
+    return account.guides(this.id).flatMap((guide) => ('tree' in guide ? [{ treeId: guide.tree, title: guide.title, text: guide.text,
+      yours: guide.own && account.trees.get(guide.tree)?.own === true }] : []));
   }
 
   // §5.1 One present step with the fields asked for, `id` always and first.
