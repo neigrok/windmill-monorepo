@@ -16,6 +16,8 @@ import { BoardToast } from './board/BoardToast.jsx';
 import BoardView from './board/BoardView.jsx';
 import { HeldDeletion } from './identity/HeldDeletion.js';
 import { RoadmapIdentity, RoadmapIdentityFallback } from './identity/RoadmapIdentity.jsx';
+import { RoomFolders } from './folders/RoomFolders.jsx';
+import { useRoomFolders } from './folders/useRoomFolders.js';
 import { GuideEntry } from './guide/GuideEntry.jsx';
 import { GuideNote } from './guide/GuideNote.jsx';
 import { useRoomGuide } from './guide/useGuide.js';
@@ -388,14 +390,16 @@ export function SkillTreeView({ treeId, demo = false }) {
     track('roadmap_verb', { verb: 'fork', door: 'pill', view: 'graph', band: 'phone' });
     setForkOpen(true);
   };
-  const verbs = useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room, listTrees: load.listTrees, openersOf: load.heldTrees.openersOf });
+  const verbs = useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room, listTrees: load.filedTrees, openersOf: load.heldTrees.openersOf });
+  const folders = useRoomFolders({ treeId, title: tree?.title?.trim() || t('roadmap.common.untitled'), movable: owner && !inSubtree && boardFacts.loaded,
+    phone, filed: load.filed, replicaRef: room.replicaRef, showToast });
   const headVerbs = useHeadVerbs({
     treeId, standing: !loading && Boolean(tree), who, view, shareable: Boolean(tree) && !inSubtree, forkable: !owner && forkPresent,
     canAddStep: owner && boardFacts.loaded, coach, graphUnavailable,
     openShare, openFork, openShortcuts: () => setShortcutsOpen(true),
     newStep: (anchor) => newStepFromBoard('verbs', anchor ?? document.activeElement),
     activity, address: stepAddress, graphStepReturnRef: stepPage.graphStepReturnRef, setSelectedId,
-    projectionRef, boardTree, completed, showToast, shareOpen: share !== null,
+    projectionRef, boardTree, completed, showToast, shareOpen: share !== null, folders,
   });
   // What Display shows and narrows: the Board's kinds worn, the Graph's kinds in use, and the Graph's overlays.
   const legendWithCounts = useMemo(() => withCounts(legend, tree?.nodes ?? []), [legend, tree]);
@@ -537,6 +541,7 @@ export function SkillTreeView({ treeId, demo = false }) {
             guide={guideDoor === 'icon' && !phone ? guideEntry : null}
             sheetGuide={guideDoor === 'sheet' ? guideEntry : null}
             guideOpen={Boolean(guide?.opened)}
+            filing={folders.row}
             graphUnavailable={graphUnavailable}
             onGraphUnavailable={explainGraphUnavailable}
             find={!phone && boardFacts.loaded && !boardFacts.empty ? verbs.identityFind : null}
@@ -627,6 +632,8 @@ export function SkillTreeView({ treeId, demo = false }) {
           <GuideNote guide={guide} band={breakpoint} />
         </ErrorBoundary>
       )}
+
+      {folders.standing && <RoomFolders standing={folders.standing} />}
 
       {minimapShown && <Minimap
         nodes={heldGraphModel?.nodes ?? []}

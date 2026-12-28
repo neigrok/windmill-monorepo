@@ -1,4 +1,5 @@
-// Rows wear a tag: "on this device" for the roadmaps of the browser's own copy, "synced" for the account's.
+// Rows wear a tag: "on this device" for the roadmaps of the browser's own copy, "synced" for the account's. They stand under
+// their folders where the person has any, the open roadmap's first; a search lists them flat, each saying its folder.
 
 import { readNavigation, requestNavigation } from '../../../shell/navigation.js';
 import React, { useEffect, useId, useRef, useState } from 'react';
@@ -9,6 +10,8 @@ import { track } from '../../../telemetry/beacon.js';
 import { hueOf } from '../theme.js';
 import { dismissOverlayOutside } from '../board/BoardControls.jsx';
 import { LABELS, ON_DEVICE, ROADMAP_SHEET, formatCount, roadmapMatches, roadmapsHeading } from '../copy.js';
+import { FolderLabel } from '../folders/FolderLabel.jsx';
+import { roadmapGroups } from '../folders/roadmapGroups.js';
 import { t } from '../i18n/index.js';
 import { OpeningGlyph } from '../OpeningMarks.jsx';
 import { deleteCost } from '../model/deleteCost.js';
@@ -57,6 +60,7 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
   const [renamedIds, setRenamedIds] = useState([]); // rows renamed since the query last changed stay listed
   const [fieldShown, setFieldShown] = useState(false); // once shown, the field stands until the menu next opens
   const costId = useId();
+  const groupId = useId();
   const headingId = useId();
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
@@ -93,6 +97,7 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
   const heading = !searchable ? t('roadmap.switcher.yours')
     : typed ? roadmapMatches({ shown: listed.length, total: rows.length })
       : roadmapsHeading({ count: rows.length });
+  const groups = typed ? null : roadmapGroups(listed);
   const highlighted = typed ? listed.find(({ match }) => match)?.tree : current; // what Enter in the field opens
 
   editingRef.current = editingId;
@@ -357,6 +362,117 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
   const liveDraft = editingId != null && editingId === current?.id;
   const name = (liveDraft ? draft : current?.title)?.trim() || t('roadmap.common.untitled');
 
+  const drawRow = ({ tree, title: rowTitle, match }) => {
+    const isCurrent = tree.id === current?.id;
+    const editable = seamOf(tree) !== null;
+    const editing = editingId === tree.id;
+    const confirming = confirmId === tree.id;
+    const hinted = typed && tree.id === highlighted?.id;
+    const openers = confirming ? openersOf(tree.id) : null;
+    const cost = deleteCost(openers, { untitled: t('roadmap.common.untitled'), order: rows.map((each) => each.id) });
+    return (
+      <div key={tree.id} role="menuitem" tabIndex={0} aria-label={match ? rowTitle : undefined}
+        ref={(element) => { if (element) rowRefs.current.set(tree.id, element); else rowRefs.current.delete(tree.id); }}
+        className={`st-switcher-row${flashId === tree.id ? ' st-switcher-flash' : ''}`}
+        onClick={(e) => {
+          const swallow = swallowRef.current;
+          if (swallow?.rowId === tree.id && Date.now() - swallow.at < 350) {
+            swallowRef.current = null; // this click blurred the editor into a commit — it never switches trees
+            return;
+          }
+          if (editing || confirming) return;
+          if (!editable) return void go(tree.id); // no editor behind this row — navigate instantly
+          if (e.detail > 1) return void clearTimeout(goTimerRef.current); // second click of a double-click
+          clearTimeout(goTimerRef.current);
+          goTimerRef.current = setTimeout(() => go(tree.id), 220); // a beat of patience keeps the double-click door open
+        }}
+        onDoubleClick={() => { if (editable && !editing && !confirming) startEdit(tree); }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && e.repeat) {
+            e.preventDefault();
+            return;
+          }
+          if (e.target !== e.currentTarget) return;
+          if ((e.key === 'Enter' || e.key === ' ') && !editing && !confirming) { e.preventDefault(); go(tree.id); }
+        }}
+        onMouseEnter={() => setHoverId(tree.id)}
+        onMouseLeave={() => setHoverId((h) => (h === tree.id ? null : h))}
+        style={{
+          ...row,
+          alignItems: cost ? 'flex-start' : 'center',
+          cursor: editing || confirming ? 'default' : 'pointer',
+          background: isCurrent || hinted || (hoverId === tree.id && !confirming) ? 'var(--surface-hover)' : 'transparent',
+          boxShadow: editing ? 'inset 0 0 0 1.5px var(--accent-terracotta-400)' : undefined,
+        }}
+      >
+        <Ring done={tree.done} total={tree.total} kind={tree.dominantKind} onFirstLine={Boolean(cost)} />
+        {editing ? (
+          <input ref={inputRef} value={draft} aria-label={t('roadmap.switcher.nameLabel')} maxLength={200}
+            onChange={(e) => { setDraft(e.target.value); onPreviewTitle?.(tree.id, e.target.value); }}
+            onBlur={() => { swallowRef.current = { rowId: tree.id, at: Date.now() }; commitEdit(); }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); commitEdit(true); }
+              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelEdit(); }
+            }}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            style={editField}
+          />
+        ) : confirming ? (
+          <span style={{ ...rowText, gap: cost ? 6 : 3 }}>
+            <span style={confirmCopy}>{t('roadmap.switcher.deleteConfirm', { title: rowTitle })}</span>
+            {cost && (
+              <span id={costId} style={costLine}>
+                <span style={costMark}><OpeningGlyph face="open" size={14} /></span>
+                <span>{costSentence(cost)}</span>
+              </span>
+            )}
+            <span className="st-switcher-confirm-actions" style={{ display: 'flex', gap: 8 }}>
+              <button type="button" data-switcher-action="confirm" aria-describedby={cost ? costId : undefined}
+                onClick={(e) => { e.stopPropagation(); confirmDelete(tree, openers, cost); }} style={confirmDeleteBtn}>{t('roadmap.common.delete')}</button>
+              <button type="button" onClick={(e) => { e.stopPropagation(); cancelDelete(); }} style={confirmKeepBtn}>{t('roadmap.switcher.keep')}</button>
+            </span>
+          </span>
+        ) : (
+          <span style={rowText}>
+            <span className="st-switcher-name" style={rowName} title={tree.title?.trim() || undefined}>
+              {match ? <>
+                {rowTitle.slice(0, match.start)}
+                <mark>{rowTitle.slice(match.start, match.end)}</mark>
+                {rowTitle.slice(match.end)}
+              </> : rowTitle}
+            </span>
+            <RowMeta tree={tree} folder={typed ? tree.folder : null} />
+          </span>
+        )}
+        {(editable || hinted) && !editing && !confirming && (
+          <span className="st-switcher-end">
+            {editable && (
+              <span className="st-switcher-actions">
+                <button type="button" className="st-switcher-action" data-switcher-action="rename" aria-label={t('roadmap.switcher.rename', { title: rowTitle })}
+                  onClick={(e) => { e.stopPropagation(); startEdit(tree); }}>
+                  <Icon name="pencil" size={12} />
+                </button>
+                <button type="button" className="st-switcher-action" data-switcher-action="delete" aria-label={t('roadmap.switcher.deleteTree', { title: rowTitle })}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    clearTimeout(goTimerRef.current);
+                    if (deleteRequestsRef.current.has(tree.id)) return;
+                    focusRef.current = { id: tree.id, action: 'confirm' };
+                    setConfirmId(tree.id);
+                  }}>
+                  <Icon name="trash-2" size={12} />
+                </button>
+              </span>
+            )}
+            {hinted && <kbd className="wm-menu-key st-switcher-enter" aria-hidden="true">↵</kbd>}
+          </span>
+        )}
+        {isCurrent && !editing && !confirming && <Check size={16} aria-hidden style={{ flex: 'none', color: 'var(--color-brand)' }} />}
+      </div>
+    );
+  };
+
   return (
     <div ref={rootRef} style={{ position: 'relative', display: 'inline-flex', maxWidth: '100%' }}>
       <button
@@ -410,116 +526,12 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
 
           <div role="menu" aria-label={t('roadmap.switcher.menuLabel')} style={items}>
             <div ref={rowsRef} role="group" aria-labelledby={headingId} onKeyDown={onRowsKey} style={scrollingRows}>
-              {listed.map(({ tree, title: rowTitle, match }) => {
-                const isCurrent = tree.id === current?.id;
-                const editable = seamOf(tree) !== null;
-                const editing = editingId === tree.id;
-                const confirming = confirmId === tree.id;
-                const hinted = typed && tree.id === highlighted?.id;
-                const openers = confirming ? openersOf(tree.id) : null;
-                const cost = deleteCost(openers, { untitled: t('roadmap.common.untitled'), order: rows.map((each) => each.id) });
-                return (
-                  <div key={tree.id} role="menuitem" tabIndex={0} aria-label={match ? rowTitle : undefined}
-                    ref={(element) => { if (element) rowRefs.current.set(tree.id, element); else rowRefs.current.delete(tree.id); }}
-                    className={`st-switcher-row${flashId === tree.id ? ' st-switcher-flash' : ''}`}
-                    onClick={(e) => {
-                      const swallow = swallowRef.current;
-                      if (swallow?.rowId === tree.id && Date.now() - swallow.at < 350) {
-                        swallowRef.current = null; // this click blurred the editor into a commit — it never switches trees
-                        return;
-                      }
-                      if (editing || confirming) return;
-                      if (!editable) return void go(tree.id); // no editor behind this row — navigate instantly
-                      if (e.detail > 1) return void clearTimeout(goTimerRef.current); // second click of a double-click
-                      clearTimeout(goTimerRef.current);
-                      goTimerRef.current = setTimeout(() => go(tree.id), 220); // a beat of patience keeps the double-click door open
-                    }}
-                    onDoubleClick={() => { if (editable && !editing && !confirming) startEdit(tree); }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && e.repeat) {
-                        e.preventDefault();
-                        return;
-                      }
-                      if (e.target !== e.currentTarget) return;
-                      if ((e.key === 'Enter' || e.key === ' ') && !editing && !confirming) { e.preventDefault(); go(tree.id); }
-                    }}
-                    onMouseEnter={() => setHoverId(tree.id)}
-                    onMouseLeave={() => setHoverId((h) => (h === tree.id ? null : h))}
-                    style={{
-                      ...row,
-                      alignItems: cost ? 'flex-start' : 'center',
-                      cursor: editing || confirming ? 'default' : 'pointer',
-                      background: isCurrent || hinted || (hoverId === tree.id && !confirming) ? 'var(--surface-hover)' : 'transparent',
-                      boxShadow: editing ? 'inset 0 0 0 1.5px var(--accent-terracotta-400)' : undefined,
-                    }}
-                  >
-                    <Ring done={tree.done} total={tree.total} kind={tree.dominantKind} onFirstLine={Boolean(cost)} />
-                    {editing ? (
-                      <input ref={inputRef} value={draft} aria-label={t('roadmap.switcher.nameLabel')} maxLength={200}
-                        onChange={(e) => { setDraft(e.target.value); onPreviewTitle?.(tree.id, e.target.value); }}
-                        onBlur={() => { swallowRef.current = { rowId: tree.id, at: Date.now() }; commitEdit(); }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') { e.preventDefault(); commitEdit(true); }
-                          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelEdit(); }
-                        }}
-                        onClick={(e) => e.stopPropagation()}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        style={editField}
-                      />
-                    ) : confirming ? (
-                      <span style={{ ...rowText, gap: cost ? 6 : 3 }}>
-                        <span style={confirmCopy}>{t('roadmap.switcher.deleteConfirm', { title: rowTitle })}</span>
-                        {cost && (
-                          <span id={costId} style={costLine}>
-                            <span style={costMark}><OpeningGlyph face="open" size={14} /></span>
-                            <span>{costSentence(cost)}</span>
-                          </span>
-                        )}
-                        <span className="st-switcher-confirm-actions" style={{ display: 'flex', gap: 8 }}>
-                          <button type="button" data-switcher-action="confirm" aria-describedby={cost ? costId : undefined}
-                            onClick={(e) => { e.stopPropagation(); confirmDelete(tree, openers, cost); }} style={confirmDeleteBtn}>{t('roadmap.common.delete')}</button>
-                          <button type="button" onClick={(e) => { e.stopPropagation(); cancelDelete(); }} style={confirmKeepBtn}>{t('roadmap.switcher.keep')}</button>
-                        </span>
-                      </span>
-                    ) : (
-                      <span style={rowText}>
-                        <span className="st-switcher-name" style={rowName} title={tree.title?.trim() || undefined}>
-                          {match ? <>
-                            {rowTitle.slice(0, match.start)}
-                            <mark>{rowTitle.slice(match.start, match.end)}</mark>
-                            {rowTitle.slice(match.end)}
-                          </> : rowTitle}
-                        </span>
-                        <RowMeta tree={tree} />
-                      </span>
-                    )}
-                    {(editable || hinted) && !editing && !confirming && (
-                      <span className="st-switcher-end">
-                        {editable && (
-                          <span className="st-switcher-actions">
-                            <button type="button" className="st-switcher-action" data-switcher-action="rename" aria-label={t('roadmap.switcher.rename', { title: rowTitle })}
-                              onClick={(e) => { e.stopPropagation(); startEdit(tree); }}>
-                              <Icon name="pencil" size={12} />
-                            </button>
-                            <button type="button" className="st-switcher-action" data-switcher-action="delete" aria-label={t('roadmap.switcher.deleteTree', { title: rowTitle })}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                clearTimeout(goTimerRef.current);
-                                if (deleteRequestsRef.current.has(tree.id)) return;
-                                focusRef.current = { id: tree.id, action: 'confirm' };
-                                setConfirmId(tree.id);
-                              }}>
-                              <Icon name="trash-2" size={12} />
-                            </button>
-                          </span>
-                        )}
-                        {hinted && <kbd className="wm-menu-key st-switcher-enter" aria-hidden="true">↵</kbd>}
-                      </span>
-                    )}
-                    {isCurrent && !editing && !confirming && <Check size={16} aria-hidden style={{ flex: 'none', color: 'var(--color-brand)' }} />}
-                  </div>
-                );
-              })}
+              {groups === null ? listed.map(drawRow) : groups.map(({ folder, rows: grouped }) => (
+                <div key={folder?.id ?? 'none'} role="group" aria-labelledby={`${groupId}${folder?.id ?? 'none'}`} style={stack}>
+                  <FolderLabel id={`${groupId}${folder?.id ?? 'none'}`} folder={folder} />
+                  {grouped.map(drawRow)}
+                </div>
+              ))}
               {typed && !listed.length && <>
                 <p role="status" style={noMatch}>{t('roadmap.switcher.noRoadmapsMatch', { query: search.trim() })}</p>
                 <ActionRow glyph={X} label={LABELS.clearSearch} onClick={clearSearch} />
@@ -596,8 +608,8 @@ function costSentence(cost) {
 }
 
 // The tag span is keyed by its text so a live flip remounts it into the cross-fade.
-function RowMeta({ tree }) {
-  const meta = readout(tree);
+function RowMeta({ tree, folder }) {
+  const meta = [folder?.name, readout(tree)].filter(Boolean).join(' · ');
   const tag = tagOf(tree);
   return (
     <span style={rowMeta}>

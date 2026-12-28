@@ -58,11 +58,11 @@ hostTest('Chromium: at 1440px an owner adds and opens the Guide from the title m
     await note.waitFor({ state: 'detached' });
     await focusedOnTitle(page);
     assert.deepEqual(await guideEvents(page), [
-      { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' },
+      { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none', folder: 'no' },
       { step: 'edit', via: 'add' },
       { step: 'save', outcome: 'saved', length: '1-500' },
-      { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' },
-      { step: 'open', door: 'menu', view: 'board', role: 'owner', above: 'none' },
+      { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none', folder: 'no' },
+      { step: 'open', door: 'menu', view: 'board', role: 'owner', above: 'none', folder: 'no' },
     ]);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
@@ -92,7 +92,7 @@ for (const surface of ['tree', 'board']) {
       await note.waitFor({ state: 'detached' });
       await page.waitForFunction(() => document.activeElement.matches('.st-guide-sheet-entry'));
       assert.deepEqual(await guideEvents(page), [
-        { step: 'open', door: 'sheet', view: surface === 'tree' ? 'graph' : 'board', role: 'owner', above: 'none' },
+        { step: 'open', door: 'sheet', view: surface === 'tree' ? 'graph' : 'board', role: 'owner', above: 'none', folder: 'no' },
         { step: 'edit', via: 'pencil' }, { step: 'cancel' },
       ]);
       assert.deepEqual(errors, []);
@@ -120,7 +120,7 @@ hostTest('Chromium: on a phone a guide the session receives mid-edit is said in 
     assert.deepEqual({ asked: await page.getByRole('alertdialog').count(), read: await page.locator('.st-guide-prose').textContent(), guide: await page.evaluate(() => window.session.treeData().guide) },
       { asked: 0, read: 'Two steps a week.', guide: 'Two steps a week.' });
     assert.deepEqual(await guideEvents(page), [
-      { step: 'open', door: 'sheet', view: 'graph', role: 'owner', above: 'none' },
+      { step: 'open', door: 'sheet', view: 'graph', role: 'owner', above: 'none', folder: 'no' },
       { step: 'edit', via: 'pencil' },
       { step: 'loadLatest' },
       { step: 'cancel' },
@@ -163,7 +163,7 @@ hostTest('Chromium: a reader on the app route opens the author\'s note from the 
     await reader.page.getByRole('button', { name: 'Author’s note: One step a week.' }).click();
     await reader.page.getByRole('dialog', { name: 'Author’s note' }).waitFor();
     assert.equal(await reader.page.getByRole('button', { name: 'Edit guide' }).count(), 0);
-    assert.deepEqual(await guideEvents(reader.page), [{ step: 'open', door: 'icon', view: 'graph', role: 'reader', above: 'none' }]);
+    assert.deepEqual(await guideEvents(reader.page), [{ step: 'open', door: 'icon', view: 'graph', role: 'reader', above: 'none', folder: 'no' }]);
     assert.deepEqual(reader.errors, []);
   } finally { await reader.page.close(); }
   const wide = await openHost({ width: 1440, height: 960, role: 'reader', appUrl: true, surface: 'board' });
@@ -177,7 +177,7 @@ hostTest('Chromium: a reader on the app route opens the author\'s note from the 
     await wide.page.keyboard.press('Escape');
     await wide.page.getByRole('dialog').waitFor({ state: 'detached' });
     await wide.page.waitForFunction(() => document.activeElement === document.querySelector('.st-guide-icon'));
-    assert.deepEqual(await guideEvents(wide.page), [{ step: 'open', door: 'icon', view: 'board', role: 'reader', above: 'none' }]);
+    assert.deepEqual(await guideEvents(wide.page), [{ step: 'open', door: 'icon', view: 'board', role: 'reader', above: 'none', folder: 'no' }]);
     assert.deepEqual(wide.errors, []);
   } finally { await wide.page.close(); }
   for (const width of [390, 1440]) {
@@ -205,7 +205,7 @@ hostTest('Chromium: the note keeps its draft when the window crosses 744px in th
     await page.setViewportSize({ width: 1024, height: 800 });
     await page.locator('.st-guide-paper:not(.st-guide-paper--phone)').waitFor();
     assert.equal(await page.locator('.st-guide-field').inputValue(), 'One step a week. Written');
-    assert.deepEqual(await guideEvents(page), [{ step: 'open', door: 'menu', view: 'board', role: 'owner', above: 'none' }, { step: 'edit', via: 'pencil' }]);
+    assert.deepEqual(await guideEvents(page), [{ step: 'open', door: 'menu', view: 'board', role: 'owner', above: 'none', folder: 'no' }, { step: 'edit', via: 'pencil' }]);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
@@ -250,7 +250,7 @@ hostTest('Chromium: an owner inside a sub-roadmap, which has no title menu, adds
     await page.waitForFunction(() => document.querySelector('.st-guide-icon')?.getAttribute('aria-label') === 'Guide');
     assert.deepEqual({ guide: await page.evaluate(() => window.session.treeData().guide), icon: await add.getAttribute('aria-label'), events: await guideEvents(page) }, {
       guide: 'One step a week.', icon: 'Guide',
-      events: [{ step: 'open', door: 'icon', view: 'board', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' }, { step: 'save', outcome: 'saved', length: '1-500' }],
+      events: [{ step: 'open', door: 'icon', view: 'board', role: 'owner', above: 'none', folder: 'no' }, { step: 'edit', via: 'add' }, { step: 'save', outcome: 'saved', length: '1-500' }],
     });
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
@@ -280,7 +280,7 @@ for (const role of ['owner', 'reader']) {
       if (role === 'owner') await fromTitleMenu(page, 'Guide: One step a week.');
       else await page.locator(door).click();
       await page.getByRole('dialog', { name: role === 'owner' ? 'Guide' : 'Author’s note', exact: true }).waitFor();
-      assert.deepEqual(await guideEvents(page), [{ step: 'open', door: role === 'owner' ? 'menu' : 'icon', view: 'graph', role, above: 'none' }]);
+      assert.deepEqual(await guideEvents(page), [{ step: 'open', door: role === 'owner' ? 'menu' : 'icon', view: 'graph', role, above: 'none', folder: 'no' }]);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });

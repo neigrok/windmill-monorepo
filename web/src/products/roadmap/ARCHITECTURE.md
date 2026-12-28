@@ -19,6 +19,7 @@ point for the component showcase.
 | `room/` | What the room holds: the load and its reading of a roadmap on the device's copy, with a roadmap's birth there, and where the tree sits, the view, progress, the scene, the open step, the tree a step opens and the way back, the row's reads and the verbs it publishes in the Shell's head, the band, who holds the roadmap and the lines that tell its owner a change of theirs landed |
 | `model/` | Graph validation, trunk selection, unlock rules, what a step's tree has come to and where a tree sits among the trees, what attaching one sets aside, the owner's marks as the progress route answers them (`ProgressMarks.js`), legend, workspace and spatial queries, and the domain's read of what a delete or a Reset would do (`effects.js`). Independent of React and WebGL |
 | `identity/` | The row above both views: title, roadmap sheet and switcher, progress, view switch, Find and the slot Display stands in |
+| `folders/` | The person's folders of roadmaps: the page's folder sections, their ⋯, name, guide and delete question, the one picker a roadmap moves by, what each act says and tells (`FolderActs.js`), and what this browser keeps of a fold |
 | `display/`, `RoomMenu.jsx` | Display ⌄, how the room shows its roadmap: the Board's Sort and Filter by kind with its chips, the Graph's highlight, legend and minimap, and the phone dock's Display sheet; the room's menus that Display and Focus ⌄ open |
 | `guide/` | The tree's guide: its draft and bound, who sees it and where a save goes, the guides of the holder's trees above it, its entry on the tree (in an owner's title menu from 744px, in the owner’s Roadmap sheet on phones, beside a visitor's title from 744px, below the head for phone readers) and the note it opens |
 | `board/` | Query and columns, regroup, held actions, the shared toast, card gestures and selection |
@@ -223,8 +224,10 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
   the snapshot's `pending`), the domain's `RoadmapAccount` reads them, and the open roadmap comes out as the room's tree data: present steps in authored order, each following what `FollowGraph` reads it follows through
   absent steps (D-5), a step's `opening` from the account's `openingsOf`, the kinds that own their hue (`LegendRead`),
   its name and `TreePlace` from where the account locates it, the owner's marks with the dates `RoadmapAccount.progress`
-  reads, the owner's workspace from the overlay, the guides above from `RoadmapAccount.guides` (`useRoomGuide` asks the
-  server nothing), and the switcher's and the sheet's list in the order of `RoadmapAccount.list`. A reader's roadmap is
+  reads, the owner's workspace from the overlay, the guides above from `RoadmapAccount.guides`, the roadmaps' alone
+  (`useRoomGuide` asks the server nothing), and the switcher's and the sheet's list in the order of `RoadmapAccount.list`;
+  `groupedList` gives the same rows in the person's folders and those in none, and `ReplicaRoadmap.filed` the folders an
+  owner's open root can move between and the one it is in. A reader's roadmap is
   read without its overlay: the room shows a reader the owner's marks. It decides nothing: a rule it would need belongs
   in `domain/`.
 - **Following.** Each publication of an observed scope is read once it has reached every observation; a roadmap whose
@@ -354,6 +357,12 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
     the domain's workspace actions and the note through a draft of it, opened on the note its field opened on and saved
     in place. Each such act is
     released at once, so the engine keeps no Undo of it.
+  - *Folders:* `session.folders` (`room/ReplicaFolders.js`) writes the person's folders from any surface that lists their
+    roadmaps, out of the Undo stack. Making, changing and filing answer the surface what the act answered or the domain's
+    refusal, which the surface says beside its field; a delete and an ungroup are held nine seconds, and `restore` within
+    the hold takes one back whole. `followRoadmaps` settles twins, the folders two devices made under one name, once the
+    device has read the whole list and again as it changes: silently, one settle at a time, and none after one the store
+    or the domain did not take.
   - *Gestures:* `dispatch(gesture)`, each one or more of the domain's acts. They are decided first over what
     the replica holds (`ReplicaSession.decide`, the kit runner's `decideAct` and gone check, each act on its own, before
     anything is written): a gesture the domain refuses is null, so the room shows that gesture's failure, and its refusal
@@ -646,13 +655,15 @@ save through the room's session (`setGuide`). A save answers null once the sessi
 did not: `refused` for text the guide does not admit (`InadmissibleGuide`), or `device` for a
 session that could not take it.
 
-Guides add downward: an agent working a tree is given the guides of its owner's trees above it, farthest first, and
-then the tree's own, and the note shows its holder the same stack. They come with the roadmap from the device's copy
-(`RoadmapAccount.guides`), and `useRoomGuide` hands them on as `above`, each `{ treeId, title, text }` (`guidesAbove` in
-`guide/GuidesAbove.js`): the stack without the tree's own entry, since the room holds that guide and a save shows at once.
+Guides add downward: an agent working a tree is given the guide of the folder its root is filed in, then those of its
+owner's trees above it, farthest first, and then the tree's own, and the note shows its holder the same stack. They come with the roadmap from the device's copy
+(`RoadmapAccount.guides`), and `useRoomGuide` hands them on as `above`, each `{ treeId, title, text }`, a folder's naming
+its `folder` in the tree's place (`guidesAbove` in `guide/GuidesAbove.js`): the stack without the tree's own entry, since the room holds that guide and a save shows at once.
 Anyone but the holder is shown nothing from above. A tree answered twice stands once, where it stood farthest, a guide a fork brought with it stands
 among the others, and a tree with no title takes *Untitled roadmap*. The open event says what the entry knew at the
-press: `none` or `some`.
+press: `none` or `some`, and whether a folder's guide was among them. A folder's block wears the folder glyph and *Windmill ·
+folder*, counts in *+N above*, and its name leads to the folder on the page of roadmaps, where its ⋯ edits it: one note,
+`GuideNote`, writes a tree's guide and a folder's (`FolderGuide`).
 
 The guide is a note on the tree, and `GuideEntry` is its door, which `door` names, on Board and Graph alike. From 744px
 an owner's is `menu`: the last row of the title menu, after a hairline (`TreeSwitcher`'s `guide`), a 16px book beside
@@ -775,6 +786,23 @@ hold stands says *Roadmap deleted* with Undo in the room's toast, for what is le
 280 ms fade and a polite word that moves no focus. Undo is the engine's `cancelHeld` (`undeleteRoadmap`), true only
 while every entry of the deletion is still held; it returns the person to the roadmap, whose room says *Deletion undone*
 once its view stands. A page reached after the hold, or reloaded, offers no Undo.
+
+**Folders.** Your roadmaps groups the person's roots by folder (Figma F.01–F.07): folders by name, roadmaps in each in the
+list's order, then those in none under *No folder*, a label that stands only beside a folder. `RoadmapFolders` draws
+`ReplicaReading.groupedList`; a head folds its rows, which this browser keeps (`FoldedFolders`, forgotten with the room's
+copy). A folder has a name and a guide: New folder asks the name alone, a name another folder holds is refused as it is typed
+(`folderNamed`), Rename stands in the head's place from 744px and in a sheet on a phone, and the guide is reached from the ⋯.
+Ungroup and Delete are held nine seconds by the domain and kept in the history entry as a `HeldFolder`, so their Undo
+outlives leaving the page and coming back; an empty folder goes with no question, and a full one's question names its
+roadmaps and the steps elsewhere that go with them. `useLanding` brings what an act changed into view, marks it and rests the
+focus on it.
+
+A roadmap moves by one picker, `moveSections`: a row's Move to folder, a page of the head's ⋯ from 744px and a phone's
+Folder row in the Roadmap sheet, which closes for it. The picker's New folder makes the folder and files the roadmap in one
+save. Only an open root of the person's has it (`useRoomFolders`). `FolderActs` is where every surface's act is written, told
+as `roadmap_folder` and said in the toast, with the Undo a move, an ungroup and a delete have; the Undo of a roadmap filed in a new folder
+moves it back and keeps the folder. The title menu and the Roadmap sheet list the same groups, the open roadmap's first
+(`roadmapGroups`), and a search lists them flat, each row saying its folder.
 
 **Export** builds one Markdown file through `buildRoadmapExport` in `exportArchive.js`, in the plan grammar's second
 edition (`<!-- windmill:roadmap 2 -->`, `packages/api-contract/roadmap/plan/README.md`): its title is metadata, its guide a

@@ -1,0 +1,187 @@
+// The page of the person's roadmaps, grouped by folder, on a device's own copy, signed out with no server in reach, in Chromium: what a person
+// does to a folder there lands on the copy, moves the page and is told as `roadmap_folder` steps.
+
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { chromium } from 'playwright';
+import { build } from 'vite';
+import { beacon, withBrowserErrors } from '../browserFixture.js';
+
+const root = fileURLToPath(new URL('../../../../', import.meta.url));
+
+const entry = `
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { registry } from '/src/products/roadmap/registry.js';
+import { HttpTransport } from '/src/platform/sync/transport.js';
+import { SyncReplicasContext } from '/src/platform/sync/react.js';
+import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
+import { StoreName } from '/src/platform/sync/store.js';
+import { YourRoadmaps } from '/src/products/roadmap/identity/YourRoadmaps.jsx';
+import '/src/styles/global.css';
+const boot = crypto.randomUUID();
+const transport = new HttpTransport({ schema: registry.version, base: '/roadmap', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
+  socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }), fetch: () => new Promise(() => {}) });
+const replicas = new SyncReplicas([new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '/roadmap' })]);
+const engine = await replicas.seat.open({ transport, appVersion: '1', telemetry: { event() {}, failure() {} } });
+for (const [tree, title] of [['t_5a11000000000001', 'Learn to sail'], ['t_5a11000000000002', 'Learn to row']]) {
+  await engine.commit('self/roadmap', [{ op: 'create', t: 'tree', id: tree }]);
+  await engine.commit('tree/' + tree, [{ op: 'write', t: 'meta', id: 'meta', f: { title } }], { atomic: true });
+  await new Promise((settle) => setTimeout(settle, 20));
+}
+replicas.seat.publish({ signedIn: false });
+createRoot(document.getElementById('root')).render(React.createElement(SyncReplicasContext.Provider, { value: replicas }, React.createElement(YourRoadmaps)));
+`;
+
+const plugin = { name: 'your-roadmaps-host', enforce: 'pre',
+  resolveId(id) {
+    if (id === '/your-roadmaps-entry.js') return '\0your-roadmaps-entry';
+    if (id.endsWith('/telemetry/beacon.js')) return '\0your-roadmaps-events';
+    if (id.endsWith('/telemetry/sentry.js')) return '\0your-roadmaps-issues';
+  },
+  load(id) {
+    if (id === '\0your-roadmaps-entry') return entry;
+    if (id === '\0your-roadmaps-events') return beacon;
+    if (id === '\0your-roadmaps-issues') return 'export function captureError(product, operation) { (window.issues ??= []).push(operation); }';
+  },
+};
+
+const { output } = await build({ configFile: false, root, logLevel: 'silent', mode: 'development', plugins: [plugin],
+  build: { write: false, minify: false, sourcemap: false, cssCodeSplit: false, modulePreload: false, target: 'es2022',
+    rollupOptions: { input: '/your-roadmaps-entry.js', output: { entryFileNames: 'host-entry.js', inlineDynamicImports: true } } } });
+const files = new Map(output.map((file) => ['/' + file.fileName, file.type === 'chunk' ? file.code : file.source]));
+const stylesheet = [...files.keys()].find((path) => path.endsWith('.css'));
+
+const http = createServer((request, response) => {
+  const { pathname } = new URL(request.url, 'http://localhost');
+  if (pathname === '/host') {
+    response.writeHead(200, { 'Content-Type': 'text/html' });
+    response.end(`<!doctype html><meta name="viewport" content="width=device-width"><link rel="icon" href="data:,"><link rel="stylesheet" href="${stylesheet}"><div id="root"></div><script type="module" src="/host-entry.js"></script>`);
+    return;
+  }
+  const shipped = join(root, 'public', pathname);
+  const file = files.get(pathname) ?? (existsSync(shipped) && statSync(shipped).isFile() ? readFileSync(shipped) : null);
+  if (!file) { response.writeHead(404); response.end(); return; }
+  response.writeHead(200, { 'Content-Type': { js: 'text/javascript', css: 'text/css' }[pathname.split('.').at(-1)] ?? 'application/octet-stream' });
+  response.end(file);
+});
+await new Promise((listening) => http.listen(0, '127.0.0.1', listening));
+const browser = await chromium.launch({ headless: true });
+after(async () => {
+  await browser.close();
+  http.close();
+});
+
+async function opened({ width = 1440, height = 1000 } = {}) {
+  const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(10_000);
+  await page.goto(`http://127.0.0.1:${http.address().port}/host#/app/roadmaps`);
+  await page.locator('.st-roadmaps-row').nth(1).waitFor();
+  return page;
+}
+
+// The page as it reads, a line for each head and row, a head by its spoken name, once it reads as `expected`.
+async function reads(page, expected) {
+  const parts = '.st-folder-fold, .st-folder-none, .st-folder-empty, .st-roadmaps-row-title';
+  const read = (selector) => [...document.querySelectorAll(selector)].map((part) => part.getAttribute('aria-label') ?? part.textContent);
+  for (let turn = 0; turn < 100 && !isDeepStrictEqual(await page.evaluate(read, parts), expected); turn += 1) await page.waitForTimeout(50);
+  assert.deepEqual(await page.evaluate(read, parts), expected);
+}
+
+const folderSteps = (page) => page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_folder').map(({ props }) => props));
+const focused = (page) => page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent);
+
+test('a folder is made, filled from a row, renamed in place and deleted with its roadmap, and Undo brings both back', async () => {
+  const page = await opened();
+  try {
+    await withBrowserErrors(page, async () => {
+      await reads(page, ['Learn to row', 'Learn to sail']);
+
+      await page.getByRole('button', { name: 'New folder' }).click();
+      await page.getByRole('dialog', { name: 'New folder' }).getByRole('textbox').fill('Water');
+      await page.keyboard.press('Enter');
+      await reads(page, ['Water, 0 roadmaps', 'Empty. Move a roadmap here with  on its row.', 'No folder 2', 'Learn to row', 'Learn to sail']);
+
+      await page.getByRole('button', { name: 'Move Learn to sail to a folder' }).click();
+      await page.getByRole('menuitemradio', { name: 'Water' }).click();
+      await reads(page, ['Water, 1 roadmap', 'Learn to sail', 'No folder 1', 'Learn to row']);
+      await page.locator('.st-board-toast-message', { hasText: 'Moved to Water' }).waitFor();
+      assert.equal(await focused(page), 'Move Learn to sail to a folder');
+
+      const more = page.locator('.st-folder-more');
+      await more.click();
+      await page.getByRole('menuitem', { name: 'Rename' }).click();
+      await page.getByRole('textbox').fill('On the water');
+      await page.keyboard.press('Enter');
+      await reads(page, ['On the water, 1 roadmap', 'Learn to sail', 'No folder 1', 'Learn to row']);
+
+      await more.click();
+      await page.getByRole('menuitem', { name: /^Delete folder/ }).click();
+      const question = page.getByRole('alertdialog', { name: 'Delete On the water and its roadmap?' });
+      await question.waitFor();
+      assert.equal(await focused(page), 'Keep');
+      await question.getByRole('button', { name: 'Delete 1 roadmap' }).click();
+      await reads(page, ['Learn to row']);
+
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await reads(page, ['On the water, 1 roadmap', 'Learn to sail', 'No folder 1', 'Learn to row']);
+      assert.deepEqual({ steps: await folderSteps(page), issues: await page.evaluate(() => window.issues ?? []) }, {
+        steps: [
+          { step: 'create', door: 'page', guide: 'none', place: 'device' },
+          { step: 'move', door: 'row', to: 'folder', place: 'device' },
+          { step: 'menu', door: 'page' },
+          { step: 'rename', door: 'page' },
+          { step: 'menu', door: 'page' },
+          { step: 'delete_ask', roadmaps: '1', openers: 'none', place: 'device' },
+          { step: 'delete', roadmaps: '1', openers: 'none', place: 'device' },
+          { step: 'undo', roadmaps: '1', openers: 'none', place: 'device' },
+        ],
+        issues: [],
+      });
+    });
+  } finally { await page.close(); }
+});
+
+test('on a phone a taken name is refused as it is typed, a fold outlives the page, and Ungroup leaves the roadmaps with an Undo', async () => {
+  const page = await opened({ width: 390, height: 844 });
+  try {
+    await withBrowserErrors(page, async () => {
+      const newFolder = page.getByRole('button', { name: 'New folder' });
+      await newFolder.click();
+      const naming = page.getByRole('dialog', { name: 'New folder' });
+      await naming.getByRole('textbox').fill('Water');
+      await naming.getByRole('button', { name: 'Create folder' }).click();
+      await naming.waitFor({ state: 'detached' });
+
+      await newFolder.click();
+      await naming.getByRole('textbox').fill(' water');
+      await naming.getByRole('status').getByText('You already have a folder named Water.').waitFor({ state: 'attached' });
+      assert.equal(await naming.getByRole('button', { name: 'Create folder' }).isDisabled(), true);
+      await naming.getByRole('textbox').fill('');
+      await naming.getByRole('button', { name: 'Cancel' }).click();
+
+      await page.getByRole('button', { name: 'Move Learn to row to a folder' }).click();
+      await page.getByRole('dialog', { name: 'Move to folder' }).getByRole('menuitemradio', { name: 'Water' }).click();
+      await reads(page, ['Water, 1 roadmap', 'Learn to row', 'No folder 1', 'Learn to sail']);
+      await page.locator('.st-folder-fold').click();
+      assert.equal(await page.locator('.st-folder-fold').getAttribute('aria-expanded'), 'false');
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('windmill:roadmap:folded')).length), 1);
+
+      const targets = await page.locator('.st-folder-fold, .st-folder-more, .st-roadmaps-move, .st-roadmaps-new').evaluateAll((controls) => controls
+        .filter((control) => control.checkVisibility({ visibilityProperty: true })).map((control) => [control.className.split(' ')[0], control.getBoundingClientRect().height >= 44]));
+      assert.deepEqual(targets, [['st-folder-fold', true], ['st-folder-more', true], ['st-roadmaps-move', true], ['st-roadmaps-new', true]]);
+
+      await page.locator('.st-folder-more').click();
+      await page.getByRole('dialog').getByRole('menuitem', { name: /^Ungroup/ }).click();
+      await reads(page, ['Learn to row', 'Learn to sail']);
+      await page.locator('.st-board-toast-message', { hasText: 'Water ungrouped' }).waitFor();
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await reads(page, ['Water, 1 roadmap', 'Learn to row', 'No folder 1', 'Learn to sail']);
+    });
+  } finally { await page.close(); }
+});

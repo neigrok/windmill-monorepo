@@ -66,6 +66,8 @@ One thing has one name on every surface. Change a word here and in every string 
 | English | German | Spanish | French | Portuguese (Brazil) | Russian | Bengali | Indonesian |
 |---|---|---|---|---|---|---|---|
 | roadmap | Roadmap | roadmap | roadmap | roadmap | роадмап | রোডম্যাপ | roadmap |
+| folder (of roadmaps) | Ordner | carpeta | dossier | pasta | папка | ফোল্ডার | folder |
+| ungroup (a folder) | auflösen | deshacer | défaire | desfazer | убрать | তুলে দাও | bubarin |
 | step | Schritt | paso | étape | passo | шаг | ধাপ | langkah |
 | Up next | Als Nächstes | Te toca | À faire | Próximos | На очереди | এরপর | Habis ini |
 | Locked | Gesperrt | Bloqueado | Bloqué | Bloqueados | Пока закрыто | লক | Terkunci |

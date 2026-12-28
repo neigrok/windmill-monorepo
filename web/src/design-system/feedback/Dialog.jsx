@@ -52,8 +52,9 @@ export function useDialogFocus({ open, cardRef, onClose, preserveOutsideFocus = 
 // `footer` is a node, or a function of `{ seen }` for a footer that must know whether the body has
 // been read to its end. With `gate="scrolled"` `seen` starts false, turns true once the body is
 // scrolled to its end or fits without scrolling, and drops back to false only if the body grows past
-// the height that was seen — scrolling back up never re-locks it. Without the gate `seen` is true.
-export function Dialog({ open, onClose, title, labelledBy, header, children, footer, className, closeButtonSize = 28, width = 420, gate = null, padding = 'var(--space-8)', preserveOutsideFocus = false, focusableBody = false }) {
+// the height that was seen — scrolling back up never re-locks it. Without the gate `seen` is true. `role` is
+// `alertdialog` for a question about what is lost.
+export function Dialog({ open, onClose, title, labelledBy, header, children, footer, className, closeButtonSize = 28, width = 420, gate = null, padding = 'var(--space-8)', preserveOutsideFocus = false, focusableBody = false, role = 'dialog' }) {
   const cardRef = useRef(null);
   const bodyRef = useRef(null);
   const contentRef = useRef(null);
@@ -116,7 +117,7 @@ export function Dialog({ open, onClose, title, labelledBy, header, children, foo
       <div
         ref={cardRef}
         className={className}
-        role="dialog"
+        role={role}
         aria-modal="true"
         aria-labelledby={labelledBy ?? (title ? titleId : undefined)}
         tabIndex={-1}

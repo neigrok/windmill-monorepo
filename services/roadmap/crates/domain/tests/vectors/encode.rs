@@ -1,10 +1,12 @@
 use domain::account::{Account, Counts, OpeningKind, OpeningStatus, Standing};
+use domain::folders::Folders;
 use domain::ids::StepId;
 use domain::reads::diagnostics::{Counted, Diagnostics, Listed, PointerDiagnostics, SmellKind};
 use domain::reads::graph::{Debt, FollowGraph, StepState};
 use domain::reads::guides::{GuideSource, Guides};
 use domain::reads::legend::{Legend, LegendEntry};
 use domain::reads::progress::Progress;
+use domain::reads::summaries::TreeSummaries;
 use domain::records::{Edge, Step};
 use serde_json::{Value, json};
 
@@ -195,6 +197,43 @@ pub fn guides(guides: &Guides<'_>, names: &Names) -> Value {
                 "text": guide.text(),
                 "own": guide.own(),
             }),
+        })
+        .collect()
+}
+
+// The person's folders as their list shows them, each with the trees listed in it, in the list's order.
+pub fn folders(folders: &Folders, summaries: &TreeSummaries, names: &Names) -> Value {
+    folders
+        .listed()
+        .into_iter()
+        .map(|folder| {
+            let filed = summaries.in_folder(folder.id()).unwrap();
+            let roadmaps: Vec<&str> =
+                filed.iter().map(|summary| names.name(summary.tree())).collect();
+            json!({
+                "id": folder.id().text(),
+                "name": folder.name().text(),
+                "guide": folder.guide(),
+                "roadmaps": roadmaps,
+            })
+        })
+        .collect()
+}
+
+// Each listed folder that has twins, with the younger ones in the order they were born.
+pub fn twins(folders: &Folders) -> Value {
+    folders
+        .listed()
+        .into_iter()
+        .filter_map(|folder| {
+            let mut younger = folders.younger_twins(folder.id());
+            if younger.is_empty() {
+                return None;
+            }
+
+            younger.sort_by_key(|twin| (twin.born().clone(), twin.id()));
+            let twins: Vec<String> = younger.iter().map(|twin| twin.id().text()).collect();
+            Some(json!({"folder": folder.id().text(), "twins": twins}))
         })
         .collect()
 }

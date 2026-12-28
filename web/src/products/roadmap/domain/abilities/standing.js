@@ -11,9 +11,9 @@ import limits from '../../../../../../packages/api-contract/roadmap/limits.json'
 import { RoadmapAccount } from '../account.js';
 import { diagnose, pointerDiagnostics } from '../diagnostics.js';
 import { FollowGraph } from '../graph.js';
-import { RoadmapTree } from '../records.js';
+import { Folders, RoadmapTree } from '../records.js';
 import { LegendRead } from '../reads.js';
-import { Roadmap, readRoadmap } from '../roadmaps.js';
+import { Folder, Roadmap, folderInputs, readRoadmap } from '../roadmaps.js';
 import { RoadmapScopes } from '../roadmapRules.js';
 import { StepMark, StepPointer } from '../progress.js';
 import { RoadmapStep } from '../steps.js';
@@ -23,6 +23,7 @@ import { AbilityCodes, refusal } from './answers.js';
 /** @typedef {import('../../../../platform/domain-kit/values.js').Json} Json */
 /** @typedef {import('../../../../platform/domain-kit/entities.js').ViewRecord} ViewRecord */
 /** @typedef {import('../records.js').TreeInput} TreeInput */
+/** @typedef {import('../records.js').FolderInput} FolderInput */
 /** @typedef {import('../records.js').MarkInput} MarkInput */
 /** @typedef {import('../records.js').Mark} Mark */
 /** @typedef {import('../account.js').Opening} Opening */
@@ -41,11 +42,11 @@ import { AbilityCodes, refusal } from './answers.js';
 /** @typedef {{ tree: string, step: string, label: string, done: boolean }} ChecklistItem a subtask of the person's own workspace */
 /**
  * The standing roadmap as plain data: every roadmap the device holds that the room reads, as the domain's pure reads take
- * it; the steps under a delete the person can still undo; the subtasks of the person's own roadmaps, each step's in its
+ * it; the person's folders, which give a filed roadmap its folder's guide; the steps under a delete the person can still undo; the subtasks of the person's own roadmaps, each step's in its
  * checklist's order; whether the device holds the person's whole list (a vector's trees are that list, so it holds it
  * where `listRead` is left out); and the stamps of the registers they were read from. Nothing changes it once made: its
  * reading is made once (`StandingRoadmaps.of`).
- * @typedef {{ trees: TreeInput[], held?: { tree: string, step: string }[], subtasks?: ChecklistItem[], listRead?: boolean,
+ * @typedef {{ trees: TreeInput[], folders?: FolderInput[], held?: { tree: string, step: string }[], subtasks?: ChecklistItem[], listRead?: boolean,
  *   stamps?: RecordStamps[] }} Standing
  */
 
@@ -58,10 +59,10 @@ import { AbilityCodes, refusal } from './answers.js';
 // the device holds.
 /**
  * @param {RoadmapCopy[]} copies
- * @param {{ listRead?: boolean, ownerMarks?: ReadonlyMap<string, ShownMarks> }} [room]
+ * @param {{ listRead?: boolean, folders?: FolderInput[], ownerMarks?: ReadonlyMap<string, ShownMarks> }} [room]
  * @returns {Required<Standing>}
  */
-export function readStanding(copies, { listRead = true, ownerMarks = new Map() } = {}) {
+export function readStanding(copies, { listRead = true, folders = [], ownerMarks = new Map() } = {}) {
   const trees = copies.map(({ id, ...copy }) => {
     const tree = readRoadmap(id, copy).json;
     const shown = ownerMarks.get(id);
@@ -92,7 +93,7 @@ export function readStanding(copies, { listRead = true, ownerMarks = new Map() }
   ]);
   const subtasks = copies.flatMap(({ id, overlay = null }) => (overlay === null ? [] : overlay.repository(Subtask).all('drawn')
     .map((subtask) => ({ tree: id, step: subtask.step, label: subtask.label, done: subtask.done }))));
-  return { trees, held, subtasks, listRead, stamps };
+  return { trees, folders, held, subtasks, listRead, stamps };
 }
 
 // D-2 of one roadmap of the person's own and of the roadmaps its reading reaches, from the device's copy through an act's
@@ -106,8 +107,9 @@ export function readStanding(copies, { listRead = true, ownerMarks = new Map() }
  * @returns {Required<Standing>}
  */
 export function readReached(read, treeId) {
-  const { listed, listRead, made } = read.inScope(RoadmapScopes.account, (account) => ({
+  const { listed, folders, listRead, made } = read.inScope(RoadmapScopes.account, (account) => ({
     listed: new Map([...account.views.drawn.values()].filter((record) => record.t === Roadmap.type).map((record) => [String(record.id), record])),
+    folders: folderInputs(account.views.visible('drawn', Folder.type)),
     listRead: account.firstPullComplete(),
     made: new Set(Object.keys(account.devices('made:')).map((key) => key.slice('made:'.length))),
   }));
@@ -129,7 +131,7 @@ export function readReached(read, treeId) {
     pending.push(...[roadmap.parent?.tree, roadmap.meta?.root, ...roadmap.nodes.map((node) => node.branch), ...[...roadmap.pointers.values()].map((pointer) => pointer.opens)]
       .filter((named) => typeof named === 'string'));
   }
-  return readStanding([...copies.values()], { listRead });
+  return readStanding([...copies.values()], { listRead, folders });
 }
 
 // Each standing roadmap's reading, made the first time an ability reads it: a turn reads one standing many times, and
@@ -159,7 +161,8 @@ export class StandingRoadmaps {
 
   // `account` is the account the domain reads over the roadmaps, built of `trees` unless given.
   /** @param {Standing} standing @param {RoadmapAccount} [account] */
-  constructor({ trees, held = [], subtasks = [], listRead = true }, account = new RoadmapAccount(trees.map((tree) => new RoadmapTree(tree)))) {
+  constructor({ trees, folders = [], held = [], subtasks = [], listRead = true },
+    account = new RoadmapAccount(trees.map((tree) => new RoadmapTree(tree)), { folders: new Folders(folders) })) {
     this.account = account;
     this.held = held;
     this.subtasks = subtasks;
@@ -183,7 +186,7 @@ export class StandingRoadmaps {
         pending.push(held);
       }
     }
-    return new StandingRoadmaps({ trees: [], held: this.held, subtasks: this.subtasks, listRead: this.listRead }, new RoadmapAccount([...reached.values()]));
+    return new StandingRoadmaps({ trees: [], held: this.held, subtasks: this.subtasks, listRead: this.listRead }, new RoadmapAccount([...reached.values()], { folders: this.account.folders }));
   }
 
   // §10, §6 rule 1: the roadmap a call names, where it is the conversation's (`about`) or one of the person's own and
@@ -466,16 +469,17 @@ export class StandingRoadmap {
   }
 
   // §5.1 The guides Coach reads before it works the roadmap, as the server's get_tree gives them to an outside assistant: on a
-  // roadmap of the person's own, those of their roadmaps above it and its own, farthest first, the domain's `guides` read; on
-  // one they only read, its own alone. `yours` says the words are the person's own: written, not inherited, on a roadmap
-  // that is theirs.
-  /** @returns {{ treeId: string, title: string, text: string, yours: boolean }[]} */
+  // roadmap of the person's own, the guide of the folder it is in, those of their roadmaps above it and its own, farthest
+  // first, the domain's `guides` read; on one they only read, its own alone. `yours` says the words are the person's own:
+  // written, not inherited, on a roadmap that is theirs.
+  /** @returns {({ treeId: string, title: string, text: string, yours: boolean } | { folderId: string, title: string, text: string, yours: boolean })[]} */
   get guides() {
     const { account } = this.roadmaps;
     const text = this.tree.meta?.guide ?? '';
     if (!this.tree.own) return text === '' ? [] : [{ treeId: this.id, title: this.title, text, yours: false }];
-    return account.guides(this.id).map((guide) => ({ treeId: guide.tree, title: guide.title, text: guide.text,
-      yours: guide.own && account.trees.get(guide.tree)?.own === true }));
+    return account.guides(this.id).map((guide) => ('folder' in guide
+      ? { folderId: guide.folder, title: guide.title, text: guide.text, yours: guide.own }
+      : { treeId: guide.tree, title: guide.title, text: guide.text, yours: guide.own && account.trees.get(guide.tree)?.own === true }));
   }
 
   // §5.1 One present step with the fields asked for, `id` always and first.

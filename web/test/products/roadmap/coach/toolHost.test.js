@@ -48,7 +48,7 @@ async function openRoom(a, treeId) {
     session: { getSnapshot: () => snapshot, subscribe: () => () => {} },
     repository: { loadProgress: async () => assert.fail('an owner reads their own marks'), loadActivity: async () => [] } });
   assert.notEqual(await reading.read({ signal: new AbortController().signal }), null);
-  reading.follow({ onTree() {}, onProgress() {}, onWorkspace() {}, onGuides() {}, onLanding() {}, onActivity() {} });
+  reading.follow({ onTree() {}, onProgress() {}, onWorkspace() {}, onGuides() {}, onFiled() {}, onLanding() {}, onActivity() {} });
   const session = room.sessionRef.current;
   const roomTold = [];
   session.track = (name, props) => roomTold.push([name, props]);

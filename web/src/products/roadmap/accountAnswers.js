@@ -20,6 +20,7 @@ import { CoachThread } from './domain/conversation.js';
 import { Roadmap, RoadmapMeta } from './domain/roadmaps.js';
 import { HeldRecord, RoadmapScopes } from './domain/roadmapRules.js';
 import { RoadmapNames } from './kept/KeptChanges.js';
+import { FoldedFolders } from './folders/FoldedFolders.js';
 import { forgetToldNotices } from './kept/toldNotices.js';
 import { forgetShareResidue, forgetTreeResidue } from './persistence/deviceResidue.js';
 import { t } from './i18n/index.js';
@@ -246,14 +247,15 @@ function anonReplicaTrees(engine) {
   ]);
 }
 
-// An explicit sign-out, an account replacement or an account closure, Keep or Discard: every replica's landing notes and
-// its rows saying it made a roadmap go, as the account's copy of what they name may go with the seat and be pulled again
-// whole; the told notices go, and so does what the browser kept of every roadmap but the anonymous ones, which stay with
-// whoever is at the browser next (the legend, the ledgers, the last place, what sharing left). This runs again at the next
-// start where it was cut short.
+// An explicit sign-out, an account replacement or an account closure, Keep or Discard: every replica's landing notes
+// and its rows saying it made a roadmap go, as the account's copy of what they name may go with the seat and be pulled
+// again whole; the told notices go, and so does what the browser kept of every roadmap but the anonymous ones, which
+// stay with whoever is at the browser next (the legend, the ledgers, the last place, what sharing left, which folders
+// stood folded). This runs again at the next start where it was cut short.
 export async function forgetReplicaRoom(engine) {
   forgetToldNotices();
   forgetShareResidue();
+  new FoldedFolders().forget();
   const anonymous = anonReplicaTrees(engine);
   forgetTreeResidue((tree) => !anonymous.has(tree));
   if (!engine) return;

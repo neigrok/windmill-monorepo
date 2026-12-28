@@ -14,6 +14,7 @@ import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { registry } from '../../../../src/products/roadmap/registry.js';
 import { RoadmapKind } from '../../../../src/products/roadmap/domain/kinds.js';
 import { StepMark } from '../../../../src/products/roadmap/domain/progress.js';
+import { CreateFolder } from '../../../../src/products/roadmap/domain/folders.js';
 import { Roadmap, RoadmapMeta } from '../../../../src/products/roadmap/domain/roadmaps.js';
 import { RoadmapScopes } from '../../../../src/products/roadmap/domain/roadmapRules.js';
 import { RoadmapLink, RoadmapStep } from '../../../../src/products/roadmap/domain/steps.js';
@@ -118,6 +119,15 @@ test('a plan whose legend is the genesis kinds is born with them, under their ow
       { id: 'milestone', hue: 'gold', label: 'Milestone', description: 'Moments that matter' }] });
   assert.deepEqual(runner.read(RoadmapScopes.tree(treeId), (read) => read.repository(RoadmapKind).all('drawn').map((kind) => String(kind.id.record)).sort()),
     ['build', 'learn', 'milestone']);
+});
+
+test('a plan is born in the folder it names, and one whose folder is gone is not born', async (t) => {
+  const { runner, birth } = await browser(t);
+  const { result: { folder } } = await runner.runAct(new CreateFolder('Sea'));
+  const { treeId } = await birth.plant({ ...sail(), folder });
+  await assert.rejects(birth.plant({ ...sail(), folder: 'f_00000000000000ff' }), { name: 'BirthFailure', reason: 'refused' });
+  assert.deepEqual(runner.read(RoadmapScopes.account, (read) => read.repository(Roadmap).all('drawn').map((roadmap) => [String(roadmap.id.record), roadmap.folder])),
+    [[treeId, folder]]);
 });
 
 test('signed in, a birth is the account’s, which the engine sends', async (t) => {
