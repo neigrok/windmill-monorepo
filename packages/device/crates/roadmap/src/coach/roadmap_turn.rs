@@ -9,6 +9,7 @@ use device_coach::product::{
     Abilities, DraftRow, MarkedTurn, OpenedTurn, ProductFailure, ProductRule, Question, Ran,
     RoundMark, TurnRecords,
 };
+use device_kit::clock::Clock;
 use device_kit::picture_row::PictureRow;
 use product_roadmap::coach::{CoachMessage, MessageState};
 use product_roadmap::ids::{MessageId, StepId, ThreadId, TreeId};
@@ -40,7 +41,7 @@ use crate::coach::records::withdraw_turn::WithdrawTurn;
 use crate::coach::refusal::{CoachRefusal, RefusalCode};
 use crate::coach::standing_reading::{Extent, StandingReading};
 use crate::coach::turn_reads::TurnReads;
-use crate::coach::turn_store::{TurnAct, TurnClock, TurnFault, TurnStore};
+use crate::coach::turn_store::{TurnAct, TurnFault, TurnStore};
 use crate::roadmaps::Roadmaps;
 
 // Which turn it is: one about to ask what stands in a chat's draft, or one that an earlier process left.
@@ -90,7 +91,7 @@ impl RoadmapTurn {
     pub fn new(
         roadmaps: Arc<Roadmaps>,
         coach: Arc<RoadmapCoach>,
-        clock: Box<dyn TurnClock>,
+        clock: Box<dyn Clock>,
         binding: Option<Binding>,
         subject: TurnSubject,
     ) -> RoadmapTurn {

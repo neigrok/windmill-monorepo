@@ -8,7 +8,7 @@ use sync_replica_sqlite::function::WritingDesk;
 use crate::acts::act::{Decision, RoadmapAct};
 use crate::coach::proposals::replaced_words::ReplacedWords;
 use crate::coach::records::coach_reading::CoachReading;
-use crate::coach::records::picture::CoachPicture;
+use crate::coach::records::picture::MessagePictures;
 use crate::coach::records::record_refusal::RecordRefusal;
 use crate::drawn::{DrawnRecord, RoadmapScope};
 use crate::errors::ActError;
@@ -41,7 +41,7 @@ impl DeleteConversation {
             draft.with(delete(DrawnRecord::PROPOSAL, proposal.as_str()))
         });
 
-        let pictures = CoachPicture::kept_rows(&messages.iter().collect::<Vec<_>>());
+        let pictures = MessagePictures::new(&messages.iter().collect::<Vec<_>>()).kept_rows();
         let rows = pictures.iter().chain(replaced);
         let draft = rows.fold(draft, |draft, key| draft.with_device_row(key, None));
         Decision::new(Ok(()), Some((RoadmapScope::Account, draft.held())))

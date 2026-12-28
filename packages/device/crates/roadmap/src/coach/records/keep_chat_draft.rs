@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use device_coach::asked::ChatDraft;
 use device_kit::draft::Draft;
 use device_kit::picture_row::PictureRow;
 use product_roadmap::records::Life;
@@ -7,7 +8,7 @@ use sync_core::json::Json;
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::acts::act::{Decision, RoadmapAct};
-use crate::coach::records::chat_drafts::{Chat, ChatDraft, ChatDrafts};
+use crate::coach::records::chat_drafts::{Chat, ChatDrafts};
 use crate::coach::records::coach_reading::CoachReading;
 use crate::drawn::RoadmapScope;
 use crate::errors::ActError;

@@ -1,3 +1,4 @@
+use device_coach::asked::ChatDraft;
 use device_kit::draft::{Draft, RecordWrite};
 use device_kit::picture_row::PictureRow;
 use product_roadmap::coach::CoachMessage;
@@ -6,10 +7,10 @@ use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::acts::act::{Decision, RoadmapAct};
-use crate::coach::records::chat_drafts::{Chat, ChatDraft, ChatDrafts};
+use crate::coach::records::chat_drafts::{Chat, ChatDrafts};
 use crate::coach::records::coach_reading::CoachReading;
 use crate::coach::records::open_turn::TurnIds;
-use crate::coach::records::picture::CoachPicture;
+use crate::coach::records::picture::MessagePictures;
 use crate::coach::records::running_mark::RunningMark;
 use crate::drawn::{DrawnRecord, RoadmapScope};
 use crate::errors::ActError;
@@ -68,7 +69,7 @@ impl WithdrawTurn {
         };
 
         let named = named.map(PictureRow::key);
-        let mut pictures = CoachPicture::kept_rows(&withdrawn);
+        let mut pictures = MessagePictures::new(&withdrawn).kept_rows();
         pictures.retain(|key| Some(key) != named.as_ref());
         let draft = pictures.iter().fold(draft, |draft, key| draft.with_device_row(key, None));
         match from.is_marked {
@@ -83,8 +84,11 @@ impl WithdrawTurn {
             return Decision::new((), None);
         }
 
-        let typed_since = drafts.draft(self.chat.step());
-        let asked = self.asked.clone().followed_by(typed_since.as_ref());
+        let asked = self.asked.clone();
+        let asked = match drafts.draft(self.chat.step()) {
+            Some(typed_since) => asked.followed_by(typed_since),
+            None => asked,
+        };
         let drafts = drafts.with_draft(self.chat.step(), Some(&asked));
         let draft =
             self.removal(from, asked.picture()).with_device_row(&self.chat.row_key(), drafts.row());

@@ -20,7 +20,7 @@ use crate::coach::records::chat_drafts::{Chat, ChatDrafts};
 use crate::coach::records::coach_record::CoachRecord;
 use crate::coach::records::conversation::Conversation;
 use crate::coach::records::history::History;
-use crate::coach::records::picture::CoachPicture;
+use crate::coach::records::picture::MessagePictures;
 use crate::coach::records::running_mark::RunningMark;
 use crate::coach::records::turn_message::TurnMessage;
 use crate::drawn::{DrawnRecord, RoadmapScope};
@@ -218,7 +218,11 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
     ) -> Result<BTreeSet<String>, ReadingError> {
         let messages = self.every_message(ViewKind::Stored)?;
 
-        Ok(CoachPicture::every_named(&messages, drafts))
+        let messages: Vec<&CoachMessage> = messages.iter().collect();
+
+        let mut named = MessagePictures::new(&messages).ids();
+        named.extend(drafts.iter().flat_map(|(_, drafts)| drafts.pictures()));
+        Ok(named)
     }
 
     // What every conversation of the person's is about, and every roadmap on their list.

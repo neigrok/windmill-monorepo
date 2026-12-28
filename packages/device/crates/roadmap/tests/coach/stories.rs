@@ -1,5 +1,6 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use device_coach::asked::ChatDraft;
 use device_coach::call::AbilityRefusal;
 use device_coach::end::{EndCode, EndState, TurnEnd};
 use device_coach::product::{
@@ -10,7 +11,6 @@ use device_roadmap::acts::change_step::ChangeStep;
 use device_roadmap::coach::ability::ReadAbility;
 use device_roadmap::coach::profile::CoachScope;
 use device_roadmap::coach::readings::AnswerRead;
-use device_roadmap::coach::records::chat_drafts::ChatDraft;
 use device_roadmap::coach::records::fail_turn::FailTurn;
 use device_roadmap::coach::records::forget_turn::ForgetTurn;
 use device_roadmap::coach::records::keep_chat_draft::KeepChatDraft;

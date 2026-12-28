@@ -143,7 +143,7 @@ The Coach engine of [coach-engine.md](../../docs/foundation/coach-engine.md) §5
   the text; `withdraw` is given the question and answers with the `DraftRow` it went back to. `Abilities` answers the
   gate's rules that only a product can, and runs a call: at once, or `Elsewhere`, with the result heard later.
 - **ChatDraft and SentPicture** (`asked.rs`): what a person typed and has not sent, as a phone's row keeps it, and a picture as
-  a message names it. Gym's turn uses them; Roadmap's still has its own.
+  a message names it. Both rooms keep them.
 - **AbilityRefusal** (`call.rs`): why a call has no result: a code of the profile's, and where the product's rule names them
   the id it is about and the place of the change at fault. The model reads all three, beside the profile's sentence.
 - **InputSchema** (`schema.rs`): what an ability takes, read from its schema in a catalog. The engine never asks it: a room

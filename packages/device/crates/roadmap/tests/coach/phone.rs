@@ -8,12 +8,14 @@ use device_ai::consent::AiConsent;
 use device_ai::ids::{CallId, CallIds};
 use device_ai::service::{AnswerEnd, Ask, Said, ServiceEvent, ServiceHeard, Stop};
 use device_ai::words::{WordedJson, Words};
+use device_coach::asked::ChatDraft;
 use device_coach::call::{AbilityCall, AbilityResult};
 use device_coach::product::{Abilities as _, ProductFailure, Ran, RoundMark, TurnRecords as _};
 use device_coach::profile::Profile;
 use device_coach::told::SeatKind;
 use device_coach::turn::{Connection, Heard, Next, Turn, TurnPorts};
 use device_kit::acts::Outcome;
+use device_kit::clock::Clock;
 use device_kit::draft::Draft;
 use device_kit::picture_row::PictureRow;
 use device_kit::store::DataPlace;
@@ -21,15 +23,14 @@ use device_roadmap::acts::act::RoadmapAct;
 use device_roadmap::acts::create_step::CreateStep;
 use device_roadmap::coach::profile::RoadmapCoach;
 use device_roadmap::coach::proposals::readings::{OpenProposal, ReadPendingProposal, ReadProposal};
-use device_roadmap::coach::records::chat_drafts::{Chat, ChatDraft, ChatDrafts};
+use device_roadmap::coach::records::chat_drafts::{Chat, ChatDrafts};
 use device_roadmap::coach::records::coach_reading::CoachReading;
 use device_roadmap::coach::records::coach_record::CoachRecord;
 use device_roadmap::coach::records::delete_conversation::DeleteConversation;
 use device_roadmap::coach::records::keep_chat_draft::KeepChatDraft;
-use device_roadmap::coach::records::picture::CoachPicture;
+use device_roadmap::coach::records::picture::MessagePictures;
 use device_roadmap::coach::records::running_mark::RunningMark;
 use device_roadmap::coach::roadmap_turn::{RoadmapTurn, TurnSubject};
-use device_roadmap::coach::turn_store::TurnClock;
 use device_roadmap::drawn::{DrawnRecord, RoadmapScope};
 use device_roadmap::errors::{ReadingError, Unreadable};
 use device_roadmap::reading::RoadmapReading;
@@ -189,7 +190,7 @@ impl WoundClock {
     }
 }
 
-impl TurnClock for WoundClock {
+impl Clock for WoundClock {
     fn now(&self) -> ClockReading {
         let reading = self.readings.fetch_add(1, Ordering::SeqCst);
         let meddling = self.meddling.lock().unwrap().remove(&reading);
@@ -463,7 +464,7 @@ impl HeldPhone {
         let is_sent = |message: &&CoachMessage| {
             message.role() == Some(MessageRole::Person)
                 && message.text() == Some(words)
-                && CoachPicture::listed(message).iter().any(|it| it.id() == Phone::PICTURE)
+                && MessagePictures::new(&[message]).ids().contains(Phone::PICTURE)
         };
         usize::from(self.draft().as_ref().is_some_and(is_asked))
             + self.messages.iter().filter(is_sent).count()

@@ -1,3 +1,4 @@
+use device_coach::asked::{ChatDraft, SentPicture};
 use device_kit::draft::{Draft, RecordWrite};
 use device_kit::picture_row::PictureRow;
 use product_roadmap::coach::{CoachMessage, MessageRole, MessageState};
@@ -10,9 +11,8 @@ use sync_core::number::Number;
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::acts::act::{Decision, IdMint, RoadmapAct};
-use crate::coach::records::chat_drafts::{Chat, ChatDraft};
+use crate::coach::records::chat_drafts::Chat;
 use crate::coach::records::coach_reading::CoachReading;
-use crate::coach::records::picture::CoachPicture;
 use crate::coach::records::record_refusal::RecordRefusal;
 use crate::coach::records::running_mark::RunningMark;
 use crate::coach::setting::Setting;
@@ -54,7 +54,7 @@ impl TurnIds {
 // A question with its pictures, held to its bounds, as a turn is opened with it.
 pub struct AskedQuestion {
     text: String,
-    pictures: Vec<CoachPicture>,
+    pictures: Vec<SentPicture>,
     // What the phone is to keep of the pictures and does not yet, each under its key.
     kept: Vec<(String, Json)>,
 }
@@ -67,7 +67,7 @@ impl AskedQuestion {
 
     pub fn new(
         text: String,
-        pictures: Vec<CoachPicture>,
+        pictures: Vec<SentPicture>,
         kept: Vec<(String, Json)>,
     ) -> Result<AskedQuestion, RecordRefusal> {
         if text.len() > AskedQuestion::MAX_BYTES {
@@ -128,7 +128,7 @@ impl AskedQuestion {
         let question = match self.pictures.is_empty() {
             true => question,
             false => {
-                let pictures = self.pictures.iter().map(CoachPicture::json);
+                let pictures = self.pictures.iter().map(SentPicture::json);
                 question.with_value("pictures", Json::Array(pictures.collect()))
             }
         };
@@ -235,7 +235,7 @@ impl RoadmapAct for OpenTurn {
         let media_type = chosen.unwrap_or(OpenTurn::MEDIA_TYPE);
         let pictures = asked
             .picture()
-            .map(|picture| CoachPicture::new(picture.to_owned(), media_type.to_owned(), true));
+            .map(|picture| SentPicture::new(picture.to_owned(), media_type.to_owned(), true));
         let question = asked.text().to_owned();
         let question = AskedQuestion::new(question, pictures.into_iter().collect(), Vec::new());
         let question = match question {
