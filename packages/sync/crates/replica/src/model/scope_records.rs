@@ -1,3 +1,4 @@
+use sync_core::declarations::identity::IdentityKind;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{RecordId, ScopeRef};
 use sync_core::jcs::Canonical;
@@ -5,6 +6,7 @@ use sync_core::json::{Json, ObjectBuilder};
 use sync_core::stamp::Stamp;
 
 use crate::errors::{BodyError, BodyFault};
+use crate::model::confirmed_row::ConfirmedRow;
 use crate::store::body::{Body, Members};
 use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, Table};
@@ -49,6 +51,22 @@ impl SpentId {
             id: id.map_err(|_| members.not_a("id", "a record id"))?,
             born: born.map_err(|_| members.not_a("born", "a stamp"))?,
             seq: members.optional_count("seq")?,
+        })
+    }
+
+    // The id a dead row of a derived type leaves spent in its scope; none of any other row.
+    pub fn left_by(row: &ConfirmedRow) -> Option<Self> {
+        let read = row.row()?;
+        let derived = read.type_decl().identity().kind() == IdentityKind::Derived;
+        let born = read.record().lattices().born().filter(|_| derived && !row.is_alive())?;
+
+        Some(Self {
+            handle: row.row_set().handle().clone(),
+            scope: row.row_set().scope().clone(),
+            type_name: row.type_name().into(),
+            id: row.id().clone(),
+            born: born.stamp(),
+            seq: row.seq(),
         })
     }
 
@@ -141,6 +159,14 @@ impl KnownScope {
     pub fn key(handle: &Handle, scope: &ScopeRef) -> Key {
         let parts = [handle.as_str(), &scope.to_string()].map(KeyPart::text);
         Key::new(Table::KnownScope, parts.to_vec())
+    }
+
+    pub fn learned(handle: Handle, scope: ScopeRef, kind: KnownKind) -> Self {
+        Self {
+            handle,
+            scope,
+            kind,
+        }
     }
 
     // What a replica learned of a scope, from the law's name for it, which is its body.

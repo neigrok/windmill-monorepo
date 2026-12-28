@@ -82,7 +82,7 @@ fn every_claimed_vector_is_run_by_each_kind_of_host() {
     let through_the_door = LEDGER.step(&corpus, &door).unwrap();
 
     let vectors: usize = claimed.values().map(BTreeSet::len).sum();
-    assert_eq!((claimed.len(), vectors), (28, 412));
+    assert_eq!((claimed.len(), vectors), (28, 500));
     assert_eq!(by_calls.answered(), claimed);
     assert_eq!(through_the_door.answered(), claimed);
 }

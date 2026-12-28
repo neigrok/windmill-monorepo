@@ -690,7 +690,7 @@ impl StepHost for DoorHost<'_> {
         // An answer of the server's may take more turns than one, each with the instance the one before answered.
         let mut turns = 1;
         while decided.asks_again() && call.goes_on_after(turns) {
-            decided = self.decide(self.crossing(call))?;
+            decided = self.decide(self.crossing(&call.next_turn()))?;
             turns += 1;
         }
 

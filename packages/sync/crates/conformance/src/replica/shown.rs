@@ -184,11 +184,14 @@ impl Shown {
                 type_name,
                 id,
             } => !named("scopes").into_iter().any(|named| {
+                // A scope named without its records is named whole: a boot shows other rows of it under every name.
+                let whole = named.get("records").is_none();
                 let records = named.get("records").and_then(Json::as_array).unwrap_or_default();
-                let names = records.iter().any(|record| {
-                    let record_id = record.get("id").map(|id| Canonical::new(id).into_string());
-                    record.get("t") == Some(&text(type_name)) && record_id.as_ref() == Some(id)
-                });
+                let names = whole
+                    || records.iter().any(|record| {
+                        let record_id = record.get("id").map(|id| Canonical::new(id).into_string());
+                        record.get("t") == Some(&text(type_name)) && record_id.as_ref() == Some(id)
+                    });
                 named.get("scope") == Some(&text(scope)) && names
             }),
             Place::Row { product, key } => !named("rows").into_iter().any(|named| {

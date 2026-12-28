@@ -10,6 +10,7 @@ use crate::given::Given;
 use crate::identity::{IdKind, Minted};
 use crate::instance::actor::EngineActor;
 use crate::instance::presence::Presence;
+use crate::instance::puller::Puller;
 use crate::instance::sender::Sender;
 use crate::instance::value::Instance;
 use crate::model::device_meta::{BackupCopy, DeviceMeta, ForkGuard};
@@ -258,7 +259,10 @@ impl EngineStart {
 
         // The instance every later call takes: a fresh actor, nothing open, and who is before the engine as the host said it.
         let instance = Instance::new(actor);
-        let instance = instance.with_presence(self.presence).with_sender(Sender::started());
+        let instance = instance
+            .with_presence(self.presence)
+            .with_sender(Sender::started())
+            .with_puller(Puller::started());
         let started = EngineStarted::new(actor, forked, pending_sign_in);
         let decided = Decided::new()
             .with_change(change)
