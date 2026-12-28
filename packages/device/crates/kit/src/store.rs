@@ -26,7 +26,7 @@ use sync_replica_sqlite::watch::Settled;
 use crate::errors::StoreError;
 use crate::own_rows::{OwnRows, StoreHooks};
 use crate::syncing::orders::{Heard, Stepped};
-use crate::syncing::store_sync::{Now, StoreSync};
+use crate::syncing::store_sync::{Now, ReadDue, StoreSync};
 use crate::watch::{Observed, Written};
 
 // The two folders of the app a phone gives it: the one its backup copies, and the one no backup holds.
@@ -268,6 +268,36 @@ impl ProductStore {
         let settled = self.call(|engine| engine.decide(asked()))?;
         syncing.change_account();
         Ok(settled)
+    }
+
+    // A word on the account that changes nobody's hands, so what is out goes on.
+    pub fn ask_account(&self, asked: impl Fn() -> AskedRequest) -> Result<Settled, StoreError> {
+        let _syncing = self.syncing();
+
+        self.call(|engine| engine.decide(asked()))
+    }
+
+    // What was held for an Undo is held no longer, and goes with the rest.
+    pub fn release_all(&self) -> Result<(), StoreError> {
+        let mut syncing = self.syncing();
+
+        self.call(|engine| engine.decide(AskedRequest::ReleaseAll))?;
+        syncing.kick();
+        Ok(())
+    }
+
+    // Whether it holds anything that its service is asked to take and has not answered. One whose credential fails, or whose service refuses this app, asks nothing.
+    pub fn owes(&self, app_version: &str) -> Result<bool, StoreError> {
+        let due = self.read(ReadDue::new(app_version))?;
+
+        Ok(due.into_parts().0.owes())
+    }
+
+    // Leaves nothing in the store's log of what was removed from it.
+    pub fn empty_log(&self) -> Result<(), StoreError> {
+        let emptied = self.engine().clone().empty_log();
+
+        Ok(emptied?)
     }
 
     // Whether it was written, or told of something, since the last step looked at what there is to send.

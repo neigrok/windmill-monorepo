@@ -3,12 +3,13 @@ use std::sync::PoisonError;
 use device_account::account_desk::{AccountDesk, Standstill};
 use device_account::phone_stores::PhoneStores;
 use sync_core::id::{AccountId, ProductName};
+use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
 use sync_replica::sender::server_answer::ServerAnswer;
 
 use crate::device::Device;
 use crate::door::Unanswered;
-use crate::report::CallName;
+use crate::report::{CallName, Cause, Report};
 use crate::turn::{Lane, Turn};
 
 // How far a change of account came.
@@ -70,6 +71,42 @@ impl Device {
         self.change_account(call, credentials, |desk, _| desk.cancel(account))
     }
 
+    // A person asks to leave. What the services may still take goes first, and then the person is asked.
+    pub fn begin_sign_out(
+        &self,
+        account: AccountId,
+        credentials: &[AccountId],
+    ) -> (Progress, Turn) {
+        let call = CallName::new("account.begin_sign_out");
+        self.change_account(call, credentials, |desk, _| desk.begin_sign_out(account))
+    }
+
+    // The phone waited for the services as long as it may.
+    pub fn stop_sending(&self, credentials: &[AccountId]) -> (Progress, Turn) {
+        let call = CallName::new("account.stop_sending");
+        self.change_account(call, credentials, |desk, _| desk.stop_sending())
+    }
+
+    // Whoever stays instead says so by `resume_account`.
+    pub fn answer_sign_out(
+        &self,
+        answer: SignOutAnswer,
+        credentials: &[AccountId],
+    ) -> (Progress, Turn) {
+        let call = CallName::new("account.answer_sign_out");
+        self.change_account(call, credentials, |desk, _| desk.chosen_to_leave(answer))
+    }
+
+    // Nothing of the product is shown outside the app any more.
+    pub fn clear_showings(
+        &self,
+        product: ProductName,
+        credentials: &[AccountId],
+    ) -> (Progress, Turn) {
+        let call = CallName::new("account.clear_showings");
+        self.change_account(call, credentials, |desk, _| desk.cleared(product))
+    }
+
     // Says a thing to the desk and lets it go on. All three stores open first: one that does not is told of, and holds up the change and nothing else.
     fn change_account(
         &self,
@@ -95,15 +132,37 @@ impl Device {
             }
         };
 
+        // An answered sign-out may stand in it, so nothing goes on before it is read.
+        let phone = match self.phone.held_open() {
+            Ok(phone) => phone,
+            Err(told) => return (Progress::Failed, told),
+        };
+
         let went_on = self.entry.run(call, || {
             let mut desk = self.account.lock().unwrap_or_else(PoisonError::into_inner);
-            let stores = PhoneStores::new(roadmap.store(), vec![journal.store(), gym.store()]);
+            let stores = PhoneStores::new(
+                &self.app_version,
+                &phone,
+                roadmap.store(),
+                vec![journal.store(), gym.store()],
+            );
             say(&mut desk, &stores);
-            desk.go_on(&stores, credentials)
+            let went_on = desk.go_on(&stores, credentials);
+            (went_on, desk.take_told())
         });
         let (progress, turn) = match went_on {
-            Ok(Ok(standstill)) => (Progress::Stands(standstill), Turn::default()),
-            Ok(Err(error)) => (Progress::Failed, Unanswered::failed(call, &error).turn()),
+            Ok((went_on, words)) => {
+                let told = words.into_iter().fold(Turn::default(), |turn, word| {
+                    turn.with_report(Report::new(call, Cause::word(word)))
+                });
+                match went_on {
+                    Ok(standstill) => (Progress::Stands(standstill), told),
+                    Err(error) => {
+                        let failed = Unanswered::failed(call, &error).turn();
+                        (Progress::Failed, told.followed_by(failed))
+                    }
+                }
+            }
             Err(report) => (Progress::Failed, Turn::default().with_report(report)),
         };
 

@@ -8,11 +8,16 @@ use sync_replica::account_change::stores::{AccountStores, RememberedBy, Standing
 use sync_replica::decisions::lifecycle::sign_in::SignInAnswer;
 use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
 use sync_replica::lineage::signed_out_work::SignedOutWork;
+use sync_replica::lineage::unsent_work::UnsentWork;
+use sync_replica::model::device_meta::CleanupToken;
 use sync_replica::outcome::DecidedAnswer;
 use sync_replica::queries::standing::StandingQuery;
 use sync_replica_sqlite::asked::AskedRequest;
-use sync_replica_sqlite::errors::TurnError;
+use sync_replica_sqlite::entropy::{Entropy, SystemEntropy};
+use sync_replica_sqlite::errors::{CallError, TurnError};
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
+
+use crate::phone_file::PhoneFile;
 
 struct ReadStanding;
 
@@ -49,15 +54,31 @@ impl Joining {
     }
 }
 
-// The stores of a phone that one account holds together, by the names of their products, the seat first: it alone remembers a sign-in under way.
+// The stores of a phone that one account holds together, by the names of their products, the seat first: it alone remembers a sign-in under way. The phone's own file, beside them, holds an answered sign-out until it ends.
 pub struct PhoneStores<'s> {
+    app_version: &'s str,
+    phone: &'s PhoneFile,
     seat: &'s ProductStore,
     beside: Vec<&'s ProductStore>,
 }
 
 impl<'s> PhoneStores<'s> {
-    pub fn new(seat: &'s ProductStore, beside: Vec<&'s ProductStore>) -> PhoneStores<'s> {
-        PhoneStores { seat, beside }
+    pub fn new(
+        app_version: &'s str,
+        phone: &'s PhoneFile,
+        seat: &'s ProductStore,
+        beside: Vec<&'s ProductStore>,
+    ) -> PhoneStores<'s> {
+        PhoneStores {
+            app_version,
+            phone,
+            seat,
+            beside,
+        }
+    }
+
+    pub fn phone(&self) -> &'s PhoneFile {
+        self.phone
     }
 
     // How they stand now, with the accounts whose credential the phone keeps.
@@ -131,13 +152,56 @@ impl<'s> PhoneStores<'s> {
         }
     }
 
-    // The account leaves a store, and all it made there stays under its name.
-    pub fn leave_with_keep(&self, name: &StoreName) -> Result<(), StoreError> {
-        let sign_out = || AskedRequest::SignOut {
-            choice: Some(SignOutChoice::Keep),
+    // Whether its service is still asked to take what it holds.
+    pub fn owes(&self, name: &StoreName) -> Result<bool, StoreError> {
+        self.store(name).owes(self.app_version)
+    }
+
+    // What the store holds of its account's that the service may not have.
+    pub fn unsent_work(&self, name: &StoreName) -> Result<UnsentWork, StoreError> {
+        let count = || AskedRequest::SignOut {
+            choice: None,
             cleanup: None,
         };
 
-        self.store(name).change_account(sign_out).map(|_| ())
+        let counted = self.store(name).ask_account(count)?;
+        match counted.decided().answer() {
+            Some(DecidedAnswer::SignedOut(counted)) => Ok(counted.work().clone()),
+            Some(_) | None => unreachable!("a store that is asked of a sign-out answers so"),
+        }
+    }
+
+    // Whether the account left it: where it did not, the store holds other work than a Discard names. Whoever leaves owes the phone a clean-up, by a name of its own.
+    pub fn sign_out(&self, name: &StoreName, choice: &SignOutChoice) -> Result<bool, StoreError> {
+        let Some(drawn) = SystemEntropy.draw(16) else {
+            let lacking = TurnError::LacksDraws {
+                call: "signOut",
+                draws: 16,
+            };
+            return Err(StoreError::Call(CallError::Failed(lacking)));
+        };
+        let token: String = drawn.iter().map(|byte| format!("{byte:02x}")).collect();
+        let sign_out = || AskedRequest::SignOut {
+            choice: Some(choice.clone()),
+            cleanup: Some(CleanupToken::new(&token)),
+        };
+
+        let left = self.store(name).change_account(sign_out)?;
+        match left.decided().answer() {
+            Some(DecidedAnswer::SignedOut(left)) => Ok(left.is_complete()),
+            Some(_) | None => unreachable!("a store whose account leaves answers so"),
+        }
+    }
+
+    // Nothing of who left stays in the store's log, nor, once the seat is clean, in the phone's own file.
+    pub fn clear(&self, name: &StoreName, token: &CleanupToken) -> Result<(), StoreError> {
+        let store = self.store(name);
+        store.empty_log()?;
+        if store.product() == self.seat.product() {
+            self.phone.forget_person()?;
+        }
+
+        let cleared = || AskedRequest::ClearCleanup(token.clone());
+        store.ask_account(cleared).map(|_| ())
     }
 }

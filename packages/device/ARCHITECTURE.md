@@ -166,10 +166,22 @@ turn of Coach's asks anew at each of its writes, and a test winds.
     in, and holds for the work that was counted when it was given: anything since is asked about with the rest.
   - A service that does not answer holds up a sign-in only where its store holds work, for that work may stand beside
     records the phone does not know of.
+  - A sign-out first ends every hold and lets the services take what they still may, for `SIGNOUT_FLUSH` at most, which the
+    phone times. Then it asks one question, also where nothing would be lost. An account whose credential fails leaves the
+    same way, and is told what waits.
+  - The answer to it is kept in `phone.db` before the first store leaves (sync-client.md §3.7), and from then on goes
+    before anything else that is asked of the desk, in this process or the next. It is of the work that was counted. While
+    the seat still holds the account, every store is looked at again before a Discard, and work that came since is asked
+    about; once the seat has left, it stays under the account's name.
+  - A store that was left owes a clean-up. The phone takes down what it shows of that product outside the app, says so, and
+    only then is the store's log emptied and the debt struck off. So a process that dies between them does it again.
 - **PhoneStores** (`phone_stores.rs`): the three stores by the names of their products, the seat first, and what the desk
   asks of one. All three open before anything is changed; the app names the one that does not.
-- **JoinQuestion** (`join_question.rs`): the one question of a sign-in, with what it is asked of and what joins either way.
-  It counts records by type and typed texts one by one, each text that waits among them, by `ProductStore::drafts`.
+- **SigningOut** (`signing_out.rs`): a sign-out until its answer is kept: what was counted in each store, and whether that
+  is still all there is.
+- **JoinQuestion** and **SignOutQuestion** (`questions.rs`): the one question of a sign-in, with what it is asked of and what
+  joins either way, and that of a sign-out. The first counts records by type, the second changes that wait and changes that
+  were refused. Both count typed texts one by one, each text that waits among them, by `ProductStore::drafts`.
 - **Welcome** (`welcome.rs`): what one service's hello says of an account that is not signed in here yet.
 
 ## `device_ai`

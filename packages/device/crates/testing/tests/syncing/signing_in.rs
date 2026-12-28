@@ -1,7 +1,7 @@
 use std::fs;
 
 use device_account::account_desk::Standstill;
-use device_account::join_question::{CountedWork, JoinQuestion};
+use device_account::questions::{CountedWork, JoinQuestion};
 use device_account::welcome::Waiting;
 use device_app::account::Progress;
 use device_app::turn::Lane;

@@ -17,6 +17,7 @@ use product_gym::ids::MovementId;
 use product_gym::plan::{PlanEntry, Targets};
 use product_journal::day::Day;
 use sync_core::id::{AccountId, ProductName};
+use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
 use sync_replica::instance::presence::Presence;
 use sync_replica::sender::server_answer::ServerAnswer;
@@ -69,6 +70,10 @@ pub struct WholePhone<'s> {
     pub credentials: Vec<AccountId>,
     // The lanes that wait for their timer.
     pub waiting: Vec<Lane>,
+    // The products whose showings outside the app it took down, in that order.
+    pub cleared: Vec<String>,
+    // Whether the services take the credential of the account.
+    pub is_let_in: bool,
 }
 
 impl<'s> WholePhone<'s> {
@@ -84,6 +89,8 @@ impl<'s> WholePhone<'s> {
             down: None,
             credentials: vec![],
             waiting: vec![],
+            cleared: vec![],
+            is_let_in: true,
         }
     }
 
@@ -112,8 +119,24 @@ impl<'s> WholePhone<'s> {
         self.settle(cancelled)
     }
 
+    // Asks to leave, and waits for the services as long as a phone does.
+    pub fn leaves(&mut self, account: &str) -> Progress {
+        let account = AccountId::new(account).unwrap();
+        let begun = self.device.begin_sign_out(account, &self.credentials);
+        self.settle(begun)
+    }
+
+    pub fn answers_to_leave(&mut self, answer: SignOutAnswer) -> Progress {
+        let answered = self.device.answer_sign_out(answer, &self.credentials);
+        self.settle(answered)
+    }
+
     fn settle(&mut self, (mut progress, mut turn): (Progress, Turn)) -> Progress {
+        let mut has_waited = false;
+        let mut taken = 0;
         loop {
+            taken += 1;
+            assert!(taken < 100, "it stands still for the same again and again");
             self.follow(turn);
             (progress, turn) = match progress {
                 Progress::Stands(Standstill::Greets(hellos)) => {
@@ -125,9 +148,22 @@ impl<'s> WholePhone<'s> {
                     self.credentials.retain(|kept| *kept != account);
                     self.device.go_on_with_account(&self.credentials)
                 }
+                // Whatever a service here answers was heard above, so what is left waits for one that does not.
+                Progress::Stands(Standstill::Sends) if has_waited => {
+                    self.device.stop_sending(&self.credentials)
+                }
+                Progress::Stands(Standstill::Sends) => {
+                    has_waited = true;
+                    self.device.go_on_with_account(&self.credentials)
+                }
+                Progress::Stands(Standstill::Clears(product)) => {
+                    self.cleared.push(product.as_str().to_owned());
+                    self.device.clear_showings(product, &self.credentials)
+                }
                 Progress::Stands(
                     Standstill::Rests
                     | Standstill::Asks(_)
+                    | Standstill::AsksToLeave(_)
                     | Standstill::Waits(_)
                     | Standstill::Taken(_),
                 )
@@ -187,7 +223,10 @@ impl<'s> WholePhone<'s> {
         }
 
         let sent_at = self.device.moment();
-        let (status, body) = self.services.behind(lane).answer(request, sent_at.wall());
+        let (status, body) = match self.is_let_in {
+            true => self.services.behind(lane).answer(request, sent_at.wall()),
+            false => (401, br#"{"error":"unauthenticated"}"#.to_vec()),
+        };
         let answer = ServerAnswer::new(status, &body, sent_at, self.device.moment());
         let ask = request.ask();
         self.device.hear(lane, || Heard::Answered { ask, answer })

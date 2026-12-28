@@ -317,7 +317,13 @@ impl StoreSync {
     }
 }
 
-struct ReadDue(DueQuery);
+pub(crate) struct ReadDue(DueQuery);
+
+impl ReadDue {
+    pub fn new(app_version: &str) -> ReadDue {
+        ReadDue(DueQuery::new(app_version))
+    }
+}
 
 impl ReadingFunction for ReadDue {
     type Answer = Due;
@@ -344,7 +350,7 @@ impl<'e> Now<'e> {
     }
 
     fn due(&self) -> Result<Due, CallError<TurnError>> {
-        let due = self.engine.read_through(ReadDue(DueQuery::new(self.app_version)))?;
+        let due = self.engine.read_through(ReadDue::new(self.app_version))?;
         Ok(due.into_parts().0)
     }
 

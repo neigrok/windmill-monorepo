@@ -1,4 +1,5 @@
 use device_account::account_desk::{AccountDesk, Standstill};
+use device_account::phone_file::PhoneFile;
 use device_account::phone_stores::PhoneStores;
 use device_app::turn::Lane;
 use device_gym::gym::Gym;
@@ -41,7 +42,9 @@ impl Process {
         let roadmap = Roadmaps::new(&place, presence).unwrap();
         let journal = Journal::new(&place, presence).unwrap();
         let gym = Gym::new(&place, presence).unwrap();
-        let stores = PhoneStores::new(roadmap.store(), vec![journal.store(), gym.store()]);
+        let phone = PhoneFile::new(&place.store("phone")).unwrap();
+        let beside = vec![journal.store(), gym.store()];
+        let stores = PhoneStores::new("1.0.0", &phone, roadmap.store(), beside);
 
         let account = AccountId::new("John Doe").unwrap();
         let mut credentials = vec![account.clone()];
@@ -95,11 +98,17 @@ impl Process {
                     desk.chosen(self.choice);
                 }
                 Some(Standstill::Forgets(account)) => credentials.retain(|kept| *kept != account),
+                Some(Standstill::Clears(product)) => desk.cleared(product),
                 Some(Standstill::Rests) => {
                     ended.is_at_rest = true;
                     return ended;
                 }
-                Some(other @ (Standstill::Waits(_) | Standstill::Taken(_))) => {
+                Some(
+                    other @ (Standstill::Waits(_)
+                    | Standstill::Taken(_)
+                    | Standstill::Sends
+                    | Standstill::AsksToLeave(_)),
+                ) => {
                     panic!("nothing stands in the way: {other:?}")
                 }
             }
