@@ -33,19 +33,20 @@ function card() {
   if (!ours) return null;
 
   const said = (name) => new RegExp(`android\\.${name}=\\w+ \\((.*)\\)`).exec(ours)?.[1] ?? '';
-  return { title: said('title'), text: said('text'), record: ours };
+  return { title: said('title'), text: said('text'), record: ours, isFirst: records[0] === ours };
 }
 
 const waitsFor = async (number) => (await within(WAIT, () => card()?.text.endsWith(`Set ${number}`))) !== null;
 const isDead = () => phone(`pidof ${APP} || true`) === '';
-const openShade = async () => {
-  phone('cmd statusbar expand-notifications');
-  await within(WAIT, () => /mCurrentFocus=.*NotificationShade/.test(phone('dumpsys window')));
-  await sleep(3_000);
-};
 const closeShade = async () => {
   phone('cmd statusbar collapse');
   await sleep(1_000);
+};
+const openShade = async () => {
+  await closeShade();
+  phone('cmd statusbar expand-notifications');
+  await within(WAIT, () => /mCurrentFocus=.*NotificationShade/.test(phone('dumpsys window')));
+  await sleep(3_000);
 };
 
 // As Android does to an app that nobody looks at. What it shows stays, which the end from the settings would take away.
@@ -62,7 +63,7 @@ async function killProcess() {
 // reads the shade. So on GitHub's emulators, whose screen is 320 by 640, they are known from its pictures, by the version of
 // Android; elsewhere they are looked for until one look succeeds, and remembered, for every card is as high.
 const onEmulators = {
-  30: { log: { x: 43, y: 338 }, open: { x: 110, y: 338 }, arrows: [{ x: 289, y: 379 }, { x: 289, y: 379 }], locked: { x: 43, y: 444 } },
+  30: { log: { x: 43, y: 338 }, open: { x: 110, y: 338 }, arrows: [{ x: 289, y: 273 }, { x: 289, y: 273 }] },
   34: { log: { x: 90, y: 343 }, open: { x: 158, y: 343 }, arrows: [{ x: 276, y: 252 }], locked: { x: 90, y: 338 } },
   37: { log: { x: 94, y: 327 }, open: { x: 226, y: 327 } },
 };
@@ -87,6 +88,9 @@ async function openCard() {
 }
 
 const tapAt = ({ x, y }) => phone(`input tap ${x} ${y}`);
+
+// Android 11 may put its own word about a keyboard above the card, which then stands so much lower.
+const inCard = ({ x, y }) => ({ x, y: sdk === 30 && !card().isFirst ? y + 106 : y });
 
 // From the start of the process to the card that Android was given, by the system's own record of both.
 function toldTimes() {
@@ -130,13 +134,13 @@ async function logWithoutTheApp() {
   await openCard();
   await walk.keepPicture('shade');
   await walk.say(isDead(), 'and stays dead while the shade is open');
-  tapAt(buttons.log);
+  tapAt(inCard(buttons.log));
   await walk.say(await waitsFor(2), 'the card goes on to the second set');
   toldTimes();
   await walk.keepPicture('shade-after');
 
   await sleep(2_000);
-  const { x, y } = buttons.log;
+  const { x, y } = inCard(buttons.log);
   phone(`input tap ${x} ${y} & input tap ${x} ${y}; wait`);
   await walk.say(await waitsFor(3), 'a double tap logs one more');
   await sleep(3_000);
@@ -160,7 +164,7 @@ async function openFromTheCard() {
   await hideWorkout();
   await killProcess();
   await openCard();
-  tapAt(buttons.open);
+  tapAt(inCard(buttons.open));
   await walk.say(await walk.shows('Set 3, current'), 'Open leads to the workout, which was hidden');
 
   await hideWorkout();
@@ -235,10 +239,10 @@ async function onLockedPhone() {
   await walk.say(isLocked(), 'the phone is locked');
   await walk.keepPicture('locked');
   await openCard();
-  for (const arrow of buttons.arrows ?? []) tapAt(arrow);
+  for (const arrow of (buttons.arrows ?? []).map(inCard)) tapAt(arrow);
   await walk.keepPicture('locked-shade');
   for (let tries = 0; tries < 3 && !card()?.text.endsWith('Set 4'); tries += 1) {
-    tapAt(buttons.locked ?? buttons.log);
+    tapAt(inCard(buttons.locked ?? buttons.log));
     await sleep(4_000);
   }
   await walk.say(await waitsFor(4), 'one that shows everything logs the third set');
@@ -315,7 +319,8 @@ async function end() {
   console.log('\nIts end');
   await killProcess();
   await openCard();
-  tapAt(buttons.open);
+  await walk.keepPicture('at-the-end');
+  tapAt(inCard(buttons.open));
   await walk.tap('Finish');
   await walk.shows('Done');
   await walk.say((await within(WAIT, () => card() === null)) !== null, 'the notification goes with the workout');
