@@ -335,6 +335,24 @@ impl DeviceMeta {
         }
     }
 
+    // Whether the server refused the build that asks: the same version of the app under the same registry.
+    pub fn stops(&self, app_version: &str, schema: u64) -> bool {
+        self.upgrade_stop
+            .as_ref()
+            .is_some_and(|stop| stop.schema == schema && *stop.app_version == *app_version)
+    }
+
+    // The record once the server refused a build, which asks it nothing from here on.
+    pub fn with_upgrade_stop(self, app_version: &str, schema: u64) -> Self {
+        Self {
+            upgrade_stop: Some(UpgradeStop {
+                app_version: app_version.into(),
+                schema,
+            }),
+            ..self
+        }
+    }
+
     // The record of a store whose keys and counts a registry of this version made.
     pub fn with_keyed_for(self, registry_version: u64) -> Self {
         Self {

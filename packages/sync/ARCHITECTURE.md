@@ -648,13 +648,13 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     the checks let through, a slice at a time, in the caller's transaction.
 - **`sync_replica`** is the client half ([sync-client.md](../../docs/foundation/sync-client.md)): what a device
   keeps (engine.md §2.5), the port it keeps it through, and so far four of the calls a host makes: `decide` with
-  the requests `Request` lists (the proof's seed, a gesture's, a hold's, a notice's and a replica's life), `read` with
-  the queries `Query` lists, `prepare` with what another tab posts, and `mint`, with the
+  the requests `Request` lists (the proof's seed, a gesture's, a hold's, a notice's, a replica's life and the sender's), `read` with
+  the queries `Query` lists, `prepare` with what another tab posts and what the sender hears, and `mint`, with the
   door that carries all but `prepare` as bytes. It depends on `sync_core` alone.
   - Its folders stand in one direction, which `check-dependencies.sh` holds (`REPLICA_MODULE_EDGES`): `store`, and
     over it `model`, what is at rest; `instance`, which names nothing of the crate but may name `model`, and never a
     store; `queue` and `journal`, each a value read from what is at rest; `hooks`, what a product is asked of its
-    device rows; `lineage`, over the journal and the hooks, what an account change asks and moves; `views`, over those and the queue;
+    device rows; `sender`, over the queue and the journal, how a push is numbered and what an answer to one does; `lineage`, over the journal and the hooks, what an account change asks and moves; `views`, over those and the queue;
     `gestures`, over the views; `heard`, over `instance`; `decisions`, over all of them, and `queries`, over all
     but `heard`, `gestures`, `hooks` and `journal`. `heard`, `decisions` and `queries` answer in `outcome`'s types. So what an instance holds is never read from a store, and no record knows of an
     instance.
@@ -680,7 +680,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     or, as a start, made the first, the `events` it emitted, of the closed list `Event`, whose one member is
     `activeReplicaChanged`, and `Next`, what the engine does now: so far `send`, of the closed list `Outbound`,
     whose one member is what a tab tells the other tabs it holds open, and `keep_guard`, the fork guard a start
-    made the store's own, which its host keeps a copy of, and `keyed_through`, where a start that keys its store again goes on. It holds a `StoreChange` too, where its writes moved
+    made the store's own, which its host keeps a copy of, `keyed_through`, where a start that keys its store again goes on, and of the sender `ask`, what it asks of the server and when (`ServerAsk`), `again`, that an answer has turns left, and `acked`, the scopes of what it acked. It holds a `StoreChange` too, where its writes moved
     anything the active replica shows: the records by their scopes, the device rows, the entries that stand, the
     entries that ended with how, and the scopes whose notices moved, by names alone, which is what a host tells
     its observers and its other tabs. What moves in another replica is not in it, and neither is the binding. A
@@ -696,10 +696,13 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     `presence` holds `Presence`, what the host last reported of who is before the engine: so far whether anybody
     is, as it was said to the start. `open` holds `OpenScope`, a tree or an overlay, made from a scope in one
     place, so that nothing which takes one meets a product's scope; `TabId`; and `Open`, this tab's scopes in the
-    order it opened them, each with the count of its holders, and what each other tab last said it holds.
+    order it opened them, each with the count of its holders, and what each other tab last said it holds. `sender`
+    holds `Sender`, what sending knows between two calls: whether it awaits a hello, its `SenderWait`, the halved
+    limit, a `RegistryStop` and `PushOut`, the push that is out and how far its answer is taken.
   - `heard`: what `prepare` takes, a file for each source. `peer` holds `PeerPost`, another tab's `hello`,
     `visible`, `scopes(open)` and `bye` (engine.md §7.8), with what the instance makes of each: this tab's own
     scopes told to a tab that is new or in front, and another tab's kept as it last said them until it leaves.
+    `sender` holds what a sender hears that is no answer: a kick, and that a request has none.
   - `decisions`: one file for each request, which holds the request's own type and its decision over a
     `SliceReader` and a `Batch`. `seed_device` holds `SeedDevice`, the proof's way to a given state: it asks every
     table for its first record at once, is `Refused` with the first table that answered one, and otherwise puts the
@@ -707,8 +710,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     whatever the store holds, tells the other tabs, and then reads the replicas' metas and, by their keys, what the
     active replica knows of the scope and, for a tree of a bound one, of its overlay (engine.md §7.9). A scope
     known gone answers `gone` and writes nothing; each `not-found` among them is deleted in one write.
-    `commit` holds `Commit`, a product's gesture (engine.md §7.1), and `CommitLimits`, the bounds a vector may
-    shrink. It is one pipeline over the slice: the gate of the binding it was planned under; the records it names,
+    `commit` holds `Commit`, a product's gesture (engine.md §7.1), and the commit's share of `Limits`. It is one pipeline over the slice: the gate of the binding it was planned under; the records it names,
     each once, with what its scope decides for it, the ids its creates left to a label or a mint (`TakenIds`), the
     places its anchors name (`ListDrop`) and the count of each capped type (`StoredCount`); the diff against what
     is drawn (`Diff`); the refusals in the law's order; one stamp; and the entries, the device rows and, for a
@@ -752,10 +754,22 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     of all of them, as methods over its own record: which ids a store lets go of, and when it finds itself cleared. `reidentify` gives the active replica a new id and sends
     again what it had sent, and `epoch_change` does so for a server that was restored, with every entry no answer of
     its epoch covers, every cursor at its start and the journal without what another epoch proved.
+    Both go through `renewal`, `Renewal`, which gives the new id and says which entries go again. `sender` holds the
+    sender's three requests (sync-client.md §3.7), a file each: `push`, `push_response`, which takes a 200's results in
+    turns and everything else in one, and `hello`.
     `dismiss` holds `Dismiss`, the ids of notices, each once: it reads the replicas' metas and then every notice it
     names by its key, puts each one the active replica holds as dismissed, one dismissed already and one that
     does not decode not at all, and answers for each whether the replica holds it (engine.md D-17). It reads no
     binding and tells no event, and its change names the scope of each notice a read showed before it.
+  - `sender`: what the sender's decisions are made of (engine.md §7.4 to §7.6). `numbering` holds `Sendable`, the part of
+    the queue a push is made of, read by its beginning, and `Numbered`, what goes, or who outgrew a push. `server_answer`
+    holds `ServerAnswer`, a status, a body and its clock readings, with what each means: an epoch, results
+    (`PushResults`), a wait, a stop. What it lacks of the law's form is an answer nobody can read. `work` holds `Work`, the
+    device as an answer changes it: entries acked, refused, sent again and folded, with the notices, the cursors and what
+    became known of scopes, and one batch and one change at its end. `write_map` holds `WriteMap`, what a result's
+    restamps, joins and births do to every later entry; `receipt` a command's receipt over several scopes; and
+    `accepted_versions` the versions an answer proves. `limits` holds `Limits`, the bounds a vector may shrink, a
+    commit's and a push's.
   - `queries`: `typed_query` holds `TypedQuery`, a query with the type of its own answer, which every query is and
     `Query`, the closed list a call names one of, is too. Then one file for each query, as `decisions` has one for each request, which holds the query's own
     type, its arguments' reader and its answer over a `SliceReader`: `device` (`DeviceQuery`, every table asked at
@@ -1059,8 +1073,9 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     `Entry` is a value under a key, both bytes. An `EntryWrite` puts one, adds one whose key must be free, or deletes.
   - `watch`: `Observed`, an answer with the `Watch` over it, a `Basis` and the `Revision` of the last turn it surely
     saw; and `Settled`, what a turn decided with the turn's own `Revision`, which says whether it outdates a `Watch`.
-  - `asked`: `AskedRequest` and `AskedQuery`, the requests and the queries a product makes, without the instance,
-    which is the engine's to give.
+  - `asked`: `AskedRequest` and `AskedQuery`, the requests and the queries a product makes, and `SaidWord`, what
+    the host of the network says to `Engine::hear`, all without the instance, which is the engine's to give. `hear`
+    reads no store and takes its turn in the lane like any other, since it changes the instance.
   - `entropy`: `Entropy`, where the random bytes of its ids come from, and `SystemEntropy`, the system's.
   - `port` (its own): `StorePort`, the store port over a transaction. A whole load reads a record its walks meet once,
     and every meeting shares its body. A body stands in `body` under the bytes of its
@@ -1305,7 +1320,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
-| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide`, `read` and `prepare`, `call`, `outcome`; of `instance` `value` and `open`; of `heard` `peer`; of `decisions` `seed_device`, `subscribe`, `commit`, `dismiss`, `lifecycle` and the `holds` (`release`, `release_all`, `release_due`, `undo`); of `queries` a file for each, which `views` answers; `given`; `queue` (`value`, `dependents`, `ending`); `gestures` (`gesture`, `command`, `ids`, `diff`); `journal`; `identity` with `mint`; `door`, the byte form of all but `prepare` |
+| `sync_replica` | at rest: `store` (`key`, `body`, `selection`, `slice`, `entity`, `batch`), `model` (the records of engine.md §2.5, `intent`, `unread`, `replica_tables`, `device`), `clock`, `errors`. Of the calls: `replica` with `decide`, `read` and `prepare`, `call`, `outcome`; of `instance` `value` and `open`; of `heard` `peer` and `sender`; of `decisions` `seed_device`, `subscribe`, `commit`, `dismiss`, `lifecycle`, `sender`, `renewal` and the `holds` (`release`, `release_all`, `release_due`, `undo`); of `queries` a file for each, which `views` answers; `given`; `queue` (`value`, `dependents`, `ending`, `outbox`, `held_back`, `refused_fold`); `sender` (`numbering`, `server_answer`, `work`, `write_map`, `receipt`, `accepted_versions`); `limits`; `gestures` (`gesture`, `command`, `ids`, `diff`); `journal`; `identity` with `mint`; `door`, the byte form of all but `prepare` |
 | `sync_replica_sqlite` | built: a file and the way to it, `file`, `connections`, `lane`, `errors`; the store and its one transaction, `turn`, `port`; the engine over them, `engine`, `asked`, `function`, `entropy`, `watch`, `kept_views`; the phone's own entries, `keyed_table` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine`, `envelope` and `fracindex` runners, the replica's `MemoryStore` and `MemoryHost`, the door's `ByteStore` and `DoorHost`, the client-step runner with the proof of each step's change, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |

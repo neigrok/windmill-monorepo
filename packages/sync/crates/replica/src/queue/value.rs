@@ -36,7 +36,17 @@ impl Queue {
         ending: &Ending,
     ) -> Result<Option<Self>, BodyError> {
         let named: Vec<Selection> = named.iter().cloned().map(Selection::new).collect();
-        let Some(met) = reader.select_all(&named) else {
+        Self::select(reader, registry, &named, ending)
+    }
+
+    // The same entries by selections of the queue's table, some of which may stop at a limit.
+    pub(crate) fn select(
+        reader: &mut SliceReader<'_>,
+        registry: &Registry,
+        named: &[Selection],
+        ending: &Ending,
+    ) -> Result<Option<Self>, BodyError> {
+        let Some(met) = reader.select_all(named) else {
             return Ok(None);
         };
 

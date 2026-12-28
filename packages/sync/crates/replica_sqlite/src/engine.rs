@@ -1,11 +1,13 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use sync_replica::call::{Call, Request};
+use sync_replica::call::{Call, Heard, Request};
 use sync_replica::decisions::lifecycle::engine_start::EngineStart;
 use sync_replica::errors::FrameFault;
+use sync_replica::heard::sender::SenderWord;
 use sync_replica::hooks::questions::{NoHooks, ProductHooks};
 use sync_replica::instance::presence::Presence;
+use sync_replica::instance::sender::{SenderWait, ServerAsk};
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device_meta::{BackupCopy, ForkGuard};
 use sync_replica::outcome::{Answer, Decided};
@@ -14,7 +16,7 @@ use sync_replica::queries::typed_query::TypedQuery;
 use sync_replica::replica::Replica;
 use sync_replica::rounds::Rounds;
 
-use crate::asked::{AskedQuery, AskedRequest};
+use crate::asked::{AskedQuery, AskedRequest, SaidWord};
 use crate::entropy::Entropy;
 use crate::errors::{CallError, FileFault, TurnError};
 use crate::file::StoreFile;
@@ -98,6 +100,33 @@ impl Engine {
         self.lane.write(|writer| {
             let turn = writer.turn(&self.replica).map_err(TurnError::File)?;
             self.settle(turn, asked)
+        })
+    }
+
+    // What wakes the sender or lets it sleep, heard between two turns, and what its caller asks the server next. It reads and writes no store.
+    pub fn hear(&self, said: SaidWord) -> Result<Option<ServerAsk>, CallError<TurnError>> {
+        self.lane.write(|_| {
+            let word = match said {
+                SaidWord::Kick(moment) => SenderWord::Kick { moment },
+                SaidWord::Unanswered { moment, live } => {
+                    let drawn = self.entropy.draw(SenderWait::DRAWS);
+                    let drawn = drawn.and_then(|drawn| drawn.try_into().ok());
+                    let drawn = drawn.ok_or(TurnError::LacksDraws {
+                        call: "prepare",
+                        draws: SenderWait::DRAWS,
+                    })?;
+                    SenderWord::Unanswered {
+                        moment,
+                        live,
+                        drawn,
+                    }
+                }
+            };
+
+            let instance = self.instance().clone();
+            let prepared = self.replica.prepare(&Heard::Sender(word), instance);
+            *self.instance() = prepared.instance().clone();
+            Ok(prepared.next().ask())
         })
     }
 
@@ -361,7 +390,7 @@ mod tests {
             launched,
             [
                 r#"{"actor":"r_0123456789ab","reidentified":false}"#,
-                r#"{"actor":"r_0123456789ab","open":{"held":[],"peers":[]},"presence":{"present":true}}"#,
+                r#"{"actor":"r_0123456789ab","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
                 "",
             ]
         );
@@ -382,7 +411,7 @@ mod tests {
             woken,
             [
                 r#"{"actor":"r_3456789abcde","reidentified":false}"#,
-                r#"{"actor":"r_3456789abcde","open":{"held":[],"peers":[]},"presence":{"present":false}}"#,
+                r#"{"actor":"r_3456789abcde","open":{"held":[],"peers":[]},"presence":{"present":false},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
                 "",
             ]
         );
@@ -393,7 +422,7 @@ mod tests {
             restored,
             [
                 r#"{"actor":"r_456789abcdef","reidentified":true}"#,
-                r#"{"actor":"r_456789abcdef","open":{"held":[],"peers":[]},"presence":{"present":true}}"#,
+                r#"{"actor":"r_456789abcdef","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
                 concat!(
                     r#"{"event":"activeReplicaChanged","previous":"rp_123456789abcdef0123456789abcdef0","#,
                     r#""replica":"rp_56789abcdef0123456789abcdef01234"}"#
@@ -474,12 +503,12 @@ mod tests {
         assert_eq!(later, CallError::Stopped(Stop::Unsettled(fault)));
         assert_eq!(
             held_after,
-            r#"{"actor":"r_0123456789ab","open":{"held":[],"peers":[]},"presence":{"present":true}}"#
+            r#"{"actor":"r_0123456789ab","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
         );
         assert_eq!(stored_after, before);
         assert_eq!(
             engine.instance().canonical().as_str(),
-            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":2,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true}}"#
+            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":2,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
         );
         assert_eq!(
             subscriptions.as_str(),
@@ -537,7 +566,7 @@ mod tests {
         assert!(turn_runs);
         assert_eq!(
             engine.instance().canonical().as_str(),
-            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":3,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true}}"#
+            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":3,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
         );
     }
 
@@ -670,7 +699,7 @@ mod tests {
         assert_eq!(after, before);
         assert_eq!(
             engine.instance().canonical().as_str(),
-            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":2,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true}}"#
+            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":2,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
         );
 
         // A turn has ended since, so this one is the first again. A reading between two does not part them, and hears of the second.
@@ -769,7 +798,7 @@ mod tests {
         assert_eq!(
             instance.canonical().as_str(),
             format!(
-                r#"{{"actor":"{}","open":{open},"presence":{{"present":true}}}}"#,
+                r#"{{"actor":"{}","open":{open},"presence":{{"present":true}},"sender":{{"awaitsHello":true,"wait":{{"afterSkew":false,"failures":0,"floor":0,"until":0}}}}}}"#,
                 instance.actor().as_str()
             )
         );

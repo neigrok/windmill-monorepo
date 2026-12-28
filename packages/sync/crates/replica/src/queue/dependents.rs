@@ -146,16 +146,20 @@ impl Dependents {
 
     // The part of a later entry that depends on what goes. The rest of the entry may depend on that part in turn, where it refers to a record the part creates or carries a life it wrote, so the part grows until it stands.
     pub fn part(&self, registry: &Registry, entry: &OutboxEntry, fold: Fold) -> EntryPart {
-        let mut within = self.clone();
-        let mut part = EntryPart::default();
+        // Most entries depend on nothing that goes, and are judged without a copy of all of it.
+        let mut part = self.reached(entry, fold);
+        if part.is_none() {
+            return part;
+        }
 
+        let mut within = self.clone();
         loop {
+            within.absorb_part(registry, entry, &part);
             let grown = within.reached(entry, fold);
             if grown == part {
                 return part;
             }
 
-            within.absorb_part(registry, entry, &grown);
             part = grown;
         }
     }

@@ -173,6 +173,10 @@ impl Binding {
         &self.handle
     }
 
+    pub fn account(&self) -> Option<&AccountId> {
+        self.account.as_ref()
+    }
+
     // The binding its form holds. A form with a member more, or with an account that is no account, is no binding, and never one without an account.
     pub fn decode(binding: &Json) -> Option<Self> {
         let members =
@@ -384,6 +388,74 @@ impl ReplicaMeta {
     // Whether its replica pushes and pulls nothing until a credential of its account is back.
     pub fn is_paused(&self) -> bool {
         self.auth_paused
+    }
+
+    // The number its next entry is sent under.
+    pub fn next_n(&self) -> u64 {
+        self.next_n
+    }
+
+    pub fn with_next_n(self, next_n: u64) -> Self {
+        Self { next_n, ..self }
+    }
+
+    // The last number whose result its store holds, which every push tells the server.
+    pub fn ack_through(&self) -> u64 {
+        self.ack_through
+    }
+
+    pub fn with_ack_through(self, n: u64) -> Self {
+        Self {
+            ack_through: n,
+            ..self
+        }
+    }
+
+    // The instant on the device's clock before which its server asked for no push; none where it never asked.
+    pub fn push_retry_at(&self) -> Option<u64> {
+        self.push_retry_at
+    }
+
+    // The record once its server asked for no push before an instant: the latest it ever asked stands, which no kick and no restart cuts short.
+    pub fn with_push_retry_at(self, instant: u64) -> Self {
+        let latest = self.push_retry_at.map_or(instant, |held| held.max(instant));
+        Self {
+            push_retry_at: Some(latest),
+            ..self
+        }
+    }
+
+    // The record after an answer that told the server's time, with the clocks read as its request left and as it came.
+    pub fn sampled(self, server_time: u64, send: &ClockReading, recv: &ClockReading) -> Self {
+        Self {
+            server_offset: self.server_offset.sampled(server_time, send, recv),
+            ..self
+        }
+    }
+
+    // The greatest stamp its server is known to hold: of a row it sent, or of an entry it accepted.
+    pub fn admitted_high(&self) -> &Stamp {
+        &self.admitted_high
+    }
+
+    pub fn admitting(self, stamps: &[Stamp]) -> Self {
+        let admitted_high = stamps.iter().fold(self.admitted_high, |high, stamp| high.max(*stamp));
+        Self {
+            admitted_high,
+            ..self
+        }
+    }
+
+    // The device's time as its server's clock reads it, by the offset last sampled.
+    pub fn phys_now(&self, now: u64) -> u64 {
+        now.saturating_add_signed(self.server_offset.server_offset_ms())
+    }
+
+    // Its clock as a recovery from a skewed one begins: the server's time as the device knows it, or the greatest stamp the server holds, whichever is later.
+    pub fn recovered_clock(&self, now: u64, actor: Actor) -> Result<Hlc, StampError> {
+        let admitted = (self.admitted_high.ms(), self.admitted_high.counter());
+        let (ms, counter) = admitted.max((self.phys_now(now), 0));
+        Hlc::new(ms, counter, actor)
     }
 
     // The record once its replica has seen stamps: its clock and the highest stamp it knows rise to the greatest of them, and never fall.

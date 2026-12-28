@@ -14,8 +14,8 @@ use sync_core::id::{RecordId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::call::Query;
-use sync_replica::decisions::commit::CommitLimits;
 use sync_replica::given::Given;
+use sync_replica::limits::Limits;
 use sync_replica::model::references::RecordName;
 use sync_replica::outcome::DecidedAnswer;
 use sync_replica::queries::basis::{Basis, BasisPart};
@@ -46,7 +46,7 @@ impl StepHosts for AskingHosts {
         })
     }
 
-    fn shrunk(&self, limits: CommitLimits) -> Box<dyn StepHosts> {
+    fn shrunk(&self, limits: Limits) -> Box<dyn StepHosts> {
         Box::new(Self {
             replica: self.replica.with_limits(limits),
             found: Rc::clone(&self.found),

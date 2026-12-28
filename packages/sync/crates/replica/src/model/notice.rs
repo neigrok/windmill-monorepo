@@ -8,7 +8,7 @@ use sync_core::number::Number;
 
 use crate::errors::{BodyError, KeyError};
 use crate::model::intent::{Cmd, Intent, RecordDelta, ScopedPrediction};
-use crate::model::outbox_entry::LocalId;
+use crate::model::outbox_entry::{EntryPart, LocalId, OutboxEntry};
 use crate::store::body::{Body, Members};
 use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, SearchKey, Table};
@@ -35,6 +35,50 @@ impl NoticeContent {
             cmd,
             predictions: None,
             dependents: None,
+        }
+    }
+
+    // What an entry the server refused holds: everything it wrote, its command and what that predicted in scopes of their own.
+    pub fn refused(entry: &OutboxEntry) -> Self {
+        Self {
+            predictions: entry.is_scoped().then(|| entry.predictions().to_vec()),
+            ..Self::new(
+                entry.intent().written().to_vec(),
+                entry.intent().cmd().cloned(),
+            )
+        }
+    }
+
+    // What of a later entry goes with a refused one, under the scope that entry was committed in: the part that depends on it.
+    pub fn folded(entry: &OutboxEntry, part: &EntryPart) -> Self {
+        let written = entry.intent().written().iter().enumerate();
+        let deltas = written.filter(|(place, _)| part.deltas().contains(place));
+        let deltas = deltas.map(|(_, delta)| delta.clone()).collect();
+        let cmd = entry.intent().cmd().filter(|_| part.cmd()).cloned();
+        let predictions = part.cmd() && entry.is_scoped();
+
+        Self {
+            scope: Some(entry.intent().scope().clone()),
+            predictions: predictions.then(|| entry.predictions().to_vec()),
+            ..Self::new(deltas, cmd)
+        }
+    }
+
+    // The whole of a later entry that was sent already, which the notice holds until its own result comes.
+    pub fn orphaned(entry: &OutboxEntry) -> Self {
+        Self {
+            scope: Some(entry.intent().scope().clone()),
+            ..Self::refused(entry)
+        }
+    }
+
+    // The content with what folds into it, after what folded before.
+    pub fn with_dependents(self, folded: Vec<NoticeContent>) -> Self {
+        let dependents = self.dependents.unwrap_or_default().into_iter().chain(folded);
+        let dependents: Vec<NoticeContent> = dependents.collect();
+        Self {
+            dependents: Some(dependents).filter(|dependents| !dependents.is_empty()),
+            ..self
         }
     }
 
@@ -228,6 +272,31 @@ impl Notice {
                 dismissed: false,
             },
         }
+    }
+
+    // The notice with what the server said beside its code.
+    pub fn with_detail(mut self, said: Option<Json>) -> Self {
+        match &mut self.told {
+            Told::Read { detail, .. } => *detail = said,
+            Told::Hidden(_) => {}
+        }
+
+        self
+    }
+
+    // The notice once more content folds into it, which shows it again where its product had dismissed it: it tells something new.
+    pub fn with_folded(mut self, folded: Vec<NoticeContent>) -> Self {
+        match &mut self.told {
+            Told::Read {
+                content, dismissed, ..
+            } => {
+                **content = (**content).clone().with_dependents(folded);
+                *dismissed = false;
+            }
+            Told::Hidden(_) => {}
+        }
+
+        self
     }
 
     // The position a notice holds among its replica's, by the search key a walk of those positions met it at: the next one's follows the last. No body is read for it, so a notice that does not decode hides itself and nothing after it. A position is one whose next is a safe count still: no build writes a notice past that, which none could read back, so a number past it is no position, as a search key that ends with no number has none.

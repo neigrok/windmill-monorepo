@@ -12,6 +12,9 @@ use sync_replica::decisions::lifecycle::epoch_change::EpochChange;
 use sync_replica::decisions::lifecycle::reidentify::Reidentify;
 use sync_replica::decisions::lifecycle::sign_in::{SignIn, SignInAnswer};
 use sync_replica::decisions::lifecycle::sign_out::{SignOut, SignOutChoice};
+use sync_replica::decisions::sender::hello::Hello;
+use sync_replica::decisions::sender::push::Push;
+use sync_replica::decisions::sender::push_response::PushResponse;
 use sync_replica::decisions::subscribe::Subscribe;
 use sync_replica::gestures::gesture::{Gesture, SaidChange};
 use sync_replica::instance::open::OpenScope;
@@ -25,6 +28,7 @@ use sync_replica::queries::cleanup_owed::CleanupOwedQuery;
 use sync_replica::queries::head::HeadQuery;
 use sync_replica::queries::subscriptions::SubscriptionsQuery;
 use sync_replica::queries::view::ViewQuery;
+use sync_replica::sender::server_answer::ServerAnswer;
 
 // What an engine is asked to decide, of a closed list: a request as its caller knows it, with the clocks' reading where its decision reads one. The instance is the engine's to give, so nobody hands it another.
 #[derive(Debug)]
@@ -61,6 +65,34 @@ pub enum AskedRequest {
     Reidentify,
     // The server says it is in another epoch, by name: it was restored.
     EpochChange(Box<str>),
+    // The body of what is to be sent now, if anything is. One is asked for at a time.
+    Push {
+        app_version: Box<str>,
+        moment: ClockReading,
+    },
+    // The server answered the push that is out. It is asked again as it is while the turn's `next` says `again`.
+    PushAnswered {
+        app_version: Box<str>,
+        answer: ServerAnswer,
+        // Whether a live channel is open.
+        live: bool,
+        moment: ClockReading,
+    },
+    // The server answered the hello that comes before everything else.
+    Greeted {
+        app_version: Box<str>,
+        answer: ServerAnswer,
+        live: bool,
+    },
+}
+
+// What an engine is told that no turn decides: what wakes its sender, and what lets it sleep.
+#[derive(Debug)]
+pub enum SaidWord {
+    // There may be something to send, or the server may be there again.
+    Kick(ClockReading),
+    // The push or the hello that was out has no answer, or none that could be read, and nobody waits for one any more.
+    Unanswered { moment: ClockReading, live: bool },
 }
 
 impl AskedRequest {
@@ -105,6 +137,24 @@ impl AskedRequest {
                 Request::EpochChange(Box::new(change))
             }
             Self::DiscardUnsent(replica) => Request::DiscardUnsent(DiscardUnsent::new(replica)),
+            Self::Push {
+                app_version,
+                moment,
+            } => Request::Push(Box::new(Push::new(&app_version, instance, moment))),
+            Self::PushAnswered {
+                app_version,
+                answer,
+                live,
+                moment,
+            } => {
+                let answered = PushResponse::new(&app_version, answer, live, instance, moment);
+                Request::PushResponse(Box::new(answered))
+            }
+            Self::Greeted {
+                app_version,
+                answer,
+                live,
+            } => Request::Hello(Box::new(Hello::new(&app_version, answer, live, instance))),
         }
     }
 }
