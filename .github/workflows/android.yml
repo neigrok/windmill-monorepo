@@ -143,7 +143,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        android: ${{ fromJSON((github.event_name == 'schedule' || github.ref == 'refs/heads/android-app') && '["android-30;google_apis", "android-34;google_apis"]' || '["android-37.2;google_apis_ps16k"]') }}
+        android: ["android-37.2;google_apis_ps16k", "android-34;google_apis", "android-30;google_apis"]
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/android-tools
