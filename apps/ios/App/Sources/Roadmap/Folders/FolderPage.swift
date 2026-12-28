@@ -123,7 +123,7 @@ struct FolderNameAlert: ViewModifier {
       Button("Cancel", role: .cancel) {}
       Button(asked.map { Self.answer(to: $0) } ?? "") { folders.commitName() }.keyboardShortcut(.defaultAction).disabled(asked?.names != true)
     } message: {
-      if let refusal = asked?.refusal { Text(refusal.words) }
+      if let words = asked?.refusal?.words { Text(words) }
     }.onChange(of: asked == nil) { _, closed in
       guard closed else { return }
       Task {
@@ -161,10 +161,11 @@ struct FolderNameAlert: ViewModifier {
 }
 
 extension RoomFolders.Naming.Refusal {
-  var words: String {
+  var words: String? {
     switch self {
     case .taken(let name): String(localized: "You already have a folder named \(name).", comment: "The alert that names a folder, when another folder has that name")
     case .full: String(localized: "You can’t have more folders. Delete one to make room.")
+    case .gone: nil
     }
   }
 }

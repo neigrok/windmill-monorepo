@@ -17,9 +17,10 @@ final class RoomFolders {
       case new(filing: ListedRoadmap?), rename(String)
     }
 
-    // Why the name typed last was not taken: another folder's, by the name it carries, or no room for one more folder.
+    // Why the name typed last was not taken: another folder's, by the name it carries, no room for one more folder, or the
+    // folder or the roadmap it was for gone before the room read so, which the next read answers.
     enum Refusal: Equatable {
-      case taken(String), full
+      case taken(String), full, gone
     }
 
     var asks: Asks
@@ -99,16 +100,7 @@ final class RoomFolders {
       room.question = .folder(asked)
     }
 
-    if let naming, case .rename(let renamed) = naming.asks {
-      if let standing = folder(renamed) {
-        self.naming?.asks = .rename(standing.id)
-      } else {
-        self.naming = nil
-        room.show(.folderGone)
-        tell("gone", from: naming.place)
-      }
-    }
-
+    followNaming()
     followMoving()
     for folder in listed { names[folder.id] = folder.name }
   }
@@ -121,16 +113,28 @@ final class RoomFolders {
     return true
   }
 
+  private func followNaming() {
+    guard let naming, case .rename(let renamed) = naming.asks else { return }
+    if let standing = folder(renamed) {
+      self.naming?.asks = .rename(standing.id)
+    } else {
+      self.naming = nil
+      room.show(.folderGone)
+      tell("gone", from: naming.place)
+    }
+  }
+
   // The Move sheet of a roadmap that is gone goes too. New Folder asked for on it keeps the words typed, with nothing left to
   // file, and the sheet stays under its alert until that ends.
   private func followMoving() {
     guard let moving else { return }
     if let standing = room.roadmaps.first(where: { $0.id.utf8.elementsEqual(moving.id.utf8) }) {
       self.moving = Moving(roadmap: standing)
-    } else if naming == nil {
+    } else if naming == nil, refused == nil {
       self.moving = nil
     } else {
       naming?.asks = .new(filing: nil)
+      refused?.asks = .new(filing: nil)
     }
   }
 
@@ -150,7 +154,8 @@ final class RoomFolders {
 
   // The alert has left the screen: a name not taken is asked for again, with the words typed.
   func namingClosed() {
-    (naming, refused) = (refused, nil)
+    if let refused { (naming, self.refused) = (refused, nil) }
+    followNaming()
     followMoving()
   }
 
@@ -161,11 +166,11 @@ final class RoomFolders {
     guard let refusal = write(asked) else { return naming = nil }
 
     asked.refusal = refusal
-    tell("taken", from: asked.place)
     refused = asked
+    if refusal != .gone { tell("taken", from: asked.place) }
   }
 
-  // The one write of a name; answers why where the domain refuses it for a reason the person can mend.
+  // The one write of a name; answers why where the domain refuses it and the name is to be asked for again.
   private func write(_ asked: Naming) -> Naming.Refusal? {
     let name = RoadmapModel.name(typed: asked.name)
     let refused: RoadmapRefusal?
@@ -187,7 +192,8 @@ final class RoomFolders {
     case .invalid(let violation) where violation.rule == RoadmapChecks.takenName:
       return .taken(room.account.folders.named(name)?.name ?? name)
     case .full: return .full
-    case .invalid, .gone, .taken, .tooLarge, .roadmapGone, .unreachable, .notARoot, .stepOpensARoadmap, .depthLimit, .other, nil: return nil
+    case .gone: return .gone
+    case .invalid, .taken, .tooLarge, .roadmapGone, .unreachable, .notARoot, .stepOpensARoadmap, .depthLimit, .other, nil: return nil
     }
   }
 

@@ -57,6 +57,12 @@ import SyncTesting
     #expect(list(model) == expected)
   }
 
+  // The system closes the alert with its button, and the view says once it has left the screen.
+  func alertCloses(_ model: RoadmapModel) {
+    model.folders.naming = nil
+    model.folders.namingClosed()
+  }
+
   // The acts of the account's other phone, which writes what this one has yet to hear of, and syncs while the test keeps it.
   func acts(on other: SteppedEngine) -> ActionRunner {
     ActionRunner(replica: other.replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
@@ -119,9 +125,7 @@ import SyncTesting
     #expect(model.folders.naming?.names == false)
     model.folders.naming?.name = "windmill "
     model.folders.commitName()
-    // The system closes the alert with its button, and the view then says so.
-    model.folders.naming = nil
-    model.folders.namingClosed()
+    alertCloses(model)
     #expect(model.folders.naming?.name == "windmill " && model.folders.naming?.refusal?.words == "You already have a folder named Windmill.")
     #expect(model.folders.moving?.id == sail.id && model.band == nil)
 
@@ -363,8 +367,8 @@ import SyncTesting
     #expect(model.account.folders.listed.map { "\($0.id) \($0.guide)" } == ["\(elder) Small steps."])
   }
 
-  // A folder deleted elsewhere while it is renamed ends the naming, which no other folder's page brings back, and the room
-  // says why; its guide's sheet stays with the words typed, says why they cannot be saved, and saves nothing; and its delete
+  // A folder deleted elsewhere while it is renamed, and committed before the room read so, keeps the name until the read ends
+  // the naming, which no other folder's page brings back, and the room says why; its guide's sheet stays with the words typed, says why they cannot be saved, and saves nothing; and its delete
   // question goes.
   @Test func aFolderGoneElsewhereEndsItsNamingAndKeepsItsGuidesWords() async throws {
     let (engine, runner, memory, suite) = phone()
@@ -391,6 +395,9 @@ import SyncTesting
       return
     }
     engine.sync()
+    model.folders.commitName()
+    alertCloses(model)
+    #expect(model.folders.naming?.name == "Boats")
     await shows(model, "[Health] 0\nSail | 1 of 2 done", on: engine)
     #expect(model.question == nil && model.path == [.roadmaps])
     #expect(model.folders.naming == nil && model.band?.words == "The folder was deleted elsewhere.")
@@ -403,8 +410,8 @@ import SyncTesting
     #expect(model.folders.guide == nil)
   }
 
-  // New Folder asked for on the Move sheet of a roadmap that then goes elsewhere: the words stay, and the folder is made with
-  // nothing filed in it.
+  // New Folder asked for on the Move sheet of a roadmap that then goes elsewhere: the words stay, Create tapped before the
+  // room read so included, and the folder is made with nothing filed in it.
   @Test func aFolderNamedForARoadmapThatGoesIsMadeEmpty() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -423,8 +430,10 @@ import SyncTesting
       return
     }
     engine.sync()
+    model.folders.commitName()
+    alertCloses(model)
     await shows(model, "", on: engine)
-    #expect(model.folders.naming?.name == "Water")
+    #expect(model.folders.naming?.name == "Water" && model.folders.moving != nil)
     model.folders.commitName()
     await shows(model, "[Water] 0", on: engine)
     #expect(model.folders.naming == nil && model.folders.moving == nil)
