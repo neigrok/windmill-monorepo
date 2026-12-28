@@ -108,6 +108,14 @@ mod tests {
     }
 
     fn run(entries: Vec<PlanEntry>, workout: Workout) -> Result<WorkoutProposal, Refusal> {
+        run_over(&Named::Unknown, entries, workout)
+    }
+
+    fn run_over(
+        held: &Named<WorkoutProposal>,
+        entries: Vec<PlanEntry>,
+        workout: Workout,
+    ) -> Result<WorkoutProposal, Refusal> {
         let bench = SeedMovement::new(
             MovementId::new("bench-press").unwrap(),
             Name::new("Bench press"),
@@ -127,7 +135,7 @@ mod tests {
             ProposalSource::new(Door::Ask, None, None, None),
         );
         proposed.unwrap().run(
-            &Named::Unknown,
+            held,
             &Named::Alive(LoggedWorkout::new(workout, vec![])),
             &movements,
             EpochMillis::new(2_000),
@@ -160,6 +168,21 @@ mod tests {
         assert_eq!(
             run(vec![line(180)], ended),
             Err(Refusal::WorkoutFinished(workout.id().clone()))
+        );
+    }
+
+    #[test]
+    fn a_proposal_is_never_made_under_the_id_of_one_that_is_gone() {
+        let workout = Workout::new(
+            WorkoutId::new("workout-1").unwrap(),
+            EpochMillis::new(1_000),
+        )
+        .with_plan(Plan::new("Push".to_owned(), vec![line(120)]));
+
+        let id = WorkoutProposalId::new("proposal-1").unwrap();
+        assert_eq!(
+            run_over(&Named::Dead, vec![line(180)], workout),
+            Err(Refusal::RecordDead(RecordRef::WorkoutProposal(id)))
         );
     }
 }

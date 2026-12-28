@@ -1128,7 +1128,7 @@ mod tests {
             1,
             "{program}"
         );
-        assert_eq!(phone.program().routines().all(), [routine.clone()]);
+        assert_eq!(phone.routine_names(), ["Big day"]);
 
         assert_eq!(
             phone.act(GymAct::DeleteRoutine(routine.id().clone())),

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
+use std::slice;
 use std::sync::Arc;
 
 use device_coach::told::SeatKind;
@@ -344,7 +345,7 @@ fn a_routine_is_told_as_the_call_made_it_and_refused_where_the_call_asks_another
         let ask = format!(
             r#"{{"id":"routine-1","name":"Big day","position":{position},"entries":[{{"exerciseId":"{movement}"}}]}}"#
         );
-        told.told(&[made.clone()], GymAbility::CreateRoutine, &ask)
+        told.told(slice::from_ref(&made), GymAbility::CreateRoutine, &ask)
     };
 
     let answer = r#"{"entries":[{"exerciseId":"back-squat","position":1}],"id":"routine-1","name":"Big day","position":1,"revision":1}"#;
