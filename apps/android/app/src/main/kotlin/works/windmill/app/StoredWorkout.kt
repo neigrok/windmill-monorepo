@@ -147,7 +147,7 @@ private fun shownMovement(held: RackMovement) = WorkoutMovement(
 )
 
 // Nobody can sign in yet, so no set waits for an account and none is marked.
-private fun shownSet(number: Int, held: StoredSet) = LoggedSet(held.id, number, shownLift(held), held.note, isSent = true)
+internal fun shownSet(number: Int, held: StoredSet) = LoggedSet(held.id, number, shownLift(held), held.note, isSent = true)
 
 private fun shownLift(held: StoredSet) = Lift(held.loadKg, held.reps.toInt())
 
@@ -235,5 +235,5 @@ internal fun workoutRefusal(refusal: GymRefusal): WorkoutRefusal = when (refusal
     }
     // No act of these screens can meet them, or a person can do nothing about them.
     GymRefusal.WorkoutUndated, is GymRefusal.MovementUnknown, GymRefusal.SetsSpent, GymRefusal.PlanAbsent,
-    GymRefusal.OtherRoutines, is GymRefusal.Taken -> WorkoutRefusal.Other
+    GymRefusal.OtherRoutines, is GymRefusal.Taken, GymRefusal.BodyWeight, GymRefusal.WeighInAhead -> WorkoutRefusal.Other
 }

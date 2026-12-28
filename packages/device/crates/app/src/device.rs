@@ -5,8 +5,9 @@ use device_gym::gym::Gym;
 use device_journal::journal::Journal;
 use device_kit::clock::PhoneClock;
 use device_kit::day::{EpochMillis, LocalDay};
+use device_kit::errors::DayError;
 use device_kit::store::DataPlace;
-use device_kit::zone::ZoneTables;
+use device_kit::zone::{Zone, ZoneTables};
 use device_roadmap::roadmaps::Roadmaps;
 use sync_replica::instance::presence::Presence;
 
@@ -72,17 +73,30 @@ impl Device {
 
     // The day it is now where the phone is, or none where its tables do not say.
     pub fn today(&self, zone: &str) -> (Option<LocalDay>, Turn) {
-        let call = CallName::new("device.today");
         let now = self.clock.now();
+
+        self.in_zone(CallName::new("device.today"), zone, |zone| {
+            zone.day(EpochMillis::new(
+                i64::try_from(now.wall()).unwrap_or(i64::MAX),
+            ))
+        })
+    }
+
+    // What is read by the calendar of a zone, or none where the tables do not say.
+    pub(crate) fn in_zone<A>(
+        &self,
+        call: CallName,
+        zone: &str,
+        read: impl FnOnce(Zone) -> Result<A, DayError>,
+    ) -> (Option<A>, Turn) {
         let told = self.entry.run(call, || {
             let tables = self.zone_tables.as_ref().map_err(Cause::clone)?;
             let zone = tables.zone(zone).map_err(Cause::from)?;
-            let at = EpochMillis::new(i64::try_from(now.wall()).unwrap_or(i64::MAX));
-            zone.day(at).map_err(Cause::from)
+            read(zone).map_err(Cause::from)
         });
 
         match told {
-            Ok(Ok(day)) => (Some(day), Turn::default()),
+            Ok(Ok(answer)) => (Some(answer), Turn::default()),
             Ok(Err(cause)) => (None, Turn::default().with_report(Report::new(call, cause))),
             Err(report) => (None, Turn::default().with_report(report)),
         }

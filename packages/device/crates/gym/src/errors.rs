@@ -93,6 +93,10 @@ pub enum Refused {
     SetNumberSpent,
     // Another set of the movement waits to be logged than the one that was named.
     OtherSet(MovementId),
+    // Lighter or heavier than a person can be.
+    BodyWeight,
+    // Of a day that has not come yet where the person is.
+    WeighInAhead,
     // The workout follows no plan.
     PlanAbsent,
     PlanEdit(PlanEditRefusal),

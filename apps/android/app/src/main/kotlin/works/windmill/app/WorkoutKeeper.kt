@@ -108,7 +108,7 @@ class WorkoutKeeper(private val newest: NewestGym, rules: WorkoutRules) : Workou
         newest.read()
     }
 
-    // In the workout while it is open: the sets of one that is over are the log's.
+    // In the workout while it is open: the sets of one that is over are the log's, and its keeper's.
     private suspend fun change(
         workout: String,
         write: suspend (WorkoutMoment) -> GymEnd<WorkoutRefusal>,

@@ -31,6 +31,7 @@ on:
       - 'packages/api-contract/sync/corpus/derive/slug.json'
       - 'packages/api-contract/roadmap-addresses.json'
       - 'packages/api-contract/roadmap-link-urls.json'
+      - 'packages/api-contract/gym/domain/bodyweight-actions.json'
       - 'packages/api-contract/gym/domain/training-reads.json'
       - 'packages/api-contract/gym/domain/units.json'
       - 'packages/api-contract/gym/movements.json'

@@ -1,6 +1,6 @@
 // Trains on a phone as a person does, in the app itself, and says where it stands otherwise than it should: a routine is
-// made and started; two sets are logged; after the end of the app the workout is still under way with both; and one set
-// more and its finish lead to the receipt.
+// made and started; two sets are logged; after the end of the app the workout is still under way with both; one set more
+// and its finish lead to the receipt; and the log tells of it, and of a weigh-in, after the end of the app too.
 //
 //   node drive/workout.mjs [--abi arm64-v8a] [--built]
 //
@@ -105,6 +105,30 @@ async function finish() {
   await say((await within(WAIT, () => !find('Workout time'))) !== null, 'where no workout is under way any more');
 }
 
+async function weighIn() {
+  console.log('\nThe log');
+  await tap('The log');
+  await say(await shows(ROUTINE), 'the workout stands in the log');
+  await tap(ROUTINE);
+  await say((await shows('Set 1, logged')) && (await shows('Set 3, logged')), 'and opens with its sets');
+  await keepPicture('in-the-log');
+
+  await tap('Back');
+  await tap('Weigh in');
+  await shows('Date');
+  await sleep(2_000);
+  phone('input text 82.4');
+  await tap('Save');
+  await say(await shows('82.4 kg'), 'a weigh-in is made beside it');
+  await keepPicture('weighed-in');
+
+  phone(`am force-stop ${APP}`);
+  await openApp();
+  await tap('The log');
+  await say((await shows('82.4 kg')) && (await shows(ROUTINE)), 'and both are there after the end of the app');
+  await keepPicture('log-again');
+}
+
 mkdirSync(pictures, { recursive: true });
 installProbe(asked);
 phone(`pm clear ${APP}`);
@@ -115,6 +139,7 @@ try {
   await train();
   await openAgain();
   await finish();
+  await weighIn();
 } catch (error) {
   await keepPicture('where-it-ended');
   await say(false, error.message);

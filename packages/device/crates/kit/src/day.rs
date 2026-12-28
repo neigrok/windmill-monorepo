@@ -84,7 +84,52 @@ impl LocalDay {
         self.0.weekday().to_monday_one_offset().unsigned_abs()
     }
 
+    // Its week's. The calendar begins with one, so every day has it.
+    pub fn monday(self) -> LocalDay {
+        let since_monday = Span::new().days(i64::from(self.weekday()) - 1);
+
+        LocalDay(self.0.saturating_sub(since_monday))
+    }
+
+    pub fn first_of_month(self) -> LocalDay {
+        LocalDay(self.0.first_of_month())
+    }
+
+    pub fn last_of_month(self) -> LocalDay {
+        LocalDay(self.0.last_of_month())
+    }
+
+    pub(crate) fn date(self) -> Date {
+        self.0
+    }
+
     fn within_calendar(found: Date) -> Option<LocalDay> {
         (found.year() >= 1).then_some(LocalDay(found))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_day_knows_its_monday_and_the_ends_of_its_month() {
+        let ends = |day: &str| {
+            let day = LocalDay::new(day).unwrap();
+            [day.monday(), day.first_of_month(), day.last_of_month()].map(LocalDay::text)
+        };
+
+        assert_eq!(
+            ends("2028-02-29"),
+            ["2028-02-28", "2028-02-01", "2028-02-29"]
+        );
+        assert_eq!(
+            ends("2027-02-28"),
+            ["2027-02-22", "2027-02-01", "2027-02-28"]
+        );
+        assert_eq!(
+            ends("0001-01-01"),
+            ["0001-01-01", "0001-01-01", "0001-01-31"]
+        );
     }
 }

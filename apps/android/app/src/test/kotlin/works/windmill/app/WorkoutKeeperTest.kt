@@ -50,7 +50,7 @@ class WorkoutKeeperTest {
     private inner class Opened(scope: CoroutineScope) {
         private val device = phoneDevice(phone.root)
         val store = UnsteadyGym(StoredGym(device))
-        val keeper = GymKeeper(store, LibraryRules, LibraryWorkoutRules(device), scope)
+        val keeper = GymKeeper(store, LibraryRules, LibraryWorkoutRules(device), ::libraryWeights, scope)
 
         val gym get() = checkNotNull(keeper.gym)
         val workouts get() = checkNotNull(gym.workouts)

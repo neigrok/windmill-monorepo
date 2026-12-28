@@ -13,7 +13,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_account` | what belongs to the phone and to no product, in a file of its own |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
 | `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
-| `device_gym` | the gym's routines, movements and the workout under way as a phone keeps them; the log and Coach are not here yet |
+| `device_gym` | the gym's routines, movements, the workout under way, the log and the weigh-ins as a phone keeps them; Coach is not here yet |
 | `device_roadmap` | the roadmaps as a phone draws them: the person's list, one roadmap's Board, and what is done to them there |
 | `device_android` | the binding: typed values and calls that only delegate, out of which UniFFI makes the Kotlin |
 
@@ -44,6 +44,9 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   its workout, so one that was meant for a workout since ended changes nothing. The account deletes no open workout, so
   discarding one finishes it first, in two turns; a phone that dies between them is left with a finished one. `now` is the
   clock a workout's instants are measured by, and asks no store.
+- **The log's calls** (`history.rs`): the `History` of a held gym in the zone the phone is in, and a day's weigh-in saved or
+  deleted. It is made of what the picture already holds, so it stands on the same moment as the rack and asks the store
+  nothing, and only when somebody opens the log. A set of a finished workout is fixed and deleted by the workout's own acts.
 - **The roadmaps' calls** (`roadmap.rs`): the list, one roadmap, what a delete takes with it, and the acts. The ids of a new
   roadmap and a new step are handed out before the act that uses them, so what is asked twice under one id is made once,
   and the second time refused as taken. The roadmap last open is kept in `phone.db`, and is no roadmap's own. Both readings
@@ -180,13 +183,32 @@ and a read is told its moment.
   plan. `PlanKeeping` saves that plan into the routine through `RoutineSave`, only while the routine stands as the workout
   started from it. Signed out no routine has a revision, so the phone compares it with the plan its walk kept.
 
+### `history/`
+
+What the log shows, made of one held moment and never changed after. Its rules are `product_gym`'s (`MovementProgress`,
+`ProgressRecords`, `Volume`); here is what only a phone needs of them. An instant is dated by the zone the phone is in as
+the log is opened, and a workout begun ahead of that moment waits for its time.
+
+- **Logbook** (`logbook.rs`): the workouts and weigh-ins that a picture found, kept as they are until somebody asks.
+- **History** (`past.rs`): every finished workout as a `PastWorkout`, with its sets, by day.
+- **LogPage** (`log_page.rs`): thirty workouts at a time, by days, with the weigh-ins and the **Moments** (`moments.rs`) that
+  fall among them: a new best, at most one a week, and a month with a workout in every week of it.
+- **FinishedWorkout** (`finished.rs`): one workout beside its plan, and how each set fell off it.
+- **MovementRecord** (`record.rs`): a movement's headline, its estimates over a **ChartWindow**, and the sets that were best
+  before. **Chart** (`chart.rs`) places dots, months and gaps from 0 to 1, so a screen only draws them.
+- **Bodyweight** (`bodyweight.rs`) and **WeighIns** (`weigh_ins.rs`): a day has one weigh-in, and saving it again takes the
+  first one's place.
+
+They answer `MovementProgress` and `ProgressRecords` of `training-reads.json`, and `bodyweight-actions.json`.
+
 The last time and the record are among all that was ever lifted, so a workout is read from every workout and set there is.
 `HeldGym` (`records.rs`) takes what is drawn from the view the engine keeps between its turns, so a set costs what moved
 and not all that waits to be sent. The first reading after a start is whole, and so is the second view, of what stands
 without what may still be undone, while there is such a thing. `WorkoutLog`
 keeps each workout's sets beside it, so none is looked for among all. With 6,000 unsent sets of 300 workouts a set takes
 3 ms to write on an M-series Mac, in a release build, and 7 ms to be read again; through the binding, from the tap to the
-new snapshot, 11 ms. A test tells the first two, and no phone has.
+new snapshot, 11 ms. A test tells the first two, and no phone has. The
+log of such a year takes 2 ms to make, a page of it a hundredth of one, a record 0.2 ms and a weigh-in 4.5 ms to write.
 
 ## `device_roadmap`
 

@@ -3,7 +3,9 @@ use std::collections::BTreeSet;
 use device_kit::draft::Draft;
 use product_gym::ids::MovementId;
 use product_gym::movement::{Aliases, Movement, MovementOverride, Movements, OwnMovement, Seeds};
+use product_gym::reads::volume::{LoadsMoved, SetVolume};
 use product_gym::values::Name;
+use product_gym::workout::LoggedSet;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_replica::model::device_row::DeviceRow;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
@@ -137,6 +139,16 @@ impl Catalogue {
 
     pub fn find(&self, id: &MovementId) -> Option<&Movement> {
         self.0.iter().find(|movement| movement.id() == id)
+    }
+
+    // What the sets moved in all, none where one of them cannot be weighed.
+    pub fn volume_kg(&self, sets: &[LoggedSet]) -> Option<f64> {
+        let parts = sets.iter().map(|set| {
+            let moved = self.find(set.movement()).map(LoadsMoved::new);
+            SetVolume::new(set.id().clone(), set.load(), set.reps(), moved)
+        });
+
+        SetVolume::total_kg(parts.collect())
     }
 
     // The movements whose name, or a name they went by, holds the words, capitals aside.
