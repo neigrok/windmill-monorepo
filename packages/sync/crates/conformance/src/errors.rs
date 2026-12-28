@@ -8,6 +8,7 @@ use std::time::Duration;
 use sync_core::errors::{
     AccountNameError, IdError, JoinError, JsonError, RecordError, RegistryError, StampError,
 };
+use sync_core::jcs::Canonical;
 use sync_postgres::errors::MigrateError;
 use sync_probe::errors::ProbeError;
 use sync_replica::errors::{AnswerError, BodyError, FrameFault, NothingNew, Refusal};
@@ -382,15 +383,18 @@ pub enum HostError {
         call: &'static str,
         draws: usize,
     },
+    // A segment of the act a query was read through is refused by a rule of the device, in the act's own answer.
+    ActRefused(Canonical),
     // The store handed back a record its selection could not have found: the store's bug, and never a decision's to read past.
     Answer(AnswerError),
     // A call's arguments are not what the request or the query of its name reads: the place, and for a device no store can hold, why.
     Arguments(FrameFault),
     // What a host of the door is answered, in the door's words: of a refusal its code and, of a malformed gesture, why and at which of its changes; of a corrupt store no more than its table.
     DoorRefused {
-        code: String,
-        reason: Option<String>,
+        code: Box<str>,
+        reason: Option<Box<str>>,
         change: Option<usize>,
+        segment: Option<usize>,
     },
     DoorCorrupt {
         table: String,
@@ -422,6 +426,9 @@ impl fmt::Display for HostError {
                 formatter,
                 "`{call}` lacks random bytes its host draws: {draws} or more"
             ),
+            Self::ActRefused(refused) => {
+                write!(formatter, "the act so far is refused: {}", refused.as_str())
+            }
             Self::Answer(error) => write!(formatter, "the store answered wrongly: {error}"),
             Self::Arguments(fault) => {
                 write!(
@@ -433,6 +440,7 @@ impl fmt::Display for HostError {
                 code,
                 reason,
                 change,
+                segment,
             } => {
                 write!(formatter, "the door refused: {code}")?;
                 if let Some(reason) = reason {
@@ -440,6 +448,9 @@ impl fmt::Display for HostError {
                 }
                 if let Some(change) = change {
                     write!(formatter, " at its change {change}")?;
+                }
+                if let Some(segment) = segment {
+                    write!(formatter, " of its segment {segment}")?;
                 }
                 Ok(())
             }

@@ -2,15 +2,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use sync_replica::call::{Call, Heard, Request};
+use sync_replica::decisions::commit_act::CommitAct;
 use sync_replica::decisions::lifecycle::engine_start::EngineStart;
 use sync_replica::errors::FrameFault;
+use sync_replica::gestures::act::Act;
 use sync_replica::heard::sender::SenderWord;
 use sync_replica::hooks::questions::{NoHooks, ProductHooks};
+use sync_replica::identity::{IdKind, Minted};
 use sync_replica::instance::presence::Presence;
 use sync_replica::instance::sender::{SenderWait, ServerAsk};
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device_meta::{BackupCopy, ForkGuard};
-use sync_replica::outcome::{Answer, Decided};
+use sync_replica::outcome::{ActAnswer, Answer, Decided, DecidedAnswer};
 use sync_replica::queries::head::HeadQuery;
 use sync_replica::queries::typed_query::TypedQuery;
 use sync_replica::replica::Replica;
@@ -21,11 +24,12 @@ use crate::entropy::Entropy;
 use crate::errors::{CallError, FileFault, TurnError};
 use crate::file::StoreFile;
 use crate::function::{
-    LentStore, ReadingFunction, WritePlan, WritingDesk, WritingFunction, Written,
+    Acted, ActingDesk, ActingFunction, LentStore, ReadingFunction, WritePlan, WritingDesk,
+    WritingFunction, Written,
 };
 use crate::kept_views::KeptViews;
 use crate::lane::Lane;
-use crate::turn::Turn;
+use crate::turn::{ActSoFar, Turn};
 use crate::watch::{Observed, Revision, Settled, Watch};
 
 // The engine of one product's store on a phone, the only one that runs over its file, called from any thread.
@@ -184,6 +188,65 @@ impl Engine {
             };
             let settled = self.settle(turn, asked)?;
             Ok(Written::new(answer, Some(settled)))
+        })
+    }
+
+    // A product's function that writes in several gestures, in one turn: the gate, the function over the store as its act so far would leave it, and the commit of the act. Where it staged none, or a step before the commit failed, the store is left as it was.
+    pub fn act_through<F: ActingFunction>(
+        &self,
+        plan: WritePlan,
+        hold: bool,
+        function: F,
+    ) -> Result<Acted<F::Answer>, CallError<TurnError>> {
+        self.lane.write(|writer| {
+            let turn = writer.turn(&self.replica).map_err(TurnError::File)?;
+
+            let instance = self.instance().clone();
+            let gate = HeadQuery::new(
+                plan.planned().cloned(),
+                plan.moment().clone(),
+                instance.clone(),
+            );
+            let head = turn.read(&gate)?;
+
+            // The act has its id from the start: what the function reads of its own gestures is what the commit writes.
+            let Some(Minted::Gesture(gesture_id)) = self.entropy.mint(IdKind::Gesture) else {
+                return Err(TurnError::LacksIds {
+                    call: CommitAct::NAME,
+                    kinds: vec![IdKind::Gesture],
+                });
+            };
+            let planned = plan.planned().cloned();
+            let act = Act::new(hold, Some(gesture_id));
+            let moment = plan.moment().clone();
+            let so_far = CommitAct::new(planned, act, instance, moment, None, Vec::new());
+
+            let desk = WritingDesk::new(&turn, &self.kept_views, head, &*self.entropy);
+            let mut desk = ActingDesk::new(desk, ActSoFar::new(so_far, &*self.entropy));
+            let answered = function.run(&mut desk);
+            let (answer, commit_act) = match desk.settle(answered) {
+                Ok(made) => made,
+                Err(TurnError::ActRefused(refusal)) => return Ok(Acted::Refused(refusal)),
+                Err(error) => return Err(error),
+            };
+            if commit_act.act().gestures().is_empty() {
+                return Ok(Acted::Written(Written::new(answer, None)));
+            }
+
+            // With the bytes it was read through by, so its labels make the ids the function saw.
+            let asked = AskedRequest::CommitAct {
+                planned: plan.planned().cloned(),
+                act: Box::new(commit_act.act().clone()),
+                moment: plan.moment().clone(),
+                draws: commit_act.draws().to_vec(),
+            };
+            let settled = self.settle(turn, asked)?;
+            match settled.decided().answer() {
+                Some(DecidedAnswer::Act(ActAnswer::Refused(refusal))) => {
+                    Ok(Acted::Refused(refusal.clone()))
+                }
+                Some(_) | None => Ok(Acted::Written(Written::new(answer, Some(settled)))),
+            }
         })
     }
 

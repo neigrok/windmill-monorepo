@@ -50,6 +50,26 @@ impl Batch {
         self.writes.push(Some(StoreWrite::Delete(key_set)));
     }
 
+    // The writes so far, in the order they were made.
+    pub fn writes(&self) -> Vec<&StoreWrite> {
+        self.writes.iter().flatten().collect()
+    }
+
+    // The writes of a segment after those of the segments before it, as if one decision had made them all.
+    pub fn append(&mut self, segment: Self) {
+        for write in segment.writes.into_iter().flatten() {
+            if let StoreWrite::Put(record) = &write {
+                let last = self.writes.len();
+                if let Some(earlier) = self.puts.insert(record.body().key().clone(), last) {
+                    self.writes[earlier] = None;
+                }
+            }
+            self.writes.push(Some(write));
+        }
+
+        self.again.extend(segment.again);
+    }
+
     // What a store that held the slice's bodies has to apply, in order: a put of a body it holds is left out, but for one that is put again. The slice is spent with it.
     pub fn into_writes(self, loaded: Slice) -> Vec<StoreWrite> {
         let mut deletes: Vec<KeySet> = Vec::new();

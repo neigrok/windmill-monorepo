@@ -343,13 +343,24 @@ fn a_commit_settles_the_inverse_slot_of_an_entry_it_ends_and_the_journal_lets_it
     let step = r#"{"op":"commit","scope":"self/probe","deviceNow":5001,
         "changes":[{"op":"create","t":"card","id":"card0009","f":{"title":"Late task"}}],
         "opts":{"gestureId":"latest","supersede":["new"]}}"#;
+    let act = r#"{"op":"commitAct","opts":{"gestureId":"latest"},"segments":[{"scope":"self/probe",
+        "changes":[{"op":"create","t":"card","id":"card0009","f":{"title":"Late task"}}],
+        "opts":{"supersede":["new"]}}]}"#;
 
     let device = Json::parse(device.as_bytes()).unwrap();
+    let act = Json::parse(act.as_bytes()).unwrap();
     let replica = Replica::new(load_probe_registry().unwrap());
     let mut host = MemoryHost::new(&replica);
     host.request(&StepCall::seed_device(&device)).unwrap();
+    let mut act_host = MemoryHost::new(&replica);
+    act_host.request(&StepCall::seed_device(&device)).unwrap();
 
     let answer = host.request(&asked(&host, step, 5001, &[])).unwrap().into_string();
+    let binding = act_host.query(&StepCall::binding()).unwrap();
+    let binding = Json::parse(binding.as_str().as_bytes()).unwrap();
+    let moment = ClockReading::new(5001, 5001, "first boot");
+    let act = StepCall::commit_act(&act, &binding, starting_actor(), moment, &[], &[]);
+    act_host.request(&act).unwrap();
 
     let after = host.query(&StepCall::device()).unwrap();
     let after = Json::parse(after.as_str().as_bytes()).unwrap();
@@ -382,6 +393,9 @@ fn a_commit_settles_the_inverse_slot_of_an_entry_it_ends_and_the_journal_lets_it
         [r#"{"applied":0,"event":"sync-inverse","outcome":"settled","skipped":2}"#]
     );
     assert_eq!(listed("journal", "actId"), ["g2"]);
+
+    // An act of that one gesture reports the same.
+    assert_eq!(act_host.telemetry(), host.telemetry());
 }
 
 // The law throws on a supersede only once it judged the scope and took a stamp, so neither a dead tree nor a clock with no stamp left is hidden by one: the scope's refusal is the commit's answer, the clock's fault is said, and the supersede is malformed only where both passed. A gesture the queue does not hold and one an entry of which bears a number are malformed alike. No anonymous replica numbers an entry, so only a store no build wrote shows the second.

@@ -231,6 +231,7 @@ fn a_view_is_answered_in_three_rounds_and_by_name_it_loads_the_records_named_and
                     loaded = loaded.with(answered.collect::<Result<_, _>>().unwrap());
                 }
                 Reading::Refused(refusal) => panic!("{refusal}"),
+                Reading::ActRefused(refusal) => panic!("{refusal:?}"),
                 Reading::Corrupt(error) => panic!("{error}"),
             }
         };

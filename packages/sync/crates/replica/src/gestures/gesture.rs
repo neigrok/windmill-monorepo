@@ -606,6 +606,15 @@ impl Gesture<SaidChange> {
         })
     }
 
+    // The same gesture as a segment of its act: held where the act is, and under the id the act was given, where it was given one.
+    pub fn with_hold(self, hold: bool) -> Self {
+        Self { hold, ..self }
+    }
+
+    pub fn with_gesture_id(self, gesture_id: Option<GestureId>) -> Self {
+        Self { gesture_id, ..self }
+    }
+
     // Every record it names: those it changes under an id it gives, those its command predicts in its scope, those it guards, and those it drops a change below. A commit reads these, and of the scope's other records only what an id or a place it is left to choose asks.
     pub fn names(&self) -> BTreeSet<RecordName> {
         let changed = self.changes.iter().filter_map(|change| match &change.id {

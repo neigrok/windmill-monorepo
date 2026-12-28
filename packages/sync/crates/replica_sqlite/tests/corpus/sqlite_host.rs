@@ -31,6 +31,7 @@ use sync_replica_sqlite::connections::{Reader, Writer};
 use sync_replica_sqlite::entropy::Entropy;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::file::StoreFile;
+use sync_replica_sqlite::turn::ActSoFar;
 
 // A phone's host in the proof: a store in a file, with the connection that writes it and one that only reads, and the instance each of its tabs holds between two calls.
 pub struct SqliteHost<'r> {
@@ -138,6 +139,7 @@ impl<'r> SqliteHost<'r> {
         match error {
             TurnError::File(fault) => panic!("the store did not answer: {fault}"),
             TurnError::Refused(refusal) => HostError::Refused(refusal),
+            TurnError::ActRefused(refusal) => HostError::ActRefused(refusal.canonical()),
             TurnError::Corrupt(error) => HostError::Corrupt(error),
             TurnError::NothingNew(error) => HostError::NothingNew(error),
             TurnError::LacksIds { call, kinds } => HostError::LacksIds {
@@ -196,7 +198,23 @@ impl StepHost for SqliteHost<'_> {
         );
         let query = query.map_err(HostError::Arguments)?;
 
-        let answer = self.reader.borrow_mut().read(self.replica, &query);
+        let mut reader = self.reader.borrow_mut();
+        let Some(act) = call.act() else {
+            let answer = reader.read(self.replica, &query);
+            return Ok(answer.map_err(Self::told)?.canonical());
+        };
+        let act = Request::decode(
+            self.replica.registry(),
+            act.name(),
+            act.args(),
+            self.given(act),
+        );
+        let Request::CommitAct(act) = act.map_err(HostError::Arguments)? else {
+            unreachable!("a query is read through an act")
+        };
+        let turn = reader.turn(self.replica).unwrap();
+        let mut so_far = ActSoFar::new(*act, &NoBytes);
+        let answer = turn.read_through(Some(&mut so_far), &query);
         Ok(answer.map_err(Self::told)?.canonical())
     }
 

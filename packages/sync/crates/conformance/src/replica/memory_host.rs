@@ -5,6 +5,7 @@ use sync_core::id::{GestureId, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::call::{Call, Query, Request};
+use sync_replica::decisions::commit_act::CommitAct;
 use sync_replica::decisions::seed_device::SeedDevice;
 use sync_replica::errors::AnswerError;
 use sync_replica::given::Given;
@@ -145,14 +146,32 @@ impl<'r> MemoryHost<'r> {
 
     // One query inside one read transaction, by the same loop: a read lacks as a decision does, and writes nothing.
     pub fn read(&self, query: &Query) -> Result<Answer, HostError> {
+        self.read_over(None, query)
+    }
+
+    // The same query over what an act so far would leave.
+    pub fn read_through(&self, act: &CommitAct, query: &Query) -> Result<Answer, HostError> {
+        self.read_over(Some(act), query)
+    }
+
+    fn read_over(&self, act: Option<&CommitAct>, query: &Query) -> Result<Answer, HostError> {
         let mut rounds = Rounds::new(query.name());
         let mut loaded = Slice::default();
 
         loop {
-            match self.replica.read(query, &loaded) {
+            let reading = match act {
+                Some(act) => self.replica.read_through(act, query, &loaded),
+                None => self.replica.read(query, &loaded),
+            };
+            match reading {
                 Reading::Answered(answer) => return Ok(answer),
                 Reading::Lacks(lacks) => {
-                    // This host draws no byte: whoever made the call makes it again with what it lacks.
+                    // This host mints no id and draws no byte: whoever made the call makes it again with what it lacks.
+                    if !lacks.ids().is_empty() {
+                        let kinds = lacks.ids().iter().map(|kind| kind.name().into()).collect();
+                        let call = query.name();
+                        return Err(HostError::LacksIds { call, kinds });
+                    }
                     if lacks.draws() > 0 {
                         return Err(HostError::LacksDraws {
                             call: query.name(),
@@ -164,6 +183,9 @@ impl<'r> MemoryHost<'r> {
                     let answered = lacks.rows().iter().map(|selection| self.store.load(selection));
                     let answered: Result<Vec<Answered>, AnswerError> = answered.collect();
                     loaded = loaded.with(answered.map_err(HostError::Answer)?);
+                }
+                Reading::ActRefused(refusal) => {
+                    return Err(HostError::ActRefused(refusal.canonical()));
                 }
                 Reading::Refused(refusal) => return Err(HostError::Refused(refusal)),
                 Reading::Corrupt(error) => return Err(HostError::Corrupt(error)),
@@ -217,6 +239,8 @@ impl<'r> MemoryHost<'r> {
             | Answer::DeviceRows(_)
             | Answer::Room(_)
             | Answer::LastPlace(_)
+            | Answer::AnchorPlace(_)
+            | Answer::Pulled(_)
             | Answer::Notices(_)
             | Answer::UnsentWrites(_)
             | Answer::QueuedCommands(_)
@@ -264,8 +288,20 @@ impl StepHost for MemoryHost<'_> {
         let query = Query::decode(self.replica.registry(), call.name(), call.args(), given);
         let query = query.map_err(HostError::Arguments)?;
 
-        let answer = self.read(&query)?;
-        Ok(answer.canonical())
+        let Some(act) = call.act() else {
+            return Ok(self.read(&query)?.canonical());
+        };
+        let given = Given::new(
+            act.tab().map(|tab| self.tab(tab)),
+            act.moment().cloned(),
+            act.gesture_ids().map(<[GestureId]>::to_vec),
+            act.draws().map(<[u8]>::to_vec),
+        );
+        let act = Request::decode(self.replica.registry(), act.name(), act.args(), given);
+        let Request::CommitAct(act) = act.map_err(HostError::Arguments)? else {
+            unreachable!("a query is read through an act")
+        };
+        Ok(self.read_through(&act, &query)?.canonical())
     }
 
     fn events(&self) -> &[Canonical] {

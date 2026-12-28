@@ -217,6 +217,7 @@ fn rounds(replica: &Replica, host: &MemoryHost<'_>, call: &StepCall) -> Vec<Vec<
             Reading::Answered(_) => return lacked,
             Reading::Lacks(lacks) => lacks,
             Reading::Refused(refusal) => panic!("{refusal}"),
+            Reading::ActRefused(refusal) => panic!("{refusal:?}"),
             Reading::Corrupt(error) => panic!("{error}"),
         };
         let asked = lacks.rows().iter().map(|selection| match selection.key_set() {

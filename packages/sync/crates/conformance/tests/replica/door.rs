@@ -193,6 +193,7 @@ fn a_second_seed_through_the_door_is_refused_by_its_code_and_leaves_the_store_as
             code: "store-not-empty".into(),
             reason: None,
             change: None,
+            segment: None,
         })
     );
     assert_eq!(left, seeded);

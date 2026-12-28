@@ -6,6 +6,27 @@ use crate::errors::{Malformed, MalformedReason, Unidentified};
 use crate::gestures::gesture::{ChangeKind, Gesture, SaidChange, SaidId};
 use crate::model::references::RecordName;
 
+// The record each change of a gesture names, in the order of its changes, and how many of its host's random bytes the ids minted for them read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChosenNames {
+    names: Vec<RecordName>,
+    drawn: usize,
+}
+
+impl ChosenNames {
+    pub fn names(&self) -> &[RecordName] {
+        &self.names
+    }
+
+    pub fn drawn(&self) -> usize {
+        self.drawn
+    }
+
+    pub fn into_names(self) -> Vec<RecordName> {
+        self.names
+    }
+}
+
 // The ids of a scope's records that a gesture's creates may not take, as far as its commit read them: under each type's name, the ids of its records that are drawn, dead ones too, and its spent ids.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TakenIds {
@@ -31,7 +52,7 @@ impl TakenIds {
         &self,
         gesture: &Gesture<SaidChange>,
         draws: &[u8],
-    ) -> Result<Vec<RecordName>, Unidentified> {
+    ) -> Result<ChosenNames, Unidentified> {
         // Each type that is to choose an id has its set from the start, so that it grows with the ids taken before its first create.
         let mut taken = self.by_type.clone();
         for change in gesture.changes() {
@@ -83,7 +104,8 @@ impl TakenIds {
             names.push(RecordName::new(type_name, id));
         }
 
-        Ok(names)
+        let drawn = draws.len() - bytes.len();
+        Ok(ChosenNames { names, drawn })
     }
 }
 
@@ -126,9 +148,9 @@ mod tests {
         let updating =
             Gesture::decode(&registry, Some(&scope), Some(&updated), Some(&opts)).unwrap();
 
-        let named = TakenIds::new().names(&gesture, &enough).unwrap();
+        let named = TakenIds::new().names(&gesture, &enough).unwrap().into_names();
         let ran_out = TakenIds::new().names(&gesture, &short);
-        let beside_an_update = TakenIds::new().names(&updating, &first_run).unwrap();
+        let beside_an_update = TakenIds::new().names(&updating, &first_run).unwrap().into_names();
 
         let name = |type_name: &str, id: &str| RecordName::new(type_name, RecordId::named(id));
         assert_eq!(
@@ -172,7 +194,8 @@ mod tests {
         let nine_named = TakenIds::new().names(&oaks(9), &[]).unwrap();
         let named = TakenIds::new().names(&oaks(10), &[]);
 
-        let ids: Vec<Box<str>> = nine_named.iter().filter_map(|name| name.id().text()).collect();
+        let ids: Vec<Box<str>> =
+            nine_named.names().iter().filter_map(|name| name.id().text()).collect();
         let ids: Vec<&str> = ids.iter().map(|id| &**id).collect();
         assert_eq!(
             ids,

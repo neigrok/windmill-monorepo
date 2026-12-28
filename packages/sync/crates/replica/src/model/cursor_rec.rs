@@ -221,6 +221,21 @@ impl CursorRec {
         }
     }
 
+    pub fn booted(&self) -> bool {
+        self.booted
+    }
+
+    // The seq through which its confirmed rows are the server's in an epoch, which a product may stand on: a live cursor's of that epoch, at the end of its seq. None while the scope is behind its server, after a sum that did not match until the next that does, or while a boot is staged.
+    pub fn checkpoint(&self, epoch: Option<&str>) -> Option<u64> {
+        let cursor = self.cursor.as_ref()?;
+        let is_live = matches!(cursor.mode(), CursorMode::Live) && cursor.key().is_none();
+        let is_doubted = self.behind || self.mismatch_reset || self.digest_stop.is_some();
+        let stands =
+            is_live && Some(cursor.epoch()) == epoch && !is_doubted && self.staging.is_none();
+
+        stands.then(|| cursor.seq().get())
+    }
+
     // The record once its server is in another epoch, which knows none of its places: the scope is read anew from its start, and what a boot had staged is of the epoch before.
     pub fn rewound(self) -> Self {
         Self {

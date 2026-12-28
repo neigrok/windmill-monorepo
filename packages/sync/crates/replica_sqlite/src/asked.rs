@@ -4,6 +4,7 @@ use sync_core::id::{AccountId, ProductName, ReplicaId};
 use sync_replica::call::{Query, Request};
 use sync_replica::clock::ClockReading;
 use sync_replica::decisions::commit::Commit;
+use sync_replica::decisions::commit_act::CommitAct;
 use sync_replica::decisions::holds::release_all::ReleaseAll;
 use sync_replica::decisions::lifecycle::ask_sign_in::AskSignIn;
 use sync_replica::decisions::lifecycle::begin_sign_in::BeginSignIn;
@@ -18,6 +19,7 @@ use sync_replica::decisions::sender::hello::Hello;
 use sync_replica::decisions::sender::push::Push;
 use sync_replica::decisions::sender::push_response::PushResponse;
 use sync_replica::decisions::subscribe::Subscribe;
+use sync_replica::gestures::act::Act;
 use sync_replica::gestures::gesture::{Gesture, SaidChange};
 use sync_replica::instance::open::OpenScope;
 use sync_replica::instance::value::Instance;
@@ -43,6 +45,13 @@ pub enum AskedRequest {
         planned: Option<Binding>,
         gesture: Box<Gesture<SaidChange>>,
         moment: ClockReading,
+    },
+    // The gestures of one act in order, planned as one gesture is, with the random bytes its labels' ids were drawn from where its product read through it.
+    CommitAct {
+        planned: Option<Binding>,
+        act: Box<Act>,
+        moment: ClockReading,
+        draws: Vec<u8>,
     },
     // A person signs in with a credential the caller just saved: the store remembers it before any service is asked. The account signed in already goes on where its credential had failed.
     BeginSignIn(AccountId),
@@ -116,6 +125,15 @@ impl AskedRequest {
             } => {
                 let commit = Commit::new(planned, *gesture, instance, moment, None, Vec::new());
                 Request::Commit(Box::new(commit))
+            }
+            Self::CommitAct {
+                planned,
+                act,
+                moment,
+                draws,
+            } => {
+                let commit_act = CommitAct::new(planned, *act, instance, moment, None, draws);
+                Request::CommitAct(Box::new(commit_act))
             }
             Self::SignIn {
                 account,

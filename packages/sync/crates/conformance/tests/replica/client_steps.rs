@@ -82,7 +82,7 @@ fn every_claimed_vector_is_run_by_each_kind_of_host() {
     let through_the_door = LEDGER.step(&corpus, &door).unwrap();
 
     let vectors: usize = claimed.values().map(BTreeSet::len).sum();
-    assert_eq!((claimed.len(), vectors), (27, 403));
+    assert_eq!((claimed.len(), vectors), (28, 412));
     assert_eq!(by_calls.answered(), claimed);
     assert_eq!(through_the_door.answered(), claimed);
 }
@@ -96,10 +96,15 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
     let waiting = LEDGER.waiting().unwrap();
 
     // A host of the calls holds the library's own errors and a host of the door what frame 0 said. Both are told in the same words here.
-    let refused = |code: &str, reason: Option<&str>, change: Option<usize>| {
-        let change = change.map_or(String::new(), |change| format!(" at change {change}"));
-        format!("{code}, {}{change}", reason.unwrap_or("with no reason"))
-    };
+    let refused =
+        |code: &str, reason: Option<&str>, change: Option<usize>, segment: Option<usize>| {
+            let change = change.map_or(String::new(), |change| format!(" at change {change}"));
+            let segment = segment.map_or(String::new(), |segment| format!(" of segment {segment}"));
+            format!(
+                "{code}, {}{change}{segment}",
+                reason.unwrap_or("with no reason")
+            )
+        };
     let unreadable = |frame: usize, fault: &str, place: Option<&str>| {
         format!(
             "unreadable frame {frame}, {fault} at {}",
@@ -127,13 +132,15 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
                 refusal.code(),
                 reason,
                 malformed.and_then(|malformed| malformed.change()),
+                malformed.and_then(|malformed| malformed.segment()),
             )
         }
         HostError::DoorRefused {
             code,
             reason,
             change,
-        } => refused(code, reason.as_deref(), *change),
+            segment,
+        } => refused(code, reason.as_deref(), *change, *segment),
         HostError::Arguments(fault) => unreadable(0, fault.code(), fault.place()),
         HostError::DoorUnreadable {
             frame,
@@ -141,6 +148,7 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
             place,
         } => unreadable(*frame, fault, place.as_deref()),
         HostError::Corrupt(_)
+        | HostError::ActRefused(_)
         | HostError::NothingNew(_)
         | HostError::LacksIds { .. }
         | HostError::LacksDraws { .. }
@@ -173,6 +181,7 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
 
     // A throw is one of three things: a gesture the replica refuses as malformed, with the change it stands at, arguments its reader cannot read, at their place, or an account change the store's state refuses.
     let named = [
+        "a later malformed segment rolls back earlier entries and local rows · unreadable frame 0, shape at args.changes.t",
         "supersede a gesture from another scope throws atomically · malformed, supersede-gesture",
         "supersede fails before a malformed replacement can remove source · unreadable frame 0, shape at args.changes.f",
         "bound-ready supersede is refused as a programming error · malformed, supersede-bound",

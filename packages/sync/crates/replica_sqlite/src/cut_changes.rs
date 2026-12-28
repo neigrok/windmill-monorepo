@@ -161,11 +161,13 @@ impl Turn {
             args: r#"{"choice":"discard"}"#,
         },
         Self {
-            name: "commit",
+            name: "commitAct",
             minted: "g2",
-            args: r#"{"binding":{"handle":"rp_000000000000000000000000000000a3"},"scope":"self/probe",
-                      "changes":[{"op":"create","t":"card","id":"card0002","f":{"title":"Next task"}}],
-                      "opts":{"local":{"picture:card0002":{"text":"Next photo","work":true},"rack":{"next":"Next rack"}}}}"#,
+            args: r#"{"binding":{"handle":"rp_000000000000000000000000000000a3"},"gestures":[
+                      {"scope":"self/probe","changes":[{"op":"create","t":"card","id":"card0002","f":{"title":"Next task"}}],
+                       "opts":{"local":{"picture:card0002":{"text":"Next photo","work":true},"rack":{"next":"Next rack"}}}},
+                      {"scope":"self/probe","changes":[{"op":"create","t":"board","id":"b_00000002"}]},
+                      {"scope":"tree/b_00000002","changes":[{"op":"write","t":"meta","id":"meta","f":{"title":"Next roadmap"}}]}]}"#,
         },
         Self {
             name: "beginSignIn",
@@ -279,7 +281,7 @@ impl Turn {
 
     fn run(&self, writer: &mut Writer, replica: &Replica) {
         let given = match self.name {
-            "commit" => {
+            "commit" | "commitAct" => {
                 let actor = EngineActor::new(Actor::new("r_bbbbbbbbbbbb").unwrap()).unwrap();
                 Given::new(
                     Some(Instance::new(actor)),
@@ -376,6 +378,7 @@ fn a_change_of_account_killed_anywhere_left_the_store_between_two_turns_and_goes
             "Next task",
             "Next photo",
             "Next rack",
+            "Next roadmap",
         ];
         let kept = made.into_iter().filter(|made| texts.iter().any(|text| text.contains(made)));
         kept.collect::<Vec<&str>>().join(", ")
@@ -383,7 +386,7 @@ fn a_change_of_account_killed_anywhere_left_the_store_between_two_turns_and_goes
     let johns = "Johns task, Johns page, Johns photo, Johns rack, Taken task, Sent task";
     let janes = "Janes task, Janes page, Janes photo";
     let first = "First task, First photo";
-    let next = "Next task, Next photo, Next rack";
+    let next = "Next task, Next photo, Next rack, Next roadmap";
     assert_eq!(
         stood.iter().map(|stood| made(stood)).collect::<Vec<String>>(),
         [
