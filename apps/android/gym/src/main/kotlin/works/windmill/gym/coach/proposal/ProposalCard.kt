@@ -1,0 +1,214 @@
+package works.windmill.gym.coach.proposal
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import works.windmill.design.R as Design
+import works.windmill.design.acts.Button
+import works.windmill.design.acts.ButtonSize
+import works.windmill.design.acts.ButtonState
+import works.windmill.design.theme.Space
+import works.windmill.gym.R
+import works.windmill.gym.coach.OutdatedBy
+import works.windmill.gym.coach.Proposal
+import works.windmill.gym.coach.ProposalStanding
+import works.windmill.gym.coach.ProposalTarget
+import works.windmill.gym.coach.Verdict
+import works.windmill.gym.routines.counted
+
+// So many changes are shown before one asks for the rest.
+private const val AT_FIRST = 2
+
+// What one can do with a proposal from its card. It is never applied from there: that stands in the review, under all of
+// its changes. While a decision is under way neither can be pressed.
+internal class ProposalActs(val isBusy: Boolean, val onReview: (Proposal) -> Unit, val onReject: (Proposal) -> Unit)
+
+// What was proposed, where it was said. Decided, it stays as the record of what changed.
+@Composable
+internal fun ProposalCard(proposal: Proposal, reader: ProposalReader, isWorkoutOpen: Boolean, acts: ProposalActs) {
+    when (val standing = proposal.standing) {
+        ProposalStanding.Waiting -> Card {
+            Head(proposal.subject(isWorkoutOpen), proposal.target.name(), proposal.suggested(isWorkoutOpen))
+            ShortChanges(proposal, reader, isDimmed = false)
+            Row(Modifier.padding(top = Space.close, bottom = Space.side), Arrangement.spacedBy(Space.close)) {
+                val state = if (acts.isBusy) ButtonState.Disabled else ButtonState.Enabled
+                val half = Modifier.weight(1f)
+
+                Button(stringResource(R.string.reject), { acts.onReject(proposal) }, half, size = ButtonSize.Small, state = state)
+                Button(stringResource(R.string.review), { acts.onReview(proposal) }, half, size = ButtonSize.Small, state = state)
+            }
+        }
+        is ProposalStanding.Outdated -> Card {
+            OutdatedHead(proposal, standing.by, reader)
+            ShortChanges(proposal, reader, isDimmed = true)
+        }
+        is ProposalStanding.Decided -> when (standing.verdict) {
+            Verdict.Apply -> Card {
+                Head(Subject.Applied, proposal.applied(), proposal.countOfChanges?.let { counted(R.plurals.count_of_changes, it) })
+                ShortChanges(proposal, reader, isDimmed = false)
+            }
+            Verdict.Dismiss -> QuietProposalLine(stringResource(R.string.rejected_what, proposal.inSentence()))
+        }
+    }
+}
+
+// What a head is about, by its symbol.
+internal enum class Subject(@param:DrawableRes val symbol: Int) {
+    Now(Design.drawable.list_alt),
+    Later(Design.drawable.list_alt),
+    Applied(Design.drawable.check_circle_filled),
+    Outdated(Design.drawable.history),
+}
+
+private val Subject.ink: Color
+    @Composable get() = when (this) {
+        Subject.Now, Subject.Applied -> MaterialTheme.colorScheme.primary
+        Subject.Later, Subject.Outdated -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+// While a workout is open a routine waits for its next one, and what is asked of this workout comes first.
+private fun Proposal.subject(isWorkoutOpen: Boolean): Subject = when (target) {
+    is ProposalTarget.OfRoutine -> if (isWorkoutOpen) Subject.Later else Subject.Now
+    is ProposalTarget.OfWorkout -> Subject.Now
+}
+
+@Composable
+private fun Proposal.suggested(isWorkoutOpen: Boolean): String? {
+    if (isRemoval) return stringResource(R.string.remove_a_routine)
+
+    val whenever = when (target) {
+        is ProposalTarget.OfRoutine -> if (isWorkoutOpen) stringResource(R.string.next_time) else null
+        is ProposalTarget.OfWorkout -> stringResource(R.string.now_in_workout)
+    }
+    val count = countOfChanges?.let { counted(R.plurals.suggested_changes, it) }
+    return listOfNotNull(count, whenever).joinToString(" · ").ifEmpty { null }
+}
+
+@Composable
+private fun Proposal.inSentence(): String = when (target) {
+    is ProposalTarget.OfRoutine -> target.name()
+    is ProposalTarget.OfWorkout -> stringResource(R.string.this_workout_in_sentence)
+}
+
+@Composable
+internal fun Proposal.applied(): String =
+    stringResource(if (isRemoval) R.string.applied_removal else R.string.applied_what, inSentence())
+
+@Composable
+internal fun Proposal.rejected(): String = stringResource(R.string.rejected_what, inSentence())
+
+@Composable
+private fun Card(what: @Composable () -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column(Modifier.padding(horizontal = Space.side)) { what() }
+    }
+}
+
+@Composable
+internal fun Head(subject: Subject, title: String, line: String?, isDimmed: Boolean = false) {
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        Modifier.fillMaxWidth().padding(top = Space.side, bottom = Space.line).semantics(mergeDescendants = true) { heading() },
+        Arrangement.spacedBy(Space.line),
+    ) {
+        Icon(painterResource(subject.symbol), contentDescription = null, tint = subject.ink)
+        Column {
+            Text(title, color = if (isDimmed) quiet else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+            line?.let { Text(it, color = quiet, style = MaterialTheme.typography.bodyMedium) }
+        }
+    }
+}
+
+@Composable
+internal fun OutdatedHead(proposal: Proposal, by: OutdatedBy, reader: ProposalReader) {
+    val title = "${proposal.target.name()} · ${stringResource(R.string.out_of_date)}"
+
+    Head(Subject.Outdated, title, proposal.reason(by, reader.program), isDimmed = true)
+}
+
+// The first of them, and the rest behind a line that opens them. Once all are shown, so is how much it leaves alone.
+@Composable
+private fun ShortChanges(proposal: Proposal, reader: ProposalReader, isDimmed: Boolean) {
+    val changes = proposal.shownChanges(reader)
+    val more = changes.drop(AT_FIRST)
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+
+    if (changes.isEmpty()) return
+
+    HorizontalDivider()
+    ChangeLines(changes.take(AT_FIRST), isDimmed)
+
+    if (more.isNotEmpty()) {
+        HorizontalDivider()
+        MoreLine(more.size, isOpen) { isOpen = !isOpen }
+        if (!isOpen) return
+
+        HorizontalDivider()
+        ChangeLines(more, isDimmed)
+    }
+    if (proposal.unchanged > 0) {
+        HorizontalDivider()
+        Text(
+            unchangedWords(proposal.unchanged),
+            Modifier.padding(start = 24.dp + Space.line, top = Space.line, bottom = Space.line),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+@Composable
+private fun MoreLine(count: Int, isOpen: Boolean, onTap: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onTap).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            if (isOpen) stringResource(R.string.show_less) else counted(R.plurals.more_changes, count),
+            Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Icon(painterResource(if (isOpen) Design.drawable.keyboard_arrow_down else Design.drawable.chevron_right), contentDescription = null)
+    }
+}
+
+// One line where a card stood: it was rejected, or is gone.
+@Composable
+internal fun QuietProposalLine(words: String) {
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics(mergeDescendants = true) {},
+        Arrangement.spacedBy(Space.close),
+        Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(Design.drawable.close), contentDescription = null, tint = quiet)
+        Text(words, color = quiet, style = MaterialTheme.typography.bodyMedium)
+    }
+}

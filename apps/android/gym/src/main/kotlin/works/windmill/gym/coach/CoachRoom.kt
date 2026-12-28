@@ -29,9 +29,21 @@ import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.TopBar
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
+import works.windmill.design.rows.RowPlace
 import works.windmill.design.state.LoadingPage
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
+import works.windmill.gym.coach.proposal.ProposalActs
+import works.windmill.gym.coach.proposal.ProposalPage
+import works.windmill.gym.coach.proposal.ProposalReader
+import works.windmill.gym.coach.proposal.ProposalRow
+import works.windmill.gym.coach.proposal.RemovalQuestion
+import works.windmill.gym.coach.proposal.ReviewActs
+import works.windmill.gym.coach.proposal.applied
+import works.windmill.gym.coach.proposal.isRemoval
+import works.windmill.gym.coach.proposal.overRoutines
+import works.windmill.gym.coach.proposal.rejected
+import works.windmill.gym.coach.proposal.words
 import works.windmill.gym.log.LogDates
 import works.windmill.gym.log.logDates
 import works.windmill.gym.routines.Numbers
@@ -52,6 +64,8 @@ internal class CoachPlace(
     val pages: CoachPages,
     val snacks: SnackbarHostState,
     val snackbar: @Composable () -> Unit,
+    val reader: ProposalReader,
+    val isWorkoutOpen: Boolean,
 
     // None while a page is open that a routine cannot lie over.
     val onRoutine: ((String) -> Unit)?,
@@ -119,6 +133,15 @@ private fun Talk(conversation: Conversation, place: CoachPlace) {
                 onSelect = pages::select,
                 onSteps = pages::openSteps,
                 onPhoto = pages::openPhoto,
+                proposals = ProposalPlace(
+                    place.reader,
+                    place.isWorkoutOpen,
+                    ProposalActs(
+                        isBusy = place.coach.work.underWay != null,
+                        onReview = { pages.openReview(it.id) },
+                        onReject = { place.coach.work.decide(it, Verdict.Dismiss) },
+                    ),
+                ),
                 onRoutine = place.onRoutine,
             ),
         )
@@ -209,6 +232,53 @@ internal fun CoachPhotoPage(place: CoachPlace) {
     whileOpen(place.open.photo)?.let { PhotoPage(it, place.talks, place.pages::goBack) }
 }
 
+// What waits on the person's routines, as rows over them.
+@Composable
+internal fun proposalRows(place: CoachPlace, isInSight: Boolean): List<@Composable () -> Unit> {
+    val read = read(place.talks, "proposals", isInSight) { proposals() }
+    val waiting = remember(read, place.reader.program) { read.told?.overRoutines(place.reader.program).orEmpty() }
+
+    return waiting.mapIndexed { at, proposal ->
+        { ProposalRow(proposal, RowPlace.at(at, waiting.size)) { place.pages.openReview(proposal.id) } }
+    }
+}
+
+@Composable
+internal fun CoachReviewPage(place: CoachPlace) {
+    val id = whileOpen(place.open.review) ?: return
+    val pages = place.pages
+    val work = place.coach.work
+    val read = read(place.talks, id, place.open.review != null) { proposals() }
+    val decided = when (val act = work.underWay) {
+        is CoachWork.Act.Decide -> act.verdict
+        is CoachWork.Act.Delete, null -> null
+    }
+
+    ProposalPage(
+        id,
+        read,
+        place.reader,
+        ReviewActs(
+            underWay = decided,
+            onApply = { if (it.isRemoval) pages.askRemoval(true) else work.decide(it, Verdict.Apply) },
+            onReject = { work.decide(it, Verdict.Dismiss) },
+            onReadAgain = work::readAgain,
+            onBack = pages::goBack,
+        ),
+        place.snackbar,
+    )
+
+    val asked = read.told?.find(id)?.takeIf { place.open.isRemovalAsked && it.standing == ProposalStanding.Waiting } ?: return
+    RemovalQuestion(
+        asked,
+        onRemove = {
+            pages.askRemoval(false)
+            work.decide(asked, Verdict.Apply)
+        },
+        onNo = { pages.askRemoval(false) },
+    )
+}
+
 // The question before a conversation is deleted, and what one must know of it afterwards.
 @Composable
 internal fun OverCoach(place: CoachPlace) {
@@ -230,10 +300,31 @@ internal fun OverCoach(place: CoachPlace) {
     }
 
     val answer = work.answer
+    val told = when (answer) {
+        is CoachWork.Answer.Deleted -> notDeleted.takeIf { !answer.isGone }
+        is CoachWork.Answer.Decided -> answer.told(isReviewed = place.open.review == answer.act.proposal.id)
+        null -> null
+    }
+
     LaunchedEffect(answer) {
         if (answer == null) return@LaunchedEffect
 
-        if (!answer.isGone) place.snacks.showSnackbar(notDeleted, duration = SnackbarDuration.Long)
+        // Its review is over, and the page that it was opened from says what became of it.
+        val decided = answer as? CoachWork.Answer.Decided
+        if (decided?.decision == Decision.Done && place.open.review == decided.act.proposal.id) pages.closeReview()
+
+        told?.let { place.snacks.showSnackbar(it, duration = SnackbarDuration.Long) }
         work.take(answer)
     }
+}
+
+// What a person must be told of a decision. In a conversation the card says itself that it is done.
+@Composable
+private fun CoachWork.Answer.Decided.told(isReviewed: Boolean): String? = when (decision) {
+    Decision.Done -> when (act.verdict) {
+        Verdict.Apply -> act.proposal.applied()
+        Verdict.Dismiss -> act.proposal.rejected().takeIf { isReviewed }
+    }
+    Decision.NotWritten -> stringResource(R.string.gym_not_saved)
+    is Decision.Refused -> act.proposal.words(decision.why)
 }

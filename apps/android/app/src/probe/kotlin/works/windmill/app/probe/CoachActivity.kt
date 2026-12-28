@@ -31,13 +31,16 @@ import works.windmill.gym.coach.ComesTo
 import works.windmill.gym.coach.Conversation
 import works.windmill.gym.coach.ConversationRow
 import works.windmill.gym.coach.Conversations
+import works.windmill.gym.coach.Decision
 import works.windmill.gym.coach.Message
+import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ReadLine
 import works.windmill.gym.coach.ReadStep
 import works.windmill.gym.coach.SentPicture
 import works.windmill.gym.coach.Standing
 import works.windmill.gym.coach.TalkStore
 import works.windmill.gym.coach.Talks
+import works.windmill.gym.coach.Verdict
 
 // The gym with Coach in it, and there one conversation of two hundred messages, which its History opens. What the cable
 // asks for while it is open: one more answer that arrives word by word, as `arrives`.
@@ -104,6 +107,8 @@ class CoachActivity : ComponentActivity() {
 
         override suspend fun delete(conversation: String) = false
 
+        override suspend fun decide(proposal: ProposalId, verdict: Verdict) = Decision.NotWritten
+
         override suspend fun readAgain() = Unit
     }
 
@@ -134,6 +139,8 @@ class CoachActivity : ComponentActivity() {
 
             override fun place(conversation: String) = 0
         }
+
+        override suspend fun proposals() = null
 
         override suspend fun sentPicture(id: String) = SentPicture.Elsewhere
     }

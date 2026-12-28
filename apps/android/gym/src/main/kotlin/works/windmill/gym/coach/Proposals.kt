@@ -1,6 +1,7 @@
 package works.windmill.gym.coach
 
 import java.time.Instant
+import kotlinx.serialization.Serializable
 import works.windmill.gym.routines.SetTarget
 
 // What Coach and the person's agents asked to change, as it stood when it was read, the newest first. A window of it comes
@@ -20,11 +21,14 @@ interface Proposals {
     fun waitingOn(routine: String): Proposal?
 }
 
+@Serializable
 sealed interface ProposalId {
     val id: String
 
+    @Serializable
     data class OfRoutine(override val id: String) : ProposalId
 
+    @Serializable
     data class OfWorkout(override val id: String) : ProposalId
 }
 

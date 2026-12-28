@@ -5,8 +5,12 @@ import androidx.compose.runtime.getValue
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import works.windmill.gym.coach.Decision
+import works.windmill.gym.coach.ProposalId
+import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.TalkStore
 import works.windmill.gym.coach.Talks
+import works.windmill.gym.coach.Verdict
 
 // What was said with Coach, beside the newest moment of the gym: whatever changes one is read again with it.
 class CoachKeeper(private val store: CoachStore, private val newest: NewestGym, private val now: () -> Instant) : TalkStore {
@@ -25,6 +29,22 @@ class CoachKeeper(private val store: CoachStore, private val newest: NewestGym, 
         return isGone
     }
 
+    override suspend fun decide(proposal: ProposalId, verdict: Verdict): Decision {
+        val end = store.proposals()?.decide(proposal, verdict) ?: return Decision.NotWritten
+        val decision = when (end) {
+            GymEnd.Done -> Decision.Done
+            is GymEnd.Refused -> Decision.Refused(end.why)
+            GymEnd.NotWritten -> Decision.NotWritten
+            GymEnd.NotKnown -> if (stands(proposal, verdict)) Decision.Done else Decision.NotWritten
+        }
+        newest.readAgain()
+
+        return decision
+    }
+
+    private suspend fun stands(proposal: ProposalId, verdict: Verdict): Boolean =
+        store.proposals()?.find(proposal)?.standing == ProposalStanding.Decided(verdict)
+
     override suspend fun readAgain() {
         newest.readAgain()
     }
@@ -35,6 +55,8 @@ class CoachKeeper(private val store: CoachStore, private val newest: NewestGym, 
         override suspend fun conversation(id: String) = store.conversation(id)
 
         override suspend fun conversations() = store.conversations()
+
+        override suspend fun proposals() = store.proposals()
 
         override suspend fun sentPicture(id: String) = store.sentPicture(id)
     }

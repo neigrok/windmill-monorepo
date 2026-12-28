@@ -29,6 +29,7 @@ import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.coach.CoachPicturesTest
+import works.windmill.gym.coach.proposal.ProposalPicturesTest
 import works.windmill.gym.log.LogPicturesTest
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.ProgramFake
@@ -220,5 +221,5 @@ class PicturesTest {
 
     @Test
     fun `every picture of the gym is taken and none is left over`() =
-        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + CoachPicturesTest().all).assertComplete(heaviest = 5_000_000)
+        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + CoachPicturesTest().all + ProposalPicturesTest().all).assertComplete(heaviest = 5_000_000)
 }

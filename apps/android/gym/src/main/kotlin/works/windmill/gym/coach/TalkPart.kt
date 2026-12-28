@@ -42,6 +42,8 @@ import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowWords
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
+import works.windmill.gym.coach.proposal.ProposalCard
+import works.windmill.gym.coach.proposal.QuietProposalLine
 import works.windmill.gym.log.LogDates
 import works.windmill.gym.routines.counted
 import works.windmill.gym.routines.equipmentName
@@ -64,6 +66,8 @@ internal fun TalkPart(item: TalkItem, talks: Talks, dates: LogDates, acts: Trans
         is TalkItem.Routines -> MadeRoutines(item.made, acts.onRoutine)
         is TalkItem.SavedNote -> SavedNote(item.note)
         is TalkItem.MadeMovement -> MadeMovement(item.made)
+        is TalkItem.Proposed -> acts.proposals.run { ProposalCard(item.proposal, reader, isWorkoutOpen, this.acts) }
+        is TalkItem.GoneProposals -> Column { repeat(item.count) { QuietProposalLine(stringResource(R.string.proposal_is_gone)) } }
         // They are the answer's own words, which the list draws.
         is TalkItem.Written, is TalkItem.Selectable -> Unit
     }

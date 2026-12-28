@@ -24,6 +24,21 @@ class TalkFake(
 
     override suspend fun steps(answer: String) = steps[answer]
 
+    fun with(proposal: Proposal) = TalkFake(
+        title,
+        messages.map { message ->
+            when (message) {
+                is Message.Question -> message
+                is Message.Answer -> message.copy(made = message.made.map { made -> made.with(proposal) })
+            }
+        },
+        isWhole,
+        steps,
+    )
+
+    private fun Made.with(proposal: Proposal): Made =
+        if (this is Made.OfProposal && this.proposal.id == proposal.id) Made.OfProposal(proposal) else this
+
     fun with(message: Message) = TalkFake(title, messages.filter { it.id != message.id } + message, isWhole, steps)
 }
 
@@ -42,6 +57,13 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
             field = value
             show()
         }
+
+    // The newest first, and what the next decision is answered with where it is not done.
+    var proposals = emptyList<Proposal>()
+        private set
+    var refuses: DecisionRefusal? = null
+    var writes = true
+    val decisions = mutableListOf<Pair<ProposalId, Verdict>>()
 
     val pictures = mutableMapOf<String, ByteArray>()
 
@@ -62,6 +84,27 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
         kept = kept - conversation
         show()
         return true
+    }
+
+    override suspend fun decide(proposal: ProposalId, verdict: Verdict): Decision {
+        decisions += proposal to verdict
+        refuses?.let { return Decision.Refused(it) }
+        if (!writes) return Decision.NotWritten
+
+        change(proposals.first { it.id == proposal }.copy(standing = ProposalStanding.Decided(verdict)))
+        return Decision.Done
+    }
+
+    fun propose(all: List<Proposal>) {
+        proposals = all
+        show()
+    }
+
+    // The answer that made it shows it as it stands now.
+    fun change(proposal: Proposal) {
+        proposals = proposals.map { if (it.id == proposal.id) proposal else it }
+        kept = kept.mapValues { (_, talk) -> talk.with(proposal) }
+        show()
     }
 
     override suspend fun readAgain() {
@@ -85,8 +128,22 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
             return RowsFake(rows, isWhole)
         }
 
+        private val proposed = this@TalksFake.proposals
+
+        override suspend fun proposals(): Proposals? = ProposalsFake(proposed, isWhole).takeIf { reads }
+
         override suspend fun sentPicture(id: String): SentPicture = pictures[id]?.let(SentPicture::Here) ?: SentPicture.Elsewhere
     }
+}
+
+private class ProposalsFake(private val all: List<Proposal>, override val isWhole: Boolean) : Proposals {
+    override val count = all.size
+
+    override fun window(first: Int, size: Int) = all.drop(first).take(size)
+
+    override fun find(proposal: ProposalId) = all.find { it.id == proposal }
+
+    override fun waitingOn(routine: String): Proposal? = null
 }
 
 private class RowsFake(private val rows: List<ConversationRow>, override val isWhole: Boolean) : Conversations {
@@ -113,6 +170,38 @@ fun answer(
     made: List<Made> = emptyList(),
     needsAccount: Boolean = false,
 ) = Message.Answer(id, text, moment(at), standing, read, made, needsAccount)
+
+fun proposal(
+    id: String,
+    routine: String = "Legs",
+    changes: List<Change> = listOf(heavier("back-squat")),
+    standing: ProposalStanding = ProposalStanding.Waiting,
+    author: Author = Author.Coach,
+    isRemoval: Boolean = false,
+    unchanged: Int = 0,
+) = Proposal(
+    ProposalId.OfRoutine(id),
+    ProposalTarget.OfRoutine(routine.lowercase(), routine, isRemoval),
+    standing,
+    loggedSince = null,
+    summary = "",
+    author,
+    conversation = "big",
+    settledAt = null,
+    countOfChanges = if (isRemoval) null else changes.size,
+    changes,
+    unchanged,
+)
+
+fun heavier(movement: String) = Change(
+    ChangeKind.Retargeted,
+    movement,
+    listOf(
+        ChangedValue.CountOfSets(Sides.Changed(3, 4)),
+        ChangedValue.Reps(Sides.Same(5)),
+        ChangedValue.Load(Sides.Changed(100.0, 102.5)),
+    ),
+)
 
 // A plain picture, wider than it is high, with a lighter lower half.
 fun pictureBytes(): ByteArray {

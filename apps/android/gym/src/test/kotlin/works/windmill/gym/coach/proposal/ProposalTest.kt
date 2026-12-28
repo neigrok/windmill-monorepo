@@ -1,0 +1,227 @@
+package works.windmill.gym.coach.proposal
+
+import android.content.ComponentName
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.AndroidComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import works.windmill.gym.coach.Author
+import works.windmill.gym.coach.DecisionRefusal
+import works.windmill.gym.coach.OutdatedBy
+import works.windmill.gym.coach.Proposal
+import works.windmill.gym.coach.ProposalId
+import works.windmill.gym.coach.ProposalStanding
+import works.windmill.gym.coach.Verdict
+import works.windmill.gym.coach.heavier
+import works.windmill.gym.coach.proposal
+
+@RunWith(RobolectricTestRunner::class)
+@OptIn(ExperimentalTestApi::class)
+class ProposalTest {
+    private val heavy = proposal("heavy", changes = listOf("back-squat", "leg-curl", "chin-up").map(::heavier), unchanged = 1)
+    private val heavyId = ProposalId.OfRoutine("heavy")
+
+    @Before
+    fun `the empty activity is known`() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
+        RuntimeEnvironment.setQualifiers("en-w412dp-h915dp-mdpi")
+    }
+
+    private fun inRoom(rig: ProposalRig, steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit) =
+        runAndroidComposeUiTest<ComponentActivity> {
+            setContent { rig.Room() }
+            waitForIdle()
+            steps()
+        }
+
+    private fun inTalk(rig: ProposalRig, steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit) = inRoom(rig) {
+        tap("Coach")
+        onAllNodesWithContentDescription("History").onLast().performClick()
+        waitForIdle()
+        tap("Big talk")
+        steps()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.tap(words: String) {
+        onAllNodesWithText(words).onLast().performClick()
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.assertShows(words: String) =
+        onAllNodesWithText(words).onFirst().assertIsDisplayed()
+
+    private fun AndroidComposeUiTest<ComponentActivity>.assertGone(vararg words: String) =
+        words.forEach { onAllNodesWithText(it).assertCountEquals(0) }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.goBack() {
+        runOnUiThread { activity!!.onBackPressedDispatcher.onBackPressed() }
+        waitForIdle()
+    }
+
+    // What TalkBack says of the last part of the conversation.
+    private fun AndroidComposeUiTest<ComponentActivity>.spokenCard(): List<String> {
+        val card = onAllNodes(hasScrollToIndexAction()).onLast().fetchSemanticsNode().children.last()
+        val nodes = generateSequence(listOf(card)) { level -> level.flatMap { it.children }.ifEmpty { null } }.flatten().toList()
+
+        return nodes.sortedBy { it.boundsInRoot.top }.mapNotNull { node ->
+            val says = node.config.getOrNull(SemanticsProperties.ContentDescription)
+            (says ?: node.config.getOrNull(SemanticsProperties.Text)?.map { it.text })?.joinToString(" ")
+        }
+    }
+
+    @Test
+    fun `a card tells the first changes and offers no way to apply them unseen`() = inTalk(ProposalRig(listOf(heavy))) {
+        val expected = listOf(
+            "Legs 3 suggested changes",
+            "Changed, Back Squat", "Sets, 3 to 4", "Reps, 5", "Load, 100 kg to 102.5 kg",
+            "Changed, Leg Curl", "Sets, 3 to 4", "Reps, 5", "Load, 100 kg to 102.5 kg",
+            "1 more change", "Reject", "Review",
+        )
+        assertEquals(expected, spokenCard())
+
+        tap("1 more change")
+        assertShows("No change: 1 movement")
+        assertGone("Apply")
+    }
+
+    @Test
+    fun `a proposal is applied from its review alone, and its card says so`() {
+        val rig = ProposalRig(listOf(heavy))
+        inTalk(rig) {
+            tap("Review")
+            assertShows("From Coach")
+            assertShows("3 changes")
+            assertEquals(emptyList<Any>(), rig.talks.decisions)
+
+            tap("Apply")
+            assertEquals(listOf(heavyId to Verdict.Apply), rig.talks.decisions)
+            assertGone("From Coach", "Reject", "Review")
+            assertShows("Applied · Legs")
+        }
+    }
+
+    @Test
+    fun `a rejected proposal folds to one line`() {
+        val rig = ProposalRig(listOf(heavy))
+        inTalk(rig) {
+            tap("Reject")
+            assertEquals(listOf(heavyId to Verdict.Dismiss), rig.talks.decisions)
+            assertEquals(listOf("Rejected · Legs"), spokenCard())
+        }
+    }
+
+    @Test
+    fun `a routine goes only after a question, which one can say no to`() {
+        val rig = ProposalRig(emptyList(), tools = listOf(proposal("gone", "Arms", isRemoval = true, author = Author.Agent("Claude"))))
+        inRoom(rig) {
+            tap("Arms · a removal")
+            tap("Remove routine")
+            assertShows("Remove Arms?")
+            assertShows("Claude suggested this. Your past Arms workouts stay in the log.")
+            tap("Cancel")
+            assertEquals(emptyList<Any>(), rig.talks.decisions)
+
+            tap("Remove routine")
+            tap("Remove routine")
+            assertEquals(listOf(ProposalId.OfRoutine("gone") to Verdict.Apply), rig.talks.decisions)
+            assertShows("Applied · Arms · routine removed")
+        }
+    }
+
+    @Test
+    fun `what is not applied stays in review, with why`() {
+        val rig = ProposalRig(listOf(heavy))
+        inTalk(rig) {
+            tap("Review")
+            rig.talks.writes = false
+            tap("Apply")
+            assertShows("Gym could not save this change. Try again.")
+            assertShows("From Coach")
+        }
+
+        val late = ProposalRig(listOf(heavy))
+        inTalk(late) {
+            tap("Review")
+            late.talks.refuses = DecisionRefusal.Outdated(OutdatedBy.RoutineChanged)
+            tap("Apply")
+            assertShows("Legs changed after this suggestion. Not applied.")
+        }
+    }
+
+    @Test
+    fun `what goes out of date while it is reviewed can no longer be decided`() {
+        val rig = ProposalRig(listOf(heavy))
+        inTalk(rig) {
+            tap("Review")
+            rig.talks.change(heavy.copy(standing = ProposalStanding.Outdated(OutdatedBy.Replaced)))
+            waitForIdle()
+            assertShows("Legs · Out of date")
+            assertShows("A newer suggestion replaced this one. Nothing was applied.")
+            assertGone("Apply", "Reject", "Review")
+
+            goBack()
+            assertShows("Legs · Out of date")
+            assertGone("Apply", "Reject", "Review")
+        }
+    }
+
+    @Test
+    fun `a proposal that is gone is said to be only where all of them are here`() {
+        val rig = ProposalRig(listOf(heavy))
+        inTalk(rig) {
+            tap("Review")
+            rig.talks.propose(emptyList())
+            waitForIdle()
+            assertShows("That proposal is gone.")
+        }
+    }
+
+    @Test
+    fun `over the routines stands what waits, and of the rest only a tool's newest that is out of date`() {
+        val outdated = ProposalStanding.Outdated(OutdatedBy.RoutineChanged)
+        val tool = Author.Agent("Claude")
+        val rig = ProposalRig(
+            emptyList(),
+            tools = listOf(
+                proposal("waits", author = tool),
+                proposal("older", author = tool, standing = outdated),
+                proposal("applied", standing = ProposalStanding.Decided(Verdict.Apply)),
+                proposal("late", "Arms", author = tool, standing = outdated),
+                proposal("elsewhere", "Back", author = tool, standing = outdated),
+            ),
+        )
+        inRoom(rig) {
+            val list = onAllNodes(hasScrollToIndexAction()).onLast().fetchSemanticsNode().children
+            val rows = list.mapNotNull { row -> row.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text } }
+
+            assertEquals(
+                listOf("Legs · 1 change From Claude", "Arms · 1 change Out of date", "Legs 2 movements", "Arms 2 movements"),
+                rows,
+            )
+        }
+    }
+
+    @Test
+    fun `one out of date of Coach's has its card and no row`() {
+        val late: Proposal = proposal("late", standing = ProposalStanding.Outdated(OutdatedBy.RoutineChanged))
+        inRoom(ProposalRig(listOf(late))) { assertGone("Legs · 1 change") }
+    }
+}

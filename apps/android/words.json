@@ -867,5 +867,11 @@
       "pt-BR": "Para denunciar, você precisa de conexão.",
       "ru": "Чтобы пожаловаться, нужен интернет."
     }
+  },
+  {
+    "android": "None",
+    "name": "no_target",
+    "iphone": "change-field.no-target",
+    "why": "The iPhone’s catalog keeps this one under a name: a routine asks nothing of the movement yet."
   }
 ]
