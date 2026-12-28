@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::Arc;
 
 use device_ai::ids::CallId;
 use device_ai::words::Words;
@@ -11,6 +12,7 @@ use device_coach::product::{
     RoundMark, TurnRecords,
 };
 use device_kit::draft::{Draft, RecordWrite};
+use device_kit::own_rows::NoOwnRows;
 use device_kit::store::{DataPlace, ProductStore};
 use sync_core::id::{RecordId, ScopeRef};
 use sync_core::json::{Json, ObjectBuilder};
@@ -157,7 +159,14 @@ impl<'l> KeptProduct<'l> {
         let registry =
             include_str!("../../../../../api-contract/roadmap/sync/roadmap.registry.json");
         let place = DataPlace::new(folder, folder);
-        let store = ProductStore::new(&place, "roadmap", registry, Presence::new(true)).unwrap();
+        let store = ProductStore::new(
+            &place,
+            "roadmap",
+            registry,
+            Presence::new(true),
+            Arc::new(NoOwnRows),
+        )
+        .unwrap();
         KeptProduct { store, life }
     }
 

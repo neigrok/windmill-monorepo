@@ -1,8 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::{env, fs, process};
 
 use device_kit::errors::StoreError;
+use device_kit::own_rows::NoOwnRows;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::syncing::orders::Question;
 use device_testing::line::Line;
@@ -46,7 +48,14 @@ impl Folder {
         let place = DataPlace::new(folder, folder);
         let registry =
             include_str!("../../../../../api-contract/journal/sync/journal.registry.json");
-        ProductStore::new(&place, "journal", registry, Presence::new(true)).unwrap()
+        ProductStore::new(
+            &place,
+            "journal",
+            registry,
+            Presence::new(true),
+            Arc::new(NoOwnRows),
+        )
+        .unwrap()
     }
 
     pub fn phone(&self, service: &Rc<dyn Service>) -> Phone {
@@ -61,9 +70,9 @@ impl Drop for Folder {
 }
 
 #[derive(Clone)]
-struct WritePage {
-    day: String,
-    is_held: bool,
+pub struct WritePage {
+    pub day: String,
+    pub is_held: bool,
 }
 
 impl WritingFunction for WritePage {
@@ -112,7 +121,7 @@ impl ReadingFunction for Whole {
 }
 
 #[derive(Clone)]
-struct WhoseItIs;
+pub struct WhoseItIs;
 
 impl ReadingFunction for WhoseItIs {
     type Answer = Option<Binding>;

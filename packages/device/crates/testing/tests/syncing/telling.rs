@@ -228,6 +228,44 @@ fn a_socket_goes_with_the_account_it_was_opened_as() {
     assert_eq!(phone.line().open_sockets().len(), 1);
 }
 
+// From the count until the end nobody is asked and nobody tells. Whoever stays after all is told of everything again.
+#[test]
+fn a_message_that_comes_while_an_account_is_leaving_changes_nothing() {
+    let folder = Folder::new("leaving_with_socket");
+    let other_folder = Folder::new("leaving_with_socket_other");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let mut phone = listening(&folder, &service, "John Doe");
+    let mut other = listening(&other_folder, &service, "John Doe");
+    other.writes_page("2026-01-01");
+    other.run(1_000);
+    let late = phone.line().brought();
+    assert_eq!(late.len(), 1);
+    phone.line().take_said();
+    let before = phone.whole();
+    let pulls = phone.pulls().len();
+
+    let (socket, text) = late.into_iter().next().unwrap();
+    let message = || Heard::LiveMessage {
+        socket,
+        bytes: text.clone().unwrap().into_bytes(),
+    };
+    phone.store().hear(message());
+    phone.store().let_ask(false);
+    phone.step();
+    phone.hear(message());
+    phone.run(600_000);
+    assert_eq!(phone.whole(), before);
+    assert_eq!(phone.line().take_said(), ["closes"]);
+    assert_eq!(phone.line().open_sockets(), []);
+    assert_eq!(phone.pulls().len(), pulls);
+
+    phone.store().let_ask(true);
+    phone.step();
+    phone.run(1_000);
+    assert_eq!(phone.days(), ["2026-01-01"]);
+    assert_eq!(phone.line().open_sockets().len(), 1);
+}
+
 #[test]
 fn a_credential_that_was_renewed_ends_the_pause_and_the_socket_that_was_open() {
     let folder = Folder::new("socket_renewed");
