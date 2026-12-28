@@ -16,7 +16,7 @@ fn a_change_over_several_stores_takes_the_step_the_reference_does_from_wherever_
     let run = Runner::AccountChange.run(&order).unwrap();
 
     assert_eq!(run.findings(&order).unwrap(), []);
-    assert_eq!(run.entries().len(), 411);
+    assert_eq!(run.entries().len(), 534);
     assert_eq!(
         vectors.files().unwrap(),
         ["order.json", "steps.json"].map(CorpusPath::new)
@@ -39,6 +39,6 @@ fn each_step_a_store_takes_in_such_a_change_passes_over_every_kind_of_host() {
         let run = Run::new(answers.collect());
 
         assert_eq!(run.findings(&steps).unwrap(), []);
-        assert_eq!(run.entries().len(), 12);
+        assert_eq!(run.entries().len(), 13);
     }
 }

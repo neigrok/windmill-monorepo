@@ -151,6 +151,13 @@ function changes(host) {
   if (!isBrowser) cut.run(stores[0], { op: 'beginSignIn', account: 'A' });
   cut.take(new AccountStores(cut.stand()).next(begun), begun);
 
+  // The account's stores once its seat alone has left.
+  const left = () => {
+    const leaving = on(bound('A'), ['A']);
+    leaving.run(stores[0], { op: 'signOut', choice: 'discard' });
+    return leaving;
+  };
+
   return [
     ['a sign-in with work in every store', on(working('A'), ['A']), { change: 'signIn', ...as('A') }],
     ['a Cancel at the question of a sign-in', (() => {
@@ -195,6 +202,20 @@ function changes(host) {
     ['a sign-in one store no longer holds the session of', on({ ...working('A'), [stores[1]]: signedOut(stores[1], undefined, held('A', 'owed')) }, ['A']), { change: 'signIn', ...as('A') }],
     ['a seat that never heard of a session, beside a bound store', on({ ...bound('A'), [stores[0]]: signedOut(stores[0]) }), { change: 'resume' }],
     ['a credential no store holds the account of', on(working('A'), ['B']), { change: 'resume' }],
+    ['a deletion of an account while another one\'s sign-in is pending', (() => {
+      const pending = on(working('B'), ['B']);
+      if (!isBrowser) pending.run(stores[0], { op: 'beginSignIn', account: 'B' });
+      return pending;
+    })(), { change: 'close', account: 'A' }],
+    ['a Cancel beside a store another account stayed in', on({ ...working('A'), [stores[2]]: signedIn(stores[2], 'B', 'Unsent', held('A')) }), { change: 'cancelSignIn', ...as('A'), asked: stores.slice(0, 2) }],
+    ['a seat that never joined the account the stores beside it hold', on({ ...bound('A'), [stores[0]]: signedOut(stores[0], 'New work', held('A')) }), { change: 'resume' }],
+    ['a sign-out whose question is to be read again once the seat left', left(), { change: 'signOut', account: 'A', choice: 'discard', question: { asked: stores, stands: false } }],
+    ['a sign-out whose question named the seat alone', left(), { change: 'signOut', account: 'A', choice: 'discard', question: { asked: stores.slice(0, 1), stands: true } }],
+    ['a sign-out that discards, beside a store another account stayed in', (() => {
+      const beside = left();
+      beside.devices[stores[2]] = signedIn(stores[2], 'B', 'Unsent', held('A'));
+      return beside;
+    })(), { change: 'signOut', account: 'A', choice: 'discard', question: { asked: stores, stands: true } }],
     ['nothing to do', on(all((store) => signedOut(store))), { change: 'resume' }],
   ];
 }
@@ -241,6 +262,14 @@ function storeSteps() {
         { op: 'standing' }, begin('A'), { op: 'standing' },
         { op: 'signIn', account: 'A', holdsRecords: {}, deviceNow: 6000 }, { op: 'standing' },
         { op: 'signOut', choice: 'keep', cleanup: 'clear-1', deviceNow: 7000 }, { op: 'standing' },
+      ],
+    }),
+    stepsVector('a store says who left work here in the order of their replicas\' ids', {
+      device: signedIn('roadmap', 'B', 'Unsent'), ids: [id('roadmap', 'a'), id('roadmap', 'c')], steps: [
+        { op: 'signOut', choice: 'keep', deviceNow: 5000 },
+        { op: 'commit', scope: 'self/probe', changes: [{ op: 'create', t: 'card', id: 'card0003', f: { title: 'Offline' } }], deviceNow: 5500 },
+        { op: 'signIn', account: 'A', holdsRecords: {}, deviceNow: 6000 },
+        { op: 'signOut', choice: 'keep', deviceNow: 7000 }, { op: 'standing' },
       ],
     }),
     stepsVector('a browser\'s store says its session and its open sign-out too', {

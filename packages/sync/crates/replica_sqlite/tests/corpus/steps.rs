@@ -39,7 +39,7 @@ fn each_step_a_store_takes_in_a_change_over_several_passes_over_a_store_in_a_fil
         .map(|stepped| Answer::new(stepped.vector().clone(), stepped.answer().clone()));
     let run = Run::new(answers.collect());
     assert_eq!(run.findings(&steps).unwrap(), []);
-    assert_eq!(run.entries().len(), 12);
+    assert_eq!(run.entries().len(), 13);
 }
 
 // The corpus answers every throw alike, so why a step threw is held to the host in memory, whose reasons the proof of the calls names.

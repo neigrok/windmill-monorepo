@@ -10145,6 +10145,3961 @@
     }
   },
   {
+    "name": "browser: a deletion of an account while another one's sign-in is pending, as it begins",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-b",
+              "account": "B",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-b",
+              "account": "B",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-b",
+              "account": "B",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "close",
+        "account": "A"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, as it begins",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "cancelSignIn",
+        "session": "session-a",
+        "asked": [
+          "roadmap",
+          "journal"
+        ]
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "cancelSignIn",
+        "store": "roadmap",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, cut short before cancelSignIn roadmap, as it begins",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, cut short before cancelSignIn roadmap, after signOut gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            },
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "B",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, cut short before cancelSignIn roadmap, after clear gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, after cancelSignIn roadmap",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "cancelSignIn",
+        "session": "session-a",
+        "asked": [
+          "roadmap",
+          "journal"
+        ]
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "cancelSignIn",
+        "store": "journal",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, cut short before cancelSignIn journal, as it begins",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, cut short before cancelSignIn journal, after signOut gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            },
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "B",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, cut short before cancelSignIn journal, after clear gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "endSession",
+        "store": "roadmap",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, cut short before cancelSignIn journal, after endSession roadmap",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, after cancelSignIn journal",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "cancelSignIn",
+        "session": "session-a",
+        "asked": [
+          "roadmap",
+          "journal"
+        ]
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "endSession",
+        "store": "roadmap",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, cut short before endSession roadmap, as it begins",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, cut short before endSession roadmap, after signOut gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            },
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "B",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, cut short before endSession roadmap, after clear gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "endSession",
+        "store": "roadmap",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, cut short before endSession roadmap, after endSession roadmap",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "endSession",
+        "store": "journal",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, cut short before endSession roadmap, after endSession journal",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, after endSession roadmap",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "cancelSignIn",
+        "session": "session-a",
+        "asked": [
+          "roadmap",
+          "journal"
+        ]
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "endSession",
+        "store": "journal",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, cut short before endSession journal, as it begins",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, cut short before endSession journal, after signOut gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            },
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "B",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "browser: a Cancel beside a store another account stayed in, after endSession journal",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "cancelSignIn",
+        "session": "session-a",
+        "asked": [
+          "roadmap",
+          "journal"
+        ]
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "browser: a seat that never joined the account the stores beside it hold, as it begins",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question is to be read again once the seat left, as it begins",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "journal",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question is to be read again once the seat left, cut short before signOut journal, as it begins",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "journal",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question is to be read again once the seat left, cut short before signOut journal, after signOut journal",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            },
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question is to be read again once the seat left, after signOut journal",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            },
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question is to be read again once the seat left, after signOut gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            },
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            },
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "journal",
+        "account": "A",
+        "token": "clear-journal"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question is to be read again once the seat left, after clear journal",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            },
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "A",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question is to be read again once the seat left, after clear gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "endSession",
+        "store": "roadmap",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question is to be read again once the seat left, after endSession roadmap",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "endSession",
+        "store": "journal",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question is to be read again once the seat left, after endSession journal",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "endSession",
+        "store": "gym",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question is to be read again once the seat left, after endSession gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question named the seat alone, as it begins",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "journal",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question named the seat alone, after signOut journal",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            },
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question named the seat alone, after signOut gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            },
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            },
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "journal",
+        "account": "A",
+        "token": "clear-journal"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question named the seat alone, after clear journal",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            },
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "A",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question named the seat alone, after clear gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "endSession",
+        "store": "roadmap",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question named the seat alone, after endSession roadmap",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "endSession",
+        "store": "journal",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question named the seat alone, after endSession journal",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "endSession",
+        "store": "gym",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out whose question named the seat alone, after endSession gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out that discards, beside a store another account stayed in, as it begins",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "journal",
+        "leaves": "discard",
+        "otherwise": "ask"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out that discards, beside a store another account stayed in, cut short before signOut journal, as it begins",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "journal",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out that discards, beside a store another account stayed in, cut short before signOut journal, after signOut journal",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            },
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out that discards, beside a store another account stayed in, cut short before signOut journal, after signOut gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            },
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            },
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "journal",
+        "account": "A",
+        "token": "clear-journal"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out that discards, beside a store another account stayed in, cut short before signOut journal, after clear journal",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            },
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "B",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out that discards, beside a store another account stayed in, cut short before signOut journal, after clear gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "endSession",
+        "store": "roadmap",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out that discards, beside a store another account stayed in, cut short before signOut journal, after endSession roadmap",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "endSession",
+        "store": "journal",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out that discards, beside a store another account stayed in, cut short before signOut journal, after endSession journal",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out that discards, beside a store another account stayed in, after signOut journal",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            },
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out that discards, beside a store another account stayed in, cut short before signOut gym, as it begins",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            },
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out that discards, beside a store another account stayed in, cut short before signOut gym, after signOut gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            },
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            },
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "journal",
+        "account": "A",
+        "token": "clear-journal"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out that discards, beside a store another account stayed in, after signOut gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            },
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            },
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "journal",
+        "account": "A",
+        "token": "clear-journal"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out that discards, beside a store another account stayed in, after clear journal",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            },
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "B",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out that discards, beside a store another account stayed in, after clear gym",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "endSession",
+        "store": "roadmap",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out that discards, beside a store another account stayed in, after endSession roadmap",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "owed"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "endSession",
+        "store": "journal",
+        "session": "session-a"
+      }
+    }
+  },
+  {
+    "name": "browser: a sign-out that discards, beside a store another account stayed in, after endSession journal",
+    "input": {
+      "remembers": "stores",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "ended"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "session": {
+              "id": "session-a",
+              "account": "A",
+              "pushedReplica": null,
+              "state": "held"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
     "name": "browser: nothing to do, as it begins",
     "input": {
       "remembers": "stores",
@@ -17355,6 +21310,1889 @@
     }
   },
   {
+    "name": "iphone: a deletion of an account while another one's sign-in is pending, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "pendingSignIn": {
+              "account": "B"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "B"
+      ],
+      "change": {
+        "change": "close",
+        "account": "A"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "iphone: a Cancel beside a store another account stayed in, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "cancelSignIn",
+        "account": "A",
+        "asked": [
+          "roadmap",
+          "gym"
+        ]
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "journal",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "iphone: a Cancel beside a store another account stayed in, cut short before signOut journal, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "journal",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "iphone: a Cancel beside a store another account stayed in, cut short before signOut journal, after signOut journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "B"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-journal"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "journal",
+        "account": "B",
+        "token": "clear-journal"
+      }
+    }
+  },
+  {
+    "name": "iphone: a Cancel beside a store another account stayed in, cut short before signOut journal, after clear journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "iphone: a Cancel beside a store another account stayed in, after signOut journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "B"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-journal"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "cancelSignIn",
+        "account": "A",
+        "asked": [
+          "roadmap",
+          "gym"
+        ]
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "journal",
+        "account": "B",
+        "token": "clear-journal"
+      }
+    }
+  },
+  {
+    "name": "iphone: a Cancel beside a store another account stayed in, after clear journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "cancelSignIn",
+        "account": "A",
+        "asked": [
+          "roadmap",
+          "gym"
+        ]
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out whose question is to be read again once the seat left, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "A"
+      ],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "gym",
+            "journal"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "forgetCredential",
+        "account": "A"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out whose question is to be read again once the seat left, cut short before forgetCredential A, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "A"
+      ],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "forgetCredential",
+        "account": "A"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out whose question is to be read again once the seat left, after forgetCredential A",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "gym",
+            "journal"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out whose question is to be read again once the seat left, after signOut gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "gym",
+            "journal"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "journal",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out whose question is to be read again once the seat left, after signOut journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "gym",
+            "journal"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "A",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out whose question is to be read again once the seat left, after clear gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ]
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "gym",
+            "journal"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "journal",
+        "account": "A",
+        "token": "clear-journal"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out whose question is to be read again once the seat left, after clear journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ]
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "gym",
+            "journal"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out whose question named the seat alone, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "A"
+      ],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "forgetCredential",
+        "account": "A"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out whose question named the seat alone, after forgetCredential A",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out whose question named the seat alone, after signOut gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "journal",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out whose question named the seat alone, after signOut journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "A",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out whose question named the seat alone, after clear gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ]
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "journal",
+        "account": "A",
+        "token": "clear-journal"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out whose question named the seat alone, after clear journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ]
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out that discards, beside a store another account stayed in, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "A"
+      ],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "gym",
+            "journal"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "forgetCredential",
+        "account": "A"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out that discards, beside a store another account stayed in, cut short before forgetCredential A, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "A"
+      ],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "forgetCredential",
+        "account": "A"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out that discards, beside a store another account stayed in, cut short before forgetCredential A, after forgetCredential A",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out that discards, beside a store another account stayed in, cut short before forgetCredential A, after signOut gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "journal",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out that discards, beside a store another account stayed in, cut short before forgetCredential A, after signOut journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "B"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-journal"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "A",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out that discards, beside a store another account stayed in, cut short before forgetCredential A, after clear gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ]
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "B"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-journal"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "journal",
+        "account": "B",
+        "token": "clear-journal"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out that discards, beside a store another account stayed in, cut short before forgetCredential A, after clear journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ]
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out that discards, beside a store another account stayed in, after forgetCredential A",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "gym",
+            "journal"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "discard",
+        "otherwise": "keep"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out that discards, beside a store another account stayed in, after signOut gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "gym",
+            "journal"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "journal",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out that discards, beside a store another account stayed in, cut short before signOut journal, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "journal",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out that discards, beside a store another account stayed in, cut short before signOut journal, after signOut journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "B"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-journal"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "A",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out that discards, beside a store another account stayed in, after signOut journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "B"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-journal"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "gym",
+            "journal"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "A",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out that discards, beside a store another account stayed in, after clear gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "B"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-journal"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "gym",
+            "journal"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "journal",
+        "account": "B",
+        "token": "clear-journal"
+      }
+    }
+  },
+  {
+    "name": "iphone: a sign-out that discards, beside a store another account stayed in, after clear journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "gym",
+            "journal"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
     "name": "android: a sign-in with work in every store, as it begins",
     "input": {
       "remembers": "seat",
@@ -24520,6 +30358,1889 @@
       "step": {
         "step": "forgetCredential",
         "account": "B"
+      }
+    }
+  },
+  {
+    "name": "android: a deletion of an account while another one's sign-in is pending, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "pendingSignIn": {
+              "account": "B"
+            }
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "B"
+      ],
+      "change": {
+        "change": "close",
+        "account": "A"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "android: a Cancel beside a store another account stayed in, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "cancelSignIn",
+        "account": "A",
+        "asked": [
+          "roadmap",
+          "journal"
+        ]
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "android: a Cancel beside a store another account stayed in, cut short before signOut gym, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "android: a Cancel beside a store another account stayed in, cut short before signOut gym, after signOut gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "B",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "android: a Cancel beside a store another account stayed in, cut short before signOut gym, after clear gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "android: a Cancel beside a store another account stayed in, after signOut gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "cancelSignIn",
+        "account": "A",
+        "asked": [
+          "roadmap",
+          "journal"
+        ]
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "B",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "android: a Cancel beside a store another account stayed in, after clear gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "cancelSignIn",
+        "account": "A",
+        "asked": [
+          "roadmap",
+          "journal"
+        ]
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out whose question is to be read again once the seat left, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "A"
+      ],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "forgetCredential",
+        "account": "A"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out whose question is to be read again once the seat left, cut short before forgetCredential A, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "A"
+      ],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "forgetCredential",
+        "account": "A"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out whose question is to be read again once the seat left, after forgetCredential A",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "journal",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out whose question is to be read again once the seat left, after signOut journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out whose question is to be read again once the seat left, after signOut gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "journal",
+        "account": "A",
+        "token": "clear-journal"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out whose question is to be read again once the seat left, after clear journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ]
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "A",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out whose question is to be read again once the seat left, after clear gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ]
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": false
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out whose question named the seat alone, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "A"
+      ],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "forgetCredential",
+        "account": "A"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out whose question named the seat alone, after forgetCredential A",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "journal",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out whose question named the seat alone, after signOut journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out whose question named the seat alone, after signOut gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "journal",
+        "account": "A",
+        "token": "clear-journal"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out whose question named the seat alone, after clear journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ]
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "A",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out whose question named the seat alone, after clear gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ]
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out that discards, beside a store another account stayed in, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "A"
+      ],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "forgetCredential",
+        "account": "A"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out that discards, beside a store another account stayed in, cut short before forgetCredential A, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [
+        "A"
+      ],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "forgetCredential",
+        "account": "A"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out that discards, beside a store another account stayed in, cut short before forgetCredential A, after forgetCredential A",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "journal",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out that discards, beside a store another account stayed in, cut short before forgetCredential A, after signOut journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out that discards, beside a store another account stayed in, cut short before forgetCredential A, after signOut gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "journal",
+        "account": "A",
+        "token": "clear-journal"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out that discards, beside a store another account stayed in, cut short before forgetCredential A, after clear journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ]
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "B",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out that discards, beside a store another account stayed in, cut short before forgetCredential A, after clear gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b2",
+                "account": "A"
+              }
+            ]
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out that discards, beside a store another account stayed in, after forgetCredential A",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": "A",
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "journal",
+        "leaves": "discard",
+        "otherwise": "keep"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out that discards, beside a store another account stayed in, after signOut journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out that discards, beside a store another account stayed in, cut short before signOut gym, as it begins",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": "B",
+            "authPaused": false,
+            "dormant": []
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "signOut",
+        "store": "gym",
+        "leaves": "keep"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out that discards, beside a store another account stayed in, cut short before signOut gym, after signOut gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "resume"
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "journal",
+        "account": "A",
+        "token": "clear-journal"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out that discards, beside a store another account stayed in, after signOut gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [],
+            "cleanupOwed": {
+              "account": "A",
+              "token": "clear-journal"
+            }
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "journal",
+        "account": "A",
+        "token": "clear-journal"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out that discards, beside a store another account stayed in, after clear journal",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ],
+            "cleanupOwed": {
+              "account": "B",
+              "token": "clear-gym"
+            }
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "clear",
+        "store": "gym",
+        "account": "B",
+        "token": "clear-gym"
+      }
+    }
+  },
+  {
+    "name": "android: a sign-out that discards, beside a store another account stayed in, after clear gym",
+    "input": {
+      "remembers": "seat",
+      "stores": [
+        {
+          "name": "roadmap",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "journal",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": []
+          }
+        },
+        {
+          "name": "gym",
+          "standing": {
+            "account": null,
+            "authPaused": false,
+            "dormant": [
+              {
+                "replica": "rp_000000000000000000000000000000b3",
+                "account": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "credentials": [],
+      "change": {
+        "change": "signOut",
+        "account": "A",
+        "choice": "discard",
+        "question": {
+          "asked": [
+            "roadmap",
+            "journal",
+            "gym"
+          ],
+          "stands": true
+        }
+      }
+    },
+    "expect": {
+      "step": {
+        "step": "done"
       }
     }
   }
