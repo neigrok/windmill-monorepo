@@ -5,11 +5,11 @@ class Credential(val token: String) {
     override fun toString() = "a credential"
 }
 
-// One request to a service of ours. One with a body is posted, and one without is got.
+// One request to a service of ours. One with a body is posted, and one without is got. Without a credential it speaks for nobody, as whoever signs in does.
 class ServiceRequest(
     val path: String,
     val headers: Map<String, String>,
-    val credential: Credential,
+    val credential: Credential?,
     val body: String?,
     // An answer that is longer than so many bytes is no answer.
     val longestAnswer: Long,

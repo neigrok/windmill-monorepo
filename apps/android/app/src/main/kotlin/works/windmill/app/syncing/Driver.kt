@@ -14,13 +14,13 @@ import works.windmill.core.LaneName
 import works.windmill.core.Order
 import works.windmill.core.SyncRequest
 import works.windmill.core.Turn
-import works.windmill.system.Credential
+import works.windmill.system.Holding
 import works.windmill.system.Network
 import works.windmill.system.ServiceRequest
 
 // The sessions this phone holds, each by the name of its account.
 fun interface Sessions {
-    suspend fun credential(account: String): Credential?
+    suspend fun holding(account: String): Holding
 }
 
 // What the screens show of each store.
@@ -98,7 +98,11 @@ class Driver(
     }
 
     private suspend fun answer(lane: LaneName, request: SyncRequest): Heard.Received? {
-        val credential = sessions.credential(request.account) ?: return null
+        val credential = when (val holding = sessions.holding(request.account)) {
+            is Holding.Kept -> holding.credential
+            Holding.Nothing -> return refused(lane, request)
+            Holding.Unknown -> return null
+        }
         val addressed = ServiceRequest(
             request.path,
             headers = mapOf("Sync-Schema" to request.schema.toString()),
@@ -112,6 +116,13 @@ class Driver(
         return Heard.Received(phone.receive(lane, request.ask, answer.status.toUShort(), answer.body, sentAt, phone.moment()))
     }
 
+    // An account without a credential hears what its service would answer, and pauses until it signs in again.
+    private suspend fun refused(lane: LaneName, request: SyncRequest): Heard.Received {
+        val now = phone.moment()
+
+        return Heard.Received(phone.receive(lane, request.ask, UNAUTHENTICATED, ByteArray(0), now, now))
+    }
+
     // The store compares the clock itself, so a timer that slept with the phone does no harm.
     private suspend fun wake(lane: LaneName, millis: ULong) {
         delay(millis.toLong())
@@ -120,5 +131,6 @@ class Driver(
 
     private companion object {
         val BETWEEN_READINGS = 500.milliseconds
+        val UNAUTHENTICATED: UShort = 401u
     }
 }

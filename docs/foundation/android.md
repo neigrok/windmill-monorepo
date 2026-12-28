@@ -219,8 +219,9 @@ purchase sheet, or ask what it holds. Every condition ("only in the front", "not
 before the order is made (sync-client.md C-10).
 
 - **D-7 A credential is named, not carried.** An order says *as the account*, *as this installation* or *with this
-  pass*, and the driver adds the header from its vault. Rust sees a session's token once, in the answer that brings
-  it, as a type that has no text form, and hands it straight to the vault.
+  pass*, and the driver adds the header from its vault. Rust never sees a session's token: Kotlin asks the server's
+  own doors for it and hands it straight to the vault, as a type that has no text form. An account whose credential
+  the vault does not hold hears a `401` at once, as its service would answer.
 - **D-8 A list crosses as a frozen picture read in windows.** The Board of 5,000 steps, the log and a transcript are
   objects that never change: the list asks one for its count, for the keys and rows of the window it draws, and for
   the place of a row. A change makes a new object, and the old one is let go. So what crosses is what a screen shows,
@@ -454,7 +455,9 @@ What Android does, and what the design makes of it:
   below.
 - What a sign-in does to work already on the phone is engine.md §7.10, with its two questions (SH-22, SH-23).
 - The session's token and the AI installation's credential lie in one file under a key of the Android Keystore,
-  outside every backup. A key the system lost means signing in again, never a crash.
+  outside every backup. A key the system lost means signing in again, never a crash; one that is out of reach for a
+  moment changes nothing. The token of an account that left stays in the file, owed, until the server has ended its
+  session, so a sign-out without a network is made good later.
 
 **The walk to Apple and back.**
 

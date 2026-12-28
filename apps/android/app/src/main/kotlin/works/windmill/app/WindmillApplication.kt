@@ -2,19 +2,26 @@ package works.windmill.app
 
 import android.app.Application
 import android.content.res.Configuration
+import java.io.File
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import works.windmill.app.account.AccountKeeper
 import works.windmill.app.outside.NoticeKeeper
 import works.windmill.app.outside.Outside
 import works.windmill.app.outside.OutsideActs
 import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.FrontWatch
-import works.windmill.app.syncing.Sessions
+import works.windmill.core.Cause
 import works.windmill.core.Heard
 import works.windmill.core.LaneName
+import works.windmill.core.Report
 import works.windmill.core.maxPageBytes
+import works.windmill.system.KeystoreSeal
 import works.windmill.system.NetworkWatch
 import works.windmill.system.OkHttpNetwork
+import works.windmill.system.SessionVault
+import works.windmill.system.VaultFault
 
 class WindmillApplication : Application() {
     val failures = FailureReports()
@@ -30,29 +37,45 @@ class WindmillApplication : Application() {
     val outsideActs = OutsideActs(gym, outside, notice)
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 
-    // Nobody can sign in yet, so there is no session and no store asks for one.
-    private val driver = Driver(phone, OkHttpNetwork(BuildConfig.SERVICES), Sessions { null }, ::readAgain, scope)
+    private val network = OkHttpNetwork(BuildConfig.SERVICES)
+    private val vault = SessionVault(File(noBackupFilesDir, "sessions"), KeystoreSeal("sessions")) { fault -> failures.send(told(fault)) }
+    val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, scope)
+    private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
 
     override fun onCreate() {
         super.onCreate()
         failures.start(this, BuildConfig.SENTRY_DSN)
         remembered.read()
-        driver.start()
 
-        val network = NetworkWatch(
+        // Nothing is asked of a service before the stores know whether an account is leaving. What they order waits.
+        val resumed = scope.async { account.resume() }
+        scope.launch {
+            resumed.await()
+            driver.start()
+        }
+        fun hear(heard: Heard) = scope.launch {
+            resumed.await()
+            driver.hear(heard)
+        }
+
+        val watch = NetworkWatch(
             this,
-            onBack = { driver.hear(Heard.NetworkBack) },
-            onGone = { driver.hear(Heard.NetworkGone) },
+            onBack = {
+                hear(Heard.NetworkBack)
+                account.endSessions()
+            },
+            onGone = { hear(Heard.NetworkGone) },
         )
         registerActivityLifecycleCallbacks(
             FrontWatch(
                 onFront = {
-                    driver.hear(Heard.InFront)
-                    network.start()
+                    hear(Heard.InFront)
+                    account.endSessions()
+                    watch.start()
                 },
                 onBehind = {
-                    network.stop()
-                    driver.hear(Heard.Behind)
+                    watch.stop()
+                    hear(Heard.Behind)
                 },
             ),
         )
@@ -63,6 +86,14 @@ class WindmillApplication : Application() {
         LaneName.GYM -> gym.readAgain()
         LaneName.ROADMAP -> roadmap.readAgain()
     }
+
+    // The gym alone shows anything outside the app.
+    private suspend fun clearOutside(lane: LaneName) = when (lane) {
+        LaneName.GYM -> outside.clear()
+        LaneName.JOURNAL, LaneName.ROADMAP -> Unit
+    }
+
+    private fun told(fault: VaultFault) = Report(call = "sessions", cause = Cause.Failure(fault.word, code = null))
 
     // Its words and its colours are the phone's, which may change while a workout is under way.
     override fun onConfigurationChanged(newConfig: Configuration) {

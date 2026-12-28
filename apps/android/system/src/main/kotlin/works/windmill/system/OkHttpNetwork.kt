@@ -42,7 +42,7 @@ class OkHttpNetwork internal constructor(private val origin: String, connections
     private fun addressed(request: ServiceRequest): Request {
         val addressed = Request.Builder().url(origin + request.path)
         request.headers.forEach { (name, value) -> addressed.header(name, value) }
-        addressed.header("Authorization", "Bearer ${request.credential.token}")
+        request.credential?.let { addressed.header("Authorization", "Bearer ${it.token}") }
         request.body?.let { addressed.post(it.toByteArray().toRequestBody(JSON)) }
 
         return addressed.build()

@@ -184,6 +184,8 @@ if (report === null) {
     say(file.claimed > 0 && file.failures.length === 0, `${file.path}: ${file.claimed} cases`);
     for (const failure of file.failures) console.log(`         ${failure}`);
   }
+  const kept = '[John Doe by trial token], readable false, then 0, [vault.lost]';
+  say(report.sessions === kept, `the phone's own key closes the sessions, and nothing opens them without it: ${report.sessions}`);
 }
 
 console.log('\nThe look, shrunk as a release is');

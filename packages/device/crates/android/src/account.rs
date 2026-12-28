@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::time::Duration;
 
 use device_account::account_desk::{FirstHello, Standstill};
 use device_account::questions::{CountedWork, UnsentCount};
@@ -7,7 +8,7 @@ use device_app::account::Progress;
 use device_app::report::{CallName, Cause, Report};
 use device_app::turn::{Lane, Turn};
 use sync_core::id::AccountId;
-use sync_core::limits::SIGNOUT_FLUSH;
+use sync_core::limits::{REQUEST_TIMEOUT, SIGNOUT_FLUSH};
 use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
 use sync_replica::sender::server_answer::ServerAnswer;
@@ -141,8 +142,10 @@ pub enum ProgressOut {
     // Nothing is left to do.
     Rests,
     // The phone asks all of these side by side, and says what came by `hear_first_hellos`.
+    // A hello that is not answered after so long has no answer.
     Greets {
         hellos: Vec<FirstHelloOut>,
+        longest_millis: u64,
     },
     // The phone deletes the credential it keeps of the account, and goes on.
     Forgets {
@@ -196,6 +199,7 @@ impl From<Progress> for ProgressOut {
             Standstill::Rests => ProgressOut::Rests,
             Standstill::Greets(hellos) => ProgressOut::Greets {
                 hellos: hellos.iter().map(FirstHelloOut::from).collect(),
+                longest_millis: millis(REQUEST_TIMEOUT),
             },
             Standstill::Forgets(account) => ProgressOut::Forgets {
                 account: account.as_str().to_owned(),
@@ -205,7 +209,7 @@ impl From<Progress> for ProgressOut {
                 joining: question.joining().iter().map(CountedWorkOut::from).collect(),
             },
             Standstill::Sends => ProgressOut::Sends {
-                longest_millis: u64::try_from(SIGNOUT_FLUSH.as_millis()).unwrap_or(u64::MAX),
+                longest_millis: millis(SIGNOUT_FLUSH),
             },
             Standstill::AsksToLeave(question) => ProgressOut::AsksToLeave {
                 unsent: question.unsent().iter().map(UnsentCountOut::from).collect(),
@@ -221,6 +225,10 @@ impl From<Progress> for ProgressOut {
             },
         }
     }
+}
+
+fn millis(longest: Duration) -> u64 {
+    u64::try_from(longest.as_millis()).unwrap_or(u64::MAX)
 }
 
 // A hello to the service of one store, as an account that is not signed in here yet.
@@ -374,7 +382,7 @@ mod tests {
     use crate::testing::Folder;
 
     fn greeted(progress: &ProgressOut) -> Vec<(LaneIo, String, String)> {
-        let ProgressOut::Greets { hellos } = progress else {
+        let ProgressOut::Greets { hellos, .. } = progress else {
             panic!("nobody is greeted: {progress:?}");
         };
         let said = hellos.iter().map(|hello| {

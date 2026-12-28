@@ -25,6 +25,7 @@ import works.windmill.core.Order
 import works.windmill.core.SyncRequest
 import works.windmill.core.Turn
 import works.windmill.system.Credential
+import works.windmill.system.Holding
 import works.windmill.system.Network
 
 class DriverTest {
@@ -176,7 +177,7 @@ class DriverTest {
     fun `nothing leaves for an account without a session`() = driven {
         val network = SilentNetwork()
         val phone = phoneDevice(folder.root)
-        Driver(phone, network, { null }, nobody, this).start()
+        Driver(phone, network, { Holding.Nothing }, nobody, this).start()
 
         phone.tell(ordered(Order.Send(LaneName.GYM, hello(ask = 1u))))
         delay(200)
@@ -202,7 +203,7 @@ class DriverTest {
     // Shows nothing of any store.
     private val nobody = Shown { }
 
-    private val everybody = Sessions { account -> Credential("session of $account") }
+    private val everybody = Sessions { account -> Holding.Kept(Credential("session of $account")) }
 
     private fun ordered(vararg orders: Order) =
         Turn(changed = emptyList(), more = emptyList(), orders = orders.toList(), reports = emptyList())

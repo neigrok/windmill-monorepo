@@ -24,7 +24,7 @@ class PlainNetwork(private val origin: String, private var lostAnswers: Int) : N
     private fun answered(request: ServiceRequest): ServiceAnswer {
         val connection = URI(origin + request.path).toURL().openConnection() as HttpURLConnection
         request.headers.forEach(connection::setRequestProperty)
-        connection.setRequestProperty("Authorization", "Bearer ${request.credential.token}")
+        request.credential?.let { connection.setRequestProperty("Authorization", "Bearer ${it.token}") }
         connection.connectTimeout = 10_000
         connection.readTimeout = 10_000
         request.body?.let {

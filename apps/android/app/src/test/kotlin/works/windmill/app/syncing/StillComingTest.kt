@@ -19,6 +19,7 @@ import works.windmill.core.Heard
 import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Opening
 import works.windmill.system.Credential
+import works.windmill.system.Holding
 import works.windmill.system.Network
 import works.windmill.system.ServiceRequest
 
@@ -48,7 +49,7 @@ class StillComingTest {
             val phone = phoneDevice(folder.root)
             assertEquals(Told(false, false, Awaits.Answers, Opening.OnItsWay(Awaits.Answers)), told(phone))
 
-            val sessions = Sessions { account -> Credential("session of $account") }
+            val sessions = Sessions { account -> Holding.Kept(Credential("session of $account")) }
             val plain = PlainNetwork(services.origin, lostAnswers = 0)
             var isThere = false
             val network = object : Network {
