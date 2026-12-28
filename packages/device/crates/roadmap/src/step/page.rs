@@ -43,7 +43,7 @@ impl StepPage {
         mut requires: Vec<Arc<BoardRow>>,
         opens: Vec<Arc<BoardRow>>,
     ) -> StepPage {
-        requires.sort_by_key(|row| row.reach());
+        BoardRow::put_nearest_first(&mut requires);
 
         StepPage {
             requires,
