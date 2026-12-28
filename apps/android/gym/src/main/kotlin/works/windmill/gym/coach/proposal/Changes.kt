@@ -42,7 +42,7 @@ internal class ShownChange(val kind: ChangeKind, val title: String, val values: 
 internal fun Proposal.shownChanges(reader: ProposalReader): List<ShownChange> {
     if (target is ProposalTarget.OfRoutine && target.isRemoval) {
         val movements = reader.program.routines.find { it.id == target.id }?.lines?.size
-        val count = movements?.let { ValueWords(stringResource(R.string.movements), Sides.Gone(it.toString())) }
+        val count = movements?.let { ValueWords(stringResource(R.string.movements), Sides.Same(it.toString())) }
         val lastDone = lastDoneAt?.let { ValueWords(stringResource(R.string.last_done), Sides.Gone(reader.dates.day(it))) }
 
         return listOf(ShownChange(ChangeKind.Removed, target.name(), listOfNotNull(count, lastDone)))

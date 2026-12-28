@@ -1,5 +1,6 @@
 package works.windmill.gym.coach
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,7 +32,7 @@ internal fun WhatCoachRead(isOpen: Boolean, steps: Read<List<ReadStep>>, dates: 
         when (steps) {
             Read.Waiting -> Unit
             Read.Unread -> NotRead(onReadAgain)
-            is Read.Told -> LazyColumn(Modifier.navigationBarsPadding()) {
+            is Read.Told -> LazyColumn(Modifier.navigationBarsPadding(), contentPadding = PaddingValues(horizontal = Space.close)) {
                 item { SectionHead(stringResource(R.string.used_in_order), voice = HeadVoice.Quiet) }
                 items(steps.value) { ListRow(RowWords(it.title(), it.detail.words(dates)), voice = RowVoice.Body, place = RowPlace.Bare) }
                 item {

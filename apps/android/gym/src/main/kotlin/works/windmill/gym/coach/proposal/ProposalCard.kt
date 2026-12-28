@@ -31,6 +31,7 @@ import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.ButtonState
+import works.windmill.design.bars.TwoAnswers
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
 import works.windmill.gym.coach.Proposal
@@ -53,13 +54,13 @@ internal fun ProposalCard(proposal: Proposal, reader: ProposalReader, isWorkoutO
         ProposalStanding.Waiting -> Card {
             Head(proposal.subject(isWorkoutOpen), proposal.target.name(), proposal.suggested(isWorkoutOpen))
             ShortChanges(proposal, reader, isDimmed = false)
-            Row(Modifier.padding(top = Space.close, bottom = Space.side), Arrangement.spacedBy(Space.close)) {
-                val state = if (acts.isBusy) ButtonState.Disabled else ButtonState.Enabled
-                val half = Modifier.weight(1f)
 
-                Button(stringResource(R.string.reject), { acts.onReject(proposal) }, half, size = ButtonSize.Small, state = state)
-                Button(stringResource(R.string.review), { acts.onReview(proposal) }, half, size = ButtonSize.Small, state = state)
-            }
+            val state = if (acts.isBusy) ButtonState.Disabled else ButtonState.Enabled
+            TwoAnswers(
+                no = { Button(stringResource(R.string.reject), { acts.onReject(proposal) }, size = ButtonSize.Small, state = state) },
+                yes = { Button(stringResource(R.string.review), { acts.onReview(proposal) }, size = ButtonSize.Small, state = state) },
+                Modifier.padding(top = Space.close, bottom = Space.side),
+            )
         }
         is ProposalStanding.Outdated -> Card {
             val title = "${proposal.target.name()} · ${stringResource(R.string.out_of_date)}"

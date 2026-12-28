@@ -21,6 +21,7 @@ import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.TopBar
+import works.windmill.design.bars.TwoAnswers
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
 import works.windmill.design.rows.HeadVoice
@@ -29,13 +30,14 @@ import works.windmill.design.state.LoadingPage
 import works.windmill.design.state.StatePage
 import works.windmill.design.state.StateSymbol
 import works.windmill.design.theme.Space
+import works.windmill.design.theme.largeText
 import works.windmill.gym.R
 import works.windmill.gym.coach.Proposal
+import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.Proposals
 import works.windmill.gym.coach.Read
 import works.windmill.gym.coach.Verdict
-import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.routines.counted
@@ -87,16 +89,25 @@ private fun Decisions(proposal: Proposal, acts: ReviewActs) {
     }
     val reject = if (acts.underWay == null) ButtonState.Enabled else ButtonState.Disabled
 
+    val no = @Composable { Button(stringResource(R.string.reject), { acts.onReject(proposal) }, state = reject) }
+    val yes = @Composable { modifier: Modifier ->
+        Button(
+            stringResource(if (proposal.isRemoval) R.string.remove else R.string.apply),
+            { acts.onApply(proposal) },
+            modifier,
+            if (proposal.isRemoval) ButtonStyle.NeutralDanger else ButtonStyle.Filled,
+            state = apply,
+        )
+    }
+
     Foot {
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.close)) {
-            Button(stringResource(R.string.reject), { acts.onReject(proposal) }, state = reject)
-            Button(
-                stringResource(if (proposal.isRemoval) R.string.remove else R.string.apply),
-                { acts.onApply(proposal) },
-                Modifier.weight(1f),
-                if (proposal.isRemoval) ButtonStyle.Danger else ButtonStyle.Filled,
-                state = apply,
-            )
+        if (largeText) {
+            TwoAnswers(no, yes = { yes(Modifier) })
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.close)) {
+                no()
+                yes(Modifier.weight(1f))
+            }
         }
     }
 }

@@ -6,8 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -28,8 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -42,16 +38,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import works.windmill.design.theme.Space
 
 private const val FADES_IN_MS = 200
-
-private val FirstColumn = 144.dp
-private val OtherColumn = 88.dp
-private val BesideColumn = 12.dp
 
 // Words that came while one looked on, from this sign of their block. They fade in once, however often they are drawn.
 internal class Arrival(val from: Int) {
@@ -115,60 +106,8 @@ private fun CodeText(code: AnswerBlock.Code) {
     )
 }
 
-// The first column takes what the others leave, and a table that is wider than its page is pushed sideways. TalkBack reads
-// a row at a time, each value after the name of its column.
 @Composable
-private fun TableOfWords(table: AnswerBlock.Table, onLink: (String) -> Unit) {
-    val scale = LocalDensity.current.fontScale
-    val columns = maxOf(table.head.size, table.rows.maxOfOrNull(List<AnswerText>::size) ?: 0)
-    val others = (OtherColumn * scale + BesideColumn) * (columns - 1)
-
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        val first = maxOf(FirstColumn * scale, maxWidth - Space.side * 2 - others)
-
-        Column(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.side).width(first + others)) {
-            RowOfTable(table.head, columns, first, scale, onLink, Modifier.semantics(mergeDescendants = true) { heading() }, isHead = true)
-            for (row in table.rows) {
-                val said = row.withIndex().joinToString { (at, cell) ->
-                    listOfNotNull(table.head.getOrNull(at), cell).map(AnswerText::words).filter(String::isNotBlank).joinToString(": ")
-                }
-
-                HorizontalDivider()
-                RowOfTable(row, columns, first, scale, onLink, Modifier.semantics(mergeDescendants = true) { contentDescription = said })
-            }
-        }
-    }
-}
-
-@Composable
-private fun RowOfTable(
-    cells: List<AnswerText>,
-    columns: Int,
-    first: Dp,
-    scale: Float,
-    onLink: (String) -> Unit,
-    modifier: Modifier,
-    isHead: Boolean = false,
-) {
-    val colours = MaterialTheme.colorScheme
-    val type = MaterialTheme.typography
-
-    Row(modifier.padding(vertical = Space.line), Arrangement.spacedBy(BesideColumn)) {
-        for (at in 0 until columns) {
-            Box(Modifier.width(if (at == 0) first else OtherColumn * scale)) {
-                cells.getOrNull(at)?.let {
-                    val ink = if (isHead) colours.onSurfaceVariant else colours.onSurface
-                    Words(it, if (isHead) type.labelLarge else type.bodyMedium, onLink, ink = ink)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Words(
+internal fun Words(
     text: AnswerText,
     style: TextStyle,
     onLink: (String) -> Unit,
@@ -189,7 +128,7 @@ private fun Words(
     )
 }
 
-private fun AnswerText.annotated(accent: Color, onLink: (String) -> Unit): AnnotatedString {
+internal fun AnswerText.annotated(accent: Color, onLink: (String) -> Unit): AnnotatedString {
     val built = AnnotatedString.Builder(words)
 
     for (mark in marks) {

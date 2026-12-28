@@ -342,6 +342,105 @@ class CoachTest {
     }
 
     @Test
+    fun `the conversation behind the list gives way to a new one as it is deleted there, and the list stays`() = inTalk { restoration ->
+        tap("Read 4 workouts · 2 weeks")
+        goBack()
+        tapSymbol("History")
+        onNodeWithText("Big talk").performTouchInput { swipeLeft() }
+        waitForIdle()
+        tap("Delete conversation")
+
+        assertGone("Big talk")
+        assertShows("Small talk")
+        restoration.emulateSaveAndRestore()
+        waitForIdle()
+        assertShows("Small talk")
+
+        goBack()
+        assertGone("Small talk")
+        assertGone("Big answer")
+        onNodeWithContentDescription("History").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a conversation that goes as the list is opening takes nothing of the list with it`() = inTalk {
+        mainClock.autoAdvance = false
+        onAllNodesWithContentDescription("History").onLast().performClick()
+        mainClock.advanceTimeBy(48)
+        runBlocking { talks.delete("big") }
+        mainClock.advanceTimeBy(2_000)
+        mainClock.autoAdvance = true
+        waitForIdle()
+
+        assertShows("Small talk")
+    }
+
+    @Test
+    fun `what is open of a conversation closes as another phone deletes it`() {
+        talks.pictures["big-photo"] = pictureBytes()
+        talks.tell("big", question("q3", "Long question", "2030-06-15T12:00:00", "big-photo"))
+
+        inTalk {
+            tap("Read 4 workouts · 2 weeks")
+            assertShows("What Coach read")
+            runBlocking { talks.delete("big") }
+            waitForIdle()
+            assertGone("What Coach read")
+        }
+
+        talks = TalksFake(listOf(bigRow), mapOf("big" to bigTalk)).also { it.pictures["big-photo"] = pictureBytes() }
+        talks.tell("big", question("q3", "Long question", "2030-06-15T12:00:00", "big-photo"))
+        inTalk {
+            waitUntil { onAllNodesWithContentDescription("Photo").fetchSemanticsNodes().isNotEmpty() }
+            tapSymbol("Photo")
+            onNodeWithContentDescription("Back").assertIsDisplayed()
+            runBlocking { talks.delete("big") }
+            waitForIdle()
+            onAllNodesWithContentDescription("Back").assertCountEquals(0)
+            assertShows("Routines")
+        }
+    }
+
+    @Test
+    fun `a second deletion waits for the first, and each that fails says so`() = inRoom {
+        tap("Coach")
+        tapSymbol("History")
+        runBlocking { talks.slowly.lock() }
+        work.delete("big")
+        work.delete("small")
+        waitForIdle()
+        assertShows("Big talk")
+
+        talks.slowly.unlock()
+        waitForIdle()
+        assertGone("Big talk")
+        assertGone("Small talk")
+    }
+
+    // How far from the page's side each column of the table begins.
+    private fun AndroidComposeUiTest<ComponentActivity>.columns(vararg heads: String) =
+        heads.map { onNodeWithText(it, useUnmergedTree = true).getBoundsInRoot().left }
+
+    @Test
+    fun `a table keeps its columns under each word of a row, and lays them out anew once the row is whole`() = inTalk {
+        val at = "2030-06-15T12:00:10"
+        fun grows(row: String) {
+            talks.tell("big", answer("a3", "| Day | Lift | Load |\n|---|---|---|\n| Mon | Squat | 100 |\n$row", at, Standing.Working(latest = null)))
+            waitForIdle()
+        }
+
+        grows("")
+        val before = columns("Day", "Lift", "Load")
+        for (row in listOf("| Thu ", "| Thu | Dumbbell ", "| Thu | Dumbbell bench press ", "| Thu | Dumbbell bench press | 30 |")) {
+            grows(row)
+            assertEquals(row, before, columns("Day", "Lift", "Load"))
+        }
+
+        grows("| Thu | Dumbbell bench press | 30 |\n")
+        assertEquals(true, columns("Load").single() > before.last())
+    }
+
+    @Test
     fun `nobody says that nothing was asked before all of it is here`() {
         talks = TalksFake(isWhole = false)
         inRoom {

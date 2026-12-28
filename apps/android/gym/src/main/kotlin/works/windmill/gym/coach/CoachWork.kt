@@ -5,16 +5,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 // What a person asks of the store, from the tap to its answer. It outlives the screen, and lives on the main thread.
 class CoachWork(private val store: TalkStore, private val scope: CoroutineScope) {
-    // One act at a time, so a second tap decides nothing a second time.
-    var underWay by mutableStateOf<Act?>(null)
-        private set
+    // One act after another, in the order they were asked for. The same one is not asked for twice, so a second tap does
+    // nothing a second time.
+    private var asked by mutableStateOf(emptyList<Act>())
+    private var answers by mutableStateOf(emptyList<Answer>())
+    private val turns = Mutex()
 
-    // The last answer, until a screen has taken it.
-    var answer by mutableStateOf<Answer?>(null)
-        private set
+    val underWay: Act? get() = asked.firstOrNull()
+
+    // The oldest answer that no screen has taken yet.
+    val answer: Answer? get() = answers.firstOrNull()
 
     fun delete(conversation: String) = ask(Act.Delete(conversation)) { act ->
         Answer.Deleted(act.conversation, isGone = store.delete(act.conversation))
@@ -36,20 +41,24 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
     fun begin(hint: NoteHint?, onBegun: (NoteDraft) -> Unit) {
         scope.launch {
             val id = store.newNoteId()
-            if (id == null) answer = Answer.NoNoteBegun else onBegun(NoteDraft.new(id, hint))
+            if (id == null) tell(Answer.NoNoteBegun) else onBegun(NoteDraft.new(id, hint))
         }
     }
 
     private fun <A : Act> ask(act: A, answered: suspend (A) -> Answer) {
-        if (underWay != null) return
+        if (act in asked) return
 
-        answer = null
-        underWay = act
+        asked += act
         scope.launch {
-            val given = answered(act)
-            underWay = null
-            answer = given
+            val given = turns.withLock { answered(act) }
+            asked -= act
+            tell(given)
         }
+    }
+
+    // The same words are not said twice in a row.
+    private fun tell(given: Answer) {
+        if (given !in answers) answers += given
     }
 
     fun readAgain() {
@@ -57,7 +66,7 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
     }
 
     fun take(taken: Answer) {
-        if (answer == taken) answer = null
+        answers -= taken
     }
 
     sealed interface Act {

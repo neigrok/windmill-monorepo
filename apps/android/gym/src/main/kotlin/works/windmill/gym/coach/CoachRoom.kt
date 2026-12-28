@@ -89,17 +89,22 @@ internal fun RowScope.CoachBarActs(place: CoachPlace) {
 @Composable
 internal fun CoachTab(place: CoachPlace, isInSight: Boolean) {
     val id = place.open.conversation ?: return
-    val read = read(place.talks, id, isInSight) { conversation(id) }
 
-    // Deleted here or on another phone, or sent by an earlier version.
-    val isGone = read.told?.let { it.isWhole && it.title == null } == true
-    LaunchedEffect(isGone) { if (isGone) place.pages.openConversation(null) }
-
-    when (read) {
+    when (val read = conversation(id, place, isInSight)) {
         Read.Waiting -> LoadingPage()
         Read.Unread -> NotReadHere(place.coach.work::readAgain)
         is Read.Told -> key(id) { Talk(read.value, place) }
     }
+}
+
+// One that is gone gives way: it was deleted here or on another phone, or sent by an earlier version.
+@Composable
+private fun conversation(id: String, place: CoachPlace, isInSight: Boolean): Read<Conversation> {
+    val read = read(place.talks, id, isInSight) { conversation(id) }
+    val isGone = read.told?.let { it.isWhole && it.title == null } == true
+
+    LaunchedEffect(isGone) { if (isGone) place.pages.dropConversation() }
+    return read
 }
 
 @Composable
@@ -233,6 +238,8 @@ internal fun CoachHistoryPage(place: CoachPlace) {
 
 @Composable
 internal fun CoachPhotoPage(place: CoachPlace) {
+    // The conversation is not drawn beneath a page, and its photo goes with it.
+    place.open.conversation?.let { conversation(it, place, isInSight = true) }
     whileOpen(place.open.photo)?.let { PhotoPage(it, place.talks, place.pages::goBack) }
 }
 
@@ -288,6 +295,7 @@ internal fun CoachReviewPage(place: CoachPlace) {
 internal fun OverCoach(place: CoachPlace) {
     val pages = place.pages
     val work = place.coach.work
+    val scope = rememberCoroutineScope()
     val notDeleted = stringResource(R.string.conversation_not_deleted)
 
     place.open.deleting?.let { conversation ->
@@ -325,7 +333,10 @@ internal fun OverCoach(place: CoachPlace) {
             is CoachWork.Answer.Deleted, CoachWork.Answer.NoNoteBegun -> Unit
         }
 
-        told?.let { place.snacks.showSnackbar(it, duration = SnackbarDuration.Long) }
+        // What was said of an earlier try is no longer so, except of another conversation.
+        val isSilent = answer is CoachWork.Answer.Deleted && answer.isGone
+        if (!isSilent) place.snacks.currentSnackbarData?.dismiss()
+        told?.let { words -> scope.launch { place.snacks.showSnackbar(words, duration = SnackbarDuration.Long) } }
         work.take(answer)
     }
 }
