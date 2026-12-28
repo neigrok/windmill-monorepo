@@ -343,13 +343,14 @@ fn two_phones_send_all_three_products_and_a_service_that_is_down_holds_up_no_oth
 // A roadmap of many steps comes in many turns, and shows no count until its steps and its marks are both here. Until the journal was read whole, a page may still be on its way.
 #[test]
 fn a_room_that_is_still_filling_says_so_and_shows_no_count_of_half_a_roadmap() {
-    // The marks of a roadmap come before its steps, and then after them.
-    shows_no_half_count("counts", &Services::new());
+    // The marks of a large roadmap come before its last steps, and those of a small one here after its steps.
+    shows_no_half_count("counts", 100, &Services::new());
 
     let services = Services::new();
     let roadmap: Rc<dyn Service> = Rc::new(TurnedRound(services.roadmap.clone()));
     shows_no_half_count(
         "counts_turned",
+        10,
         &Services {
             roadmap,
             ..services
@@ -357,15 +358,16 @@ fn a_room_that_is_still_filling_says_so_and_shows_no_count_of_half_a_roadmap() {
     );
 }
 
-fn shows_no_half_count(name: &str, services: &Services) {
+fn shows_no_half_count(name: &str, tasks: usize, services: &Services) {
     let first_folder = Folder::new(&format!("{name}_first"));
     let second_folder = Folder::new(&format!("{name}_second"));
     let mut first = WholePhone::new(&first_folder, services).watched();
     first.comes_to_the_front();
-    let steps: Vec<String> = (1..=100).map(|step| format!("- Small task {step}")).collect();
+    let steps: Vec<String> = (1..=tasks).map(|step| format!("- Small task {step}")).collect();
     first.plants_roadmap(&format!("# Big roadmap\n\n{}\n", steps.join("\n")));
     first.marks_the_first_step();
-    assert_eq!(first.seen.last().unwrap(), "1 of 101 done, first open true");
+    let counted = format!("1 of {} done, first open true", tasks + 1);
+    assert_eq!(first.seen.last().unwrap(), &counted);
 
     let mut second = WholePhone::new(&second_folder, services).watched();
     second.comes_to_the_front();
@@ -376,7 +378,7 @@ fn shows_no_half_count(name: &str, services: &Services) {
             "first open false",
             "first open true",
             "on its way, first open true",
-            "1 of 101 done, first open true",
+            counted.as_str(),
         ]
     );
 }

@@ -401,7 +401,8 @@ class RoadmapRoomTest {
 
     @Test
     fun `no roadmap is said to be missing from a search before all of them are here`() {
-        store = RoadmapFake(List(9) { FakeRoadmap("$it", "Roadmap $it", listOf(FakeStep("step", "Big task"))) }, awaits = Awaits.Answers)
+        val here = List(9) { FakeRoadmap("$it", "Roadmap $it", listOf(FakeStep("step", "Big task"))) }
+        store = RoadmapFake(here + FakeRoadmap("coming", null, emptyList(), awaits = Awaits.Answers), awaits = Awaits.Answers)
         inRoom {
             tap("Roadmap 0")
             tap("All roadmaps…")
@@ -409,7 +410,12 @@ class RoadmapRoomTest {
             onNodeWithText("Still syncing").assertIsDisplayed()
             onNodeWithText("No roadmaps match “garden”").assertDoesNotExist()
 
+            // All are listed, and the words may be the title of the one that has none yet.
             store.wait(null)
+            waitForIdle()
+            onNodeWithText("Still syncing").assertIsDisplayed()
+
+            store.change { here }
             waitForIdle()
             onNodeWithText("No roadmaps match “garden”").assertIsDisplayed()
         }

@@ -190,6 +190,13 @@ mod tests {
                 "{}",
                 case["name"]
             );
+
+            let coming = openable.rows().iter().filter(|row| row.is_on_its_way());
+            let coming: Vec<&str> = coming.map(|row| names.name(row.tree())).collect();
+            let trees = input["trees"].as_array().unwrap().iter();
+            let unread = trees.filter(|tree| tree["read"] == "unread");
+            let unread: Vec<&str> = unread.map(|tree| tree["id"].as_str().unwrap()).collect();
+            assert_eq!(coming, unread, "{}", case["name"]);
         }
         assert_eq!(answered, 2);
     }
