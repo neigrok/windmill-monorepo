@@ -212,7 +212,7 @@ Outside its tests it depends only on `sha2`, a pure hash with no I/O.
 ## `product_gym`
 
 Specified in [gym-service.md](../../docs/foundation/gym-service.md) §5. It names no register stamp. Outside its tests it depends only on `unicode-normalization`, by which a name or a note is
-composed before it is kept, as every client composes it.
+composed before it is kept, as every client composes it, and by which names are put in order.
 
 - **Records** (`workout.rs`, `routine.rs`, `movement.rs`, `proposal.rs`, `note.rs`, `body.rs`, `coach.rs`,
   `plan.rs`): each with private fields, getters, and `with_*` methods for what may change. `LoggedWorkout` is a
@@ -230,6 +230,8 @@ composed before it is kept, as every client composes it.
 - **Values** (`values.rs`, `ids.rs`, `time.rs`): built only within their bounds, each bound a constant of its type.
   A load is the exception: a record may hold one from before today's bounds, so records carry `HeldLoad`, and only
   `HeldLoad::entered` makes the `Load` a write is judged by. `Held` does the same for a message's calls and receipt.
+- **The order of names** (`collation.rs`): `CollationKey` puts names in the order every client lists them, by their letters,
+  then their accents, then small letters before capitals. A test holds the Unicode version it was checked with.
 - **The ladder of a load** (`ladder.rs`): `LoadLadder` is the four steps beside a load on the rack, two down and two up.
 - **Movements** (`movement.rs`): `Seeds` comes in as a value; `Movements` resolves an id to a `Movement`, a seed or
   the account's own with its override laid over it.
@@ -243,7 +245,7 @@ composed before it is kept, as every client composes it.
   left it. `entered_lines.rs` judges the lines a routine or a plan did not hold before.
 - **Commands** (`commands/`): one file for each. A command takes what it names as `Named` and answers `Changes`;
   a start answers which workout it began or joined as well. Those a tool's write makes (`create_routine`, `save_note`,
-  `propose_routine`, `log_sets` and their like) answer the record to create, or that it stands already.
+  `propose_routine`, `propose_workout`, `log_sets` and their like) answer the record to create, or that it stands already.
 - **Changes** (`changes.rs`): what a rule or a command decided, in order. Outcomes merge in that order, and the
   binding turns each change into the registers its name says.
 - **Refusals** (`errors.rs`): one variant for each decision, worded from the values that made it; `code` is the word
