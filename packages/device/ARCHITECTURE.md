@@ -37,7 +37,8 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   for whoever sends a request.
 - **Door** (`door.rs`): the way to one product. Its store is opened by the first call that needs it, and where it does not
   open that call answers the report, under the name `journal.open`, `gym.open` or `roadmap.open`, and the next one tries again. **So a
-  store that is shut shuts no other**, and nothing is done to its file. Whatever a product shows and whatever is done to it
+  store that is shut shuts no other**, and nothing is done to its file but by its person's word: `try_again` alone says that
+  a file is broken, and `set_aside` tries once more, moves its folder away and opens a new store (`store_on_phone.rs`). Whatever a product shows and whatever is done to it
   passes here, so what a person and we are told of an act that ended one way or another stands once.
 - **Product** (`door.rs`): what a product has to be for that: how it opens, what it shows and its own words for a report.
   `Performs` is one act of it, what that act makes and what may refuse it, so roadmap's many acts, the gym's one enum and
