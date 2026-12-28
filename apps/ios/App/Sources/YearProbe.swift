@@ -302,7 +302,7 @@ import UIKit
       let from = tappedAt.value
       var before = now(), had = computed(), gap = "", sent: [(at: Int, y: CGFloat)] = [], over = false
       var path: [(at: Int, y: CGFloat, how: String)] = [], keyboard = "", next = -1.0
-      var drawn = drawnPages(window), went = CGFloat(0), ends: [(at: Int, y: CGFloat)] = [(0, 0)], leaps = 0, bare = (under: 0, after: 0), frames = (under: 0, after: 0), underIt: CGFloat?
+      var drawn = drawnPages(window), went = CGFloat(0), ends: [(at: Int, y: CGFloat, shows: Bool)] = [(0, 0, true)], leaps = 0, bare = (under: 0, after: 0), frames = (under: 0, after: 0), underIt: CGFloat?
       let foot = window.bounds.height - 300
       let hears = [(UIResponder.keyboardWillShowNotification, "up"), (UIResponder.keyboardDidShowNotification, "open"), (UIResponder.keyboardWillHideNotification, "down")].map { name, word in
         NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in MainActor.assumeIsolated { keyboard += " \(word) \(Int(now() - from))\(scroll.isTracking ? " under the finger" : "")" } }
@@ -317,9 +317,9 @@ import UIKit
           if watch.down > 0 { frames.under += 1; bare.under += shows ? 0 : 1; underIt = now["today"]?.minY } else { frames.after += 1; bare.after += shows ? 0 : 1 }
           if !now.isEmpty { drawn = now }
           let last = ends[ends.count - 1], before = ends.count > 1 ? ends[ends.count - 2].y : last.y
-          if last.y == before { if abs(went - last.y) >= 400 { ends.append((Int(at - from), went)) } }
-          else if (went - last.y) * (last.y - before) > 0 { ends[ends.count - 1] = (Int(at - from), went) }
-          else if abs(went - last.y) >= 400 { ends.append((Int(at - from), went)) }
+          if last.y == before { if abs(went - last.y) >= 400 { ends.append((Int(at - from), went, shows)) } }
+          else if (went - last.y) * (last.y - before) > 0 { ends[ends.count - 1] = (Int(at - from), went, shows) }
+          else if abs(went - last.y) >= 400 { ends.append((Int(at - from), went, shows)) }
         }
         if at - from > next, next < 3_000 { next += 250; say("HOLD \(Int(at - from)) ms on: " + hold(scroll)) }
         if at - before > longest.ms {
@@ -351,8 +351,8 @@ import UIKit
       let wide = zip(path, path.dropFirst()).map { $1.y - $0.y }.filter { abs($0) > 400 }
       var told: (y: CGFloat, how: String)?, way: [String] = []
       for one in path where told == nil || told!.how != one.how || abs(told!.y - one.y) > 300 { told = (one.y, one.how); way.append("\(one.at):\(Int(one.y))\(one.how)") }
-      let lifts = Int(watch.liftedAt - from), turns = zip(ends.dropFirst(), ends.dropFirst(2)).map { $0.0.at }
-      say("SEEN \(turns.filter { $0 < lifts }.count) turns before the lift at \(lifts), \(turns.filter { $0 >= lifts }.count) after it, today's page drawn at \(underIt.map { String(Int($0)) } ?? "none") before it and \(drawn["today"].map { String(Int($0.minY)) } ?? "none") at last, no page in \(bare.under) of \(frames.under) frames and \(bare.after) of \(frames.after), \(leaps) leaps: " + ends.map { "\($0.at):\(Int($0.y))" }.joined(separator: " "))
+      let lifts = Int(watch.liftedAt - from), all = zip(ends.dropFirst(), ends.dropFirst(2)).map { $0.0 }, turns = all.filter { $0.shows }.map { $0.at }
+      say("SEEN \(turns.filter { $0 < lifts }.count) turns before the lift at \(lifts), \(turns.filter { $0 >= lifts }.count) after it, \(all.count - turns.count) on an empty screen, today's page drawn at \(underIt.map { String(Int($0)) } ?? "none") before it and \(drawn["today"].map { String(Int($0.minY)) } ?? "none") at last, no page in \(bare.under) of \(frames.under) frames and \(bare.after) of \(frames.after), \(leaps) leaps: " + ends.map { "\($0.at):\(Int($0.y))\($0.shows ? "" : "e")" }.joined(separator: " "))
       say("PATH \(path.count) commits, \(zip(wide, wide.dropFirst()).filter { $0 * $1 < 0 }.count) back again, keyboard\(keyboard.isEmpty ? " none" : keyboard): " + way.prefix(90).joined(separator: " "))
       say(gap)
       say("LIFT longest gap \(Int(longest.ms)) ms at \(Int(longest.at)), at last \(Int(scroll.contentOffset.y)) of \(Int(scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)): " + lift.joined(separator: " "))

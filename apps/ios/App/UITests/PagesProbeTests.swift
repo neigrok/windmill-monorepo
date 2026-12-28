@@ -213,6 +213,16 @@ import XCTest
 
   // Write under a finger, by turns: 1.0, ours that refuses the way as SwiftUI's phase tells of the finger, the same by the scroll view's word,
   // and ours that lets the way wait. A finger that lies still, one that moved before it lay still, and one that throws as it lifts.
+  // Where the pages' words show, by one picture of the app: pages come and go as the canvas rests, so asking for them one by one may miss.
+  func pagesShown() -> [CGRect] {
+    guard let picture = try? app.snapshot() else { return [] }
+    var rest: [XCUIElementSnapshot] = [picture], shown: [CGRect] = []
+    while let one = rest.popLast() {
+      rest += one.children
+      if one.elementType == .textView, one.identifier.hasPrefix("journal-body-") { shown.append(one.frame.intersection(CGRect(x: 0, y: 150, width: 402, height: 380))) }
+    }
+    return shown.filter { !$0.isNull }
+  }
   func testWriteUnderAFingerByTurns() {
     let rounds = Int(asked["rounds"] ?? "") ?? 5, days = asked["days"] ?? "90", kinds = (asked["fingers"] ?? "lies,moved,throws").split(separator: ",").map(String.init)
     let sides = [("1.0", nil), ("refuses", "wrong=refused wrong=phase"), ("refuses, tracking", "wrong=refused"), ("waits", "wrong=waits"), ("reverted", "wrong=waits wrong=over"), ("ends", nil)].filter { asked["sides"]?.contains($0.0) != false } as [(String, String?)]
@@ -233,8 +243,9 @@ import XCTest
           // The launch's first keyboard is loaded by a Write before.
           if ["stops", "warm"].contains(kind) { write.tap(); rest(2.5); app.buttons["done-writing"].tap(); rest(2); for _ in 0..<2 { drag(420, in: 0.2); rest(1.5) } }
           // A page's words that show, away from its date and its last line.
-          let bodies = app.textViews.matching(NSPredicate(format: "identifier BEGINSWITH 'journal-body-'")).allElementsBoundByIndex.map(\.frame).map { $0.intersection(CGRect(x: 0, y: 150, width: 402, height: 380)) }
-          let page = bodies.filter { !$0.isNull }.max { $0.height < $1.height } ?? .zero, words = CGPoint(x: page.minX + 90, y: page.midY)
+          let bodies = ["chosen", "selects"].contains(kind) ? pagesShown() : []
+          let page = bodies.max { $0.height < $1.height } ?? .zero, words = CGPoint(x: page.minX + 90, y: page.midY)
+          if ["chosen", "selects"].contains(kind), page == .zero { XCTFail("no page's words show"); app.terminate(); continue }
           if kind == "chosen" { finger([(words, 0.0), (CGPoint(x: words.x, y: words.y + 0.2), 1.2)]); rest(1.5) }
           let at = CGPoint(x: write.frame.midX, y: write.frame.midY), from = CGPoint(x: 190, y: 180), lies = CGPoint(x: 190, y: 240)
           var way = kind == "moved" ? [(from, 0.0)] + steps(from: from, to: lies, at: 0, in: 0.3) : [(lies, 0.0)]
