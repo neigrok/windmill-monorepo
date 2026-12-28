@@ -7,7 +7,7 @@ use device_ai::service::{
     AnswerEnd, Ask, MediaType, Picture, Said, ServiceEvent, ServiceHeard, Stop,
 };
 use device_ai::words::{WordedJson, Words};
-use device_coach::call::{AbilityCall, AbilityResult};
+use device_coach::call::{AbilityCall, AbilityRefusal, AbilityResult};
 use device_coach::end::{TurnEnd, TurnOver};
 use device_coach::product::{
     Abilities, DraftRow, MarkedTurn, OpenedTurn, ProductFailure, ProductRule, Question, Ran,
@@ -132,8 +132,8 @@ impl StoryProduct {
     }
 
     // The code of a story, for as long as the test runs.
-    fn code(value: &Json) -> Option<&'static str> {
-        value.as_str().map(|code| &*code.to_owned().leak())
+    fn refusal(code: &Json) -> Option<AbilityRefusal> {
+        code.as_str().map(AbilityRefusal::new)
     }
 }
 
@@ -221,7 +221,7 @@ impl Abilities for StoryProduct {
         &mut self,
         rule: ProductRule,
         call: &AbilityCall,
-    ) -> Result<Option<&'static str>, ProductFailure> {
+    ) -> Result<Option<AbilityRefusal>, ProductFailure> {
         let rule = match rule {
             ProductRule::Seat => "seat",
             ProductRule::Shape => "shape",
@@ -234,7 +234,7 @@ impl Abilities for StoryProduct {
 
         let checks = at(&self.story, "host.checks");
         let refused = checks.get(call.id()).and_then(|rules| rules.get(rule));
-        Ok(refused.and_then(StoryProduct::code))
+        Ok(refused.and_then(StoryProduct::refusal))
     }
 
     fn run(&mut self, call: &AbilityCall, asked_in: &CallId) -> Result<Ran, ProductFailure> {
@@ -254,7 +254,9 @@ impl Abilities for StoryProduct {
             Some(result) if at(result, "ok").as_bool().unwrap() => {
                 AbilityResult::Done(Words::new(text(result, "content")))
             }
-            Some(result) => AbilityResult::Refused(StoryProduct::code(at(result, "code")).unwrap()),
+            Some(result) => {
+                AbilityResult::Refused(StoryProduct::refusal(at(result, "code")).unwrap())
+            }
         };
         Ok(Ran::Answered(result))
     }

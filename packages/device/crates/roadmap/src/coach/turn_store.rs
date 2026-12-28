@@ -3,9 +3,8 @@ use std::sync::Arc;
 
 use device_coach::product::ProductFailure;
 use device_kit::acts::Outcome;
-use device_kit::clock::PhoneClock;
+use device_kit::clock::Clock;
 use device_kit::errors::{StoreError, WriteEnd};
-use sync_replica::clock::ClockReading;
 use sync_replica::errors::Refusal as StoreRefusal;
 use sync_replica::model::replica_meta::Binding;
 use sync_replica::outcome::LocalRefusal;
@@ -47,17 +46,6 @@ impl TurnAct for EndTurn {}
 impl TurnAct for FailTurn {}
 impl TurnAct for ForgetTurn {}
 impl TurnAct for WithdrawTurn {}
-
-// When it is, as each write of a turn is stamped and paced.
-pub trait TurnClock: Send + Sync {
-    fn now(&self) -> ClockReading;
-}
-
-impl TurnClock for PhoneClock {
-    fn now(&self) -> ClockReading {
-        PhoneClock::now(self)
-    }
-}
 
 // What went wrong under a turn, for the app to report. None of it holds a word a person or a model wrote.
 #[derive(Clone, Debug, PartialEq)]
@@ -134,7 +122,7 @@ impl TurnFault {
 // The phone's store as one turn uses it: every write is held to the person whose turn it is, and what goes wrong is kept for the app to report.
 pub struct TurnStore {
     roadmaps: Arc<Roadmaps>,
-    clock: Box<dyn TurnClock>,
+    clock: Box<dyn Clock>,
     binding: Option<Binding>,
     faults: Vec<TurnFault>,
 }
@@ -142,7 +130,7 @@ pub struct TurnStore {
 impl TurnStore {
     pub fn new(
         roadmaps: Arc<Roadmaps>,
-        clock: Box<dyn TurnClock>,
+        clock: Box<dyn Clock>,
         binding: Option<Binding>,
     ) -> TurnStore {
         TurnStore {

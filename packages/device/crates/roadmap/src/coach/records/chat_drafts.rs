@@ -1,3 +1,4 @@
+use device_coach::asked::ChatDraft;
 use product_roadmap::ids::{StepId, TreeId};
 use sync_core::json::{Json, ObjectBuilder};
 
@@ -29,48 +30,6 @@ impl Chat {
     }
 }
 
-// What a person typed to Coach in one chat and has not sent, with the picture beside it. It holds their words, so it is never printed.
-#[derive(Clone, PartialEq, Eq)]
-pub struct ChatDraft {
-    text: String,
-    picture: Option<String>,
-}
-
-impl ChatDraft {
-    pub fn new(text: String, picture: Option<String>) -> ChatDraft {
-        ChatDraft { text, picture }
-    }
-
-    pub fn text(&self) -> &str {
-        &self.text
-    }
-
-    pub fn picture(&self) -> Option<&str> {
-        self.picture.as_deref()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.text.trim().is_empty() && self.picture.is_none()
-    }
-
-    // With what was typed after it in the same chat. A chat holds one picture, and that is the first.
-    pub fn followed_by(self, later: Option<&ChatDraft>) -> ChatDraft {
-        let Some(later) = later else {
-            return self;
-        };
-
-        let text = match (self.text.trim().is_empty(), later.text.trim().is_empty()) {
-            (true, _) => later.text.clone(),
-            (false, true) => self.text,
-            (false, false) => format!("{} {}", self.text, later.text),
-        };
-        ChatDraft {
-            text,
-            picture: self.picture.or_else(|| later.picture.clone()),
-        }
-    }
-}
-
 // The drafts of the chats about one roadmap and its steps, at most one of each. One this build cannot read stays in its row as it is.
 #[derive(Clone, Default, PartialEq)]
 pub struct ChatDrafts {
@@ -90,27 +49,28 @@ impl ChatDrafts {
     pub fn draft(&self, step: Option<&StepId>) -> Option<ChatDraft> {
         let mut rows = self.rows.iter().filter(|row| ChatDrafts::is_about(row, step));
 
-        rows.find_map(ChatDrafts::read)
+        rows.find_map(ChatDraft::from_row)
     }
 
     // The pictures they hold, by their ids.
     pub fn pictures(&self) -> Vec<String> {
-        let drafts = self.rows.iter().filter_map(ChatDrafts::read);
+        let drafts = self.rows.iter().filter_map(ChatDraft::from_row);
 
-        drafts.filter_map(|draft| draft.picture).collect()
+        drafts.filter_map(|draft| draft.picture().map(str::to_owned)).collect()
     }
 
     // With this in the place of what its chat held, or with nothing there.
     pub fn with_draft(mut self, step: Option<&StepId>, draft: Option<&ChatDraft>) -> ChatDrafts {
-        self.rows.retain(|row| !ChatDrafts::is_about(row, step) || ChatDrafts::read(row).is_none());
+        self.rows
+            .retain(|row| !ChatDrafts::is_about(row, step) || ChatDraft::from_row(row).is_none());
 
         if let Some(draft) = draft.filter(|draft| !draft.is_empty()) {
-            let row = ObjectBuilder::new().str("text", &draft.text);
+            let row = ObjectBuilder::new().str("text", draft.text());
             let row = match step {
                 Some(step) => row.str("step", step.as_str()),
                 None => row,
             };
-            let row = match &draft.picture {
+            let row = match draft.picture() {
                 Some(picture) => row.str("picture", picture),
                 None => row,
             };
@@ -126,13 +86,6 @@ impl ChatDrafts {
 
     fn is_about(row: &Json, step: Option<&StepId>) -> bool {
         row.get("step").and_then(Json::as_str) == step.map(StepId::as_str)
-    }
-
-    fn read(row: &Json) -> Option<ChatDraft> {
-        let text = row.get("text").and_then(Json::as_str)?;
-        let picture = row.get("picture").and_then(Json::as_str);
-
-        Some(ChatDraft::new(text.to_owned(), picture.map(str::to_owned)))
     }
 }
 
@@ -163,18 +116,5 @@ mod tests {
         assert!(changed.row() == Some(Json::parse(expected.as_bytes()).unwrap()));
         assert!(changed.draft(Some(&next)) == Some(draft("New words", None)));
         assert!(ChatDrafts::default().row().is_none());
-    }
-
-    #[test]
-    fn words_that_come_back_stand_before_those_typed_since() {
-        let asked = draft("Big task?", Some("photo-01"));
-        let blank = draft(" ", None);
-
-        assert!(asked.clone().followed_by(None) == asked);
-        assert!(asked.clone().followed_by(Some(&blank)) == asked);
-        let later = draft("Small task", Some("photo-02"));
-        let joined = draft("Big task? Small task", Some("photo-01"));
-        assert!(asked.followed_by(Some(&later)) == joined);
-        assert!(blank.followed_by(Some(&later)) == later);
     }
 }

@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 use std::slice;
-use std::sync::Arc;
 
 use device_coach::told::SeatKind;
 use product_gym::addresses::AppOrigin;
@@ -11,24 +10,21 @@ use product_gym::movement::Seeds;
 use product_gym::time::EpochMillis;
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::RowHash;
-use sync_core::id::{RecordId, ReplicaId};
+use sync_core::id::RecordId;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::order_key::OrderKey;
 use sync_replica::gestures::gesture::{Gesture, SaidChange, SaidId};
-use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::references::RecordName;
-use sync_replica::queue::value::Queue;
-use sync_replica::store::key::{Handle, RowSet};
-use sync_replica::views::view::{View, ViewKind, ViewPart, ViewSource};
 
+use crate::cases::Case;
 use crate::coach::ability::GymAbility;
 use crate::coach::answer::CoachAnswer;
 use crate::coach::profile::GymCoach;
 use crate::coach::refusal::Unanswered;
 use crate::coach::standing_gym::StandingGym;
 use crate::errors::Unreadable;
-use crate::records::{GymScope, GymView, HeldGym};
+use crate::records::{GymScope, HeldGym};
 use crate::seeds::SeedList;
 
 // One call of the abilities' cases, and the gym it is made in.
@@ -60,17 +56,7 @@ impl<'c> AbilityCase<'c> {
     }
 
     fn gym(&self) -> StandingGym<'c> {
-        let scope = GymScope::new().unwrap().scope().clone();
-        let row_set = RowSet::new(
-            Handle::new(&ReplicaId::new(&format!("rp_{}", "0".repeat(32))).unwrap()),
-            scope.clone(),
-            1,
-        );
-        let rows = self.records().iter();
-        let rows = rows.map(|row| ConfirmedRow::new(row_set.clone(), self.registry, row).unwrap());
-        let source = ViewSource::new(scope, ViewPart::Whole, rows.collect());
-        let queue = Queue::new(Vec::new());
-        let view = View::new(self.registry, ViewKind::Drawn, &source, &queue);
+        let view = Case::view(self.registry, self.records());
 
         let proposals = self.records().iter();
         let proposals = proposals.filter(|row| Self::text(row, "t") == GymScope::ROUTINE_PROPOSAL);
@@ -82,7 +68,7 @@ impl<'c> AbilityCase<'c> {
         let received: BTreeMap<RoutineProposalId, EpochMillis> = received.collect();
 
         let now = self.case.get("now").and_then(|now| now.as_number()?.safe_count()).unwrap();
-        let gym = HeldGym::new(GymView::new(Arc::new(view)), None);
+        let gym = HeldGym::new(view, None);
         StandingGym::new(gym, received, self.seeds, EpochMillis::new(now))
     }
 

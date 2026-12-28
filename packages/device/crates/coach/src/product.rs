@@ -2,7 +2,7 @@ use device_ai::ids::CallId;
 use device_ai::service::Picture;
 use device_ai::words::Words;
 
-use crate::call::{AbilityCall, AbilityResult};
+use crate::call::{AbilityCall, AbilityRefusal, AbilityResult};
 use crate::end::TurnEnd;
 
 // What a person asked, as it stands on their record while the turn runs, and as it goes back to them if nothing of it was taken.
@@ -157,12 +157,12 @@ pub enum ProductRule {
 
 // What the model may do in this product.
 pub trait Abilities {
-    // None where the rule lets the call through, or else one of the profile's codes.
+    // None where the rule lets the call through.
     fn check(
         &mut self,
         rule: ProductRule,
         call: &AbilityCall,
-    ) -> Result<Option<&'static str>, ProductFailure>;
+    ) -> Result<Option<AbilityRefusal>, ProductFailure>;
 
     // In one commit. The call of the service and the ability's own id name this run and no other, so what it writes can carry them.
     fn run(&mut self, call: &AbilityCall, asked_in: &CallId) -> Result<Ran, ProductFailure>;

@@ -90,7 +90,21 @@ async function openCard() {
 const tapAt = ({ x, y }) => phone(`input tap ${x} ${y}`);
 
 // Android 11 may put its own word about a keyboard above the card, which then stands so much lower.
-const inCard = ({ x, y }) => ({ x, y: sdk === 30 && !card().isFirst ? y + 106 : y });
+const isUnderAnother = () => sdk === 30 && !card().isFirst;
+const inCard = ({ x, y }) => ({ x, y: isUnderAnother() ? y + 106 : y });
+
+// There Android also folds the card at times, which then has no buttons, and a tap where they would be meets nothing. So
+// where nothing came of it the card is unfolded by its arrow and tapped once more.
+async function tapInCard(button, hasWorked) {
+  const mayBeFolded = isUnderAnother();
+  tapAt(inCard(button));
+  if (!mayBeFolded || (await within(10_000, hasWorked))) return;
+
+  console.log('         the card was folded, so it is unfolded and tapped again');
+  tapAt({ x: 289, y: 354 });
+  await sleep(1_000);
+  tapAt(inCard(button));
+}
 
 // From the start of the process to the card that Android was given, by the system's own record of both.
 function toldTimes() {
@@ -134,7 +148,7 @@ async function logWithoutTheApp() {
   await openCard();
   await walk.keepPicture('shade');
   await walk.say(isDead(), 'and stays dead while the shade is open');
-  tapAt(inCard(buttons.log));
+  await tapInCard(buttons.log, () => card()?.text.endsWith('Set 2'));
   await walk.say(await waitsFor(2), 'the card goes on to the second set');
   toldTimes();
   await walk.keepPicture('shade-after');
@@ -164,7 +178,7 @@ async function openFromTheCard() {
   await hideWorkout();
   await killProcess();
   await openCard();
-  tapAt(inCard(buttons.open));
+  await tapInCard(buttons.open, () => !isDead());
   await walk.say(await walk.shows('Set 3, current'), 'Open leads to the workout, which was hidden');
 
   await hideWorkout();
@@ -320,7 +334,7 @@ async function end() {
   await killProcess();
   await openCard();
   await walk.keepPicture('at-the-end');
-  tapAt(inCard(buttons.open));
+  await tapInCard(buttons.open, () => !isDead());
   await walk.tap('Finish');
   await walk.shows('Done');
   await walk.say((await within(WAIT, () => card() === null)) !== null, 'the notification goes with the workout');

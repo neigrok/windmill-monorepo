@@ -49,9 +49,53 @@ impl fmt::Debug for AbilityCall {
     }
 }
 
-// What an ability gave, for the model to read. A refusal is one of the profile's codes.
+// Why a call has no result: one of the profile's codes, and beside it what the rule that failed is about, by the id the model gave, and the place of the change at fault where the call asked for several.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AbilityRefusal {
+    code: Box<str>,
+    about: Option<Words>,
+    at: Option<usize>,
+}
+
+impl AbilityRefusal {
+    pub fn new(code: &str) -> AbilityRefusal {
+        AbilityRefusal {
+            code: code.into(),
+            about: None,
+            at: None,
+        }
+    }
+
+    pub fn with_about(self, about: &str) -> AbilityRefusal {
+        AbilityRefusal {
+            about: Some(Words::new(about.to_owned())),
+            ..self
+        }
+    }
+
+    pub fn with_place(self, at: usize) -> AbilityRefusal {
+        AbilityRefusal {
+            at: Some(at),
+            ..self
+        }
+    }
+
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
+    pub fn about(&self) -> Option<&str> {
+        self.about.as_ref().map(Words::as_str)
+    }
+
+    pub fn at(&self) -> Option<usize> {
+        self.at
+    }
+}
+
+// What an ability gave, for the model to read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AbilityResult {
     Done(Words),
-    Refused(&'static str),
+    Refused(AbilityRefusal),
 }
