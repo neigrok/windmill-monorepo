@@ -97,8 +97,8 @@ number, and the moment nobody waits for it any more.
   host's duty: the replica cannot tell an old credential from a new one. So what every answer is held to is one thing,
   the number of the request that is out: an answer to somebody who left writes nothing, a late *unauthenticated* does
   not end the session that came after it, and the end of a request that was given up is not the end of the next. An
-  answer that is in and not taken yet goes with its account likewise. Of a push the replica checks besides that it went
-  for the replica that is active.
+  answer that is in and not taken yet goes with its account likewise. The replica has a check of its own besides: a
+  push went for the replica that is active, and a hello was asked under the binding that stands.
 - Every deadline is compared, at each step, with the clock that counts sleep: a timer that never fired while the process
   was frozen loses nothing.
 - Behind, what is held is released and sent once, and no timer runs for a request that is still to be made. In front, a

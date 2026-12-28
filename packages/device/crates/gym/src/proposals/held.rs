@@ -11,7 +11,7 @@ use product_gym::time::EpochMillis;
 use sync_core::record::{Born, Register};
 use sync_core::row::Row;
 use sync_core::stamp::Stamp;
-use sync_replica::queries::arguments::ScopeNames;
+use sync_replica::queries::arguments::{ScopeNames, ScopePart};
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::records::RecordsQuery;
 use sync_replica_sqlite::function::LentStore;
@@ -49,7 +49,7 @@ impl HeldProposals {
 
         let names = gym.stored().names(GymScope::ROUTINE);
         let named = ScopeNames::new(GymScope::new()?.scope().clone(), names.clone());
-        let records = store.read(&RecordsQuery::new(named))?;
+        let records = store.read(&RecordsQuery::new(ScopePart::Named(named)))?;
         let rows = names.iter().filter_map(|name| records.row(name));
         let confirmed: Vec<&Row> = rows.collect();
 

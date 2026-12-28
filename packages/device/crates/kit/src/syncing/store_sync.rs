@@ -19,9 +19,10 @@ use sync_replica_sqlite::watch::Settled;
 use crate::errors::StoreError;
 use crate::syncing::orders::{AskId, Heard, Order, Question, Request, Stepped};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Asked {
-    Hello,
+    // With whose account and for which replica. A push names its replica itself.
+    Hello(Binding),
     Push,
 }
 
@@ -143,7 +144,7 @@ impl StoreSync {
             self.exchange = Exchange::Idle;
         }
         if let Exchange::Answered { asked, answer, .. } = &self.exchange {
-            let answered = now.engine.decide(now.answered(*asked, answer.clone()));
+            let answered = now.engine.decide(now.answered(asked, answer.clone()));
             return self.taken(answered, stepped);
         }
 
@@ -275,7 +276,7 @@ impl StoreSync {
         self.exchange = Exchange::Out {
             ask,
             asked: match &question {
-                Question::Hello => Asked::Hello,
+                Question::Hello => Asked::Hello(binding.clone()),
                 Question::Push(_) => Asked::Push,
             },
             until: moment.mono().saturating_add(StoreSync::millis(REQUEST_TIMEOUT)),
@@ -354,12 +355,13 @@ impl<'e> Now<'e> {
         })
     }
 
-    fn answered(&self, asked: Asked, answer: ServerAnswer) -> AskedRequest {
+    fn answered(&self, asked: &Asked, answer: ServerAnswer) -> AskedRequest {
         let app_version = self.app_version.into();
         match asked {
-            Asked::Hello => AskedRequest::Greeted {
+            Asked::Hello(asked_under) => AskedRequest::Greeted {
                 app_version,
                 answer,
+                asked_under: asked_under.clone(),
                 live: false,
             },
             Asked::Push => AskedRequest::PushAnswered {
