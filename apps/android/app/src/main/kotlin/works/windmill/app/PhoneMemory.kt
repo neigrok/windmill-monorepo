@@ -7,9 +7,7 @@ import works.windmill.shell.Appearance
 import works.windmill.shell.Room
 
 // What the app remembers of itself, in the phone's own file.
-class PhoneMemory(private val phone: PhoneDevice) : Memory {
-    private val lane = phone.Lane()
-
+class PhoneMemory(private val phone: PhoneDevice, private val lane: PhoneDevice.Lane) : Memory {
     override suspend fun read(): Opening {
         val shell = lane.ask { it.shell() }
         phone.tell(shell.turn)

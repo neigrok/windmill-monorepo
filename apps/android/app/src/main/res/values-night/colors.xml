@@ -2,4 +2,5 @@
 <resources>
     <color name="ground">#0B0B0C</color>
     <bool name="dark_symbols">false</bool>
+    <color name="gym_accent">#5FCDB4</color>
 </resources>

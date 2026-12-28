@@ -3,7 +3,9 @@ package works.windmill.gym.workout
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.MovementChange
@@ -51,14 +53,17 @@ class WorkoutWork(val store: WorkoutStore, private val scope: CoroutineScope) {
     var answer by mutableStateOf<Answer?>(null)
         private set
 
-    private var untold: Pair<String, Place>? = null
-    private var isTelling = false
+    private var untold: Told? = null
+
+    // Whether the store has yet to hear where the person is.
+    var isTelling by mutableStateOf(false)
+        private set
 
     fun start(routine: String?) = run(Act.Start(routine)) { store.start(routine) }
 
     fun perform(act: Act.Within, workout: String) = run(act) {
         when (act) {
-            is Act.Log -> store.log(workout, act.set)
+            is Act.Log -> store.log(workout, act.set, movesOn = false)
             is Act.Fix -> store.fix(workout, act.opened, act.lift, act.note)
             is Act.Delete -> store.delete(workout, act.set)
             is Act.Change -> store.change(workout, act.opened, act.plan)
@@ -73,17 +78,18 @@ class WorkoutWork(val store: WorkoutStore, private val scope: CoroutineScope) {
         }
     }
 
-    // Of several places passed on the way only the last is worth keeping.
-    fun tell(workout: String, place: Place) {
-        untold = workout to place
+    // Of what is passed on the way, by a finger that turns the pages or holds a key, only the last is worth keeping.
+    fun tell(workout: String, place: Place, dialled: NewSet?) {
+        untold = Told(workout, place, dialled)
         if (isTelling) return
 
         isTelling = true
         scope.launch {
             while (true) {
-                val (where, last) = untold ?: break
+                delay(Settles)
+                val last = untold ?: break
                 untold = null
-                store.keepPlace(where, last)
+                store.keepPlace(last.workout, last.place, last.dialled)
             }
             isTelling = false
         }
@@ -115,4 +121,10 @@ class WorkoutWork(val store: WorkoutStore, private val scope: CoroutineScope) {
     }
 
     data class Answer(val act: Act, val outcome: Outcome)
+
+    private class Told(val workout: String, val place: Place, val dialled: NewSet?)
+
+    private companion object {
+        val Settles = 300.milliseconds
+    }
 }

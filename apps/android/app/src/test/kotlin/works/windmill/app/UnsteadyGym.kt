@@ -22,6 +22,11 @@ fun phoneDevice(folder: File): PhoneDevice {
     }
 }
 
+// For a gym whose pages alone are looked at.
+object NothingOutside : GymOutside {
+    override suspend fun show(gym: GymMoment) = Unit
+}
+
 // A store that opens or not, and ends a write as it is told, whether it wrote or not.
 class UnsteadyGym(private val store: GymStore) : GymStore by store {
     var opens = true
@@ -47,7 +52,7 @@ class UnsteadyGym(private val store: GymStore) : GymStore by store {
     inner class InWorkout(private val moment: WorkoutMoment) : WorkoutMoment by moment {
         override suspend fun start(routine: String?) = ended { moment.start(routine) }
 
-        override suspend fun log(workout: String, set: NewSet) = ended { moment.log(workout, set) }
+        override suspend fun log(workout: String, set: NewSet, movesOn: Boolean) = ended { moment.log(workout, set, movesOn) }
 
         override suspend fun fix(workout: String, opened: LoggedSet, lift: Lift, note: String) =
             ended { moment.fix(workout, opened, lift, note) }
@@ -69,7 +74,8 @@ class UnsteadyGym(private val store: GymStore) : GymStore by store {
 
         override suspend fun keepMovement(change: MovementChange) = ended { moment.keepMovement(change) }
 
-        override suspend fun keepPlace(workout: String, place: Place) = ended { moment.keepPlace(workout, place) }
+        override suspend fun keepPlace(workout: String, place: Place, dialled: NewSet?) =
+            ended { moment.keepPlace(workout, place, dialled) }
 
         override suspend fun finish(workout: String) = ended { moment.finish(workout) }
 

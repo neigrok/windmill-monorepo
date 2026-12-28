@@ -55,6 +55,7 @@ internal class WorkoutPlace(
     val pages: WorkoutPages,
     val program: Program,
     val programWork: ProgramWork,
+    val notice: WorkoutNotice?,
     val snackbar: @Composable () -> Unit,
 ) {
     val work = workouts.work
@@ -83,12 +84,20 @@ internal class WorkoutPlace(
         }
 
         pages.openWorkout(under)
-        work.tell(under.id, Place(pages.open.movement, isHidden = false))
+        tellFrom(under, isHidden = false)
     }
 
     fun hide() {
-        workout?.let { work.tell(it.id, Place(open.movement, isHidden = true)) }
+        workout?.let { tellFrom(it, isHidden = true) }
         pages.hide()
+    }
+
+    private fun tellFrom(workout: Workout, isHidden: Boolean) {
+        val at = pages.open.movement
+        val rack = pages.open.racks[at]?.takeIf { it.number == workout.movement(at)?.current?.number }
+        val dialled = rack?.lift?.let { NewSet(checkNotNull(at), rack.number, it) }
+
+        work.tell(workout.id, Place(at, isHidden), dialled)
     }
 
     fun goBack() {
@@ -103,7 +112,12 @@ internal class WorkoutPlace(
 
     fun turnTo(movement: String) {
         pages.turnTo(movement)
-        workout?.let { work.tell(it.id, Place(movement, isHidden = false)) }
+        workout?.let { tellFrom(it, isHidden = false) }
+    }
+
+    fun dial(movement: String, rack: RackDraft?) {
+        pages.change(movement, rack)
+        workout?.let { tellFrom(it, isHidden = false) }
     }
 
     fun perform(act: Act.Within) {
@@ -166,15 +180,17 @@ internal fun RackPage(place: WorkoutPlace) {
                 onAdd = { pages.pick(Picking.Next) },
                 onEdit = { pages.editMovement(it.movement) },
             ),
-            onTurn = place::turnTo,
+            // The page also turns by itself, to where the person was led already.
+            onTurn = { if (it != open.movement) place.turnTo(it) },
             onFix = pages::fix,
-            onRack = pages::change,
+            onRack = place::dial,
             onLog = { movement, rack ->
                 val lift = rack.lift
                 val act = Act.Log(NewSet(movement.id, rack.number, lift ?: Lift(0.0, 0)))
                 if (lift == null) work.refuse(act, WorkoutRefusal.Lift) else place.perform(act)
             },
         ),
+        place.notice,
         // A sheet has it at its own foot.
         snackbar = if (open.isListing || open.set != null) ({}) else place.snackbar,
     )
@@ -203,13 +219,14 @@ private fun SheetsOver(workout: Workout, place: WorkoutPlace) {
         workout.movements,
         isBusy = work.underWay != null,
         ListActs(
-            onOpen = { pages.turnTo(it.id) },
+            onOpen = { place.turnTo(it.id) },
             onAdd = { pages.pick(Picking.Next) },
             onEdit = { pages.editMovement(it.movement) },
             onMove = { movement, to -> place.perform(Act.Move(movement, to)) },
             onRemove = { place.perform(Act.Remove(it.id)) },
             onClose = pages::closeList,
         ),
+        place.notice,
         place.snackbar,
     )
 
@@ -412,6 +429,10 @@ internal fun WorkoutAnswers(place: WorkoutPlace, snacks: SnackbarHostState, onSt
     }
 
     LaunchedEffect(place.workouts.isRead) { if (place.workouts.isRead) pages.look(place.workouts.open) }
+
+    val walkedTo = place.workout?.place?.movement
+    val isTelling = place.work.isTelling
+    LaunchedEffect(walkedTo, isTelling) { if (!isTelling) walkedTo?.let(pages::follow) }
 
     // Android may have ended the app between Finish and its answer. A workout that is open yet goes on.
     val finishing = pages.open.finished

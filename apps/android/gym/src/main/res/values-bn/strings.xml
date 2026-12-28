@@ -175,13 +175,16 @@
     <string name="not_started">শুরু হয়নি</string>
     <string name="note">নোট</string>
     <string name="note_too_long">এই নোটটি বেশি লম্বা। সেভ করতে ছোট করুন।</string>
+    <string name="nothing_logged">কিছু লগ করা হয়নি</string>
     <string name="nothing_logged_yet">এখনো কিছু লগ হয়নি</string>
+    <string name="notification_off">নোটিফিকেশন বন্ধ</string>
     <string name="of_this_workout">%1$s · এই ওয়ার্কআউট</string>
     <string name="one">একটি</string>
     <string name="one_dumbbell">একটি ডাম্বেল</string>
     <string name="one_mark_only">শুধু একটি দশমিক বিন্দু দিন।</string>
     <string name="one_of_all">%2$sটির মধ্যে %1$sটি</string>
     <string name="one_rep_short">এক রেপ কম</string>
+    <string name="open_from_outside">খুলুন</string>
     <string name="open_in_a_row">খোলা</string>
     <string name="open_plan">খোলা পরিকল্পনা</string>
     <string name="open_sets">খোলা</string>
@@ -192,6 +195,7 @@
     <string name="past_best">আগের সেরা %1$s (%2$s) ছাড়িয়ে গেছে</string>
     <string name="past_workouts_stay">আপনার আগের %1$s ওয়ার্কআউটগুলো লগে থেকে যায়।</string>
     <string name="personal_record">ব্যক্তিগত রেকর্ড</string>
+    <string name="pick_movement_in_app">অ্যাপে একটি ব্যায়াম বেছে নিন।</string>
     <string name="plan_of">পরিকল্পনা %1$s</string>
     <string name="planned_as">পরিকল্পনা %1$s</string>
     <string name="receipt_done">হয়ে গেছে</string>
@@ -210,6 +214,7 @@
     <string name="rest">বিশ্রাম</string>
     <string name="rest_changed">বিশ্রাম %1$s → %2$s</string>
     <string name="rest_of">বিশ্রাম %1$s</string>
+    <string name="rest_target">বিশ্রামের লক্ষ্য %1$s</string>
     <string name="routine">রুটিন</string>
     <string name="routine_changed_since">আপনি শুরু করার পর %1$s বদলেছে।</string>
     <string name="routine_gone">রুটিনটি আর আপনার প্রোগ্রামে নেই</string>
@@ -230,6 +235,7 @@
         <item quantity="other">সেট %1$s, লগ করা, %2$s কিলোগ্রাম, %3$s রেপ</item>
     </plurals>
     <string name="set_number">সেট %1$s</string>
+    <string name="set_of_all">%2$sটির মধ্যে সেট %1$s</string>
     <string name="set_planned">সেট %1$s, পরিকল্পিত, %2$s</string>
     <string name="sets">সেট</string>
     <plurals name="sets_of_all">
@@ -241,8 +247,11 @@
         <item quantity="one">%1$s মি.</item>
         <item quantity="other">%1$s মি.</item>
     </plurals>
+    <string name="show">দেখান</string>
+    <string name="show_on_lock_screen_question">ওয়ার্কআউটটা লক স্ক্রিনে দেখাব?</string>
     <string name="since_last_set">শেষ সেট থেকে</string>
     <string name="start">শুরু করুন</string>
+    <string name="start_named">%1$s শুরু করুন</string>
     <string name="start_workout">ওয়ার্কআউট শুরু করুন</string>
     <string name="swap_movement">ব্যায়াম বদলান</string>
     <string name="swap_named">%1$s বদলান</string>

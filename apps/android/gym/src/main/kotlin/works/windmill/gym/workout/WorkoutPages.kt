@@ -26,6 +26,9 @@ data class OpenWorkout(
     val isShown: Boolean = false,
     val movement: String? = null,
 
+    // The movement that the store last said the person is at. Where it says another one, a set was logged outside the app.
+    val followed: String? = null,
+
     // What was changed on the rack, by the movement it is for.
     val racks: Map<String, RackDraft> = emptyMap(),
     val plan: PlanDraft? = null,
@@ -118,6 +121,7 @@ class WorkoutPages(kept: OpenWorkout = OpenWorkout()) {
                 workout = workout.id,
                 isShown = true,
                 movement = workout.place.movement ?: workout.movements.firstOrNull()?.id,
+                followed = workout.place.movement,
             )
         }
     }
@@ -129,6 +133,13 @@ class WorkoutPages(kept: OpenWorkout = OpenWorkout()) {
 
     fun turnTo(movement: String?) {
         open = open.copy(movement = movement, isListing = false)
+    }
+
+    // To where the walk has gone on by itself. Whatever lies over the rack stays.
+    fun follow(movement: String?) {
+        if (movement == open.followed) return
+
+        open = open.copy(movement = movement ?: open.movement, followed = movement)
     }
 
     fun change(movement: String, rack: RackDraft?) {
@@ -217,7 +228,7 @@ class WorkoutPages(kept: OpenWorkout = OpenWorkout()) {
             is Act.Add -> showAlone(act.movement.id)
             is Act.Remove -> {
                 closePlan()
-                if (open.movement == act.movement) open = open.copy(movement = now?.movements?.firstOrNull { it.id != act.movement }?.id)
+                if (open.movement == act.movement) open = open.copy(movement = now?.place?.movement)
             }
             is Act.Move -> Unit
             is Act.KeepMovement -> closeForm()

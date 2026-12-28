@@ -82,6 +82,7 @@
   },
   {
     "android": "Open",
+    "name": "open_sets",
     "iphone": "planned-sets.open",
     "why": "A plan without a number of sets. The catalog’s own Open is what a button does."
   },
@@ -611,6 +612,76 @@
       "id": "Antara %1$@ dan %2$@ kg",
       "pt-BR": "Entre %1$@ e %2$@ kg",
       "ru": "От %1$@ до %2$@ кг"
+    }
+  },
+  {
+    "android": "Rest target %@",
+    "iphone": "Rest",
+    "why": "The words stand in the catalog of the iPhone’s widget, and the time follows them in the same line.",
+    "words": {
+      "bn": "বিশ্রামের লক্ষ্য %@",
+      "de": "Pausenvorgabe %@",
+      "es": "Descanso objetivo %@",
+      "fr": "Objectif de repos %@",
+      "id": "Target istirahat %@",
+      "pt-BR": "Meta de descanso %@",
+      "ru": "Отдых по плану %@"
+    }
+  },
+  {
+    "android": "Pick a movement in the app.",
+    "iphone": "Next movement",
+    "why": "The words stand in the catalog of the iPhone’s widget.",
+    "words": {
+      "bn": "অ্যাপে একটি ব্যায়াম বেছে নিন।",
+      "de": "Wähle eine Übung in der App.",
+      "es": "Elige un ejercicio en la app.",
+      "fr": "Choisis un exercice dans l’appli.",
+      "id": "Pilih gerakan di aplikasi.",
+      "pt-BR": "Escolha um exercício no app.",
+      "ru": "Выбери упражнение в приложении."
+    }
+  },
+  {
+    "android": "Nothing logged",
+    "iphone": "The workout changed. Check the current set.",
+    "why": "A notification says first that the set was not logged, and under it why.",
+    "words": {
+      "bn": "কিছু লগ করা হয়নি",
+      "de": "Nichts eingetragen",
+      "es": "No se registró nada",
+      "fr": "Rien n’a été noté",
+      "id": "Tidak ada yang dicatat",
+      "pt-BR": "Nada registrado",
+      "ru": "Ничего не записано"
+    }
+  },
+  {
+    "android": "Notification off",
+    "iphone": "This workout",
+    "why": "Only Android lets a person swipe the workout’s notification away.",
+    "words": {
+      "bn": "নোটিফিকেশন বন্ধ",
+      "de": "Mitteilung aus",
+      "es": "Notificación desactivada",
+      "fr": "Notification désactivée",
+      "id": "Notifikasi mati",
+      "pt-BR": "Notificação desligada",
+      "ru": "Уведомление выключено"
+    }
+  },
+  {
+    "android": "Show this workout on the lock screen?",
+    "iphone": "This workout",
+    "why": "Only Android asks before an app may show a notification.",
+    "words": {
+      "bn": "ওয়ার্কআউটটা লক স্ক্রিনে দেখাব?",
+      "de": "Auf dem Sperrbildschirm zeigen?",
+      "es": "¿Mostrar en la pantalla de bloqueo?",
+      "fr": "Afficher sur l’écran verrouillé ?",
+      "id": "Tampilkan di layar kunci?",
+      "pt-BR": "Mostrar na tela de bloqueio?",
+      "ru": "Показать на экране блокировки?"
     }
   }
 ]

@@ -13,6 +13,7 @@ import works.windmill.gym.routines.MovementChange
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.Program
 import works.windmill.gym.routines.Refusal
+import works.windmill.gym.routines.Routine
 import works.windmill.gym.routines.RoutineSave
 import works.windmill.gym.workout.Lift
 import works.windmill.gym.workout.LoggedSet
@@ -36,6 +37,9 @@ interface GymMoment {
     val workout: WorkoutMoment
     val log: LogMoment
 
+    // The one that was trained last, or the first there is. None without a routine.
+    val routineAtHand: Routine?
+
     suspend fun newRoutineId(): String?
 
     suspend fun newMovementId(): String?
@@ -52,7 +56,7 @@ interface WorkoutMoment {
 
     suspend fun start(routine: String?): GymEnd<WorkoutRefusal>
 
-    suspend fun log(workout: String, set: NewSet): GymEnd<WorkoutRefusal>
+    suspend fun log(workout: String, set: NewSet, movesOn: Boolean): GymEnd<WorkoutRefusal>
 
     suspend fun fix(workout: String, opened: LoggedSet, lift: Lift, note: String): GymEnd<WorkoutRefusal>
 
@@ -70,7 +74,7 @@ interface WorkoutMoment {
 
     suspend fun keepMovement(change: MovementChange): GymEnd<WorkoutRefusal>
 
-    suspend fun keepPlace(workout: String, place: Place): GymEnd<WorkoutRefusal>
+    suspend fun keepPlace(workout: String, place: Place, dialled: NewSet?): GymEnd<WorkoutRefusal>
 
     suspend fun finish(workout: String): GymEnd<WorkoutRefusal>
 
@@ -84,6 +88,11 @@ interface LogMoment : Log {
     suspend fun weigh(day: LocalDate, kg: Double): GymEnd<WorkoutRefusal>
 
     suspend fun deleteWeighIn(day: LocalDate): GymEnd<WorkoutRefusal>
+}
+
+// What shows of the gym outside the app: a notification, a tile, a shortcut.
+interface GymOutside {
+    suspend fun show(gym: GymMoment)
 }
 
 sealed interface AskedReceipt {
@@ -108,8 +117,9 @@ sealed interface GymEnd<out Why> {
     data object NotKnown : GymEnd<Nothing>
 }
 
-// The newest moment of the gym that was read. The program, the workout and the log all stand on it, so no screen shows two.
-class NewestGym(private val store: GymStore) {
+// The newest moment of the gym that was read. The program, the workout and the log all stand on it, so no screen shows two,
+// and what is outside the app follows it.
+class NewestGym(private val store: GymStore, private val outside: GymOutside) {
     var moment by mutableStateOf<GymMoment?>(null)
         private set
 
@@ -127,6 +137,7 @@ class NewestGym(private val store: GymStore) {
         val read = store.read() ?: return false
         moment = read
         isBehind = false
+        outside.show(read)
 
         return true
     }

@@ -106,7 +106,7 @@ class WorkoutPicturesTest {
         rack("rest-reached", day, rested = 130),
         rack("not-read", day, before = { it.unread += "leg-curl"; it.planned("leg-curl", SetTarget(8)) }, at = "leg-curl"),
         rack("first-time", day, before = { it.lastTime.clear(); it.planned("leg-curl", SetTarget(8)) }, at = "leg-curl"),
-        rack("nothing-chosen", day, before = { it.open = Workout("workout 1", null, it.time, null, emptyList(), front(null)) }),
+        rack("nothing-chosen", day, before = { it.open = Workout("workout 1", null, it.time, null, it.closesAt(it.time), emptyList(), front(null)) }),
         rack("no-longer-open", day, during = { it.open = null }),
         rack("unread", night, before = { it.open = null; it.isRead = false }) { act(hasText("Workout")) },
         rack("many-sets", small, before = { it.logged("back-squat", 9, "Single-Arm Half-Kneeling Landmine Press") }),
@@ -127,6 +127,20 @@ class WorkoutPicturesTest {
         rack("list-day", day, folder = "sheet") { act(startsWith("This workout")) },
         rack("list-german", german, folder = "sheet") { act(startsWith("Dieses Training")) },
         rack("list-text-200", largeText, folder = "sheet") { act(startsWith("This workout")) },
+
+        rack("list-off-night", night, folder = "sheet", notice = off) { act(startsWith("This workout")) },
+        rack("list-off-german", german, folder = "sheet", notice = off) { act(startsWith("Dieses Training")) },
+        rack("list-off-text-200", largeText, folder = "sheet", notice = off) { act(startsWith("This workout")) },
+
+        rack("question-night", night, notice = asked),
+        rack("question-day", day, notice = asked),
+        rack("question-german", german, notice = asked),
+        rack("question-text-200", largeText, notice = asked),
+        rack("question-small", small, notice = asked),
+        rack("question-on-its-side", onItsSide, notice = asked),
+        rack("question-nothing-chosen", day, notice = asked, before = {
+            it.open = Workout("workout 1", null, it.time, null, it.closesAt(it.time), emptyList(), front(null))
+        }),
 
         rack("next", day, folder = "next", before = ::twoLeft) { fromList("This workout", "Add movement") },
         rack("next-german", german, folder = "next", before = ::twoLeft) { fromList("Dieses Training", "Übung hinzufügen") },
@@ -163,6 +177,9 @@ class WorkoutPicturesTest {
     )
     private val pictures = Pictures(all)
 
+    private val asked get() = WorkoutNotice(isAsked = true, isOff = false, onAsked = {}, onShow = {}, onDecline = {})
+    private val off get() = WorkoutNotice(isAsked = false, isOff = true, onAsked = {}, onShow = {}, onDecline = {})
+
     private val estimated get() = Record(RecordKind.OneRepMax, "Back Squat", Lift(100.0, 5), 116.7, 114.0, LocalDate.of(2030, 6, 1))
     private val mostReps get() = Record(RecordKind.RepsAtLoad, "Chin-up", Lift(12.5, 10), 10.0, 8.0, LocalDate.of(2029, 12, 3))
 
@@ -172,7 +189,7 @@ class WorkoutPicturesTest {
     private fun WorkoutFake.begin(at: String = "back-squat", rested: Long = 97, isHidden: Boolean = false) {
         val movements = upper.lines.map { walked(it, if (it.movement == "back-squat") loggedSquats else emptyList()) }
         val began = time - Duration.ofSeconds(32 * 60 + 10)
-        open = Workout("workout 1", "Upper A", began, time - Duration.ofSeconds(rested), movements, Place(at, isHidden))
+        open = Workout("workout 1", "Upper A", began, time - Duration.ofSeconds(rested), closesAt(time), movements, Place(at, isHidden))
     }
 
     private fun WorkoutFake.replace(walked: WorkoutMovement) {
@@ -199,6 +216,7 @@ class WorkoutPicturesTest {
         at: String = "back-squat",
         rested: Long = 97,
         sameEverywhere: Boolean = true,
+        notice: WorkoutNotice? = null,
         before: (WorkoutFake) -> Unit = {},
         during: (WorkoutFake) -> Unit = {},
         lead: ComposeUiTest.() -> Unit = {},
@@ -222,7 +240,7 @@ class WorkoutPicturesTest {
                 store.begin(at, rested)
                 before(store)
             }
-            Room(program, store)
+            Room(program, store, notice)
         }
     }
 
@@ -303,7 +321,7 @@ class WorkoutPicturesTest {
     }
 
     @Composable
-    private fun Room(program: ProgramFake, store: WorkoutStore) {
+    private fun Room(program: ProgramFake, store: WorkoutStore, notice: WorkoutNotice? = null) {
         val fake = if (store is FinishedAs) store.store else store as WorkoutFake
         val scope = rememberCoroutineScope()
         val programWork = remember { ProgramWork(program, scope) }
@@ -313,6 +331,7 @@ class WorkoutPicturesTest {
             GymRoom(
                 menu = { IconButton(Design.drawable.exercise, "Gym", {}) },
                 Gym(program.program, programWork, Workouts(fake.open, work, fake.isRead, onKeep = {})),
+                notice,
             )
         }
     }
