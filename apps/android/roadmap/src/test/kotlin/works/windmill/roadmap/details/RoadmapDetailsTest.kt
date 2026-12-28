@@ -257,6 +257,19 @@ class RoadmapDetailsTest {
     }
 
     @Test
+    fun `a hue without a kind keeps its page through another colour, and words make a kind of it`() = inDetails {
+        tap("Kinds")
+        tap("Sky")
+        tap("Gold")
+        onNodeWithContentDescription("What belongs here?").assertIsDisplayed()
+
+        type("Learn", "Name")
+        goBack()
+        wait(seconds = 1)
+        assertEquals(Kind(Hue.Gold, "Learn"), about.kinds[1].kind)
+    }
+
+    @Test
     fun `only a kind that no step wears can be deleted, and six are all`() = inDetails {
         tap("Kinds")
         tap("Edit")
