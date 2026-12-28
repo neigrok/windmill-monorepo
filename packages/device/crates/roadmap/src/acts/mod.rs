@@ -28,5 +28,6 @@ pub mod recolor_steps;
 pub mod rename_roadmap;
 pub mod save_beside;
 pub mod save_step;
+pub mod scope_parts;
 pub mod write_guide;
 pub mod write_left;
