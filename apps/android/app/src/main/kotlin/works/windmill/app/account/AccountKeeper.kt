@@ -23,6 +23,7 @@ import works.windmill.app.PhoneDevice
 import works.windmill.app.syncing.Shown
 import works.windmill.core.AccountProgress
 import works.windmill.core.AccountTurn
+import works.windmill.core.AccountWaiting
 import works.windmill.core.Device
 import works.windmill.core.FirstHello
 import works.windmill.core.HelloAnswer
@@ -55,6 +56,7 @@ class AccountKeeper(
     private val doors = AccountDoors(network)
     private val ending = Mutex()
     private var carrying: Job? = null
+    private var leaving: Leaving? = null
 
     // Where the change of account came to rest, and none while it is under way.
     var progress by mutableStateOf<AccountProgress?>(null)
@@ -83,11 +85,27 @@ class AccountKeeper(
 
     fun turnAway(account: String) = carry { device, kept -> device.cancelSignIn(account, kept) }
 
-    fun leave(account: String) = carry { device, kept -> device.beginSignOut(account, kept) }
+    // Held for as long as the person sees that they are asked, and over with their answer. While the question stands no store asks a service for anything, so whoever goes without a word stays signed in, and the stores go on.
+    suspend fun askToLeave(account: String) {
+        val asked = Leaving()
+        leaving = asked
+        carry { device, kept -> device.beginSignOut(account, kept) }
 
-    fun answer(answer: LeaveAnswer) = carry { device, kept -> device.answerSignOut(answer, kept) }
+        try {
+            asked.isOver.await()
+        } finally {
+            if (leaving === asked) leaving = null
+            if (!asked.isOver.isCompleted && !asked.isAnswered) goOnAsBefore()
+        }
+    }
 
-    // Whoever is asked whether they leave stays, and whatever waits is tried again.
+    // Where more was made since it was counted, the person is asked once more, and the question is held on.
+    fun answer(answer: LeaveAnswer) {
+        leaving?.isAnswered = true
+        carry { device, kept -> device.answerSignOut(answer, kept) }
+    }
+
+    // Whatever waits is tried again.
     fun goOnAsBefore() = carry { device, kept -> device.resumeAccount(kept) }
 
     // Of all the sessions that the server is still to end. Asked as one ends, and as the network or the person comes back.
@@ -115,6 +133,11 @@ class AccountKeeper(
                 val waiting = Patience()
                 while (true) reached = onward(reached, waiting) ?: break
                 progress = reached
+
+                val isAsked = reached is AccountProgress.AsksToLeave
+                leaving?.isAnswered = false
+                if (!isAsked) leaving?.isOver?.complete(Unit)
+                if (isAsked && leaving == null) goOnAsBefore()
             } finally {
                 isKnown?.complete(Unit)
             }
@@ -159,7 +182,11 @@ class AccountKeeper(
         val answers = coroutineScope {
             hellos.map { hello -> async { HelloAnswer(hello.lane, withTimeoutOrNull(longest) { answer(hello, credential) }) } }.awaitAll()
         }
-        return say { device, kept -> device.hearFirstHellos(account, answers, kept) }
+        val reached = say { device, kept -> device.hearFirstHellos(account, answers, kept) }
+
+        // One that was refused is let go of at once, so that no start greets a service with it again.
+        if (reached == AccountProgress.Waits(AccountWaiting.CREDENTIAL)) vault.end(account)
+        return reached
     }
 
     private suspend fun answer(hello: FirstHello, credential: Credential): TimedAnswer? {
@@ -185,6 +212,12 @@ class AccountKeeper(
 
         delay(BETWEEN_LOOKS)
         return say { device, kept -> device.goOnWithAccount(kept) }
+    }
+
+    // One asking, for as long as somebody shows it.
+    private class Leaving {
+        val isOver = CompletableDeferred<Unit>()
+        var isAnswered = false
     }
 
     // Counts from the first time it is asked.

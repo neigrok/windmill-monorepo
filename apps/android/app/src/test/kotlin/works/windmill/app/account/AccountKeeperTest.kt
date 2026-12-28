@@ -3,10 +3,13 @@ package works.windmill.app.account
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -23,6 +26,7 @@ import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.PlainNetwork
 import works.windmill.app.syncing.ServicesOnLoopback
 import works.windmill.core.AccountProgress
+import works.windmill.core.AccountWaiting
 import works.windmill.core.CountedWork
 import works.windmill.core.Heard
 import works.windmill.core.JoinChoice
@@ -63,7 +67,7 @@ class AccountKeeperTest {
     }
 
     // The app of one process, without its screens.
-    private inner class App(network: Network, scope: CoroutineScope) {
+    private inner class App(network: Network, private val scope: CoroutineScope) {
         private val phone = phoneDevice(folder.root)
         val cleared = mutableListOf<LaneName>()
         val vault = SessionVault(File(folder.root, "sessions"), NoSeal) { throw AssertionError(it.word) }
@@ -80,6 +84,8 @@ class AccountKeeperTest {
             assertTrue(this.account.signIn(session(account)))
             return rests()
         }
+
+        fun leaves(account: String): Job = scope.launch(start = CoroutineStart.UNDISPATCHED) { this@App.account.askToLeave(account) }
 
         suspend fun rests(): AccountProgress = withTimeout(30_000) {
             while (account.progress == null) delay(20)
@@ -115,7 +121,7 @@ class AccountKeeperTest {
             assertEquals(AccountProgress.Rests, app.signsIn("John Doe"))
             until { services.pages() == 1 }
 
-            app.account.leave("John Doe")
+            app.leaves("John Doe")
             assertEquals(AccountProgress.AsksToLeave(NOTHING_WAITS), app.rests())
             app.account.answer(LeaveAnswer.KEEP)
             assertEquals(AccountProgress.Rests, app.rests())
@@ -136,7 +142,7 @@ class AccountKeeperTest {
             app.signsIn("John Doe")
             app.writes("Big task")
             until { services.pages() == 1 }
-            app.account.leave("John Doe")
+            app.leaves("John Doe")
             app.rests()
             app.account.answer(LeaveAnswer.KEEP)
             app.rests()
@@ -156,7 +162,7 @@ class AccountKeeperTest {
             val app = App(server, this)
             app.starts()
             app.signsIn("John Doe")
-            app.account.leave("John Doe")
+            app.leaves("John Doe")
             app.rests()
             server.isThere = false
             app.account.answer(LeaveAnswer.KEEP)
@@ -173,18 +179,88 @@ class AccountKeeperTest {
         }
 
     @Test
-    fun `whoever stays after the question is signed in as before`() = played { services, server ->
+    fun `whoever goes from the question without a word stays signed in, and the stores go on by themselves`() =
+        played { services, server ->
+            val app = App(server, this)
+            app.starts()
+            app.signsIn("John Doe")
+            val sheet = app.leaves("John Doe")
+            app.rests()
+            app.writes("Big task")
+            delay(500)
+            assertEquals(0, services.pages())
+
+            sheet.cancel()
+            until { services.pages() == 1 }
+            assertEquals(AccountProgress.Rests, app.rests())
+            assertEquals(listOf("John Doe"), app.vault.sessions()?.map(Session::account))
+        }
+
+    @Test
+    fun `what was made since the count is asked about again, and going from that question stays too`() =
+        played { services, server ->
+            val app = App(server, this)
+            app.starts()
+            app.signsIn("John Doe")
+            val sheet = app.leaves("John Doe")
+            app.rests()
+            app.writes("Big task")
+
+            app.account.answer(LeaveAnswer.DISCARD)
+            val asksAgain = app.rests() as AccountProgress.AsksToLeave
+            assertEquals(listOf(0uL, 1uL, 0uL), asksAgain.unsent.map(UnsentCount::changes))
+            assertTrue(sheet.isActive)
+
+            sheet.cancel()
+            until { services.pages() == 1 }
+            assertEquals("Big task", app.words())
+        }
+
+    @Test
+    fun `an answer stands though its sheet goes with the tap`() = played { _, server ->
         val app = App(server, this)
         app.starts()
         app.signsIn("John Doe")
-        app.account.leave("John Doe")
+        val sheet = app.leaves("John Doe")
         app.rests()
 
-        app.account.goOnAsBefore()
+        app.account.answer(LeaveAnswer.KEEP)
+        sheet.cancel()
+        until { app.vault.sessions()?.isEmpty() == true }
         assertEquals(AccountProgress.Rests, app.rests())
+    }
+
+    @Test
+    fun `a second tap on an answer says nothing more`() = played { _, server ->
+        val app = App(server, this)
+        app.starts()
+        app.signsIn("John Doe")
+        val sheet = app.leaves("John Doe")
+        app.rests()
+
+        app.account.answer(LeaveAnswer.KEEP)
+        app.account.answer(LeaveAnswer.KEEP)
+        assertEquals(AccountProgress.Rests, app.rests())
+        app.account.answer(LeaveAnswer.DISCARD)
+        assertEquals(AccountProgress.Rests, app.rests())
+        until { sheet.isCompleted && server.ended.isNotEmpty() && app.vault.ended().isEmpty() }
+        assertEquals(listOf<String?>("session of John Doe"), server.ended)
+    }
+
+    @Test
+    fun `a credential that is refused is let go of, and no start greets a service with it`() = played { _, server ->
+        val app = App(server, this)
+        app.starts()
         app.writes("Big task")
-        until { services.pages() == 1 }
-        assertEquals(listOf("John Doe"), app.vault.sessions()?.map(Session::account))
+        val refused = Session("John Doe", Credential("nobody's"), name = "John", email = "john@example.com")
+        assertTrue(app.account.signIn(refused))
+        assertEquals(AccountProgress.Waits(AccountWaiting.CREDENTIAL), app.rests())
+        assertEquals(emptyList<Session>(), app.vault.sessions())
+
+        val next = App(server, this)
+        next.starts()
+        assertEquals(AccountProgress.Rests, next.rests())
+        assertEquals("Big task", next.words())
     }
 
     @Test
