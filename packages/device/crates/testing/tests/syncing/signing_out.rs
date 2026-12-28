@@ -9,8 +9,10 @@ use product_journal::day::Day;
 use product_journal::page::Page;
 use sync_core::id::AccountId;
 use sync_replica::account_change::change::SignOutAnswer;
+use sync_replica::store::key::Table;
 use sync_replica_sqlite::keyed_table::{Entry, EntryWrite, KeyedTable};
 
+use crate::forgetting::tear;
 use crate::pages::Folder;
 use crate::whole_phone::{Services, WholePhone};
 
@@ -209,8 +211,50 @@ fn an_answer_that_comes_after_the_count_changes_nothing_and_brings_nothing_back(
             assert_eq!(phone.signs_in("John Doe"), rests);
             phone.comes_to_the_front();
             assert_eq!(services.counts(Lane::Gym), ["routine 1"]);
-            let is_kept = usize::from(answer == SignOutAnswer::Keep);
-            assert_eq!(routine_count(&phone), is_kept);
+            assert_eq!(routine_count(&phone), 1);
+        }
+    }
+}
+
+// A store lets go only of what its service gives again, so the count stands, and the answer is not asked for a second time.
+#[test]
+fn a_store_that_forgets_before_the_count_or_after_it_changes_nothing_of_the_question() {
+    for forgets_after_count in [true, false] {
+        for answer in [SignOutAnswer::Keep, SignOutAnswer::Discard] {
+            let services = Services::new();
+            let folder = Folder::new(&format!("forgot_{answer:?}_{forgets_after_count}"));
+            let mut phone = WholePhone::new(&folder, &services);
+            phone.signs_in("John Doe");
+            phone.makes_routine("Big day");
+            phone.comes_to_the_front();
+            phone.down = Some(Lane::Gym);
+            phone.makes_routine("Small day");
+
+            if !forgets_after_count {
+                tear(&folder, "gym", Table::ConfirmedRow);
+            }
+            let waiting = [
+                counted("roadmap", 0, 0),
+                counted("journal", 0, 0),
+                counted("gym", 1, 0),
+            ];
+            assert_eq!(asked(phone.leaves("John Doe")), waiting);
+            if forgets_after_count {
+                tear(&folder, "gym", Table::ConfirmedRow);
+            }
+            let rests = Progress::Stands(Standstill::Rests);
+            assert_eq!(phone.answers_to_leave(answer), rests);
+            phone.take_reports();
+
+            phone.down = None;
+            assert_eq!(phone.signs_in("John Doe"), rests);
+            phone.comes_to_the_front();
+            let names = match answer {
+                SignOutAnswer::Keep => vec!["Big day", "Small day"],
+                SignOutAnswer::Discard => vec!["Big day"],
+            };
+            assert_eq!(phone.shown()[1], names);
+            phone.take_reports();
         }
     }
 }

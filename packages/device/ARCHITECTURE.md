@@ -198,7 +198,7 @@ turn of Coach's asks anew at each of its writes, and a test winds.
     the seat still holds the account, every store is looked at again before a Discard, and work that came since is asked
     about; once the seat has left, it stays under the account's name.
   - **Nothing is asked of a service** from the count on until the sign-out is done or the person stays, and as little while a
-    refused sign-in is undone. What is out is given up before the count, and an answer that still comes changes nothing. The
+    refused sign-in is undone: nothing is sent, and nothing pulled. What is out is given up before the count, and an answer that still comes changes nothing. The
     service may have taken it all the same: a Discard is of what this phone holds, and no sentence may say more. The desk
     decides before every step whether the services may be asked. Whoever stays has all three stores go on by themselves.
   - A store that was left owes a clean-up. The phone takes down what it shows of that product outside the app, says so, and
