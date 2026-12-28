@@ -505,6 +505,10 @@ neither may hold anything that can fail: a conversion of ours for an argument, a
 hands over. Two kinds of call go round the entry: `max_page_bytes`, which is a
 constant, and the probe's that only hand values over.
 
+**Whoever holds an object in Kotlin lets go of it last.** The generated Kotlin does not guard one that was let go of:
+handing it over after its `destroy()` is a crash of the process and no exception, so `destroy()` stands in a `finally`
+behind the last call that takes it.
+
 A picture is an object that never changes: `HeldJournal` is the journal as it stood at one moment, and `HeldPages` its
 earlier pages, read in windows. `HeldGym` is the gym's routines and movements and the workout under way; a receipt is a value,
 for nothing is done over one. `HeldRoadmaps` is the list, `HeldRoadmap` one roadmap whose steps stay in Rust, and
