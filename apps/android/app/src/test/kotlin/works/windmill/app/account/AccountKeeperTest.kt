@@ -19,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import works.windmill.app.PhoneDevice
 import works.windmill.app.StoredJournal
 import works.windmill.app.WriteEnd
 import works.windmill.app.phoneDevice
@@ -71,8 +72,7 @@ class AccountKeeperTest {
     }
 
     // The app of one process, without its screens.
-    private inner class App(network: Network, private val scope: CoroutineScope) {
-        private val phone = phoneDevice(folder.root)
+    private inner class App(network: Network, private val scope: CoroutineScope, private val phone: PhoneDevice = phoneDevice(folder.root)) {
         val cleared = mutableListOf<LaneName>()
         val told = mutableListOf<AppEvent>()
         val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
@@ -271,6 +271,23 @@ class AccountKeeperTest {
         next.starts()
         assertEquals(AccountProgress.Rests, next.rests())
         assertEquals("Big task", next.words())
+    }
+
+    @Test
+    fun `a sign-in that a shut store held up can be tried again, and begins once the store opens`() = played { _, server ->
+        val gym = File(folder.newFolder("backed_up"), "gym.db")
+        gym.writeText("Original entity ".repeat(100))
+        val app = App(server, this, phoneDevice(folder.root) { })
+        val shut = AccountProgress.Shut(listOf(LaneName.GYM))
+        app.starts()
+        assertEquals(shut, app.rests())
+        assertEquals(shut, app.signsIn("John Doe"))
+        assertTrue(app.account.isJoining)
+
+        assertTrue(gym.delete())
+        app.account.tryAgain()
+        assertEquals(AccountProgress.Rests, app.rests())
+        assertEquals(Whose.Persons(Person("John", "john@example.com", isPaused = false)), app.account.whose)
     }
 
     @Test

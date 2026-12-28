@@ -164,7 +164,7 @@ fun KeptYou(signIn: SignInKeeper, pages: Pages, appearance: Appearance, onAppear
                 isUnderWay = account.progress == null,
                 onTryAgain = {
                     signIn.choose(AccountScreen.AUTH_PENDING, AccountAction.RETRY)
-                    account.goOnAsBefore()
+                    account.tryAgain()
                 },
                 onSignInAgain = {
                     signIn.choose(AccountScreen.AUTH_PENDING, AccountAction.SIGN_IN)

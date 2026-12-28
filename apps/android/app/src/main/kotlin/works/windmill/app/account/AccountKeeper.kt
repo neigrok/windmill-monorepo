@@ -87,7 +87,7 @@ class AccountKeeper(
     var whose by mutableStateOf<Whose?>(null)
         private set
 
-    // Somebody began to sign in, and no store has taken them in yet.
+    // Somebody began to sign in, and no store has taken them in yet. Where the stores do not say, it stands as it was.
     var isJoining by mutableStateOf(false)
         private set
 
@@ -113,6 +113,7 @@ class AccountKeeper(
         }
 
         isSigningIn = true
+        isJoining = true
         carry { device, kept -> device.beginSignIn(session.account, kept) }.join()
         return true
     }
@@ -154,8 +155,19 @@ class AccountKeeper(
         carry { device, kept -> device.answerSignOut(answer, kept) }
     }
 
+    // A sign-in that a shut store held up is one that no store heard of, so whoever is on their way in begins again.
+    fun tryAgain() {
+        if (!isJoining) return goOnAsBefore()
+
+        carry { device, kept ->
+            kept.lastOrNull()?.let { account -> device.beginSignIn(account, kept) } ?: device.resumeAccount(kept)
+        }
+    }
+
     // Whatever waits is tried again.
-    fun goOnAsBefore() = carry { device, kept -> device.resumeAccount(kept) }
+    fun goOnAsBefore() {
+        carry { device, kept -> device.resumeAccount(kept) }
+    }
 
     // Of all the sessions that the server is still to end. Asked as one ends, and as the network or the person comes back.
     fun endSessions() {
@@ -183,7 +195,7 @@ class AccountKeeper(
                 val waiting = Patience()
                 while (true) reached = onward(reached, waiting) ?: break
                 whose = whose()
-                isJoining = whose == Whose.Phones && vault.sessions().orEmpty().isNotEmpty()
+                if (whose != null) isJoining = whose == Whose.Phones && vault.sessions().orEmpty().isNotEmpty()
                 progress = reached
                 lastRest = reached
                 told(reached)
