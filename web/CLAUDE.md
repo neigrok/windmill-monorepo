@@ -97,6 +97,7 @@ node --test --test-concurrency=1 --test-timeout=120000 \
   test/products/roadmap/coach/roomCoach.corners.browser.test.js \
   test/products/roadmap/coach/roomProposals.browser.test.js \
   test/products/roadmap/identity/doors.replica.browser.test.js \
+  test/products/roadmap/folders/YourRoadmaps.folders.browser.test.js \
   test/products/roadmap/kept/KeptHere.browser.test.js
 ```
 
