@@ -117,10 +117,11 @@ internal fun WorkoutPage(
     isFinishing: Boolean,
     rules: RackRules,
     acts: WorkoutActs,
+    notice: WorkoutNotice?,
     snackbar: @Composable () -> Unit,
 ) {
     when (shown) {
-        is Shown.Open -> OpenPage(shown.workout, inFront, racks, isFinishing, rules, acts, snackbar)
+        is Shown.Open -> OpenPage(shown.workout, inFront, racks, isFinishing, rules, acts, notice, snackbar)
         Shown.Over -> ClosedPage(acts.onHide) {
             StatePage(StateSymbol.Gone, stringResource(R.string.workout_no_longer_open))
         }
@@ -156,8 +157,12 @@ private fun OpenPage(
     isFinishing: Boolean,
     rules: RackRules,
     acts: WorkoutActs,
+    notice: WorkoutNotice?,
     snackbar: @Composable () -> Unit,
 ) {
+    val question: (@Composable () -> Unit)? = notice?.takeIf { it.isAsked }?.let { asked ->
+        { NoticeQuestion(asked, Modifier.padding(horizontal = Space.side).padding(bottom = Space.close)) }
+    }
     val beside = onItsSide
     val width = if (beside) Modifier else Modifier.wrapContentWidth().widthIn(max = ColumnWidth)
 
@@ -168,10 +173,13 @@ private fun OpenPage(
             if (workout.movements.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     FirstMovement(acts.onMovement.onAdd, Modifier.align(Alignment.Center))
-                    Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { snackbar() }
+                    Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
+                        snackbar()
+                        question?.invoke()
+                    }
                 }
             } else {
-                Movements(workout, inFront, racks, rules, acts, beside, snackbar)
+                Movements(workout, inFront, racks, rules, acts, beside, question, snackbar)
             }
         }
     }
@@ -231,6 +239,7 @@ private fun Movements(
     rules: RackRules,
     acts: WorkoutActs,
     beside: Boolean,
+    question: (@Composable () -> Unit)?,
     snackbar: @Composable () -> Unit,
 ) {
     val movements = workout.movements
@@ -278,12 +287,19 @@ private fun Movements(
 
     if (beside) {
         Row(Modifier.fillMaxSize()) {
-            if (!isTyping) sets(Modifier.weight(1f).fillMaxHeight())
+            if (!isTyping) {
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    sets(Modifier.weight(1f))
+                    question?.let { Box(Modifier.navigationBarsPadding().padding(top = Space.close)) { it() } }
+                }
+            }
             rack(Modifier.weight(1f).fillMaxHeight())
         }
     } else {
         Column(Modifier.fillMaxSize()) {
             sets(Modifier.weight(1f).fillMaxWidth().padding(bottom = Space.close))
+            // While the keyboard is up the sets need the room.
+            if (!isTyping) question?.invoke()
             rack(Modifier)
         }
     }

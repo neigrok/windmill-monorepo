@@ -15,4 +15,5 @@
     <string name="start_anywhere">Start anywhere.</string>
     <string name="too_long_for_a_page">That’s too long for one page, so nothing was added.</string>
     <string name="write">Write</string>
+    <string name="write_tonight">Write tonight</string>
 </resources>

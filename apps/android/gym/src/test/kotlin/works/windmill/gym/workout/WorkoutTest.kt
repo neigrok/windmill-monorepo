@@ -1,8 +1,12 @@
 package works.windmill.gym.workout
 
 import android.content.ComponentName
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -50,6 +54,7 @@ import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
+import works.windmill.gym.GymWay
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
@@ -75,13 +80,26 @@ class WorkoutTest {
         RuntimeEnvironment.setQualifiers("en-w412dp-h839dp-mdpi")
     }
 
+    private var way by mutableStateOf<GymWay?>(null)
+    private var isAsked by mutableStateOf(false)
+    private var isOff by mutableStateOf(false)
+    private val noticed = mutableListOf<String>()
+
+    private fun notice() = WorkoutNotice(
+        isAsked,
+        isOff,
+        onAsked = { noticed += "asked" },
+        onShow = { noticed += "show" },
+        onDecline = { noticed += "decline" },
+    )
+
     private fun inRoom(steps: AndroidComposeUiTest<ComponentActivity>.(StateRestorationTester) -> Unit) =
         runAndroidComposeUiTest<ComponentActivity> {
             val restoration = StateRestorationTester(this)
             restoration.setContent {
                 CompositionLocalProvider(LocalHapticFeedback provides Touches()) {
                     WindmillTheme(Palette.Gym) {
-                        GymRoom(menu = {}, Gym(program.program, programWork, Workouts(store.open, work, store.isRead)))
+                        GymRoom(menu = {}, Gym(program.program, programWork, Workouts(store.open, work, store.isRead)), notice(), way) { way = null }
                     }
                 }
             }
@@ -111,6 +129,12 @@ class WorkoutTest {
 
     private fun AndroidComposeUiTest<ComponentActivity>.tapSymbol(says: String) {
         onNode(startsWith(says)).performClick()
+        waitForIdle()
+    }
+
+    // The store hears where the person is once they have stood still for a moment.
+    private fun AndroidComposeUiTest<ComponentActivity>.standStill() {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
         waitForIdle()
     }
 
@@ -171,6 +195,73 @@ class WorkoutTest {
     }
 
     @Test
+    fun `a set logged outside the app turns the page where the walk went on, and keeps what lies over it`() = inWorkout {
+        standStill()
+        tapSymbol("This workout")
+
+        val squat = store.open!!.movements.first()
+        val done = store.walked(squats, List(3) { LoggedSet("set $it", it + 1, Lift(100.0, 5)) }, squat.movement)
+        store.open = store.open!!.copy(movements = listOf(done) + store.open!!.movements.drop(1), place = Place("leg-curl", isHidden = false))
+        waitForIdle()
+
+        onNodeWithText("Add movement").assertExists()
+        onNodeWithContentDescription("2 of 3").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a person is asked once for the notification, and one that was swiped away can be shown again`() = inWorkout {
+        isAsked = true
+        waitForIdle()
+        onNodeWithText("Show this workout on the lock screen?").assertIsDisplayed()
+        tap("Show")
+        tapSymbol("Close")
+        assertEquals(listOf("asked", "show", "decline"), noticed)
+
+        isAsked = false
+        isOff = true
+        waitForIdle()
+        onNodeWithText("Show this workout on the lock screen?").assertDoesNotExist()
+        tapSymbol("This workout")
+        onNodeWithText("Notification off").assertIsDisplayed()
+        tap("Show")
+        assertEquals("show", noticed.last())
+    }
+
+    @Test
+    fun `a way from outside the app is followed once`() = inRoom {
+        way = GymWay.Start("no-routine")
+        waitForIdle()
+        assertNull(store.open)
+
+        way = GymWay.Start("legs")
+        waitForIdle()
+        onNode(startsWith("Set 1, current")).assertIsDisplayed()
+        val workout = store.open!!.id
+
+        // What asks for another workout is given the one that is under way, and starts none.
+        goBack()
+        way = GymWay.Start("arms")
+        waitForIdle()
+        onNode(startsWith("Set 1, current")).assertIsDisplayed()
+        assertEquals(workout, store.open!!.id)
+
+        goBack()
+        way = GymWay.OpenWorkout("workout of yesterday")
+        waitForIdle()
+        onNodeWithContentDescription("New routine").assertIsDisplayed()
+        way = GymWay.OpenWorkout(workout)
+        waitForIdle()
+        onNode(startsWith("Set 1, current")).assertIsDisplayed()
+
+        goBack()
+        onNodeWithText("The log").performClick()
+        way = GymWay.Routines
+        waitForIdle()
+        onNodeWithContentDescription("New routine").assertIsDisplayed()
+        assertNull(way)
+    }
+
+    @Test
     fun `what is typed on the rack outlives a hidden workout and the end of the app`() = inWorkout { restoration ->
         type("Load", "87.5")
         type("Reps", "3")
@@ -180,7 +271,9 @@ class WorkoutTest {
         restoration.emulateSaveAndRestore()
         tapSymbol("Workout time")
         onNode(startsWith("Log set, 87.5 kilograms, 3 reps")).assertIsDisplayed()
-        assertEquals(listOf(true, false), store.told.map { it.isHidden })
+        standStill()
+        assertEquals(NewSet("back-squat", 1, Lift(87.5, 3)), store.dialled)
+        assertEquals(false, store.told.last().isHidden)
     }
 
     @Test
@@ -447,7 +540,7 @@ class WorkoutTest {
             tap("Workout")
             onNodeWithText("Gym could not be read from this phone").assertIsDisplayed()
             onNodeWithText("Finish").assertDoesNotExist()
-            store.open = Workout("workout 9", null, store.time, null, listOf(store.walked(squats)), Place(null, isHidden = false))
+            store.open = Workout("workout 9", null, store.time, null, store.closesAt(store.time), listOf(store.walked(squats)), Place(null, isHidden = false))
             tap("Try again")
 
             onNodeWithText("Free workout").assertIsDisplayed()
@@ -458,7 +551,7 @@ class WorkoutTest {
     @Test
     fun `an open workout is in front as the app starts, on the movement it was left at, unless it was hidden`() {
         store.open = Workout(
-            "workout 9", "Legs", store.time, null, legs.lines.map { store.walked(it) }, Place("chin-up", isHidden = false),
+            "workout 9", "Legs", store.time, null, store.closesAt(store.time), legs.lines.map { store.walked(it) }, Place("chin-up", isHidden = false),
         )
         inRoom {
             onNodeWithContentDescription("3 of 3").assertIsDisplayed()
@@ -471,7 +564,7 @@ class WorkoutTest {
 
     @Test
     fun `an open workout without a movement asks for the first`() {
-        store.open = Workout("workout 9", null, store.time, null, emptyList(), Place(null, isHidden = false))
+        store.open = Workout("workout 9", null, store.time, null, store.closesAt(store.time), emptyList(), Place(null, isHidden = false))
         inRoom {
             onNodeWithText("Choose your first movement").assertIsDisplayed()
             tap("Add movement")

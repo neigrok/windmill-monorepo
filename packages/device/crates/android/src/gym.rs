@@ -184,6 +184,13 @@ impl HeldGym {
         })
     }
 
+    // The routine to begin with one tap, by its id: the one trained last, or the first of them. None where there is none.
+    pub fn routine_at_hand(&self) -> Result<Option<String>, FailureOut> {
+        FailureOut::or_read("gym.routine_at_hand", || {
+            self.0.shown().routine_at_hand().map(|routine| routine.id().as_str().to_owned())
+        })
+    }
+
     // Those whose name, or a name they went by, holds the words: all of them where there are none.
     pub fn movements(&self, words: String) -> Result<Vec<MovementOut>, FailureOut> {
         FailureOut::or_read("gym.movements", || {

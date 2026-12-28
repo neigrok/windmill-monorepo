@@ -15,4 +15,5 @@
     <string name="start_anywhere">যেকোনো জায়গা থেকে শুরু করুন।</string>
     <string name="too_long_for_a_page">এক পাতার জন্য এটা বেশি লম্বা, তাই কিছুই যোগ হয়নি।</string>
     <string name="write">লিখুন</string>
+    <string name="write_tonight">আজ রাতে লিখুন</string>
 </resources>

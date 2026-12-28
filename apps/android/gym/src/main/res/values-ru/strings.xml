@@ -195,13 +195,16 @@
     <string name="not_started">Не начато</string>
     <string name="note">Заметка</string>
     <string name="note_too_long">Заметка слишком длинная. Сократи её, чтобы сохранить.</string>
+    <string name="nothing_logged">Ничего не записано</string>
     <string name="nothing_logged_yet">Пока ничего не записано</string>
+    <string name="notification_off">Уведомление выключено</string>
     <string name="of_this_workout">%1$s · эта тренировка</string>
     <string name="one">Одна</string>
     <string name="one_dumbbell">Одна гантель</string>
     <string name="one_mark_only">Только один десятичный разделитель.</string>
     <string name="one_of_all">%1$s из %2$s</string>
     <string name="one_rep_short">не хватило одного</string>
+    <string name="open_from_outside">Открыть</string>
     <string name="open_in_a_row">свободно</string>
     <string name="open_plan">Свободный план</string>
     <string name="open_sets">Свободно</string>
@@ -212,6 +215,7 @@
     <string name="past_best">Прежний рекорд %1$s (%2$s)</string>
     <string name="past_workouts_stay">Твои прошлые тренировки «%1$s» остаются в журнале.</string>
     <string name="personal_record">Личный рекорд</string>
+    <string name="pick_movement_in_app">Выбери упражнение в приложении.</string>
     <string name="plan_of">план %1$s</string>
     <string name="planned_as">По плану %1$s</string>
     <string name="receipt_done">Готово</string>
@@ -232,6 +236,7 @@
     <string name="rest">Отдых</string>
     <string name="rest_changed">Отдых %1$s → %2$s</string>
     <string name="rest_of">отдых %1$s</string>
+    <string name="rest_target">Отдых по плану %1$s</string>
     <string name="routine">Комплекс</string>
     <string name="routine_changed_since">После начала тренировки изменилось: %1$s.</string>
     <string name="routine_gone">Этого комплекса больше нет в твоей программе</string>
@@ -254,6 +259,7 @@
         <item quantity="other">Подход %1$s, записан, %2$s кг, %3$s повторения</item>
     </plurals>
     <string name="set_number">Подход %1$s</string>
+    <string name="set_of_all">Подход %1$s из %2$s</string>
     <string name="set_planned">Подход %1$s, запланирован, %2$s</string>
     <string name="sets">Подходы</string>
     <plurals name="sets_of_all">
@@ -269,8 +275,11 @@
         <item quantity="many">%1$s мин</item>
         <item quantity="other">%1$s мин</item>
     </plurals>
+    <string name="show">Показать</string>
+    <string name="show_on_lock_screen_question">Показать на экране блокировки?</string>
     <string name="since_last_set">С последнего подхода</string>
     <string name="start">Начать</string>
+    <string name="start_named">Начать «%1$s»</string>
     <string name="start_workout">Начать тренировку</string>
     <string name="swap_movement">Заменить упражнение</string>
     <string name="swap_named">Заменить «%1$s»</string>

@@ -5,7 +5,7 @@ use product_gym::reads::last_time::LastTime;
 use product_gym::reads::prefill::Prefill;
 use product_gym::time::EpochMillis;
 use product_gym::values::{HeldLoad, RestSeconds, TargetReps};
-use product_gym::workout::{LoggedSet, NotedSet, NotedWorkout, Workout};
+use product_gym::workout::{LoggedSet, LoggedWorkout, NotedSet, NotedWorkout, Workout};
 use sync_replica_sqlite::function::LentStore;
 
 use crate::catalogue::Catalogue;
@@ -13,6 +13,7 @@ use crate::errors::ReadError;
 use crate::records::HeldGym;
 use crate::rest::RestPreference;
 use crate::workout::log::HeldLog;
+use crate::workout::rack_set::RackSet;
 use crate::workout::walk::Walk;
 
 // What a plan asks of a set: the load, none where nobody planned one and the movement was never lifted before, and the reps, none for as many as go.
@@ -59,6 +60,7 @@ pub struct WorkoutMovement {
     sets: Vec<NotedSet>,
     last_time: Option<LastTime>,
     rest: Option<RestSeconds>,
+    dialled: Option<RackSet>,
 }
 
 impl WorkoutMovement {
@@ -80,6 +82,21 @@ impl WorkoutMovement {
             sets: workout.movement_sets(id).into_iter().cloned().collect(),
             last_time: LastTime::new(id, workouts),
             rest: own_rest.or(preferred_rest),
+            dialled: None,
+        }
+    }
+
+    // With the next set as the person has changed it, where that is one of this movement.
+    pub fn with_dialled(
+        self,
+        dialled: Option<&RackSet>,
+        logged: &LoggedWorkout,
+    ) -> WorkoutMovement {
+        let own = dialled.filter(|set| *set.movement() == self.id && set.waits(logged));
+
+        WorkoutMovement {
+            dialled: own.cloned(),
+            ..self
         }
     }
 
@@ -128,15 +145,16 @@ impl WorkoutMovement {
         self.line.is_some() && self.sets.is_empty()
     }
 
-    // What the next set starts from.
-    pub fn prefill(&self) -> Prefill {
+    // The next set, with the numbers it starts from.
+    pub fn next_set(&self) -> RackSet {
+        if let Some(dialled) = &self.dialled {
+            return dialled.clone();
+        }
+
         let just_logged = self.sets.last().map(NotedSet::set);
-        Prefill::new(
-            self.sets.len(),
-            just_logged,
-            &self.targets(),
-            self.past_sets(),
-        )
+        let lifted = self.sets.len();
+        let start = Prefill::new(lifted, just_logged, &self.targets(), self.past_sets());
+        RackSet::new(self.id.clone(), lifted + 1, start.load(), start.reps())
     }
 
     // The sets still to lift, the current one first. There is always one: past its plan a movement goes on for as long as the lifter does.
@@ -218,11 +236,13 @@ impl OpenWorkout {
         catalogue: &Catalogue,
         preferred_rest: Option<RestSeconds>,
     ) -> OpenWorkout {
-        let walk = walk.beside(&workout.logged());
+        let logged = workout.logged();
+        let walk = walk.beside(&logged);
         let movements = walk
             .order()
             .iter()
-            .map(|id| WorkoutMovement::new(id, workout, workouts, catalogue, preferred_rest));
+            .map(|id| WorkoutMovement::new(id, workout, workouts, catalogue, preferred_rest))
+            .map(|movement| movement.with_dialled(walk.dialled(), &logged));
 
         OpenWorkout {
             workout: workout.workout().clone(),
@@ -258,6 +278,13 @@ impl OpenWorkout {
     // When the rest under way began, none before the first set.
     pub fn resting_since(&self) -> Option<EpochMillis> {
         self.last_set.as_ref().map(LoggedSet::completed_at)
+    }
+
+    // When it closes by itself, unless something is done in it before.
+    pub fn closes_at(&self) -> EpochMillis {
+        let last_activity = self.resting_since().unwrap_or(self.workout.started_at());
+
+        last_activity.after(Workout::STALE_AFTER)
     }
 
     // Whether they have put it out of their sight, which ends nothing.

@@ -65,6 +65,7 @@ internal fun WorkoutList(
     movements: List<WorkoutMovement>,
     isBusy: Boolean,
     acts: ListActs,
+    notice: WorkoutNotice?,
     snackbar: @Composable () -> Unit,
 ) = BottomSheet(isOpen, acts.onClose) {
     val list = rememberLazyListState()
@@ -108,6 +109,7 @@ internal fun WorkoutList(
             }
         }
         item("add") { ActRow(stringResource(R.string.add_movement), Design.drawable.add, RowPlace.Bare, acts.onAdd) }
+        if (notice?.isOff == true) item("notice") { NoticeOffRow(notice.onShow) }
     }
     snackbar()
 

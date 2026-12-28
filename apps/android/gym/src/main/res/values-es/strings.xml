@@ -185,13 +185,16 @@
     <string name="not_started">Sin empezar</string>
     <string name="note">Nota</string>
     <string name="note_too_long">Esta nota es demasiado larga. Acórtala para guardarla.</string>
+    <string name="nothing_logged">No se registró nada</string>
     <string name="nothing_logged_yet">Aún no hay nada registrado</string>
+    <string name="notification_off">Notificación desactivada</string>
     <string name="of_this_workout">%1$s · este entrenamiento</string>
     <string name="one">Una</string>
     <string name="one_dumbbell">Una mancuerna</string>
     <string name="one_mark_only">Solo un separador decimal.</string>
     <string name="one_of_all">%1$s de %2$s</string>
     <string name="one_rep_short">una por debajo</string>
+    <string name="open_from_outside">Abrir</string>
     <string name="open_in_a_row">libre</string>
     <string name="open_plan">Plan libre</string>
     <string name="open_sets">Libre</string>
@@ -202,6 +205,7 @@
     <string name="past_best">Supera %1$s (%2$s)</string>
     <string name="past_workouts_stay">Tus entrenamientos anteriores de %1$s se quedan en el registro.</string>
     <string name="personal_record">Récord personal</string>
+    <string name="pick_movement_in_app">Elige un ejercicio en la app.</string>
     <string name="plan_of">plan %1$s</string>
     <string name="planned_as">Previsto %1$s</string>
     <string name="receipt_done">Listo</string>
@@ -221,6 +225,7 @@
     <string name="rest">Descanso</string>
     <string name="rest_changed">Descanso %1$s → %2$s</string>
     <string name="rest_of">descanso %1$s</string>
+    <string name="rest_target">Descanso objetivo %1$s</string>
     <string name="routine">Rutina</string>
     <string name="routine_changed_since">%1$s cambió desde que empezaste.</string>
     <string name="routine_gone">Esa rutina ya no está en tu programa</string>
@@ -242,6 +247,7 @@
         <item quantity="other">Serie %1$s, registrada, %2$s kilogramos, %3$s repeticiones</item>
     </plurals>
     <string name="set_number">Serie %1$s</string>
+    <string name="set_of_all">Serie %1$s de %2$s</string>
     <string name="set_planned">Serie %1$s, prevista, %2$s</string>
     <string name="sets">Series</string>
     <plurals name="sets_of_all">
@@ -255,8 +261,11 @@
         <item quantity="many">%1$s min</item>
         <item quantity="other">%1$s min</item>
     </plurals>
+    <string name="show">Mostrar</string>
+    <string name="show_on_lock_screen_question">¿Mostrar en la pantalla de bloqueo?</string>
     <string name="since_last_set">Desde la última serie</string>
     <string name="start">Empezar</string>
+    <string name="start_named">Empezar %1$s</string>
     <string name="start_workout">Empezar entrenamiento</string>
     <string name="swap_movement">Cambiar ejercicio</string>
     <string name="swap_named">Cambiar %1$s</string>

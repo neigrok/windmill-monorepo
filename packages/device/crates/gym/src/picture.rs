@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use device_kit::acts::Held;
 use product_gym::movement::Seeds;
+use product_gym::routine::Routine;
 use product_gym::time::EpochMillis;
 use product_gym::workout::NotedWorkout;
 use sync_replica::queries::binding::BindingQuery;
@@ -58,6 +59,15 @@ impl GymPicture {
 
     pub fn program(&self) -> &Program {
         &self.program
+    }
+
+    // The routine to begin with one tap: the one trained last, or the first of them where the log names none.
+    pub fn routine_at_hand(&self) -> Option<&Routine> {
+        let routines = self.program.routines();
+        let last_trained =
+            self.logbook.as_ref().ok().and_then(|logbook| logbook.last_trained(routines));
+
+        last_trained.or(routines.all().first())
     }
 
     // None where no workout is open, and an error where nobody can say whether one is.
