@@ -369,7 +369,7 @@ nonisolated final class PageHeights: Sendable {
 
     if way.ends.last != end { self.way?.ends.append(end) }
     guard !way.glides && !YearProbe.wrong.contains("wrong=cut") || !YearProbe.wrong.contains("wrong=last") && phase == .idle && way.ends.contains(where: { abs($0 - stands) < 1 }) else { return false }
-    YearProbe.lift.append("CUT\(way.glides ? "-glide" : "")\(scroll.isTracking ? "T" : "")\(scroll.isDragging ? "D" : "")\(scroll.isDecelerating ? "R" : "")p\(scroll.panGestureRecognizer.state.rawValue)")
+    YearProbe.cuts(scroll, way.glides)
     if YearProbe.wrong.contains("wrong=rolls") { scroll.contentOffset.y = end } else { scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: end), animated: false) }
     return true
   }
