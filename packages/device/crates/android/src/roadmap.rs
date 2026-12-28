@@ -6,11 +6,15 @@ use device_app::roadmap::TypedStep;
 use device_app::turn::{Answer, End, Turn};
 use device_kit::acts::Held;
 use device_roadmap::acts::mark_step::StepMark;
-use device_roadmap::board::{Board, BoardColumn, BoardOrder, BoardQuery, BoardRow, QueryPart};
+use device_roadmap::board::{
+    Board, BoardColumn, BoardOrder, BoardQuery, BoardRow, OpenedRoadmap, QueryPart, Unlocks,
+};
+use device_roadmap::chosen_steps::ChosenSteps;
 use device_roadmap::errors::{Refusal, WordsError};
+use device_roadmap::found_line::FoundLine;
 use device_roadmap::list::{Listing, RoadmapList};
 use device_roadmap::losses::{Openers, OwnedRoadmap, StepLosses};
-use device_roadmap::open::{Asked, LegendRow, OpenRoadmap};
+use device_roadmap::open::{Asked, LegendRow, NewStepLanding, OpenRoadmap};
 use device_roadmap::read_plan::{LandingStep, PastedSteps, PlanCounts, ReadPlan};
 use product_roadmap::account::{Counts, OpeningStatus};
 use product_roadmap::errors::{Capacity, TextError};
@@ -65,6 +69,22 @@ impl Device {
         }
     }
 
+    // The one of them that is shown before a person chooses: the last that was open, or else the last changed.
+    pub fn first_roadmap(&self, roadmaps: Arc<HeldRoadmaps>) -> FirstRoadmapOut {
+        let (first, turn) = self.0.first_roadmap(&roadmaps.0);
+
+        FirstRoadmapOut {
+            id: first.map(TreeId::text),
+            turn: TurnOut::from(&turn),
+        }
+    }
+
+    pub fn keep_last_roadmap(&self, id: String) -> TurnOut {
+        let turn = TreeId::new(&id).map(|tree| self.0.keep_last_roadmap(tree));
+
+        TurnOut::from(&turn.unwrap_or_default())
+    }
+
     pub fn open_roadmap(&self, id: String) -> RoadmapReadOut {
         let Ok(tree) = TreeId::new(&id) else {
             return RoadmapReadOut {
@@ -116,15 +136,32 @@ impl Device {
         }
     }
 
+    // An id for a roadmap that a person begins to make. Made twice under it, the second is refused as taken.
+    pub fn mint_roadmap_id(&self, roadmaps: Arc<HeldRoadmaps>) -> RoadmapAnswerOut {
+        RoadmapAnswerOut::or_mistaken("roadmap.mint_roadmap_id", || {
+            Some(self.0.mint_roadmap_id(&roadmaps.0))
+        })
+    }
+
+    // The same for a step.
+    pub fn mint_step_id(&self, roadmap: Arc<HeldRoadmap>) -> RoadmapAnswerOut {
+        RoadmapAnswerOut::or_mistaken("roadmap.mint_step_id", || {
+            Some(self.0.mint_step_id(&roadmap.0))
+        })
+    }
+
     // Of a plan that was read, under the name typed or its own.
     pub fn create_roadmap(
         &self,
         roadmaps: Arc<HeldRoadmaps>,
+        id: String,
         plan: Arc<HeldPlan>,
         name: String,
     ) -> RoadmapAnswerOut {
         RoadmapAnswerOut::or_mistaken("roadmap.create", || {
-            Some(self.0.create_roadmap(&roadmaps.0, &plan.0, &name))
+            let tree = TreeId::new(&id).ok()?;
+
+            Some(self.0.create_roadmap(&roadmaps.0, tree, &plan.0, &name))
         })
     }
 
@@ -218,6 +255,14 @@ fn step_ids(steps: &[String]) -> Option<Vec<StepId>> {
 pub struct RoadmapsReadOut {
     // None where the roadmaps could not be read.
     pub roadmaps: Option<Arc<HeldRoadmaps>>,
+    pub turn: TurnOut,
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "FirstRoadmap")]
+pub struct FirstRoadmapOut {
+    // None where there is no roadmap.
+    pub id: Option<String>,
     pub turn: TurnOut,
 }
 
@@ -362,7 +407,27 @@ impl HeldRoadmap {
         FailureOut::or_read("roadmap.step", || {
             let step = StepId::new(&id).ok()?;
 
-            self.0.shown().row(&step).map(|row| BoardStepOut::from(&**row))
+            self.0.shown().row(&step).map(|row| BoardStepOut::new(row, None))
+        })
+    }
+
+    // The steps that wait for this one alone, which its completing unlocks.
+    pub fn unlocks(&self, step: String) -> Result<Vec<String>, FailureOut> {
+        FailureOut::or_read("roadmap.unlocks", || {
+            let step = StepId::new(&step).ok();
+            let row = step.and_then(|step| self.0.shown().row(&step));
+            let steps = row.and_then(|row| row.unlocks()).map(Unlocks::steps);
+
+            steps.unwrap_or_default().iter().map(|step| step.as_str().to_owned()).collect()
+        })
+    }
+
+    // The steps that were not there yet at an earlier moment.
+    pub fn steps_since(&self, earlier: Arc<HeldRoadmap>) -> Result<Vec<String>, FailureOut> {
+        FailureOut::or_read("roadmap.steps_since", || {
+            let steps = self.0.shown().steps_since(earlier.0.shown()).into_iter();
+
+            steps.map(|step| step.as_str().to_owned()).collect()
         })
     }
 
@@ -372,14 +437,13 @@ impl HeldRoadmap {
         })
     }
 
-    // Of the steps a new one is to follow, those it will wait for. It lands in Up next where there are none.
-    pub fn waits(&self, follows: Vec<String>) -> Result<Vec<BoardStepOut>, FailureOut> {
-        FailureOut::or_read("roadmap.waits", || {
+    // Where a new step will stand that follows these.
+    pub fn landing(&self, follows: Vec<String>) -> Result<NewStepLandingOut, FailureOut> {
+        FailureOut::or_read("roadmap.landing", || {
             let follows: Vec<StepId> =
                 follows.iter().filter_map(|step| StepId::new(step).ok()).collect();
-            let waits = self.0.shown().waits(&follows).into_iter();
 
-            waits.map(|row| BoardStepOut::from(&**row)).collect()
+            NewStepLandingOut::from(self.0.shown().landing(&follows))
         })
     }
 
@@ -461,90 +525,140 @@ impl From<BoardColumnName> for StepState {
     }
 }
 
-// A step as the Board shows it.
+// Where a step that is still to be made will stand, and the hue it begins with.
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "NewStepLanding")]
+pub struct NewStepLandingOut {
+    pub column: BoardColumnName,
+    pub hue: RoadmapHue,
+    // The names of the steps it will wait for.
+    pub waits: Vec<String>,
+}
+
+impl From<NewStepLanding> for NewStepLandingOut {
+    fn from(landing: NewStepLanding) -> Self {
+        NewStepLandingOut {
+            column: BoardColumnName::from(landing.state()),
+            hue: RoadmapHue::from(NewStepLanding::HUE),
+            waits: landing.waits().to_vec(),
+        }
+    }
+}
+
+// A step as a row of the Board shows it.
 #[derive(Debug, PartialEq, uniffi::Record)]
 #[uniffi(name = "BoardStep")]
 pub struct BoardStepOut {
     pub id: String,
     pub name: String,
-    pub icon: String,
     pub hue: RoadmapHue,
-    pub description: String,
     pub column: BoardColumnName,
+    // What Find holds, where the description says it and the name does not.
+    pub found: Option<FoundLineOut>,
+    pub unlocks: Option<StepUnlocksOut>,
+    pub opens: Option<OpenedRoadmapOut>,
+    // How many steps stand before a locked one, however far back.
+    pub steps_to_go: Option<u32>,
     // Epoch milliseconds, of a step that is done and whose time is known.
     pub completed_at: Option<u64>,
-    // Of a locked step alone.
-    pub needs: Option<StepNeedsOut>,
-    // The steps that wait for this one alone.
-    pub unlocks: Vec<String>,
-    pub opens: Option<OpenedRoadmapOut>,
     // Whether a person may complete or reset it. One that opens a roadmap is as done as that one.
     pub takes_mark: bool,
+    // It is all that the roadmap starts with, so its delete is refused.
+    pub is_kept: bool,
 }
 
-impl From<&BoardRow> for BoardStepOut {
-    fn from(row: &BoardRow) -> Self {
+impl BoardStepOut {
+    fn new(row: &BoardRow, found: Option<&FoundLine>) -> BoardStepOut {
         BoardStepOut {
             id: row.step().as_str().to_owned(),
             name: row.label().to_owned(),
-            icon: row.icon().to_owned(),
             hue: RoadmapHue::from(row.hue()),
-            description: row.description().to_owned(),
             column: BoardColumnName::from(row.state()),
+            found: found.map(FoundLineOut::from),
+            unlocks: row.unlocks().map(StepUnlocksOut::from),
+            opens: row.opens().map(OpenedRoadmapOut::from),
+            steps_to_go: row.needs().map(|needs| needs.to_go() as u32),
             completed_at: row.completed_at().map(|at| at.millis()),
-            needs: row.needs().map(|needs| StepNeedsOut {
-                first: needs.first().as_str().to_owned(),
-                first_name: needs.first_label().to_owned(),
-                others: needs.extra() as u32,
-                steps_to_go: needs.to_go() as u32,
-            }),
-            unlocks: row.unlocks().iter().map(|step| step.as_str().to_owned()).collect(),
-            opens: row.opens().map(|opened| OpenedRoadmapOut {
-                id: opened.tree().text(),
-                state: OpenedRoadmapState::from(opened.status()),
-                counts: opened.counts().map(RoadmapCountsOut::from),
-            }),
             takes_mark: row.takes_mark(),
+            is_kept: row.is_kept(),
         }
     }
 }
 
-// Why a step is locked: the first step it still follows, how many more, and how many stand before it however far back.
+// One line of a description, which begins shortly before the words that were looked for.
 #[derive(Debug, PartialEq, uniffi::Record)]
-#[uniffi(name = "StepNeeds")]
-pub struct StepNeedsOut {
-    pub first: String,
+#[uniffi(name = "FoundLine")]
+pub struct FoundLineOut {
+    pub before: String,
+    pub found: String,
+    pub after: String,
+}
+
+impl From<&FoundLine> for FoundLineOut {
+    fn from(line: &FoundLine) -> Self {
+        FoundLineOut {
+            before: line.before().to_owned(),
+            found: line.found().to_owned(),
+            after: line.after().to_owned(),
+        }
+    }
+}
+
+// The first of the steps that wait for one alone, and how many more there are.
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "StepUnlocks")]
+pub struct StepUnlocksOut {
     pub first_name: String,
     pub others: u32,
-    pub steps_to_go: u32,
+}
+
+impl From<&Unlocks> for StepUnlocksOut {
+    fn from(unlocks: &Unlocks) -> Self {
+        StepUnlocksOut {
+            first_name: unlocks.first_label().to_owned(),
+            others: unlocks.extra() as u32,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, uniffi::Record)]
 #[uniffi(name = "OpenedRoadmap")]
 pub struct OpenedRoadmapOut {
     pub id: String,
+    // None of one that the step owns, which is named as the step is, and of one the phone has not read.
+    pub title: Option<String>,
     pub state: OpenedRoadmapState,
     pub counts: Option<RoadmapCountsOut>,
+}
+
+impl From<&OpenedRoadmap> for OpenedRoadmapOut {
+    fn from(opened: &OpenedRoadmap) -> Self {
+        let state = match opened.status() {
+            OpeningStatus::Loaded if opened.loops_back() => OpenedRoadmapState::LoopsBack,
+            OpeningStatus::Loaded => OpenedRoadmapState::Here,
+            OpeningStatus::Unread => OpenedRoadmapState::OnItsWay,
+            OpeningStatus::Unknown => OpenedRoadmapState::NotKnown,
+            OpeningStatus::Dangling => OpenedRoadmapState::Gone,
+        };
+
+        OpenedRoadmapOut {
+            id: opened.tree().text(),
+            title: opened.title().map(str::to_owned),
+            state,
+            counts: opened.counts().map(RoadmapCountsOut::from),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, uniffi::Enum)]
 pub enum OpenedRoadmapState {
     Here,
+    // It leads back to the roadmap the step stands in, so neither is ever done.
+    LoopsBack,
     OnItsWay,
     // The phone does not know of it, which it may once it has heard of all.
     NotKnown,
     Gone,
-}
-
-impl From<OpeningStatus> for OpenedRoadmapState {
-    fn from(status: OpeningStatus) -> Self {
-        match status {
-            OpeningStatus::Loaded => OpenedRoadmapState::Here,
-            OpeningStatus::Unread => OpenedRoadmapState::OnItsWay,
-            OpeningStatus::Unknown => OpenedRoadmapState::NotKnown,
-            OpeningStatus::Dangling => OpenedRoadmapState::Gone,
-        }
-    }
 }
 
 // How Up next and Locked are ordered. Done is always the last completed first.
@@ -629,7 +743,20 @@ impl HeldBoard {
             let column = self.0.column(StepState::from(column));
             let rows = column.window(first as usize, count as usize).iter();
 
-            rows.map(|row| BoardStepOut::from(&**row)).collect()
+            rows.map(|row| BoardStepOut::new(row, self.0.found(row).as_ref())).collect()
+        })
+    }
+
+    // The steps ticked, or all that this Board shows but for those.
+    pub fn chosen(
+        &self,
+        steps: Vec<String>,
+        is_all_but: bool,
+    ) -> Result<Arc<HeldChoice>, FailureOut> {
+        FailureOut::or_read("roadmap.chosen", || {
+            let ticked = steps.iter().filter_map(|step| StepId::new(step).ok()).collect();
+
+            Arc::new(HeldChoice(self.0.chosen(&ticked, is_all_but)))
         })
     }
 
@@ -644,6 +771,43 @@ impl HeldBoard {
                 index: index as u32,
             })
         })
+    }
+}
+
+// The steps of a Board that a person has chosen. They stay here until something is done to them.
+#[derive(uniffi::Object)]
+pub struct HeldChoice(ChosenSteps);
+
+#[uniffi::export]
+impl HeldChoice {
+    pub fn shape(&self) -> Result<ChoiceShapeOut, FailureOut> {
+        FailureOut::or_read("roadmap.choice_shape", || ChoiceShapeOut::from(&self.0))
+    }
+
+    // Their ids, for an act or for what would go with them.
+    pub fn steps(&self) -> Result<Vec<String>, FailureOut> {
+        FailureOut::or_read("roadmap.choice_steps", || {
+            self.0.steps().iter().map(|step| step.as_str().to_owned()).collect()
+        })
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "ChoiceShape")]
+pub struct ChoiceShapeOut {
+    pub count: u32,
+    pub is_everything: bool,
+    // Each hue that one of them wears, once.
+    pub hues: Vec<RoadmapHue>,
+}
+
+impl From<&ChosenSteps> for ChoiceShapeOut {
+    fn from(chosen: &ChosenSteps) -> Self {
+        ChoiceShapeOut {
+            count: chosen.steps().len() as u32,
+            is_everything: chosen.is_everything(),
+            hues: chosen.hues().iter().copied().map(RoadmapHue::from).collect(),
+        }
     }
 }
 
@@ -768,10 +932,17 @@ impl HeldPlan {
         FailureOut::or_read("roadmap.plan_is_named", || self.0.is_named(&name))
     }
 
-    // The first of its steps under the name typed so far, which the very first one may take.
-    pub fn first_steps(&self, name: String, count: u32) -> Result<Vec<LandingStepOut>, FailureOut> {
+    // What there is of the steps asked for, under the name typed so far, which the very first one may take.
+    pub fn window(
+        &self,
+        name: String,
+        first: u32,
+        count: u32,
+    ) -> Result<Vec<LandingStepOut>, FailureOut> {
         FailureOut::or_read("roadmap.plan_steps", || {
-            self.0.first_steps(&name, count as usize).iter().map(LandingStepOut::from).collect()
+            let steps = self.0.window(&name, first as usize, count as usize);
+
+            steps.iter().map(LandingStepOut::from).collect()
         })
     }
 }
@@ -896,6 +1067,8 @@ impl From<&Openers> for OpenersOut {
 #[derive(uniffi::Record)]
 #[uniffi(name = "TypedStep")]
 pub struct TypedStepIn {
+    // One that was minted for it.
+    pub id: String,
     pub name: String,
     pub description: String,
     pub hue: RoadmapHue,
@@ -907,6 +1080,7 @@ impl TypedStepIn {
         let follows = step_ids(&self.follows)?;
 
         Some(TypedStep::new(
+            StepId::new(&self.id).ok()?,
             self.name,
             self.description,
             Hue::from(self.hue),
@@ -1017,7 +1191,9 @@ impl From<Capacity> for RoadmapPartOut {
 #[uniffi(name = "RoadmapRefusal")]
 pub enum RoadmapRefusalOut {
     StepGone { step: String },
+    // What was made under the id before stands, or was deleted since.
     StepTaken { step: String },
+    RoadmapTaken { id: String },
     // It is as done as the roadmap it opens, and takes no mark.
     OpensRoadmap { step: String },
     // The steps are all that the roadmap starts with, and it keeps one.
@@ -1044,6 +1220,7 @@ impl From<&Refusal> for RoadmapRefusalOut {
             Refusal::Taken(step) => RoadmapRefusalOut::StepTaken {
                 step: step.as_str().to_owned(),
             },
+            Refusal::TakenRoadmap(tree) => RoadmapRefusalOut::RoadmapTaken { id: tree.text() },
             Refusal::OpensRoadmap(step) => RoadmapRefusalOut::OpensRoadmap {
                 step: step.as_str().to_owned(),
             },
@@ -1227,7 +1404,13 @@ mod tests {
             let started = Instant::now();
             let plan = read_plan(format!("# Roadmap of {steps}\n\n{lines}")).unwrap();
             let read = started.elapsed();
-            let answer = device.create_roadmap(list(), plan, String::new());
+            let RoadmapEndOut::Done {
+                made: MadeOut::Roadmap { id },
+            } = device.mint_roadmap_id(list()).end
+            else {
+                panic!("no id was minted");
+            };
+            let answer = device.create_roadmap(list(), id, plan, String::new());
             println!(
                 "a plan of {steps} read in {read:?}, made in {:?}",
                 started.elapsed()

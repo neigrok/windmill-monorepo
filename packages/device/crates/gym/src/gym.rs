@@ -9,15 +9,13 @@ use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::acts::{GymAct, MintId, RunAct};
-use crate::catalogue::{Catalogue, ReadCatalogue};
-use crate::errors::{Found, Refused, Unreadable};
+use crate::errors::{Refused, Unreadable};
+use crate::picture::{GymPicture, ReadGym};
 use crate::records::GymScope;
-use crate::routines::{Program, ReadProgram};
 use crate::seeds::SeedList;
-use crate::workout::open::{OpenWorkout, ReadOpenWorkout};
 use crate::workout::receipt::{ReadReceipt, WorkoutReceipt};
 
-// The gym of a phone: its routines and movements, over a store of their own.
+// The gym of a phone: its routines, its movements and its workouts, over a store of their own.
 pub struct Gym {
     store: ProductStore,
     seeds: Seeds,
@@ -40,20 +38,11 @@ impl Gym {
         &self.store
     }
 
-    pub fn program(&self) -> Result<Observed<Result<Held<Program>, Unreadable>>, StoreError> {
-        self.store.read(ReadProgram::new(&self.seeds))
-    }
-
-    pub fn catalogue(&self) -> Result<Observed<Result<Catalogue, Unreadable>>, StoreError> {
-        self.store.read(ReadCatalogue::new(&self.seeds))
-    }
-
-    // The workout a person is in at a moment, if they are in one.
-    pub fn open_workout(
+    pub fn picture(
         &self,
         now: EpochMillis,
-    ) -> Result<Observed<Found<OpenWorkout>>, StoreError> {
-        self.store.read(ReadOpenWorkout::new(&self.seeds, now))
+    ) -> Result<Observed<Result<Held<GymPicture>, Unreadable>>, StoreError> {
+        self.store.read(ReadGym::new(&self.seeds, now))
     }
 
     // None where the workout is not over, or not there.
@@ -61,7 +50,7 @@ impl Gym {
         &self,
         id: &WorkoutId,
         now: EpochMillis,
-    ) -> Result<Observed<Found<WorkoutReceipt>>, StoreError> {
+    ) -> Result<Observed<Result<Option<WorkoutReceipt>, Unreadable>>, StoreError> {
         self.store.read(ReadReceipt::new(&self.seeds, id.clone(), now))
     }
 
@@ -112,7 +101,6 @@ mod tests {
     use product_gym::movement::{Equipment, LoadCount, Loading, Pattern};
     use product_gym::plan::{PlanEntry, SetTarget, Targets};
     use product_gym::plan_edit::PlanEditRefusal;
-    use product_gym::proposal::LineChange;
     use product_gym::reads::plan_changes::PlanOffer;
     use product_gym::routine::Routine;
     use product_gym::values::{HeldLoad, Name, RestSeconds, TargetReps};
@@ -127,9 +115,12 @@ mod tests {
     use super::*;
     use crate::movement_edit::{MovementEdit, NewMovement};
     use crate::routine_save::{RoutineSave, StagedMovement};
+    use crate::routines::Program;
     use crate::workout::acts::WorkoutAct;
     use crate::workout::edit::WorkoutEdit;
-    use crate::workout::sets::{NewSet, SetFix};
+    use crate::workout::open::OpenWorkout;
+    use crate::workout::receipt::LineRevision;
+    use crate::workout::sets::{NewSet, SetFix, SetValues};
 
     struct Phone {
         root: PathBuf,
@@ -191,42 +182,47 @@ mod tests {
             self.act(GymAct::InWorkout(id.clone(), act))
         }
 
+        // The set that waits on the rack, or the first of a movement that is not there yet.
         fn log_set(&self, id: &WorkoutId, movement: &str, kg: f64) -> Outcome<Refused, Unreadable> {
             let movement = MovementId::new(movement).unwrap();
+            let open = self.open_workout();
+            let on_rack = open.iter().flat_map(OpenWorkout::movements);
+            let waiting = on_rack.filter(|shown| *shown.id() == movement);
+            let number = waiting.map(|shown| shown.ahead()[0].number()).next().unwrap_or(1);
+
             let load = HeldLoad::new(kg).unwrap();
-            let set = NewSet::new(movement, load, 5).unwrap();
+            let set = NewSet::new(movement, number, load, 5).unwrap();
             self.in_workout(id, WorkoutAct::LogSet(set))
         }
 
         fn edit(&self, id: &WorkoutId, edit: WorkoutEdit) -> Outcome<Refused, Unreadable> {
-            let seen = self.open_workout().unwrap().plan().cloned();
-            self.in_workout(id, WorkoutAct::Edit { seen, edit })
+            self.in_workout(id, WorkoutAct::Edit { edit, made: None })
+        }
+
+        // A movement's line as the rack shows it.
+        fn seen(&self, movement: &str) -> PlanEntry {
+            let open = self.open_workout().unwrap();
+            let mut on_rack = open.movements().iter();
+            let shown = on_rack.find(|shown| shown.id().as_str() == movement).unwrap();
+            shown.line().unwrap().clone()
         }
 
         fn open_workout(&self) -> Option<OpenWorkout> {
-            let read = self.gym.open_workout(EpochMillis::new(self.now)).unwrap();
-            match read.into_parts().0 {
-                Found::Here(open) => Some(open.shown().clone()),
-                Found::Nothing => None,
-                Found::Unreadable(unreadable) => panic!("{unreadable:?}"),
-            }
+            self.held().shown().workout().unwrap().cloned()
         }
 
         fn receipt(&self, id: &WorkoutId) -> Option<WorkoutReceipt> {
             let read = self.gym.receipt(id, EpochMillis::new(self.now)).unwrap();
-            match read.into_parts().0 {
-                Found::Here(receipt) => Some(receipt.shown().clone()),
-                Found::Nothing => None,
-                Found::Unreadable(unreadable) => panic!("{unreadable:?}"),
-            }
+            read.into_parts().0.unwrap()
         }
 
-        fn held(&self) -> Held<Program> {
-            self.gym.program().unwrap().into_parts().0.unwrap()
+        fn held(&self) -> Held<GymPicture> {
+            let read = self.gym.picture(EpochMillis::new(self.now)).unwrap();
+            read.into_parts().0.unwrap()
         }
 
         fn program(&self) -> Program {
-            self.held().shown().clone()
+            self.held().shown().program().clone()
         }
 
         fn routine_names(&self) -> Vec<String> {
@@ -310,12 +306,11 @@ mod tests {
         assert_eq!(phone.act(delete.clone()), Outcome::Done(()));
         assert_eq!(phone.routine_names(), ["Big day", "Other day"]);
 
-        let shown = phone.gym.program().unwrap();
+        let shown = phone.gym.picture(EpochMillis::new(phone.now)).unwrap();
         let again = phone.gym.act(phone.plan(), delete).unwrap();
         assert_eq!(again.outcome(), Outcome::Done(()));
         assert!(!again.outdates(shown.watch()));
 
-        // It can still be undone, and the ones that are shown can be put in order meanwhile.
         let order = vec![other.id().clone(), big.id().clone()];
         assert_eq!(phone.act(GymAct::ReorderRoutines(order)), Outcome::Done(()));
         assert_eq!(phone.routine_names(), ["Other day", "Big day"]);
@@ -329,25 +324,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn an_act_outdates_only_what_shows_what_it_changed() {
-        let phone = Phone::new("outdated");
-        let program = phone.gym.program().unwrap();
-        let catalogue = phone.gym.catalogue().unwrap();
-
-        let id = phone.gym.mint_routine_id(phone.plan()).unwrap();
-        let routine = Routine::new(id, Name::new("Big day"), vec![line("back-squat")]);
-        let save = GymAct::SaveRoutine(RoutineSave::new(None, routine, vec![]));
-        let saved = phone.gym.act(phone.plan(), save).unwrap();
-        assert!(saved.outdates(program.watch()));
-        assert!(!saved.outdates(catalogue.watch()));
-
-        let id = phone.gym.mint_movement_id(phone.plan()).unwrap();
-        let bar = Loading::new(Equipment::Barbell, 1).unwrap();
-        let press = NewMovement::new(id, "Big press", Pattern::Press, bar, None).unwrap();
-        let added = phone.gym.act(phone.plan(), GymAct::AddMovement(press)).unwrap();
-        assert!(added.outdates(catalogue.watch()));
-    }
     #[test]
     fn a_workout_killed_in_the_middle_is_found_again_whole() {
         let mut phone = Phone::new("killed");
@@ -412,6 +388,9 @@ mod tests {
         let open = Outcome::Refused(Refused::WorkoutOpen(first.clone()));
         assert_eq!(phone.act(GymAct::StartWorkout(None)), open);
 
+        let gone = RoutineId::new("small-day").unwrap();
+        let absent = Outcome::Refused(Refused::Gone(RecordRef::Routine(gone.clone())));
+
         // It closes itself at its last set, and what was left in it is where the next one starts from.
         phone.now += Workout::STALE_AFTER.as_millis() as u64;
         assert_eq!(phone.open_workout(), None);
@@ -421,6 +400,7 @@ mod tests {
             EpochMillis::new(5000)
         );
 
+        assert_eq!(phone.act(GymAct::StartWorkout(Some(gone))), absent);
         let second = phone.start(None);
         assert_ne!(second, first);
         assert_eq!(
@@ -432,22 +412,6 @@ mod tests {
             open.movements()[0].prefill().load(),
             HeldLoad::new(80.0).unwrap()
         );
-    }
-
-    #[test]
-    fn a_set_whose_deletion_can_still_be_undone_keeps_its_workout_open() {
-        let mut phone = Phone::new("undoable");
-        let id = phone.start(None);
-        phone.now += 3 * 3_600_000;
-        assert_eq!(phone.log_set(&id, "back-squat", 80.0), Outcome::Done(()));
-        let set = phone.open_workout().unwrap().movements()[0].sets()[0].set().id().clone();
-        assert_eq!(
-            phone.in_workout(&id, WorkoutAct::DeleteSet(set)),
-            Outcome::Done(())
-        );
-
-        phone.now += 2 * 3_600_000;
-        assert_eq!(phone.open_workout().unwrap().id(), &id);
     }
 
     #[test]
@@ -470,12 +434,8 @@ mod tests {
 
         let finished = Outcome::Refused(Refused::WorkoutFinished(id.clone()));
         assert_eq!(phone.log_set(&id, "back-squat", 80.0), finished);
-        let seen = phone.receipt(&id).unwrap().workout().plan().cloned();
         let edit = WorkoutEdit::Add(movement("deadlift"));
-        assert_eq!(
-            phone.in_workout(&id, WorkoutAct::Edit { seen, edit }),
-            finished
-        );
+        assert_eq!(phone.edit(&id, edit), finished);
 
         assert_eq!(
             phone.in_workout(&id, WorkoutAct::Discard),
@@ -498,33 +458,64 @@ mod tests {
 
     #[test]
     fn a_workout_is_rearranged_while_it_runs_and_its_logged_movements_stay() {
-        let phone = Phone::new("rearranged");
+        let mut phone = Phone::new("rearranged");
         let routine = phone.add_day("Big day", &["back-squat", "bench-press", "deadlift"]);
         let id = phone.start(Some(&routine));
         assert_eq!(phone.log_set(&id, "back-squat", 80.0), Outcome::Done(()));
 
+        let heavy = SetTarget::new(None, Some(HeldLoad::new(120.0).unwrap()));
         let swap = WorkoutEdit::Swap {
-            movement: movement("bench-press"),
+            seen: phone.seen("bench-press"),
+            targets: Targets::new(Some(vec![heavy; 2]), None),
             with: movement("overhead-press"),
         };
-        assert_eq!(phone.edit(&id, swap), Outcome::Done(()));
-        let order = ["deadlift", "overhead-press", "back-squat"].map(movement);
+        assert_eq!(phone.edit(&id, swap.clone()), Outcome::Done(()));
         assert_eq!(
-            phone.edit(&id, WorkoutEdit::Reorder(order.to_vec())),
-            Outcome::Done(())
+            phone.seen("overhead-press").targets().sets(),
+            Some(&[heavy; 2][..])
         );
-        let short = WorkoutEdit::Reorder(vec![movement("deadlift")]);
-        assert_eq!(
-            phone.edit(&id, short),
-            Outcome::Refused(Refused::OtherMovements)
-        );
+        let stale = Refused::Stale(RecordRef::Workout(id.clone()));
+        assert_eq!(phone.edit(&id, swap), Outcome::Refused(stale.clone()));
 
+        let to = |id: &str, to: usize| WorkoutEdit::Move {
+            movement: movement(id),
+            to,
+        };
+        assert_eq!(phone.edit(&id, to("back-squat", 9)), Outcome::Done(()));
+        assert_eq!(phone.edit(&id, to("deadlift", 0)), Outcome::Done(()));
+        let absent = Refused::NotInWorkout(movement("pull-up"));
+        assert_eq!(
+            phone.edit(&id, to("pull-up", 0)),
+            Outcome::Refused(absent.clone())
+        );
         let open = phone.open_workout().unwrap();
         assert_eq!(
             walked(&open),
             [("deadlift", 0), ("overhead-press", 0), ("back-squat", 1)]
         );
         assert_eq!(selected(&open), "overhead-press");
+
+        // It stays hidden through what is done to it and the end of the app, until it is looked at again.
+        let stand_at = |id: Option<&str>, is_hidden: bool| WorkoutEdit::StandAt {
+            movement: id.map(movement),
+            is_hidden,
+        };
+        assert_eq!(
+            phone.edit(&id, stand_at(Some("deadlift"), true)),
+            Outcome::Done(())
+        );
+        assert_eq!(phone.edit(&id, stand_at(None, true)), Outcome::Done(()));
+        assert_eq!(phone.log_set(&id, "back-squat", 80.0), Outcome::Done(()));
+        phone.gym = Phone::open(&phone.root);
+        let open = phone.open_workout().unwrap();
+        assert_eq!((selected(&open), open.is_hidden()), ("deadlift", true));
+        let away = stand_at(Some("pull-up"), false);
+        assert_eq!(phone.edit(&id, away), Outcome::Refused(absent));
+        assert_eq!(
+            phone.edit(&id, stand_at(Some("overhead-press"), false)),
+            Outcome::Done(())
+        );
+        assert!(!phone.open_workout().unwrap().is_hidden());
 
         let logged = PlanEditRefusal::Logged(movement("back-squat"));
         let remove = |id: &str| WorkoutEdit::Remove(movement(id));
@@ -533,28 +524,161 @@ mod tests {
         assert_eq!(phone.edit(&id, remove("overhead-press")), Outcome::Done(()));
         assert_eq!(selected(&phone.open_workout().unwrap()), "back-squat");
 
-        // The sets and the rest a line asks for, and the person's own rest where one asks for none.
-        let target = SetTarget::new(None, Some(HeldLoad::new(120.0).unwrap()));
-        let retarget = WorkoutEdit::SetTargets {
-            movement: movement("deadlift"),
-            sets: vec![target; 3],
+        // The sets and the rest a line asks for, over the line as it was seen, and the person's own rest where one asks for none.
+        let seen = phone.seen("deadlift");
+        let own_rest = Some(RestSeconds::new(180).unwrap());
+        let retarget = WorkoutEdit::Retarget {
+            seen,
+            targets: Targets::new(Some(vec![heavy; 3]), own_rest),
         };
-        assert_eq!(phone.edit(&id, retarget), Outcome::Done(()));
-        let own_rest = WorkoutEdit::SetRest {
-            movement: movement("deadlift"),
-            rest: Some(RestSeconds::new(180).unwrap()),
-        };
-        assert_eq!(phone.edit(&id, own_rest), Outcome::Done(()));
+        assert_eq!(phone.edit(&id, retarget.clone()), Outcome::Done(()));
+        assert_eq!(phone.edit(&id, retarget), Outcome::Refused(stale));
         let rest = GymAct::SetRest(Some(RestSeconds::new(90).unwrap()));
         assert_eq!(phone.act(rest), Outcome::Done(()));
 
         let open = phone.open_workout().unwrap();
         let rests = open.movements().iter().map(|movement| movement.rest().map(RestSeconds::count));
         assert_eq!(rests.collect::<Vec<_>>(), [Some(180), Some(90)]);
-        let loads = open.movements()[0].expected_loads().into_iter().map(HeldLoad::kg);
-        assert_eq!(loads.collect::<Vec<_>>(), [120.0; 3]);
-        assert_eq!(open.is_rested(EpochMillis::new(94_999)), Some(false));
-        assert_eq!(open.is_rested(EpochMillis::new(95_000)), Some(true));
+        let line = Targets::new(Some(vec![heavy; 3]), own_rest);
+        assert_eq!(phone.seen("deadlift").targets(), &line);
+    }
+
+    #[test]
+    fn a_movement_made_for_a_workout_is_kept_with_it_or_not_at_all() {
+        let phone = Phone::new("made");
+        let routine = phone.add_day("Big day", &["back-squat", "deadlift"]);
+        let id = phone.start(Some(&routine));
+        assert_eq!(phone.log_set(&id, "back-squat", 80.0), Outcome::Done(()));
+        let new = |name: &str| {
+            let new_id = phone.gym.mint_movement_id(phone.plan()).unwrap();
+            let single = Loading::new(Equipment::Dumbbell, 1).unwrap();
+            NewMovement::new(new_id, name, Pattern::Press, single, None).unwrap()
+        };
+        let swap = |of: &str, made: &NewMovement| WorkoutAct::Edit {
+            edit: WorkoutEdit::Swap {
+                seen: phone.seen(of),
+                targets: phone.seen(of).targets().clone(),
+                with: made.id().clone(),
+            },
+            made: Some(made.clone()),
+        };
+
+        let press = new("Big press");
+        let logged = PlanEditRefusal::Logged(movement("back-squat"));
+        let refused = Outcome::Refused(Refused::PlanEdit(logged));
+        assert_eq!(phone.in_workout(&id, swap("back-squat", &press)), refused);
+        assert!(phone.found("big press").is_empty());
+
+        assert_eq!(
+            phone.in_workout(&id, swap("deadlift", &press)),
+            Outcome::Done(())
+        );
+        let row = new("Big row");
+        let add = WorkoutAct::Edit {
+            edit: WorkoutEdit::Add(row.id().clone()),
+            made: Some(row.clone()),
+        };
+        assert_eq!(phone.in_workout(&id, add), Outcome::Done(()));
+        let program = phone.program();
+        let kept = program.catalogue().find(press.id()).unwrap();
+        assert_eq!(kept, &press.movement());
+        assert_eq!(
+            walked(&phone.open_workout().unwrap()),
+            [
+                ("back-squat", 1),
+                (press.id().as_str(), 0),
+                (row.id().as_str(), 0)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_set_is_logged_once_and_only_while_it_is_the_one_that_waits() {
+        let phone = Phone::new("waiting");
+        let routine = phone.add_day("Big day", &["back-squat"]);
+        let id = phone.start(Some(&routine));
+        let set = |number: usize| {
+            let set = NewSet::new(movement("back-squat"), number, HeldLoad::EMPTY_BAR, 5);
+            phone.in_workout(&id, WorkoutAct::LogSet(set.unwrap()))
+        };
+        let other = Outcome::Refused(Refused::OtherSet(movement("back-squat")));
+
+        assert_eq!(set(2), other);
+        assert_eq!(set(1), Outcome::Done(()));
+        assert_eq!(set(1), other);
+        assert_eq!(walked(&phone.open_workout().unwrap()), [("back-squat", 1)]);
+
+        // Once its only set is deleted, the movement may leave the workout again.
+        let logged = phone.open_workout().unwrap().movements()[0].sets()[0].set().id().clone();
+        let delete = WorkoutAct::DeleteSet(logged);
+        assert_eq!(phone.in_workout(&id, delete), Outcome::Done(()));
+        let remove = WorkoutEdit::Remove(movement("back-squat"));
+        assert_eq!(phone.edit(&id, remove), Outcome::Done(()));
+        assert!(walked(&phone.open_workout().unwrap()).is_empty());
+    }
+
+    #[test]
+    fn the_sets_ahead_are_told_with_what_is_aimed_at() {
+        let phone = Phone::new("ahead");
+        let target = |reps: i64, kg: Option<f64>| {
+            let load = kg.map(|kg| HeldLoad::new(kg).unwrap());
+            SetTarget::new(Some(TargetReps::new(reps).unwrap()), load)
+        };
+        let ramp = vec![target(5, Some(80.0)), target(3, Some(90.0))];
+        let lines = [
+            ("back-squat", Some(ramp)),
+            ("bench-press", Some(vec![target(5, None)])),
+            ("deadlift", None),
+        ];
+        let lines = lines.map(|(id, sets)| PlanEntry::new(movement(id), Targets::new(sets, None)));
+        let day = phone.gym.mint_routine_id(phone.plan()).unwrap();
+        let day = Routine::new(day, Name::new("Big day"), lines.to_vec());
+        let save = RoutineSave::new(None, day.clone(), vec![]);
+        assert_eq!(phone.act(GymAct::SaveRoutine(save)), Outcome::Done(()));
+
+        let id = phone.start(Some(&day));
+        let ahead = || {
+            let open = phone.open_workout().unwrap();
+            let told = open.movements().iter().map(|movement| {
+                let sets = movement.ahead().into_iter().map(|set| {
+                    let load = set.aim().map(|aim| aim.load().map(HeldLoad::kg));
+                    (set.number(), load)
+                });
+                let state = (movement.planned_sets(), movement.is_done());
+                (sets.collect::<Vec<_>>(), state, movement.may_change())
+            });
+            told.collect::<Vec<_>>()
+        };
+        let known = |kg: f64| Some(Some(kg));
+        assert_eq!(
+            ahead(),
+            [
+                (
+                    vec![(1, known(80.0)), (2, known(90.0))],
+                    (Some(2), false),
+                    true
+                ),
+                (vec![(1, Some(None))], (Some(1), false), true),
+                (vec![(1, None)], (None, false), true),
+            ]
+        );
+
+        for logged in ["back-squat", "bench-press", "deadlift"] {
+            assert_eq!(phone.log_set(&id, logged, 60.0), Outcome::Done(()));
+        }
+        assert_eq!(
+            ahead(),
+            [
+                (vec![(2, known(90.0))], (Some(2), false), false),
+                (vec![(2, None)], (Some(1), true), false),
+                (vec![(2, None)], (None, false), false),
+            ]
+        );
+
+        // The next time the press has a load to aim at.
+        assert_eq!(phone.in_workout(&id, WorkoutAct::Finish), Outcome::Done(()));
+        phone.start(Some(&day));
+        assert_eq!(ahead()[1].0, [(1, known(60.0))]);
     }
 
     #[test]
@@ -573,21 +697,29 @@ mod tests {
             phone.edit(&id, WorkoutEdit::Add(movement("pull-up"))),
             again
         );
-        let rest = WorkoutEdit::SetRest {
-            movement: movement("pull-up"),
-            rest: None,
+        let retarget = WorkoutEdit::Retarget {
+            seen: line("pull-up"),
+            targets: Targets::default(),
         };
-        assert_eq!(phone.edit(&id, rest), Outcome::Refused(Refused::PlanAbsent));
+        assert_eq!(
+            phone.edit(&id, retarget),
+            Outcome::Refused(Refused::PlanAbsent)
+        );
 
         // Only a movement that takes assistance goes below nothing.
+        let open = phone.open_workout().unwrap();
+        assert!(open.movements().iter().all(|movement| !movement.may_change()));
         assert_eq!(phone.log_set(&id, "pull-up", -20.0), Outcome::Done(()));
         let floor = Outcome::Refused(Refused::SetLoadFloor);
         assert_eq!(phone.log_set(&id, "back-squat", -20.0), floor);
 
         let set = phone.open_workout().unwrap().movements()[1].sets()[0].set().id().clone();
+        let values = |kg: f64, reps: i64, note: &str| {
+            SetValues::new(HeldLoad::new(kg).unwrap(), reps, note).unwrap()
+        };
         let fix = |kg: f64| {
-            let load = HeldLoad::new(kg).unwrap();
-            SetFix::new(set.clone(), load, 8, "Slow").unwrap()
+            let opened = values(-20.0, 5, "");
+            SetFix::new(set.clone(), opened, values(kg, 8, "Slow")).unwrap()
         };
         let bound = Outcome::Refused(Refused::SetLoadBound);
         assert_eq!(
@@ -606,6 +738,13 @@ mod tests {
         );
         assert_eq!(fixed.note(), "Slow");
 
+        // Said again it changes nothing, and another correction is over a set that is no longer so.
+        let again = phone.in_workout(&id, WorkoutAct::CorrectSet(fix(-10.0)));
+        assert_eq!(again, Outcome::Done(()));
+        let stale = Refused::Stale(RecordRef::Set(set.clone()));
+        let other = phone.in_workout(&id, WorkoutAct::CorrectSet(fix(-15.0)));
+        assert_eq!(other, Outcome::Refused(stale));
+
         assert_eq!(
             phone.in_workout(&id, WorkoutAct::DeleteSet(set.clone())),
             Outcome::Done(())
@@ -614,6 +753,7 @@ mod tests {
         assert_eq!(walked(&open), [("back-squat", 0), ("pull-up", 0)]);
         assert_eq!(open.resting_since(), None);
     }
+
     #[test]
     fn a_receipt_tells_what_was_lifted_beside_the_plan_and_the_last_time() {
         let mut phone = Phone::new("receipt");
@@ -628,6 +768,8 @@ mod tests {
         );
         let receipt = phone.receipt(&first).unwrap();
         assert!(receipt.review().record().is_none());
+        assert!(receipt.is_first());
+        assert_eq!(receipt.minutes(), 1);
         // Sets logged before the clock moved stand in the order they were logged.
         let instants = receipt.movements()[0].sets().iter();
         let instants = instants.map(|noted| noted.set().completed_at().millis());
@@ -641,6 +783,14 @@ mod tests {
         assert_eq!(phone.log_set(&second, "pull-up", -10.0), Outcome::Done(()));
         let remove = WorkoutEdit::Remove(movement("bench-press"));
         assert_eq!(phone.edit(&second, remove), Outcome::Done(()));
+        let sets = phone.seen("deadlift").targets().sets().unwrap().to_vec();
+        let longer = [sets.clone(), sets.clone()].concat();
+        let rest = Some(RestSeconds::new(90).unwrap());
+        let retarget = WorkoutEdit::Retarget {
+            seen: phone.seen("deadlift"),
+            targets: Targets::new(Some(longer.clone()), rest),
+        };
+        assert_eq!(phone.edit(&second, retarget), Outcome::Done(()));
         assert_eq!(
             phone.in_workout(&second, WorkoutAct::Finish),
             Outcome::Done(())
@@ -649,21 +799,29 @@ mod tests {
         // What was lifted, what was planned and never begun, and what was taken out of the plan.
         let receipt = phone.receipt(&second).unwrap();
         let lines = receipt.movements().iter().map(|movement| {
-            let changes = movement.revisions().iter().map(|revision| revision.line().change());
             (
                 movement.id().as_str(),
                 movement.sets().len(),
-                changes.collect::<Vec<_>>(),
+                movement.revisions().to_vec(),
             )
         });
+        let longer = LineRevision::AllSets {
+            before: sets,
+            after: longer,
+        };
+        let rested = LineRevision::Rest {
+            before: None,
+            after: rest,
+        };
         let expected = [
             ("back-squat", 3, vec![]),
             ("pull-up", 1, vec![]),
-            ("deadlift", 0, vec![]),
-            ("bench-press", 0, vec![LineChange::Removed]),
+            ("deadlift", 0, vec![longer, rested]),
+            ("bench-press", 0, vec![LineRevision::Removed]),
         ];
         assert_eq!(lines.collect::<Vec<_>>(), expected);
 
+        assert!(!receipt.is_first());
         let record = receipt.review().record().unwrap();
         assert_eq!(record.movement().as_str(), "back-squat");
         let squat = receipt.movements()[0].compared().unwrap();
@@ -698,7 +856,10 @@ mod tests {
     }
 
     // Twenty sets of a workout, all in one turn.
-    struct AddSets(WorkoutId);
+    struct AddSets {
+        workout: WorkoutId,
+        reps: u64,
+    }
 
     impl WritingFunction for AddSets {
         type Answer = Result<(), Undrafted<(), ()>>;
@@ -711,10 +872,10 @@ mod tests {
             let draft = (0..20).fold(Draft::new(), |draft, set| {
                 let id = RecordId::named(&format!("set-{now}-{set}"));
                 let set = RecordWrite::create(GymScope::SET, id)
-                    .with_value("sessionId", text(self.0.as_str()))
+                    .with_value("sessionId", text(self.workout.as_str()))
                     .with_value("exerciseId", text("back-squat"))
                     .with_value("weightKg", number(80))
-                    .with_value("reps", number(5))
+                    .with_value("reps", number(self.reps))
                     .with_value("note", text(""))
                     .with_value("completedAt", number(now + set));
                 draft.with(set)
@@ -727,13 +888,40 @@ mod tests {
     }
 
     #[test]
+    fn a_set_that_nobody_can_read_hides_the_workout_and_leaves_the_routines() {
+        let phone = Phone::new("unreadable");
+        let routine = phone.add_day("Big day", &["back-squat"]);
+        let id = phone.start(Some(&routine));
+        let unread = AddSets {
+            workout: id,
+            reps: 0,
+        };
+        let added = phone.gym.store.write(phone.plan(), unread).unwrap();
+        assert_eq!(Acted::new(added).outcome(), Outcome::Done(()));
+
+        let gym = phone.held();
+        assert!(gym.shown().workout().is_err());
+        assert_eq!(gym.shown().program().routines().all().len(), 1);
+    }
+
+    #[test]
     #[ignore = "it measures, and only a release build tells anything"]
     fn the_time_a_set_takes_after_three_hundred_workouts_is_told() {
         let mut phone = Phone::new("measured");
         for _ in 0..300 {
             phone.now += 3_600_000;
             let past = phone.start(None);
-            let added = phone.gym.store.write(phone.plan(), AddSets(past.clone())).unwrap();
+            let added = phone
+                .gym
+                .store
+                .write(
+                    phone.plan(),
+                    AddSets {
+                        workout: past.clone(),
+                        reps: 5,
+                    },
+                )
+                .unwrap();
             assert_eq!(Acted::new(added).outcome(), Outcome::Done(()));
             phone.now += 60_000;
             assert_eq!(
@@ -743,9 +931,9 @@ mod tests {
         }
 
         let id = phone.start(None);
-        for _ in 0..5 {
+        for number in 1..=5 {
             phone.now += 60_000;
-            let set = NewSet::new(movement("back-squat"), HeldLoad::EMPTY_BAR, 5).unwrap();
+            let set = NewSet::new(movement("back-squat"), number, HeldLoad::EMPTY_BAR, 5).unwrap();
             let act = GymAct::InWorkout(id.clone(), WorkoutAct::LogSet(set));
             let plan = phone.plan();
 

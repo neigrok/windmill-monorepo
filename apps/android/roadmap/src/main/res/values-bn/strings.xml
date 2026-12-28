@@ -1,0 +1,282 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a_copied_plan">কপি করা একটি পরিকল্পনা</string>
+    <string name="a_file">একটি ফাইল</string>
+    <string name="a_goal_as_steps">একটি লক্ষ্যকে এমন ধাপে সাজান, যেগুলো একে অপরকে আনলক করে।</string>
+    <string name="a_place_to_start">আপনার রোডম্যাপকে শুরু করার একটি জায়গা দিন।</string>
+    <string name="add_steps">যোগ করুন</string>
+    <string name="add_a_step_when_ready">যখন প্রস্তুত, একটি ধাপ যোগ করুন।</string>
+    <string name="add_next_step">পরের ধাপ যোগ করুন</string>
+    <string name="all_roadmaps">সব রোডম্যাপ</string>
+    <string name="all_roadmaps_and_more">সব রোডম্যাপ…</string>
+    <plurals name="all_steps_done">
+        <item quantity="one">%1$sটি ধাপ সম্পন্ন</item>
+        <item quantity="other">সব %1$sটি ধাপ সম্পন্ন</item>
+    </plurals>
+    <string name="already_done">আগেই সম্পন্ন</string>
+    <string name="also_another_one">আপনার অন্য একটি রোডম্যাপে এটি খোলে এমন ধাপটিও মুছে ফেলে</string>
+    <string name="also_another_one_deep">আপনার অন্য একটি রোডম্যাপে এর একটি ভেতরের গাছ খোলে এমন ধাপটিও মুছে ফেলে</string>
+    <plurals name="also_in_another">
+        <item quantity="one">আপনার অন্য একটি রোডম্যাপে এটি খোলে এমন %1$sটি ধাপও মুছে ফেলে</item>
+        <item quantity="other">আপনার অন্য একটি রোডম্যাপে এটি খোলে এমন %1$sটি ধাপও মুছে ফেলে</item>
+    </plurals>
+    <plurals name="also_in_another_deep">
+        <item quantity="one">আপনার অন্য একটি রোডম্যাপে এটি বা এর ভেতরের গাছ খোলে এমন %1$sটি ধাপও মুছে ফেলে</item>
+        <item quantity="other">আপনার অন্য একটি রোডম্যাপে এটি বা এর ভেতরের গাছ খোলে এমন %1$sটি ধাপও মুছে ফেলে</item>
+    </plurals>
+    <string name="also_in_more">এটি খোলে এমন %1$s মুছে ফেলে — %2$s, %3$s এবং %4$s</string>
+    <plurals name="also_in_more_more">
+        <item quantity="one">আরও %1$sটি রোডম্যাপে</item>
+        <item quantity="other">আরও %1$sটি রোডম্যাপে</item>
+    </plurals>
+    <plurals name="also_in_more_steps">
+        <item quantity="one">%1$sটি ধাপও</item>
+        <item quantity="other">%1$sটি ধাপও</item>
+    </plurals>
+    <string name="also_in_more_deep">%1$s মুছে ফেলে — %2$s, %3$s এবং %4$s</string>
+    <plurals name="also_in_more_deep_more">
+        <item quantity="one">আরও %1$sটি রোডম্যাপে</item>
+        <item quantity="other">আরও %1$sটি রোডম্যাপে</item>
+    </plurals>
+    <plurals name="also_in_more_deep_steps">
+        <item quantity="one">এটি বা এর ভেতরের গাছ খোলে এমন %1$sটি ধাপও</item>
+        <item quantity="other">এটি বা এর ভেতরের গাছ খোলে এমন %1$sটি ধাপও</item>
+    </plurals>
+    <plurals name="also_in_one">
+        <item quantity="one">%2$s রোডম্যাপে এটি খোলে এমন %1$sটি ধাপও মুছে ফেলে</item>
+        <item quantity="other">%2$s রোডম্যাপে এটি খোলে এমন %1$sটি ধাপও মুছে ফেলে</item>
+    </plurals>
+    <plurals name="also_in_one_deep">
+        <item quantity="one">%2$s রোডম্যাপে এটি বা এর ভেতরের গাছ খোলে এমন %1$sটি ধাপও মুছে ফেলে</item>
+        <item quantity="other">%2$s রোডম্যাপে এটি বা এর ভেতরের গাছ খোলে এমন %1$sটি ধাপও মুছে ফেলে</item>
+    </plurals>
+    <plurals name="also_in_two">
+        <item quantity="one">এটি খোলে এমন %1$sটি ধাপও মুছে ফেলে — %2$s ও %3$s রোডম্যাপে</item>
+        <item quantity="other">এটি খোলে এমন %1$sটি ধাপও মুছে ফেলে — %2$s ও %3$s রোডম্যাপে</item>
+    </plurals>
+    <plurals name="also_in_two_deep">
+        <item quantity="one">এটি বা এর ভেতরের গাছ খোলে এমন %1$sটি ধাপও মুছে ফেলে — %2$s ও %3$s রোডম্যাপে</item>
+        <item quantity="other">এটি বা এর ভেতরের গাছ খোলে এমন %1$sটি ধাপও মুছে ফেলে — %2$s ও %3$s রোডম্যাপে</item>
+    </plurals>
+    <string name="also_in_unnamed">আপনার অন্য %2$s %1$s মুছে ফেলে</string>
+    <plurals name="also_in_unnamed_roadmaps">
+        <item quantity="one">%1$sটি রোডম্যাপে</item>
+        <item quantity="other">%1$sটি রোডম্যাপে</item>
+    </plurals>
+    <plurals name="also_in_unnamed_steps">
+        <item quantity="one">এটি খোলে এমন %1$sটি ধাপও</item>
+        <item quantity="other">এটি খোলে এমন %1$sটি ধাপও</item>
+    </plurals>
+    <string name="also_in_unnamed_deep">আপনার অন্য %2$s %1$s মুছে ফেলে</string>
+    <plurals name="also_in_unnamed_deep_roadmaps">
+        <item quantity="one">%1$sটি রোডম্যাপে</item>
+        <item quantity="other">%1$sটি রোডম্যাপে</item>
+    </plurals>
+    <plurals name="also_in_unnamed_deep_steps">
+        <item quantity="one">এটি বা এর ভেতরের গাছ খোলে এমন %1$sটি ধাপও</item>
+        <item quantity="other">এটি বা এর ভেতরের গাছ খোলে এমন %1$sটি ধাপও</item>
+    </plurals>
+    <string name="also_one">%1$s রোডম্যাপে এটি খোলে এমন ধাপটিও মুছে ফেলে</string>
+    <string name="also_one_deep">%1$s রোডম্যাপে এর একটি ভেতরের গাছ খোলে এমন ধাপটিও মুছে ফেলে</string>
+    <plurals name="and_more">
+        <item quantity="one">আর %1$sটি।</item>
+        <item quantity="other">আর %1$sটি।</item>
+    </plurals>
+    <string name="ask_coach">Coach-কে জিজ্ঞেস করুন</string>
+    <string name="branches">শাখা</string>
+    <string name="brick">ইটরঙা</string>
+    <string name="leave_it">বাতিল</string>
+    <string name="deletion_is_final">এটি আর ফেরানো যাবে না।</string>
+    <string name="clear_plan">মুছুন</string>
+    <string name="complete">সম্পন্ন করুন</string>
+    <string name="copy_on_device_unread">এই ডিভাইসের কপিটি পড়া যায়নি।</string>
+    <string name="copy_on_phone_unread">এই ফোনের কপিটি পড়া যায়নি।</string>
+    <plurals name="count_of_kinds">
+        <item quantity="one">%1$sটি ধরন</item>
+        <item quantity="other">%1$sটি ধরন</item>
+    </plurals>
+    <plurals name="count_of_links">
+        <item quantity="one">%1$sটি লিংক</item>
+        <item quantity="other">%1$sটি লিংক</item>
+    </plurals>
+    <plurals name="count_of_steps">
+        <item quantity="one">%1$sটি ধাপ</item>
+        <item quantity="other">%1$sটি ধাপ</item>
+    </plurals>
+    <plurals name="count_of_subtasks">
+        <item quantity="one">%1$sটি সাবটাস্ক</item>
+        <item quantity="other">%1$sটি সাবটাস্ক</item>
+    </plurals>
+    <string name="create">তৈরি করুন</string>
+    <string name="create_alone_plants_one_step">শুধু ‘তৈরি করুন’ চাপলে রোডম্যাপের নামেই একটি ধাপ লাগানো হয়।</string>
+    <string name="delete">মুছুন</string>
+    <string name="delete_question">%1$s মুছবেন?</string>
+    <string name="delete_roadmap">রোডম্যাপ মুছুন</string>
+    <string name="delete_step">ধাপ মুছুন</string>
+    <plurals name="delete_steps">
+        <item quantity="one">%1$sটি ধাপ মুছুন</item>
+        <item quantity="other">%1$sটি ধাপ মুছুন</item>
+    </plurals>
+    <plurals name="delete_steps_question">
+        <item quantity="one">%1$sটি ধাপ মুছবেন?</item>
+        <item quantity="other">%1$sটি ধাপ মুছবেন?</item>
+    </plurals>
+    <string name="description">বিবরণ</string>
+    <string name="deselect_all">সব নির্বাচন বাতিল</string>
+    <string name="discard_step">ধাপ বাদ দিন</string>
+    <string name="discard_step_question">ধাপ বাদ দেবেন?</string>
+    <string name="steps_done">সম্পন্ন</string>
+    <string name="done_of_total">%2$sটির মধ্যে %1$sটি সম্পন্ন</string>
+    <string name="edit_step">এডিট করুন</string>
+    <string name="file_not_opened">ফাইলটি খোলা যায়নি।</string>
+    <string name="file_not_read">“%1$s” পড়া যায়নি।</string>
+    <string name="file_too_large">“%1$s” পড়ার জন্য বেশি বড়।</string>
+    <string name="find">খুঁজুন</string>
+    <string name="find_a_roadmap">রোডম্যাপ খুঁজুন</string>
+    <string name="find_a_step">ধাপ খুঁজুন</string>
+    <string name="first_steps">প্রথম ধাপগুলো</string>
+    <string name="gold">সোনালি</string>
+    <string name="graph">গ্রাফ</string>
+    <string name="it_goes">এর সঙ্গে মুছে যাবে: %1$s।</string>
+    <string name="keeps_one_starting_step">রোডম্যাপে একটি শুরুর ধাপ থাকতেই হয়</string>
+    <string name="lands_in_locked">‘লক করা’-তে যাবে · %1$s লাগবে</string>
+    <plurals name="lands_in_locked_after">
+        <item quantity="one">‘লক করা’-তে যাবে · %1$sটি ধাপ লাগবে</item>
+        <item quantity="other">‘লক করা’-তে যাবে · %1$sটি ধাপ লাগবে</item>
+    </plurals>
+    <string name="lands_in_up_next">‘পরবর্তী’-তে যাবে</string>
+    <string name="left_another_one">আপনার অন্য একটি রোডম্যাপে এটি খোলে এমন ধাপটি “পাওয়া যায়নি” দেখাবে।</string>
+    <string name="left_another_one_deep">আপনার অন্য একটি রোডম্যাপে এর একটি ভেতরের গাছ খোলে এমন ধাপটি “পাওয়া যায়নি” দেখাবে।</string>
+    <plurals name="left_in_another">
+        <item quantity="one">আপনার অন্য একটি রোডম্যাপে এটি খোলে এমন %1$sটি ধাপ “পাওয়া যায়নি” দেখাবে।</item>
+        <item quantity="other">আপনার অন্য একটি রোডম্যাপে এটি খোলে এমন %1$sটি ধাপ “পাওয়া যায়নি” দেখাবে।</item>
+    </plurals>
+    <plurals name="left_in_another_deep">
+        <item quantity="one">আপনার অন্য একটি রোডম্যাপে এটি বা এর ভেতরের গাছ খোলে এমন %1$sটি ধাপ “পাওয়া যায়নি” দেখাবে।</item>
+        <item quantity="other">আপনার অন্য একটি রোডম্যাপে এটি বা এর ভেতরের গাছ খোলে এমন %1$sটি ধাপ “পাওয়া যায়নি” দেখাবে।</item>
+    </plurals>
+    <string name="left_in_more">%2$s, %3$s এবং %4$s এটি খোলে এমন %1$s “পাওয়া যায়নি” দেখাবে।</string>
+    <plurals name="left_in_more_more">
+        <item quantity="one">আরও %1$sটি রোডম্যাপে</item>
+        <item quantity="other">আরও %1$sটি রোডম্যাপে</item>
+    </plurals>
+    <plurals name="left_in_more_steps">
+        <item quantity="one">%1$sটি ধাপ</item>
+        <item quantity="other">%1$sটি ধাপ</item>
+    </plurals>
+    <string name="left_in_more_deep">%2$s, %3$s এবং %4$s এটি বা এর ভেতরের গাছ খোলে এমন %1$s “পাওয়া যায়নি” দেখাবে।</string>
+    <plurals name="left_in_more_deep_more">
+        <item quantity="one">আরও %1$sটি রোডম্যাপে</item>
+        <item quantity="other">আরও %1$sটি রোডম্যাপে</item>
+    </plurals>
+    <plurals name="left_in_more_deep_steps">
+        <item quantity="one">%1$sটি ধাপ</item>
+        <item quantity="other">%1$sটি ধাপ</item>
+    </plurals>
+    <plurals name="left_in_one">
+        <item quantity="one">%2$s রোডম্যাপে এটি খোলে এমন %1$sটি ধাপ “পাওয়া যায়নি” দেখাবে।</item>
+        <item quantity="other">%2$s রোডম্যাপে এটি খোলে এমন %1$sটি ধাপ “পাওয়া যায়নি” দেখাবে।</item>
+    </plurals>
+    <plurals name="left_in_one_deep">
+        <item quantity="one">%2$s রোডম্যাপে এটি বা এর ভেতরের গাছ খোলে এমন %1$sটি ধাপ “পাওয়া যায়নি” দেখাবে।</item>
+        <item quantity="other">%2$s রোডম্যাপে এটি বা এর ভেতরের গাছ খোলে এমন %1$sটি ধাপ “পাওয়া যায়নি” দেখাবে।</item>
+    </plurals>
+    <plurals name="left_in_two">
+        <item quantity="one">%2$s ও %3$s রোডম্যাপে এটি খোলে এমন %1$sটি ধাপ “পাওয়া যায়নি” দেখাবে।</item>
+        <item quantity="other">%2$s ও %3$s রোডম্যাপে এটি খোলে এমন %1$sটি ধাপ “পাওয়া যায়নি” দেখাবে।</item>
+    </plurals>
+    <plurals name="left_in_two_deep">
+        <item quantity="one">%2$s ও %3$s রোডম্যাপে এটি বা এর ভেতরের গাছ খোলে এমন %1$sটি ধাপ “পাওয়া যায়নি” দেখাবে।</item>
+        <item quantity="other">%2$s ও %3$s রোডম্যাপে এটি বা এর ভেতরের গাছ খোলে এমন %1$sটি ধাপ “পাওয়া যায়নি” দেখাবে।</item>
+    </plurals>
+    <string name="left_in_unnamed">আপনার অন্য %2$s এটি খোলে এমন %1$s “পাওয়া যায়নি” দেখাবে।</string>
+    <plurals name="left_in_unnamed_roadmaps">
+        <item quantity="one">%1$sটি রোডম্যাপে</item>
+        <item quantity="other">%1$sটি রোডম্যাপে</item>
+    </plurals>
+    <plurals name="left_in_unnamed_steps">
+        <item quantity="one">%1$sটি ধাপ</item>
+        <item quantity="other">%1$sটি ধাপ</item>
+    </plurals>
+    <string name="left_in_unnamed_deep">আপনার অন্য %2$s এটি বা এর ভেতরের গাছ খোলে এমন %1$s “পাওয়া যায়নি” দেখাবে।</string>
+    <plurals name="left_in_unnamed_deep_roadmaps">
+        <item quantity="one">%1$sটি রোডম্যাপে</item>
+        <item quantity="other">%1$sটি রোডম্যাপে</item>
+    </plurals>
+    <plurals name="left_in_unnamed_deep_steps">
+        <item quantity="one">%1$sটি ধাপ</item>
+        <item quantity="other">%1$sটি ধাপ</item>
+    </plurals>
+    <string name="left_one">%1$s রোডম্যাপে এটি খোলে এমন ধাপটি “পাওয়া যায়নি” দেখাবে।</string>
+    <string name="left_one_deep">%1$s রোডম্যাপে এর একটি ভেতরের গাছ খোলে এমন ধাপটি “পাওয়া যায়নি” দেখাবে।</string>
+    <string name="lines_kept_as_notes">নোট হিসেবে রাখা লাইন</string>
+    <string name="locked">লক করা</string>
+    <string name="loops_back">ঘুরে ফিরে আসে</string>
+    <string name="open_menu">মেনু খুলুন</string>
+    <string name="name_this_step">ধাপের নাম দিন</string>
+    <string name="name_your_roadmap">আপনার রোডম্যাপের নাম দিন</string>
+    <string name="new_roadmap">নতুন রোডম্যাপ</string>
+    <string name="new_step">নতুন ধাপ</string>
+    <string name="new_step_named">নতুন ধাপ “%1$s”</string>
+    <string name="no_roadmaps_match">“%1$s”-এর সঙ্গে কোনো রোডম্যাপ মেলে না</string>
+    <string name="no_roadmaps_yet">এখনো কোনো রোডম্যাপ নেই</string>
+    <string name="no_steps_match">“%1$s”-এর সঙ্গে কোনো ধাপ মেলে না</string>
+    <string name="no_steps_yet">এখনো কোনো ধাপ নেই</string>
+    <string name="no_text_to_paste">পেস্ট করার মতো কোনো লেখা নেই</string>
+    <string name="not_found">পাওয়া যায়নি</string>
+    <string name="not_loaded">লোড করা যায়নি</string>
+    <string name="not_saved">সেভ করা যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="its_note">নোট</string>
+    <string name="olive">জলপাই</string>
+    <string name="open">খোলা</string>
+    <string name="open_in_graph">গ্রাফে খুলুন</string>
+    <string name="open_roadmap">রোডম্যাপ খুলুন</string>
+    <string name="paste_steps">ধাপ পেস্ট করুন</string>
+    <string name="pasted_plan">পেস্ট করা পরিকল্পনা</string>
+    <string name="plum">বেগুনি</string>
+    <string name="recolor">রং বদলান</string>
+    <string name="reset">রিসেট</string>
+    <string name="roadmap_at_its_limit">এই রোডম্যাপটি তার সীমায় পৌঁছেছে।</string>
+    <string name="roadmap_changed_elsewhere">এই রোডম্যাপটি অন্য কোথাও বদলেছে।</string>
+    <string name="roadmap_details">রোডম্যাপের বিবরণ</string>
+    <string name="roadmap_goes_with_them">এদের সঙ্গে %1$s রোডম্যাপটিও মুছে যাবে।</string>
+    <string name="roadmap_not_loaded">এই রোডম্যাপটি লোড করা যায়নি</string>
+    <plurals name="roadmaps_go_with_them">
+        <item quantity="one">এদের সঙ্গে %1$sটি রোডম্যাপও মুছে যাবে।</item>
+        <item quantity="other">এদের সঙ্গে %1$sটি রোডম্যাপও মুছে যাবে।</item>
+    </plurals>
+    <string name="select">নির্বাচন করুন</string>
+    <string name="select_all">সব নির্বাচন করুন</string>
+    <string name="select_steps">ধাপ নির্বাচন করুন</string>
+    <plurals name="selected">
+        <item quantity="one">%1$sটি নির্বাচিত</item>
+        <item quantity="other">%1$sটি নির্বাচিত</item>
+    </plurals>
+    <plurals name="set_aside">
+        <item quantity="one">%1$sটি সরিয়ে রাখা পরিবর্তন</item>
+        <item quantity="other">%1$sটি সরিয়ে রাখা পরিবর্তন</item>
+    </plurals>
+    <string name="show_all">সব দেখান</string>
+    <string name="sky">আকাশি</string>
+    <string name="start_from">যা দিয়ে শুরু করবেন</string>
+    <string name="steps">ধাপ</string>
+    <string name="steps_cannot_be_added">এই ধাপগুলো যোগ করা যাবে না।</string>
+    <string name="subtree">ভেতরের গাছ</string>
+    <string name="terracotta">টেরাকোটা</string>
+    <string name="they_go">এর সঙ্গে মুছে যাবে: %1$s।</string>
+    <string name="title_and_counts">%1$s · %3$sটির মধ্যে %2$sটি</string>
+    <string name="title_and_no_steps">%1$s · কোনো ধাপ নেই</string>
+    <plurals name="to_go">
+        <item quantity="one">আর %1$sটি বাকি</item>
+        <item quantity="other">আর %1$sটি বাকি</item>
+    </plurals>
+    <string name="today">আজ</string>
+    <string name="unlocks">আনলক করে: %1$s</string>
+    <string name="unlocks_and_more">আনলক করে: %1$s +%2$s</string>
+    <string name="unsaved_words_go">আপনার সেভ না করা লেখাও মুছে যাবে।</string>
+    <string name="untitled_roadmap">শিরোনামহীন রোডম্যাপ</string>
+    <string name="untitled_step">শিরোনামহীন ধাপ</string>
+    <string name="up_next">পরবর্তী</string>
+    <string name="yesterday">গতকাল</string>
+    <string name="your_first_step">আপনার প্রথম ধাপ</string>
+</resources>

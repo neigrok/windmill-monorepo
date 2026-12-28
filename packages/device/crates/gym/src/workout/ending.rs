@@ -58,7 +58,7 @@ impl<'l> WorkoutEnding<'l> {
         )))
     }
 
-    // Held, so it can be undone. One that someone may still be logging into is finished first, and one that is not drawn is discarded already.
+    // One that someone may still be logging into is finished first, and one that is not drawn is discarded already.
     pub fn discard(&self) -> Result<Option<Draft>, Refused> {
         let Some(drawn) = self.log.drawn().find(self.id) else {
             return Ok(None);
@@ -68,7 +68,7 @@ impl<'l> WorkoutEnding<'l> {
         }
 
         let deletion = RecordWrite::delete(GymScope::WORKOUT, self.record());
-        Ok(Some(Draft::new().with(deletion).held()))
+        Ok(Some(Draft::new().with(deletion)))
     }
 
     // Its walk goes with it.

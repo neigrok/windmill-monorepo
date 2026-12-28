@@ -1,0 +1,364 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a_copied_plan">Скопированный план</string>
+    <string name="a_file">Файл</string>
+    <string name="a_goal_as_steps">Распланируй цель шагами, которые открывают друг друга.</string>
+    <string name="a_place_to_start">Дай своей карте точку старта.</string>
+    <string name="add_steps">Добавить</string>
+    <string name="add_a_step_when_ready">Добавь шаг, когда захочешь.</string>
+    <string name="add_next_step">Добавить следующий шаг</string>
+    <string name="all_roadmaps">Все карты</string>
+    <string name="all_roadmaps_and_more">Все карты…</string>
+    <plurals name="all_steps_done">
+        <item quantity="one">Все шаги готовы: %1$s</item>
+        <item quantity="few">Все шаги готовы: %1$s</item>
+        <item quantity="many">Все шаги готовы: %1$s</item>
+        <item quantity="other">Все шаги готовы: %1$s</item>
+    </plurals>
+    <string name="already_done">Уже готово</string>
+    <string name="also_another_one">Также удалит шаг, который открывает её, в одной из твоих других карт</string>
+    <string name="also_another_one_deep">Также удалит шаг, который открывает одно из её поддеревьев, в одной из твоих других карт</string>
+    <plurals name="also_in_another">
+        <item quantity="one">Также удалит %1$s шаг, который открывает её, в одной из твоих других карт</item>
+        <item quantity="few">Также удалит %1$s шага, которые открывают её, в одной из твоих других карт</item>
+        <item quantity="many">Также удалит %1$s шагов, которые открывают её, в одной из твоих других карт</item>
+        <item quantity="other">Также удалит %1$s шага, которые открывают её, в одной из твоих других карт</item>
+    </plurals>
+    <plurals name="also_in_another_deep">
+        <item quantity="one">Также удалит %1$s шаг, который открывает её или её поддеревья, в одной из твоих других карт</item>
+        <item quantity="few">Также удалит %1$s шага, которые открывают её или её поддеревья, в одной из твоих других карт</item>
+        <item quantity="many">Также удалит %1$s шагов, которые открывают её или её поддеревья, в одной из твоих других карт</item>
+        <item quantity="other">Также удалит %1$s шага, которые открывают её или её поддеревья, в одной из твоих других карт</item>
+    </plurals>
+    <string name="also_in_more">Также удалит %1$s — в картах «%2$s», «%3$s» и ещё в %4$s</string>
+    <plurals name="also_in_more_more">
+        <item quantity="one">%1$s карте</item>
+        <item quantity="few">%1$s картах</item>
+        <item quantity="many">%1$s картах</item>
+        <item quantity="other">%1$s карты</item>
+    </plurals>
+    <plurals name="also_in_more_steps">
+        <item quantity="one">%1$s шаг, который открывает её,</item>
+        <item quantity="few">%1$s шага, которые открывают её,</item>
+        <item quantity="many">%1$s шагов, которые открывают её,</item>
+        <item quantity="other">%1$s шага, которые открывают её,</item>
+    </plurals>
+    <string name="also_in_more_deep">Также удалит %1$s — в картах «%2$s», «%3$s» и ещё в %4$s</string>
+    <plurals name="also_in_more_deep_more">
+        <item quantity="one">%1$s карте</item>
+        <item quantity="few">%1$s картах</item>
+        <item quantity="many">%1$s картах</item>
+        <item quantity="other">%1$s карты</item>
+    </plurals>
+    <plurals name="also_in_more_deep_steps">
+        <item quantity="one">%1$s шаг, который открывает её или её поддеревья,</item>
+        <item quantity="few">%1$s шага, которые открывают её или её поддеревья,</item>
+        <item quantity="many">%1$s шагов, которые открывают её или её поддеревья,</item>
+        <item quantity="other">%1$s шага, которые открывают её или её поддеревья,</item>
+    </plurals>
+    <plurals name="also_in_one">
+        <item quantity="one">Также удалит %1$s шаг, который открывает её, в карте «%2$s»</item>
+        <item quantity="few">Также удалит %1$s шага, которые открывают её, в карте «%2$s»</item>
+        <item quantity="many">Также удалит %1$s шагов, которые открывают её, в карте «%2$s»</item>
+        <item quantity="other">Также удалит %1$s шага, которые открывают её, в карте «%2$s»</item>
+    </plurals>
+    <plurals name="also_in_one_deep">
+        <item quantity="one">Также удалит %1$s шаг, который открывает её или её поддеревья, в карте «%2$s»</item>
+        <item quantity="few">Также удалит %1$s шага, которые открывают её или её поддеревья, в карте «%2$s»</item>
+        <item quantity="many">Также удалит %1$s шагов, которые открывают её или её поддеревья, в карте «%2$s»</item>
+        <item quantity="other">Также удалит %1$s шага, которые открывают её или её поддеревья, в карте «%2$s»</item>
+    </plurals>
+    <plurals name="also_in_two">
+        <item quantity="one">Также удалит %1$s шаг, который открывает её, — в картах «%2$s» и «%3$s»</item>
+        <item quantity="few">Также удалит %1$s шага, которые открывают её, — в картах «%2$s» и «%3$s»</item>
+        <item quantity="many">Также удалит %1$s шагов, которые открывают её, — в картах «%2$s» и «%3$s»</item>
+        <item quantity="other">Также удалит %1$s шага, которые открывают её, — в картах «%2$s» и «%3$s»</item>
+    </plurals>
+    <plurals name="also_in_two_deep">
+        <item quantity="one">Также удалит %1$s шаг, который открывает её или её поддеревья, — в картах «%2$s» и «%3$s»</item>
+        <item quantity="few">Также удалит %1$s шага, которые открывают её или её поддеревья, — в картах «%2$s» и «%3$s»</item>
+        <item quantity="many">Также удалит %1$s шагов, которые открывают её или её поддеревья, — в картах «%2$s» и «%3$s»</item>
+        <item quantity="other">Также удалит %1$s шага, которые открывают её или её поддеревья, — в картах «%2$s» и «%3$s»</item>
+    </plurals>
+    <string name="also_in_unnamed">Также удалит %1$s — в %2$s</string>
+    <plurals name="also_in_unnamed_roadmaps">
+        <item quantity="one">%1$s из твоих других карт</item>
+        <item quantity="few">%1$s из твоих других карт</item>
+        <item quantity="many">%1$s из твоих других карт</item>
+        <item quantity="other">%1$s из твоих других карт</item>
+    </plurals>
+    <plurals name="also_in_unnamed_steps">
+        <item quantity="one">%1$s шаг, который открывает её,</item>
+        <item quantity="few">%1$s шага, которые открывают её,</item>
+        <item quantity="many">%1$s шагов, которые открывают её,</item>
+        <item quantity="other">%1$s шага, которые открывают её,</item>
+    </plurals>
+    <string name="also_in_unnamed_deep">Также удалит %1$s — в %2$s</string>
+    <plurals name="also_in_unnamed_deep_roadmaps">
+        <item quantity="one">%1$s из твоих других карт</item>
+        <item quantity="few">%1$s из твоих других карт</item>
+        <item quantity="many">%1$s из твоих других карт</item>
+        <item quantity="other">%1$s из твоих других карт</item>
+    </plurals>
+    <plurals name="also_in_unnamed_deep_steps">
+        <item quantity="one">%1$s шаг, который открывает её или её поддеревья,</item>
+        <item quantity="few">%1$s шага, которые открывают её или её поддеревья,</item>
+        <item quantity="many">%1$s шагов, которые открывают её или её поддеревья,</item>
+        <item quantity="other">%1$s шага, которые открывают её или её поддеревья,</item>
+    </plurals>
+    <string name="also_one">Также удалит шаг, который открывает её, в карте «%1$s»</string>
+    <string name="also_one_deep">Также удалит шаг, который открывает одно из её поддеревьев, в карте «%1$s»</string>
+    <plurals name="and_more">
+        <item quantity="one">И ещё %1$s.</item>
+        <item quantity="few">И ещё %1$s.</item>
+        <item quantity="many">И ещё %1$s.</item>
+        <item quantity="other">И ещё %1$s.</item>
+    </plurals>
+    <string name="ask_coach">Спросить Coach</string>
+    <string name="branches">Ветки</string>
+    <string name="brick">Кирпичный</string>
+    <string name="leave_it">Отмена</string>
+    <string name="deletion_is_final">Это нельзя отменить.</string>
+    <string name="clear_plan">Очистить</string>
+    <string name="complete">Завершить</string>
+    <string name="copy_on_device_unread">Не удалось прочитать копию на этом устройстве.</string>
+    <string name="copy_on_phone_unread">Не удалось прочитать копию на этом телефоне.</string>
+    <plurals name="count_of_kinds">
+        <item quantity="one">%1$s тип</item>
+        <item quantity="few">%1$s типа</item>
+        <item quantity="many">%1$s типов</item>
+        <item quantity="other">%1$s типа</item>
+    </plurals>
+    <plurals name="count_of_links">
+        <item quantity="one">%1$s ссылка</item>
+        <item quantity="few">%1$s ссылки</item>
+        <item quantity="many">%1$s ссылок</item>
+        <item quantity="other">%1$s ссылки</item>
+    </plurals>
+    <plurals name="count_of_steps">
+        <item quantity="one">%1$s шаг</item>
+        <item quantity="few">%1$s шага</item>
+        <item quantity="many">%1$s шагов</item>
+        <item quantity="other">%1$s шага</item>
+    </plurals>
+    <plurals name="count_of_subtasks">
+        <item quantity="one">%1$s подзадача</item>
+        <item quantity="few">%1$s подзадачи</item>
+        <item quantity="many">%1$s подзадач</item>
+        <item quantity="other">%1$s подзадачи</item>
+    </plurals>
+    <string name="create">Создать</string>
+    <string name="create_alone_plants_one_step">Если просто нажать «Создать», появится один шаг с названием карты.</string>
+    <string name="delete">Удалить</string>
+    <string name="delete_question">Удалить «%1$s»?</string>
+    <string name="delete_roadmap">Удалить карту</string>
+    <string name="delete_step">Удалить шаг</string>
+    <plurals name="delete_steps">
+        <item quantity="one">Удалить %1$s шаг</item>
+        <item quantity="few">Удалить %1$s шага</item>
+        <item quantity="many">Удалить %1$s шагов</item>
+        <item quantity="other">Удалить %1$s шага</item>
+    </plurals>
+    <plurals name="delete_steps_question">
+        <item quantity="one">Удалить %1$s шаг?</item>
+        <item quantity="few">Удалить %1$s шага?</item>
+        <item quantity="many">Удалить %1$s шагов?</item>
+        <item quantity="other">Удалить %1$s шага?</item>
+    </plurals>
+    <string name="description">Описание</string>
+    <string name="deselect_all">Снять выделение</string>
+    <string name="discard_step">Не сохранять шаг</string>
+    <string name="discard_step_question">Не сохранять шаг?</string>
+    <string name="steps_done">Готово</string>
+    <string name="done_of_total">Готово %1$s из %2$s</string>
+    <string name="edit_step">Изменить</string>
+    <string name="file_not_opened">Не удалось открыть файл.</string>
+    <string name="file_not_read">Не удалось прочитать «%1$s».</string>
+    <string name="file_too_large">Файл «%1$s» слишком большой.</string>
+    <string name="find">Найти</string>
+    <string name="find_a_roadmap">Найти карту</string>
+    <string name="find_a_step">Найти шаг</string>
+    <string name="first_steps">Первые шаги</string>
+    <string name="gold">Золотой</string>
+    <string name="graph">Граф</string>
+    <string name="it_goes">Вместе с ним удалится: %1$s.</string>
+    <string name="keeps_one_starting_step">У карты остаётся один начальный шаг</string>
+    <string name="lands_in_locked">Попадёт в «Заблокировано» · Требует «%1$s»</string>
+    <plurals name="lands_in_locked_after">
+        <item quantity="one">Попадёт в «Заблокировано» · Требует %1$s шаг</item>
+        <item quantity="few">Попадёт в «Заблокировано» · Требует %1$s шага</item>
+        <item quantity="many">Попадёт в «Заблокировано» · Требует %1$s шагов</item>
+        <item quantity="other">Попадёт в «Заблокировано» · Требует %1$s шага</item>
+    </plurals>
+    <string name="lands_in_up_next">Попадёт в «На очереди»</string>
+    <string name="left_another_one">В одной из твоих других карт шаг, который открывает его, покажет «Не найдена».</string>
+    <string name="left_another_one_deep">В одной из твоих других карт шаг, который открывает одно из его поддеревьев, покажет «Не найдена».</string>
+    <plurals name="left_in_another">
+        <item quantity="one">В одной из твоих других карт %1$s шаг, который открывает его, покажет «Не найдена».</item>
+        <item quantity="few">В одной из твоих других карт %1$s шага, которые открывают его, покажут «Не найдена».</item>
+        <item quantity="many">В одной из твоих других карт %1$s шагов, которые открывают его, покажут «Не найдена».</item>
+        <item quantity="other">В одной из твоих других карт %1$s шага, которые открывают его, покажут «Не найдена».</item>
+    </plurals>
+    <plurals name="left_in_another_deep">
+        <item quantity="one">В одной из твоих других карт %1$s шаг, который открывает его или его поддеревья, покажет «Не найдена».</item>
+        <item quantity="few">В одной из твоих других карт %1$s шага, которые открывают его или его поддеревья, покажут «Не найдена».</item>
+        <item quantity="many">В одной из твоих других карт %1$s шагов, которые открывают его или его поддеревья, покажут «Не найдена».</item>
+        <item quantity="other">В одной из твоих других карт %1$s шага, которые открывают его или его поддеревья, покажут «Не найдена».</item>
+    </plurals>
+    <string name="left_in_more">В картах «%2$s», «%3$s» и ещё в %4$s %1$s «Не найдена».</string>
+    <plurals name="left_in_more_more">
+        <item quantity="one">%1$s карте</item>
+        <item quantity="few">%1$s картах</item>
+        <item quantity="many">%1$s картах</item>
+        <item quantity="other">%1$s карты</item>
+    </plurals>
+    <plurals name="left_in_more_steps">
+        <item quantity="one">%1$s шаг, который открывает его, покажет</item>
+        <item quantity="few">%1$s шага, которые открывают его, покажут</item>
+        <item quantity="many">%1$s шагов, которые открывают его, покажут</item>
+        <item quantity="other">%1$s шага, которые открывают его, покажут</item>
+    </plurals>
+    <string name="left_in_more_deep">В картах «%2$s», «%3$s» и ещё в %4$s %1$s «Не найдена».</string>
+    <plurals name="left_in_more_deep_more">
+        <item quantity="one">%1$s карте</item>
+        <item quantity="few">%1$s картах</item>
+        <item quantity="many">%1$s картах</item>
+        <item quantity="other">%1$s карты</item>
+    </plurals>
+    <plurals name="left_in_more_deep_steps">
+        <item quantity="one">%1$s шаг, который открывает его или его поддеревья, покажет</item>
+        <item quantity="few">%1$s шага, которые открывают его или его поддеревья, покажут</item>
+        <item quantity="many">%1$s шагов, которые открывают его или его поддеревья, покажут</item>
+        <item quantity="other">%1$s шага, которые открывают его или его поддеревья, покажут</item>
+    </plurals>
+    <plurals name="left_in_one">
+        <item quantity="one">В карте «%2$s» %1$s шаг, который открывает его, покажет «Не найдена».</item>
+        <item quantity="few">В карте «%2$s» %1$s шага, которые открывают его, покажут «Не найдена».</item>
+        <item quantity="many">В карте «%2$s» %1$s шагов, которые открывают его, покажут «Не найдена».</item>
+        <item quantity="other">В карте «%2$s» %1$s шага, которые открывают его, покажут «Не найдена».</item>
+    </plurals>
+    <plurals name="left_in_one_deep">
+        <item quantity="one">В карте «%2$s» %1$s шаг, который открывает его или его поддеревья, покажет «Не найдена».</item>
+        <item quantity="few">В карте «%2$s» %1$s шага, которые открывают его или его поддеревья, покажут «Не найдена».</item>
+        <item quantity="many">В карте «%2$s» %1$s шагов, которые открывают его или его поддеревья, покажут «Не найдена».</item>
+        <item quantity="other">В карте «%2$s» %1$s шага, которые открывают его или его поддеревья, покажут «Не найдена».</item>
+    </plurals>
+    <plurals name="left_in_two">
+        <item quantity="one">В картах «%2$s» и «%3$s» %1$s шаг, который открывает его, покажет «Не найдена».</item>
+        <item quantity="few">В картах «%2$s» и «%3$s» %1$s шага, которые открывают его, покажут «Не найдена».</item>
+        <item quantity="many">В картах «%2$s» и «%3$s» %1$s шагов, которые открывают его, покажут «Не найдена».</item>
+        <item quantity="other">В картах «%2$s» и «%3$s» %1$s шага, которые открывают его, покажут «Не найдена».</item>
+    </plurals>
+    <plurals name="left_in_two_deep">
+        <item quantity="one">В картах «%2$s» и «%3$s» %1$s шаг, который открывает его или его поддеревья, покажет «Не найдена».</item>
+        <item quantity="few">В картах «%2$s» и «%3$s» %1$s шага, которые открывают его или его поддеревья, покажут «Не найдена».</item>
+        <item quantity="many">В картах «%2$s» и «%3$s» %1$s шагов, которые открывают его или его поддеревья, покажут «Не найдена».</item>
+        <item quantity="other">В картах «%2$s» и «%3$s» %1$s шага, которые открывают его или его поддеревья, покажут «Не найдена».</item>
+    </plurals>
+    <string name="left_in_unnamed">В %2$s %1$s «Не найдена».</string>
+    <plurals name="left_in_unnamed_roadmaps">
+        <item quantity="one">%1$s из твоих других карт</item>
+        <item quantity="few">%1$s из твоих других карт</item>
+        <item quantity="many">%1$s из твоих других карт</item>
+        <item quantity="other">%1$s из твоих других карт</item>
+    </plurals>
+    <plurals name="left_in_unnamed_steps">
+        <item quantity="one">%1$s шаг, который открывает его, покажет</item>
+        <item quantity="few">%1$s шага, которые открывают его, покажут</item>
+        <item quantity="many">%1$s шагов, которые открывают его, покажут</item>
+        <item quantity="other">%1$s шага, которые открывают его, покажут</item>
+    </plurals>
+    <string name="left_in_unnamed_deep">В %2$s %1$s «Не найдена».</string>
+    <plurals name="left_in_unnamed_deep_roadmaps">
+        <item quantity="one">%1$s из твоих других карт</item>
+        <item quantity="few">%1$s из твоих других карт</item>
+        <item quantity="many">%1$s из твоих других карт</item>
+        <item quantity="other">%1$s из твоих других карт</item>
+    </plurals>
+    <plurals name="left_in_unnamed_deep_steps">
+        <item quantity="one">%1$s шаг, который открывает его или его поддеревья, покажет</item>
+        <item quantity="few">%1$s шага, которые открывают его или его поддеревья, покажут</item>
+        <item quantity="many">%1$s шагов, которые открывают его или его поддеревья, покажут</item>
+        <item quantity="other">%1$s шага, которые открывают его или его поддеревья, покажут</item>
+    </plurals>
+    <string name="left_one">В карте «%1$s» шаг, который открывает его, покажет «Не найдена».</string>
+    <string name="left_one_deep">В карте «%1$s» шаг, который открывает одно из его поддеревьев, покажет «Не найдена».</string>
+    <string name="lines_kept_as_notes">Строки, сохранённые как заметки</string>
+    <string name="locked">Заблокировано</string>
+    <string name="loops_back">Замыкает цикл</string>
+    <string name="open_menu">Открыть меню</string>
+    <string name="name_this_step">Назови этот шаг</string>
+    <string name="name_your_roadmap">Назови свою карту</string>
+    <string name="new_roadmap">Новая карта</string>
+    <string name="new_step">Новый шаг</string>
+    <string name="new_step_named">Новый шаг «%1$s»</string>
+    <string name="no_roadmaps_match">По запросу «%1$s» карт не найдено</string>
+    <string name="no_roadmaps_yet">Карт пока нет</string>
+    <string name="no_steps_match">По запросу «%1$s» шагов не найдено</string>
+    <string name="no_steps_yet">Шагов пока нет</string>
+    <string name="no_text_to_paste">Нечего вставить</string>
+    <string name="not_found">Не найдена</string>
+    <string name="not_loaded">Не удалось загрузить</string>
+    <string name="not_saved">Не удалось сохранить. Попробуй ещё раз.</string>
+    <string name="its_note">заметка</string>
+    <string name="olive">Оливковый</string>
+    <string name="open">Свободно</string>
+    <string name="open_in_graph">Открыть на графе</string>
+    <string name="open_roadmap">Открыть карту</string>
+    <string name="paste_steps">Вставить шаги</string>
+    <string name="pasted_plan">Вставленный план</string>
+    <string name="plum">Сливовый</string>
+    <string name="recolor">Перекрасить</string>
+    <string name="reset">Сбросить</string>
+    <string name="roadmap_at_its_limit">Карта достигла предела.</string>
+    <string name="roadmap_changed_elsewhere">Эта карта изменилась в другом месте.</string>
+    <string name="roadmap_details">Сведения о карте</string>
+    <string name="roadmap_goes_with_them">Карта «%1$s» удалится вместе с ними.</string>
+    <string name="roadmap_not_loaded">Не удалось загрузить карту</string>
+    <plurals name="roadmaps_go_with_them">
+        <item quantity="one">Вместе с ними удалится %1$s карта.</item>
+        <item quantity="few">Вместе с ними удалятся %1$s карты.</item>
+        <item quantity="many">Вместе с ними удалятся %1$s карт.</item>
+        <item quantity="other">Вместе с ними удалятся %1$s карты.</item>
+    </plurals>
+    <string name="select">Выбрать</string>
+    <string name="select_all">Выбрать все</string>
+    <string name="select_steps">Выбрать шаги</string>
+    <plurals name="selected">
+        <item quantity="one">Выбрано: %1$s</item>
+        <item quantity="few">Выбрано: %1$s</item>
+        <item quantity="many">Выбрано: %1$s</item>
+        <item quantity="other">Выбрано: %1$s</item>
+    </plurals>
+    <plurals name="set_aside">
+        <item quantity="one">Отложено: %1$s</item>
+        <item quantity="few">Отложено: %1$s</item>
+        <item quantity="many">Отложено: %1$s</item>
+        <item quantity="other">Отложено: %1$s</item>
+    </plurals>
+    <string name="show_all">Показать все</string>
+    <string name="sky">Небесный</string>
+    <string name="start_from">Начать с</string>
+    <string name="steps">Шаги</string>
+    <string name="steps_cannot_be_added">Эти шаги нельзя добавить.</string>
+    <string name="subtree">поддерево</string>
+    <string name="terracotta">Терракотовый</string>
+    <string name="they_go">Вместе с ним удалятся: %1$s.</string>
+    <string name="title_and_counts">%1$s · %2$s из %3$s</string>
+    <string name="title_and_no_steps">%1$s · Нет шагов</string>
+    <plurals name="to_go">
+        <item quantity="one">осталось %1$s</item>
+        <item quantity="few">осталось %1$s</item>
+        <item quantity="many">осталось %1$s</item>
+        <item quantity="other">осталось %1$s</item>
+    </plurals>
+    <string name="today">Сегодня</string>
+    <string name="unlocks">Откроет «%1$s»</string>
+    <string name="unlocks_and_more">Откроет «%1$s» +%2$s</string>
+    <string name="unsaved_words_go">Несохранённый текст тоже удалится.</string>
+    <string name="untitled_roadmap">Карта без названия</string>
+    <string name="untitled_step">Шаг без названия</string>
+    <string name="up_next">На очереди</string>
+    <string name="yesterday">Вчера</string>
+    <string name="your_first_step">Твой первый шаг</string>
+</resources>

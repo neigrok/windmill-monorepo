@@ -1,0 +1,124 @@
+// Grows a roadmap on a phone as a person does, in the app itself, and says where it stands otherwise than it should: a
+// room that nobody has used yet leads to a first roadmap; a step is added to it and ticked off; and after the end of the
+// app the roadmap opens again with all of it.
+//
+//   node drive/roadmap.mjs [--abi arm64-v8a] [--built]
+//
+// Pictures of what it saw lie in build/drive afterwards. It clears what the app has kept on the phone.
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+
+import { allHolds, APP, installProbe, open, OPTIONS, phone, picture, say as tell, screen, within } from './phone.mjs';
+
+const ROADMAP = 'Big plan';
+const STEP = 'Small task';
+
+const { values: asked } = parseArgs({ options: OPTIONS });
+const pictures = join(import.meta.dirname, '../build/drive');
+
+const find = (words) => screen().find((part) => part.said === words);
+const shows = async (words) => (await within(10_000, () => find(words))) !== null;
+const holds = async (words) => (await within(10_000, () => screen().some((part) => part.said.includes(words)))) !== null;
+const type = (words) => phone(`input text '${words.replaceAll(' ', '%s')}'`);
+const openApp = () => open(`${APP}/.MainActivity`);
+
+let taken = 0;
+async function keepPicture(name) {
+  await sleep(1_000);
+  taken += 1;
+  writeFileSync(join(pictures, `roadmap-${taken}-${name}.png`), picture());
+}
+
+// What went wrong is seen best at once.
+async function say(isSo, text) {
+  tell(isSo, text);
+  if (!isSo) await keepPicture('wrong');
+}
+
+async function tap(words) {
+  const part = await within(10_000, () => find(words));
+  if (part === null) throw new Error(`no ${words} on the screen, only: ${screen().map(({ said }) => said).join(', ')}`);
+  phone(`input tap ${part.x} ${part.y}`);
+}
+
+// A field has the caret as its page opens, and the keyboard says that it is up before it takes letters.
+async function name(words) {
+  await sleep(2_000);
+  type(words);
+  await shows(words);
+}
+
+async function makeRoadmap() {
+  console.log('\nA first roadmap');
+  await openApp();
+  await tap('Skip');
+  await shows('Where to start?');
+  await tap('Roadmap');
+  await say(await shows('No roadmaps yet'), 'a room that nobody has used says so');
+  await keepPicture('no-roadmaps');
+
+  await tap('New roadmap');
+  await shows('Name your roadmap');
+  await name(ROADMAP);
+  await keepPicture('new-roadmap');
+  await tap('Create');
+  await say(await holds('0 of 1 done'), 'a roadmap opens on its Board once it is made, with a first step');
+  await keepPicture('board');
+}
+
+async function addStep() {
+  console.log('\nA step');
+  await tap('New step');
+  await shows('Name this step');
+  await name(STEP);
+  await keepPicture('new-step');
+  await tap('Create');
+  await say((await holds('0 of 2 done')) && (await shows(STEP)), 'a step stands on the Board once it is made');
+  await keepPicture('step-made');
+}
+
+// A step has no page of its own yet, so a tap on its row opens the menu of what can be done with it.
+async function completeStep() {
+  await tap(STEP);
+  await shows('Complete');
+  await keepPicture('menu');
+  await tap('Complete');
+  await say(await holds('1 of 2 done'), 'and is counted once it is ticked off');
+  await say((await within(10_000, () => !find(STEP))) !== null, 'and goes from what can be done next');
+  await keepPicture('step-done');
+}
+
+async function openAgain() {
+  console.log('\nOpened again');
+  phone(`am force-stop ${APP}`);
+  await openApp();
+  await say((await holds(ROADMAP)) && (await holds('1 of 2 done')), 'the app opens on the roadmap, as far as it was');
+  await keepPicture('opened-again');
+
+  await tap('Done');
+  await say(await shows(STEP), 'and the step is among those that are done');
+  await keepPicture('done');
+}
+
+mkdirSync(pictures, { recursive: true });
+installProbe(asked);
+phone(`pm clear ${APP}`);
+phone('logcat -b crash -c');
+
+try {
+  await makeRoadmap();
+  await addStep();
+  await completeStep();
+  await openAgain();
+} catch (error) {
+  await keepPicture('where-it-ended');
+  await say(false, error.message);
+}
+
+const crashes = phone('logcat -b crash -d -v raw');
+const whole = !crashes.includes(APP);
+await say(whole, `the app has not crashed on the way${whole ? '' : `:\n${crashes}`}`);
+process.exit(allHolds() ? 0 : 1);

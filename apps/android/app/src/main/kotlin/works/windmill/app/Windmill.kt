@@ -17,7 +17,6 @@ import works.windmill.design.bars.underButtons
 import works.windmill.design.pages.PageStack
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
-import works.windmill.roadmap.RoadmapRoom
 import works.windmill.shell.AboutWindmill
 import works.windmill.shell.Appearance
 import works.windmill.shell.Introduction
@@ -34,6 +33,7 @@ fun Windmill(
     remembered: Remembered,
     journal: @Composable (menu: @Composable () -> Unit) -> Unit,
     gym: @Composable (menu: @Composable () -> Unit) -> Unit,
+    roadmap: @Composable (menu: @Composable () -> Unit) -> Unit,
 ) {
     val appearance = remembered.appearance
     AndroidWears(appearance)
@@ -55,7 +55,7 @@ fun Windmill(
                             },
                         )
                         Page.WhereToStart -> WhereToStart(onRoom = ::enter)
-                        is Page.InRoom -> InRoom(page.room, onRoom = ::enter, onYou = { pages.open(Page.You) }, journal, gym)
+                        is Page.InRoom -> InRoom(page.room, onRoom = ::enter, onYou = { pages.open(Page.You) }, journal, gym, roadmap)
                         Page.You -> YouPage(
                             appearance,
                             onAppearance = remembered::choose,
@@ -108,6 +108,7 @@ private fun InRoom(
     onYou: () -> Unit,
     journal: @Composable (menu: @Composable () -> Unit) -> Unit,
     gym: @Composable (menu: @Composable () -> Unit) -> Unit,
+    roadmap: @Composable (menu: @Composable () -> Unit) -> Unit,
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     val menu = @Composable {
@@ -117,6 +118,6 @@ private fun InRoom(
     when (room) {
         Room.Journal -> journal(menu)
         Room.Gym -> gym(menu)
-        Room.Roadmap -> RoadmapRoom(menu)
+        Room.Roadmap -> roadmap(menu)
     }
 }

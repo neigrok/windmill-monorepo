@@ -38,9 +38,15 @@ pub enum PlanEdit {
 }
 
 impl PlanEdit {
-    // The edits that leave a line asking these sets.
-    pub fn retargeted(line: usize, held: &Targets, sets: &[SetTarget]) -> Vec<PlanEdit> {
+    // The edits that leave a line asking what it is given, its sets and its rest.
+    pub fn retargeted(line: usize, held: &Targets, asked: &Targets) -> Vec<PlanEdit> {
+        let rested = (held.rest() != asked.rest()).then(|| PlanEdit::SetRest {
+            line,
+            rest: asked.rest(),
+        });
+
         let held = held.sets().unwrap_or_default();
+        let sets = asked.sets().unwrap_or_default();
         let is_asked = |set: usize| held.get(set) == sets.get(set);
 
         let added = (held.len()..sets.len()).map(|_| PlanEdit::AddSet { line });
@@ -52,7 +58,7 @@ impl PlanEdit {
             target: *target,
         });
 
-        added.chain(removed).chain(retargeted).collect()
+        added.chain(removed).chain(retargeted).chain(rested).collect()
     }
 
     fn line(&self) -> Option<usize> {
@@ -293,31 +299,34 @@ mod tests {
     }
 
     #[test]
-    fn a_line_comes_to_ask_the_sets_it_is_given() {
+    fn a_line_comes_to_ask_the_sets_and_the_rest_it_is_given() {
         let movements = [movement("big-press", Equipment::Barbell)];
-        let held = [target(5, 80.0), target(5, 80.0), target(5, 80.0)];
+        let rest = |seconds: i64| Some(RestSeconds::new(seconds).unwrap());
+        let held = Targets::new(Some(vec![target(5, 80.0); 3]), rest(90));
         let plan = Plan::new(
             "Big day".to_owned(),
-            vec![PlanEntry::new(
-                id("big-press"),
-                Targets::new(Some(held.to_vec()), Some(RestSeconds::new(90).unwrap())),
-            )],
+            vec![PlanEntry::new(id("big-press"), held.clone())],
         );
 
-        let longer = [
+        let longer = vec![
             target(5, 80.0),
             target(3, 90.0),
             target(1, 100.0),
             target(1, 100.0),
         ];
-        for sets in [&longer[..], &longer[..1], &[]] {
-            let edits = PlanEdit::retargeted(0, plan.entries()[0].targets(), sets);
-            let revised = PlanRevision::new(&plan, &BTreeSet::new(), &movements).run(&edits);
+        let asked = [
+            held.clone(),
+            Targets::new(Some(longer), rest(120)),
+            Targets::new(Some(vec![target(5, 80.0)]), None),
+            Targets::new(None, rest(90)),
+        ];
+        for asked in asked {
+            let edits = PlanEdit::retargeted(0, &held, &asked);
+            assert_eq!(edits.is_empty(), asked == held);
 
-            let asked = (!sets.is_empty()).then(|| sets.to_vec());
-            let asked = Targets::new(asked, Some(RestSeconds::new(90).unwrap()));
-            let asked = PlanEntry::new(id("big-press"), asked);
-            assert_eq!(revised, Ok(plan.with_entries(vec![asked])));
+            let revised = PlanRevision::new(&plan, &BTreeSet::new(), &movements).run(&edits);
+            let line = PlanEntry::new(id("big-press"), asked);
+            assert_eq!(revised, Ok(plan.with_entries(vec![line])));
         }
     }
 

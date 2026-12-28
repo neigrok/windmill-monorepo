@@ -101,16 +101,20 @@ impl ReadPlan {
         Planting::planned(&self.plan, typed_name)
     }
 
-    // Its first steps, under the name typed so far.
-    pub fn first_steps(&self, typed_name: &str, count: usize) -> Vec<LandingStep> {
-        let mut first: Vec<LandingStep> = self.landing.iter().take(count).cloned().collect();
-        let planting = self.planting(typed_name);
-        let named = planting.as_ref().and_then(|planting| planting.steps().first());
-        if let Some((step, named)) = first.first_mut().zip(named) {
-            step.label = named.label().to_owned();
+    // What there is of the steps asked for, under the name typed so far, which the very first one may take.
+    pub fn window(&self, typed_name: &str, first: usize, count: usize) -> Vec<LandingStep> {
+        let asked = self.landing.iter().skip(first).take(count);
+        let mut steps: Vec<LandingStep> = asked.cloned().collect();
+        if first > 0 {
+            return steps;
         }
 
-        first
+        let planting = self.planting(typed_name);
+        let named = planting.as_ref().and_then(|planting| planting.steps().first());
+        if let Some((step, named)) = steps.first_mut().zip(named) {
+            step.label = named.label().to_owned();
+        }
+        steps
     }
 }
 
@@ -212,13 +216,20 @@ mod tests {
             ("Original roadmap", StepState::Available),
             ("Big task", StepState::Complete),
         ];
-        assert_eq!(told(&named.first_steps("", 2)), expected);
-        let first = named.first_steps(" Renamed ", 1);
+        assert_eq!(told(&named.window("", 0, 2)), expected);
+        let first = named.window(" Renamed ", 0, 1);
         assert_eq!(told(&first), [("Renamed", StepState::Available)]);
+
+        let rest = named.window(" Renamed ", 1, 6);
+        let expected = [
+            ("Big task", StepState::Complete),
+            ("Small task", StepState::Locked),
+        ];
+        assert_eq!(told(&rest), expected);
 
         let nameless = ReadPlan::new("");
         assert!(!nameless.is_named(" ") && nameless.is_named("Second roadmap"));
-        let only = nameless.first_steps("Second roadmap", 6);
+        let only = nameless.window("Second roadmap", 0, 6);
         assert_eq!(told(&only), [("Second roadmap", StepState::Available)]);
     }
 

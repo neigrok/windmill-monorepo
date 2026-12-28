@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a_copied_plan">Rencana yang disalin</string>
+    <string name="a_file">File</string>
+    <string name="a_goal_as_steps">Rencanakan tujuan sebagai langkah-langkah yang saling membuka.</string>
+    <string name="a_place_to_start">Beri roadmap kamu tempat untuk memulai.</string>
+    <string name="add_steps">Tambah</string>
+    <string name="add_a_step_when_ready">Tambahkan langkah kapan pun kamu siap.</string>
+    <string name="add_next_step">Tambah langkah berikutnya</string>
+    <string name="all_roadmaps">Semua roadmap</string>
+    <string name="all_roadmaps_and_more">Semua roadmap…</string>
+    <plurals name="all_steps_done">
+        <item quantity="other">Semua langkah selesai (%1$s)</item>
+    </plurals>
+    <string name="already_done">Sudah selesai</string>
+    <string name="also_another_one">Juga menghapus langkah yang membukanya di salah satu roadmap kamu yang lain</string>
+    <string name="also_another_one_deep">Juga menghapus langkah yang membuka salah satu sub-pohonnya di salah satu roadmap kamu yang lain</string>
+    <plurals name="also_in_another">
+        <item quantity="other">Juga menghapus %1$s langkah yang membukanya di salah satu roadmap kamu yang lain</item>
+    </plurals>
+    <plurals name="also_in_another_deep">
+        <item quantity="other">Juga menghapus %1$s langkah yang membukanya atau sub-pohonnya di salah satu roadmap kamu yang lain</item>
+    </plurals>
+    <string name="also_in_more">Juga menghapus %1$s, di %2$s, %3$s, dan %4$s</string>
+    <plurals name="also_in_more_more">
+        <item quantity="other">%1$s roadmap lainnya</item>
+    </plurals>
+    <plurals name="also_in_more_steps">
+        <item quantity="other">%1$s langkah yang membukanya</item>
+    </plurals>
+    <string name="also_in_more_deep">Juga menghapus %1$s, di %2$s, %3$s, dan %4$s</string>
+    <plurals name="also_in_more_deep_more">
+        <item quantity="other">%1$s roadmap lainnya</item>
+    </plurals>
+    <plurals name="also_in_more_deep_steps">
+        <item quantity="other">%1$s langkah yang membukanya atau sub-pohonnya</item>
+    </plurals>
+    <plurals name="also_in_one">
+        <item quantity="other">Juga menghapus %1$s langkah yang membukanya di %2$s</item>
+    </plurals>
+    <plurals name="also_in_one_deep">
+        <item quantity="other">Juga menghapus %1$s langkah yang membukanya atau sub-pohonnya di %2$s</item>
+    </plurals>
+    <plurals name="also_in_two">
+        <item quantity="other">Juga menghapus %1$s langkah yang membukanya, di %2$s dan %3$s</item>
+    </plurals>
+    <plurals name="also_in_two_deep">
+        <item quantity="other">Juga menghapus %1$s langkah yang membukanya atau sub-pohonnya, di %2$s dan %3$s</item>
+    </plurals>
+    <string name="also_in_unnamed">Juga menghapus %1$s di %2$s</string>
+    <plurals name="also_in_unnamed_roadmaps">
+        <item quantity="other">%1$s roadmap kamu yang lain</item>
+    </plurals>
+    <plurals name="also_in_unnamed_steps">
+        <item quantity="other">%1$s langkah yang membukanya</item>
+    </plurals>
+    <string name="also_in_unnamed_deep">Juga menghapus %1$s di %2$s</string>
+    <plurals name="also_in_unnamed_deep_roadmaps">
+        <item quantity="other">%1$s roadmap kamu yang lain</item>
+    </plurals>
+    <plurals name="also_in_unnamed_deep_steps">
+        <item quantity="other">%1$s langkah yang membukanya atau sub-pohonnya</item>
+    </plurals>
+    <string name="also_one">Juga menghapus langkah yang membukanya di %1$s</string>
+    <string name="also_one_deep">Juga menghapus langkah yang membuka salah satu sub-pohonnya di %1$s</string>
+    <plurals name="and_more">
+        <item quantity="other">Dan %1$s lagi.</item>
+    </plurals>
+    <string name="ask_coach">Tanya Coach</string>
+    <string name="branches">Cabang</string>
+    <string name="brick">Bata</string>
+    <string name="leave_it">Batal</string>
+    <string name="deletion_is_final">Ini tidak bisa diurungkan.</string>
+    <string name="clear_plan">Hapus</string>
+    <string name="complete">Selesaikan</string>
+    <string name="copy_on_device_unread">Salinan di perangkat ini tidak bisa dibaca.</string>
+    <string name="copy_on_phone_unread">Salinan di ponsel ini tidak bisa dibaca.</string>
+    <plurals name="count_of_kinds">
+        <item quantity="other">%1$s jenis</item>
+    </plurals>
+    <plurals name="count_of_links">
+        <item quantity="other">%1$s tautan</item>
+    </plurals>
+    <plurals name="count_of_steps">
+        <item quantity="other">%1$s langkah</item>
+    </plurals>
+    <plurals name="count_of_subtasks">
+        <item quantity="other">%1$s subtugas</item>
+    </plurals>
+    <string name="create">Buat</string>
+    <string name="create_alone_plants_one_step">Hanya menekan Buat akan menanam satu langkah, bernama sama dengan roadmap.</string>
+    <string name="delete">Hapus</string>
+    <string name="delete_question">Hapus %1$s?</string>
+    <string name="delete_roadmap">Hapus roadmap</string>
+    <string name="delete_step">Hapus langkah</string>
+    <plurals name="delete_steps">
+        <item quantity="other">Hapus %1$s langkah</item>
+    </plurals>
+    <plurals name="delete_steps_question">
+        <item quantity="other">Hapus %1$s langkah?</item>
+    </plurals>
+    <string name="description">Deskripsi</string>
+    <string name="deselect_all">Batalkan semua pilihan</string>
+    <string name="discard_step">Buang langkah</string>
+    <string name="discard_step_question">Buang langkah?</string>
+    <string name="steps_done">Selesai</string>
+    <string name="done_of_total">%1$s dari %2$s selesai</string>
+    <string name="edit_step">Edit</string>
+    <string name="file_not_opened">File tidak bisa dibuka.</string>
+    <string name="file_not_read">“%1$s” tidak bisa dibaca.</string>
+    <string name="file_too_large">“%1$s” terlalu besar untuk dibaca.</string>
+    <string name="find">Cari</string>
+    <string name="find_a_roadmap">Cari roadmap</string>
+    <string name="find_a_step">Cari langkah</string>
+    <string name="first_steps">Langkah pertama</string>
+    <string name="gold">Emas</string>
+    <string name="graph">Grafik</string>
+    <string name="it_goes">Ikut terhapus: %1$s.</string>
+    <string name="keeps_one_starting_step">Roadmap menyimpan satu langkah awal</string>
+    <string name="lands_in_locked">Masuk ke Terkunci · Perlu %1$s</string>
+    <plurals name="lands_in_locked_after">
+        <item quantity="other">Masuk ke Terkunci · Perlu %1$s langkah</item>
+    </plurals>
+    <string name="lands_in_up_next">Masuk ke Berikutnya</string>
+    <string name="left_another_one">Langkah yang membukanya, di salah satu roadmap kamu yang lain, akan menampilkan “Tidak ditemukan”.</string>
+    <string name="left_another_one_deep">Langkah yang membuka salah satu sub-pohonnya, di salah satu roadmap kamu yang lain, akan menampilkan “Tidak ditemukan”.</string>
+    <plurals name="left_in_another">
+        <item quantity="other">%1$s langkah yang membukanya, di salah satu roadmap kamu yang lain, akan menampilkan “Tidak ditemukan”.</item>
+    </plurals>
+    <plurals name="left_in_another_deep">
+        <item quantity="other">%1$s langkah yang membukanya atau sub-pohonnya, di salah satu roadmap kamu yang lain, akan menampilkan “Tidak ditemukan”.</item>
+    </plurals>
+    <string name="left_in_more">%1$s, di %2$s, %3$s, dan %4$s, akan menampilkan “Tidak ditemukan”.</string>
+    <plurals name="left_in_more_more">
+        <item quantity="other">%1$s roadmap lainnya</item>
+    </plurals>
+    <plurals name="left_in_more_steps">
+        <item quantity="other">%1$s langkah yang membukanya</item>
+    </plurals>
+    <string name="left_in_more_deep">%1$s, di %2$s, %3$s, dan %4$s, akan menampilkan “Tidak ditemukan”.</string>
+    <plurals name="left_in_more_deep_more">
+        <item quantity="other">%1$s roadmap lainnya</item>
+    </plurals>
+    <plurals name="left_in_more_deep_steps">
+        <item quantity="other">%1$s langkah yang membukanya atau sub-pohonnya</item>
+    </plurals>
+    <plurals name="left_in_one">
+        <item quantity="other">%1$s langkah yang membukanya, di %2$s, akan menampilkan “Tidak ditemukan”.</item>
+    </plurals>
+    <plurals name="left_in_one_deep">
+        <item quantity="other">%1$s langkah yang membukanya atau sub-pohonnya, di %2$s, akan menampilkan “Tidak ditemukan”.</item>
+    </plurals>
+    <plurals name="left_in_two">
+        <item quantity="other">%1$s langkah yang membukanya, di %2$s dan %3$s, akan menampilkan “Tidak ditemukan”.</item>
+    </plurals>
+    <plurals name="left_in_two_deep">
+        <item quantity="other">%1$s langkah yang membukanya atau sub-pohonnya, di %2$s dan %3$s, akan menampilkan “Tidak ditemukan”.</item>
+    </plurals>
+    <string name="left_in_unnamed">%1$s, di %2$s, akan menampilkan “Tidak ditemukan”.</string>
+    <plurals name="left_in_unnamed_roadmaps">
+        <item quantity="other">%1$s roadmap kamu yang lain</item>
+    </plurals>
+    <plurals name="left_in_unnamed_steps">
+        <item quantity="other">%1$s langkah yang membukanya</item>
+    </plurals>
+    <string name="left_in_unnamed_deep">%1$s, di %2$s, akan menampilkan “Tidak ditemukan”.</string>
+    <plurals name="left_in_unnamed_deep_roadmaps">
+        <item quantity="other">%1$s roadmap kamu yang lain</item>
+    </plurals>
+    <plurals name="left_in_unnamed_deep_steps">
+        <item quantity="other">%1$s langkah yang membukanya atau sub-pohonnya</item>
+    </plurals>
+    <string name="left_one">Langkah yang membukanya, di %1$s, akan menampilkan “Tidak ditemukan”.</string>
+    <string name="left_one_deep">Langkah yang membuka salah satu sub-pohonnya, di %1$s, akan menampilkan “Tidak ditemukan”.</string>
+    <string name="lines_kept_as_notes">Baris disimpan sebagai catatan</string>
+    <string name="locked">Terkunci</string>
+    <string name="loops_back">Berputar kembali</string>
+    <string name="open_menu">Buka menu</string>
+    <string name="name_this_step">Beri nama langkah ini</string>
+    <string name="name_your_roadmap">Beri nama roadmap kamu</string>
+    <string name="new_roadmap">Roadmap baru</string>
+    <string name="new_step">Langkah baru</string>
+    <string name="new_step_named">Langkah baru “%1$s”</string>
+    <string name="no_roadmaps_match">Tidak ada roadmap yang cocok dengan “%1$s”</string>
+    <string name="no_roadmaps_yet">Belum ada roadmap</string>
+    <string name="no_steps_match">Tidak ada yang cocok dengan “%1$s”</string>
+    <string name="no_steps_yet">Belum ada langkah</string>
+    <string name="no_text_to_paste">Papan klip kosong</string>
+    <string name="not_found">Tidak ditemukan</string>
+    <string name="not_loaded">Tidak bisa dimuat</string>
+    <string name="not_saved">Tidak bisa disimpan. Coba lagi.</string>
+    <string name="its_note">catatan</string>
+    <string name="olive">Zaitun</string>
+    <string name="open">Bebas</string>
+    <string name="open_in_graph">Buka di Grafik</string>
+    <string name="open_roadmap">Buka roadmap</string>
+    <string name="paste_steps">Tempel langkah</string>
+    <string name="pasted_plan">Rencana yang ditempel</string>
+    <string name="plum">Plum</string>
+    <string name="recolor">Ganti warna</string>
+    <string name="reset">Atur ulang</string>
+    <string name="roadmap_at_its_limit">Roadmap ini sudah mencapai batasnya.</string>
+    <string name="roadmap_changed_elsewhere">Roadmap ini berubah di tempat lain.</string>
+    <string name="roadmap_details">Detail roadmap</string>
+    <string name="roadmap_goes_with_them">Roadmap %1$s ikut terhapus.</string>
+    <string name="roadmap_not_loaded">Roadmap ini tidak bisa dimuat</string>
+    <plurals name="roadmaps_go_with_them">
+        <item quantity="other">%1$s roadmap ikut terhapus.</item>
+    </plurals>
+    <string name="select">Pilih</string>
+    <string name="select_all">Pilih semua</string>
+    <string name="select_steps">Pilih langkah</string>
+    <plurals name="selected">
+        <item quantity="other">%1$s Dipilih</item>
+    </plurals>
+    <plurals name="set_aside">
+        <item quantity="other">%1$s Disisihkan</item>
+    </plurals>
+    <string name="show_all">Tampilkan semua</string>
+    <string name="sky">Langit</string>
+    <string name="start_from">Mulai dari</string>
+    <string name="steps">Langkah</string>
+    <string name="steps_cannot_be_added">Langkah-langkah ini tidak bisa ditambahkan.</string>
+    <string name="subtree">sub-pohon</string>
+    <string name="terracotta">Terakota</string>
+    <string name="they_go">Ikut terhapus: %1$s.</string>
+    <string name="title_and_counts">%1$s · %2$s dari %3$s</string>
+    <string name="title_and_no_steps">%1$s · Tanpa langkah</string>
+    <plurals name="to_go">
+        <item quantity="other">%1$s lagi</item>
+    </plurals>
+    <string name="today">Hari ini</string>
+    <string name="unlocks">Membuka %1$s</string>
+    <string name="unlocks_and_more">Membuka %1$s +%2$s</string>
+    <string name="unsaved_words_go">Tulisanmu yang belum disimpan ikut terhapus.</string>
+    <string name="untitled_roadmap">Roadmap tanpa judul</string>
+    <string name="untitled_step">Langkah tanpa judul</string>
+    <string name="up_next">Berikutnya</string>
+    <string name="yesterday">Kemarin</string>
+    <string name="your_first_step">Langkah pertamamu</string>
+</resources>

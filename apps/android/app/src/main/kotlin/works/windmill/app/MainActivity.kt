@@ -26,6 +26,7 @@ class MainActivity : ComponentActivity() {
                 app.remembered,
                 journal = { menu -> KeptJournal(app.journal, window, menu) },
                 gym = { menu -> KeptGym(app.gym, menu) },
+                roadmap = { menu -> KeptRoadmap(app.roadmap, menu) },
             )
         }
     }

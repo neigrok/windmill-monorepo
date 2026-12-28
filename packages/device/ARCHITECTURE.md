@@ -37,14 +37,16 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 - **Product** (`door.rs`): what a product has to be for that: how it opens, what it shows and its own words for a report.
   `Performs` is one act of it and what that act makes, so roadmap's many acts and the gym's one enum pass the same door.
 - **The journal's calls** (`journal.rs`): the room, a page saved, a page deleted.
-- **The gym's calls** (`gym.rs`): the program, a routine saved, put in order or deleted, a movement saved by itself, and the
+- **The gym's calls** (`gym.rs`): the picture of the gym at one moment, a routine saved, put in order or deleted, a movement saved by itself, and the
   ids an editor needs. A `TypedRoutine` says whether it is new, so an editor left open over a routine that is gone since
   does not make it again.
-- **The workout's calls** (`workout.rs`): the open workout, a receipt, a start, and the acts on either. What a read found is
-  `Seen`: here, nothing, or not read, so a gym that does not open is never shown as one with no workout. The account
-  deletes no open workout, so discarding one finishes it first, in two turns; a phone that dies between them is left with
-  a finished one.
-- **The roadmaps' calls** (`roadmap.rs`): the list, one roadmap, what a delete takes with it, and the acts. Both readings
+- **The workout's calls** (`workout.rs`): a start, the acts on a workout, and the receipt of one that is over. Each act names
+  its workout, so one that was meant for a workout since ended changes nothing. The account deletes no open workout, so
+  discarding one finishes it first, in two turns; a phone that dies between them is left with a finished one. `now` is the
+  clock a workout's instants are measured by, and asks no store.
+- **The roadmaps' calls** (`roadmap.rs`): the list, one roadmap, what a delete takes with it, and the acts. The ids of a new
+  roadmap and a new step are handed out before the act that uses them, so what is asked twice under one id is made once,
+  and the second time refused as taken. The roadmap last open is kept in `phone.db`, and is no roadmap's own. Both readings
   first write what an act left to write, so none finds a roadmap half made. Finishing is a call of its own: where the disk
   is full it is told, and the roadmaps are read all the same.
 - An act is done on what it was asked from, `Held` with whose it is, and a store that has gone to another person since does
@@ -122,13 +124,14 @@ of those it is given.
 ## `device_gym`
 
 What a routine and a movement are is `product_gym`'s, and so is the way an account's words lie over a seed. The room asks
-it for the program; the order of the routines has a call and no way on the screen yet.
+it for its picture; the order of the routines has a call and no way on the screen yet.
 
 - **Gym** (`gym.rs`): the gym's store, with the movements every account has (`seeds.rs`), which are built into the library
-  from the contract's list. It answers the program and the catalogue, takes the acts, and mints the ids an editor needs
-  before it saves.
-- **Program** (`routines.rs`): the routines in their order, beside the catalogue of the same moment. An order is held to the
-  routines that are **shown**, so one whose deletion can still be undone keeps nobody from moving the rest.
+  from the contract's list. It answers its picture and a receipt, takes the acts, and mints the ids an editor needs before
+  it saves.
+- **GymPicture** (`picture.rs`): the program and the open workout, read in one turn, so no screen shows two moments. Where a
+  stored workout is not readable the program is there still, and the picture says that nobody knows of the workout.
+- **Program** (`routines.rs`): the routines in their order, beside the catalogue of the same moment.
 - **Catalogue** (`catalogue.rs`): every movement by its name, and the search. `FormerNames` is the phone's own row of the
   names movements went by, so an old name finds its movement before the account has answered the rename.
 - **MovementEdit** (`movement_edit.rs`): a movement beside the one its form was opened over. `HeldMovements` is what the
@@ -139,6 +142,10 @@ it for the program; the order of the routines has a call and no way on the scree
   and the usual rest.
 - **RestPreference** (`rest.rs`): how long a person rests where a movement has no rest of its own. Only what changed is
   written, and nothing guards it.
+
+A deletion is asked about before it is made and has no Undo here, so none is held back: what is deleted is gone for the next
+act too.
+
 - **StoredRecord** (`records.rs`): a stored record read into the gym's values, and a routine's lines written back.
 
 An edit is guarded by the fields it changes. Loads mean what they say only while a movement is loaded as the form showed, so
@@ -158,13 +165,17 @@ and a read is told its moment.
 - **WorkoutStart** (`start.rs`) freezes the routine's plan into the workout. **WorkoutEnding** (`ending.rs`) finishes it or
   discards one that is over. One workout is open at a time.
 - **SetBook** (`sets.rs`): a set logged, corrected or deleted. A set's id and its instant are made in the turn that writes
-  it. A load that a correction leaves alone is not judged again.
+  it. A `NewSet` holds the number the rack showed and is refused where another one waits by now, **so a double tap logs one
+  set**. A `SetFix` is over the set as its form was opened, and a load it leaves alone is not judged again.
 - **PlanChange** (`plan.rs`): the plan of the workout under a person's edits, over the plan they saw; the edits' own rules
-  are `product_gym`'s `PlanRevision`. **WorkoutEdit** (`edit.rs`) names them by their movement, and moves the walk in the same turn.
-- **Walk** (`walk.rs`): the phone's own row of one workout: the order of its movements, the one the person is at, and the
-  plan it started with, kept from the first change. Moving a movement changes the walk alone and never the plan. A walk
+  are `product_gym`'s `PlanRevision`. **WorkoutEdit** (`edit.rs`) names them by their movement, over the line as the person saw
+  it, and moves the walk in the same turn. A movement that is made for it is written by the same gesture: both are kept,
+  or neither.
+- **Walk** (`walk.rs`): the phone's own row of one workout: the order of its movements, the one the person is at, whether
+  they have hidden the workout, and the plan it started with, kept from the first change. Moving a movement changes the walk alone and never the plan. A walk
   that is missing or not readable leaves the plan's own order. The next start forgets it.
-- **OpenWorkout** (`open.rs`): what the rack shows, with what each next set starts from, by `product_gym`'s `Prefill`.
+- **OpenWorkout** (`open.rs`): what the rack shows: the sets still to lift with what is aimed at, what the next one starts
+  from, by `product_gym`'s `Prefill`, and whether a movement's line may still change.
 - **WorkoutReceipt** (`receipt.rs`): what was lifted, beside the plan or the last time, the record, and what became of the
   plan. `PlanKeeping` saves that plan into the routine through `RoutineSave`, only while the routine stands as the workout
   started from it. Signed out no routine has a revision, so the phone compares it with the plan its walk kept.
@@ -172,9 +183,10 @@ and a read is told its moment.
 The last time and the record are among all that was ever lifted, so a workout is read from every workout and set there is.
 `HeldGym` (`records.rs`) takes what is drawn from the view the engine keeps between its turns, so a set costs what moved
 and not all that waits to be sent. The first reading after a start is whole, and so is the second view, of what stands
-without what may still be undone, while there is such a thing. With 6,000 unsent sets of 300 workouts a set takes 5 ms to
-write on an M-series Mac, in a release build, and 20 ms to be on the screen; read whole each time it took 50 and 110. A
-test tells the numbers, and no phone has.
+without what may still be undone, while there is such a thing. `WorkoutLog`
+keeps each workout's sets beside it, so none is looked for among all. With 6,000 unsent sets of 300 workouts a set takes
+3 ms to write on an M-series Mac, in a release build, and 7 ms to be read again; through the binding, from the tap to the
+new snapshot, 11 ms. A test tells the first two, and no phone has.
 
 ## `device_roadmap`
 
@@ -191,9 +203,12 @@ product's too (`written_plan`).
   of one roadmap, whether they are all of it, and its dates. Both answer the `roadmap` cases of `replica.json`.
 - **RoadmapList** (`list.rs`): the person's own top-level roadmaps, the last changed first, by the `list` and `listing`
   cases.
-- **OpenRoadmap** (`open.rs`): one roadmap at one moment, with a `BoardRow` for each step. **Board** (`board.rs`): what a
+- **OpenRoadmap** (`open.rs`): one roadmap at one moment, with a `BoardRow` for each step, and the steps it has that an
+  earlier moment had not. **NewStepLanding**: where a step will stand, and in which colour. **Board** (`board.rs`): what a
   `BoardQuery` keeps of it, in three columns that are frozen and read in windows (D-8), by `board.json`. A query asks
-  nothing of the store, so the words being typed cost a fraction of a millisecond.
+  nothing of the store, so the words being typed cost a fraction of a millisecond. **FoundLine** (`found_line.rs`) is the
+  part of a description that the words were found in. **ChosenSteps** (`chosen_steps.rs`) are those ticked on a Board, or
+  all of its but them.
 - **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: a roadmap made, renamed and deleted; steps made,
   pasted, marked, changed, moved, recolored and deleted, by `progress-actions.json`, `steps-actions.json` and
   `roadmaps-actions.json`. An act reads what it needs and decides in one turn; its `decision` is of values alone, which is
@@ -249,15 +264,16 @@ hands over. Two kinds of call go round the entry: `max_page_bytes`, which is a
 constant, and the probe's that only hand values over.
 
 A picture is an object that never changes: `HeldJournal` is the journal as it stood at one moment, and `HeldPages` its
-earlier pages, read in windows. `HeldProgram` is the gym's routines and movements, `HeldWorkout` the open workout and
-`HeldReceipt` one that is over. `HeldRoadmaps` is the list, `HeldRoadmap` one roadmap whose steps stay in Rust, and
+earlier pages, read in windows. `HeldGym` is the gym's routines and movements and the workout under way; a receipt is a value,
+for nothing is done over one. `HeldRoadmaps` is the list, `HeldRoadmap` one roadmap whose steps stay in Rust, and
 `HeldBoard` what a query sees of it, of which a screen takes the rows in view. `HeldPlan` and `HeldPaste` are texts read
 back. After a change another one is asked for,
 and an act is asked with the one its editor was opened over.
 
 What a form hands back is typed here. An id or a number that cannot be is the app's own mistake, and the act answers
 `NotWritten`: a form judges its numbers before it saves, and the rules that the store alone can judge come back as a
-`GymRefusal`, by the line and the set, or as a `RoadmapRefusal`.
+`GymRefusal`, by the line and the set, or as a `RoadmapRefusal`. The keys of a load's ladder are asked of the library as
+the load changes (`load_steps`).
 
 | Feature | What it adds | Who turns it on |
 |---|---|---|

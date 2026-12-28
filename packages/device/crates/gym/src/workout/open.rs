@@ -1,23 +1,54 @@
-use std::time::Duration;
-
 use product_gym::ids::{MovementId, WorkoutId};
-use product_gym::movement::{Movement, Seeds};
+use product_gym::movement::Movement;
 use product_gym::plan::{Plan, PlanEntry, Targets};
 use product_gym::reads::last_time::LastTime;
 use product_gym::reads::prefill::Prefill;
 use product_gym::time::EpochMillis;
-use product_gym::values::{HeldLoad, RestSeconds};
+use product_gym::values::{HeldLoad, RestSeconds, TargetReps};
 use product_gym::workout::{LoggedSet, NotedSet, NotedWorkout, Workout};
-use sync_replica::queries::binding::BindingQuery;
-use sync_replica_sqlite::errors::TurnError;
-use sync_replica_sqlite::function::{LentStore, ReadingFunction};
+use sync_replica_sqlite::function::LentStore;
 
-use crate::catalogue::{Catalogue, FormerNames};
-use crate::errors::{Found, ReadError};
+use crate::catalogue::Catalogue;
+use crate::errors::ReadError;
 use crate::records::HeldGym;
 use crate::rest::RestPreference;
 use crate::workout::log::HeldLog;
 use crate::workout::walk::Walk;
+
+// What a plan asks of a set: the load, none where nobody planned one and the movement was never lifted before, and the reps, none for as many as go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Aim {
+    load: Option<HeldLoad>,
+    reps: Option<TargetReps>,
+}
+
+impl Aim {
+    pub fn load(&self) -> Option<HeldLoad> {
+        self.load
+    }
+
+    pub fn reps(&self) -> Option<TargetReps> {
+        self.reps
+    }
+}
+
+// A set still to lift, by its number among the sets of its movement, counted from one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SetAhead {
+    number: usize,
+    aim: Option<Aim>,
+}
+
+impl SetAhead {
+    pub fn number(&self) -> usize {
+        self.number
+    }
+
+    // None where the plan asks for no such set.
+    pub fn aim(&self) -> Option<&Aim> {
+        self.aim.as_ref()
+    }
+}
 
 // One movement of an open workout: what was lifted of it, and what the next sets start from.
 #[derive(Clone, Debug, PartialEq)]
@@ -81,8 +112,20 @@ impl WorkoutMovement {
         self.rest
     }
 
-    pub fn takes_assistance(&self) -> bool {
-        self.movement.as_ref().is_some_and(Movement::takes_assistance)
+    // How many sets its plan asks for, none where it leaves them to the lifter.
+    pub fn planned_sets(&self) -> Option<usize> {
+        let sets = self.line.as_ref()?.targets().sets()?;
+
+        Some(sets.len()).filter(|count| *count > 0)
+    }
+
+    pub fn is_done(&self) -> bool {
+        self.planned_sets().is_some_and(|planned| self.sets.len() >= planned)
+    }
+
+    // Whether its line may be asked something else, or go. Once a set is logged it stands as it was lifted.
+    pub fn may_change(&self) -> bool {
+        self.line.is_some() && self.sets.is_empty()
     }
 
     // What the next set starts from.
@@ -96,12 +139,33 @@ impl WorkoutMovement {
         )
     }
 
-    // The loads the plan expects of the sets still to lift, the current one first.
-    pub fn expected_loads(&self) -> Vec<HeldLoad> {
-        // The phone holds the whole log, so the last time is always read and every load is known.
-        let loads =
-            Prefill::expected_loads(self.sets.len(), &self.targets(), Some(self.past_sets()));
-        loads.into_iter().flatten().collect()
+    // The sets still to lift, the current one first. There is always one: past its plan a movement goes on for as long as the lifter does.
+    pub fn ahead(&self) -> Vec<SetAhead> {
+        let lifted = self.sets.len();
+        let targets = self.targets();
+        let asked = targets.sets().unwrap_or_default().iter().enumerate().skip(lifted);
+        // The phone holds the whole log, so the last time is read wherever there was one.
+        let loads = Prefill::expected_loads(lifted, &targets, Some(self.past_sets()));
+
+        let planned = asked.zip(loads).map(|((place, target), expected)| {
+            let is_told = target.load().is_some() || self.last_time.is_some();
+            let aim = Aim {
+                load: expected.filter(|_| is_told),
+                reps: target.reps(),
+            };
+            SetAhead {
+                number: place + 1,
+                aim: Some(aim),
+            }
+        });
+        let mut ahead: Vec<SetAhead> = planned.collect();
+        if ahead.is_empty() {
+            ahead.push(SetAhead {
+                number: lifted + 1,
+                aim: None,
+            });
+        }
+        ahead
     }
 
     fn targets(&self) -> Targets {
@@ -119,32 +183,30 @@ pub struct OpenWorkout {
     workout: Workout,
     movements: Vec<WorkoutMovement>,
     selected: Option<MovementId>,
+    is_hidden: bool,
     last_set: Option<LoggedSet>,
-    preferred_rest: Option<RestSeconds>,
 }
 
 impl OpenWorkout {
     // None where none is open. One that nobody touched for four hours has closed itself.
     pub fn read(
         store: &mut LentStore<'_, '_>,
-        seeds: &Seeds,
+        gym: &HeldGym,
+        catalogue: &Catalogue,
         now: EpochMillis,
     ) -> Result<Option<OpenWorkout>, ReadError> {
-        let gym = HeldGym::read(store)?;
-        let log = HeldLog::shown(&gym, now)?;
+        let log = HeldLog::shown(gym, now)?;
         let Some(open) = log.open() else {
             return Ok(None);
         };
 
         let walk = Walk::read(store, open.workout().id())?;
-        let former_names = FormerNames::read(store)?;
-        let catalogue = Catalogue::shown(gym.drawn(), seeds, &former_names)?;
         let preferred_rest = RestPreference::shown(gym.drawn())?.rest();
         Ok(Some(OpenWorkout::new(
             &log.drawn().noted(open.workout()),
             &log.workouts(),
             walk,
-            &catalogue,
+            catalogue,
             preferred_rest,
         )))
     }
@@ -166,8 +228,8 @@ impl OpenWorkout {
             workout: workout.workout().clone(),
             movements: movements.collect(),
             selected: walk.selected().cloned(),
+            is_hidden: walk.is_hidden(),
             last_set: workout.sets().last().map(|noted| noted.set().clone()),
-            preferred_rest,
         }
     }
 
@@ -198,52 +260,16 @@ impl OpenWorkout {
         self.last_set.as_ref().map(LoggedSet::completed_at)
     }
 
-    // The rest of a movement whose line asks for none.
-    pub fn preferred_rest(&self) -> Option<RestSeconds> {
-        self.preferred_rest
-    }
-
-    // When it closes itself if nobody touches it again.
-    pub fn closes_at(&self) -> EpochMillis {
-        let last_activity = self.resting_since().unwrap_or(self.workout.started_at());
-        last_activity.after(Workout::STALE_AFTER)
-    }
-
-    // Whether the rest before the next set is over, none where there is none to wait for.
-    pub fn is_rested(&self, now: EpochMillis) -> Option<bool> {
-        let selected = self.selected.as_ref();
-        let selected = self.movements.iter().find(|movement| Some(&movement.id) == selected)?;
-        let since: Duration = now.since(self.resting_since()?);
-
-        selected.rest.map(|rest| rest.is_over(since))
-    }
-}
-
-// The open workout as the phone draws it at a moment, with whose it is, so what a person does to it goes to nobody else's gym.
-pub struct ReadOpenWorkout<'s> {
-    seeds: &'s Seeds,
-    now: EpochMillis,
-}
-
-impl<'s> ReadOpenWorkout<'s> {
-    pub fn new(seeds: &'s Seeds, now: EpochMillis) -> ReadOpenWorkout<'s> {
-        ReadOpenWorkout { seeds, now }
-    }
-}
-
-impl ReadingFunction for ReadOpenWorkout<'_> {
-    type Answer = Found<OpenWorkout>;
-
-    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
-        let binding = store.read(&BindingQuery)?;
-
-        Found::new(binding, OpenWorkout::read(store, self.seeds, self.now))
+    // Whether they have put it out of their sight, which ends nothing.
+    pub fn is_hidden(&self) -> bool {
+        self.is_hidden
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::time::Duration;
 
     use sync_core::json::Json;
 

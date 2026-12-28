@@ -344,11 +344,11 @@ mod tests {
             code: Some(26),
         };
         let shut = Turn::default().with_report(Report::new(CallName::new("gym.open"), cause));
-        assert_eq!(device.gym_program(), (None, shut));
+        assert_eq!(device.gym_picture(), (None, shut));
         assert!(device.journal_room().0.is_some());
 
         fs::remove_file(&file).unwrap();
-        let (program, turn) = device.gym_program();
+        let (program, turn) = device.gym_picture();
         assert!(program.is_some());
         assert_eq!(turn, Turn::default());
     }

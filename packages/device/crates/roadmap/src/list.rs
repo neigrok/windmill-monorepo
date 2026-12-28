@@ -97,6 +97,14 @@ impl RoadmapList {
         &self.listings
     }
 
+    // The one to show before a person chooses: the last that was open, or else the last changed.
+    pub fn first(&self, last_open: Option<TreeId>) -> Option<TreeId> {
+        let mut listed = self.listings.iter().map(Listing::tree);
+        let last_open = last_open.filter(|&last_open| listed.any(|tree| tree == last_open));
+
+        last_open.or_else(|| self.listings.first().map(Listing::tree))
+    }
+
     // Those whose title holds the words: all of them where there are none.
     pub fn search(&self, words: &str) -> Vec<&Listing> {
         let needle = words.trim().to_lowercase();
@@ -181,6 +189,27 @@ mod tests {
             assert_eq!(listed, case["expect"], "{}", case["name"]);
         }
         assert_eq!(answered, 10);
+    }
+
+    #[test]
+    fn the_last_roadmap_open_is_shown_first_while_it_is_listed() {
+        let records: Vec<RoadmapRecord> = serde_json::from_value(
+            json!([{ "id": "New", "nodes": [] }, { "id": "Old", "nodes": [] }]),
+        )
+        .unwrap();
+        let names = Names::new(&records, Some("Gone")).unwrap();
+        let account = RoadmapRecord::account(&records, &names).unwrap();
+        let id = |name: &str| names.id(name).unwrap();
+        let dates = |at: u64| RoadmapDates::new(Some(EpochMillis::new(at)), None);
+
+        let own = BTreeMap::from([(id("Old"), dates(1000)), (id("New"), dates(2000))]);
+        let list = RoadmapList::new(&account, &own);
+        let first =
+            [Some(id("Old")), Some(id("Gone")), None].map(|last_open| list.first(last_open));
+        assert_eq!(first, [Some(id("Old")), Some(id("New")), Some(id("New"))]);
+
+        let nothing = RoadmapList::new(&account, &BTreeMap::new());
+        assert_eq!(nothing.first(Some(id("Old"))), None);
     }
 
     #[test]

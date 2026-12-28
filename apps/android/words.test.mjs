@@ -43,8 +43,9 @@ function app({ gym = {}, shell = {}, iphone, differing = [] }) {
       const { stderr } = spawnSync(process.execPath, [script, ...here, ...options], { encoding: 'utf8' });
       return stderr.trim().split('\n').filter(Boolean);
     },
+    file: (module, language) => join(folder, module, `src/main/res/values-${language}/strings.xml`),
     spoken(module, language) {
-      const file = readFileSync(join(folder, module, `src/main/res/values-${language}/strings.xml`), 'utf8');
+      const file = readFileSync(this.file(module, language), 'utf8');
       const sentences = file.matchAll(/(?:name|quantity)="(\w+)">(.*)<\/(?:string|item)>/g);
       return Object.fromEntries([...sentences].map(([, name, text]) => [name, text]));
     },
@@ -99,8 +100,75 @@ test('a sentence that counts has the forms of each language, and English those o
   assert.deepEqual(it.spoken('gym', 'ru'), { one: '%1$s подход', many: '%1$s подходов', other: '%1$s подхода' });
   assert.deepEqual(it.spoken('gym', 'in'), { other: '%1$s id' });
 
+  const menu = app({
+    gym: { sets: { one: '%1$s set', other: '%1$s sets' } },
+    iphone: { '%lld Sets': { localizations: { ...sets.localizations, en: counted({ one: '%lld Set', other: '%lld Sets' }) } } },
+    differing: [{ android: '%lld sets', iphone: '%lld Sets', why: 'A menu is written like a sentence' }],
+  });
+  assert.deepEqual(menu.run(), []);
+  assert.deepEqual(menu.spoken('gym', 'in'), { other: '%1$s id' });
+
   const other = app({ gym: { sets: { one: 'A set', other: '%1$s sets' } }, iphone: { '%lld sets': sets } });
   assert.deepEqual(new Set(other.run()), new Set(['words.mjs: "%1$s sets" does not count as the iPhone does']));
+});
+
+test('a sentence that counts two things has a place for each, and is known by what it counts', () => {
+  const two = (whole, steps, maps) => ({
+    stringUnit: { value: whole },
+    substitutions: {
+      steps: { argNum: 1, ...counted({ one: `%arg ${steps}`, other: `%arg ${steps}s` }) },
+      maps: { argNum: 2, ...counted({ one: `one ${maps}`, other: `%arg ${maps}s` }) },
+    },
+  });
+  const inAll = (steps) => ({
+    localizations: {
+      en: two('%1$#@steps@ in %2$#@maps@', steps, 'map'),
+      ...Object.fromEntries(LANGUAGES.map((language) => [language, two('%2$#@maps@: %1$#@steps@', `${language} ${steps}`, 'm')])),
+    },
+  });
+
+  const it = app({
+    gym: {
+      left: '%1$s in %2$s',
+      left_steps: { one: '%1$s deep step', other: '%1$s deep steps' },
+      left_maps: { one: 'one map', other: '%1$s maps' },
+    },
+    iphone: { '%lld steps in %lld maps': inAll('step'), '%lld deep steps in %lld maps': inAll('deep step') },
+  });
+
+  assert.deepEqual(it.run(), []);
+  assert.deepEqual(
+    readFileSync(it.file('gym', 'de'), 'utf8').split('\n').slice(2, -2),
+    [
+      '    <string name="left">%2$s: %1$s</string>',
+      '    <plurals name="left_steps">',
+      '        <item quantity="one">%1$s de deep step</item>',
+      '        <item quantity="other">%1$s de deep steps</item>',
+      '    </plurals>',
+      '    <plurals name="left_maps">',
+      '        <item quantity="one">one m</item>',
+      '        <item quantity="other">%1$s ms</item>',
+      '    </plurals>',
+    ],
+  );
+});
+
+test('a sentence that counts one of its parts has a whole sentence for each form', () => {
+  const partly = (value, forms) => ({ stringUnit: { value }, substitutions: { sets: { argNum: 2, ...counted(forms) } } });
+  const it = app({
+    gym: { sets_of_all: { one: '%1$s of %2$s set', other: '%1$s of %2$s sets' } },
+    iphone: {
+      '%lld of %lld sets': {
+        localizations: {
+          ...Object.fromEntries(LANGUAGES.map((language) => [language, partly('%2$#@sets@: %1$lld', { other: '%arg Satz' })])),
+          en: partly('%1$lld of %2$#@sets@', { one: '%arg set', other: '%arg sets' }),
+        },
+      },
+    },
+  });
+
+  assert.deepEqual(it.run(), []);
+  assert.deepEqual(it.spoken('gym', 'de'), { other: '%2$s Satz: %1$s' });
 });
 
 test('a part to fill in is a text, a number too, and stands where each language puts it', () => {

@@ -25,6 +25,7 @@ fn the_products_answer_every_case_they_claim_as_the_files_expect() {
         claimed,
         [
             ("gym/domain/training-reads.json", 59),
+            ("gym/domain/units.json", 24),
             ("journal/domain/values.json", 42),
             ("roadmap/domain/account.json", 13),
             ("roadmap/domain/diagnostics.json", 7),

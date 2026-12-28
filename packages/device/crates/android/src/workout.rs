@@ -1,199 +1,250 @@
 use std::sync::Arc;
 
 use device_app::turn::Turn;
-use device_app::workout::Seen;
+use device_gym::errors::Unreadable;
 use device_gym::workout::edit::WorkoutEdit;
-use device_gym::workout::open::{OpenWorkout, WorkoutMovement};
+use device_gym::workout::open::{Aim, OpenWorkout, SetAhead, WorkoutMovement};
 use device_gym::workout::receipt::{Beside, LineRevision, ReceiptMovement, WorkoutReceipt};
-use device_kit::acts::Held;
+use device_gym::workout::sets::{NewSet, SetValues};
 use product_gym::ids::{MovementId, RoutineId, SetId, WorkoutId};
-use product_gym::movement::{LoadUnit, Movement};
-use product_gym::plan::{Plan, PlanEntry, Targets};
-use product_gym::proposal::{LineChange, WorkoutProposal};
-use product_gym::reads::last_time::LastTime;
+use product_gym::ladder::{LoadLadder, LoadStep};
+use product_gym::plan::{Plan, SetTarget};
 use product_gym::reads::plan_changes::PlanOffer;
 use product_gym::reads::prefill::Prefill;
 use product_gym::reads::progress::Mark;
 use product_gym::reads::review::{PersonalRecord, RecordKind};
 use product_gym::time::EpochMillis;
-use product_gym::values::{HeldLoad, Reps, RestSeconds};
+use product_gym::values::{HeldLoad, Reps, RestSeconds, TargetReps};
 use product_gym::workout::NotedSet;
 
 use crate::device::Device;
-use crate::gym::{GymAnswerOut, HeldProgram, MovementOut, PlanLine, PlanSet};
+use crate::gym::{GymAnswerOut, HeldGym, MadeMovementIn, MovementOut, PlanLine, PlanSet};
 use crate::turn::{FailureOut, TurnOut};
 
-// What a workout may hold beside what a routine may, for a form to say before it is handed back.
+// What a set may hold, for a form to say before it is handed back.
 #[derive(Debug, PartialEq, uniffi::Record)]
-pub struct WorkoutLimits {
+pub struct SetLimits {
     pub reps: u32,
     pub note_bytes: u32,
-    pub lines: u32,
-    pub shortest_rest_seconds: u32,
-    pub longest_rest_seconds: u32,
 }
 
 #[uniffi::export]
-pub fn workout_limits() -> WorkoutLimits {
-    WorkoutLimits {
+pub fn set_limits() -> SetLimits {
+    SetLimits {
         reps: *Reps::RANGE.end(),
         note_bytes: *NotedSet::NOTE_BYTES.end() as u32,
-        lines: *WorkoutProposal::LINES.end() as u32,
-        shortest_rest_seconds: *RestSeconds::RANGE.start(),
-        longest_rest_seconds: *RestSeconds::RANGE.end(),
     }
 }
 
-// An act is asked with the workout or the receipt its screen shows, and a start with the program its routine was picked from.
+// The keys beside a load, from the most taken off to the most put on. None for what is no load.
+#[uniffi::export]
+pub fn load_steps(from_kg: f64) -> Result<Vec<LoadStepOut>, FailureOut> {
+    FailureOut::or_read("gym.load_steps", || {
+        let ladder = HeldLoad::new(from_kg).map(LoadLadder::new);
+        let steps = ladder.map(|ladder| ladder.steps().to_vec()).unwrap_or_default();
+
+        steps.iter().map(LoadStepOut::from).collect()
+    })
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "LoadStep")]
+pub struct LoadStepOut {
+    pub by_kg: f64,
+    pub to_kg: f64,
+}
+
+impl From<&LoadStep> for LoadStepOut {
+    fn from(step: &LoadStep) -> Self {
+        LoadStepOut {
+            by_kg: step.by_kg(),
+            to_kg: step.to().kg(),
+        }
+    }
+}
+
+// An act is asked with the gym its screen shows, and names the workout it is meant for.
 #[uniffi::export]
 impl Device {
-    pub fn workout(&self) -> WorkoutReadOut {
-        let (seen, turn) = self.0.open_workout();
-
-        WorkoutReadOut::new(seen, &turn)
+    // The time that the instants of a workout are measured by. It asks no store, so a screen may ask it at every beat.
+    pub fn now_ms(&self) -> Result<i64, FailureOut> {
+        FailureOut::or_read("device.now", || EpochOut::millis(self.0.now()))
     }
 
     // How a workout that is over went.
     pub fn receipt(&self, workout: String) -> ReceiptReadOut {
         let Ok(id) = WorkoutId::new(&workout) else {
-            return ReceiptReadOut::new(Seen::Nothing, &Turn::default());
+            return ReceiptReadOut {
+                state: ReceiptStateOut::NoneEnded,
+                turn: TurnOut::from(&Turn::default()),
+            };
         };
-        let (seen, turn) = self.0.receipt(&id);
+        let (receipt, turn) = self.0.receipt(&id);
 
-        ReceiptReadOut::new(seen, &turn)
+        let state = match receipt {
+            Some(Some(receipt)) => ReceiptStateOut::Ended {
+                receipt: ReceiptOut::from(&receipt),
+            },
+            Some(None) => ReceiptStateOut::NoneEnded,
+            None => ReceiptStateOut::NotRead,
+        };
+        ReceiptReadOut {
+            state,
+            turn: TurnOut::from(&turn),
+        }
     }
 
     // After a routine, or with nothing planned where none is named.
-    pub fn start_workout(
-        &self,
-        program: Arc<HeldProgram>,
-        routine: Option<String>,
-    ) -> GymAnswerOut {
+    pub fn start_workout(&self, gym: Arc<HeldGym>, routine: Option<String>) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.start_workout", || {
             let routine = match routine {
                 Some(id) => Some(RoutineId::new(&id).ok()?),
                 None => None,
             };
 
-            Some(self.0.start_workout(program.held(), routine))
+            Some(self.0.start_workout(&gym.0, routine))
         })
     }
 
-    // At the moment of the call. Its id is made with it, so a set whose end is not known is read again and never logged again unseen.
-    pub fn log_set(
-        &self,
-        workout: Arc<HeldWorkout>,
-        movement: String,
-        load_kg: f64,
-        reps: u32,
-    ) -> GymAnswerOut {
+    // At the moment of the call. The number is the one the rack showed, so a second tap finds that another set waits, and logs nothing.
+    pub fn log_set(&self, gym: Arc<HeldGym>, workout: String, set: NewSetIn) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.log_set", || {
-            let movement = MovementId::new(&movement).ok()?;
-            let load = HeldLoad::new(load_kg).ok()?;
+            let workout = WorkoutId::new(&workout).ok()?;
+            let movement = MovementId::new(&set.movement).ok()?;
+            let load = HeldLoad::new(set.load_kg).ok()?;
+            let set = NewSet::new(movement, set.number as usize, load, i64::from(set.reps));
 
-            Some(self.0.log_set(&workout.0, movement, load, i64::from(reps)))
+            Some(self.0.log_set(&gym.0, workout, set))
         })
     }
 
-    // The set as its form was left, its changes and what was left alone.
+    // The set as its form was opened, and as the person left it.
     pub fn correct_set(
         &self,
-        workout: Arc<HeldWorkout>,
+        gym: Arc<HeldGym>,
+        workout: String,
         set: String,
-        load_kg: f64,
-        reps: u32,
-        note: String,
+        opened: SetValuesIn,
+        left: SetValuesIn,
     ) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.correct_set", || {
+            let workout = WorkoutId::new(&workout).ok()?;
             let id = SetId::new(&set).ok()?;
-            let load = HeldLoad::new(load_kg).ok()?;
+            let values = |set: &SetValuesIn| {
+                let load = HeldLoad::new(set.load_kg).ok()?;
+                Some(SetValues::new(load, i64::from(set.reps), &set.note))
+            };
+            let opened = values(&opened)?.ok()?;
 
-            Some(self.0.correct_set(&workout.0, id, load, i64::from(reps), &note))
+            Some(self.0.correct_set(&gym.0, workout, id, opened, values(&left)?))
         })
     }
 
-    pub fn delete_set(&self, workout: Arc<HeldWorkout>, set: String) -> GymAnswerOut {
+    pub fn delete_set(&self, gym: Arc<HeldGym>, workout: String, set: String) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.delete_set", || {
+            let workout = WorkoutId::new(&workout).ok()?;
             let id = SetId::new(&set).ok()?;
 
-            Some(self.0.delete_set(&workout.0, id))
+            Some(self.0.delete_set(&gym.0, workout, id))
         })
     }
 
-    pub fn edit_workout(&self, workout: Arc<HeldWorkout>, edit: WorkoutEditIn) -> GymAnswerOut {
+    // With the movement that is made for it, where it brings in a new one: both are kept, or neither.
+    pub fn edit_workout(
+        &self,
+        gym: Arc<HeldGym>,
+        workout: String,
+        edit: WorkoutEditIn,
+        made: Option<MadeMovementIn>,
+    ) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.edit_workout", || {
-            Some(self.0.edit_workout(&workout.0, edit.edit()?))
+            let workout = WorkoutId::new(&workout).ok()?;
+            let made = match made {
+                Some(made) => Some(made.made()?),
+                None => None,
+            };
+
+            Some(self.0.edit_workout(&gym.0, workout, edit.edit()?, made))
         })
     }
 
     // The rest of every movement that has none of its own, none for not at all.
-    pub fn set_rest(&self, workout: Arc<HeldWorkout>, seconds: Option<u32>) -> GymAnswerOut {
+    pub fn set_rest(&self, gym: Arc<HeldGym>, seconds: Option<u32>) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.set_rest", || {
             let rest = match seconds {
                 Some(seconds) => Some(RestSeconds::new(i64::from(seconds)).ok()?),
                 None => None,
             };
 
-            Some(self.0.set_rest(&workout.0, rest))
+            Some(self.0.set_rest(&gym.0, rest))
         })
     }
 
-    pub fn finish_workout(&self, workout: Arc<HeldWorkout>) -> GymAnswerOut {
+    pub fn finish_workout(&self, gym: Arc<HeldGym>, workout: String) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.finish_workout", || {
-            Some(self.0.finish_workout(&workout.0))
+            let workout = WorkoutId::new(&workout).ok()?;
+
+            Some(self.0.finish_workout(&gym.0, workout))
         })
     }
 
-    // With everything logged in it.
-    pub fn discard_workout(&self, workout: Arc<HeldWorkout>) -> GymAnswerOut {
+    // With everything logged in it, whether it is open or over.
+    pub fn discard_workout(&self, gym: Arc<HeldGym>, workout: String) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.discard_workout", || {
-            Some(self.0.discard_workout(&workout.0))
+            let workout = WorkoutId::new(&workout).ok()?;
+
+            Some(self.0.discard_workout(&gym.0, workout))
         })
     }
 
-    pub fn discard_ended_workout(&self, receipt: Arc<HeldReceipt>) -> GymAnswerOut {
-        GymAnswerOut::or_mistaken("gym.discard_ended", || {
-            Some(self.0.discard_ended(&receipt.0))
-        })
-    }
+    // The plan a workout ended with becomes its routine's.
+    pub fn keep_plan(&self, gym: Arc<HeldGym>, workout: String) -> GymAnswerOut {
+        GymAnswerOut::or_mistaken("gym.keep_plan", || {
+            let workout = WorkoutId::new(&workout).ok()?;
 
-    // The plan the workout ended with becomes its routine's.
-    pub fn keep_plan(&self, receipt: Arc<HeldReceipt>) -> GymAnswerOut {
-        GymAnswerOut::or_mistaken("gym.keep_plan", || Some(self.0.keep_plan(&receipt.0)))
+            Some(self.0.keep_plan(&gym.0, workout))
+        })
     }
 }
 
 #[derive(uniffi::Record)]
-#[uniffi(name = "WorkoutRead")]
-pub struct WorkoutReadOut {
-    pub state: WorkoutStateOut,
-    pub turn: TurnOut,
+#[uniffi(name = "NewSet")]
+pub struct NewSetIn {
+    pub movement: String,
+    // The one the rack showed as waiting, counted from one.
+    pub number: u32,
+    pub load_kg: f64,
+    pub reps: u32,
 }
 
-impl WorkoutReadOut {
-    fn new(seen: Seen<OpenWorkout>, turn: &Turn) -> WorkoutReadOut {
-        let state = match seen {
-            Seen::Here(open) => WorkoutStateOut::Open {
-                workout: Arc::new(HeldWorkout(open)),
-            },
-            Seen::Nothing => WorkoutStateOut::NoneOpen,
-            Seen::NotRead => WorkoutStateOut::NotRead,
-        };
-
-        WorkoutReadOut {
-            state,
-            turn: TurnOut::from(turn),
-        }
-    }
+// What the form of a set shows and changes.
+#[derive(uniffi::Record)]
+#[uniffi(name = "SetValues")]
+pub struct SetValuesIn {
+    pub load_kg: f64,
+    pub reps: u32,
+    pub note: String,
 }
 
-// Whether a person is in a workout. That the gym could not be read says neither.
-#[derive(uniffi::Enum)]
+// Whether a person is in a workout. That it could not be read says neither.
+#[derive(Debug, PartialEq, uniffi::Enum)]
 #[uniffi(name = "WorkoutState")]
 pub enum WorkoutStateOut {
-    Open { workout: Arc<HeldWorkout> },
+    Open { rack: RackOut },
     NoneOpen,
     NotRead,
+}
+
+impl From<Result<Option<&OpenWorkout>, Unreadable>> for WorkoutStateOut {
+    fn from(workout: Result<Option<&OpenWorkout>, Unreadable>) -> Self {
+        match workout {
+            Ok(Some(open)) => WorkoutStateOut::Open {
+                rack: RackOut::from(open),
+            },
+            Ok(None) => WorkoutStateOut::NoneOpen,
+            Err(_) => WorkoutStateOut::NotRead,
+        }
+    }
 }
 
 #[derive(uniffi::Record)]
@@ -203,61 +254,13 @@ pub struct ReceiptReadOut {
     pub turn: TurnOut,
 }
 
-impl ReceiptReadOut {
-    fn new(seen: Seen<WorkoutReceipt>, turn: &Turn) -> ReceiptReadOut {
-        let state = match seen {
-            Seen::Here(receipt) => ReceiptStateOut::Ended {
-                receipt: Arc::new(HeldReceipt(receipt)),
-            },
-            Seen::Nothing => ReceiptStateOut::NoneEnded,
-            Seen::NotRead => ReceiptStateOut::NotRead,
-        };
-
-        ReceiptReadOut {
-            state,
-            turn: TurnOut::from(turn),
-        }
-    }
-}
-
-#[derive(uniffi::Enum)]
+#[derive(Debug, PartialEq, uniffi::Enum)]
 #[uniffi(name = "ReceiptState")]
 pub enum ReceiptStateOut {
-    Ended { receipt: Arc<HeldReceipt> },
+    Ended { receipt: ReceiptOut },
     // It is still open, or there is no such workout.
     NoneEnded,
     NotRead,
-}
-
-// The open workout as it stood at one moment. It never changes: after a change another one is read.
-#[derive(uniffi::Object)]
-pub struct HeldWorkout(Held<OpenWorkout>);
-
-#[uniffi::export]
-impl HeldWorkout {
-    pub fn rack(&self) -> Result<RackOut, FailureOut> {
-        FailureOut::or_read("gym.rack", || RackOut::from(self.0.shown()))
-    }
-
-    // Whether the rest before the next set is over at a moment, none where nobody rests or no rest was set.
-    pub fn is_rested(&self, at_ms: i64) -> Result<Option<bool>, FailureOut> {
-        FailureOut::or_read("gym.is_rested", || {
-            let at = EpochMillis::new(u64::try_from(at_ms).unwrap_or_default());
-
-            self.0.shown().is_rested(at)
-        })
-    }
-}
-
-// A workout that is over as it stood at one moment.
-#[derive(uniffi::Object)]
-pub struct HeldReceipt(Held<WorkoutReceipt>);
-
-#[uniffi::export]
-impl HeldReceipt {
-    pub fn receipt(&self) -> Result<ReceiptOut, FailureOut> {
-        FailureOut::or_read("gym.receipt_shown", || ReceiptOut::from(self.0.shown()))
-    }
 }
 
 // An instant as Kotlin counts it.
@@ -277,16 +280,14 @@ pub struct RackOut {
     // The routine it follows, by the name it had as the workout began. None where it follows none.
     pub routine_name: Option<String>,
     pub started_at_ms: i64,
-    // When it ends by itself, if nothing more is logged.
-    pub closes_at_ms: i64,
+    // When the last set was logged, none before the first.
+    pub resting_since_ms: Option<i64>,
     // In the order the person goes through them.
     pub movements: Vec<RackMovementOut>,
     // The one they are at, by its id. None while there is none.
     pub selected: Option<String>,
-    // When the last set was logged, none before the first.
-    pub resting_since_ms: Option<i64>,
-    // The rest of a movement that has none of its own.
-    pub usual_rest_seconds: Option<u32>,
+    // Whether they have put it out of their sight.
+    pub is_hidden: bool,
 }
 
 impl From<&OpenWorkout> for RackOut {
@@ -295,11 +296,10 @@ impl From<&OpenWorkout> for RackOut {
             workout: open.id().as_str().to_owned(),
             routine_name: open.plan().map(Plan::routine_name).map(str::to_owned),
             started_at_ms: EpochOut::millis(open.workout().started_at()),
-            closes_at_ms: EpochOut::millis(open.closes_at()),
+            resting_since_ms: open.resting_since().map(EpochOut::millis),
             movements: open.movements().iter().map(RackMovementOut::from).collect(),
             selected: open.selected().map(|id| id.as_str().to_owned()),
-            resting_since_ms: open.resting_since().map(EpochOut::millis),
-            usual_rest_seconds: open.preferred_rest().map(RestSeconds::count),
+            is_hidden: open.is_hidden(),
         }
     }
 }
@@ -314,59 +314,32 @@ pub struct RackMovementOut {
     pub planned: Option<PlanLine>,
     // In the order they were logged.
     pub sets: Vec<LoggedSetOut>,
-    // None the first time.
-    pub last_time: Option<LastTimeOut>,
+    // The sets still to lift, the one that waits first. There is always one.
+    pub ahead: Vec<SetAheadOut>,
+    // None where its sets are left to the lifter.
+    pub planned_sets: Option<u32>,
+    pub is_done: bool,
     // What the next set starts from.
     pub next: NextSetOut,
-    // The loads of the sets the plan still asks for, the next one first.
-    pub expected_loads_kg: Vec<f64>,
     // Its own rest or the usual one, none where neither is set.
     pub rest_seconds: Option<u32>,
-    // Whether its load may be below zero.
-    pub takes_assistance: bool,
-    pub load_unit: LoadUnitOut,
-    // How far the ladder goes at a step.
-    pub step_kg: Option<f64>,
+    // Whether its line may still be changed, swapped or taken out.
+    pub may_change: bool,
 }
 
 impl From<&WorkoutMovement> for RackMovementOut {
     fn from(movement: &WorkoutMovement) -> Self {
-        let held = movement.movement();
-        let unit = held.map_or(LoadUnit::Plain, |held| held.loading().unit());
-
         RackMovementOut {
             id: movement.id().as_str().to_owned(),
-            movement: held.map(MovementOut::from),
+            movement: movement.movement().map(MovementOut::from),
             planned: movement.line().map(PlanLine::from),
             sets: movement.sets().iter().map(LoggedSetOut::from).collect(),
-            last_time: movement.last_time().map(LastTimeOut::from),
+            ahead: movement.ahead().iter().map(SetAheadOut::from).collect(),
+            planned_sets: movement.planned_sets().map(|count| count as u32),
+            is_done: movement.is_done(),
             next: NextSetOut::from(&movement.prefill()),
-            expected_loads_kg: movement.expected_loads().into_iter().map(HeldLoad::kg).collect(),
             rest_seconds: movement.rest().map(RestSeconds::count),
-            takes_assistance: movement.takes_assistance(),
-            load_unit: LoadUnitOut::from(unit),
-            step_kg: held.map(Movement::step).map(|step| step.kg()),
-        }
-    }
-}
-
-// What a load is counted of: each dumbbell, the whole bar, what is added to the body, or nothing to say.
-#[derive(Debug, PartialEq, uniffi::Enum)]
-#[uniffi(name = "LoadUnit")]
-pub enum LoadUnitOut {
-    Each,
-    Total,
-    Added,
-    Plain,
-}
-
-impl From<LoadUnit> for LoadUnitOut {
-    fn from(unit: LoadUnit) -> Self {
-        match unit {
-            LoadUnit::Each => LoadUnitOut::Each,
-            LoadUnit::Total => LoadUnitOut::Total,
-            LoadUnit::Added => LoadUnitOut::Added,
-            LoadUnit::Plain => LoadUnitOut::Plain,
+            may_change: movement.may_change(),
         }
     }
 }
@@ -378,7 +351,6 @@ pub struct LoggedSetOut {
     pub load_kg: f64,
     pub reps: u32,
     pub note: String,
-    pub completed_at_ms: i64,
 }
 
 impl From<&NotedSet> for LoggedSetOut {
@@ -388,25 +360,42 @@ impl From<&NotedSet> for LoggedSetOut {
             load_kg: noted.set().load().kg(),
             reps: noted.set().reps().count(),
             note: noted.note().to_owned(),
-            completed_at_ms: EpochOut::millis(noted.set().completed_at()),
+        }
+    }
+}
+
+// A set still to lift, by its number counted from one.
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "SetAhead")]
+pub struct SetAheadOut {
+    pub number: u32,
+    // None where the plan asks for no such set.
+    pub aim: Option<AimOut>,
+}
+
+impl From<&SetAhead> for SetAheadOut {
+    fn from(set: &SetAhead) -> Self {
+        SetAheadOut {
+            number: set.number() as u32,
+            aim: set.aim().map(AimOut::from),
         }
     }
 }
 
 #[derive(Debug, PartialEq, uniffi::Record)]
-#[uniffi(name = "LastTime")]
-pub struct LastTimeOut {
-    pub started_at_ms: i64,
-    pub routine_name: Option<String>,
-    pub sets: Vec<LoggedSetOut>,
+#[uniffi(name = "Aim")]
+pub struct AimOut {
+    // None where nobody planned one and the movement was never lifted before.
+    pub load_kg: Option<f64>,
+    // None for as many as go.
+    pub reps: Option<u32>,
 }
 
-impl From<&LastTime> for LastTimeOut {
-    fn from(last_time: &LastTime) -> Self {
-        LastTimeOut {
-            started_at_ms: EpochOut::millis(last_time.workout().started_at()),
-            routine_name: last_time.workout().shown_name().map(str::to_owned),
-            sets: last_time.sets().iter().map(LoggedSetOut::from).collect(),
+impl From<&Aim> for AimOut {
+    fn from(aim: &Aim) -> Self {
+        AimOut {
+            load_kg: aim.load().map(HeldLoad::kg),
+            reps: aim.reps().map(TargetReps::count),
         }
     }
 }
@@ -427,22 +416,19 @@ impl From<&Prefill> for NextSetOut {
     }
 }
 
-// What a person changes of the workout they are in, each by its movement.
+// What a person changes of the workout they are in. What they change of a line is over that line as they saw it.
 #[derive(uniffi::Enum)]
 #[uniffi(name = "WorkoutEdit")]
 pub enum WorkoutEditIn {
-    // Every set the movement asks from now on. With none its sets are left to the lifter.
-    SetTargets {
-        movement: String,
-        sets: Vec<PlanSet>,
+    // The sets and the rest the line asks from now on.
+    Retarget {
+        seen: PlanLine,
+        line: PlanLine,
     },
-    // None gives it back to the usual rest.
-    SetRest {
-        movement: String,
-        seconds: Option<u32>,
-    },
+    // Another movement in its place, asked what the line was left asking.
     Swap {
-        movement: String,
+        seen: PlanLine,
+        line: PlanLine,
         with: String,
     },
     Add {
@@ -451,13 +437,15 @@ pub enum WorkoutEditIn {
     Remove {
         movement: String,
     },
-    // Every movement of the workout, in the order they now stand.
-    Reorder {
-        movements: Vec<String>,
-    },
-    // The movement the person goes to.
-    Select {
+    // To a place in the walk counted from none.
+    Move {
         movement: String,
+        to: u32,
+    },
+    // Where the person is, none for where they were, and whether they have hidden the workout.
+    StandAt {
+        movement: Option<String>,
+        is_hidden: bool,
     },
 }
 
@@ -466,27 +454,31 @@ impl WorkoutEditIn {
         let id = |id: &String| MovementId::new(id).ok();
 
         Some(match self {
-            WorkoutEditIn::SetTargets { movement, sets } => WorkoutEdit::SetTargets {
-                movement: id(&movement)?,
-                sets: sets.iter().map(PlanSet::target).collect::<Option<_>>()?,
+            WorkoutEditIn::Retarget { seen, line } => WorkoutEdit::Retarget {
+                seen: seen.entry()?,
+                targets: line.entry()?.targets().clone(),
             },
-            WorkoutEditIn::SetRest { movement, seconds } => WorkoutEdit::SetRest {
-                movement: id(&movement)?,
-                rest: match seconds {
-                    Some(seconds) => Some(RestSeconds::new(i64::from(seconds)).ok()?),
-                    None => None,
-                },
-            },
-            WorkoutEditIn::Swap { movement, with } => WorkoutEdit::Swap {
-                movement: id(&movement)?,
+            WorkoutEditIn::Swap { seen, line, with } => WorkoutEdit::Swap {
+                seen: seen.entry()?,
+                targets: line.entry()?.targets().clone(),
                 with: id(&with)?,
             },
             WorkoutEditIn::Add { movement } => WorkoutEdit::Add(id(&movement)?),
             WorkoutEditIn::Remove { movement } => WorkoutEdit::Remove(id(&movement)?),
-            WorkoutEditIn::Reorder { movements } => {
-                WorkoutEdit::Reorder(movements.iter().map(id).collect::<Option<_>>()?)
-            }
-            WorkoutEditIn::Select { movement } => WorkoutEdit::Select(id(&movement)?),
+            WorkoutEditIn::Move { movement, to } => WorkoutEdit::Move {
+                movement: id(&movement)?,
+                to: to as usize,
+            },
+            WorkoutEditIn::StandAt {
+                movement,
+                is_hidden,
+            } => WorkoutEdit::StandAt {
+                movement: match movement {
+                    Some(movement) => Some(id(&movement)?),
+                    None => None,
+                },
+                is_hidden,
+            },
         })
     }
 }
@@ -497,43 +489,37 @@ pub struct ReceiptOut {
     pub workout: String,
     // Its routine's name as it stands, or as it stood where the routine is gone. None where it followed none.
     pub routine_name: Option<String>,
-    pub started_at_ms: i64,
-    pub ended_at_ms: i64,
+    // Too short to say a record or a comparison of.
+    pub is_slight: bool,
+    pub minutes: u32,
     pub set_count: u32,
     // None where a set of it cannot be weighed.
     pub volume_kg: Option<f64>,
-    // Too short to say a record or a comparison of.
-    pub is_slight: bool,
     pub record: Option<PersonalRecordOut>,
     // The lifted ones in the order they were begun, then the planned ones never begun, then the ones taken out.
     pub movements: Vec<ReceiptMovementOut>,
-    // How many changes its plan ended with.
-    pub change_count: u32,
     pub offer: PlanOfferOut,
+    // Whether there is no other workout in the log.
+    pub is_first: bool,
 }
 
 impl From<&WorkoutReceipt> for ReceiptOut {
     fn from(receipt: &WorkoutReceipt) -> Self {
-        let workout = receipt.workout();
         let review = receipt.review();
-        let length = i64::try_from(review.length().as_millis()).unwrap_or(i64::MAX);
-        let started_at_ms = EpochOut::millis(workout.started_at());
-        let changes = receipt.changes();
 
         ReceiptOut {
-            workout: workout.id().as_str().to_owned(),
+            workout: receipt.workout().id().as_str().to_owned(),
             routine_name: receipt.routine_name().map(str::to_owned),
-            started_at_ms,
-            ended_at_ms: started_at_ms.saturating_add(length),
+            is_slight: review.is_slight(),
+            minutes: receipt.minutes(),
             set_count: review.set_count() as u32,
             volume_kg: receipt.volume_kg(),
-            is_slight: review.is_slight(),
             record: review.record().map(PersonalRecordOut::from),
             movements: receipt.movements().iter().map(ReceiptMovementOut::from).collect(),
-            change_count: changes.map_or(0, |changes| changes.change_count()),
-            offer: changes.map_or(PlanOfferOut::Nothing, |changes| {
+            offer: receipt.changes().map_or(PlanOfferOut::Nothing, |changes| {
                 PlanOfferOut::from(changes.offer())
             }),
+            is_first: receipt.is_first(),
         }
     }
 }
@@ -558,23 +544,38 @@ impl From<PlanOffer> for PlanOfferOut {
     }
 }
 
-// The best a workout did past what stood before it.
+// The best a workout did past what stood before it, by the kind of the record: a load, or reps.
 #[derive(Debug, PartialEq, uniffi::Record)]
 #[uniffi(name = "PersonalRecord")]
 pub struct PersonalRecordOut {
-    pub movement: String,
     pub kind: RecordKindOut,
-    pub mark: MarkOut,
-    pub previous: MarkOut,
+    pub movement: String,
+    // The set that made it.
+    pub load_kg: f64,
+    pub reps: u32,
+    pub value: f64,
+    pub before: f64,
+    pub before_ms: i64,
 }
 
 impl From<&PersonalRecord> for PersonalRecordOut {
     fn from(record: &PersonalRecord) -> Self {
+        let mark = record.mark();
+        let previous = record.previous();
+        let value = |mark: &Mark| match record.kind() {
+            RecordKind::Estimate => mark.stated_kg().unwrap_or(mark.load().kg()),
+            RecordKind::Heaviest => mark.load().kg(),
+            RecordKind::RepsAtLoad => f64::from(mark.reps().count()),
+        };
+
         PersonalRecordOut {
-            movement: record.movement().as_str().to_owned(),
             kind: RecordKindOut::from(record.kind()),
-            mark: MarkOut::from(&record.mark()),
-            previous: MarkOut::from(&record.previous()),
+            movement: record.movement().as_str().to_owned(),
+            load_kg: mark.load().kg(),
+            reps: mark.reps().count(),
+            value: value(&mark),
+            before: value(&previous),
+            before_ms: EpochOut::millis(previous.at()),
         }
     }
 }
@@ -593,27 +594,6 @@ impl From<RecordKind> for RecordKindOut {
             RecordKind::Estimate => RecordKindOut::Estimate,
             RecordKind::Heaviest => RecordKindOut::Heaviest,
             RecordKind::RepsAtLoad => RecordKindOut::RepsAtLoad,
-        }
-    }
-}
-
-#[derive(Debug, PartialEq, uniffi::Record)]
-#[uniffi(name = "Mark")]
-pub struct MarkOut {
-    pub at_ms: i64,
-    pub load_kg: f64,
-    pub reps: u32,
-    // The load of one rep, none where the set says none.
-    pub estimate_kg: Option<f64>,
-}
-
-impl From<&Mark> for MarkOut {
-    fn from(mark: &Mark) -> Self {
-        MarkOut {
-            at_ms: EpochOut::millis(mark.at()),
-            load_kg: mark.load().kg(),
-            reps: mark.reps().count(),
-            estimate_kg: mark.stated_kg(),
         }
     }
 }
@@ -642,53 +622,50 @@ impl From<&ReceiptMovement> for ReceiptMovementOut {
     }
 }
 
-// What became of the movement's line in the plan. A line that was added has nothing before, one that was removed nothing after.
-#[derive(Debug, PartialEq, uniffi::Record)]
+// One thing that became of the movement's line in the plan.
+#[derive(Debug, PartialEq, uniffi::Enum)]
 #[uniffi(name = "LineRevision")]
-pub struct LineRevisionOut {
-    pub change: LineChangeOut,
-    pub is_moved: bool,
-    pub before: Option<PlanLine>,
-    pub after: Option<PlanLine>,
+pub enum LineRevisionOut {
+    Added,
+    Removed,
+    Moved,
+    // By its number, counted from one.
+    OneSet {
+        number: u32,
+        before: PlanSet,
+        after: PlanSet,
+    },
+    AllSets {
+        before: Vec<PlanSet>,
+        after: Vec<PlanSet>,
+    },
+    Rest {
+        before_seconds: Option<u32>,
+        after_seconds: Option<u32>,
+    },
 }
 
 impl From<&LineRevision> for LineRevisionOut {
     fn from(revision: &LineRevision) -> Self {
-        let line = revision.line();
-        let entry = |targets: Option<&Targets>| {
-            let targets = targets?.clone();
-            Some(PlanLine::from(&PlanEntry::new(
-                line.movement().clone(),
-                targets,
-            )))
-        };
+        let sets = |sets: &[SetTarget]| sets.iter().map(PlanSet::from).collect();
 
-        LineRevisionOut {
-            change: LineChangeOut::from(line.change()),
-            is_moved: revision.is_moved(),
-            before: entry(line.before()),
-            after: entry(line.after()),
-        }
-    }
-}
-
-#[derive(Debug, PartialEq, uniffi::Enum)]
-#[uniffi(name = "LineChange")]
-pub enum LineChangeOut {
-    // Only its place is another.
-    Kept,
-    Added,
-    Removed,
-    Retargeted,
-}
-
-impl From<LineChange> for LineChangeOut {
-    fn from(change: LineChange) -> Self {
-        match change {
-            LineChange::Kept => LineChangeOut::Kept,
-            LineChange::Added => LineChangeOut::Added,
-            LineChange::Removed => LineChangeOut::Removed,
-            LineChange::Retargeted => LineChangeOut::Retargeted,
+        match revision {
+            LineRevision::Added => LineRevisionOut::Added,
+            LineRevision::Removed => LineRevisionOut::Removed,
+            LineRevision::Moved => LineRevisionOut::Moved,
+            LineRevision::OneSet { set, before, after } => LineRevisionOut::OneSet {
+                number: *set as u32 + 1,
+                before: PlanSet::from(before),
+                after: PlanSet::from(after),
+            },
+            LineRevision::AllSets { before, after } => LineRevisionOut::AllSets {
+                before: sets(before),
+                after: sets(after),
+            },
+            LineRevision::Rest { before, after } => LineRevisionOut::Rest {
+                before_seconds: before.map(RestSeconds::count),
+                after_seconds: after.map(RestSeconds::count),
+            },
         }
     }
 }
@@ -697,16 +674,19 @@ impl From<LineChange> for LineChangeOut {
 #[derive(Debug, PartialEq, uniffi::Enum)]
 #[uniffi(name = "Beside")]
 pub enum BesideOut {
-    Planned { line: PlanLine },
+    Planned { sets: Vec<PlanSet> },
     LastTime { sets: u32, reps: u32, load_kg: f64 },
 }
 
 impl From<Beside<'_>> for BesideOut {
     fn from(beside: Beside<'_>) -> Self {
         match beside {
-            Beside::Planned(line) => BesideOut::Planned {
-                line: PlanLine::from(line),
-            },
+            Beside::Planned(line) => {
+                let sets = line.targets().sets().unwrap_or_default();
+                BesideOut::Planned {
+                    sets: sets.iter().map(PlanSet::from).collect(),
+                }
+            }
             Beside::LastTime(top) => BesideOut::LastTime {
                 sets: top.count() as u32,
                 reps: top.reps().count(),

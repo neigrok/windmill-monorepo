@@ -1,15 +1,15 @@
 use device_kit::draft::Draft;
+use product_gym::errors::RecordRef;
 use product_gym::ids::{RoutineId, SetId, WorkoutId};
 use product_gym::movement::Seeds;
-use product_gym::plan::Plan;
 use product_gym::time::EpochMillis;
 use sync_replica::queries::arguments::ScopeType;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::catalogue::{Catalogue, FormerNames};
-use crate::errors::DraftError;
-use crate::movement_edit::HeldMovements;
+use crate::errors::{DraftError, Refused};
+use crate::movement_edit::{HeldMovements, NewMovement};
 use crate::records::{GymScope, HeldGym};
 use crate::routine_save::HeldRoutines;
 use crate::routines::Routines;
@@ -27,10 +27,10 @@ pub enum WorkoutAct {
     LogSet(NewSet),
     CorrectSet(SetFix),
     DeleteSet(SetId),
-    // Over the plan the person saw, none where the workout follows none.
+    // With the movement that is made for it where it brings in a new one: both are kept, or neither.
     Edit {
-        seen: Option<Plan>,
         edit: WorkoutEdit,
+        made: Option<NewMovement>,
     },
     Finish,
     Discard,
@@ -44,7 +44,7 @@ impl WorkoutAct {
         EpochMillis::new(desk.head().now())
     }
 
-    // The walks of the workouts before it are forgotten with the start.
+    // After a routine that is there. The walks of the workouts before it are forgotten with the start.
     pub fn start(
         routine: Option<&RoutineId>,
         desk: &mut WritingDesk<'_, '_>,
@@ -59,7 +59,11 @@ impl WorkoutAct {
         let log = HeldLog::shown(&gym, now)?;
         let routines = Routines::shown(gym.drawn())?;
         let start = WorkoutStart::new(id, now, routine.cloned());
-        let draft = start.draft(&log, routine.and_then(|routine| routines.find(routine)))?;
+        let found = routine.and_then(|routine| routines.find(routine));
+        let draft = start.draft(&log, found)?;
+        if let Some(gone) = routine.filter(|_| found.is_none()) {
+            return Err(Refused::Gone(RecordRef::Routine(gone.clone())).into());
+        }
 
         let past_walks = Walk::read_keys(desk.store())?;
         Ok(past_walks.iter().fold(draft, |draft, key| draft.with_device_row(key, None)))
@@ -89,9 +93,14 @@ impl WorkoutAct {
             }
             WorkoutAct::CorrectSet(fix) => Ok(SetBook::new(&log, &catalogue()?).correct(fix)?),
             WorkoutAct::DeleteSet(id) => Ok(SetBook::new(&log, &catalogue()?).deletion(id)),
-            WorkoutAct::Edit { seen, edit } => {
-                edit.draft(workout, seen.as_ref(), &log, &catalogue()?, &walk)
-            }
+            WorkoutAct::Edit { edit, made } => match made {
+                Some(made) => {
+                    let catalogue = catalogue()?.with(made.movement());
+                    let draft = edit.draft(workout, &log, &catalogue, &walk)?;
+                    Ok(draft.map(|draft| made.drafted(draft)))
+                }
+                None => edit.draft(workout, &log, &catalogue()?, &walk),
+            },
             WorkoutAct::Finish => Ok(WorkoutEnding::new(workout, &log).finish()?),
             WorkoutAct::Discard => {
                 let ending = WorkoutEnding::new(workout, &log);
@@ -130,7 +139,7 @@ mod tests {
 
     use super::*;
     use crate::cases::{Case, CaseFile};
-    use crate::errors::Refused;
+    use crate::workout::sets::SetValues;
 
     fn id(asked: &Json, name: &str) -> WorkoutId {
         WorkoutId::new(Case::text(asked, name).unwrap()).unwrap()
@@ -223,8 +232,11 @@ mod tests {
                     let noted = Case::set(asked.get("set").unwrap()).unwrap();
                     let set = noted.set();
                     let reps = i64::from(set.reps().count());
-                    let fix = SetFix::new(set.id().clone(), set.load(), reps, noted.note());
-                    let fix = fix.unwrap();
+                    let left = SetValues::new(set.load(), reps, noted.note()).unwrap();
+                    // The contract's form names no set it was opened over: it is the one that stands.
+                    let opened = log.drawn().find_set(set.id()).map(SetValues::from);
+                    let opened = opened.unwrap_or(left.clone());
+                    let fix = SetFix::new(set.id().clone(), opened, left).unwrap();
                     case.assert_decided(book.correct(&fix).map_err(|refused| {
                         Case::workout_refusal("set", set.id().as_str(), &refused)
                     }));
@@ -330,7 +342,7 @@ mod tests {
 
         let logged = |reps: i64| {
             let movement = MovementId::new("back-squat").unwrap();
-            NewSet::new(movement, HeldLoad::ZERO, reps).err()
+            NewSet::new(movement, 1, HeldLoad::ZERO, reps).err()
         };
         assert_eq!(logged(bound("set.reps", "min")), None);
         assert_eq!(logged(bound("set.reps", "min") - 1), Some(Refused::SetReps));
@@ -339,7 +351,9 @@ mod tests {
 
         let noted = |bytes: i64| {
             let set = SetId::new("big-set1").unwrap();
-            SetFix::new(set, HeldLoad::ZERO, 5, &"a".repeat(bytes as usize)).err()
+            let opened = SetValues::new(HeldLoad::ZERO, 5, "").unwrap();
+            let left = SetValues::new(HeldLoad::ZERO, 5, &"a".repeat(bytes as usize));
+            SetFix::new(set, opened, left.unwrap()).err()
         };
         assert_eq!(noted(bound("set.note", "max")), None);
         assert_eq!(noted(bound("set.note", "max") + 1), Some(Refused::SetNote));

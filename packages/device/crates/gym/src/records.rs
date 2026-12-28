@@ -132,6 +132,11 @@ impl HeldGym {
         &self.drawn
     }
 
+    // The gym without what may still be undone, none while nothing can be.
+    pub fn undone(&self) -> Option<&GymView> {
+        self.stored.as_ref()
+    }
+
     pub fn stored(&self) -> &GymView {
         self.stored.as_ref().unwrap_or(&self.drawn)
     }

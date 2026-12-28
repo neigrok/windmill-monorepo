@@ -1,0 +1,250 @@
+package works.windmill.roadmap.kept
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+
+// How long a step that has been ticked off stands where it stood.
+val STANDS = 2.seconds
+
+// A second tap within this is the first one's, and takes nothing back.
+private val DOUBLE_TAP = 500.milliseconds
+
+// How long a row stays lit before the light fades: one that was unlocked, and one that was made.
+private val UNLOCKED_LIGHT = 600.milliseconds
+private val MADE_LIGHT = 2.seconds
+
+// Stands for the text of a plan that was too long to be kept with the pages.
+const val HELD_BY_WORK = ""
+
+// What a person asks of the store, from the tap to its answer. It outlives the screen, and lives on the main thread.
+class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
+    // Something is being made, changed or deleted, and a second tap would do it twice.
+    var isBusy by mutableStateOf(false)
+        private set
+
+    // What the person is asked about.
+    var asked by mutableStateOf<Deletion?>(null)
+        private set
+
+    // The last answer, until a screen has taken it.
+    var answer by mutableStateOf<Answer?>(null)
+        private set
+
+    // The plan that was read last.
+    private var reading: ReadPlan? = null
+
+    // Rows that are lit, since they have just been unlocked or made.
+    var lit by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    // Steps that have been made and not been shown yet, the first one first.
+    var made by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    // Steps that were ticked off a moment ago, by whether they still are: a second tap takes the tick back. The Board stands
+    // still until all of them have settled.
+    private val settling = mutableStateMapOf<String, Boolean>()
+
+    val isSettling get() = settling.isNotEmpty()
+
+    private val marks = mutableMapOf<String, Job>()
+    private val unlocked = mutableMapOf<String, Set<String>>()
+    private val takenBackAtOnce = mutableSetOf<String>()
+    private var standing: Job? = null
+    private var light: Job? = null
+
+    // None for a step that has not been touched.
+    fun mark(step: String): Boolean? = settling[step]
+
+    // The row fills at the tap, and every other one that is settling stands as long as it does.
+    fun complete(roadmap: String, step: String, stands: Duration = STANDS) {
+        if (step in settling) return
+
+        settling[step] = true
+        takenBackAtOnce += step
+        scope.launch {
+            delay(DOUBLE_TAP)
+            takenBackAtOnce -= step
+        }
+
+        marks[step] = scope.launch {
+            when (val ended = store.mark(roadmap, step, isDone = true)) {
+                is Ended.Made -> if (step in settling) unlocked[step] = ended.value
+                is Ended.Refused -> undoTick(step, ended.why)
+                Ended.NotWritten -> undoTick(step, Refusal.Other)
+            }
+        }
+
+        standing?.cancel()
+        standing = scope.launch {
+            delay(stands)
+            marks.values.toList().joinAll()
+            settle()
+        }
+    }
+
+    private fun undoTick(step: String, why: Refusal) {
+        settling -= step
+        answer = Answer.Refused(why)
+    }
+
+    fun takeBack(roadmap: String, step: String) {
+        if (settling[step] != true || step in takenBackAtOnce) return
+
+        settling[step] = false
+        val ticked = marks[step]
+        marks[step] = scope.launch {
+            ticked?.join()
+            when (val ended = store.mark(roadmap, step, isDone = false)) {
+                is Ended.Made -> {
+                    settling -= step
+                    unlocked -= step
+                }
+                is Ended.Refused -> keepTick(step, ended.why)
+                Ended.NotWritten -> keepTick(step, Refusal.Other)
+            }
+        }
+    }
+
+    private fun keepTick(step: String, why: Refusal) {
+        settling[step] = true
+        answer = Answer.Refused(why)
+    }
+
+    // The ticked rows go to Done, and what they have unlocked is lit.
+    fun settle() {
+        standing?.cancel()
+        standing = null
+        if (settling.isEmpty()) return
+
+        val opened = unlocked.values.flatten().toSet()
+        settling.clear()
+        unlocked.clear()
+        marks.clear()
+        if (opened.isNotEmpty()) light(opened, UNLOCKED_LIGHT)
+    }
+
+    // They are in sight now.
+    fun lightMade() {
+        light(made.toSet(), MADE_LIGHT)
+        made = emptyList()
+    }
+
+    private fun light(steps: Set<String>, lasts: Duration) {
+        light?.cancel()
+        lit = steps
+        light = scope.launch {
+            delay(lasts)
+            lit = emptySet()
+        }
+    }
+
+    fun reset(roadmap: String, step: String) = act({ store.mark(roadmap, step, isDone = false) }) { null }
+
+    fun recolour(roadmap: String, chosen: Chosen, hue: Hue) = act({ store.recolour(roadmap, chosen, hue) }) { Answer.Recoloured }
+
+    fun create(draft: NewStep) = act({ store.create(draft) }) {
+        made = listOf(draft.id)
+        Answer.StepsMade(made)
+    }
+
+    fun create(draft: NewRoadmap) = act({ store.create(draft) }) { Answer.RoadmapMade(draft.id) }
+
+    fun add(plan: Plan, roadmap: String) = act({ store.add(plan, roadmap) }) { steps ->
+        made = steps
+        Answer.StepsMade(steps)
+    }
+
+    fun askAboutStep(roadmap: String, step: String) = ask { store.deletionOfStep(roadmap, step) }
+
+    fun askAboutSteps(roadmap: String, chosen: Chosen) = ask { store.deletionOfSteps(roadmap, chosen) }
+
+    fun askAboutRoadmap(roadmap: String) = ask { store.deletionOfRoadmap(roadmap) }
+
+    private fun ask(read: suspend () -> Ended<Deletion>) = act(read) { deletion ->
+        asked = deletion
+        null
+    }
+
+    fun cancel() {
+        asked = null
+    }
+
+    fun confirm() {
+        val deletion = asked ?: return
+        asked = null
+        act({ store.delete(deletion) }) { Answer.Deleted(deletion) }
+    }
+
+    // One thing at a time. What it comes to is an answer, or nothing where the lists show it.
+    private fun <T> act(perform: suspend () -> Ended<T>, answered: (T) -> Answer?) {
+        if (isBusy) return
+
+        answer = null
+        isBusy = true
+        scope.launch {
+            val ended = perform()
+            isBusy = false
+            when (ended) {
+                is Ended.Made -> answered(ended.value)?.let { answer = it }
+                is Ended.Refused -> answer = Answer.Refused(ended.why)
+                Ended.NotWritten -> answer = Answer.Refused(Refusal.Other)
+            }
+        }
+    }
+
+    // What is known to be refused before the store is asked.
+    fun refuse(why: Refusal) {
+        answer = Answer.Refused(why)
+    }
+
+    fun remember(roadmap: String) {
+        scope.launch { store.remember(roadmap) }
+    }
+
+    // An id for something new. Without one nothing new can begin, and the answer says so.
+    suspend fun minted(mint: suspend RoadmapStore.() -> String?): String? {
+        val id = store.mint()
+        if (id == null) answer = Answer.Refused(Refusal.Other)
+        return id
+    }
+
+    // What a text holds, read once. None where it is no plan, or where its text went with an app that was ended.
+    suspend fun read(text: String, into: String?): Plan? {
+        val last = reading?.takeIf { it.into == into && (text == it.text || text == HELD_BY_WORK) }
+        if (last != null) return last.plan
+        if (text == HELD_BY_WORK) return null
+
+        val plan = store.readPlan(text, into) ?: return null
+        reading = ReadPlan(text, into, plan)
+        return plan
+    }
+
+    private class ReadPlan(val text: String, val into: String?, val plan: Plan)
+
+    fun take(taken: Answer) {
+        if (answer == taken) answer = null
+    }
+
+    sealed interface Answer {
+        data class StepsMade(val steps: List<String>) : Answer
+
+        data class RoadmapMade(val roadmap: String) : Answer
+
+        data class Deleted(val deletion: Deletion) : Answer
+
+        data object Recoloured : Answer
+
+        data class Refused(val why: Refusal) : Answer
+    }
+}

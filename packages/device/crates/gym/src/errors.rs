@@ -1,11 +1,9 @@
 use std::fmt;
 
-use device_kit::acts::Held;
 use product_gym::errors::{RecordRef, ValueError};
 use product_gym::ids::{MovementId, WorkoutId};
 use product_gym::plan_edit::PlanEditRefusal;
 use sync_replica::errors::FrameFault;
-use sync_replica::model::replica_meta::Binding;
 use sync_replica_sqlite::errors::TurnError;
 
 // A stored record that this build cannot read, by its type and its field: it never holds what was stored.
@@ -63,27 +61,6 @@ impl From<Unreadable> for ReadError {
     }
 }
 
-// What a read of one thing came to, with whose it is.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Found<S> {
-    Here(Held<S>),
-    Nothing,
-    Unreadable(Unreadable),
-}
-
-impl<S> Found<S> {
-    pub fn new(
-        binding: Option<Binding>,
-        read: Result<Option<S>, ReadError>,
-    ) -> Result<Found<S>, TurnError> {
-        Ok(match ReadError::answered(read)? {
-            Ok(Some(shown)) => Found::Here(Held::new(binding, shown)),
-            Ok(None) => Found::Nothing,
-            Err(unreadable) => Found::Unreadable(unreadable),
-        })
-    }
-}
-
 // Where in a routine a target stands, both counted from none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TargetPlace {
@@ -114,13 +91,12 @@ pub enum Refused {
     // Below zero on a movement that nothing assists.
     SetLoadFloor,
     SetNumberSpent,
+    // Another set of the movement waits to be logged than the one that was named.
+    OtherSet(MovementId),
     // The workout follows no plan.
     PlanAbsent,
-    NotInPlan(MovementId),
     PlanEdit(PlanEditRefusal),
     NotInWorkout(MovementId),
-    // The movements are not the ones that were put in order.
-    OtherMovements,
     Gone(RecordRef),
     Taken(RecordRef),
     // What the act changes was changed since by another.

@@ -225,9 +225,11 @@ composed before it is kept, as every client composes it.
   made over and its state, with the one ladder from pending to applied, dismissed or superseded.
 - **The plan of an open workout** (`plan_edit.rs`): `PlanRevision` takes a lifter's `PlanEdit`s one after another and
   answers the plan they make, or the first rule one breaks. A line no edit touched stands as it was frozen.
+  `PlanEdit::retargeted` is what leads a line from what it asks to what a form was left asking, its rest included.
 - **Values** (`values.rs`, `ids.rs`, `time.rs`): built only within their bounds, each bound a constant of its type.
   A load is the exception: a record may hold one from before today's bounds, so records carry `HeldLoad`, and only
   `HeldLoad::entered` makes the `Load` a write is judged by. `Held` does the same for a message's calls and receipt.
+- **The ladder of a load** (`ladder.rs`): `LoadLadder` is the four steps beside a load on the rack, two down and two up.
 - **Movements** (`movement.rs`): `Seeds` comes in as a value; `Movements` resolves an id to a `Movement`, a seed or
   the account's own with its override laid over it.
 - **Intent** (`intent.rs`): one intent as the rules read it. `Write<R>` is a record created, changed or ended;
@@ -300,8 +302,8 @@ nobody claims fails.
   each test names what it leaves out.
 - **Journal:** the 42 cases of [values.json](../api-contract/journal/domain/values.json) on a page and the first run. Its
   other 29 are of Talk's mark, a row of a device's store that the engine judges, and the corpus's other files wait by name.
-- **Gym:** the server's cases of [training-reads.json](../api-contract/gym/domain/training-reads.json), and Coach's types
-  against `coach-message.schema.json`. Loads are compared exactly, so a decoder must read a JSON number to the nearest
+- **Gym:** the server's cases of [training-reads.json](../api-contract/gym/domain/training-reads.json), the ladder of
+  [units.json](../api-contract/gym/domain/units.json), and Coach's types against `coach-message.schema.json`. Loads are compared exactly, so a decoder must read a JSON number to the nearest
   `f64`: `serde_json` does so only with its `float_roundtrip` feature. That a door answers the same shape is proven at
   the door.
 

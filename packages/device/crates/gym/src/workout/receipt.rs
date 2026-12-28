@@ -4,20 +4,20 @@ use device_kit::draft::Draft;
 use product_gym::errors::RecordRef;
 use product_gym::ids::{MovementId, WorkoutId};
 use product_gym::movement::{Movement, Seeds};
-use product_gym::plan::PlanEntry;
+use product_gym::plan::{PlanEntry, SetTarget, Targets};
 use product_gym::proposal::{DiffLine, LineChange};
 use product_gym::reads::plan_changes::{PlanChanges, PlanOffer};
 use product_gym::reads::review::{ComparedMovement, Review, TopSet};
 use product_gym::reads::volume::{LoadsMoved, SetVolume};
 use product_gym::routine::Routine;
 use product_gym::time::EpochMillis;
+use product_gym::values::RestSeconds;
 use product_gym::workout::{LoggedWorkout, NotedSet, NotedWorkout, Workout};
-use sync_replica::queries::binding::BindingQuery;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
 use crate::catalogue::{Catalogue, FormerNames};
-use crate::errors::{DraftError, Found, ReadError, Refused};
+use crate::errors::{DraftError, ReadError, Refused, Unreadable};
 use crate::movement_edit::HeldMovements;
 use crate::records::HeldGym;
 use crate::routine_save::{HeldRoutines, RoutineSave};
@@ -25,20 +25,69 @@ use crate::routines::Routines;
 use crate::workout::log::{HeldLog, StoredWorkout};
 use crate::workout::walk::Walk;
 
-// What became of one line of the plan while the workout ran.
+// One thing that became of a movement's line in the plan while the workout ran.
 #[derive(Clone, Debug, PartialEq)]
-pub struct LineRevision {
-    line: DiffLine,
-    is_moved: bool,
+pub enum LineRevision {
+    Added,
+    Removed,
+    Moved,
+    // One set by its place counted from none, where as many are asked as before and they are not all alike.
+    OneSet {
+        set: usize,
+        before: SetTarget,
+        after: SetTarget,
+    },
+    AllSets {
+        before: Vec<SetTarget>,
+        after: Vec<SetTarget>,
+    },
+    Rest {
+        before: Option<RestSeconds>,
+        after: Option<RestSeconds>,
+    },
 }
 
 impl LineRevision {
-    pub fn line(&self) -> &DiffLine {
-        &self.line
+    pub fn all(line: &DiffLine, is_moved: bool) -> Vec<LineRevision> {
+        let (Some(before), Some(after)) = (line.before(), line.after()) else {
+            return match line.after() {
+                Some(_) => vec![LineRevision::Added],
+                None => vec![LineRevision::Removed],
+            };
+        };
+
+        let moved = is_moved.then_some(LineRevision::Moved);
+        let retargeted = LineRevision::retargeted(before, after);
+        let rested = (before.rest() != after.rest()).then(|| LineRevision::Rest {
+            before: before.rest(),
+            after: after.rest(),
+        });
+        moved.into_iter().chain(retargeted).chain(rested).collect()
     }
 
-    pub fn is_moved(&self) -> bool {
-        self.is_moved
+    fn retargeted(before: &Targets, after: &Targets) -> Vec<LineRevision> {
+        let held = before.sets().unwrap_or_default();
+        let asked = after.sets().unwrap_or_default();
+        if held == asked {
+            return Vec::new();
+        }
+
+        let is_straight = before.is_straight() && after.is_straight();
+        if is_straight || held.len() != asked.len() {
+            return vec![LineRevision::AllSets {
+                before: held.to_vec(),
+                after: asked.to_vec(),
+            }];
+        }
+
+        let sets = held.iter().zip(asked).enumerate();
+        let changed = sets.filter(|(_, (before, after))| before != after);
+        let changed = changed.map(|(set, (before, after))| LineRevision::OneSet {
+            set,
+            before: *before,
+            after: *after,
+        });
+        changed.collect()
     }
 }
 
@@ -73,7 +122,7 @@ impl ReceiptMovement {
         &self.sets
     }
 
-    // What the workout changed in its lines of the plan.
+    // What the workout changed in its lines of the plan, none where it left them alone.
     pub fn revisions(&self) -> &[LineRevision] {
         &self.revisions
     }
@@ -104,6 +153,7 @@ pub struct WorkoutReceipt {
     review: Review,
     volume_kg: Option<f64>,
     changes: Option<PlanChanges>,
+    is_first: bool,
 }
 
 impl WorkoutReceipt {
@@ -169,6 +219,7 @@ impl WorkoutReceipt {
                 .map(str::to_owned),
             movements: movements.collect(),
             volume_kg: WorkoutReceipt::weighed(&logged, catalogue),
+            is_first: others.is_empty(),
             workout: ended.clone(),
             review,
             changes,
@@ -198,13 +249,8 @@ impl WorkoutReceipt {
 
         let moved: BTreeSet<usize> = changes.diff().moved_lines(changes.base().entries());
         let lines = changes.diff().lines().iter().enumerate();
-        let own =
-            lines.filter(|(_, line)| line.movement() == id).map(|(place, line)| LineRevision {
-                line: line.clone(),
-                is_moved: moved.contains(&place),
-            });
-        own.filter(|revision| revision.is_moved || revision.line.change() != LineChange::Kept)
-            .collect()
+        let own = lines.filter(|(_, line)| line.movement() == id);
+        own.flat_map(|(place, line)| LineRevision::all(line, moved.contains(&place))).collect()
     }
 
     fn weighed(logged: &LoggedWorkout, catalogue: &Catalogue) -> Option<f64> {
@@ -233,9 +279,21 @@ impl WorkoutReceipt {
         &self.review
     }
 
+    // How long it took, in whole minutes. The shortest one took one.
+    pub fn minutes(&self) -> u32 {
+        let minutes = self.review.length().as_secs() / 60;
+
+        u32::try_from(minutes).unwrap_or(u32::MAX).max(1)
+    }
+
     // None where a set of it cannot be weighed.
     pub fn volume_kg(&self) -> Option<f64> {
         self.volume_kg
+    }
+
+    // Whether there is no other workout in the log.
+    pub fn is_first(&self) -> bool {
+        self.is_first
     }
 
     // None where the workout left its plan as it found it.
@@ -291,7 +349,7 @@ impl<'l> PlanKeeping<'l> {
     }
 }
 
-// The receipt of a workout as the phone draws it at a moment, with whose it is.
+// The receipt of a workout as the phone draws it at a moment.
 pub struct ReadReceipt<'s> {
     seeds: &'s Seeds,
     id: WorkoutId,
@@ -305,22 +363,57 @@ impl<'s> ReadReceipt<'s> {
 }
 
 impl ReadingFunction for ReadReceipt<'_> {
-    type Answer = Found<WorkoutReceipt>;
+    type Answer = Result<Option<WorkoutReceipt>, Unreadable>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
-        let binding = store.read(&BindingQuery)?;
-        let receipt = WorkoutReceipt::read(store, self.seeds, &self.id, self.now);
-
-        Found::new(binding, receipt)
+        ReadError::answered(WorkoutReceipt::read(store, self.seeds, &self.id, self.now))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use product_gym::values::{HeldLoad, TargetReps};
     use sync_core::json::Json;
 
     use super::*;
     use crate::cases::{Case, CaseFile};
+
+    #[test]
+    fn a_line_is_told_set_by_set_only_where_its_sets_are_not_all_alike() {
+        let target = |reps: i64, kg: f64| {
+            let load = HeldLoad::new(kg).unwrap();
+            SetTarget::new(Some(TargetReps::new(reps).unwrap()), Some(load))
+        };
+        let revised = |before: &[SetTarget], after: &[SetTarget], is_moved: bool| {
+            let asked = |sets: &[SetTarget]| Some(Targets::new(Some(sets.to_vec()), None));
+            let id = MovementId::new("back-squat").unwrap();
+            let line = DiffLine::new(LineChange::Retargeted, id, asked(before), asked(after));
+            LineRevision::all(&line, is_moved)
+        };
+        let whole = |before: &[SetTarget], after: &[SetTarget]| LineRevision::AllSets {
+            before: before.to_vec(),
+            after: after.to_vec(),
+        };
+
+        let straight = [target(5, 80.0); 2];
+        let heavier = [target(5, 90.0); 2];
+        let ramp = [target(5, 80.0), target(3, 90.0)];
+        let last = LineRevision::OneSet {
+            set: 1,
+            before: straight[1],
+            after: ramp[1],
+        };
+        assert_eq!(
+            revised(&straight, &heavier, false),
+            [whole(&straight, &heavier)]
+        );
+        assert_eq!(revised(&straight, &ramp, true), [LineRevision::Moved, last]);
+        assert_eq!(
+            revised(&ramp, &ramp[..1], false),
+            [whole(&ramp, &ramp[..1])]
+        );
+        assert_eq!(revised(&ramp, &ramp, false), []);
+    }
 
     #[test]
     fn a_receipt_sums_a_workout_as_the_shared_cases_say() {

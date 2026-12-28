@@ -6,6 +6,7 @@ pub mod commands;
 pub mod errors;
 pub mod ids;
 pub mod intent;
+pub mod ladder;
 pub mod movement;
 pub mod note;
 pub mod plan;

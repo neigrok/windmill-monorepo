@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use device_app::entry::Entry;
-use device_app::gym::{TypedMovement, TypedRoutine};
+use device_app::gym::{MadeMovement, TypedMovement, TypedRoutine};
 use device_app::report::CallName;
 use device_app::turn::{Answer, End, Turn};
 use device_gym::errors::Refused;
+use device_gym::picture::GymPicture;
 use device_gym::routine_save::RoutineSave;
-use device_gym::routines::Program;
 use device_kit::acts::Held;
 use product_gym::errors::{RecordRef, ValueError};
 use product_gym::ids::{MovementId, RoutineId};
@@ -18,6 +18,7 @@ use product_gym::values::{HeldLoad, Load, Name, RestSeconds, TargetReps};
 
 use crate::device::Device;
 use crate::turn::{FailureOut, TurnOut};
+use crate::workout::WorkoutStateOut;
 
 // What a routine may hold, for a form to say before it is handed back.
 #[derive(Debug, PartialEq, uniffi::Record)]
@@ -87,53 +88,49 @@ pub fn takes_assistance(loading: MovementLoading) -> Result<bool, FailureOut> {
     })
 }
 
-// An act is asked with the program its editor was opened over.
+// An act is asked with the gym its screen shows.
 #[uniffi::export]
 impl Device {
     pub fn gym(&self) -> GymReadOut {
-        let (program, turn) = self.0.gym_program();
+        let (gym, turn) = self.0.gym_picture();
 
         GymReadOut {
-            program: program.map(|program| Arc::new(HeldProgram(program))),
+            gym: gym.map(|gym| Arc::new(HeldGym(gym))),
             turn: TurnOut::from(&turn),
         }
     }
 
-    pub fn save_routine(&self, program: Arc<HeldProgram>, routine: TypedRoutineIn) -> GymAnswerOut {
+    pub fn save_routine(&self, gym: Arc<HeldGym>, routine: TypedRoutineIn) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.save_routine", || {
-            Some(self.0.save_routine(&program.0, routine.typed()?))
+            Some(self.0.save_routine(&gym.0, routine.typed()?))
         })
     }
 
     // Every routine that is shown, in the order they now stand.
-    pub fn reorder_routines(&self, program: Arc<HeldProgram>, order: Vec<String>) -> GymAnswerOut {
+    pub fn reorder_routines(&self, gym: Arc<HeldGym>, order: Vec<String>) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.reorder_routines", || {
             let order = order.iter().map(|id| RoutineId::new(id).ok()).collect::<Option<_>>()?;
 
-            Some(self.0.reorder_routines(&program.0, order))
+            Some(self.0.reorder_routines(&gym.0, order))
         })
     }
 
-    pub fn delete_routine(&self, program: Arc<HeldProgram>, id: String) -> GymAnswerOut {
+    pub fn delete_routine(&self, gym: Arc<HeldGym>, id: String) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.delete_routine", || {
             let id = RoutineId::new(&id).ok()?;
 
-            Some(self.0.delete_routine(&program.0, id))
+            Some(self.0.delete_routine(&gym.0, id))
         })
     }
 
-    pub fn save_movement(
-        &self,
-        program: Arc<HeldProgram>,
-        movement: TypedMovementIn,
-    ) -> GymAnswerOut {
+    pub fn save_movement(&self, gym: Arc<HeldGym>, movement: TypedMovementIn) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.save_movement", || {
-            Some(self.0.save_movement(&program.0, movement.typed()?))
+            Some(self.0.save_movement(&gym.0, movement.typed()?))
         })
     }
 
-    pub fn mint_routine_id(&self, program: Arc<HeldProgram>) -> MintedIdOut {
-        let (id, turn) = self.0.mint_routine_id(&program.0);
+    pub fn mint_routine_id(&self, gym: Arc<HeldGym>) -> MintedIdOut {
+        let (id, turn) = self.0.mint_routine_id(&gym.0);
 
         MintedIdOut {
             id: id.map(|id| id.as_str().to_owned()),
@@ -141,8 +138,8 @@ impl Device {
         }
     }
 
-    pub fn mint_movement_id(&self, program: Arc<HeldProgram>) -> MintedIdOut {
-        let (id, turn) = self.0.mint_movement_id(&program.0);
+    pub fn mint_movement_id(&self, gym: Arc<HeldGym>) -> MintedIdOut {
+        let (id, turn) = self.0.mint_movement_id(&gym.0);
 
         MintedIdOut {
             id: id.map(|id| id.as_str().to_owned()),
@@ -155,7 +152,7 @@ impl Device {
 #[uniffi(name = "GymRead")]
 pub struct GymReadOut {
     // None where the gym could not be read.
-    pub program: Option<Arc<HeldProgram>>,
+    pub gym: Option<Arc<HeldGym>>,
     pub turn: TurnOut,
 }
 
@@ -167,29 +164,30 @@ pub struct MintedIdOut {
     pub turn: TurnOut,
 }
 
-// The routines beside the movements their lines name, as they stood at one moment. It never changes: after a change another one is read.
+// The routines, the movements and the open workout as they stood at one moment. It never changes: after a change another one is read.
 #[derive(uniffi::Object)]
-pub struct HeldProgram(Held<Program>);
-
-impl HeldProgram {
-    pub(crate) fn held(&self) -> &Held<Program> {
-        &self.0
-    }
-}
+pub struct HeldGym(pub(crate) Held<GymPicture>);
 
 #[uniffi::export]
-impl HeldProgram {
+impl HeldGym {
+    // The workout a person is in.
+    pub fn workout(&self) -> Result<WorkoutStateOut, FailureOut> {
+        FailureOut::or_read("gym.workout", || {
+            WorkoutStateOut::from(self.0.shown().workout())
+        })
+    }
+
     // In the order the person put them.
     pub fn routines(&self) -> Result<Vec<RoutineOut>, FailureOut> {
         FailureOut::or_read("gym.routines", || {
-            self.0.shown().routines().all().iter().map(RoutineOut::from).collect()
+            self.0.shown().program().routines().all().iter().map(RoutineOut::from).collect()
         })
     }
 
     // Those whose name, or a name they went by, holds the words: all of them where there are none.
     pub fn movements(&self, words: String) -> Result<Vec<MovementOut>, FailureOut> {
         FailureOut::or_read("gym.movements", || {
-            let found = self.0.shown().catalogue().search(&words).into_iter();
+            let found = self.0.shown().program().catalogue().search(&words).into_iter();
 
             found.map(MovementOut::from).collect()
         })
@@ -200,7 +198,7 @@ impl HeldProgram {
         FailureOut::or_read("gym.movement", || {
             let id = MovementId::new(&id).ok()?;
 
-            self.0.shown().catalogue().find(&id).map(MovementOut::from)
+            self.0.shown().program().catalogue().find(&id).map(MovementOut::from)
         })
     }
 }
@@ -245,7 +243,7 @@ impl From<&PlanEntry> for PlanLine {
 }
 
 impl PlanLine {
-    fn entry(&self) -> Option<PlanEntry> {
+    pub(crate) fn entry(&self) -> Option<PlanEntry> {
         let movement = MovementId::new(&self.movement).ok()?;
         let sets = match &self.sets {
             Some(sets) => Some(sets.iter().map(PlanSet::target).collect::<Option<_>>()?),
@@ -277,7 +275,7 @@ impl From<&SetTarget> for PlanSet {
 }
 
 impl PlanSet {
-    pub(crate) fn target(&self) -> Option<SetTarget> {
+    fn target(&self) -> Option<SetTarget> {
         let reps = match self.reps {
             Some(reps) => Some(TargetReps::new(i64::from(reps)).ok()?),
             None => None,
@@ -405,15 +403,36 @@ impl MovementLoading {
     }
 }
 
+// A movement as a person made it in its form.
+#[derive(uniffi::Record)]
+#[uniffi(name = "MadeMovement")]
+pub struct MadeMovementIn {
+    pub id: String,
+    pub name: String,
+    pub pattern: MovementPattern,
+    pub loading: MovementLoading,
+}
+
+impl MadeMovementIn {
+    pub(crate) fn made(self) -> Option<MadeMovement> {
+        let id = MovementId::new(&self.id).ok()?;
+        let pattern = Pattern::from(self.pattern);
+
+        Some(MadeMovement::new(
+            id,
+            self.name,
+            pattern,
+            self.loading.loading()?,
+        ))
+    }
+}
+
 // A movement as a person left its form.
 #[derive(uniffi::Enum)]
 #[uniffi(name = "TypedMovement")]
 pub enum TypedMovementIn {
     New {
-        id: String,
-        name: String,
-        pattern: MovementPattern,
-        loading: MovementLoading,
+        movement: MadeMovementIn,
     },
     Edited {
         id: String,
@@ -425,17 +444,7 @@ pub enum TypedMovementIn {
 impl TypedMovementIn {
     fn typed(self) -> Option<TypedMovement> {
         Some(match self {
-            TypedMovementIn::New {
-                id,
-                name,
-                pattern,
-                loading,
-            } => TypedMovement::New {
-                id: MovementId::new(&id).ok()?,
-                name,
-                pattern: Pattern::from(pattern),
-                loading: loading.loading()?,
-            },
+            TypedMovementIn::New { movement } => TypedMovement::New(movement.made()?),
             TypedMovementIn::Edited { id, name, loading } => TypedMovement::Edited {
                 id: MovementId::new(&id).ok()?,
                 name,
@@ -535,16 +544,16 @@ pub enum GymRefusalOut {
     // Below zero on a movement that nothing assists.
     SetLoadFloor,
     SetsSpent,
+    // Another set of the movement waits by now than the one that was logged.
+    OtherSet { id: String },
     // The workout follows no plan, so there is none to change.
     PlanAbsent,
-    // The movement is not in the workout, or its plan has no line of it.
+    // The movement is not in the workout.
     MovementAbsent { id: String },
     // It has sets logged, so its line stands as it was lifted.
     MovementLogged { id: String },
     // The workout has the movement already.
     MovementRepeated,
-    // The movements are not the ones that were put in order.
-    OtherMovements,
 }
 
 #[derive(Debug, PartialEq, uniffi::Enum)]
@@ -626,10 +635,12 @@ impl From<&Refused> for GymEndOut {
             Refused::SetLoadFloor => GymRefusalOut::SetLoadFloor,
             Refused::SetNumberSpent => GymRefusalOut::SetsSpent,
             Refused::PlanAbsent => GymRefusalOut::PlanAbsent,
-            Refused::NotInPlan(id) | Refused::NotInWorkout(id) => GymRefusalOut::MovementAbsent {
+            Refused::OtherSet(id) => GymRefusalOut::OtherSet {
                 id: id.as_str().to_owned(),
             },
-            Refused::OtherMovements => GymRefusalOut::OtherMovements,
+            Refused::NotInWorkout(id) => GymRefusalOut::MovementAbsent {
+                id: id.as_str().to_owned(),
+            },
             Refused::PlanEdit(refusal) => GymRefusalOut::from(refusal),
         };
 

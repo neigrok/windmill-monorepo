@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use product_gym::errors::RecordRef;
 use product_gym::ids::{SetId, WorkoutId};
 use product_gym::plan::Plan;
@@ -50,23 +52,31 @@ impl StoredWorkout {
     }
 }
 
-// Every workout and every set that one view of the store shows.
+// Every workout that one view of the store shows, and its sets beside it, so nothing asked of one workout looks through them all.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkoutLog {
     workouts: Vec<StoredWorkout>,
-    sets: Vec<NotedSet>,
+    sets: BTreeMap<WorkoutId, Vec<NotedSet>>,
 }
 
 impl WorkoutLog {
     pub fn new(workouts: Vec<StoredWorkout>, sets: Vec<NotedSet>) -> WorkoutLog {
-        WorkoutLog { workouts, sets }
+        let mut by_workout: BTreeMap<WorkoutId, Vec<NotedSet>> = BTreeMap::new();
+        for noted in sets {
+            by_workout.entry(noted.set().workout().clone()).or_default().push(noted);
+        }
+
+        WorkoutLog {
+            workouts,
+            sets: by_workout,
+        }
     }
 
     pub fn shown(view: &GymView) -> Result<WorkoutLog, Unreadable> {
-        Ok(WorkoutLog {
-            workouts: view.records(GymScope::WORKOUT, StoredRecord::workout)?,
-            sets: view.records(GymScope::SET, StoredRecord::noted_set)?,
-        })
+        let workouts = view.records(GymScope::WORKOUT, StoredRecord::workout)?;
+        let sets = view.records(GymScope::SET, StoredRecord::noted_set)?;
+
+        Ok(WorkoutLog::new(workouts, sets))
     }
 
     pub fn find(&self, id: &WorkoutId) -> Option<&StoredWorkout> {
@@ -74,21 +84,22 @@ impl WorkoutLog {
     }
 
     pub fn find_set(&self, id: &SetId) -> Option<&NotedSet> {
-        self.sets.iter().find(|noted| noted.set().id() == id)
+        self.sets.values().flatten().find(|noted| noted.set().id() == id)
+    }
+
+    pub fn sets(&self, id: &WorkoutId) -> &[NotedSet] {
+        self.sets.get(id).map(Vec::as_slice).unwrap_or_default()
     }
 
     // A workout of either view with the sets this one shows of it.
     pub fn logged(&self, workout: &Workout) -> LoggedWorkout {
-        let own = self.sets.iter().map(NotedSet::set);
-        let own = own.filter(|set| set.workout() == workout.id()).cloned();
+        let own = self.sets(workout.id()).iter().map(NotedSet::set).cloned();
 
         LoggedWorkout::new(workout.clone(), own.collect())
     }
 
     pub fn noted(&self, workout: &Workout) -> NotedWorkout {
-        let own = self.sets.iter().filter(|noted| noted.set().workout() == workout.id());
-
-        NotedWorkout::new(workout.clone(), own.cloned().collect())
+        NotedWorkout::new(workout.clone(), self.sets(workout.id()).to_vec())
     }
 }
 
@@ -96,21 +107,21 @@ impl WorkoutLog {
 #[derive(Clone, Debug)]
 pub struct HeldLog {
     drawn: WorkoutLog,
-    stored: WorkoutLog,
+    // None while nothing can be undone, for then the two are the same.
+    stored: Option<WorkoutLog>,
     now: EpochMillis,
 }
 
 impl HeldLog {
-    pub fn new(drawn: WorkoutLog, stored: WorkoutLog, now: EpochMillis) -> HeldLog {
+    pub fn new(drawn: WorkoutLog, stored: Option<WorkoutLog>, now: EpochMillis) -> HeldLog {
         HeldLog { drawn, stored, now }
     }
 
     pub fn shown(gym: &HeldGym, now: EpochMillis) -> Result<HeldLog, Unreadable> {
-        Ok(HeldLog {
-            drawn: WorkoutLog::shown(gym.drawn())?,
-            stored: WorkoutLog::shown(gym.stored())?,
-            now,
-        })
+        let drawn = WorkoutLog::shown(gym.drawn())?;
+        let stored = gym.undone().map(WorkoutLog::shown).transpose()?;
+
+        Ok(HeldLog { drawn, stored, now })
     }
 
     pub fn now(&self) -> EpochMillis {
@@ -122,13 +133,13 @@ impl HeldLog {
     }
 
     pub fn stored(&self) -> &WorkoutLog {
-        &self.stored
+        self.stored.as_ref().unwrap_or(&self.drawn)
     }
 
     // The workout a person is in. A set they just deleted keeps it open until the deletion lands, as it does for the account.
     pub fn open(&self) -> Option<&StoredWorkout> {
         let open = self.drawn.workouts.iter();
-        let open = open.filter(|held| !self.stored.logged(&held.workout).is_closed(self.now));
+        let open = open.filter(|held| !self.stored().logged(&held.workout).is_closed(self.now));
 
         open.max_by(|left, right| left.workout.compare_start(&right.workout))
     }
@@ -141,7 +152,7 @@ impl HeldLog {
     }
 
     pub fn closed(&self, workout: &Workout) -> Workout {
-        match self.stored.logged(workout).stale_finish(self.now) {
+        match self.stored().logged(workout).stale_finish(self.now) {
             Some(finish) => workout.clone().with_finish(finish),
             None => workout.clone(),
         }
@@ -153,13 +164,14 @@ impl HeldLog {
             return Err(Refused::Gone(RecordRef::Workout(id.clone())));
         };
 
-        Ok(self.stored.find(id).unwrap_or(drawn))
+        Ok(self.stored().find(id).unwrap_or(drawn))
     }
 
     // The sets either view shows of a workout: one that was just deleted counts until its deletion lands.
     pub fn sets(&self, id: &WorkoutId) -> impl Iterator<Item = &LoggedSet> {
-        let sets = self.drawn.sets.iter().chain(&self.stored.sets).map(NotedSet::set);
+        let drawn = self.drawn.sets(id);
+        let stored = self.stored.iter().flat_map(|stored| stored.sets(id));
 
-        sets.filter(move |set| set.workout() == id)
+        drawn.iter().chain(stored).map(NotedSet::set)
     }
 }

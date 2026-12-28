@@ -1,8 +1,8 @@
 use device_kit::draft::Draft;
+use product_gym::errors::RecordRef;
 use product_gym::ids::{MovementId, WorkoutId};
-use product_gym::plan::{Plan, SetTarget};
+use product_gym::plan::{Plan, PlanEntry, Targets};
 use product_gym::plan_edit::{PlanEdit, PlanEditRefusal};
-use product_gym::values::RestSeconds;
 
 use crate::catalogue::Catalogue;
 use crate::errors::{DraftError, ReadError, Refused};
@@ -10,36 +10,39 @@ use crate::workout::log::HeldLog;
 use crate::workout::plan::PlanChange;
 use crate::workout::walk::Walk;
 
-// What a person changes of a workout while they are in it, each by its movement.
+// What a person changes of a workout while they are in it. What they change of a line is over that line as they saw it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum WorkoutEdit {
-    // The sets the movement asks from now on, or none for a line the lifter fills.
-    SetTargets {
-        movement: MovementId,
-        sets: Vec<SetTarget>,
+    // What the line asks from now on.
+    Retarget {
+        seen: PlanEntry,
+        targets: Targets,
     },
-    // None gives the movement back to the person's own rest.
-    SetRest {
-        movement: MovementId,
-        rest: Option<RestSeconds>,
-    },
+    // Another movement in the line's place, which is asked what the line was left asking.
     Swap {
-        movement: MovementId,
+        seen: PlanEntry,
+        targets: Targets,
         with: MovementId,
     },
     Add(MovementId),
     Remove(MovementId),
-    Reorder(Vec<MovementId>),
-    // The movement the person goes to.
-    Select(MovementId),
+    // To a place in the walk counted from none.
+    Move {
+        movement: MovementId,
+        to: usize,
+    },
+    // Where the person is in the walk, none for where they were, and whether they have hidden the workout.
+    StandAt {
+        movement: Option<MovementId>,
+        is_hidden: bool,
+    },
 }
 
 impl WorkoutEdit {
-    // Over the plan the person saw. Where the workout follows a plan, a movement comes and goes in the plan and in the walk together.
+    // Where the workout follows a plan, a movement comes and goes in the plan and in the walk together.
     pub fn draft(
         &self,
         workout: &WorkoutId,
-        seen: Option<&Plan>,
         log: &HeldLog,
         catalogue: &Catalogue,
         held: &Walk,
@@ -50,18 +53,18 @@ impl WorkoutEdit {
 
         let shown = held.clone().beside(&log.drawn().logged(standing.workout()));
         let walk = self.walked(shown.clone())?;
-        let edits = self.plan_edits(seen)?;
-        if edits.is_empty() {
+        if self.is_of_walk() {
             let is_moved = walk != shown;
             return Ok(is_moved.then(|| WorkoutEdit::kept(Draft::new(), workout, &walk)));
         }
 
-        if standing.plan().map_err(ReadError::from)?.is_none() {
+        let Some(plan) = standing.plan().map_err(ReadError::from)? else {
             self.refuse_unplanned(&shown, log, workout, catalogue)?;
             return Ok(Some(WorkoutEdit::kept(Draft::new(), workout, &walk)));
-        }
+        };
 
-        let change = PlanChange::new(workout.clone(), seen.cloned(), edits);
+        let edits = self.plan_edits(workout, plan)?;
+        let change = PlanChange::new(workout.clone(), Some(plan.clone()), edits);
         let draft = change.draft(log, catalogue)?;
         let walk = walk.keeping_start(standing.workout());
         Ok(draft.map(|draft| WorkoutEdit::kept(draft, workout, &walk)))
@@ -71,50 +74,71 @@ impl WorkoutEdit {
         draft.with_device_row(&Walk::key(workout), Some(walk.written()))
     }
 
-    fn walked(&self, walk: Walk) -> Result<Walk, Refused> {
+    // Whether it leaves the plan alone.
+    fn is_of_walk(&self) -> bool {
         match self {
-            WorkoutEdit::SetTargets { .. } | WorkoutEdit::SetRest { .. } => Ok(walk),
-            WorkoutEdit::Swap { movement, with } => Ok(walk.swapping(movement, with)),
-            WorkoutEdit::Add(movement) => Ok(walk.adding(movement)),
-            WorkoutEdit::Remove(movement) => Ok(walk.removing(movement)),
-            WorkoutEdit::Reorder(order) => walk.reordered(order),
-            WorkoutEdit::Select(movement) => walk.selecting(movement),
+            WorkoutEdit::Move { .. } | WorkoutEdit::StandAt { .. } => true,
+            WorkoutEdit::Retarget { .. }
+            | WorkoutEdit::Swap { .. }
+            | WorkoutEdit::Add(_)
+            | WorkoutEdit::Remove(_) => false,
         }
     }
 
-    // What it changes in the plan, over the lines the person saw. A movement no line asks for has none to change.
-    fn plan_edits(&self, seen: Option<&Plan>) -> Result<Vec<PlanEdit>, Refused> {
-        let lines = seen.map(Plan::entries).unwrap_or_default();
-        let line = |movement: &MovementId| {
-            let line = lines.iter().position(|line| line.movement() == movement);
-            match (line, seen) {
-                (Some(line), _) => Ok(line),
-                (None, Some(_)) => Err(Refused::NotInPlan(movement.clone())),
-                (None, None) => Ok(0),
-            }
+    fn walked(&self, walk: Walk) -> Result<Walk, Refused> {
+        match self {
+            WorkoutEdit::Retarget { .. } => Ok(walk),
+            WorkoutEdit::Swap { seen, with, .. } => Ok(walk.swapping(seen.movement(), with)),
+            WorkoutEdit::Add(movement) => Ok(walk.adding(movement)),
+            WorkoutEdit::Remove(movement) => Ok(walk.removing(movement)),
+            WorkoutEdit::Move { movement, to } => walk.moving(movement, *to),
+            WorkoutEdit::StandAt {
+                movement,
+                is_hidden,
+            } => walk.standing_at(movement.as_ref(), *is_hidden),
+        }
+    }
+
+    fn plan_edits(&self, workout: &WorkoutId, plan: &Plan) -> Result<Vec<PlanEdit>, Refused> {
+        let lines = || plan.entries().iter().enumerate();
+        // The first line of a movement is the one that is shown. It is stale where anything leads from what it asks to what was seen.
+        let line = |seen: &PlanEntry| {
+            let found = lines().find(|(_, line)| line.movement() == seen.movement());
+            let standing = found.filter(|(line, held)| {
+                PlanEdit::retargeted(*line, held.targets(), seen.targets()).is_empty()
+            });
+            let stale = Refused::Stale(RecordRef::Workout(workout.clone()));
+            standing.map(|(line, _)| line).ok_or(stale)
         };
 
         Ok(match self {
-            WorkoutEdit::SetTargets { movement, sets } => {
-                let line = line(movement)?;
-                let Some(held) = lines.get(line) else {
-                    return Err(Refused::PlanAbsent);
-                };
-                PlanEdit::retargeted(line, held.targets(), sets)
+            WorkoutEdit::Retarget { seen, targets } => {
+                PlanEdit::retargeted(line(seen)?, seen.targets(), targets)
             }
-            WorkoutEdit::SetRest { movement, rest } => vec![PlanEdit::SetRest {
-                line: line(movement)?,
-                rest: *rest,
-            }],
-            WorkoutEdit::Swap { movement, with } => vec![PlanEdit::Swap {
-                line: line(movement)?,
-                movement: with.clone(),
-            }],
+            WorkoutEdit::Swap {
+                seen,
+                targets,
+                with,
+            } => {
+                let line = line(seen)?;
+                let mut edits = PlanEdit::retargeted(line, seen.targets(), targets);
+                edits.push(PlanEdit::Swap {
+                    line,
+                    movement: with.clone(),
+                });
+                edits
+            }
             WorkoutEdit::Add(movement) => vec![PlanEdit::AddMovement(movement.clone())],
-            WorkoutEdit::Remove(movement) => vec![PlanEdit::RemoveMovement {
-                line: line(movement)?,
-            }],
-            WorkoutEdit::Reorder(_) | WorkoutEdit::Select(_) => vec![],
+            WorkoutEdit::Remove(movement) => {
+                let own = lines().rev().filter(|(_, line)| line.movement() == movement);
+                let edits: Vec<PlanEdit> =
+                    own.map(|(line, _)| PlanEdit::RemoveMovement { line }).collect();
+                if edits.is_empty() {
+                    return Err(Refused::NotInWorkout(movement.clone()));
+                }
+                edits
+            }
+            WorkoutEdit::Move { .. } | WorkoutEdit::StandAt { .. } => vec![],
         })
     }
 
@@ -127,13 +151,11 @@ impl WorkoutEdit {
         catalogue: &Catalogue,
     ) -> Result<(), Refused> {
         let (removed, added) = match self {
-            WorkoutEdit::Swap { movement, with } => (Some(movement), Some(with)),
+            WorkoutEdit::Swap { seen, with, .. } => (Some(seen.movement()), Some(with)),
             WorkoutEdit::Add(movement) => (None, Some(movement)),
             WorkoutEdit::Remove(movement) => (Some(movement), None),
-            WorkoutEdit::SetTargets { .. } | WorkoutEdit::SetRest { .. } => {
-                return Err(Refused::PlanAbsent);
-            }
-            WorkoutEdit::Reorder(_) | WorkoutEdit::Select(_) => return Ok(()),
+            WorkoutEdit::Retarget { .. } => return Err(Refused::PlanAbsent),
+            WorkoutEdit::Move { .. } | WorkoutEdit::StandAt { .. } => return Ok(()),
         };
 
         if let Some(movement) = removed {

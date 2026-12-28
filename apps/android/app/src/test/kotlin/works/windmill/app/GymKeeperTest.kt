@@ -1,6 +1,5 @@
 package works.windmill.app
 
-import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
@@ -11,7 +10,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import works.windmill.core.DeviceStart
 import works.windmill.gym.routines.Equipment
 import works.windmill.gym.routines.Kept
 import works.windmill.gym.routines.Limits
@@ -24,43 +22,31 @@ import works.windmill.gym.routines.Refusal
 import works.windmill.gym.routines.Routine
 import works.windmill.gym.routines.RoutineSave
 import works.windmill.gym.routines.SetTarget
+import works.windmill.gym.workout.WorkoutRules
 
 // Over the library and a store of its own, as in the app.
 class GymKeeperTest {
     @get:Rule
     val phone = TemporaryFolder()
 
-    // A store that opens or not, and ends a write as it is told, whether it wrote or not.
-    private class Unsteady(private val store: GymStore) : GymStore {
-        var opens = true
-        var writes = true
-        var end: GymEnd? = null
-
-        override suspend fun read() = if (opens) store.read()?.let(::Moment) else null
-
-        inner class Moment(private val moment: GymMoment) : GymMoment by moment {
-            override suspend fun save(save: RoutineSave) = ended(if (writes) moment.save(save) else GymEnd.NotWritten)
-
-            override suspend fun delete(routine: String) = ended(if (writes) moment.delete(routine) else GymEnd.NotWritten)
-        }
-
-        private fun ended(actual: GymEnd) = end ?: actual
-    }
-
-    private fun store(backedUp: File, leftOut: File) = Unsteady(
-        StoredGym(
-            PhoneDevice({ DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", "/usr/share/zoneinfo") }) {
-                throw AssertionError("${it.call} failed")
-            },
-        ),
-    )
+    private fun store() = UnsteadyGym(StoredGym(phoneDevice(phone.root)))
 
     private suspend fun CoroutineScope.look(keeper: GymKeeper) {
         keeper.look()
         coroutineContext.job.children.forEach { it.join() }
     }
 
-    private suspend fun CoroutineScope.keeper(store: GymStore) = GymKeeper(store, LibraryRules, this).also { look(it) }
+    private suspend fun CoroutineScope.keeper(store: GymStore) = 
+        GymKeeper(store, LibraryRules, NoWorkoutRules, this).also { look(it) }
+
+    // No test here asks one.
+    private object NoWorkoutRules : WorkoutRules {
+        override val limits get() = throw AssertionError("asked for a limit")
+
+        override fun now() = throw AssertionError("asked for the time")
+
+        override fun loadSteps(loadKg: Double) = throw AssertionError("asked for the ladder")
+    }
 
     private val GymKeeper.program: Program get() = checkNotNull(gym).program
 
@@ -68,9 +54,7 @@ class GymKeeperTest {
 
     @Test
     fun `a routine with a movement of one's own is there when the app is opened again`() = runBlocking {
-        val backedUp = phone.newFolder("backed_up")
-        val leftOut = phone.newFolder("left_out")
-        val keeper = keeper(store(backedUp, leftOut))
+        val keeper = keeper(store())
         val routine = checkNotNull(keeper.newRoutineId())
         val row = Movement(checkNotNull(keeper.newMovementId()), "Big row", Equipment.Dumbbell, isPair = false)
 
@@ -78,7 +62,7 @@ class GymKeeperTest {
         val save = RoutineSave(null, routine, "Big day ", listOf(squats, open), listOf(MovementChange(null, row)))
         assertEquals(Kept.Made, keeper.save(save))
 
-        val again = keeper(store(backedUp, leftOut))
+        val again = keeper(store())
         assertEquals(listOf(Routine(routine, "Big day", listOf(squats, open))), again.program.routines)
         assertEquals(row, again.program.movement(row.id))
 
@@ -102,7 +86,7 @@ class GymKeeperTest {
 
     @Test
     fun `what the library refuses is said as what is wrong with it`() = runBlocking {
-        val keeper = keeper(store(phone.newFolder("backed_up"), phone.newFolder("left_out")))
+        val keeper = keeper(store())
         val routine = checkNotNull(keeper.newRoutineId())
         suspend fun refused(name: String, lines: List<PlanLine>) =
             (keeper.save(RoutineSave(null, routine, name, lines, emptyList())) as Kept.Refused).why
@@ -124,7 +108,7 @@ class GymKeeperTest {
 
     @Test
     fun `a write whose end is not known is told by what stands afterwards`() = runBlocking {
-        val store = store(phone.newFolder("backed_up"), phone.newFolder("left_out"))
+        val store = store()
         val keeper = keeper(store)
         val save = RoutineSave(null, checkNotNull(keeper.newRoutineId()), " Big day", listOf(squats), emptyList())
         store.end = GymEnd.NotKnown
@@ -146,7 +130,7 @@ class GymKeeperTest {
 
     @Test
     fun `a gym that could not be read is opened when a person asks again, and stays when it cannot be read later`() = runBlocking {
-        val store = store(phone.newFolder("backed_up"), phone.newFolder("left_out"))
+        val store = store()
         store.opens = false
         val keeper = keeper(store)
         assertTrue(keeper.isShut)

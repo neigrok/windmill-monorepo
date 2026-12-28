@@ -3,6 +3,7 @@ use device_gym::catalogue::Catalogue;
 use device_gym::errors::{Refused, Unreadable};
 use device_gym::gym::Gym;
 use device_gym::movement_edit::{MovementEdit, NewMovement};
+use device_gym::picture::GymPicture;
 use device_gym::routine_save::{RoutineSave, StagedMovement};
 use device_gym::routines::Program;
 use device_kit::acts::{Acted, Held};
@@ -13,12 +14,14 @@ use product_gym::ids::{MovementId, RoutineId};
 use product_gym::movement::{Loading, Pattern};
 use product_gym::plan::PlanEntry;
 use product_gym::routine::Routine;
+use product_gym::time::EpochMillis;
 use product_gym::values::Name;
+use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::device::Device;
-use crate::door::{Opened, Performs, Product};
+use crate::door::{Door, Opened, Performs, Product};
 use crate::report::CallName;
 use crate::turn::{Answer, Changed, Turn};
 
@@ -31,15 +34,15 @@ impl Opened for Gym {
 }
 
 impl Product for Gym {
-    type Shown = Program;
+    type Shown = GymPicture;
     type Refused = Refused;
     type Unreadable = Unreadable;
 
     const CHANGED: Changed = Changed::Gym;
     const UNREADABLE: &'static str = "gym.unreadable";
 
-    fn read(&self) -> Result<Option<Held<Program>>, StoreError> {
-        let observed = self.program()?;
+    fn read(&self, moment: &ClockReading) -> Result<Option<Held<GymPicture>>, StoreError> {
+        let observed = self.picture(EpochMillis::new(moment.wall()))?;
 
         Ok(observed.into_parts().0.ok())
     }
@@ -57,15 +60,36 @@ impl Performs<GymAct> for Gym {
     }
 }
 
+// A movement as a person made it in its form.
+#[derive(Clone, Debug)]
+pub struct MadeMovement {
+    id: MovementId,
+    name: String,
+    pattern: Pattern,
+    loading: Loading,
+}
+
+impl MadeMovement {
+    pub fn new(id: MovementId, name: String, pattern: Pattern, loading: Loading) -> MadeMovement {
+        MadeMovement {
+            id,
+            name,
+            pattern,
+            loading,
+        }
+    }
+
+    pub(crate) fn checked(self) -> Result<NewMovement, Refused> {
+        let made = NewMovement::new(self.id, &self.name, self.pattern, self.loading, None);
+
+        made.map_err(Refused::Name)
+    }
+}
+
 // A movement as a person left its form.
 #[derive(Clone, Debug)]
 pub enum TypedMovement {
-    New {
-        id: MovementId,
-        name: String,
-        pattern: Pattern,
-        loading: Loading,
-    },
+    New(MadeMovement),
     Edited {
         id: MovementId,
         name: String,
@@ -77,15 +101,7 @@ impl TypedMovement {
     // Beside the movement its form was opened over.
     fn staged(self, catalogue: &Catalogue) -> Result<StagedMovement, Refused> {
         match self {
-            TypedMovement::New {
-                id,
-                name,
-                pattern,
-                loading,
-            } => {
-                let movement = NewMovement::new(id, &name, pattern, loading, None);
-                movement.map(StagedMovement::New).map_err(Refused::Name)
-            }
+            TypedMovement::New(made) => made.checked().map(StagedMovement::New),
             TypedMovement::Edited { id, name, loading } => {
                 let Some(opened) = catalogue.find(&id) else {
                     return Err(Refused::Gone(RecordRef::Movement(id)));
@@ -152,48 +168,55 @@ impl TypedRoutine {
     }
 }
 
-// Each act is done on the program it was asked from, and goes to nobody else's gym.
+// Each act is done on the gym it was asked from, and goes to nobody else's.
 impl Device {
-    // The routines and the movements as they stand, or none where they could not be read.
-    pub fn gym_program(&self) -> (Option<Held<Program>>, Turn) {
-        self.gym.read(CallName::new("gym.program"))
+    // The gym as it stands, or none where it could not be read. Where the workout alone could not be, that is told beside the rest.
+    pub fn gym_picture(&self) -> (Option<Held<GymPicture>>, Turn) {
+        let call = CallName::new("gym.picture");
+        let (gym, turn) = self.gym.read(call, &self.clock.now());
+
+        let is_whole = gym.as_ref().is_none_or(|gym| gym.shown().workout().is_ok());
+        match is_whole {
+            true => (gym, turn),
+            false => (gym, turn.with_report(Door::<Gym>::unreadable(call))),
+        }
     }
 
-    pub fn save_routine(&self, program: &Held<Program>, typed: TypedRoutine) -> Answer<Refused> {
+    pub fn save_routine(&self, gym: &Held<GymPicture>, typed: TypedRoutine) -> Answer<Refused> {
         self.gym.act(
             CallName::new("gym.save_routine"),
-            self.gym_plan(program),
-            || typed.save(program.shown()).map(GymAct::SaveRoutine),
+            self.gym_plan(gym),
+            || typed.save(gym.shown().program()).map(GymAct::SaveRoutine),
         )
     }
 
     // Every routine that is shown, in the order they now stand.
     pub fn reorder_routines(
         &self,
-        program: &Held<Program>,
+        gym: &Held<GymPicture>,
         order: Vec<RoutineId>,
     ) -> Answer<Refused> {
         self.gym.act(
             CallName::new("gym.reorder_routines"),
-            self.gym_plan(program),
+            self.gym_plan(gym),
             || Ok(GymAct::ReorderRoutines(order)),
         )
     }
 
-    pub fn delete_routine(&self, program: &Held<Program>, id: RoutineId) -> Answer<Refused> {
+    pub fn delete_routine(&self, gym: &Held<GymPicture>, id: RoutineId) -> Answer<Refused> {
         self.gym.act(
             CallName::new("gym.delete_routine"),
-            self.gym_plan(program),
+            self.gym_plan(gym),
             || Ok(GymAct::DeleteRoutine(id)),
         )
     }
 
-    pub fn save_movement(&self, program: &Held<Program>, typed: TypedMovement) -> Answer<Refused> {
+    pub fn save_movement(&self, gym: &Held<GymPicture>, typed: TypedMovement) -> Answer<Refused> {
         self.gym.act(
             CallName::new("gym.save_movement"),
-            self.gym_plan(program),
+            self.gym_plan(gym),
             || {
-                let staged = typed.staged(program.shown().catalogue())?;
+                let staged = typed.staged(gym.shown().program().catalogue())?;
 
                 Ok(match staged {
                     StagedMovement::New(movement) => GymAct::AddMovement(movement),
@@ -203,24 +226,24 @@ impl Device {
         )
     }
 
-    pub fn mint_routine_id(&self, program: &Held<Program>) -> (Option<RoutineId>, Turn) {
-        let plan = self.gym_plan(program);
+    pub fn mint_routine_id(&self, gym: &Held<GymPicture>) -> (Option<RoutineId>, Turn) {
+        let plan = self.gym_plan(gym);
 
         self.gym.ask(CallName::new("gym.mint_routine_id"), |gym| {
             gym.mint_routine_id(plan)
         })
     }
 
-    pub fn mint_movement_id(&self, program: &Held<Program>) -> (Option<MovementId>, Turn) {
-        let plan = self.gym_plan(program);
+    pub fn mint_movement_id(&self, gym: &Held<GymPicture>) -> (Option<MovementId>, Turn) {
+        let plan = self.gym_plan(gym);
 
         self.gym.ask(CallName::new("gym.mint_movement_id"), |gym| {
             gym.mint_movement_id(plan)
         })
     }
 
-    fn gym_plan(&self, program: &Held<Program>) -> WritePlan {
-        WritePlan::new(program.binding().cloned(), self.clock.now())
+    pub(crate) fn gym_plan(&self, gym: &Held<GymPicture>) -> WritePlan {
+        WritePlan::new(gym.binding().cloned(), self.clock.now())
     }
 }
 
@@ -252,22 +275,22 @@ mod tests {
             Phone { root, device }
         }
 
-        fn program(&self) -> Held<Program> {
-            let (program, turn) = self.device.gym_program();
+        fn gym(&self) -> Held<GymPicture> {
+            let (gym, turn) = self.device.gym_picture();
             assert_eq!(turn, Turn::default());
-            program.unwrap()
+            gym.unwrap()
         }
 
         fn add_routine(&self, name: &str) -> RoutineId {
-            let id = self.device.mint_routine_id(&self.program()).0.unwrap();
+            let id = self.device.mint_routine_id(&self.gym()).0.unwrap();
             let typed = TypedRoutine::new(id.clone(), name.to_owned(), vec![line("back-squat")]);
-            assert_eq!(self.device.save_routine(&self.program(), typed), written());
+            assert_eq!(self.device.save_routine(&self.gym(), typed), written());
             id
         }
 
         fn routine_names(&self) -> Vec<String> {
-            let program = self.program();
-            let routines = program.shown().routines().all().iter();
+            let gym = self.gym();
+            let routines = gym.shown().program().routines().all().iter();
             routines.map(|routine| routine.name().as_str().to_owned()).collect()
         }
     }
@@ -295,22 +318,19 @@ mod tests {
         let phone = Phone::new("placed");
         let small = phone.add_routine("Small day");
         let big = phone.add_routine("Big day");
-        let program = phone.program();
-        let positions = program.shown().routines().all().iter().map(Routine::position);
+        let gym = phone.gym();
+        let positions = gym.shown().program().routines().all().iter().map(Routine::position);
         assert_eq!(phone.routine_names(), ["Small day", "Big day"]);
         assert_eq!(positions.collect::<Vec<_>>(), [0, 1]);
 
         let lines = vec![line("back-squat")];
         let typed = TypedRoutine::new(small.clone(), "Light day".to_owned(), lines).edited();
-        assert_eq!(
-            phone.device.save_routine(&phone.program(), typed),
-            written()
-        );
+        assert_eq!(phone.device.save_routine(&phone.gym(), typed), written());
         assert_eq!(phone.routine_names(), ["Light day", "Big day"]);
 
         let order = vec![big, small];
         assert_eq!(
-            phone.device.reorder_routines(&phone.program(), order),
+            phone.device.reorder_routines(&phone.gym(), order),
             written()
         );
         assert_eq!(phone.routine_names(), ["Big day", "Light day"]);
@@ -320,7 +340,7 @@ mod tests {
     fn an_editor_left_open_over_a_routine_since_deleted_does_not_bring_it_back() {
         let phone = Phone::new("deleted");
         let id = phone.add_routine("Big day");
-        let opened = phone.program();
+        let opened = phone.gym();
         assert_eq!(phone.device.delete_routine(&opened, id.clone()), written());
         let again = phone.device.delete_routine(&opened, id.clone());
         assert_eq!(again, Answer::new(End::Done(()), Turn::default()));
@@ -329,14 +349,14 @@ mod tests {
         let typed = TypedRoutine::new(id.clone(), "Bigger day".to_owned(), lines).edited();
         let gone = refused(Refused::Gone(RecordRef::Routine(id)));
         assert_eq!(phone.device.save_routine(&opened, typed.clone()), gone);
-        assert_eq!(phone.device.save_routine(&phone.program(), typed), gone);
+        assert_eq!(phone.device.save_routine(&phone.gym(), typed), gone);
         assert!(phone.routine_names().is_empty());
     }
 
     #[test]
     fn a_routine_is_saved_with_the_movements_that_wait_for_it_and_a_movement_by_itself() {
         let phone = Phone::new("movements");
-        let press = phone.device.mint_movement_id(&phone.program()).0.unwrap();
+        let press = phone.device.mint_movement_id(&phone.gym()).0.unwrap();
         let single = Loading::new(Equipment::Dumbbell, 1).unwrap();
         let renamed = |name: &str| TypedMovement::Edited {
             id: press.clone(),
@@ -344,35 +364,29 @@ mod tests {
             loading: single,
         };
         let name = || {
-            let program = phone.program();
-            let movement = program.shown().catalogue().find(&press).unwrap();
+            let gym = phone.gym();
+            let movement = gym.shown().program().catalogue().find(&press).unwrap();
             assert_eq!(movement.loading(), single);
             movement.name().as_str().to_owned()
         };
 
-        let made = TypedMovement::New {
-            id: press.clone(),
-            name: "Small press".to_owned(),
-            pattern: Pattern::Press,
-            loading: single,
-        };
-        let id = phone.device.mint_routine_id(&phone.program()).0.unwrap();
-        let typed = TypedRoutine::new(id, "Big day".to_owned(), vec![line(press.as_str())]);
-        let first = typed.clone().with_movements(vec![made]);
-        assert_eq!(
-            phone.device.save_routine(&phone.program(), first),
-            written()
+        let made = MadeMovement::new(
+            press.clone(),
+            "Small press".to_owned(),
+            Pattern::Press,
+            single,
         );
+        let id = phone.device.mint_routine_id(&phone.gym()).0.unwrap();
+        let typed = TypedRoutine::new(id, "Big day".to_owned(), vec![line(press.as_str())]);
+        let first = typed.clone().with_movements(vec![TypedMovement::New(made)]);
+        assert_eq!(phone.device.save_routine(&phone.gym(), first), written());
         assert_eq!(name(), "Small press");
 
         let second = typed.edited().with_movements(vec![renamed("Big press")]);
-        assert_eq!(
-            phone.device.save_routine(&phone.program(), second),
-            written()
-        );
+        assert_eq!(phone.device.save_routine(&phone.gym(), second), written());
         assert_eq!(name(), "Big press");
 
-        let edited = phone.device.save_movement(&phone.program(), renamed("Bigger press"));
+        let edited = phone.device.save_movement(&phone.gym(), renamed("Bigger press"));
         assert_eq!(edited, written());
         assert_eq!(name(), "Bigger press");
     }
@@ -388,6 +402,6 @@ mod tests {
         };
 
         let gone = refused(Refused::Gone(RecordRef::Movement(missing)));
-        assert_eq!(phone.device.save_movement(&phone.program(), typed), gone);
+        assert_eq!(phone.device.save_movement(&phone.gym(), typed), gone);
     }
 }

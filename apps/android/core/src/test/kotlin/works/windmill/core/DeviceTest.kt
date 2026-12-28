@@ -71,7 +71,7 @@ class DeviceTest {
             val sets = listOf(PlanSet(reps = 5u, loadKg = 82.5), PlanSet(reps = null, loadKg = null))
             val lines = listOf(PlanLine(press, sets, restSeconds = 90u), PlanLine("back-squat", sets = null, restSeconds = null))
 
-            val made = TypedMovement.New(press, "Big press", MovementPattern.PRESS, MovementLoading.ONE_DUMBBELL)
+            val made = TypedMovement.New(MadeMovement(press, "Big press", MovementPattern.PRESS, MovementLoading.ONE_DUMBBELL))
             val typed = TypedRoutine(id, isNew = true, "Big day", lines, movements = listOf(made))
             assertEquals(GymAnswer(GymEnd.Done, written), device.saveRoutine(program, typed))
 
@@ -107,46 +107,64 @@ class DeviceTest {
             assertEquals(written, device.saveRoutine(device.program(), typed))
 
             assertEquals(written, device.startWorkout(device.program(), id))
-            repeat(2) { assertEquals(written, device.logSet(device.openWorkout(), "back-squat", loadKg = 82.5, reps = 5u)) }
-            assertEquals(written, device.editWorkout(device.openWorkout(), WorkoutEdit.Add("bench-press")))
+            val workout = device.rack().workout
+            fun logged(number: UInt, reps: UInt = 5u) =
+                device.logSet(device.program(), workout, NewSet("back-squat", number, loadKg = 82.5, reps))
+            assertEquals(listOf(written, written), listOf(logged(number = 1u), logged(number = 2u)))
+            assertEquals(GymEnd.Refused(GymRefusal.OtherSet("back-squat")), logged(number = 2u).end)
+            assertEquals(GymEnd.Refused(GymRefusal.Reps), logged(number = 3u, reps = 0u).end)
 
-            val open = GymEnd.Refused(GymRefusal.WorkoutOpen(device.openWorkout().rack().workout))
+            val press = checkNotNull(device.mintMovementId(device.program()).id)
+            val made = MadeMovement(press, "Big press", MovementPattern.PRESS, MovementLoading.PAIR_OF_DUMBBELLS)
+            assertEquals(written, device.editWorkout(device.program(), workout, WorkoutEdit.Add(press), made))
+            val hidden = WorkoutEdit.StandAt("pull-up", isHidden = true)
+            assertEquals(written, device.editWorkout(device.program(), workout, hidden, made = null))
+
+            val open = GymEnd.Refused(GymRefusal.WorkoutOpen(workout))
             assertEquals(open, device.startWorkout(device.program(), routine = null).end)
-            val nothing = GymEnd.Refused(GymRefusal.Reps)
-            assertEquals(nothing, device.logSet(device.openWorkout(), "back-squat", loadKg = 82.5, reps = 0u).end)
-            device.openWorkout().rack() to id
+            device.rack() to id
         }
 
         device(backedUp, leftOut).use { device ->
-            val rack = device.openWorkout().rack()
+            val rack = device.rack()
+            val workout = rack.workout
             assertEquals(started, rack)
-            assertEquals("Big day", rack.routineName)
-            assertEquals("bench-press", rack.selected)
-            assertEquals(listOf("back-squat" to 2, "pull-up" to 0, "bench-press" to 0), rack.movements.map { it.id to it.sets.size })
-            assertEquals(listOf(false, true, false), rack.movements.map { it.takesAssistance })
+            assertEquals(listOf("Big day", "pull-up", true), listOf(rack.routineName, rack.selected, rack.isHidden))
+            val walked = rack.movements.map { listOf(it.movement?.name, it.sets.size, it.plannedSets, it.isDone, it.mayChange) }
+            val expected = listOf(
+                listOf("Back Squat", 2, 2u, true, false),
+                listOf("Pull Up", 0, null, false, true),
+                listOf("Big press", 0, null, false, true),
+            )
+            assertEquals(expected, walked)
+            assertEquals(listOf(SetAhead(3u, aim = null)), rack.movements.first().ahead)
             assertEquals(NextSet(loadKg = 82.5, reps = 5u), rack.movements.first().next)
 
-            assertEquals(written, device.logSet(device.openWorkout(), "pull-up", loadKg = -20.0, reps = 8u))
-            val shown = device.openWorkout()
-            assertEquals(written, device.finishWorkout(shown))
-            assertEquals(WorkoutState.NoneOpen, device.workout().state)
-            val finished = GymEnd.Refused(GymRefusal.WorkoutFinished(rack.workout))
-            assertEquals(finished, device.logSet(shown, "pull-up", loadKg = 0.0, reps = 8u).end)
+            val shown = device.program()
+            assertEquals(written, device.logSet(shown, workout, NewSet("pull-up", 1u, loadKg = -20.0, reps = 8u)))
+            assertEquals(written, device.finishWorkout(device.program(), workout))
+            assertEquals(WorkoutState.NoneOpen, device.program().workout())
+            val late = device.logSet(shown, workout, NewSet("pull-up", 2u, loadKg = 0.0, reps = 8u))
+            assertEquals(GymEnd.Refused(GymRefusal.WorkoutFinished(workout)), late.end)
 
-            val held = (device.receipt(rack.workout).state as ReceiptState.Ended).receipt
-            val receipt = held.receipt()
-            assertEquals(listOf("back-squat" to 2, "pull-up" to 1, "bench-press" to 0), receipt.movements.map { it.id to it.sets.size })
-            assertEquals(PlanOffer.SAVE, receipt.offer)
-            assertEquals(written, device.keepPlan(held))
+            val receipt = (device.receipt(workout).state as ReceiptState.Ended).receipt
+            val told = receipt.movements.map { Triple(it.movement?.name, it.sets.size, it.revisions) }
+            val added = listOf(LineRevision.Added)
+            assertEquals(
+                listOf(Triple("Back Squat", 2, emptyList()), Triple("Pull Up", 1, emptyList()), Triple("Big press", 0, added)),
+                told,
+            )
+            assertEquals(listOf(PlanOffer.SAVE, 1u, true), listOf(receipt.offer, receipt.minutes, receipt.isFirst))
+            assertEquals(written, device.keepPlan(device.program(), workout))
             val kept = device.program().routines().single { it.id == routine }
-            assertEquals(listOf("back-squat", "pull-up", "bench-press"), kept.lines.map { it.movement })
+            assertEquals(rack.movements.map { it.id }, kept.lines.map { it.movement })
 
-            assertEquals(written, device.discardEndedWorkout(held))
-            assertEquals(ReceiptState.NoneEnded, device.receipt(rack.workout).state)
+            assertEquals(written, device.discardWorkout(device.program(), workout))
+            assertEquals(ReceiptState.NoneEnded, device.receipt(workout).state)
         }
     }
 
-    private fun Device.openWorkout(): HeldWorkout = (workout().state as WorkoutState.Open).workout
+    private fun Device.rack(): Rack = (program().workout() as WorkoutState.Open).rack
 
     @Test
     fun `a roadmap whose step was done is there for the next device over the same stores`() {
@@ -158,12 +176,15 @@ class DeviceTest {
         val (id, small) = device(backedUp, leftOut).use { device ->
             val plan = readPlan("# Original roadmap\n\n- Big task\n- Last task\n")
             assertEquals(PlanCounts(steps = 3u, branches = 0u, done = 0u, notes = 0u), plan.counts())
-            val made = device.createRoadmap(device.roadmaps().list(), plan, name = "").made() as RoadmapMade.Roadmap
+            val list = device.roadmaps().list()
+            val made = device.mintRoadmapId(list).made() as RoadmapMade.Roadmap
+            assertEquals(made, device.createRoadmap(list, made.id, plan, name = "").made())
 
             val opened = device.board(made.id)
             val start = opened.steps(BoardColumnName.UP_NEXT).single()
-            val typed = TypedStep(" Small task ", "Its words", RoadmapHue.SKY, follows = listOf(start.id))
-            val step = device.createStep(opened, typed).made() as RoadmapMade.Steps
+            val step = device.mintStepId(opened).made() as RoadmapMade.Steps
+            val typed = TypedStep(step.ids.single(), " Small task ", "Its words", RoadmapHue.SKY, follows = listOf(start.id))
+            assertEquals(step, device.createStep(opened, typed).made())
             assertEquals(RoadmapAnswer(RoadmapEnd.Done(nothing), written), device.markStep(opened, start.id, StepMark.COMPLETE))
             val refused = RoadmapEnd.Refused(RoadmapRefusal.KeepsStart)
             assertEquals(refused, device.deleteSteps(opened, listOf(start.id)).end)
@@ -180,10 +201,10 @@ class DeviceTest {
             assertEquals(listOf("Original roadmap"), roadmap.steps(BoardColumnName.DONE).map { it.name })
             assertEquals(setOf("Big task", "Last task", "Small task"), roadmap.steps(BoardColumnName.UP_NEXT).map { it.name }.toSet())
 
-            val board = roadmap.board(everyStep.copy(words = "small"))
+            val board = roadmap.board(everyStep.copy(words = "WORDS"))
             val found = BoardStep(
-                small, "Small task", icon = "", RoadmapHue.SKY, "Its words", BoardColumnName.UP_NEXT,
-                completedAt = null, needs = null, unlocks = emptyList(), opens = null, takesMark = true,
+                small, "Small task", RoadmapHue.SKY, BoardColumnName.UP_NEXT, FoundLine("Its ", "words", ""),
+                unlocks = null, opens = null, stepsToGo = null, completedAt = null, takesMark = true, isKept = false,
             )
             assertEquals(listOf(found), board.window(BoardColumnName.UP_NEXT, first = 0u, count = 10u))
             assertEquals(BoardPlace(BoardColumnName.UP_NEXT, 0u), board.place(small))
@@ -208,7 +229,7 @@ class DeviceTest {
 
     private fun RoadmapAnswer.made(): RoadmapMade = (end as RoadmapEnd.Done).made
 
-    private fun Device.program(): HeldProgram = checkNotNull(gym().program)
+    private fun Device.program(): HeldGym = checkNotNull(gym().gym)
 
     private fun Device.room(): HeldJournal = checkNotNull(journal().room)
 

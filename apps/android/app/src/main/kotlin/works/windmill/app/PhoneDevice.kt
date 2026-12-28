@@ -3,6 +3,7 @@ package works.windmill.app
 import android.content.Context
 import android.provider.Settings
 import java.io.File
+import java.time.Instant
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -26,6 +27,9 @@ class PhoneDevice(start: () -> DeviceStart, private val tell: (Report) -> Unit) 
 
         suspend fun <Answer> ask(call: (Device) -> Answer): Answer = withContext(dispatcher) { call(device) }
     }
+
+    // The time of the library's own clock. It asks no store, so it may be called anywhere.
+    fun now(): Instant = Instant.ofEpochMilli(device.nowMs())
 
     // The day where the phone is, or none where its tables do not say.
     suspend fun today(): String? {

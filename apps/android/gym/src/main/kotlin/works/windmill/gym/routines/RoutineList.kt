@@ -32,9 +32,16 @@ import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
 
-// Every routine there is. A tap opens one; a finger held on it, or a swipe to the left, asks whether to delete it.
+// Every routine there is. A tap opens one, a finger held on it opens its menu, and a swipe to the left asks whether to
+// delete it. Without `onStart` there is no workout to start.
 @Composable
-fun RoutineList(routines: List<Routine>, onOpen: (Routine) -> Unit, onDelete: (Routine) -> Unit, modifier: Modifier = Modifier) {
+fun RoutineList(
+    routines: List<Routine>,
+    onOpen: (Routine) -> Unit,
+    onDelete: (Routine) -> Unit,
+    modifier: Modifier = Modifier,
+    onStart: ((Routine) -> Unit)? = null,
+) {
     val scroll = rememberLazyListState()
     var held by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -62,13 +69,24 @@ fun RoutineList(routines: List<Routine>, onOpen: (Routine) -> Unit, onDelete: (R
                         place = place,
                         acts = RowActs(
                             onTap = { onOpen(routine) },
-                            holdSays = stringResource(R.string.delete_routine),
+                            // With one act the menu is named after it, and with two TalkBack only says that there is one.
+                            holdSays = if (onStart == null) stringResource(R.string.delete_routine) else null,
                             onHold = { held = routine.id },
                         ),
                     )
                 }
 
                 Menu(held == routine.id, onDismiss = { held = null }, atEnd = true) {
+                    onStart?.let { start ->
+                        MenuItem(
+                            stringResource(R.string.start_workout),
+                            onClick = {
+                                held = null
+                                start(routine)
+                            },
+                            symbol = Design.drawable.play_arrow,
+                        )
+                    }
                     MenuItem(
                         stringResource(R.string.delete_routine),
                         onClick = {

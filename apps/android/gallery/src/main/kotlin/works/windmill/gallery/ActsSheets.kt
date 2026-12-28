@@ -45,6 +45,7 @@ private fun Buttons() {
         }
     }
 
+    Button("New step", {}, style = ButtonStyle.Filled, symbol = R.drawable.add)
     Button("Frag Coach", {}, Modifier.fillMaxWidth())
     Button("Änderungen am Trainingsplan übernehmen und speichern", {}, Modifier.fillMaxWidth())
     Button("কোচকে জিজ্ঞেস করো", {}, Modifier.fillMaxWidth())

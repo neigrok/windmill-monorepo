@@ -1,0 +1,398 @@
+package works.windmill.roadmap
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.AccessibilityAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import works.windmill.design.R as Design
+import works.windmill.design.acts.IconButton
+import works.windmill.design.theme.Palette
+import works.windmill.design.theme.WindmillTheme
+import works.windmill.pictures.Phone
+import works.windmill.pictures.Picture
+import works.windmill.pictures.Pictures
+import works.windmill.roadmap.kept.Belongings
+import works.windmill.roadmap.kept.Counts
+import works.windmill.roadmap.kept.Deletion
+import works.windmill.roadmap.kept.FakePlan
+import works.windmill.roadmap.kept.FakeRoadmap
+import works.windmill.roadmap.kept.FakeStep
+import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.OpenedRoadmap
+import works.windmill.roadmap.kept.OpenedState
+import works.windmill.roadmap.kept.Openers
+import works.windmill.roadmap.kept.PlannedStep
+import works.windmill.roadmap.kept.Refusal
+import works.windmill.roadmap.kept.RoadmapFake
+import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.StepState
+import works.windmill.roadmap.kept.Subtree
+
+@RunWith(RobolectricTestRunner::class)
+@OptIn(ExperimentalTestApi::class)
+class PicturesTest {
+    private val house = FakeRoadmap(
+        "house",
+        "Build a small house",
+        listOf(
+            FakeStep("plot", "Find a plot", hue = Hue.Olive, doneAt = Instant.parse("2030-01-31T08:00:00Z")),
+            FakeStep("budget", "Agree on a budget", doneAt = Instant.parse("2030-01-30T08:00:00Z")),
+            FakeStep("sketch", "Sketch the rooms", hue = Hue.Sky, doneAt = Instant.parse("2030-01-03T08:00:00Z")),
+            FakeStep("visit", "Visit three houses", hue = Hue.Plum, doneAt = Instant.parse("2029-11-03T08:00:00Z")),
+            FakeStep("permit", "Ask for the permit", "The town wants two copies of the drawings.", hue = Hue.Gold),
+            FakeStep("course", "Take a carpentry course", hue = Hue.Olive),
+            FakeStep("garden", "Plan the garden", hue = Hue.Terracotta, opens = OpenedRoadmap("garden", counts = Counts(2, 12))),
+            FakeStep("lost", "Compare the heating", hue = Hue.Brick, opens = OpenedRoadmap("gone", state = OpenedState.Missing)),
+            FakeStep("ground", "Pour the foundation", hue = Hue.Terracotta, after = setOf("permit")),
+            FakeStep("frame", "Raise the frame", "Two copies of the plan stay on the site.", after = setOf("ground")),
+            FakeStep("tools", "Buy the tools", hue = Hue.Brick, after = setOf("course", "permit")),
+            FakeStep("roof", "Close the roof before the first snow falls in the valley", hue = Hue.Gold, after = setOf("frame")),
+            FakeStep("wires", "Lay the wires", hue = Hue.Sky, after = setOf("roof")),
+            FakeStep("floor", "Lay the floor", after = setOf("wires")),
+            FakeStep("party", "Move in", hue = Hue.Plum, after = setOf("floor")),
+        ),
+    )
+    private val garden = FakeRoadmap("garden", "Plan the garden", List(12) { FakeStep("bed $it", "Bed $it") })
+    private val spanish = FakeRoadmap("spanish", "Speak Spanish with my neighbours in the summer", listOf(FakeStep("a"), FakeStep("b")))
+    private val unnamed = FakeRoadmap("unnamed", null, emptyList())
+    private val roadmaps = listOf(house, garden, spanish, unnamed)
+
+    private val allDone = house.copy(steps = house.steps.take(4))
+    private val large = FakeRoadmap("large", "Five thousand steps", List(5_000) { at ->
+        FakeStep("$at", "Step $at", after = if (at < 1_200) emptySet() else setOf("0"), doneAt = Instant.EPOCH.takeIf { at in 1..200 })
+    })
+
+    private val many = List(12) { at -> FakeRoadmap("$at", "Roadmap $at", List(at) { FakeStep("$at, $it") }) }
+
+    private val plan = FakePlan(
+        "Learn to sail",
+        List(9) { at ->
+            PlannedStep("Lesson ${at + 1}", Hue.entries[at % 6], StepState.entries[if (at == 0) 2 else if (at < 4) 0 else 1])
+        },
+        branches = 2,
+        done = 1,
+        notes = 3,
+    )
+
+    private val permit = "Ask for the permit"
+    private val copied = "# Learn to sail"
+    private val inGerman = mapOf(
+        "Select" to "Auswählen",
+        "Find a step" to "Schritt finden",
+        "All roadmaps…" to "Alle Roadmaps…",
+        "New roadmap" to "Neue Roadmap",
+        "A copied plan" to "Ein kopierter Plan",
+        "Paste steps" to "Schritte einfügen",
+        "Add next step" to "Nächsten Schritt hinzufügen",
+        "Delete step" to "Schritt löschen",
+    )
+
+    private val night = Phone(412, 839, night = true)
+    private val day = Phone(412, 839)
+    private val narrow = Phone(320, 640)
+    private val german = Phone(360, 724, language = "de")
+    private val bengali = Phone(360, 724, language = "bn", night = true)
+    private val largeText = Phone(412, 839, textScale = 2f)
+    private val onItsSide = Phone(839, 412)
+    private val wide = Phone(840, 852)
+
+    // Each page as the phones of different people show it.
+    private val everyPhone = mapOf(
+        "night" to night,
+        "day" to day,
+        "narrow" to narrow,
+        "german" to german,
+        "text-200" to largeText,
+        "side" to onItsSide,
+    )
+
+    private val pictures = Pictures(
+        everywhere("board") { } +
+            picture("board", "bengali", bengali) { } +
+            picture("board", "wide", wide) { } +
+            picture("board", "large", day, listOf(large)) { } +
+            picture("board", "all-done", day, listOf(allDone)) { } +
+            picture("board", "all-done-german", german, listOf(allDone)) { } +
+            picture("board", "no-steps", night, listOf(house.copy(steps = emptyList()))) { } +
+            picture("board", "unread", day, listOf(house.copy(isRead = false), garden)) { } +
+            picture("board", "no-roadmap", day, emptyList()) { } +
+            picture("board", "no-roadmap-night", night, emptyList()) { } +
+            picture("board", "no-roadmap-text-200", largeText, emptyList()) { } +
+            picture("board", "completed", day) { complete(permit) } +
+            picture("board", "completed-night", night) { complete(permit) } +
+            picture("board", "unlocked", day) { complete(permit); settle() } +
+            picture("board", "refused", day) { refuseToDelete() } +
+            overlaid("board", "swiped-right", day) { drag(permit, 130f) } +
+            overlaid("board", "swiped-right-to-open", day) { drag("Plan the garden", 130f) } +
+            overlaid("board", "swiped-left", night) { drag(permit, -130f) } +
+            picture("board", "locked", day) { tap("Show all") } +
+            picture("board", "done", day) { openDone() } +
+            picture("board", "done-night", night) { openDone() } +
+            picture("board", "done-text-200", largeText) { openDone() } +
+
+            overlaid("menu", "step", day) { hold(permit) } +
+            overlaid("menu", "step-night", night) { hold(permit) } +
+            overlaid("menu", "step-german", german) { hold(permit) } +
+            overlaid("menu", "step-text-200", largeText) { hold(permit) } +
+            overlaid("menu", "opens-a-roadmap", day) { hold("Plan the garden") } +
+            overlaid("menu", "done", day) { openDone(); hold("Find a plot") } +
+            overlaid("menu", "foot", day) { holdPlus() } +
+            overlaid("menu", "title", day) { tap(house.title) } +
+            overlaid("menu", "title-night", night) { tap(house.title) } +
+            overlaid("menu", "title-german", german) { tap(house.title) } +
+            overlaid("menu", "title-text-200", largeText) { tap(house.title) } +
+            overlaid("menu", "roadmap", day) { openList(); hold(garden.title) } +
+            overlaid("menu", "recolor", day) { choose(); tap("Recolor") } +
+            overlaid("menu", "recolor-night", night) { choose(); tap("Recolor") } +
+
+            everywhere("choice") { choose() } +
+            picture("choice", "none", day) { choose(); tap("Take a carpentry course"); tap(permit) } +
+
+            everywhere("find") { find("copies") } +
+            picture("find", "kinds", day) { find() } +
+            picture("find", "kinds-night", night) { find() } +
+            picture("find", "kind", day) { find(); tap("Learn") } +
+            picture("find", "none", day) { find("bathroom") } +
+            picture("find", "none-german", german) { find("bathroom") } +
+
+            everywhere("list") { openList() } +
+            picture("list", "many", day, many) { openList() } +
+            picture("list", "none-found", day, many) { openList(); type("Sailing") } +
+
+            everywhere("new-roadmap", emptyList()) { newRoadmap() } +
+            picture("new-roadmap", "plan", day, emptyList()) { newRoadmap(); paste() } +
+            picture("new-roadmap", "plan-night", night, emptyList()) { newRoadmap(); paste() } +
+            picture("new-roadmap", "plan-german", german, emptyList()) { newRoadmap(); paste() } +
+            picture("new-roadmap", "plan-text-200", largeText, emptyList()) { newRoadmap(); paste() } +
+            picture("new-roadmap", "nothing-to-paste", day, emptyList()) { newRoadmap(); paste("") } +
+
+            overlaidEverywhere("new-step") { nameStep() } +
+            overlaid("new-step", "empty", day) { tapSymbol("New step") } +
+            overlaid("new-step", "refused", day) { nameStep(); refuse(Refusal.Full) { tap("Create") } } +
+
+            overlaidEverywhere("paste-steps") { pasteSteps() } +
+            overlaid("paste-steps", "refused", day) { pasteSteps(); refuse(Refusal.ChangedElsewhere) { tap("Add") } } +
+
+            overlaidEverywhere("deletion") { askToDeleteGarden() } +
+            overlaid("deletion", "steps", day) { choose(); tap("Delete 2 steps") } +
+            overlaid("deletion", "roadmap", night) { openList(); hold(garden.title); tap("Delete roadmap") },
+    )
+
+    // What the picture that is being taken shows.
+    private lateinit var store: RoadmapFake
+
+    private fun picture(
+        folder: String,
+        name: String,
+        phone: Phone,
+        shown: List<FakeRoadmap> = roadmaps,
+        lead: ComposeUiTest.() -> Unit,
+    ) = listOf(Picture(folder, name, phone, lead = lead) { Room(shown) })
+
+    // A window over another, and the shade under a sheet, may be a step off on another machine.
+    private fun overlaid(folder: String, name: String, phone: Phone, lead: ComposeUiTest.() -> Unit) =
+        listOf(Picture(folder, name, phone, sameEverywhere = false, lead = lead) { Room(roadmaps) })
+
+    private fun everywhere(folder: String, shown: List<FakeRoadmap> = roadmaps, lead: ComposeUiTest.() -> Unit) =
+        everyPhone.flatMap { (name, phone) -> picture(folder, name, phone, shown, lead) }
+
+    private fun overlaidEverywhere(folder: String, lead: ComposeUiTest.() -> Unit) =
+        everyPhone.flatMap { (name, phone) -> overlaid(folder, name, phone, lead) }
+
+    // Acts as TalkBack does. A finger leaves a ripple, which fades by the clock on the wall.
+    private fun ComposeUiTest.act(on: SemanticsMatcher, what: SemanticsPropertyKey<AccessibilityAction<() -> Boolean>>) {
+        onAllNodes(on and SemanticsMatcher.keyIsDefined(what)).onFirst().performSemanticsAction(what)
+        waitForIdle()
+    }
+
+    private fun said(english: String) = listOfNotNull(english, inGerman[english]).map { hasText(it) }.reduce(SemanticsMatcher::or)
+
+    private fun ComposeUiTest.tap(words: String?) = act(said(words.orEmpty()), SemanticsActions.OnClick)
+
+    private fun ComposeUiTest.hold(words: String?) = act(said(words.orEmpty()), SemanticsActions.OnLongClick)
+
+    private val plus = hasContentDescription("New step") or hasContentDescription("Neuer Schritt")
+
+    private fun ComposeUiTest.tapSymbol(says: String) = act(hasContentDescription(says) or plus, SemanticsActions.OnClick)
+
+    private fun ComposeUiTest.holdPlus() = act(plus, SemanticsActions.OnLongClick)
+
+    private fun ComposeUiTest.type(words: String, field: Int = 0) {
+        onAllNodes(hasSetTextAction())[field].performTextReplacement(words)
+        waitForIdle()
+    }
+
+    // The finger is still down.
+    private fun ComposeUiTest.drag(row: String, by: Float) {
+        onNode(hasText(row) and hasClickAction()).performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(by / 10, 0f)) }
+        }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.complete(step: String) {
+        onNode(hasText(step) and hasClickAction()).performCustomAccessibilityActionWithLabel("Complete")
+        waitForIdle()
+    }
+
+    // The tick has gone, and the light of what it unlocked is still on.
+    private fun ComposeUiTest.settle() {
+        mainClock.advanceTimeBy(2_100)
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.refuse(why: Refusal, act: ComposeUiTest.() -> Unit) {
+        store.refusal = why
+        act()
+    }
+
+    private fun ComposeUiTest.refuseToDelete() = refuse(Refusal.KeepsOneStart) {
+        hold(permit)
+        tap("Delete step")
+    }
+
+    private fun ComposeUiTest.choose() {
+        hold(permit)
+        tap("Select")
+        tap("Take a carpentry course")
+    }
+
+    private fun ComposeUiTest.find(words: String = "") {
+        tap(house.title)
+        tap("Find a step")
+        if (words.isNotEmpty()) type(words)
+    }
+
+    // Its door stands at the end of the list.
+    private fun ComposeUiTest.openDone() {
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Done"))
+        tap("Done")
+    }
+
+    private fun ComposeUiTest.openList() {
+        act(hasText(house.title.orEmpty()) or hasText("Roadmap 0"), SemanticsActions.OnClick)
+        tap("All roadmaps…")
+    }
+
+    private fun ComposeUiTest.newRoadmap() = tap("New roadmap")
+
+    private fun copy(words: String) {
+        val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText(null, words))
+    }
+
+    private fun ComposeUiTest.paste(words: String = copied) {
+        copy(words)
+        tap("A copied plan")
+    }
+
+    private fun ComposeUiTest.pasteSteps() {
+        copy(copied)
+        holdPlus()
+        tap("Paste steps")
+    }
+
+    private fun ComposeUiTest.nameStep() {
+        hold(permit)
+        tap("Add next step")
+        type("Hang the front door")
+        type("Oak, and painted green on the outside.", field = 1)
+    }
+
+    private fun ComposeUiTest.askToDeleteGarden() {
+        hold("Plan the garden")
+        tap("Delete step")
+    }
+
+    @Composable
+    private fun Room(shown: List<FakeRoadmap>) {
+        val scope = rememberCoroutineScope()
+        val roadmap = remember {
+            store = RoadmapFake(shown, setAside = 2)
+            store.plans[copied] = plan
+            store.deletions["garden"] = Deletion.OfStep(
+                "house",
+                "garden",
+                "Plan the garden",
+                Belongings(Subtree(12), hasNote = true, subtasks = 1, links = 2),
+                Openers(steps = 3, roadmaps = 2, listOf("Speak Spanish", "Summer"), openSubtrees = false),
+                losesWords = false,
+            )
+            RoadmapWork(store, scope)
+        }
+
+        WindmillTheme(Palette.Roadmap) {
+            RoadmapRoom(
+                menu = { IconButton(Design.drawable.map, "Roadmap", {}) },
+                Roadmap(store.moment, roadmap, everyDoor, Clock.fixed(Instant.parse("2030-01-31T12:00:00Z"), ZoneOffset.UTC)),
+            )
+        }
+    }
+
+    // As the room will be once every page has come.
+    private val everyDoor = RoadmapDoors(
+        onStep = { _, _ -> },
+        onEdit = { _, _ -> },
+        onGraph = { _, _ -> },
+        onCoach = { _, _ -> },
+        onDetails = { },
+        onSetAside = { },
+    )
+
+    @Test
+    fun `the Board`() = pictures.assertUnchanged("board")
+
+    @Test
+    fun `the menus`() = pictures.assertUnchanged("menu")
+
+    @Test
+    fun `several steps chosen`() = pictures.assertUnchanged("choice")
+
+    @Test
+    fun `a search`() = pictures.assertUnchanged("find")
+
+    @Test
+    fun `all roadmaps`() = pictures.assertUnchanged("list")
+
+    @Test
+    fun `a new roadmap`() = pictures.assertUnchanged("new-roadmap")
+
+    @Test
+    fun `a new step`() = pictures.assertUnchanged("new-step")
+
+    @Test
+    fun `copied steps`() = pictures.assertUnchanged("paste-steps")
+
+    @Test
+    fun `the questions before a deletion`() = pictures.assertUnchanged("deletion")
+
+    @Test
+    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 3_300_000)
+}

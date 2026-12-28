@@ -212,6 +212,7 @@ fn refused(refusal: &Refusal) -> Value {
     match refusal {
         Refusal::Gone(step) => json!({ "gone": named(step) }),
         Refusal::Taken(step) => json!({ "taken": named(step) }),
+        Refusal::TakenRoadmap(_) => panic!("no case makes a roadmap under an id it gives"),
         Refusal::OpensRoadmap(_) => json!({ "invalid": {
             "rule": "progress.opening", "path": "step", "reason": "custom", "custom": "opens",
         } }),

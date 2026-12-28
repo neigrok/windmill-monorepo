@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, installProbe, OPTIONS, phone, picture, say, within } from './phone.mjs';
+import { allHolds, APP, installProbe, OPTIONS, phone, picture, say, screen, within } from './phone.mjs';
 
 const GESTURES = 'com.android.internal.systemui.navbar.gestural';
 const BACK = 4;
@@ -28,25 +28,6 @@ const PREVIEW_OF_BACK = 34;
 const { values: asked } = parseArgs({ options: OPTIONS });
 const pictures = join(import.meta.dirname, '../build/drive');
 
-// What stands on the screen, as TalkBack would find it: its words, and where each is.
-function screen() {
-  const file = '/sdcard/windmill.xml';
-  const attribute = (node, name) => new RegExp(`${name}="([^"]*)"`).exec(node)[1];
-
-  // While something on the screen still moves Android writes nothing, and what it wrote before is of another screen.
-  let written = '';
-  for (let tries = 0; tries < 5 && !written; tries += 1) {
-    written = phone(`rm -f ${file}; uiautomator dump ${file} >/dev/null 2>&1; cat ${file} 2>/dev/null || true`);
-  }
-  if (!written) throw new Error('the screen has not come to rest');
-
-  return [...written.matchAll(/<node [^>]*>/g)].flatMap(([node]) => {
-    const [left, top, right, bottom] = attribute(node, 'bounds').match(/\d+/g).map(Number);
-    const said = attribute(node, 'text') || attribute(node, 'content-desc');
-    return said ? [{ said, x: (left + right) / 2, y: (top + bottom) / 2 }] : [];
-  });
-}
-
 const size = () => phone('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number);
 const find = (said, where = () => true) => screen().find((part) => part.said === said && where(part));
 const words = () => screen().map((part) => part.said).join(', ');
@@ -57,12 +38,22 @@ async function shows(said, where) {
   return (await within(10_000, () => find(said, where))) !== null;
 }
 
-async function tap(said, where) {
-  const part = await within(10_000, () => find(said, where));
-  if (part === null) {
-    throw new Error(`no ${said} on the screen, only: ${words()}`);
-  }
+function touch(part, said) {
+  if (part === null) throw new Error(`no ${said} on the screen, only: ${words()}`);
   phone(`input tap ${part.x} ${part.y}`);
+}
+
+const tap = async (said, where) => touch(await within(10_000, () => find(said, where)), said);
+
+// What still moves stands elsewhere by the time the finger comes, so it is touched only once it was twice in one place.
+async function tapOnceStill(said) {
+  let last;
+  const still = await within(20_000, () => {
+    const before = last;
+    last = find(said);
+    return last && last.x === before?.x && last.y === before?.y ? last : null;
+  });
+  touch(still, said);
 }
 
 const press = (key) => phone(`input keyevent ${key}`);
@@ -94,7 +85,7 @@ async function openByIcon() {
     else swipe([0.5, 0.7], [0.5, 0.1]);
     await sleep(3_000);
   }
-  await tap('Windmill');
+  await tapOnceStill('Windmill');
 }
 
 let taken = 0;

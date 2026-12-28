@@ -130,6 +130,10 @@ impl HeldLoad {
             false => self,
         }
     }
+
+    pub fn changed_by(self, kg: f64) -> HeldLoad {
+        HeldLoad(Kg::new(self.kg() + kg)).in_cents()
+    }
 }
 
 // A load a write may enter: whole cents within the bound, negative where a machine assists.

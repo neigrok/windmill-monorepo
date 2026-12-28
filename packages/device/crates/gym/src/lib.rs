@@ -5,6 +5,7 @@ pub mod catalogue;
 pub mod errors;
 pub mod gym;
 pub mod movement_edit;
+pub mod picture;
 pub mod records;
 pub mod rest;
 pub mod routine_save;

@@ -33,6 +33,40 @@ export async function within(waitMs, look) {
   return null;
 }
 
+const isInFront = () => new RegExp(`ResumedActivity.*${APP}/`).test(phone('dumpsys activity activities'));
+
+// Starts a page of the app and waits until it is in front. Android may still be ending the app that was there before a
+// clearing, and then takes the new one with it: so the page is started once more, and that is said.
+export async function open(page, extras = '') {
+  const start = () => phone(`am start -W -n ${page} ${extras}`);
+
+  start();
+  if (await within(5_000, isInFront)) return;
+
+  console.log('         the app was not in front once it had started, so it is started again');
+  start();
+  await within(5_000, isInFront);
+}
+
+// What stands on the screen, as TalkBack would find it: its words, and where each is.
+export function screen() {
+  const file = '/sdcard/windmill.xml';
+  const attribute = (node, name) => new RegExp(`${name}="([^"]*)"`).exec(node)[1];
+
+  // While something on the screen still moves Android writes nothing, and what it wrote before is of another screen.
+  let written = '';
+  for (let tries = 0; tries < 5 && !written; tries += 1) {
+    written = phone(`rm -f ${file}; uiautomator dump ${file} >/dev/null 2>&1; cat ${file} 2>/dev/null || true`);
+  }
+  if (!written) throw new Error('the screen has not come to rest');
+
+  return [...written.matchAll(/<node [^>]*>/g)].flatMap(([node]) => {
+    const [left, top, right, bottom] = attribute(node, 'bounds').match(/\d+/g).map(Number);
+    const said = attribute(node, 'text') || attribute(node, 'content-desc');
+    return said ? [{ said, x: (left + right) / 2, y: (top + bottom) / 2 }] : [];
+  });
+}
+
 // Waits for a phone and puts the probe on it, which is the release with the probe's own page beside it.
 export function installProbe({ abi, built }) {
   if (!built) {

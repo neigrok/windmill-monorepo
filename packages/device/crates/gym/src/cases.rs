@@ -245,7 +245,7 @@ impl<'f> Case<'f> {
     }
 
     pub fn held_log(&self) -> HeldLog {
-        HeldLog::new(self.log("drawn"), self.log("stored"), self.now())
+        HeldLog::new(self.log("drawn"), Some(self.log("stored")), self.now())
     }
 
     pub fn rest(&self) -> RestPreference {
@@ -310,6 +310,7 @@ impl<'f> Case<'f> {
         assert_eq!(gesture, expected, "{}", self.name());
     }
 
+    // Whether the contract holds a deletion back for an Undo is left out: no screen of this phone has one, so its deletions stand at once.
     fn gesture(&self, written: &Json) -> Gesture<SaidChange> {
         let rows = written.get("local").unwrap().as_array().unwrap().iter();
         let rows = rows.fold(ObjectBuilder::new(), |rows, row| {
@@ -324,7 +325,6 @@ impl<'f> Case<'f> {
         };
         let opts = ObjectBuilder::new()
             .json("atomic", written.get("atomic").unwrap().clone())
-            .json("hold", written.get("hold").unwrap().clone())
             .json("guard", written.get("guards").unwrap().clone())
             .json("retire", written.get("retire").unwrap().clone())
             .json("local", rows.object());
@@ -422,9 +422,8 @@ impl<'f> Case<'f> {
             | Refused::OtherRoutines
             | Refused::SetReps
             | Refused::SetNote
-            | Refused::NotInPlan(_)
-            | Refused::NotInWorkout(_)
-            | Refused::OtherMovements => panic!("no case refuses {refused:?}"),
+            | Refused::OtherSet(_)
+            | Refused::NotInWorkout(_) => panic!("no case refuses {refused:?}"),
         };
         Json::parse(form.as_bytes()).unwrap()
     }
@@ -477,11 +476,10 @@ impl<'f> Case<'f> {
             | Refused::SetLoadBound
             | Refused::SetLoadFloor
             | Refused::SetNumberSpent
+            | Refused::OtherSet(_)
             | Refused::PlanAbsent
-            | Refused::NotInPlan(_)
             | Refused::PlanEdit(_)
-            | Refused::NotInWorkout(_)
-            | Refused::OtherMovements => panic!("no case refuses {refused:?}"),
+            | Refused::NotInWorkout(_) => panic!("no case refuses {refused:?}"),
         };
         Json::parse(form.as_bytes()).unwrap()
     }

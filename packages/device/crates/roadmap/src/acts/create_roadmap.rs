@@ -1,5 +1,6 @@
 use device_kit::draft::{Draft, RecordWrite};
 use product_roadmap::ids::{KindId, StepId, TreeId};
+use product_roadmap::records::Tree;
 use product_roadmap::roadmap::Roadmap;
 use product_roadmap::values::TreeTitle;
 use product_roadmap::written_plan::imported::Planting;
@@ -14,15 +15,36 @@ use crate::acts::planted_steps::PlantedSteps;
 use crate::drawn::{DrawnRecord, RoadmapScope};
 use crate::errors::{ActError, Refusal};
 use crate::made_note::MadeNote;
+use crate::reading::RoadmapReading;
 
 // A roadmap with its name, its kinds and its first steps. Its record is written first, and the rest of it once that stands.
 pub struct CreateRoadmap {
     planting: Planting,
+    // The id its surface was given before, so that asked for twice it is made once.
+    given: Option<TreeId>,
 }
 
 impl CreateRoadmap {
     pub fn new(planting: Planting) -> CreateRoadmap {
-        CreateRoadmap { planting }
+        CreateRoadmap {
+            planting,
+            given: None,
+        }
+    }
+
+    pub fn with_id(self, id: TreeId) -> CreateRoadmap {
+        CreateRoadmap {
+            given: Some(id),
+            ..self
+        }
+    }
+
+    // One that was deleted keeps its id.
+    pub fn refuse_taken(&self, trees: &[Tree]) -> Result<(), Refusal> {
+        match self.given.filter(|given| trees.iter().any(|tree| tree.id() == *given)) {
+            Some(taken) => Err(Refusal::TakenRoadmap(taken)),
+            None => Ok(()),
+        }
     }
 
     // The ids are for the kinds and the steps it brings, in their order. The kinds every roadmap is born with have theirs.
@@ -62,8 +84,16 @@ impl RoadmapAct for CreateRoadmap {
     type Made = TreeId;
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<TreeId>, ActError> {
-        let mint = IdMint::new(RoadmapScope::Account, DrawnRecord::TREE);
-        let tree = mint.id(desk, |id| TreeId::new(id).ok())?;
+        let tree = match self.given {
+            Some(given) => {
+                self.refuse_taken(&RoadmapReading::new(desk.store())?.every_tree()?)?;
+                given
+            }
+            None => {
+                let mint = IdMint::new(RoadmapScope::Account, DrawnRecord::TREE);
+                mint.id(desk, |id| TreeId::new(id).ok())?
+            }
+        };
 
         let mint = IdMint::new(RoadmapScope::Tree(tree), DrawnRecord::KIND);
         let kinds = self.planting.kinds().unwrap_or_default().iter();
