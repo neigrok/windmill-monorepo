@@ -13,6 +13,7 @@ use sync_replica::errors::FrameFault;
 use sync_replica::model::references::RecordName;
 
 use crate::errors::Unreadable;
+use crate::step::workspace::{ItemId, OwnLink, Subtask};
 
 // Where roadmap's records lie: a person's own list, a roadmap's steps, and what its owner set over them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,9 +279,7 @@ impl<'r> DrawnRecord<'r> {
         }
 
         let is_note = type_name == DrawnRecord::NOTE;
-        let text = self.record.type_decl().field("text");
-        let text = text.and_then(|text| self.record.text(text));
-        if is_note && text.is_none_or(|text| text.text().is_empty()) {
+        if is_note && self.note().is_empty() {
             return Ok(None);
         }
         let step = match is_note {
@@ -294,7 +293,43 @@ impl<'r> DrawnRecord<'r> {
         step.and_then(|step| StepId::new(&step).ok()).ok_or(broken).map(Some)
     }
 
-    fn id(&self, type_name: &'static str) -> Result<Box<str>, Unreadable> {
+    pub fn subtask(&self) -> Result<Subtask, Unreadable> {
+        let type_name = DrawnRecord::SUBTASK;
+        let label = self.text(type_name, "label")?.unwrap_or_default();
+
+        Ok(Subtask::new(
+            ItemId::new(&self.id(type_name)?),
+            label.to_owned(),
+            self.is_true("done"),
+        ))
+    }
+
+    pub fn own_link(&self) -> Result<OwnLink, Unreadable> {
+        let type_name = DrawnRecord::OWN_LINK;
+        let url = self.text(type_name, "url")?.unwrap_or_default();
+        let title = self.text(type_name, "title")?.unwrap_or_default();
+
+        Ok(OwnLink::new(
+            ItemId::new(&self.id(type_name)?),
+            url.to_owned(),
+            title.to_owned(),
+        ))
+    }
+
+    // The words of a note, which are joined and not replaced where two devices write them.
+    pub fn note(&self) -> &'r str {
+        let text = self.record.type_decl().field("text");
+        let text = text.and_then(|text| self.record.text(text));
+
+        text.map_or("", |text| text.text())
+    }
+
+    // Where a record stands in the list of its type.
+    pub fn ord(&self, type_name: &'static str) -> Result<Option<&'r str>, Unreadable> {
+        self.text(type_name, "ord")
+    }
+
+    pub fn id(&self, type_name: &'static str) -> Result<Box<str>, Unreadable> {
         self.name.id().text().ok_or(Unreadable::Id { type_name })
     }
 

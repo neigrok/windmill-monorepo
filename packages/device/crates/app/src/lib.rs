@@ -6,6 +6,7 @@ pub mod history;
 pub mod journal;
 pub mod report;
 pub mod roadmap;
+mod roadmap_step;
 pub mod shell;
 pub mod turn;
 pub mod workout;

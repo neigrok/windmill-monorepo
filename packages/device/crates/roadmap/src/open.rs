@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::slice;
 use std::sync::Arc;
 
 use device_kit::acts::Held;
@@ -17,6 +18,10 @@ use sync_replica::model::replica_meta::Binding;
 use crate::board::{Board, BoardQuery, BoardRow, Needs, OpenedRoadmap, Unlocks};
 use crate::graph::{RoadmapGraph, Unseated};
 use crate::read_plan::PastedSteps;
+use crate::step::choices::{Side, StepChoices};
+use crate::step::draft::StepDrafts;
+use crate::step::page::StepPage;
+use crate::step::workspace::Workspaces;
 
 // What came of asking for a roadmap: there is none that stands, it is still on its way, or here it is.
 pub enum Asked {
@@ -26,13 +31,22 @@ pub enum Asked {
 }
 
 impl Asked {
-    pub fn new(binding: Option<Binding>, account: Account, tree: TreeId) -> Asked {
+    pub fn new(
+        binding: Option<Binding>,
+        account: Account,
+        tree: TreeId,
+        workspaces: Workspaces,
+        drafts: StepDrafts,
+    ) -> Asked {
         match account.standing(tree) {
             Standing::Hidden => Asked::Missing,
             Standing::Unknown if account.tree(tree).is_none() => Asked::Missing,
             Standing::Unknown => Asked::Unread,
             Standing::Stands { .. } => match OpenRoadmap::new(account, tree) {
-                Some(open) => Asked::Open(Box::new(Held::new(binding, open))),
+                Some(open) => {
+                    let open = open.with_beside(workspaces, drafts);
+                    Asked::Open(Box::new(Held::new(binding, open)))
+                }
                 None => Asked::Unread,
             },
         }
@@ -108,6 +122,8 @@ pub struct OpenRoadmap {
     tree: TreeId,
     counts: Counts,
     rows: Vec<Arc<BoardRow>>,
+    workspaces: Workspaces,
+    drafts: StepDrafts,
 }
 
 impl OpenRoadmap {
@@ -122,7 +138,18 @@ impl OpenRoadmap {
             tree,
             counts,
             rows,
+            workspaces: Workspaces::default(),
+            drafts: StepDrafts::default(),
         })
+    }
+
+    // What the person keeps beside its steps, and what they typed on their pages and have not saved.
+    pub fn with_beside(self, workspaces: Workspaces, drafts: StepDrafts) -> OpenRoadmap {
+        OpenRoadmap {
+            workspaces,
+            drafts,
+            ..self
+        }
     }
 
     pub fn tree(&self) -> TreeId {
@@ -144,6 +171,66 @@ impl OpenRoadmap {
     // Every step that is there, in authored order.
     pub fn rows(&self) -> &[Arc<BoardRow>] {
         &self.rows
+    }
+
+    // None of a step that is not there.
+    pub fn page(&self, step: &StepId) -> Option<StepPage> {
+        let row = self.row(step)?;
+        let roadmap = self.account.roadmap(self.tree)?;
+        let completed = self.account.completed_steps(self.tree);
+        let graph = FollowGraph::new(roadmap, &completed);
+
+        let requires = self.linked(&graph, step, Side::Requires);
+        let opens = self.linked(&graph, step, Side::Opens);
+        let draft = self.drafts.draft(step).cloned().unwrap_or_default();
+        Some(
+            StepPage::new(Arc::clone(row))
+                .with_links(roadmap.step(step)?.links().to_vec())
+                .with_neighbours(self.rows_of(&requires), self.rows_of(&opens))
+                .with_relocks(Effects::new(&graph, slice::from_ref(step)).relocks().len())
+                .with_workspace(self.workspaces.step(step).clone())
+                .with_draft(draft),
+        )
+    }
+
+    // The other steps a step may follow, or may be followed by, that hold the words.
+    pub fn choices(&self, step: &StepId, side: Side, words: &str) -> Option<StepChoices> {
+        let roadmap = self.account.roadmap(self.tree)?;
+        let graph = FollowGraph::new(roadmap, &[]);
+        if !graph.is_present(step) {
+            return None;
+        }
+
+        let linked = self.linked(&graph, step, side);
+        let looping = match side {
+            Side::Requires => graph.after(step),
+            Side::Opens => graph.before(step),
+        };
+        let looping: BTreeSet<StepId> = looping.iter().map(|step| step.id().clone()).collect();
+
+        let query = BoardQuery::default().with_words(words);
+        let found = self.rows.iter().filter(|row| row.step() != step && query.finds(row));
+        let (looping, open): (Vec<_>, Vec<_>) = found
+            .cloned()
+            .partition(|row| looping.contains(row.step()) && !linked.contains(row.step()));
+        Some(StepChoices::new(open, linked, looping))
+    }
+
+    fn linked(&self, graph: &FollowGraph<'_>, step: &StepId, side: Side) -> BTreeSet<StepId> {
+        match side {
+            Side::Requires => {
+                let followed = graph.followed(step).into_iter();
+                followed.map(|followed| followed.step().id().clone()).collect()
+            }
+            Side::Opens => {
+                let followers = Effects::new(graph, slice::from_ref(step)).followers();
+                followers.into_iter().cloned().collect()
+            }
+        }
+    }
+
+    fn rows_of(&self, steps: &BTreeSet<StepId>) -> Vec<Arc<BoardRow>> {
+        self.rows.iter().filter(|row| steps.contains(row.step())).cloned().collect()
     }
 
     pub fn board(&self, query: &BoardQuery) -> Board {
@@ -483,6 +570,52 @@ mod tests {
     }
 
     #[test]
+    fn a_steps_page_shows_what_it_waits_for_first_and_offers_no_step_that_closes_a_loop() {
+        let trees = json!([{
+            "id": "Original",
+            "nodes": [
+                { "id": "done" }, { "id": "waiting", "label": "Waiting" }, { "id": "ready" }, { "id": "big" },
+                { "id": "last" }, { "id": "other" },
+            ],
+            "edges": [
+                { "from": "ready", "to": "waiting" }, { "from": "done", "to": "big" },
+                { "from": "waiting", "to": "big" }, { "from": "ready", "to": "big" },
+                { "from": "big", "to": "last" },
+            ],
+            "marks": [{ "node": "done", "status": "complete" }],
+        }]);
+        let (account, names) = account(trees);
+        let open = OpenRoadmap::new(account, names.id("Original").unwrap()).unwrap();
+        let step = |id: &str| StepId::new(id).unwrap();
+        let ids = |rows: &[Arc<BoardRow>]| -> Vec<String> {
+            rows.iter().map(|row| row.step().as_str().to_owned()).collect()
+        };
+
+        let page = open.page(&step("big")).unwrap();
+        assert_eq!(ids(page.requires()), ["ready", "waiting", "done"]);
+        assert_eq!(ids(page.opens()), ["last"]);
+        assert_eq!(open.page(&step("missing")), None);
+
+        let requires = open.choices(&step("big"), Side::Requires, "").unwrap();
+        assert_eq!(ids(requires.rows()), ["other", "ready", "waiting", "done"]);
+        assert_eq!(ids(requires.looping()), ["last"]);
+        let is_linked = |id: &str| requires.is_linked(&step(id));
+        assert_eq!(["ready", "other"].map(is_linked), [true, false]);
+        let led = requires.clone().with_leading(&[step("done"), step("waiting")]);
+        assert_eq!(ids(led.rows()), ["waiting", "done", "other", "ready"]);
+
+        let opens = open.choices(&step("ready"), Side::Opens, "").unwrap();
+        assert_eq!(
+            ids(opens.rows()),
+            ["other", "big", "last", "waiting", "done"]
+        );
+        assert_eq!(ids(opens.looping()), Vec::<String>::new());
+        let last = open.choices(&step("last"), Side::Opens, "WAIT").unwrap();
+        assert_eq!(ids(last.rows()), Vec::<String>::new());
+        assert_eq!(ids(last.looping()), ["waiting"]);
+    }
+
+    #[test]
     fn a_roadmap_that_is_gone_is_told_from_one_that_is_still_on_its_way() {
         let trees = json!([
             { "id": "Here", "nodes": [{ "id": "big" }] },
@@ -492,7 +625,14 @@ mod tests {
         ]);
         let said = |name: &str| {
             let (account, names) = account(trees.clone());
-            match Asked::new(None, account, names.id(name).unwrap()) {
+            let id = names.id(name).unwrap();
+            match Asked::new(
+                None,
+                account,
+                id,
+                Workspaces::default(),
+                StepDrafts::default(),
+            ) {
                 Asked::Missing => "missing",
                 Asked::Unread => "unread",
                 Asked::Open(_) => "open",

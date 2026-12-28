@@ -246,4 +246,59 @@
     </plurals>
     <string name="yesterday">Kemarin</string>
     <string name="your_first_step">Langkah pertamamu</string>
+    <string name="added">Ditambahkan</string>
+    <string name="changed_to_elsewhere">Sekarang jadi “%1$s”. Simpan lagi untuk memakai tulisanmu.</string>
+    <plurals name="come_after_this">
+        <item quantity="other">%1$s ada di urutan setelah ini</item>
+    </plurals>
+    <plurals name="come_before_this">
+        <item quantity="other">%1$s ada di urutan sebelum ini</item>
+    </plurals>
+    <string name="completed">Diselesaikan</string>
+    <string name="delete_note">Hapus catatan</string>
+    <string name="delete_note_question">Hapus catatan ini?</string>
+    <string name="details">Detail</string>
+    <string name="let_changes_go">Buang perubahan</string>
+    <string name="let_changes_go_question">Buang perubahan?</string>
+    <string name="edit_details">Edit detail</string>
+    <string name="fold_steps">Lebih sedikit</string>
+    <string name="history">Riwayat</string>
+    <string name="kind">Jenis</string>
+    <string name="link_address">URL</string>
+    <string name="link_title">Judul</string>
+    <string name="links">Tautan</string>
+    <string name="make_a_link">Jadikan tautan</string>
+    <string name="make_a_note">Jadikan catatan</string>
+    <string name="more">Lainnya</string>
+    <plurals name="more_steps">
+        <item quantity="other">%1$s lagi</item>
+    </plurals>
+    <string name="name">Nama</string>
+    <string name="needs">Perlu %1$s</string>
+    <plurals name="needs_steps">
+        <item quantity="other">Perlu %1$s langkah</item>
+    </plurals>
+    <string name="new_link">Tautan baru</string>
+    <string name="new_subtask">Subtugas baru</string>
+    <string name="no_address">Ini bukan alamat web.</string>
+    <string name="none">Tidak ada</string>
+    <string name="step_note">Catatan</string>
+    <string name="nothing_opens_link">Tidak ada aplikasi di sini yang membuka tautan ini.</string>
+    <string name="only_you">Hanya kamu</string>
+    <string name="opened">Telah membuka %1$s</string>
+    <plurals name="opened_steps">
+        <item quantity="other">Telah membuka %1$s langkah</item>
+    </plurals>
+    <string name="opens">Membuka</string>
+    <string name="rename">Ganti nama</string>
+    <string name="requires">Memerlukan</string>
+    <plurals name="returns_to_locked">
+        <item quantity="other">Mengembalikan %1$s langkah ke Terkunci</item>
+    </plurals>
+    <string name="save_words">Simpan</string>
+    <string name="step_deleted_elsewhere">Langkah ini dihapus di tempat lain.</string>
+    <plurals name="unlocks_steps">
+        <item quantity="other">Membuka %1$s langkah</item>
+    </plurals>
+    <string name="words_not_saved">Tidak bisa menyimpan. Tulisanmu masih di sini.</string>
 </resources>

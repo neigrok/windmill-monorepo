@@ -373,6 +373,33 @@ class GraphPageTest {
     }
 
     @Test
+    fun `the selected step opens its page, and Back leads to the Graph with the step still selected`() = onGraph {
+        val before = place("Second task")
+        touch { click(before) }
+        onNode(hasContentDescription("Second task, Locked, Learn") and hasClickAction() and !hasAnyAncestor(map)).performClick()
+        waitForIdle()
+        onNode(hasSetTextAction() and hasText("Second task")).performTextReplacement("Renamed task")
+        tapSymbol("Save")
+
+        goBack()
+        assertEquals(listOf("Renamed task, Locked, Learn"), selected())
+        assertEquals(before, place("Renamed task"))
+    }
+
+    @Test
+    fun `a step's page leads to its place on the Graph`() = onGraph {
+        tapSymbol("Show Board")
+        onNode(hasText("Third task") and hasClickAction()).performClick()
+        waitForIdle()
+        tapSymbol("Open the menu")
+        onNode(hasText("Open in Graph") and hasClickAction()).performClick()
+        waitForIdle()
+
+        assertEquals(listOf("Third task, Locked, Build"), selected())
+        assertEquals(Offset(206f, 418f), place("Third task"))
+    }
+
+    @Test
     fun `the step that is selected goes with its deletion, and the foot is as it was`() = onGraph {
         touch { click(place("Third task")) }
         store.change("big") { steps -> steps.filter { it.id != "three" } }

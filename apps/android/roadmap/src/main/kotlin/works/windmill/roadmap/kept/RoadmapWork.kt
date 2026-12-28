@@ -63,6 +63,25 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
     private var standing: Job? = null
     private var light: Job? = null
 
+    // What is being written on the pages of steps, by its roadmap and its step.
+    private val edits = mutableMapOf<Pair<String, String>, StepEdit>()
+
+    fun edit(roadmap: String, step: String): StepEdit =
+        edits.getOrPut(roadmap to step) { StepEdit(roadmap, step, store, scope) }
+
+    // One change to a step after another, however fast they come. The page shows what it comes to.
+    fun change(roadmap: String, step: String, change: StepChange) {
+        scope.launch { changed(roadmap, step, change)?.let(::refuse) }
+    }
+
+    // The same for a form that stays open until it knows. None where the change is made.
+    suspend fun changed(roadmap: String, step: String, change: StepChange): Refusal? =
+        when (val ended = store.change(roadmap, step, change)) {
+            is Ended.Made -> null
+            is Ended.Refused -> ended.why
+            Ended.NotWritten -> Refusal.Other
+        }
+
     // None for a step that has not been touched.
     fun mark(step: String): Boolean? = settling[step]
 
@@ -183,7 +202,13 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
     fun confirm() {
         val deletion = asked ?: return
         asked = null
-        act({ store.delete(deletion) }) { Answer.Deleted(deletion) }
+        act({ store.delete(deletion) }) {
+            // The store has let go of the words of what is gone, and holds those of the others.
+            val gone = edits.filterKeys { (roadmap, _) -> roadmap == deletion.roadmap }
+            gone.values.forEach(StepEdit::end)
+            edits -= gone.keys
+            Answer.Deleted(deletion)
+        }
     }
 
     // One thing at a time. What it comes to is an answer, or nothing where the lists show it.

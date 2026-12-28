@@ -59,6 +59,23 @@ impl<'g, 'a> Effects<'g, 'a> {
         .collect()
     }
 
+    // The steps that a Reset of the one chosen locks again. Only a step that a person marks is reset.
+    pub fn relocks(&self) -> Vec<&'a StepId> {
+        let mut chosen = self.chosen.iter();
+        let (Some(only), None) = (chosen.next(), chosen.next()) else {
+            return Vec::new();
+        };
+        let is_reset = self.graph.roadmap().takes_mark(only)
+            && self.graph.state(only) == Some(StepState::Complete);
+        if !is_reset {
+            return Vec::new();
+        }
+
+        let mut relocked = self.followers();
+        relocked.retain(|step| self.graph.state(step) == Some(StepState::Available));
+        relocked
+    }
+
     // Of the steps a new one would follow, those it would wait for. One that is not there holds nothing up.
     pub fn waits(&self) -> Vec<&'a StepId> {
         let steps = self.graph.steps().iter().map(|step| step.id());

@@ -1,7 +1,9 @@
+use device_kit::draft::Draft;
 use product_roadmap::ids::{StepId, TreeId};
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::acts::act::{Decision, RoadmapAct};
+use crate::drawn::RoadmapScope;
 use crate::errors::{ActError, Refusal};
 use crate::held_step::HeldStep;
 use crate::reading::RoadmapReading;
@@ -19,18 +21,24 @@ impl ChangeStep {
         ChangeStep { tree, step, words }
     }
 
+    // Brings a deleted step back with these words, or as it was where they change nothing.
+    pub fn revived(&self, held: HeldStep) -> (RoadmapScope, Draft) {
+        let changes = self.words.changes(held.step()).into_iter();
+        let changed = changes.fold(held.revival(), |changed, (field, value)| {
+            changed.with_value(field, value)
+        });
+
+        held.draft(changed)
+    }
+
     pub fn decision(&self, held: HeldStep) -> Result<Decision<()>, Refusal> {
         held.refuse_unknown()?;
 
-        let changes = self.words.changes(held.step());
-        if changes.is_empty() {
+        if self.words.changes(held.step()).is_empty() {
             return Ok(Decision::new((), None));
         }
 
-        let changed = changes.into_iter().fold(held.revival(), |changed, (field, value)| {
-            changed.with_value(field, value)
-        });
-        Ok(Decision::new((), Some(held.draft(changed))))
+        Ok(Decision::new((), Some(self.revived(held))))
     }
 }
 

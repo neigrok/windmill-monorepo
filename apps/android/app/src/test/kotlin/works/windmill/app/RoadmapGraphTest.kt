@@ -16,15 +16,21 @@ import org.junit.rules.TemporaryFolder
 import works.windmill.core.DeviceStart
 import works.windmill.roadmap.kept.Addition
 import works.windmill.roadmap.kept.Camera
+import works.windmill.roadmap.kept.TypedLine
+import works.windmill.roadmap.kept.Ended
 import works.windmill.roadmap.kept.Graph
 import works.windmill.roadmap.kept.GraphCanvas
 import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.LineTarget
 import works.windmill.roadmap.kept.NameType
 import works.windmill.roadmap.kept.NamesMoment
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
 import works.windmill.roadmap.kept.Opening
+import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepState
+import works.windmill.roadmap.kept.StepWords
+import works.windmill.roadmap.kept.Typed
 
 // The map of a roadmap over the library and a store of its own, as in the app.
 class RoadmapGraphTest {
@@ -82,6 +88,40 @@ class RoadmapGraphTest {
         val grown = keeper.graph(id, marked)
         assertNotSame(first.seats, grown.seats)
         assertEquals(listOf(5, StepState.UpNext, Hue.Sky), grown.run { listOf(seats.count, state(place(step)!!), hue(place(step)!!)) })
+    }
+
+    @Test
+    fun `a name, a kind and a link from a step's page seat the Graph anew, and what stands beside the step does not`() = runBlocking {
+        val keeper = keeper()
+        val id = keeper.plant("Original roadmap", "- Big task\n  - Small task\n- Last task\n")
+        val step = keeper.idOf(id, "Last task")
+        val big = keeper.idOf(id, "Big task")
+        var last = keeper.graph(id)
+
+        val beside = listOf(
+            StepWords(note = Typed("Ask the neighbour", "")),
+            StepWords(description = Typed("All day", "")),
+            StepWords(line = TypedLine(LineTarget.NewSubtask, Typed("Buy nails", ""))),
+        )
+        for (words in beside) {
+            assertTrue(keeper.save(id, step, words, left = StepWords()) is Ended.Made)
+            val now = keeper.graph(id, last)
+            assertSame(last.seats, now.seats)
+            last = now
+        }
+
+        val changes = listOf(
+            "Renamed, Locked, Terracotta" to suspend { keeper.save(id, step, StepWords(name = Typed("Renamed", "Last task")), left = StepWords()) },
+            "Renamed, Locked, Plum" to suspend { keeper.change(id, step, StepChange.Recolour(Hue.Plum)) },
+            "Renamed, Locked, Plum" to suspend { keeper.change(id, step, StepChange.Require(big, isLinked = true)) },
+        )
+        for ((said, change) in changes) {
+            assertTrue(change() is Ended.Made)
+            val now = keeper.graph(id, last)
+            assertNotSame(last.seats, now.seats)
+            assertTrue("${now.said()}", said in now.said())
+            last = now
+        }
     }
 
     @Test

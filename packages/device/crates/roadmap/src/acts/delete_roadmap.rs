@@ -13,6 +13,7 @@ use crate::errors::{ActError, Refusal};
 use crate::landing::LandingNote;
 use crate::made_note::MadeNote;
 use crate::reading::RoadmapReading;
+use crate::step::draft::StepDrafts;
 
 // A roadmap's end, with every subtree under it, which waits on the phone until its Undo is gone.
 pub struct DeleteRoadmap {
@@ -30,7 +31,14 @@ impl DeleteRoadmap {
         let ended = [self.tree].into_iter().chain(under);
 
         ended
-            .flat_map(|tree| [LandingNote::key(tree), MadeNote::key(tree)].map(Into::into))
+            .flat_map(|tree| {
+                [
+                    LandingNote::key(tree),
+                    MadeNote::key(tree),
+                    StepDrafts::key(tree),
+                ]
+            })
+            .map(Into::into)
             .collect()
     }
 

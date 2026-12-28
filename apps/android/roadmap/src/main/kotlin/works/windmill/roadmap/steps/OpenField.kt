@@ -50,7 +50,7 @@ internal fun OpenField(
         lineLimits = TextFieldLineLimits.MultiLine(),
         cursorBrush = SolidColor(colours.primary),
         decorator = { field ->
-            Box {
+            Box(propagateMinConstraints = true) {
                 if (words.text.isEmpty()) Text(hint, color = colours.onSurfaceVariant, style = style)
                 field()
             }

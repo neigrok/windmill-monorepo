@@ -46,21 +46,28 @@ import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
 import works.windmill.roadmap.kept.Belongings
+import works.windmill.roadmap.kept.Beside
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.Deletion
+import works.windmill.roadmap.kept.Emphasis
 import works.windmill.roadmap.kept.FakePlan
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.NameSide
+import works.windmill.roadmap.kept.NoteBlock
+import works.windmill.roadmap.kept.NoteRun
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.Openers
+import works.windmill.roadmap.kept.OwnLink
 import works.windmill.roadmap.kept.PlannedStep
 import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapFake
 import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.StepLink
 import works.windmill.roadmap.kept.StepState
+import works.windmill.roadmap.kept.Subtask
 import works.windmill.roadmap.kept.Subtree
 
 @RunWith(RobolectricTestRunner::class)
@@ -87,6 +94,30 @@ class PicturesTest {
             FakeStep("party", "Move in", hue = Hue.Plum, after = setOf("floor")),
         ),
     )
+    // The same house, with all that a page can hold on the step that comes next.
+    private val furnished = house.copy(
+        steps = house.steps.map { step ->
+            when (step.id) {
+                "permit" -> step.copy(
+                    description = "The town wants two copies of the drawings, one of them stamped by the architect.",
+                    addedAt = Instant.parse("2030-01-20T17:00:00Z"),
+                    links = listOf(link("https://example.com/permit", "How to ask for a permit")),
+                    beside = Beside(
+                        "Ask for Ms. Example.",
+                        listOf(NoteBlock(isList = false, listOf(listOf(NoteRun("Ask for "), NoteRun("Ms. Example", Emphasis.Bold), NoteRun("."))))),
+                        listOf(Subtask("stamp", "Get the stamp", isDone = true), Subtask("copies", "Print two copies", isDone = false)),
+                        listOf(OwnLink("map", link("https://example.com/map", "The way to the town hall"))),
+                    ),
+                )
+                "plot" -> step.copy(addedAt = Instant.parse("2030-01-20T17:00:00Z"))
+                "frame" -> step.copy(after = setOf("ground", "tools", "budget"))
+                else -> step
+            }
+        },
+    )
+
+    private fun link(address: String, title: String) = StepLink(address, title, "example.com", opens = address)
+
     private val garden = FakeRoadmap("garden", "Plan the garden", List(12) { FakeStep("bed $it", "Bed $it") })
     private val spanish = FakeRoadmap("spanish", "Speak Spanish with my neighbours in the summer", listOf(FakeStep("a"), FakeStep("b")))
 
@@ -153,6 +184,7 @@ class PicturesTest {
         "Paste steps" to "Schritte einfügen",
         "Add next step" to "Nächsten Schritt hinzufügen",
         "Delete step" to "Schritt löschen",
+        "Edit" to "Bearbeiten",
     )
 
     private val night = Phone(412, 839, night = true)
@@ -251,7 +283,7 @@ class PicturesTest {
             picture("new-roadmap", "plan-night", night, emptyList()) { newRoadmap(); paste() } +
             picture("new-roadmap", "plan-german", german, emptyList()) { newRoadmap(); paste() } +
             picture("new-roadmap", "plan-text-200", largeText, emptyList()) { newRoadmap(); paste() } +
-            picture("new-roadmap", "nothing-to-paste", day, emptyList()) { newRoadmap(); paste("") } +
+            picture("new-roadmap", "nothing-to-paste", day, emptyList()) { newRoadmap(); pasteNothing() } +
 
             overlaidEverywhere("new-step") { nameStep() } +
             overlaid("new-step", "empty", day) { tapSymbol("New step") } +
@@ -259,6 +291,35 @@ class PicturesTest {
 
             overlaidEverywhere("paste-steps") { pasteSteps() } +
             overlaid("paste-steps", "refused", day) { pasteSteps(); refuse(Refusal.ChangedElsewhere) { tap("Add") } } +
+
+            everywhere("step", listOf(furnished)) { tap(permit) } +
+            picture("step", "bengali", bengali, listOf(furnished)) { tap(permit) } +
+            picture("step", "wide", wide, listOf(furnished)) { tap(permit) } +
+            picture("step", "bare", day) { tap("Take a carpentry course") } +
+            picture("step", "locked", day, listOf(furnished)) { tap("Raise the frame") } +
+            picture("step", "locked-night", night, listOf(furnished)) { tap("Raise the frame") } +
+            picture("step", "unfolded", day, listOf(furnished)) { tap("Raise the frame"); unfold() } +
+            picture("step", "done", day) { openDone(); tap("Agree on a budget") } +
+            picture("step", "completed", day, listOf(furnished)) { tap(permit); tap("Complete") } +
+            picture("step", "opens-a-roadmap", day) { tap("Plan the garden") } +
+            picture("step", "new-subtask", day, listOf(furnished)) { tap(permit); type("Buy stamps", field = 1) } +
+            picture("step", "new-subtask-night", night, listOf(furnished)) { tap(permit); type("Buy stamps", field = 1) } +
+            picture("step", "not-saved", day, listOf(furnished)) { failToSave() } +
+            picture("step", "not-saved-german", german, listOf(furnished)) { failToSave() } +
+            picture("step", "changed-elsewhere", day, listOf(furnished)) { renameElsewhere() } +
+            overlaid("step", "menu", day, listOf(furnished)) { tap(permit); openStepMenu() } +
+            overlaid("step", "menu-done", night, listOf(furnished)) { openDone(); tap("Agree on a budget"); openStepMenu() } +
+            overlaid("step", "menu-german", german, listOf(furnished)) { tap(permit); openStepMenu() } +
+            overlaid("step", "let-go", day, listOf(furnished)) { letGoOfDescription() } +
+            picture("step", "history", day, listOf(furnished)) { openDone(); tap("Find a plot"); openStepMenu(); tap("History") } +
+
+            overlaidEverywhere("step-details", listOf(furnished)) { openDetails() } +
+            overlaid("step-details", "kind", day, listOf(furnished)) { openDetails(); tap("Kind") } +
+            picture("step-details", "requires", day, listOf(furnished)) { openRequires() } +
+            picture("step-details", "requires-night", night, listOf(furnished)) { openRequires() } +
+            picture("step-details", "requires-text-200", largeText, listOf(furnished)) { openRequires() } +
+            picture("step-details", "links", day, listOf(furnished)) { openDetails(); tap("Links") } +
+            overlaid("step-details", "new-link", day, listOf(furnished)) { openDetails(); tap("Links"); tap("New link") } +
 
             overlaidEverywhere("deletion") { askToDeleteGarden() } +
             overlaid("deletion", "steps", day) { choose(); tap("Delete 2 steps") } +
@@ -291,8 +352,8 @@ class PicturesTest {
     private fun everywhere(folder: String, shown: List<FakeRoadmap> = roadmaps, lead: ComposeUiTest.() -> Unit) =
         everyPhone.flatMap { (name, phone) -> picture(folder, name, phone, shown, lead) }
 
-    private fun overlaidEverywhere(folder: String, lead: ComposeUiTest.() -> Unit) =
-        everyPhone.flatMap { (name, phone) -> overlaid(folder, name, phone, lead = lead) }
+    private fun overlaidEverywhere(folder: String, shown: List<FakeRoadmap> = roadmaps, lead: ComposeUiTest.() -> Unit) =
+        everyPhone.flatMap { (name, phone) -> overlaid(folder, name, phone, shown, lead) }
 
     // Acts as TalkBack does. A finger leaves a ripple, which fades by the clock on the wall.
     private fun ComposeUiTest.act(on: SemanticsMatcher, what: SemanticsPropertyKey<AccessibilityAction<() -> Boolean>>) {
@@ -405,15 +466,29 @@ class PicturesTest {
         clipboard.setPrimaryClip(ClipData.newPlainText(null, words))
     }
 
-    private fun ComposeUiTest.paste(words: String = copied) {
-        copy(words)
+    private fun ComposeUiTest.paste() {
+        copy(copied)
         tap("A copied plan")
+        waitFor("Lesson 1")
+    }
+
+    private fun ComposeUiTest.pasteNothing() {
+        copy("")
+        tap("A copied plan")
+        waitFor("No text to paste")
     }
 
     private fun ComposeUiTest.pasteSteps() {
         copy(copied)
         holdPlus()
         tap("Paste steps")
+        waitFor("Lesson 1")
+    }
+
+    // What was copied is read off the main thread, which nothing else waits for.
+    private fun ComposeUiTest.waitFor(words: String) {
+        waitUntil(timeoutMillis = 10_000) { onAllNodes(hasText(words, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        waitForIdle()
     }
 
     private fun ComposeUiTest.nameStep() {
@@ -426,6 +501,42 @@ class PicturesTest {
     private fun ComposeUiTest.askToDeleteGarden() {
         hold("Plan the garden")
         tap("Delete step")
+    }
+
+    private fun ComposeUiTest.unfold() = act(hasText("Needs 2 steps", substring = true), SemanticsActions.OnClick)
+
+    private fun ComposeUiTest.failToSave() {
+        tap(permit)
+        type("Buy stamps", field = 1)
+        store.writes = false
+        act(hasContentDescription("Save") or hasContentDescription("Speichern"), SemanticsActions.OnClick)
+    }
+
+    private fun ComposeUiTest.renameElsewhere() {
+        tap(permit)
+        type("Ask the town for the permit")
+        store.change("house") { steps -> steps.map { if (it.id == "permit") it.copy(title = "Ask for both permits") else it } }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.openStepMenu() =
+        act(hasContentDescription("Open the menu") or hasContentDescription("Menü öffnen"), SemanticsActions.OnClick)
+
+    private fun ComposeUiTest.letGoOfDescription() {
+        tap(permit)
+        tap("The town wants two copies of the drawings, one of them stamped by the architect.")
+        type("The town wants three copies.", field = 1)
+        act(hasContentDescription("Discard changes"), SemanticsActions.OnClick)
+    }
+
+    private fun ComposeUiTest.openDetails() {
+        hold(permit)
+        tap("Edit")
+    }
+
+    private fun ComposeUiTest.openRequires() {
+        openDetails()
+        tap("Requires")
     }
 
     @Composable
@@ -455,8 +566,6 @@ class PicturesTest {
 
     // As the room will be once every page has come.
     private val everyDoor = RoadmapDoors(
-        onStep = { _, _ -> },
-        onEdit = { _, _ -> },
         onCoach = { _, _ -> },
         onDetails = { },
         onSetAside = { },
@@ -487,11 +596,17 @@ class PicturesTest {
     fun `a new step`() = pictures.assertUnchanged("new-step")
 
     @Test
+    fun `a step`() = pictures.assertUnchanged("step")
+
+    @Test
+    fun `a step's details`() = pictures.assertUnchanged("step-details")
+
+    @Test
     fun `copied steps`() = pictures.assertUnchanged("paste-steps")
 
     @Test
     fun `the questions before a deletion`() = pictures.assertUnchanged("deletion")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 4_200_000)
+    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 5_000_000)
 }

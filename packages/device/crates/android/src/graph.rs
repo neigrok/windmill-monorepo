@@ -26,7 +26,7 @@ impl Device {
         earlier: Option<Arc<HeldGraph>>,
     ) -> GraphReadOut {
         let earlier = earlier.as_deref().map(|earlier| &earlier.0);
-        let (graph, turn) = self.0.roadmap_graph(&roadmap.0, earlier);
+        let (graph, turn) = self.0.roadmap_graph(roadmap.held(), earlier);
 
         GraphReadOut {
             graph: graph.map(|graph| Arc::new(HeldGraph(graph))),

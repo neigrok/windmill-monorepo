@@ -167,32 +167,28 @@ impl<'a> FollowGraph<'a> {
     pub fn branch(&self, step: &StepId) -> Option<Vec<&'a Step>> {
         let slot = self.links.slot(step)?;
 
-        let parents = self.links.all_parents();
-        let mut children = vec![Vec::new(); parents.len()];
-        for (vertex, vertex_parents) in parents.iter().enumerate() {
-            for &parent in vertex_parents {
-                children[parent].push(vertex);
-            }
-        }
+        let mut branch = FollowGraph::reached(slot, self.links.all_parents());
+        branch.union(&FollowGraph::reached(slot, &self.links.all_children()));
 
-        let mut before = BitSet::new();
-        let mut after = BitSet::new();
-        for (adjacent, reached) in [(parents, &mut before), (&children[..], &mut after)] {
-            reached.insert(slot);
-            let mut pending = vec![slot];
-            while let Some(vertex) = pending.pop() {
-                for &next in &adjacent[vertex] {
-                    if !reached.contains(next) {
-                        reached.insert(next);
-                        pending.push(next);
-                    }
-                }
-            }
-        }
-        before.union(&after);
+        Some(self.present_steps(&branch))
+    }
 
-        let present = before.ones().filter(|&vertex| !self.links.is_absent(vertex));
-        Some(present.map(|vertex| self.links.steps()[vertex]).collect())
+    // The step and every step before it: none of them can follow it, or steps would wait in a loop.
+    pub fn before(&self, step: &StepId) -> Vec<&'a Step> {
+        let Some(slot) = self.links.slot(step) else {
+            return Vec::new();
+        };
+
+        self.present_steps(&FollowGraph::reached(slot, self.links.all_parents()))
+    }
+
+    // The step and every step after it: it can follow none of them.
+    pub fn after(&self, step: &StepId) -> Vec<&'a Step> {
+        let Some(slot) = self.links.slot(step) else {
+            return Vec::new();
+        };
+
+        self.present_steps(&FollowGraph::reached(slot, &self.links.all_children()))
     }
 
     pub fn cycles(&self) -> Vec<Vec<&'a StepId>> {
@@ -204,6 +200,28 @@ impl<'a> FollowGraph<'a> {
 
     fn links(&self) -> &Links<'a> {
         &self.links
+    }
+
+    fn reached(slot: usize, adjacent: &[Vec<usize>]) -> BitSet {
+        let mut reached = BitSet::new();
+        reached.insert(slot);
+
+        let mut pending = vec![slot];
+        while let Some(vertex) = pending.pop() {
+            for &next in &adjacent[vertex] {
+                if !reached.contains(next) {
+                    reached.insert(next);
+                    pending.push(next);
+                }
+            }
+        }
+        reached
+    }
+
+    fn present_steps(&self, vertices: &BitSet) -> Vec<&'a Step> {
+        let present = vertices.ones().filter(|&vertex| !self.links.is_absent(vertex));
+
+        present.map(|vertex| self.links.steps()[vertex]).collect()
     }
 }
 
@@ -358,6 +376,16 @@ impl<'a> Links<'a> {
 
     fn all_parents(&self) -> &[Vec<usize>] {
         &self.parents
+    }
+
+    fn all_children(&self) -> Vec<Vec<usize>> {
+        let mut children = vec![Vec::new(); self.parents.len()];
+        for (vertex, parents) in self.parents.iter().enumerate() {
+            for &parent in parents {
+                children[parent].push(vertex);
+            }
+        }
+        children
     }
 
     fn parents(&self, vertex: usize) -> &[usize] {
@@ -608,5 +636,17 @@ mod tests {
         assert_eq!(branch("middle"), Some(vec!["first", "last", "middle"]));
         assert_eq!(branch("sibling"), Some(vec!["first", "sibling"]));
         assert_eq!(branch("missing"), None);
+
+        let reached = |steps: Vec<&Step>| -> Vec<String> {
+            steps.iter().map(|step| step.id().as_str().to_owned()).collect()
+        };
+        let sibling = StepId::new("sibling").unwrap();
+        let first = StepId::new("first").unwrap();
+        let missing = StepId::new("missing").unwrap();
+        assert_eq!(reached(graph.before(&sibling)), ["first", "sibling"]);
+        assert_eq!(reached(graph.after(&sibling)), ["sibling"]);
+        let all = ["first", "last", "middle", "sibling"];
+        assert_eq!(reached(graph.after(&first)), all);
+        assert_eq!(reached(graph.after(&missing)), Vec::<String>::new());
     }
 }

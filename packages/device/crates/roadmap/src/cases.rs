@@ -25,7 +25,13 @@ impl CaseRecord {
     pub fn new(registry: &Registry, row: &Value, queued: &[Value]) -> CaseRecord {
         let type_name = row["t"].as_str().unwrap();
         let id = Json::parse(row["id"].to_string().as_bytes()).unwrap();
-        let json = Json::parse(row.to_string().as_bytes()).unwrap();
+        // A case leaves out whether a text was joined of two, which none of its rules asks.
+        let mut whole = row.clone();
+        let texts = whole.get_mut("x").and_then(Value::as_object_mut);
+        for text in texts.into_iter().flat_map(|texts| texts.values_mut()) {
+            text["merged"] = Value::Bool(false);
+        }
+        let json = Json::parse(whole.to_string().as_bytes()).unwrap();
         let time = |member: &str| row[member].as_u64().map(EpochMillis::new);
 
         CaseRecord {

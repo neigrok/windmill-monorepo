@@ -74,6 +74,31 @@ impl Openers {
     }
 }
 
+// What goes with a roadmap: what others open of it, and the words on its steps' pages that nobody saved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoadmapLosses {
+    openers: Option<Openers>,
+    loses_words: bool,
+}
+
+impl RoadmapLosses {
+    pub fn new(openers: Option<Openers>, loses_words: bool) -> RoadmapLosses {
+        RoadmapLosses {
+            openers,
+            loses_words,
+        }
+    }
+
+    // None while a roadmap that may hold one is still on its way.
+    pub fn openers(&self) -> Option<&Openers> {
+        self.openers.as_ref()
+    }
+
+    pub fn loses_words(&self) -> bool {
+        self.loses_words
+    }
+}
+
 // How much the person keeps beside some steps.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Beside {
@@ -121,6 +146,7 @@ pub struct StepLosses {
     owned: Vec<OwnedRoadmap>,
     beside: Beside,
     openers: Option<Openers>,
+    loses_words: bool,
 }
 
 impl StepLosses {
@@ -145,6 +171,15 @@ impl StepLosses {
             owned: owned.map(|owned| OwnedRoadmap::new(account, owned)).collect(),
             beside,
             openers: Some(Openers::default()),
+            loses_words: false,
+        }
+    }
+
+    // Whether something typed on one of their pages, or in a roadmap that goes with them, was never saved.
+    pub fn with_loses_words(self, loses_words: bool) -> StepLosses {
+        StepLosses {
+            loses_words,
+            ..self
         }
     }
 
@@ -172,6 +207,10 @@ impl StepLosses {
 
     pub fn openers(&self) -> Option<&Openers> {
         self.openers.as_ref()
+    }
+
+    pub fn loses_words(&self) -> bool {
+        self.loses_words
     }
 }
 

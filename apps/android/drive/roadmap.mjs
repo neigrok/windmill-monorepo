@@ -1,6 +1,7 @@
 // Grows a roadmap on a phone as a person does, in the app itself, and says where it stands otherwise than it should: a
-// room that nobody has used yet leads to a first roadmap; a step is added to it, looked at on the Graph and ticked off;
-// and after the end of the app the roadmap opens again with all of it.
+// room that nobody has used yet leads to a first roadmap; a step is added to it and looked at on the Graph, which opens its
+// page; a note is written there, which the end of the app does not take, and is saved; the step is ticked off; and after
+// another end of the app the roadmap opens again with all of it.
 //
 //   node drive/roadmap.mjs [--abi arm64-v8a] [--built]
 //
@@ -15,6 +16,7 @@ import { allHolds, APP, installProbe, open, OPTIONS, phone, picture, say as tell
 
 const ROADMAP = 'Big plan';
 const STEP = 'Small task';
+const NOTE = 'Ask the neighbor';
 
 const { values: asked } = parseArgs({ options: OPTIONS });
 const pictures = join(import.meta.dirname, '../build/drive');
@@ -94,6 +96,12 @@ async function lookAtGraph() {
   await say((await within(10_000, () => said() === 2)) !== null, 'a step is selected at a tap, and stands at the foot');
   await keepPicture('graph-selected');
 
+  const foot = screen().filter((part) => part.said.startsWith(`${STEP}, `)).sort((one, other) => other.y - one.y)[0];
+  phone(`input tap ${foot.x} ${foot.y}`);
+  await say(await shows('Complete'), 'the foot opens the page of the step');
+  phone('input keyevent BACK');
+  await say((await within(10_000, () => said() === 2)) !== null, 'and Back leads to the Graph, where it is still selected');
+
   phone('input keyevent BACK');
   await say((await within(10_000, () => said() === 1)) !== null && (await shows('Show Board')), 'Back lets go of it and stays on the Graph');
 
@@ -103,13 +111,36 @@ async function lookAtGraph() {
   await say(await shows(STEP), 'and the Board is a tap away');
 }
 
-// A step has no page of its own yet, so a tap on its row opens the menu of what can be done with it.
-async function completeStep() {
+// Android ends the app without a word to it, so the note is only there again if it was kept while it was written.
+async function writeNote() {
+  console.log('\nA note, and the end of the app');
   await tap(STEP);
-  await shows('Complete');
-  await keepPicture('menu');
+  await say(await shows('Complete'), 'a tap on a step opens its page');
+  await keepPicture('step');
+
+  await tap('New subtask');
+  await name(NOTE);
+  await tap('Make this a note');
+  await say((await shows(NOTE)) && (await shows('Save')), 'what is written becomes the note of the step');
+  await sleep(3_000);
+  phone(`am force-stop ${APP}`);
+  await openApp();
+  await tap(STEP);
+  await say((await shows(NOTE)) && (await shows('Save')), 'and is there after the end of the app, still to be saved');
+  await keepPicture('note-unsaved');
+
+  await tap('Save');
+  await say((await shows('Complete')) && (await shows(NOTE)), 'and stands on the page once it is saved');
+  await keepPicture('note-saved');
+}
+
+async function completeStep() {
+  console.log('\nDone');
   await tap('Complete');
-  await say(await holds('1 of 2 done'), 'and is counted once it is ticked off');
+  await say(await shows('Reset'), 'a step that is ticked off can be taken back at once');
+  await sleep(3_000);
+  phone('input keyevent KEYCODE_BACK');
+  await say(await holds('1 of 2 done'), 'and is counted on the Board');
   await say((await within(10_000, () => !find(STEP))) !== null, 'and goes from what can be done next');
   await keepPicture('step-done');
 }
@@ -135,6 +166,7 @@ try {
   await makeRoadmap();
   await addStep();
   await lookAtGraph();
+  await writeNote();
   await completeStep();
   await openAgain();
 } catch (error) {

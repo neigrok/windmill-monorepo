@@ -55,6 +55,12 @@ interface OpenRoadmap {
     // can seat them.
     suspend fun graph(earlier: Graph?): Graph?
 
+    // None of a step that is not there.
+    suspend fun page(step: String): StepPage?
+
+    // The steps that can be linked to one, the `leading` ones first. None of a step that is not there.
+    suspend fun choices(step: String, side: LinkedSide, words: String, leading: List<String>): StepChoices?
+
     // Where a new step would stand, made after this one or on its own.
     suspend fun landing(after: String?): Landing
 }

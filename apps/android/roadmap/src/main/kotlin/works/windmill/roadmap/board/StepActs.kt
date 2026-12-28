@@ -17,6 +17,7 @@ import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.STANDS
+import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.steps.StepDraft
 
 // All that a person can do to the steps of the open roadmap, whether by a ring, a swipe, a menu or TalkBack.
@@ -29,8 +30,11 @@ class StepActs(
     private val haptics: HapticFeedback,
     private val patience: AccessibilityManager?,
 ) {
+    fun change(step: String, change: StepChange) = work.change(roadmap.id, step, change)
+
     fun open(step: String) {
-        doors.onStep?.invoke(roadmap.id, step)
+        work.settle()
+        pages.visit(step)
     }
 
     fun complete(step: String) {
@@ -77,7 +81,7 @@ class StepActs(
     }
 
     fun edit(step: String) {
-        doors.onEdit?.invoke(roadmap.id, step)
+        pages.openDetails(step)
     }
 
     // On the Graph itself there is nothing to lead to.

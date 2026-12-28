@@ -6,7 +6,7 @@ use product_roadmap::errors::{Capacity, LinksError, TextError};
 use product_roadmap::ids::{KindId, StepId, TreeId};
 use product_roadmap::records::{EdgeKey, Hue, Link, Step, Tree};
 use product_roadmap::roadmap::Roadmap;
-use product_roadmap::values::TreeTitle;
+use product_roadmap::values::{OwnLinkTitle, OwnLinkUrl, StepNoteText, SubtaskLabel, TreeTitle};
 use product_roadmap::written_plan::imported::{Graft, Planting};
 use product_roadmap::written_plan::kinds::PlanKind;
 use product_roadmap::written_plan::plan::PlanStep;
@@ -16,12 +16,14 @@ use sync_core::json::Json;
 use sync_replica::gestures::gesture::{Gesture, SaidChange};
 
 use crate::acts::act::Decision;
+use crate::acts::change_beside::{BesideChange, ChangeBeside};
 use crate::acts::change_step::ChangeStep;
 use crate::acts::create_roadmap::CreateRoadmap;
 use crate::acts::create_step::CreateStep;
 use crate::acts::delete_roadmap::DeleteRoadmap;
 use crate::acts::delete_steps::DeleteSteps;
 use crate::acts::import_steps::ImportSteps;
+use crate::acts::link_steps::LinkSteps;
 use crate::acts::mark_step::{MarkStep, StepMark};
 use crate::acts::move_step::MoveStep;
 use crate::acts::planted_kinds::PlantedKinds;
@@ -33,6 +35,8 @@ use crate::held::{Arrival, HeldRecords};
 use crate::held_step::HeldStep;
 use crate::landing::LandingNote;
 use crate::made_note::MadeNote;
+use crate::step::draft::StepDrafts;
+use crate::step::workspace::{ItemId, Workspaces};
 use crate::words::StepWords;
 
 fn parsed(value: &Value) -> Json {
@@ -51,6 +55,7 @@ fn ids(value: &Value) -> Vec<StepId> {
 struct Scene {
     tree: TreeId,
     roadmap: Roadmap,
+    beside: Workspaces,
     spent: BTreeSet<StepId>,
     note: LandingNote,
 }
@@ -80,6 +85,7 @@ impl Scene {
         Scene {
             tree,
             roadmap: held.roadmap(tree).unwrap(),
+            beside: Workspaces::new(&held.overlay).unwrap(),
             spent: spent.map(|spent| id(&spent["id"])).collect(),
             note: note.map(|note| LandingNote::new(&parsed(note))).unwrap_or_default(),
         }
@@ -200,7 +206,20 @@ fn words_refused(error: &WordsError) -> Value {
         WordsError::Links(LinksError::TooMany { max_links, .. }) => json!({
             "rule": "node.links", "path": "links", "reason": "tooMany", "max": max_links,
         }),
-        WordsError::Icon(_) | WordsError::Description(_) | WordsError::Links(_) => {
+        WordsError::Note(error) => return too_long("stepNote.text", "text", error),
+        WordsError::Subtask(TextError::Blank) => json!({
+            "rule": "subtask.label", "path": "label", "reason": "blank",
+        }),
+        WordsError::OwnLinkUrl(TextError::Blank) => json!({
+            "rule": "stepLink.url", "path": "url", "reason": "blank",
+        }),
+        WordsError::Icon(_)
+        | WordsError::Description(_)
+        | WordsError::Links(_)
+        | WordsError::Subtask(_)
+        | WordsError::OwnLinkUrl(_)
+        | WordsError::OwnLinkTitle(_)
+        | WordsError::NotAnAddress => {
             panic!("no case refuses {error}")
         }
     };
@@ -240,7 +259,11 @@ fn refused(refusal: &Refusal) -> Value {
             refused["invalid"]["path"] = json!(path);
             refused
         }
-        Refusal::KeepsStart | Refusal::Full(_) => panic!("no case refuses {refusal:?}"),
+        Refusal::Words(error) => words_refused(error),
+        Refusal::KeepsStart
+        | Refusal::Full(_)
+        | Refusal::Overtaken { .. }
+        | Refusal::ClosesLoop(_) => panic!("no case refuses {refusal:?} so"),
     }
 }
 
@@ -385,7 +408,9 @@ fn a_step_is_made_changed_moved_and_deleted_as_the_shared_cases_say() {
             // One that a roadmap starts with alone is refused before this decision, which the cases delete.
             "DeleteStep" => {
                 let act = DeleteSteps::new(tree, vec![id(&asked["step"])]);
-                Ok(written(&registry, act.decision(&scene.roadmap)))
+                let decision =
+                    act.decision(&scene.roadmap, &StepDrafts::default(), &BTreeSet::new());
+                Ok(written(&registry, decision))
             }
             "ImportSteps" => {
                 let (steps, links) = brought(&asked["imported"], &asked["done"]);
@@ -405,8 +430,26 @@ fn a_step_is_made_changed_moved_and_deleted_as_the_shared_cases_say() {
                     Err(error) => panic!("{name}: {error:?}"),
                 }
             }
-            // What a step follows is changed on its own page.
-            "ChangePrerequisites" => continue,
+            // A person ticks one step at a time, as each case does.
+            "ChangePrerequisites" => {
+                let step = id(&asked["step"]);
+                let added = ids(&asked["add"]);
+                let is_linked = !added.is_empty();
+                let from = added.into_iter().chain(ids(&asked["remove"])).next().unwrap();
+                let act = LinkSteps::new(tree, EdgeKey::new(from.clone(), step), is_linked);
+                let to = scene.step(&id(&asked["step"]));
+                match act.decision(&scene.roadmap, &scene.step(&from), &to, scene.note.clone()) {
+                    Ok(decision) => Ok(written(&registry, decision)),
+                    Err(ActError::Refused(Refusal::ClosesLoop(closing))) => {
+                        let custom = if closing == *to.id() { "self" } else { "loop" };
+                        Err(json!({ "invalid": {
+                            "rule": "edge.cycle", "path": "add.0", "reason": "custom", "custom": custom,
+                        } }))
+                    }
+                    Err(ActError::Refused(refusal)) => Err(refused(&refusal)),
+                    Err(error) => panic!("{name}: {error:?}"),
+                }
+            }
             other => panic!("no act is called {other}"),
         };
         answered += 1;
@@ -414,7 +457,83 @@ fn a_step_is_made_changed_moved_and_deleted_as_the_shared_cases_say() {
         let expected = expected(&registry, &case["expect"]["decision"]);
         assert_eq!(answer, expected, "{name}");
     }
-    assert_eq!(answered, 29);
+    assert_eq!(answered, 38);
+}
+
+#[test]
+fn what_a_person_keeps_beside_a_step_is_changed_as_the_shared_cases_say() {
+    let registry = CaseRecord::registry();
+    let cases = include_str!("../../../../../api-contract/roadmap/domain/workspace-actions.json");
+    let cases: Vec<Value> = serde_json::from_str(cases).unwrap();
+
+    let mut answered = 0;
+    for case in &cases {
+        let name = case["name"].as_str().unwrap();
+        let input = &case["input"];
+        let asked = &input["input"];
+        // Nothing here carries a subtask or a link over from elsewhere under an id of its own.
+        if asked.get("id").is_some() {
+            continue;
+        }
+
+        let scene = Scene::new(&registry, input);
+        let item = |member: &str| ItemId::new(asked[member].as_str().unwrap());
+        let subtask = |text: &Value| SubtaskLabel::new(text.as_str().unwrap());
+        let title = |text: &Value| OwnLinkTitle::new(text.as_str().unwrap()).unwrap();
+        let changes = match input["action"].as_str().unwrap() {
+            "AddSubtask" => subtask(&asked["label"])
+                .map(|label| vec![BesideChange::AddSubtask(label)])
+                .map_err(WordsError::Subtask),
+            "ChangeSubtask" => {
+                let said = &asked["changes"];
+                let ticked = said["done"].as_bool();
+                let ticked = ticked.map(|done| BesideChange::TickSubtask(item("subtask"), done));
+                let label = said.get("label").map(|label| subtask(label).unwrap());
+                let renamed = label.map(|to| BesideChange::RenameSubtask(item("subtask"), to));
+                Ok(ticked.into_iter().chain(renamed).collect())
+            }
+            "DeleteSubtask" => Ok(vec![BesideChange::DeleteSubtask(item("subtask"))]),
+            "AddStepLink" => OwnLinkUrl::new(asked["link"]["url"].as_str().unwrap())
+                .map(|url| vec![BesideChange::AddLink(url, title(&asked["link"]["title"]))])
+                .map_err(WordsError::OwnLinkUrl),
+            "ChangeStepLink" => {
+                let title = title(&asked["changes"]["title"]);
+                Ok(vec![BesideChange::RetitleLink(item("link"), title)])
+            }
+            "DeleteStepLink" => Ok(vec![BesideChange::DeleteLink(item("link"))]),
+            "SaveStepNote" => StepNoteText::new(asked["text"].as_str().unwrap())
+                .map(|note| vec![BesideChange::WriteNote(note)])
+                .map_err(WordsError::Note),
+            // No screen moves a subtask.
+            "MoveSubtask" => continue,
+            other => panic!("no act is called {other}"),
+        };
+        answered += 1;
+
+        // A case that changes one thing need not say whose step it stands beside.
+        let step = asked["step"].as_str().unwrap_or("a");
+        let step = StepId::new(step).unwrap();
+        let minted = input["ids"].as_array().into_iter().flatten();
+        let minted = minted.map(|id| ItemId::new(id.as_str().unwrap())).collect();
+        let answer = changes.map_err(Refusal::from).and_then(|changes| {
+            let act = ChangeBeside::new(scene.tree, step.clone(), changes);
+            act.decision(&scene.step(&step), &scene.beside, minted)
+        });
+        let answer = answer.map(|decision| written(&registry, decision));
+        let answer = answer.map_err(|refusal| refused(&refusal));
+
+        let decision = &case["expect"]["decision"];
+        let expected = match decision["write"].get("gesture") {
+            Some(gesture) => {
+                let scope = format!("self/overlay/{}", scene.tree.text());
+                let segment = json!({ "scope": scope, "gesture": gesture });
+                Ok(vec![expected_segment(&registry, &segment)])
+            }
+            None => expected(&registry, decision),
+        };
+        assert_eq!(answer, expected, "{name}");
+    }
+    assert_eq!(answered, 14);
 }
 
 #[test]

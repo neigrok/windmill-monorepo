@@ -6,6 +6,7 @@ pub mod journal;
 #[cfg(feature = "probe")]
 pub mod probe;
 pub mod roadmap;
+mod roadmap_step;
 pub mod shell;
 pub mod turn;
 pub mod workout;

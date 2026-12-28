@@ -419,6 +419,96 @@
     }
   },
   {
+    "android": "Discard changes",
+    "iphone": "Discard Changes",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Edit details",
+    "iphone": "Edit Details",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Make this a link",
+    "iphone": "Make This a Link",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Make this a note",
+    "iphone": "Make This a Note",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Title",
+    "iphone": "Links",
+    "why": "The iPhone’s form for a link writes this beside its catalog.",
+    "words": {
+      "bn": "শিরোনাম",
+      "de": "Titel",
+      "es": "Título",
+      "fr": "Titre",
+      "id": "Judul",
+      "pt-BR": "Título",
+      "ru": "Название"
+    }
+  },
+  {
+    "android": "URL",
+    "iphone": "Links",
+    "why": "The iPhone’s form for a link writes this beside its catalog.",
+    "words": {
+      "bn": "URL",
+      "de": "URL",
+      "es": "URL",
+      "fr": "URL",
+      "id": "URL",
+      "pt-BR": "URL",
+      "ru": "URL"
+    }
+  },
+  {
+    "android": "This is now “%@”. Save again to use your words.",
+    "iphone": "Couldn’t save. Your words are still here.",
+    "why": "Here the page can say what stands by now.",
+    "words": {
+      "bn": "এখন এটা “%@”। আপনার লেখাটা রাখতে আবার সেভ করুন।",
+      "de": "Hier steht jetzt „%@“. Sichere noch mal, um deinen Text zu nehmen.",
+      "es": "Ahora pone “%@”. Guarda otra vez para usar tu texto.",
+      "fr": "C’est maintenant « %@ ». Enregistre encore pour garder ton texte.",
+      "id": "Sekarang jadi “%@”. Simpan lagi untuk memakai tulisanmu.",
+      "pt-BR": "Agora está “%@”. Salve de novo para usar seu texto.",
+      "ru": "Теперь здесь «%@». Сохрани ещё раз, чтобы остался твой текст."
+    }
+  },
+  {
+    "android": "This isn’t a web address.",
+    "iphone": "Couldn’t save. Your words are still here.",
+    "why": "The iPhone only keeps its button from being pressed.",
+    "words": {
+      "bn": "এটা কোনো ওয়েব ঠিকানা নয়।",
+      "de": "Das ist keine Webadresse.",
+      "es": "Esto no es una dirección web.",
+      "fr": "Ce n’est pas une adresse web.",
+      "id": "Ini bukan alamat web.",
+      "pt-BR": "Isso não é um endereço da web.",
+      "ru": "Это не веб-адрес."
+    }
+  },
+  {
+    "android": "No app here opens this link.",
+    "iphone": "Couldn’t save. Your words are still here.",
+    "why": "An iPhone always has a browser. Android can be without one.",
+    "words": {
+      "bn": "এখানে কোনো অ্যাপ এই লিংক খোলে না।",
+      "de": "Hier öffnet keine App diesen Link.",
+      "es": "Ninguna app de aquí abre este enlace.",
+      "fr": "Aucune app ici n’ouvre ce lien.",
+      "id": "Tidak ada aplikasi di sini yang membuka tautan ini.",
+      "pt-BR": "Nenhum app aqui abre este link.",
+      "ru": "Здесь нет приложения, которое откроет эту ссылку."
+    }
+  },
+  {
     "android": "Delete set %1$@?",
     "iphone": "Delete set",
     "why": "The iPhone deletes a set without asking. Here nothing brings it back, so it asks first.",

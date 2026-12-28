@@ -6,7 +6,7 @@ import androidx.compose.runtime.setValue
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 
-// A step that waits for those of `after`, all of which stand before it in the list.
+// A step that waits for those of `after`.
 data class FakeStep(
     val id: String,
     val title: String? = id,
@@ -15,6 +15,9 @@ data class FakeStep(
     val after: Set<String> = emptySet(),
     val doneAt: Instant? = null,
     val opens: OpenedRoadmap? = null,
+    val addedAt: Instant? = null,
+    val links: List<StepLink> = emptyList(),
+    val beside: Beside = Beside(),
     // Where it stands on the Graph, across and down, and where its name does.
     val seat: Pair<Float, Float>? = null,
     val nameAt: NameSide = NameSide.Below,
@@ -63,10 +66,13 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
     val plans = mutableMapOf<String, FakePlan>()
     val deletions = mutableMapOf<String, Deletion>()
 
+    // What is kept of the pages of steps, as a device keeps it whether the app lives or not.
+    val drafts = mutableMapOf<String, StepWords>()
+
     private var made = 0
     private val now = Instant.parse("2030-01-31T12:00:00Z")
 
-    override val limits = Limits(stepTitle = 60, description = 200, roadmapTitle = 40)
+    override val limits = Limits(stepTitle = 60, description = 200, roadmapTitle = 40, note = 300, subtask = 60, linkTitle = 60)
 
     override suspend fun newRoadmapId() = "roadmap ${++made}"
 
@@ -114,6 +120,77 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
     override suspend fun recolour(roadmap: String, chosen: Chosen, hue: Hue) = act {
         val steps = (chosen as FakeChosen).steps.map { it.id }
         change(roadmap) { all -> all.map { if (it.id in steps) it.copy(hue = hue) else it } }
+    }
+
+    override suspend fun keep(roadmap: String, step: String, words: StepWords): Ended<Unit> {
+        if (words.isEmpty) drafts -= step else drafts[step] = words
+        return Ended.Made(Unit)
+    }
+
+    override suspend fun save(roadmap: String, step: String, saved: StepWords, left: StepWords): Ended<StepPage?> = act {
+        change(roadmap) { steps -> steps.map { if (it.id == step) it.saved(saved) else it } }
+        if (left.isEmpty) drafts -= step else drafts[step] = left
+        open(roadmap).shown(step)
+    }
+
+    private fun FakeStep.saved(words: StepWords): FakeStep {
+        val line = words.line
+        val said = line?.words?.text.orEmpty()
+        val written = when (val target = line?.target) {
+            LineTarget.NewSubtask -> beside.copy(subtasks = beside.subtasks + Subtask("subtask ${++made}", said, isDone = false))
+            LineTarget.NewLink -> beside.copy(links = beside.links + OwnLink("link ${++made}", link(said)))
+            is LineTarget.OfSubtask ->
+                beside.copy(subtasks = beside.subtasks.map { if (it.id == target.id) it.copy(label = said) else it })
+            is LineTarget.OfOwnLink ->
+                beside.copy(links = beside.links.map { if (it.id == target.id) it.copy(link = it.link.copy(title = said)) else it })
+            null -> beside
+        }
+
+        return copy(
+            title = words.name?.text ?: title,
+            description = words.description?.text ?: description,
+            beside = words.note?.text?.let { written.noting(it) } ?: written,
+        )
+    }
+
+    private fun Beside.noting(note: String) = copy(
+        note = note,
+        noteBlocks = if (note.isEmpty()) emptyList() else listOf(NoteBlock(isList = false, listOf(listOf(NoteRun(note))))),
+    )
+
+    private fun link(address: String, title: String = "") =
+        StepLink(address, title, address.substringAfter("://").substringBefore("/"), opens = address)
+
+    override suspend fun change(roadmap: String, step: String, change: StepChange) = act {
+        change(roadmap) { steps -> steps.map { it.changed(step, change) } }
+    }
+
+    private fun FakeStep.changed(step: String, change: StepChange): FakeStep {
+        if (change is StepChange.Open && id == change.step) return copy(after = if (change.isLinked) after + step else after - step)
+        if (id != step) return this
+
+        return when (change) {
+            is StepChange.Rename -> copy(title = change.title)
+            is StepChange.Recolour -> copy(hue = change.hue)
+            StepChange.DeleteNote -> copy(beside = beside.noting(""))
+            is StepChange.TickSubtask -> {
+                val ticked = beside.subtasks.map { if (it.id == change.id) it.copy(isDone = change.isDone) else it }
+                copy(beside = beside.copy(subtasks = ticked))
+            }
+            is StepChange.DeleteSubtask -> copy(beside = beside.copy(subtasks = beside.subtasks.filter { it.id != change.id }))
+            is StepChange.DeleteOwnLink -> copy(beside = beside.copy(links = beside.links.filter { it.id != change.id }))
+            is StepChange.AddLink -> copy(links = links + link(change.address, change.title))
+            is StepChange.RetitleLink -> copy(links = links.map { if (it == change.link) it.copy(title = change.title) else it })
+            is StepChange.DeleteLink -> copy(links = links - change.link)
+            is StepChange.Require -> copy(after = if (change.isLinked) after + change.step else after - change.step)
+            is StepChange.Open -> this
+        }
+    }
+
+    // Only what begins as an address does is one.
+    override suspend fun address(typed: String): TypedAddress? {
+        val word = typed.trim()
+        return if (word.startsWith("https://") && ' ' !in word) TypedAddress(word, isWhole = true) else null
     }
 
     override suspend fun deletionOfStep(roadmap: String, step: String) = act<Deletion> {
@@ -183,11 +260,11 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
         private val followers = roadmap.steps.flatMap { step -> step.after.map { it to step } }.groupBy({ it.first }, { it.second })
 
         // How many steps in a row are to be done before each.
-        private val toGo = mutableMapOf<String, Int>().apply {
-            for (step in roadmap.steps) {
-                this[step.id] = step.after.mapNotNull(byId::get).filter { it.doneAt == null }.maxOfOrNull { getValue(it.id) + 1 } ?: 0
-            }
-        }
+        private val toGo = mutableMapOf<String, Int>().apply { roadmap.steps.forEach { count(it) } }
+
+        private fun MutableMap<String, Int>.count(step: FakeStep): Int = this[step.id]
+            ?: (step.after.mapNotNull(byId::get).filter { it.doneAt == null }.maxOfOrNull { count(it) + 1 } ?: 0)
+                .also { this[step.id] = it }
 
         val locked = roadmap.steps.filter { it.doneAt == null && toGo.getValue(it.id) > 0 }.sortedBy { toGo.getValue(it.id) }
 
@@ -234,6 +311,56 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
                 hidesRevealed = query.revealed != null && query.revealed in byId && query.revealed !in found,
             )
         }
+
+        override suspend fun page(step: String) = if (step in byId) shown(step) else null
+
+        fun shown(id: String): StepPage {
+            val step = step(id)
+            val requires = step.after.mapNotNull(byId::get).map(::placed)
+
+            return StepPage(
+                placed(step),
+                step.description,
+                step.addedAt,
+                step.links,
+                requires = requires.sortedBy { it.state == StepState.Done },
+                opens = followers[id].orEmpty().map(::placed),
+                relocks = if (step.doneAt == null) 0 else followers[id].orEmpty().count { it.doneAt == null && toGo.getValue(it.id) == 0 },
+                beside = step.beside,
+                unsaved = drafts[id] ?: StepWords(),
+            )
+        }
+
+        private fun placed(step: FakeStep): PlacedStep {
+            val state = when {
+                step.doneAt != null -> StepState.Done
+                toGo.getValue(step.id) > 0 -> StepState.Locked
+                else -> StepState.UpNext
+            }
+            return PlacedStep(row(step, ""), state)
+        }
+
+        override suspend fun choices(step: String, side: LinkedSide, words: String, leading: List<String>): StepChoices? {
+            val page = page(step) ?: return null
+            val linked = when (side) {
+                LinkedSide.Requires -> page.requires
+                LinkedSide.Opens -> page.opens
+            }.map { it.row.id }
+            val loops = when (side) {
+                LinkedSide.Requires -> reached(step) { followers[it].orEmpty().map(FakeStep::id) }
+                LinkedSide.Opens -> reached(step) { byId.getValue(it).after }
+            }
+
+            val found = roadmap.steps.filter { it.id != step && it.title.orEmpty().contains(words, ignoreCase = true) }
+            val (looping, offered) = found.partition { it.id in loops && it.id !in linked }
+            return FakeChoices(
+                Listed(offered.sortedBy { it.id !in leading }.map { ChoiceStep(placed(it), it.id in linked) }),
+                Listed(looping.map(::placed)),
+            )
+        }
+
+        private fun reached(step: String, next: (String) -> Collection<String>): Set<String> =
+            next(step).flatMap { reached(it, next) + it }.toSet()
 
         // A step stands under those it waits for, beside the others that do.
         override suspend fun graph(earlier: Graph?): Graph {
@@ -283,6 +410,8 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
         }
     }
 }
+
+private class FakeChoices(override val offered: Rows<ChoiceStep>, override val looping: Rows<PlacedStep>) : StepChoices
 
 class FakeChosen(val steps: List<FakeStep>, override val isEverything: Boolean, worn: List<Kind>) : Chosen {
     override val count = steps.size

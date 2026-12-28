@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import java.text.DecimalFormat
@@ -64,6 +65,15 @@ internal fun day(at: Instant, clock: Clock): String {
     }
 }
 
+// 9:41, by the clock that the person's phone shows.
+@Composable
+internal fun time(at: Instant, clock: Clock): String {
+    val locale = LocalConfiguration.current.locales[0]
+    val hours = if (DateFormat.is24HourFormat(LocalContext.current)) "Hm" else "hm"
+
+    return DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, hours), locale).format(at.atZone(clock.zone))
+}
+
 @Composable
 internal fun kindName(kind: Kind): String = kind.name ?: stringResource(hueName(kind.hue))
 
@@ -96,7 +106,8 @@ internal val Hue.colour: Color
 internal fun refusalWords(why: Refusal): String = when (why) {
     Refusal.Full -> stringResource(R.string.roadmap_at_its_limit)
     Refusal.KeepsOneStart -> stringResource(R.string.keeps_one_starting_step)
-    Refusal.ChangedElsewhere -> stringResource(R.string.roadmap_changed_elsewhere)
+    Refusal.ChangedElsewhere, Refusal.Overtaken -> stringResource(R.string.roadmap_changed_elsewhere)
     Refusal.Unfit -> stringResource(R.string.steps_cannot_be_added)
+    Refusal.NothingOpens -> stringResource(R.string.nothing_opens_link)
     Refusal.Other -> stringResource(R.string.not_saved)
 }

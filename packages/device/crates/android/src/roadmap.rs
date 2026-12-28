@@ -17,12 +17,14 @@ use device_roadmap::losses::{Openers, OwnedRoadmap, StepLosses};
 use device_roadmap::open::{Asked, LegendRow, NewStepLanding, OpenRoadmap};
 use device_roadmap::read_plan::{LandingStep, PastedSteps, PlanCounts, ReadPlan};
 use product_roadmap::account::{Counts, OpeningStatus};
-use product_roadmap::errors::{Capacity, TextError};
+use product_roadmap::errors::{Capacity, LinksError, TextError};
 use product_roadmap::ids::{StepId, TreeId};
 use product_roadmap::reads::graph::StepState;
 use product_roadmap::records::Hue;
 use product_roadmap::roadmap::Roadmap;
-use product_roadmap::values::{StepDescription, StepLabel, TreeTitle};
+use product_roadmap::values::{
+    OwnLinkTitle, StepDescription, StepLabel, StepNoteText, SubtaskLabel, TreeTitle,
+};
 
 use crate::device::Device;
 use crate::turn::{FailureOut, TurnOut};
@@ -33,6 +35,9 @@ pub struct RoadmapLimits {
     pub name_length: u32,
     pub step_name_length: u32,
     pub description_length: u32,
+    pub note_length: u32,
+    pub subtask_length: u32,
+    pub link_title_length: u32,
     pub steps: u32,
     // The most of a file that is read as a plan.
     pub plan_bytes: u32,
@@ -44,6 +49,9 @@ pub fn roadmap_limits() -> RoadmapLimits {
         name_length: TreeTitle::MAX_CHARS as u32,
         step_name_length: StepLabel::MAX_CHARS as u32,
         description_length: StepDescription::MAX_CHARS as u32,
+        note_length: StepNoteText::MAX_CHARS as u32,
+        subtask_length: SubtaskLabel::MAX_CHARS as u32,
+        link_title_length: OwnLinkTitle::MAX_CHARS as u32,
         steps: Roadmap::MAX_STEPS as u32,
         plan_bytes: ReadPlan::MAX_BYTES as u32,
     }
@@ -129,8 +137,9 @@ impl Device {
         let (losses, turn) = self.0.roadmap_losses(tree);
 
         RoadmapLossesReadOut {
-            losses: losses.map(|openers| RoadmapLossesOut {
-                openers: openers.as_ref().map(OpenersOut::from),
+            losses: losses.map(|losses| RoadmapLossesOut {
+                openers: losses.openers().map(OpenersOut::from),
+                loses_words: losses.loses_words(),
             }),
             turn: TurnOut::from(&turn),
         }
@@ -380,7 +389,13 @@ impl From<RoadmapHue> for Hue {
 
 // One roadmap as it stood at one moment. Its steps stay here, and a screen takes those it draws. It never changes: after a change another one is read.
 #[derive(uniffi::Object)]
-pub struct HeldRoadmap(pub(crate) Held<OpenRoadmap>);
+pub struct HeldRoadmap(Held<OpenRoadmap>);
+
+impl HeldRoadmap {
+    pub fn held(&self) -> &Held<OpenRoadmap> {
+        &self.0
+    }
+}
 
 #[uniffi::export]
 impl HeldRoadmap {
@@ -992,6 +1007,8 @@ pub struct StepLossesOut {
     pub links: u32,
     // None while a roadmap that may hold one is still on its way.
     pub openers: Option<OpenersOut>,
+    // Something typed on one of their pages was never saved.
+    pub loses_words: bool,
 }
 
 impl From<&StepLosses> for StepLossesOut {
@@ -1006,6 +1023,7 @@ impl From<&StepLosses> for StepLossesOut {
             subtasks: beside.subtasks as u32,
             links: beside.links as u32,
             openers: losses.openers().map(OpenersOut::from),
+            loses_words: losses.loses_words(),
         }
     }
 }
@@ -1040,6 +1058,8 @@ pub struct RoadmapLossesReadOut {
 pub struct RoadmapLossesOut {
     // None while a roadmap that may hold one is still on its way.
     pub openers: Option<OpenersOut>,
+    // Something typed on a step's page of it was never saved.
+    pub loses_words: bool,
 }
 
 // The steps elsewhere that open a roadmap which goes. They stay, and have nothing to open.
@@ -1190,25 +1210,107 @@ impl From<Capacity> for RoadmapPartOut {
 #[derive(Debug, PartialEq, uniffi::Enum)]
 #[uniffi(name = "RoadmapRefusal")]
 pub enum RoadmapRefusalOut {
-    StepGone { step: String },
+    StepGone {
+        step: String,
+    },
     // What was made under the id before stands, or was deleted since.
-    StepTaken { step: String },
-    RoadmapTaken { id: String },
+    StepTaken {
+        step: String,
+    },
+    RoadmapTaken {
+        id: String,
+    },
     // It is as done as the roadmap it opens, and takes no mark.
-    OpensRoadmap { step: String },
+    OpensRoadmap {
+        step: String,
+    },
     // The steps are all that the roadmap starts with, and it keeps one.
     KeepsStart,
     // It goes with the step that owns it.
     OwnedByStep,
-    Full { part: RoadmapPartOut },
+    Full {
+        part: RoadmapPartOut,
+    },
     Loop,
-    HueWorn { hue: RoadmapHue },
-    Name { fault: TextFaultOut },
-    KindText { place: u32, fault: TextFaultOut },
-    StepName { place: u32, fault: TextFaultOut },
-    StepDescription { place: u32, fault: TextFaultOut },
-    StepIcon { place: u32, fault: TextFaultOut },
-    StepLinks { place: u32 },
+    HueWorn {
+        hue: RoadmapHue,
+    },
+    Name {
+        fault: TextFaultOut,
+    },
+    KindText {
+        place: u32,
+        fault: TextFaultOut,
+    },
+    StepName {
+        place: u32,
+        fault: TextFaultOut,
+    },
+    StepDescription {
+        place: u32,
+        fault: TextFaultOut,
+    },
+    StepIcon {
+        place: u32,
+        fault: TextFaultOut,
+    },
+    StepLinks {
+        place: u32,
+    },
+    // What was typed on a step's page.
+    PageText {
+        part: PagePartOut,
+        fault: TextFaultOut,
+    },
+    // There is no room for one more link.
+    LinksFull,
+    // What was typed for a link is no address of the web.
+    NoAddress,
+    // The line typed over says something else since, which is what stands now.
+    Overtaken {
+        now: String,
+    },
+    // The step comes before the one it would follow.
+    ClosesLoop {
+        step: String,
+    },
+}
+
+#[derive(Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "StepPagePart")]
+pub enum PagePartOut {
+    Name,
+    Icon,
+    Description,
+    Note,
+    Subtask,
+    LinkAddress,
+    LinkTitle,
+}
+
+impl RoadmapRefusalOut {
+    fn on_page(error: &WordsError) -> RoadmapRefusalOut {
+        let (part, error) = match error {
+            WordsError::Label(error) => (PagePartOut::Name, error),
+            WordsError::Icon(error) => (PagePartOut::Icon, error),
+            WordsError::Description(error) => (PagePartOut::Description, error),
+            WordsError::Note(error) => (PagePartOut::Note, error),
+            WordsError::Subtask(error) => (PagePartOut::Subtask, error),
+            WordsError::OwnLinkUrl(error) | WordsError::Links(LinksError::Url { error, .. }) => {
+                (PagePartOut::LinkAddress, error)
+            }
+            WordsError::OwnLinkTitle(error)
+            | WordsError::Links(LinksError::Label { error, .. }) => (PagePartOut::LinkTitle, error),
+            WordsError::Links(LinksError::TooMany { .. }) => return RoadmapRefusalOut::LinksFull,
+            WordsError::Links(LinksError::NotShown { .. } | LinksError::Repeated { .. })
+            | WordsError::NotAnAddress => return RoadmapRefusalOut::NoAddress,
+        };
+
+        RoadmapRefusalOut::PageText {
+            part,
+            fault: TextFaultOut::from(error),
+        }
+    }
 }
 
 impl From<&Refusal> for RoadmapRefusalOut {
@@ -1240,6 +1342,11 @@ impl From<&Refusal> for RoadmapRefusalOut {
                 place: *place as u32,
                 fault: TextFaultOut::from(error),
             },
+            Refusal::Words(error) => RoadmapRefusalOut::on_page(error),
+            Refusal::Overtaken { now } => RoadmapRefusalOut::Overtaken { now: now.clone() },
+            Refusal::ClosesLoop(step) => RoadmapRefusalOut::ClosesLoop {
+                step: step.as_str().to_owned(),
+            },
             Refusal::Step { place, error } => {
                 let place = *place as u32;
                 match error {
@@ -1255,7 +1362,12 @@ impl From<&Refusal> for RoadmapRefusalOut {
                         place,
                         fault: TextFaultOut::from(error),
                     },
-                    WordsError::Links(_) => RoadmapRefusalOut::StepLinks { place },
+                    WordsError::Links(_)
+                    | WordsError::Note(_)
+                    | WordsError::Subtask(_)
+                    | WordsError::OwnLinkUrl(_)
+                    | WordsError::OwnLinkTitle(_)
+                    | WordsError::NotAnAddress => RoadmapRefusalOut::StepLinks { place },
                 }
             }
         }
@@ -1281,7 +1393,7 @@ pub struct RoadmapAnswerOut {
 
 impl RoadmapAnswerOut {
     // The app hands back ids it was given, so one that cannot be is a mistake of its own.
-    fn or_mistaken<M>(
+    pub fn or_mistaken<M>(
         call: &'static str,
         act: impl FnOnce() -> Option<Answer<Refusal, M>>,
     ) -> RoadmapAnswerOut
@@ -1332,8 +1444,11 @@ mod tests {
     use std::time::Instant;
     use std::{env, fs, process};
 
+    use device_roadmap::step::draft::StepDraft;
+
     use super::*;
     use crate::device::DeviceStartIn;
+    use crate::roadmap_step::{LinkedSideIn, StepDraftIo, TypedWordsIo};
 
     #[test]
     fn every_hue_and_every_column_comes_back_from_kotlin_as_it_went() {
@@ -1495,6 +1610,41 @@ mod tests {
             let started = Instant::now();
             device.step_losses(roadmap, vec![rows[0].id.clone()]);
             println!("what goes with a step in {:?}", started.elapsed());
+
+            println!("- on a step's page");
+            let roadmap = open();
+            let started = Instant::now();
+            let page = roadmap.step_page(rows[0].id.clone()).unwrap().unwrap();
+            println!("the page in {:?}", started.elapsed());
+            let started = Instant::now();
+            let words = String::new();
+            let choices =
+                roadmap.choices(page.step.id.clone(), LinkedSideIn::Requires, words, vec![]);
+            choices.unwrap().unwrap().window(0, 50).unwrap();
+            println!("the steps it may follow in {:?}", started.elapsed());
+            let typed = |text: &str, over: &str| {
+                let (text, over) = (text.to_owned(), over.to_owned());
+                Some(TypedWordsIo { text, over })
+            };
+            let draft = StepDraftIo {
+                name: typed("Renamed task", &page.step.name),
+                description: typed("Its words", &page.description),
+                note: typed("A note", &page.note),
+                line: None,
+            };
+            let started = Instant::now();
+            device.keep_step_draft(roadmap.clone(), page.step.id.clone(), draft.clone());
+            println!("a draft kept in {:?}", started.elapsed());
+            let started = Instant::now();
+            device.save_step(
+                roadmap,
+                page.step.id,
+                draft,
+                StepDraftIo::from(&StepDraft::default()),
+            );
+            println!("a step saved in {:?}", started.elapsed());
+            open();
+            println!("and to the new rows in {:?}", started.elapsed());
         }
         fs::remove_dir_all(&root).unwrap();
     }

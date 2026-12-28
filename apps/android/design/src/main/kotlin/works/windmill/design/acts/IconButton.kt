@@ -24,8 +24,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import works.windmill.design.theme.RESTING
 
-// Plain in a bar, Neutral at the foot beside a large button, Small in a card, and Send in the composer alone.
-enum class IconButtonStyle(internal val size: Dp) { Plain(40.dp), Neutral(56.dp), Small(40.dp), Send(40.dp) }
+// Plain in a bar, Neutral at the foot beside a large button, Main there in its place, Small in a card, and Send in the
+// composer alone.
+enum class IconButtonStyle(internal val size: Dp) { Plain(40.dp), Neutral(56.dp), Main(56.dp), Small(40.dp), Send(40.dp) }
 
 // What a held finger does, in the words of TalkBack, since nothing on the button shows it.
 class Hold(val says: String, val act: () -> Unit)
@@ -45,11 +46,11 @@ fun IconButton(
     val ground = when (style) {
         IconButtonStyle.Plain -> Color.Transparent
         IconButtonStyle.Neutral, IconButtonStyle.Small -> MaterialTheme.colorScheme.secondaryContainer
-        IconButtonStyle.Send -> MaterialTheme.colorScheme.primary
+        IconButtonStyle.Main, IconButtonStyle.Send -> MaterialTheme.colorScheme.primary
     }
     val ink = when (style) {
         IconButtonStyle.Plain, IconButtonStyle.Neutral, IconButtonStyle.Small -> MaterialTheme.colorScheme.onSurface
-        IconButtonStyle.Send -> MaterialTheme.colorScheme.onPrimary
+        IconButtonStyle.Main, IconButtonStyle.Send -> MaterialTheme.colorScheme.onPrimary
     }
 
     if (hold != null) {

@@ -33,19 +33,22 @@ export async function within(waitMs, look) {
   return null;
 }
 
-const isInFront = () => new RegExp(`ResumedActivity.*${APP}/`).test(phone('dumpsys activity activities'));
+const isInFront = (page) =>
+  phone('dumpsys activity activities')
+    .split('\n')
+    .some((line) => line.includes('ResumedActivity') && line.includes(` ${page} `));
 
 // Starts a page of the app and waits until it is in front. Android may still be ending the app that was there before a
-// clearing, and then takes the new one with it: so the page is started once more, and that is said.
+// clearing, and then takes the new one with it, or puts the old page back: so this one is started once more, and that is said.
 export async function open(page, extras = '') {
   const start = () => phone(`am start -W -n ${page} ${extras}`);
 
   start();
-  if (await within(5_000, isInFront)) return;
+  if (await within(5_000, () => isInFront(page))) return;
 
   console.log('         the app was not in front once it had started, so it is started again');
   start();
-  await within(5_000, isInFront);
+  await within(5_000, () => isInFront(page));
 }
 
 // What stands on the screen, as TalkBack would find it: its words, and where each is.

@@ -184,7 +184,7 @@ private fun StepButton(row: StepRow, state: StepState, acts: StepActs, modifier:
                     role = Role.Button,
                     onLongClickLabel = stringResource(R.string.open_menu),
                     onLongClick = openMenu,
-                    onClick = { if (acts.doors.onStep != null) acts.open(row.id) else openMenu() },
+                    onClick = { acts.open(row.id) },
                 )
                 .semantics { contentDescription = said }
                 .heightIn(min = 56.dp)

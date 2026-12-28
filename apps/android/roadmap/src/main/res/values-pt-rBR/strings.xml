@@ -330,4 +330,73 @@
     </plurals>
     <string name="yesterday">Ontem</string>
     <string name="your_first_step">Sua primeira etapa</string>
+    <string name="added">Adicionado</string>
+    <string name="changed_to_elsewhere">Agora está “%1$s”. Salve de novo para usar seu texto.</string>
+    <plurals name="come_after_this">
+        <item quantity="one">%1$s vem depois desta</item>
+        <item quantity="many">%1$s vêm depois desta</item>
+        <item quantity="other">%1$s vêm depois desta</item>
+    </plurals>
+    <plurals name="come_before_this">
+        <item quantity="one">%1$s vem antes desta</item>
+        <item quantity="many">%1$s vêm antes desta</item>
+        <item quantity="other">%1$s vêm antes desta</item>
+    </plurals>
+    <string name="completed">Concluída</string>
+    <string name="delete_note">Excluir nota</string>
+    <string name="delete_note_question">Excluir esta nota?</string>
+    <string name="details">Detalhes</string>
+    <string name="let_changes_go">Descartar alterações</string>
+    <string name="let_changes_go_question">Descartar alterações?</string>
+    <string name="edit_details">Editar detalhes</string>
+    <string name="fold_steps">Mostrar menos</string>
+    <string name="history">Histórico</string>
+    <string name="kind">Tipo</string>
+    <string name="link_address">URL</string>
+    <string name="link_title">Título</string>
+    <string name="links">Links</string>
+    <string name="make_a_link">Transformar em link</string>
+    <string name="make_a_note">Transformar em nota</string>
+    <string name="more">Mais</string>
+    <plurals name="more_steps">
+        <item quantity="one">Mais %1$s</item>
+        <item quantity="many">Mais %1$s</item>
+        <item quantity="other">Mais %1$s</item>
+    </plurals>
+    <string name="name">Nome</string>
+    <string name="needs">Precisa de %1$s</string>
+    <plurals name="needs_steps">
+        <item quantity="one">Precisa de %1$s etapa</item>
+        <item quantity="many">Precisa de %1$s de etapas</item>
+        <item quantity="other">Precisa de %1$s etapas</item>
+    </plurals>
+    <string name="new_link">Novo link</string>
+    <string name="new_subtask">Nova subtarefa</string>
+    <string name="no_address">Isso não é um endereço da web.</string>
+    <string name="none">Nenhum</string>
+    <string name="step_note">Nota</string>
+    <string name="nothing_opens_link">Nenhum app aqui abre este link.</string>
+    <string name="only_you">Só você</string>
+    <string name="opened">Liberou %1$s</string>
+    <plurals name="opened_steps">
+        <item quantity="one">Liberou %1$s etapa</item>
+        <item quantity="many">Liberou %1$s de etapas</item>
+        <item quantity="other">Liberou %1$s etapas</item>
+    </plurals>
+    <string name="opens">Libera</string>
+    <string name="rename">Renomear</string>
+    <string name="requires">Requer</string>
+    <plurals name="returns_to_locked">
+        <item quantity="one">Devolve %1$s etapa para Bloqueadas</item>
+        <item quantity="many">Devolve %1$s de etapas para Bloqueadas</item>
+        <item quantity="other">Devolve %1$s etapas para Bloqueadas</item>
+    </plurals>
+    <string name="save_words">Salvar</string>
+    <string name="step_deleted_elsewhere">A etapa foi excluída em outro lugar.</string>
+    <plurals name="unlocks_steps">
+        <item quantity="one">Libera %1$s etapa</item>
+        <item quantity="many">Libera %1$s de etapas</item>
+        <item quantity="other">Libera %1$s etapas</item>
+    </plurals>
+    <string name="words_not_saved">Não foi possível salvar. O que você escreveu continua aqui.</string>
 </resources>

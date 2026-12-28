@@ -25,7 +25,7 @@ internal fun utf8Bytes(text: String): Int {
 
 // Rust holds no half of a surrogate pair, which a text has where an emoji was cut or a keyboard is in the middle of one. No
 // page holds U+0000, which a paste may bring.
-internal fun wellFormed(text: String): String {
+fun wellFormed(text: String): String {
     val mended = StringBuilder(text)
     for (at in text.indices) {
         val whole = when {

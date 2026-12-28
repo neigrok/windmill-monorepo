@@ -26,6 +26,18 @@ interface RoadmapStore {
 
     suspend fun recolour(roadmap: String, chosen: Chosen, hue: Hue): Ended<Unit>
 
+    // Keeps what is typed on a step's page until it is saved, however the app ends. Nothing that is shown changes with it.
+    suspend fun keep(roadmap: String, step: String, words: StepWords): Ended<Unit>
+
+    // Saves these words, while those that are `left` go on being kept, and answers with the page as it then stands, or with
+    // none where that cannot be read. What was not saved is kept.
+    suspend fun save(roadmap: String, step: String, saved: StepWords, left: StepWords): Ended<StepPage?>
+
+    suspend fun change(roadmap: String, step: String, change: StepChange): Ended<Unit>
+
+    // None of a text that is no web address.
+    suspend fun address(typed: String): TypedAddress?
+
     // What a deletion would take, to be asked about. Refused where the roadmap would keep no starting step. Of a choice that
     // is one step it says what that step's own deletion does.
     suspend fun deletionOfStep(roadmap: String, step: String): Ended<Deletion>
@@ -49,7 +61,14 @@ interface RoadmapStore {
 }
 
 // How many characters each may have.
-data class Limits(val stepTitle: Int, val description: Int, val roadmapTitle: Int)
+data class Limits(
+    val stepTitle: Int,
+    val description: Int,
+    val roadmapTitle: Int,
+    val note: Int,
+    val subtask: Int,
+    val linkTitle: Int,
+)
 
 data class NewStep(val id: String, val roadmap: String, val title: String, val description: String, val after: String?)
 
@@ -79,8 +98,9 @@ sealed interface Ended<out T> {
 }
 
 // Full holds as many steps as a roadmap may. ChangedElsewhere is a step or a roadmap that is not as it was, or is gone.
-// Unfit is what no roadmap can hold.
-enum class Refusal { Full, KeepsOneStart, ChangedElsewhere, Unfit, Other }
+// Overtaken is a line that another one has taken the place of since it was typed over. Unfit is what no roadmap can hold.
+// NothingOpens is a link that no app on the phone takes.
+enum class Refusal { Full, KeepsOneStart, ChangedElsewhere, Overtaken, Unfit, NothingOpens, Other }
 
 // What a person is asked about, and what goes with it.
 sealed interface Deletion {

@@ -1,0 +1,117 @@
+package works.windmill.app
+
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.job
+import org.junit.Assert.assertEquals
+import org.junit.rules.TemporaryFolder
+import works.windmill.core.DeviceStart
+import works.windmill.roadmap.kept.Board
+import works.windmill.roadmap.kept.BoardQuery
+import works.windmill.roadmap.kept.Ended
+import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.NewRoadmap
+import works.windmill.roadmap.kept.NewStep
+import works.windmill.roadmap.kept.OpenRoadmap
+import works.windmill.roadmap.kept.Opening
+import works.windmill.roadmap.kept.Plan
+import works.windmill.roadmap.kept.Refusal
+import works.windmill.roadmap.kept.Roadmaps
+import works.windmill.roadmap.kept.StepChange
+import works.windmill.roadmap.kept.StepWords
+import works.windmill.roadmap.kept.Steps
+
+// A store that opens or not, and ends a write as it is told, whether it wrote or not.
+internal class Unsteady(private val shelf: RoadmapShelf) : RoadmapShelf by shelf {
+    var opens = true
+    var writes = true
+    var isKnown = true
+    var lists = 0
+    var reads = 0
+
+    override suspend fun list(): ListMoment? {
+        lists++
+        return if (opens) shelf.list()?.let(::List) else null
+    }
+
+    override suspend fun open(roadmap: String): Asked {
+        reads++
+
+        return when (val asked = if (opens) shelf.open(roadmap) else Asked.Unread) {
+            is Asked.Read -> Asked.Read(Moment(asked.moment))
+            Asked.Unread, Asked.Gone -> asked
+        }
+    }
+
+    private inner class List(private val list: ListMoment) : ListMoment by list {
+        override suspend fun create(roadmap: NewRoadmap) = ended { list.create(roadmap) }
+
+        override suspend fun delete(roadmap: String) = ended { list.delete(roadmap) }
+    }
+
+    private inner class Moment(private val moment: RoadmapMoment) : RoadmapMoment by moment {
+        override suspend fun stepsSince(earlier: RoadmapMoment) = moment.stepsSince((earlier as Moment).moment)
+
+        override suspend fun mark(step: String, isDone: Boolean) = ended { moment.mark(step, isDone) }
+
+        override suspend fun create(step: NewStep) = ended { moment.create(step) }
+
+        override suspend fun recolour(steps: Set<String>, hue: Hue) = ended { moment.recolour(steps, hue) }
+
+        override suspend fun keep(step: String, words: StepWords) = ended { moment.keep(step, words) }
+
+        override suspend fun save(step: String, saved: StepWords, left: StepWords) = ended { moment.save(step, saved, left) }
+
+        override suspend fun change(step: String, change: StepChange) = ended { moment.change(step, change) }
+
+        override suspend fun delete(steps: Set<String>) = ended { moment.delete(steps) }
+
+        override suspend fun rename(title: String) = ended { moment.rename(title) }
+
+        override suspend fun add(plan: Plan) = ended { moment.add(plan) }
+    }
+
+    private suspend fun <T> ended(write: suspend () -> RoadmapEnd<T>): RoadmapEnd<T> {
+        val actual = if (writes) write() else RoadmapEnd.NotWritten
+        return if (isKnown) actual else RoadmapEnd.NotKnown
+    }
+}
+
+internal fun device(backedUp: File, leftOut: File) =
+    PhoneDevice({ DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", "/usr/share/zoneinfo") }) {
+        throw AssertionError("${it.call} failed")
+    }
+
+internal fun shelf(backedUp: File, leftOut: File) = Unsteady(StoredRoadmap(device(backedUp, leftOut)))
+
+internal fun TemporaryFolder.shelf() = shelf(newFolder("backed_up"), newFolder("left_out"))
+
+internal suspend fun CoroutineScope.look(keeper: RoadmapKeeper) {
+    keeper.look()
+    coroutineContext.job.children.forEach { it.join() }
+}
+
+internal suspend fun CoroutineScope.keeper(shelf: RoadmapShelf) = RoadmapKeeper(shelf, this).also { look(it) }
+
+internal val RoadmapKeeper.roadmaps: Roadmaps get() = checkNotNull(roadmap).roadmaps
+
+internal suspend fun RoadmapKeeper.open(id: String): OpenRoadmap = (roadmaps.open(id) as Opening.Read).roadmap
+
+internal suspend fun RoadmapKeeper.board(id: String): Board = open(id).board(BoardQuery())
+
+internal suspend fun RoadmapKeeper.plant(title: String, text: String): String {
+    val id = checkNotNull(newRoadmapId())
+    assertEquals(done, create(NewRoadmap(id, title, readPlan(text, into = null))))
+    return id
+}
+
+internal suspend fun RoadmapKeeper.idOf(roadmap: String, title: String): String {
+    val board = board(roadmap)
+    return listOf(board.upNext, board.locked, board.done).flatMap { it.window(0, 50) }.single { it.title == title }.id
+}
+
+internal val Steps.titles get() = window(0, 50).map { it.title }
+
+internal val done = Ended.Made(Unit)
+
+internal fun refused(why: Refusal) = Ended.Refused(why)

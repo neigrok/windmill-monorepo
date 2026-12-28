@@ -12,11 +12,9 @@ class Roadmap(
     val clock: Clock = Clock.systemDefaultZone(),
 )
 
-// What the Board leads to and does not hold itself. Until a page is built its door is none, and nothing on the screen leads
-// there; a tap on a step then opens its menu.
+// What the room leads to and does not hold itself. Until a page is built its door is none, and nothing on the screen leads
+// there.
 class RoadmapDoors(
-    val onStep: ((roadmap: String, step: String) -> Unit)? = null,
-    val onEdit: ((roadmap: String, step: String) -> Unit)? = null,
     // About a step, or about the whole roadmap.
     val onCoach: ((roadmap: String, step: String?) -> Unit)? = null,
     val onDetails: ((roadmap: String) -> Unit)? = null,

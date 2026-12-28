@@ -288,4 +288,66 @@
     </plurals>
     <string name="yesterday">Yesterday</string>
     <string name="your_first_step">Your first step</string>
+    <string name="added">Added</string>
+    <string name="changed_to_elsewhere">This is now “%1$s”. Save again to use your words.</string>
+    <plurals name="come_after_this">
+        <item quantity="one">%1$s comes after this</item>
+        <item quantity="other">%1$s come after this</item>
+    </plurals>
+    <plurals name="come_before_this">
+        <item quantity="one">%1$s comes before this</item>
+        <item quantity="other">%1$s come before this</item>
+    </plurals>
+    <string name="completed">Completed</string>
+    <string name="delete_note">Delete note</string>
+    <string name="delete_note_question">Delete this note?</string>
+    <string name="details">Details</string>
+    <string name="let_changes_go">Discard changes</string>
+    <string name="let_changes_go_question">Discard changes?</string>
+    <string name="edit_details">Edit details</string>
+    <string name="fold_steps">Show less</string>
+    <string name="history">History</string>
+    <string name="kind">Kind</string>
+    <string name="link_address">URL</string>
+    <string name="link_title">Title</string>
+    <string name="links">Links</string>
+    <string name="make_a_link">Make this a link</string>
+    <string name="make_a_note">Make this a note</string>
+    <string name="more">More</string>
+    <plurals name="more_steps">
+        <item quantity="one">%1$s more</item>
+        <item quantity="other">%1$s more</item>
+    </plurals>
+    <string name="name">Name</string>
+    <string name="needs">Needs %1$s</string>
+    <plurals name="needs_steps">
+        <item quantity="one">Needs %1$s step</item>
+        <item quantity="other">Needs %1$s steps</item>
+    </plurals>
+    <string name="new_link">New link</string>
+    <string name="new_subtask">New subtask</string>
+    <string name="no_address">This isn’t a web address.</string>
+    <string name="none">None</string>
+    <string name="step_note">Note</string>
+    <string name="nothing_opens_link">No app here opens this link.</string>
+    <string name="only_you">Only you</string>
+    <string name="opened">Opened %1$s</string>
+    <plurals name="opened_steps">
+        <item quantity="one">Opened %1$s step</item>
+        <item quantity="other">Opened %1$s steps</item>
+    </plurals>
+    <string name="opens">Opens</string>
+    <string name="rename">Rename</string>
+    <string name="requires">Requires</string>
+    <plurals name="returns_to_locked">
+        <item quantity="one">Returns %1$s step to Locked</item>
+        <item quantity="other">Returns %1$s steps to Locked</item>
+    </plurals>
+    <string name="save_words">Save</string>
+    <string name="step_deleted_elsewhere">The step was deleted elsewhere.</string>
+    <plurals name="unlocks_steps">
+        <item quantity="one">Unlocks %1$s step</item>
+        <item quantity="other">Unlocks %1$s steps</item>
+    </plurals>
+    <string name="words_not_saved">Couldn’t save. Your words are still here.</string>
 </resources>

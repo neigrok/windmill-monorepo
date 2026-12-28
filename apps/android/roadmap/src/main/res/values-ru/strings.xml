@@ -372,4 +372,80 @@
     </plurals>
     <string name="yesterday">Вчера</string>
     <string name="your_first_step">Твой первый шаг</string>
+    <string name="added">Добавлено</string>
+    <string name="changed_to_elsewhere">Теперь здесь «%1$s». Сохрани ещё раз, чтобы остался твой текст.</string>
+    <plurals name="come_after_this">
+        <item quantity="one">%1$s идёт после этого</item>
+        <item quantity="few">%1$s идут после этого</item>
+        <item quantity="many">%1$s идут после этого</item>
+        <item quantity="other">%1$s идут после этого</item>
+    </plurals>
+    <plurals name="come_before_this">
+        <item quantity="one">%1$s идёт перед этим</item>
+        <item quantity="few">%1$s идут перед этим</item>
+        <item quantity="many">%1$s идут перед этим</item>
+        <item quantity="other">%1$s идут перед этим</item>
+    </plurals>
+    <string name="completed">Завершено</string>
+    <string name="delete_note">Удалить заметку</string>
+    <string name="delete_note_question">Удалить эту заметку?</string>
+    <string name="details">Сведения</string>
+    <string name="let_changes_go">Не сохранять</string>
+    <string name="let_changes_go_question">Не сохранять изменения?</string>
+    <string name="edit_details">Изменить сведения</string>
+    <string name="fold_steps">Свернуть</string>
+    <string name="history">История</string>
+    <string name="kind">Тип</string>
+    <string name="link_address">URL</string>
+    <string name="link_title">Название</string>
+    <string name="links">Ссылки</string>
+    <string name="make_a_link">Сделать ссылкой</string>
+    <string name="make_a_note">Сделать заметкой</string>
+    <string name="more">Ещё</string>
+    <plurals name="more_steps">
+        <item quantity="one">Ещё %1$s</item>
+        <item quantity="few">Ещё %1$s</item>
+        <item quantity="many">Ещё %1$s</item>
+        <item quantity="other">Ещё %1$s</item>
+    </plurals>
+    <string name="name">Название</string>
+    <string name="needs">Требует «%1$s»</string>
+    <plurals name="needs_steps">
+        <item quantity="one">Требует %1$s шаг</item>
+        <item quantity="few">Требует %1$s шага</item>
+        <item quantity="many">Требует %1$s шагов</item>
+        <item quantity="other">Требует %1$s шага</item>
+    </plurals>
+    <string name="new_link">Новая ссылка</string>
+    <string name="new_subtask">Новая подзадача</string>
+    <string name="no_address">Это не веб-адрес.</string>
+    <string name="none">Нет</string>
+    <string name="step_note">Заметка</string>
+    <string name="nothing_opens_link">Здесь нет приложения, которое откроет эту ссылку.</string>
+    <string name="only_you">Только ты</string>
+    <string name="opened">Открыл «%1$s»</string>
+    <plurals name="opened_steps">
+        <item quantity="one">Открыл %1$s шаг</item>
+        <item quantity="few">Открыл %1$s шага</item>
+        <item quantity="many">Открыл %1$s шагов</item>
+        <item quantity="other">Открыл %1$s шага</item>
+    </plurals>
+    <string name="opens">Открывает</string>
+    <string name="rename">Переименовать</string>
+    <string name="requires">Требует</string>
+    <plurals name="returns_to_locked">
+        <item quantity="one">Вернёт %1$s шаг в «Заблокировано»</item>
+        <item quantity="few">Вернёт %1$s шага в «Заблокировано»</item>
+        <item quantity="many">Вернёт %1$s шагов в «Заблокировано»</item>
+        <item quantity="other">Вернёт %1$s шага в «Заблокировано»</item>
+    </plurals>
+    <string name="save_words">Сохранить</string>
+    <string name="step_deleted_elsewhere">Шаг удалили в другом месте.</string>
+    <plurals name="unlocks_steps">
+        <item quantity="one">Откроет %1$s шаг</item>
+        <item quantity="few">Откроет %1$s шага</item>
+        <item quantity="many">Откроет %1$s шагов</item>
+        <item quantity="other">Откроет %1$s шага</item>
+    </plurals>
+    <string name="words_not_saved">Не удалось сохранить. Текст остаётся здесь.</string>
 </resources>
