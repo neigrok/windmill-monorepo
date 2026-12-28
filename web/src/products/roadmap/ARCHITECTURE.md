@@ -223,8 +223,9 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
   the snapshot's `pending`), the domain's `RoadmapAccount` reads them, and the open roadmap comes out as the room's tree data: present steps in authored order, each following what `FollowGraph` reads it follows through
   absent steps (D-5), a step's `opening` from the account's `openingsOf`, the kinds that own their hue (`LegendRead`),
   its name and `TreePlace` from where the account locates it, the owner's marks with the dates `RoadmapAccount.progress`
-  reads, the owner's workspace from the overlay, the guides above from `RoadmapAccount.guides` (`useRoomGuide` asks the
-  server nothing), and the switcher's and the sheet's list in the order of `RoadmapAccount.list`. A reader's roadmap is
+  reads, the owner's workspace from the overlay, the guides above from `RoadmapAccount.guides`, the roadmaps' alone
+  (`useRoomGuide` asks the server nothing), and the switcher's and the sheet's list in the order of `RoadmapAccount.list`;
+  `groupedList` gives the same rows in the person's folders and those in none. A reader's roadmap is
   read without its overlay: the room shows a reader the owner's marks. It decides nothing: a rule it would need belongs
   in `domain/`.
 - **Following.** Each publication of an observed scope is read once it has reached every observation; a roadmap whose
@@ -354,6 +355,12 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
     the domain's workspace actions and the note through a draft of it, opened on the note its field opened on and saved
     in place. Each such act is
     released at once, so the engine keeps no Undo of it.
+  - *Folders:* `session.folders` (`room/ReplicaFolders.js`) writes the person's folders from any surface that lists their
+    roadmaps, out of the Undo stack. Making, changing and filing answer the surface what the act answered or the domain's
+    refusal, which the surface says beside its field; a delete and an ungroup are held nine seconds, and `restore` within
+    the hold takes one back whole. `followRoadmaps` settles twins, the folders two devices made under one name, once the
+    device has read the whole list and again as it changes: silently, one settle at a time, and none after one the store
+    or the domain did not take.
   - *Gestures:* `dispatch(gesture)`, each one or more of the domain's acts. They are decided first over what
     the replica holds (`ReplicaSession.decide`, the kit runner's `decideAct` and gone check, each act on its own, before
     anything is written): a gesture the domain refuses is null, so the room shows that gesture's failure, and its refusal

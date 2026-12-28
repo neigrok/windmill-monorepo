@@ -12,7 +12,7 @@ import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner
 import { track as beacon } from '../../../telemetry/beacon.js';
 import { stagedMarks } from '../demo/demoStage.js';
 import { ClearLanding, landingOf } from '../domain/landing.js';
-import { Roadmap, RoadmapMeta } from '../domain/roadmaps.js';
+import { Folder, Roadmap, RoadmapMeta } from '../domain/roadmaps.js';
 import { RoadmapScopes } from '../domain/roadmapRules.js';
 import { HttpTreeRepository } from '../persistence/HttpTreeRepository.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
@@ -278,7 +278,8 @@ export class ReplicaReading {
   // roadmaps, `#/app`, Home's row; a reading of no roadmap): once the device can say what each is, as
   // `readEveryRoadmap` waits, and again after each change, the account's or, signed out, the browser's own, with the write
   // door open. Where the copy does not stand within the bound the list is unread (`onUnread`, with why, as `UNSHOWN` names
-  // it), and the reading lists it once the copy stands, however late; a copy that could not open leaves it unread.
+  // it), and the reading lists it once the copy stands, however late; a copy that could not open leaves it unread. As it
+  // lists them it settles the folders two devices made under one name, silently (`ReplicaFolders.settleTwins`).
   async followRoadmaps({ signal, onList, onUnread }) {
     const first = await standingEngine(this.session, signal, this.timers);
     if (signal.aborted || this.closed) return;
@@ -290,16 +291,27 @@ export class ReplicaReading {
     this.openWrites(false);
     await this.whenRead(signal, (roadmaps) => roadmaps.everyRoadmapRead);
     if (signal.aborted || this.closed) return;
-    this.listeners.add(() => onList(this.list()));
-    onList(this.list());
+    const show = () => {
+      this.writes.folders.settleTwins();
+      onList(this.list());
+    };
+    this.listeners.add(show);
+    show();
   }
 
   // The account's roadmaps as the switcher lists them, where the replica keeps them; null before the engine stands, when
   // the device cannot say which roadmaps are the person's.
   list() {
-    if (!this.engine) return null;
-    return this.roadmap().list(this.engine.getSnapshot().state === 'bound' ? 'account' : 'device');
+    return this.engine ? this.roadmap().list(this.place) : null;
   }
+
+  // The same roadmaps in their folders, and those in none (`ReplicaRoadmap.groupedList`); null as `list` is.
+  groupedList() {
+    return this.engine ? this.roadmap().groupedList(this.place) : null;
+  }
+
+  // Where the replica's roadmaps live: the account it is bound to, or this device.
+  get place() { return this.engine.getSnapshot().state === 'bound' ? 'account' : 'device'; }
 
   // The one thing to do next on the person's roadmaps, as Home's row says it; unread before the engine stands, as the list is.
   nextUp() {
@@ -395,13 +407,14 @@ export class ReplicaReading {
   roadmap() {
     const list = this.observe(RoadmapScopes.account);
     const listed = new Map(list.drawn.filter((record) => record.t === Roadmap.type).map((record) => [String(record.id), record]));
+    const folders = list.drawn.filter((record) => record.t === Folder.type);
     const ids = this.treeId === null || listed.has(this.treeId) ? [...listed.keys()] : [...new Set([...this.lineage(), ...listed.keys()])];
     const rows = this.engine.readDeviceRows('roadmap');
     const held = ids.map((id) => this.holding(id, listed.get(id) ?? null, Object.hasOwn(rows, RoadmapScopes.made(id))));
     const listRead = list.firstPullComplete && list.loaded;
-    if (this.last && this.last.listRead === listRead && this.last.held.length === held.length
-      && this.last.held.every((roadmap, index) => roadmap === held[index])) return this.last.roadmap;
-    this.last = { listRead, held, roadmap: new ReplicaRoadmap(this.engine.registry, this.treeId, held, { listRead }) };
+    const same = (before, now) => before.length === now.length && before.every((item, index) => item === now[index]);
+    if (this.last && this.last.listRead === listRead && same(this.last.held, held) && same(this.last.folders, folders)) return this.last.roadmap;
+    this.last = { listRead, held, folders, roadmap: new ReplicaRoadmap(this.engine.registry, this.treeId, held, { listRead, folders }) };
     return this.last.roadmap;
   }
 

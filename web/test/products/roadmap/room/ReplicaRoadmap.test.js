@@ -5,6 +5,7 @@ import { Harness } from '../../../platform/domain-kit/harness.js';
 import { readFileSync } from 'node:fs';
 import { roadmapRegistry, runRead } from '../domain/vectors.js';
 import { CreateRoadmap, CreateSubtree } from '../../../../src/products/roadmap/domain/roadmaps.js';
+import { CreateFolder } from '../../../../src/products/roadmap/domain/folders.js';
 import { CreateStep } from '../../../../src/products/roadmap/domain/steps.js';
 import { Complete, SetPointer } from '../../../../src/products/roadmap/domain/progress.js';
 import { RoadmapKind } from '../../../../src/products/roadmap/domain/kinds.js';
@@ -197,6 +198,35 @@ test('a roadmap opened from many places: what a step may open, a subtree under i
     assert.deepEqual({ work: waiting.account.trees.get(work.tree).read, pulling: waiting.openersOf(sail), unlisted: unlisted.openersOf(sail) },
       { work: 'unread', pulling: null, unlisted: null },
       'what a death takes is said once the device has read the list and every roadmap of the person’s, as one still in its first pull may hold a step that opens it');
+  } finally {
+    a.close();
+  }
+});
+
+test('the person’s list is grouped by folder, an empty one among them, with the loose roadmaps after; the room shows the roadmaps’ guides alone', async () => {
+  const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
+  try {
+    const { folder: work } = committed(await a.runner.runAct(new CreateFolder('Work', { guide: 'Ship weekly.' })));
+    const { folder: empty } = committed(await a.runner.runAct(new CreateFolder('Empty')));
+    const { tree: filed } = committed(await a.runner.runAct(new CreateRoadmap('My year', undefined, null, work)));
+    const { tree: loose } = committed(await a.runner.runAct(new CreateRoadmap('Learn to sail')));
+    for (const tree of [filed, loose]) for (const scope of [RoadmapScopes.tree(tree), RoadmapScopes.overlay(tree)]) a.observe(scope);
+    await a.sync();
+
+    const list = a.engine.observe(RoadmapScopes.account).getSnapshot().drawn;
+    const held = [filed, loose].map((id) => new HeldRoadmap({ id, record: list.find((record) => record.id === id),
+      tree: a.engine.observe(RoadmapScopes.tree(id)).getSnapshot().drawn }));
+    const replica = new ReplicaRoadmap(roadmapRegistry, filed, held, { folders: list.filter((record) => record.t === 'folder') });
+    const rows = new Map(replica.list('account').map((row) => [row.id, row]));
+
+    assert.deepEqual({ grouped: replica.groupedList('account'), read: replica.account.guides(filed), shown: replica.guides }, {
+      grouped: {
+        folders: [{ id: empty, name: 'Empty', guide: '', roadmaps: [] }, { id: work, name: 'Work', guide: 'Ship weekly.', roadmaps: [rows.get(filed)] }],
+        loose: [rows.get(loose)],
+      },
+      read: [{ folder: work, title: 'Work', text: 'Ship weekly.', own: true }],
+      shown: { guides: [] },
+    });
   } finally {
     a.close();
   }
