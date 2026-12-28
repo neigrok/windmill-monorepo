@@ -5,6 +5,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+device_coach = { path = "../coach" }
 device_kit = { path = "../kit" }
 product_gym = { path = "../../../products/crates/gym" }
 sync_core = { path = "../../../sync/crates/core" }

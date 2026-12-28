@@ -1,20 +1,31 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use product_gym::body::{BodyWeight, WeighIn};
-use product_gym::ids::{MovementId, RoutineId, SetId, WorkoutId};
+use product_gym::errors::IdError;
+use product_gym::ids::{
+    MovementId, NoteId, RoutineId, RoutineProposalId, SetId, ThreadId, WorkoutId, WorkoutProposalId,
+};
+use product_gym::intent::Named;
 use product_gym::movement::{
     Aliases, Equipment, LoadCount, MovementOverride, OwnMovement, Pattern, Step,
 };
+use product_gym::note::Note;
 use product_gym::plan::{Plan, PlanEntry, SetTarget, Targets};
+use product_gym::proposal::{
+    Diff, DiffLine, Door, LineChange, Proposal, ProposalSource, ProposalState, RoutineIntent,
+    RoutineProposal, WorkoutProposal,
+};
 use product_gym::routine::Routine;
 use product_gym::time::{Day, EpochMillis};
 use product_gym::values::{HeldLoad, Name, Reps, RestSeconds, Revision, SetNumber, TargetReps};
 use product_gym::workout::{ClosedBy, Finish, LoggedSet, NotedSet, Workout};
-use sync_core::id::ScopeRef;
+use sync_core::id::{RecordId, ScopeRef};
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::number::Number;
 use sync_core::record::Record;
 use sync_replica::errors::FrameFault;
+use sync_replica::model::references::RecordName;
 use sync_replica::queries::arguments::{ScopePart, ScopeType};
 use sync_replica::queries::undo_offers::UndoOffersQuery;
 use sync_replica::queries::view::ViewQuery;
@@ -36,6 +47,11 @@ impl GymScope {
     pub const MOVEMENT_OVERRIDE: &'static str = "exerciseName";
     pub const WORKOUT: &'static str = "session";
     pub const SET: &'static str = "set";
+    pub const NOTE: &'static str = "note";
+    pub const ROUTINE_PROPOSAL: &'static str = "proposal";
+    pub const WORKOUT_PROPOSAL: &'static str = "workoutProposal";
+    // What a routine was as Coach made it, under the routine's own id.
+    pub const ROUTINE_CREATION: &'static str = "routineCreation";
     // Keyed by its day.
     pub const WEIGH_IN: &'static str = "weighin";
     // One record, which goes by the name of its type.
@@ -76,6 +92,10 @@ impl GymScope {
 pub struct GymView(Arc<View>);
 
 impl GymView {
+    pub fn new(view: Arc<View>) -> GymView {
+        GymView(view)
+    }
+
     pub fn drawn(store: &mut LentStore<'_, '_>) -> Result<GymView, ReadError> {
         let gym = GymScope::new()?;
 
@@ -87,6 +107,32 @@ impl GymView {
         let stored = ViewQuery::new(ScopePart::Whole(gym.scope), ViewKind::Stored);
 
         Ok(GymView(Arc::new(store.read(&stored)?)))
+    }
+
+    // What stands under an id: one that was deleted is dead for good, and never one nobody had.
+    pub fn named<T>(
+        &self,
+        type_name: &'static str,
+        id: &str,
+        read: fn(&str, &StoredRecord<'_>) -> Result<T, Unreadable>,
+    ) -> Result<Named<T>, Unreadable> {
+        let name = RecordName::new(type_name, RecordId::named(id));
+
+        match self.0.record(&name) {
+            Some(record) if record.is_visible() => {
+                read(id, &StoredRecord::new(type_name, record)).map(Named::Alive)
+            }
+            Some(_) => Ok(Named::Dead),
+            None => Ok(Named::Unknown),
+        }
+    }
+
+    // The names of those of one type that it shows.
+    pub fn names(&self, type_name: &str) -> BTreeSet<RecordName> {
+        let shown = self.0.records().iter().filter(|shown| shown.is_visible());
+        let names = shown.map(|shown| shown.name()).filter(|name| name.type_name() == type_name);
+
+        names.cloned().collect()
     }
 
     // Those of one type, each read by its id.
@@ -117,6 +163,10 @@ pub struct HeldGym {
 }
 
 impl HeldGym {
+    pub fn new(drawn: GymView, stored: Option<GymView>) -> HeldGym {
+        HeldGym { drawn, stored }
+    }
+
     pub fn read(store: &mut LentStore<'_, '_>) -> Result<HeldGym, ReadError> {
         let gym = GymScope::new()?;
         let undoable = store.read(&UndoOffersQuery::new(gym.scope))?;
@@ -296,6 +346,119 @@ impl<'r> StoredRecord<'r> {
         ))
     }
 
+    pub fn note(id: &str, stored: &StoredRecord<'_>) -> Result<Note, Unreadable> {
+        let body = stored.word("body")?.unwrap_or_default().to_owned();
+        let order = stored.word("ord")?.unwrap_or_default().to_owned();
+
+        let id = NoteId::new(id).map_err(|_| stored.unreadable("id"))?;
+        let title = stored.required("title", stored.name("title")?)?;
+        Ok(Note::new(id, title, body, order))
+    }
+
+    pub fn routine_proposal(
+        id: &str,
+        stored: &StoredRecord<'_>,
+    ) -> Result<RoutineProposal, Unreadable> {
+        let intent = stored.word("intent")?;
+        let intent = RoutineIntent::all().into_iter().find(|known| Some(known.name()) == intent);
+
+        let proposed = RoutineProposal::new(
+            stored.required("routineId", stored.routine_id("routineId")?)?,
+            stored.required("intent", intent)?,
+            stored.required("proposedName", stored.name("proposedName")?)?,
+            stored.proposal(id, RoutineProposalId::new)?,
+        );
+        Ok(match stored.name("baseName")? {
+            Some(base_name) => proposed.with_base_name(base_name),
+            None => proposed,
+        })
+    }
+
+    pub fn workout_proposal(
+        id: &str,
+        stored: &StoredRecord<'_>,
+    ) -> Result<WorkoutProposal, Unreadable> {
+        let workout = stored.word("sessionId")?.and_then(|id| WorkoutId::new(id).ok());
+
+        Ok(WorkoutProposal::new(
+            stored.required("sessionId", workout)?,
+            stored.proposal(id, WorkoutProposalId::new)?,
+        ))
+    }
+
+    // None until the account has written it. It is told again as it stands.
+    pub fn routine_creation(
+        _: &str,
+        stored: &StoredRecord<'_>,
+    ) -> Result<Option<Json>, Unreadable> {
+        Ok(stored.value("snapshot").cloned())
+    }
+
+    // What a proposal is whatever it is over.
+    fn proposal<I: Clone + PartialEq>(
+        &self,
+        id: &str,
+        new_id: fn(&str) -> Result<I, IdError>,
+    ) -> Result<Proposal<I>, Unreadable> {
+        let id = new_id(id).map_err(|_| self.unreadable("id"))?;
+        let changes = self.value("changes").and_then(DiffLines::read);
+        let summary = self.word("summary")?.unwrap_or_default().to_owned();
+        let proposal = Proposal::new(id, self.required("changes", changes)?, self.source()?)
+            .with_summary(summary)
+            .with_state(self.proposal_state(new_id)?);
+
+        let proposal = match self.revision("baseRevision")? {
+            Some(revision) => proposal.with_base_revision(revision),
+            None => proposal,
+        };
+        let proposal = match self.value("changeCount") {
+            Some(count) => {
+                let count = count.as_number().and_then(Number::safe_count);
+                let count = count.and_then(|count| u32::try_from(count).ok());
+                proposal.with_change_count(self.required("changeCount", count)?)
+            }
+            None => proposal,
+        };
+        Ok(match self.instant("settledAt")? {
+            Some(settled_at) => proposal.with_settled_at(settled_at),
+            None => proposal,
+        })
+    }
+
+    fn source(&self) -> Result<ProposalSource, Unreadable> {
+        let door = self.word("door")?;
+        let door = Door::all().into_iter().find(|known| Some(known.name()) == door);
+        let thread = match self.word("threadId")? {
+            Some(thread) => Some(self.required("threadId", ThreadId::new(thread).ok())?),
+            None => None,
+        };
+
+        Ok(ProposalSource::new(
+            self.required("door", door)?,
+            self.word("connection")?.map(str::to_owned),
+            self.word("agent")?.map(str::to_owned),
+            thread,
+        ))
+    }
+
+    fn proposal_state<I>(
+        &self,
+        new_id: fn(&str) -> Result<I, IdError>,
+    ) -> Result<ProposalState<I>, Unreadable> {
+        let by = match self.word("supersededBy")? {
+            Some(by) => Some(self.required("supersededBy", new_id(by).ok())?),
+            None => None,
+        };
+
+        match self.word("state")? {
+            None | Some("pending") => Ok(ProposalState::Pending),
+            Some("applied") => Ok(ProposalState::Applied),
+            Some("dismissed") => Ok(ProposalState::Dismissed),
+            Some("superseded") => Ok(ProposalState::Superseded { by }),
+            Some(_) => Err(self.unreadable("state")),
+        }
+    }
+
     fn instant(&self, field: &'static str) -> Result<Option<EpochMillis>, Unreadable> {
         let Some(value) = self.value(field) else {
             return Ok(None);
@@ -462,24 +625,36 @@ impl PlanLines {
 
     pub fn written(lines: &[PlanEntry]) -> Json {
         let lines = lines.iter().map(|line| {
-            let mut entry = ObjectBuilder::new().str("exerciseId", line.movement().as_str());
-
-            if let Some(targets) = line.targets().sets() {
-                let sets = targets.iter().map(PlanLines::written_set).collect();
-                entry = entry.json("sets", Json::Array(sets));
-            }
-            if let Some(rest) = line.targets().rest() {
-                entry = entry.count("restSeconds", u64::from(rest.count()));
-            }
-
-            entry.object()
+            let entry = ObjectBuilder::new().str("exerciseId", line.movement().as_str());
+            PlanLines::with_targets(entry, line.targets()).object()
         });
 
         Json::Array(lines.collect())
     }
 
+    // What a line asks for, written into it.
+    pub fn with_targets(line: ObjectBuilder, targets: &Targets) -> ObjectBuilder {
+        let line = match targets.sets() {
+            Some(sets) => {
+                let sets = sets.iter().map(PlanLines::written_set).collect();
+                line.json("sets", Json::Array(sets))
+            }
+            None => line,
+        };
+
+        match targets.rest() {
+            Some(rest) => line.count("restSeconds", u64::from(rest.count())),
+            None => line,
+        }
+    }
+
     fn line(line: &Json) -> Option<PlanEntry> {
         let movement = MovementId::new(line.get("exerciseId")?.as_str()?).ok()?;
+
+        Some(PlanEntry::new(movement, PlanLines::targets(line)?))
+    }
+
+    fn targets(line: &Json) -> Option<Targets> {
         let sets = match line.get("sets") {
             Some(sets) => Some(PlanLines::sets(sets)?),
             None => None,
@@ -489,7 +664,7 @@ impl PlanLines {
             None => None,
         };
 
-        Some(PlanEntry::new(movement, Targets::new(sets, rest)))
+        Some(Targets::new(sets, rest))
     }
 
     pub fn sets(sets: &Json) -> Option<Vec<SetTarget>> {
@@ -520,5 +695,52 @@ impl PlanLines {
         }
 
         set.object()
+    }
+}
+
+// What a proposal would change, as its record holds it: every line it keeps, adds, sets otherwise or takes away.
+pub struct DiffLines;
+
+impl DiffLines {
+    pub fn read(lines: &Json) -> Option<Diff> {
+        let lines = lines.as_array()?.iter().map(DiffLines::line);
+
+        Some(Diff::held(lines.collect::<Option<Vec<DiffLine>>>()?))
+    }
+
+    pub fn written(changes: &Diff) -> Json {
+        let lines = changes.lines().iter().map(|line| DiffLines::written_line(line).object());
+
+        Json::Array(lines.collect())
+    }
+
+    pub fn written_line(line: &DiffLine) -> ObjectBuilder {
+        let written = ObjectBuilder::new()
+            .str("kind", line.change().name())
+            .str("exerciseId", line.movement().as_str());
+
+        let sides = [("before", line.before()), ("after", line.after())];
+        sides.into_iter().fold(written, |written, (side, targets)| match targets {
+            Some(targets) => {
+                let targets = PlanLines::with_targets(ObjectBuilder::new(), targets);
+                written.json(side, targets.object())
+            }
+            None => written,
+        })
+    }
+
+    fn line(line: &Json) -> Option<DiffLine> {
+        let kind = line.get("kind")?.as_str()?;
+        let side = |side: &str| match line.get(side) {
+            Some(targets) => PlanLines::targets(targets).map(Some),
+            None => Some(None),
+        };
+
+        Some(DiffLine::new(
+            LineChange::all().into_iter().find(|known| known.name() == kind)?,
+            MovementId::new(line.get("exerciseId")?.as_str()?).ok()?,
+            side("before")?,
+            side("after")?,
+        ))
     }
 }

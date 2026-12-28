@@ -2,6 +2,7 @@ pub mod acts;
 #[cfg(test)]
 mod cases;
 pub mod catalogue;
+pub mod coach;
 pub mod errors;
 pub mod gym;
 pub mod history;
