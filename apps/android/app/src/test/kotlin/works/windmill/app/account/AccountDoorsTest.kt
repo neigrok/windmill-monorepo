@@ -82,7 +82,7 @@ class AccountDoorsTest {
             "VERIFY_CODE HTTP 429",
             "AuthSignedIn(outcome=FAILED)",
         )
-        assertEquals(expected, names.map { it.substringAfterLast('.').substringBefore('@') })
+        assertEquals(expected, names.map { it.substringAfterLast('$').substringBefore('@') })
     }
 
     @Test
