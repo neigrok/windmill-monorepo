@@ -232,7 +232,7 @@ import XCTest
         let first = (round * kinds.count + turn + (asked["order"] == "new" ? 1 : 0)) % sides.count
         for (number, side) in (sides[first...] + sides[..<first]).enumerated() {
           let what = "\(kind), \(side.0)"
-          guard times[what, default: 0] < rounds else { continue }
+          guard times[what, default: 0] < (side.0 == "ends" ? rounds : Int(asked["beside"] ?? "") ?? rounds) else { continue }
           faults = side.1
           opened(days, film: "none", restores: filled, before: side.0 == "1.0")
           filled = true
