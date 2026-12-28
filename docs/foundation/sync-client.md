@@ -2196,7 +2196,8 @@ and it is a projection until step 9 of §12 builds the module.
   some 2,000 lines, 17 KB for each 1,000, spread over them with no one part that stands out. Its O2 and E, a sign-out's
   phases, the session and telemetry, brought it to 432.4 KB: 7.9 KB for some
   1,270 lines, 6 KB for each 1,000. That is past the budget. Step 6's A, the sender, brought it to 508.6 KB: 76.2 KB
-  for some 4,800 lines, 16 KB for each 1,000, with step 7 and the journal's part of an answer unwritten.
+  for some 4,800 lines, 16 KB for each 1,000, with step 7 and the journal's part of an answer unwritten. Step 5b,
+  one account change over several stores, brought it to 511.7 KB.
 - **The projection.** By the plan about 14,700 lines are still to write, 6,700 of step 4 and 8,000 of steps 5
   to 7b. At the replica's rate so far the whole module is about 540 KB, and at the rate of step 4's three
   pieces about 570: past the budget at either. One small piece is thin ground for a rate: the second stood at
