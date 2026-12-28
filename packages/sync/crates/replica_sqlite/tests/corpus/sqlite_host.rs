@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use sync_conformance::errors::HostError;
-use sync_conformance::replica::client_steps::{StepCall, StepHost, StepHosts};
+use sync_conformance::replica::client_steps::{StepCall, StepHost, StepHosts, VectorTerms};
 use sync_conformance::replica::probe_hooks::ProbeHooks;
 use sync_conformance::replica::shown::Shown;
 use sync_conformance::scratch_folder::ScratchFolder;
@@ -15,9 +15,9 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::call::{Call, Query, Request};
 use sync_replica::given::Given;
+use sync_replica::hooks::questions::ProductHooks;
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::value::Instance;
-use sync_replica::limits::Limits;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::outcome::{Decided, DecidedAnswer, Event, StoreChange, Telemetry};
 use sync_replica::queries::arguments::ScopePart;
@@ -35,6 +35,7 @@ use sync_replica_sqlite::file::StoreFile;
 // A phone's host in the proof: a store in a file, with the connection that writes it and one that only reads, and the instance each of its tabs holds between two calls.
 pub struct SqliteHost<'r> {
     replica: &'r Replica,
+    products: Arc<dyn ProductHooks>,
     writer: Writer,
     // A reading holds its connection for itself, and the runner lends a query its host.
     reader: RefCell<Reader>,
@@ -59,6 +60,7 @@ impl<'r> SqliteHost<'r> {
 
         Self {
             replica,
+            products: Arc::new(ProbeHooks),
             writer,
             reader: RefCell::new(reader),
             tabs: BTreeMap::new(),
@@ -68,6 +70,11 @@ impl<'r> SqliteHost<'r> {
             kept_views: Vec::new(),
             most_rounds: BTreeMap::new(),
         }
+    }
+
+    // The same host, whose products have these hooks in place of the probe's own.
+    pub fn with_products(self, products: Arc<dyn ProductHooks>) -> Self {
+        Self { products, ..self }
     }
 
     pub fn most_rounds(&self) -> &BTreeMap<&'static str, usize> {
@@ -153,7 +160,9 @@ impl StepHost for SqliteHost<'_> {
             let request = Request::decode(self.replica.registry(), call.name(), call.args(), given);
             let request = Call::new(request.map_err(HostError::Arguments)?);
 
-            let turn = self.writer.turn(self.replica).unwrap().with_products(&ProbeHooks);
+            let products = Arc::clone(&self.products);
+            let turn = self.writer.turn(self.replica).unwrap();
+            let turn = turn.with_products(products.as_ref());
             let mut rounds = Rounds::new(call.name());
             let decided = turn.decide(request, &NoBytes, &mut rounds).map_err(Self::told)?;
             if let Some(instance) = decided.instance() {
@@ -216,6 +225,7 @@ impl Entropy for NoBytes {
 // Each vector's host keeps its store in a file of its own, in one folder that goes with the last of them.
 pub struct SqliteHosts {
     replica: Replica,
+    products: Arc<dyn ProductHooks>,
     folder: Rc<ScratchFolder>,
 }
 
@@ -223,6 +233,7 @@ impl SqliteHosts {
     pub fn new(replica: Replica, folder: ScratchFolder) -> Self {
         Self {
             replica,
+            products: Arc::new(ProbeHooks),
             folder: Rc::new(folder),
         }
     }
@@ -230,12 +241,15 @@ impl SqliteHosts {
 
 impl StepHosts for SqliteHosts {
     fn open(&self) -> Box<dyn StepHost + '_> {
-        Box::new(SqliteHost::new(&self.replica, &self.folder.new_store()))
+        let host = SqliteHost::new(&self.replica, &self.folder.new_store());
+        Box::new(host.with_products(Arc::clone(&self.products)))
     }
 
-    fn shrunk(&self, limits: Limits) -> Box<dyn StepHosts> {
+    fn under(&self, terms: VectorTerms) -> Box<dyn StepHosts> {
+        let replica = self.replica.with_limits(terms.limits());
         Box::new(Self {
-            replica: self.replica.with_limits(limits),
+            replica: replica.with_hooks(terms.products().hooks()).unwrap(),
+            products: Arc::clone(terms.products()),
             folder: Rc::clone(&self.folder),
         })
     }

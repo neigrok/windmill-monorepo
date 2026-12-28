@@ -2,6 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::id::ProductName;
 use sync_core::json::Json;
+use sync_replica::hooks::answered_push::{
+    HeardResult, HeardResults, KeptRow, RenamedRecord, ResultEdits,
+};
 use sync_replica::hooks::questions::{Hook, Hooks, MetRows, ProductHooks, RowValues};
 
 // The probe's hooks, which every host of the proof answers with: a question comes only where its replica registered them. What a row says of itself decides, so the reference's own hooks are written the same way. A row holds work where its value says `work`, and ends with a sign-out where it says `ends`. Two racks that meet become one with the members of both, the account's where both have one; a picture is no hook's to merge.
@@ -51,5 +54,34 @@ impl ProductHooks for ProbeHooks {
 
     fn ending_rows(&self, _product: &ProductName, rows: &RowValues) -> BTreeSet<Box<str>> {
         Self::rows_that_say(rows, "ends")
+    }
+
+    fn push_result(
+        &self,
+        _product: &ProductName,
+        _result: &HeardResult,
+        _over: &HeardResults,
+    ) -> ResultEdits {
+        unreachable!("the probe hears a result by a vector's table alone")
+    }
+
+    fn renamed_row(
+        &self,
+        _product: &ProductName,
+        _renamed: &RenamedRecord,
+        _row_key: &str,
+        _value: &Json,
+    ) -> KeptRow {
+        unreachable!("the probe renames a row by a vector's table alone")
+    }
+
+    fn landed_row(
+        &self,
+        _product: &ProductName,
+        _row_key: &str,
+        _kept: &Json,
+        _moved: &Json,
+    ) -> Json {
+        unreachable!("the corpus has no hook that merges rows")
     }
 }

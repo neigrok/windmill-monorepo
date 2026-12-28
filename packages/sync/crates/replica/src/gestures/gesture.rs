@@ -13,7 +13,7 @@ use sync_core::order_key::OrderKey;
 use sync_core::record::Text;
 
 use crate::errors::FrameFault;
-use crate::gestures::command::{Command, Prediction};
+use crate::gestures::command::{Command, Prediction, Projection};
 use crate::model::references::RecordName;
 
 // What a change does to its record. A delete of a keyed record is a put that removes it, and a move is dropped at its anchor and writes the one field that places it.
@@ -470,6 +470,7 @@ impl Gesture<SaidChange> {
             "local",
             "predict",
             "retire",
+            "scopedPredict",
             "supersede",
         ];
         let no_opts = shape(
@@ -489,7 +490,13 @@ impl Gesture<SaidChange> {
             None => Ok(false),
         };
 
-        let command = Command::decode(registry, &scope, member("cmd"), member("predict"))?;
+        let command = Command::decode(
+            registry,
+            &scope,
+            member("cmd"),
+            member("predict"),
+            member("scopedPredict"),
+        )?;
 
         // A guard names one register of a record of the scope, whoever writes it. One listed twice guards once, where it was listed first.
         let no_guard = shape(
@@ -599,7 +606,7 @@ impl Gesture<SaidChange> {
         })
     }
 
-    // Every record it names: those it changes under an id it gives, those its command predicts, those it guards, and those it drops a change below. A commit reads these, and of the scope's other records only what an id or a place it is left to choose asks.
+    // Every record it names: those it changes under an id it gives, those its command predicts in its scope, those it guards, and those it drops a change below. A commit reads these, and of the scope's other records only what an id or a place it is left to choose asks.
     pub fn names(&self) -> BTreeSet<RecordName> {
         let changed = self.changes.iter().filter_map(|change| match &change.id {
             SaidId::Given(id) => Some(RecordName::new(change.type_decl.name(), id.clone())),
@@ -611,8 +618,12 @@ impl Gesture<SaidChange> {
         });
         let predictions = self.command.iter().flat_map(Command::predictions);
         let predicted = predictions.map(Prediction::name).cloned();
+        let projections = self.command.iter().filter_map(Command::projections).flatten();
+        let own = projections.filter(|projection| *projection.scope() == self.scope);
+        let projected = own.flat_map(Projection::names);
         let guarded = self.guarded.iter().map(|(name, _)| name.clone());
 
+        let predicted = predicted.chain(projected);
         changed.chain(dropped_below).chain(predicted).chain(guarded).collect()
     }
 
@@ -658,6 +669,12 @@ impl<C> Gesture<C> {
     // The command it calls, with what that predicts; none of a gesture that only changes records.
     pub fn command(&self) -> Option<&Command> {
         self.command.as_ref()
+    }
+
+    // What its command is expected to leave in each other scope than its own.
+    pub fn elsewhere(&self) -> Vec<&Projection> {
+        let projections = self.command.iter().filter_map(Command::projections).flatten();
+        projections.filter(|projection| *projection.scope() != self.scope).collect()
     }
 
     // The registers it is held to, each a record's name and a lattice field of its type, in the order they were listed.
@@ -765,7 +782,7 @@ mod tests {
         // Its opts: a member this build does not read, a flag that is none, an id that is no string, and guards that are no list or say more than a register's name.
         let opts = |opts: &str| faulted("self/probe", renamed, opts);
         let opted = [
-            opts(r#"{"scopedPredict":[]}"#),
+            opts(r#"{"capture":"probe.capture"}"#),
             opts(r#"{"atomic":1}"#),
             opts(r#"{"hold":"yes"}"#),
             opts(r#"{"gestureId":7}"#),
@@ -786,7 +803,7 @@ mod tests {
             ]
         );
 
-        // The command it calls: one that says more than a name and arguments, one that predicts in other scopes, a prediction of no command, and predictions that are no list, that change what is no record of the scope, or that number what is no serial.
+        // The command it calls: one that says more than a name and arguments, a prediction of no command, and predictions that are no list, that change what is no record of the scope, or that number what is no serial.
         let calls = [
             opts(r#"{"cmd":{"name":"probe.end","args":{},"scope":"self/probe"}}"#),
             opts(r#"{"predict":[]}"#),
@@ -808,6 +825,44 @@ mod tests {
                 Some("args.opts.predict.t"),
                 Some("args.opts.predict.id"),
                 Some("args.opts.predict.v"),
+            ]
+        );
+
+        // What it calls may write in several scopes: predictions there of no command, or of one that writes in its own alone, some of each kind, a scope the registry does not hold or without its predictions, a type the command declares none of, and a record predicted twice in one scope that two lists name.
+        let branch = |opted: &str| {
+            let cmd = r#"{"name":"probe.branch","args":{}}"#;
+            opts(&format!(r#"{{"cmd":{cmd},{opted}}}"#))
+        };
+        let created = r#"{"op":"create","t":"board","id":"b_00000002"}"#;
+        let scoped = [
+            opts(r#"{"scopedPredict":[]}"#),
+            opts(r#"{"cmd":{"name":"probe.end","args":{}},"scopedPredict":[]}"#),
+            branch(&format!(
+                r#""predict":[{created}],"scopedPredict":[{{"scope":"self/probe","changes":[]}}]"#
+            )),
+            branch(r#""scopedPredict":{}"#),
+            branch(r#""scopedPredict":[{"scope":"tree/oak","changes":[]}]"#),
+            branch(r#""scopedPredict":[{"scope":"tree/b_00000001"}]"#),
+            branch(
+                r#""scopedPredict":[{"scope":"self/probe","changes":[{"op":"create","t":"card","id":"card0002"}]}]"#,
+            ),
+            branch(&format!(
+                r#""scopedPredict":[{{"scope":"self/probe","changes":[{created}]}},{{"scope":"self/probe","changes":[{created}]}}]"#
+            )),
+            branch(&format!(r#""predict":[{created}],"scopedPredict":[]"#)),
+        ];
+        assert_eq!(
+            scoped,
+            [
+                Some("args.opts.scopedPredict"),
+                Some("args.opts.scopedPredict"),
+                Some("args.opts.scopedPredict"),
+                Some("args.opts.scopedPredict"),
+                Some("args.opts.scopedPredict"),
+                Some("args.opts.scopedPredict"),
+                Some("args.opts.scopedPredict.t"),
+                Some("args.opts.scopedPredict.id"),
+                None,
             ]
         );
 

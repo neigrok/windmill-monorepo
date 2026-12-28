@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use sync_core::id::{GestureId, ReplicaId};
 use sync_core::jcs::Canonical;
@@ -7,9 +8,9 @@ use sync_replica::call::{Call, Query, Request};
 use sync_replica::decisions::seed_device::SeedDevice;
 use sync_replica::errors::AnswerError;
 use sync_replica::given::Given;
+use sync_replica::hooks::questions::ProductHooks;
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::value::Instance;
-use sync_replica::limits::Limits;
 use sync_replica::model::device::Device;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::outcome::{
@@ -23,13 +24,14 @@ use sync_replica::store::key::Key;
 use sync_replica::store::slice::{Answered, Slice};
 
 use crate::errors::HostError;
-use crate::replica::client_steps::{StepCall, StepHost, StepHosts, starting_actor};
+use crate::replica::client_steps::{StepCall, StepHost, StepHosts, VectorTerms, starting_actor};
 use crate::replica::memory_store::MemoryStore;
 use crate::replica::probe_hooks::ProbeHooks;
 
 // A host in memory that makes the replica's calls themselves, as a phone's does: one store, the instance each of its tabs holds between two calls, and the loop every host runs for a call.
 pub struct MemoryHost<'r> {
     replica: &'r Replica,
+    products: Arc<dyn ProductHooks>,
     store: MemoryStore,
     // Each tab's instance by the actor its engine started with. A tab that never asked has one that only started.
     tabs: BTreeMap<EngineActor, Instance>,
@@ -47,6 +49,7 @@ impl<'r> MemoryHost<'r> {
     pub fn new(replica: &'r Replica) -> Self {
         Self {
             replica,
+            products: Arc::new(ProbeHooks),
             store: MemoryStore::new(),
             tabs: BTreeMap::new(),
             events: Vec::new(),
@@ -54,6 +57,11 @@ impl<'r> MemoryHost<'r> {
             most_rounds: BTreeMap::new(),
             changes: Vec::new(),
         }
+    }
+
+    // The same host, whose products have these hooks in place of the probe's own.
+    pub fn with_products(self, products: Arc<dyn ProductHooks>) -> Self {
+        Self { products, ..self }
     }
 
     // A host over a store as another left it: what a process finds that opens a store again, with no instance of the one before.
@@ -107,8 +115,8 @@ impl<'r> MemoryHost<'r> {
                     }
 
                     if let Some(question) = lacks.question() {
-                        rounds.ask(question.hook())?;
-                        call = call.with_hook_answer(question.answered_by(&ProbeHooks));
+                        rounds.ask(question)?;
+                        call = call.with_hook_answer(question.answered_by(self.products.as_ref()));
                         loaded = read;
                         continue;
                     }
@@ -278,7 +286,37 @@ impl StepHosts for Replica {
         Box::new(MemoryHost::new(self))
     }
 
-    fn shrunk(&self, limits: Limits) -> Box<dyn StepHosts> {
-        Box::new(self.with_limits(limits))
+    fn under(&self, terms: VectorTerms) -> Box<dyn StepHosts> {
+        Box::new(HostsUnderTerms::new(self, terms))
+    }
+}
+
+// The hosts of a vector that says something of its own.
+struct HostsUnderTerms {
+    replica: Replica,
+    products: Arc<dyn ProductHooks>,
+}
+
+impl HostsUnderTerms {
+    fn new(replica: &Replica, terms: VectorTerms) -> Self {
+        let replica = replica.with_limits(terms.limits());
+        let Ok(replica) = replica.with_hooks(terms.products().hooks()) else {
+            unreachable!("a vector's hooks read kinds the probe declares");
+        };
+        Self {
+            replica,
+            products: Arc::clone(terms.products()),
+        }
+    }
+}
+
+impl StepHosts for HostsUnderTerms {
+    fn open(&self) -> Box<dyn StepHost + '_> {
+        let host = MemoryHost::new(&self.replica);
+        Box::new(host.with_products(Arc::clone(&self.products)))
+    }
+
+    fn under(&self, terms: VectorTerms) -> Box<dyn StepHosts> {
+        Box::new(Self::new(&self.replica, terms))
     }
 }

@@ -66,6 +66,7 @@ impl<'w> WriteMap<'w> {
 
         self.refuse_merged(work, reader)?;
         self.rename(work)?;
+        work.rename_rows(reader, self.command.intent().scope(), &self.moved())?;
         self.follow_births(work);
         self.hold_targets(work);
         match self.command.is_scoped() {
@@ -224,6 +225,22 @@ impl<'w> WriteMap<'w> {
         }
 
         Ok(())
+    }
+
+    // The ids the answer moved, the joins first, which a product's rows follow as the queue does.
+    fn moved(&self) -> Vec<Mapping> {
+        let scope = self.command.intent().scope();
+        let moved = |is_replayed: bool| {
+            let records =
+                self.records.iter().filter(move |it| it.previous.is_some() == is_replayed);
+            records.filter_map(move |resolved| {
+                let known = resolved.previous.as_ref().map(WriteTarget::name);
+                let from = known.unwrap_or_else(|| resolved.source.clone());
+                let id = resolved.mapped.id().clone();
+                (from.id() != &id).then(|| Mapping::new(from, id, scope.clone()))
+            })
+        };
+        moved(false).chain(moved(true)).collect()
     }
 
     // A record the server made again has another birth: what later entries carry of the one before takes it.

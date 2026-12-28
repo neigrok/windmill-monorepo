@@ -1,13 +1,20 @@
+use std::fs;
+
 use sync_conformance::errors::HostError;
-use sync_conformance::probe::load_probe_registry;
+use sync_conformance::probe::{PROBE_REGISTRY, load_probe_registry};
 use sync_conformance::replica::client_steps::{StepCall, StepHost, starting_actor};
+use sync_conformance::replica::door_host::{DoorHost, DoorOutcome};
 use sync_conformance::replica::memory_host::MemoryHost;
+use sync_core::id::ReplicaId;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
+use sync_core::stamp::Actor;
 use sync_replica::call::Heard;
 use sync_replica::clock::ClockReading;
+use sync_replica::door::Door;
 use sync_replica::errors::Refusal;
 use sync_replica::heard::sender::SenderWord;
+use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::sender::ServerAsk;
 use sync_replica::outcome::Decided;
 use sync_replica::replica::Replica;
@@ -266,4 +273,208 @@ fn a_sender_asks_for_a_hello_first_and_then_for_a_push_no_earlier_than_its_serve
         Canonical::new(&Json::Null)
     );
     assert_eq!(decided.next().ask(), Some(ServerAsk::Push { at: 3100 }));
+}
+
+// What a command does is known only once it is answered, so what John Doe made after it waits.
+#[test]
+fn what_was_made_after_a_command_waits_until_the_command_is_answered() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let start = r#"{"localId":"g2/0","gestureId":"g2","scope":"self/probe","state":"ready","commitOrder":2,
+                    "lineage":"John Doe","releaseAt":0,"stamp":"1000:0:r_aaaaaaaaaaaa",
+                    "intent":{"scope":"self/probe","gestureId":"g2",
+                              "cmd":{"name":"probe.start","args":{"id":"run00009","startedAt":1000}}}}"#;
+    let entries = [
+        entry(1, "ready", "card0001", true),
+        start.to_string(),
+        entry(3, "ready", "card0003", true),
+    ];
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&johns(&entries))).unwrap();
+
+    let first = push(&mut host, 1).unwrap();
+    let again = push(&mut host, 2).unwrap();
+    while answer(&mut host, 200, &taken(2), 3).unwrap().next().again() {}
+    let after = push(&mut host, 4).unwrap();
+
+    let both = [(1, "g1".to_string()), (2, "g2".to_string())];
+    assert_eq!(carried(&first), both);
+    assert_eq!(carried(&again), both);
+    assert_eq!(carried(&after), [(3, "g3".to_string())]);
+}
+
+// The end of a run waits behind its start, which John Doe may still take back, and what he made after the end waits with it: once the end is answered it may read otherwise.
+#[test]
+fn what_was_made_after_a_command_that_waits_itself_waits_with_it() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let command = |order: u64, state: &str, release_at: u64, cmd: &str| {
+        format!(
+            r#"{{"localId":"g{order}/0","gestureId":"g{order}","scope":"self/probe","state":"{state}","commitOrder":{order},
+                 "lineage":"John Doe","releaseAt":{release_at},"stamp":"1000:0:r_aaaaaaaaaaaa",
+                 "intent":{{"scope":"self/probe","gestureId":"g{order}","cmd":{cmd}}},
+                 "predict":[{{"t":"run","id":"run00009","born":"1000:0:r_aaaaaaaaaaaa","life":["alive","1000:0:r_aaaaaaaaaaaa"]}}]}}"#
+        )
+    };
+    let start = r#"{"name":"probe.start","args":{"id":"run00009","startedAt":1000}}"#;
+    let end = r#"{"name":"probe.end","args":{"runId":"run00009","endedAt":2000}}"#;
+    let entries = [
+        command(1, "held", 9000, start),
+        command(2, "ready", 0, end),
+        entry(3, "ready", "card0003", true),
+    ];
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&johns(&entries))).unwrap();
+
+    assert_eq!(push(&mut host, 1), None);
+    assert_eq!(queued(&host, "ready"), 2);
+}
+
+// The server took a card, was restored to a copy from before it, and took the next card since. Whether it still holds the first nobody can say, so nothing of its answer counts and both go again under a new id.
+#[test]
+fn a_restored_server_is_sent_again_what_it_took_before_and_what_it_takes_now() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&johns(&new_cards(1..=2)))).unwrap();
+    let first = StepCall::push(&json(r#"{"limit":1}"#), starting_actor(), at(1));
+    host.decide_step(&first, None).unwrap();
+    while answer(&mut host, 200, &taken(1), 2).unwrap().next().again() {}
+    assert_eq!(queued(&host, "acked"), 1);
+    push(&mut host, 3).unwrap();
+
+    let restored = taken(2).replace("ep-1", "ep-2");
+    let minted = [ReplicaId::new("rp_000000000000000000000000000000b2").unwrap()];
+    let actors = [EngineActor::new(Actor::new("r_bbbbbbbbbbbb").unwrap()).unwrap()];
+    let step = json(&format!(
+        r#"{{"response":{{"status":200,"body":{restored}}}}}"#
+    ));
+    let answered =
+        StepCall::push_response(&step, starting_actor(), at(4), &minted, &actors, &[0; 8]);
+    while host.decide_step(&answered, None).unwrap().next().again() {}
+
+    let again = [(1, "g1".to_string()), (2, "g2".to_string())];
+    let request = StepCall::push(&json("{}"), starting_actor(), at(5));
+    let request = host.decide_step(&request, None).unwrap();
+    let request = json(request.answer().unwrap().canonical().as_str());
+    assert_eq!(carried(&request), again);
+    assert_eq!(
+        request.get("replica").unwrap().as_str(),
+        Some("rp_000000000000000000000000000000b2")
+    );
+}
+
+// A release of the server that calls every push malformed is taken at its word, as the law says: each push is halved until one entry goes alone, that one ends refused, and the next push begins whole again, none waiting for the one before. In the end nothing waits, and all John Doe wrote stands in his notices: the title he gave a card later beside the card.
+#[test]
+fn a_server_that_takes_no_push_leaves_every_word_in_the_notices() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let mut entries = new_cards(1..=4);
+    entries.push(entry(5, "ready", "card0001", false));
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&johns(&entries))).unwrap();
+
+    let mut sent = Vec::new();
+    while let Some(body) = push(&mut host, 1) {
+        sent.push(carried(&body).len());
+        let refused = answer(&mut host, 400, r#"{"error":"malformed"}"#, 1).unwrap();
+        let next = refused.next().ask();
+        assert_eq!(next, Some(ServerAsk::Push { at: 0 }));
+    }
+
+    assert_eq!(sent, [5, 3, 2, 1, 3, 2, 1, 2, 1, 1]);
+    let device = json(host.query(&StepCall::device()).unwrap().as_str());
+    let johns = &device.get("replicas").unwrap().as_array().unwrap()[0];
+    assert!(johns.get("outbox").is_none_or(|outbox| outbox.as_array().unwrap().is_empty()));
+    let notices = johns.get("notices").unwrap().as_array().unwrap().iter();
+    let told: Vec<(&str, Vec<String>)> = notices
+        .map(|notice| {
+            let said = Canonical::new(notice).into_string();
+            let titles = (1..=5).map(|order| format!("Task {order}"));
+            let titles = titles.filter(|title| said.contains(title));
+            (
+                notice.get("code").unwrap().as_str().unwrap(),
+                titles.collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            ("invalid", vec!["Task 1".to_string(), "Task 5".to_string()]),
+            ("invalid", vec!["Task 2".to_string()]),
+            ("invalid", vec!["Task 3".to_string()]),
+            ("invalid", vec!["Task 4".to_string()]),
+        ]
+    );
+}
+
+// A person's words are in a card's title, its id, a run's label and what a server says of them. However a push goes, no word of theirs is in what a host may log: the first frame of an outcome, an error's text, an event or telemetry.
+#[test]
+fn nothing_a_host_may_log_of_a_push_and_its_answers_holds_what_a_person_wrote() {
+    let door = Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap();
+    let card = entry(1, "ready", "card_canary1", true).replace("Task 1", "canary");
+    let start = r#"{"localId":"g2/0","gestureId":"g2","scope":"self/probe","state":"ready","commitOrder":2,
+                    "lineage":"John Doe","releaseAt":0,"stamp":"1000:0:r_aaaaaaaaaaaa",
+                    "intent":{"scope":"self/probe","gestureId":"g2",
+                              "cmd":{"name":"probe.start","args":{"id":"run_canary1","startedAt":1000,"label":"canary"}}}}"#;
+    let refusal = r#"{"n":1,"s":"refused","code":"cap","detail":{"note":"canary"}}"#;
+    let refused = taken(2).replace(r#"{"n":1,"s":"ok","seq":1}"#, refusal);
+    let answers = [
+        (200, taken(2)),
+        (200, refused.clone()),
+        (200, refused.replace(r#""cap""#, r#""canary""#)),
+        (200, taken(2).replace("John Doe", "canary")),
+        (200, taken(2).replace("ep-1", "canary")),
+        (200, taken(2).replace(r#""seq":2"#, r#""seq":"canary""#)),
+        (200, r#"{"canary":"canary"}"#.to_string()),
+        (400, r#"{"error":"canary"}"#.to_string()),
+        (
+            409,
+            r#"{"as":"John Doe","epoch":"ep-1","error":"canary"}"#.to_string(),
+        ),
+        (
+            409,
+            r#"{"as":"John Doe","epoch":"ep-1","error":"replica-forked"}"#.to_string(),
+        ),
+        (503, r#"{"error":"canary"}"#.to_string()),
+    ];
+
+    let mut heard = 0;
+    for (status, body) in answers {
+        let mut host = DoorHost::new(&door);
+        let device = johns(&[card.clone(), start.to_string()]);
+        host.request(&StepCall::seed_device(&device)).unwrap();
+        let answer = json(&format!(
+            r#"{{"response":{{"status":{status},"body":{body}}}}}"#
+        ));
+        let minted = [ReplicaId::new("rp_000000000000000000000000000000b2").unwrap()];
+        let actors = [EngineActor::new(Actor::new("r_bbbbbbbbbbbb").unwrap()).unwrap()];
+        let push = StepCall::push(&json("{}"), starting_actor(), at(1));
+        let answered =
+            StepCall::push_response(&answer, starting_actor(), at(2), &minted, &actors, &[0; 8]);
+
+        let mut said: Vec<String> = Vec::new();
+        for call in [&push, &answered, &answered] {
+            let mut crossing = host.crossing(call);
+            loop {
+                let outcome = door.decide(&crossing.frames());
+                let first = outcome.frames().unwrap()[0].to_vec();
+                said.push(String::from_utf8(first).unwrap());
+                let outcome = DoorOutcome::new(&outcome).unwrap();
+                if outcome.text("outcome").unwrap() != "lacks" {
+                    break;
+                }
+                for (selection, asked) in outcome.rows().unwrap() {
+                    crossing.load(selection, &host.store().load(&asked));
+                }
+            }
+
+            let ended = host.decide(host.crossing(call));
+            said.extend(ended.err().map(|error| error.to_string()));
+        }
+        said.extend(host.events().iter().map(|event| event.as_str().to_string()));
+        said.extend(host.telemetry().iter().map(|word| word.as_str().to_string()));
+
+        heard += said.len();
+        let spoken = said.iter().find(|said| said.contains("canary"));
+        assert_eq!(spoken, None, "after {status} {body}");
+    }
+    assert_ne!(heard, 0);
 }

@@ -91,6 +91,7 @@ journal -> model
 journal -> store
 journal -> errors
 sender -> queue
+sender -> hooks
 sender -> journal
 sender -> instance
 sender -> outcome

@@ -218,6 +218,9 @@ impl Call {
         let request = match self.request {
             Request::SignIn(sign_in) => Request::SignIn(sign_in.with_hook_answer(answer)),
             Request::SignOut(sign_out) => Request::SignOut(sign_out.with_hook_answer(answer)),
+            Request::PushResponse(response) => {
+                Request::PushResponse(Box::new(response.with_hook_answer(answer)))
+            }
             request @ (Request::SeedDevice(_)
             | Request::Subscribe(_)
             | Request::Commit(_)
@@ -238,7 +241,6 @@ impl Call {
             | Request::Reidentify(_)
             | Request::EpochChange(_)
             | Request::Push(_)
-            | Request::PushResponse(_)
             | Request::Hello(_)) => request,
         };
         Self::new(request)

@@ -82,7 +82,7 @@ fn every_claimed_vector_is_run_by_each_kind_of_host() {
     let through_the_door = LEDGER.step(&corpus, &door).unwrap();
 
     let vectors: usize = claimed.values().map(BTreeSet::len).sum();
-    assert_eq!((claimed.len(), vectors), (26, 373));
+    assert_eq!((claimed.len(), vectors), (27, 403));
     assert_eq!(by_calls.answered(), claimed);
     assert_eq!(through_the_door.answered(), claimed);
 }
@@ -234,6 +234,8 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         "a sprout whose step is not a string throws before any change · unreadable frame 0, shape at args.opts.cmd",
         "a predicted parent without its tree throws before any change · unreadable frame 0, shape at args.opts.predict.f",
         "a predicted parent naming no board id throws before any change · unreadable frame 0, shape at args.opts.predict.f",
+        "invalid scoped prediction shape 0 leaves no partial entry · unreadable frame 0, shape at args.opts.scopedPredict",
+        "invalid scoped prediction shape 1 leaves no partial entry · malformed, nul",
         "invalid continuation 0 changes neither offset nor ACK state · unread-answer, with no reason",
         "invalid continuation 5 changes neither offset nor ACK state · unread-answer, with no reason",
         "invalid continuation 2 changes neither offset nor ACK state · unread-answer, with no reason",
