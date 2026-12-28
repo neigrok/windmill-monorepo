@@ -71,7 +71,7 @@ impl Process {
                 let whose = journal.store().read(WhoseItIs).unwrap().into_parts().0;
                 let moment = ClockReading::new(1_800_000_000_000, 0, "first boot");
                 let page = WritePage {
-                    day: "2026-01-03",
+                    day: "2026-01-03".to_owned(),
                     is_held: false,
                 };
                 journal.store().write(WritePlan::new(whose, moment), page).unwrap();
@@ -121,7 +121,7 @@ fn phone_with_unsent_work(folder: &Folder, services: &Services) {
     let whose = journal.store().read(WhoseItIs).unwrap().into_parts().0;
     let moment = ClockReading::new(1_800_000_000_000, 0, "first boot");
     let page = WritePage {
-        day: "2026-01-02",
+        day: "2026-01-02".to_owned(),
         is_held: false,
     };
     journal.store().write(WritePlan::new(whose, moment), page).unwrap();
@@ -309,7 +309,7 @@ fn nothing_is_held_any_more_once_somebody_asks_to_leave() {
     let whose = journal.store().read(WhoseItIs).unwrap().into_parts().0;
     let moment = ClockReading::new(1_800_000_000_000, 0, "first boot");
     let page = WritePage {
-        day: "2026-01-02",
+        day: "2026-01-02".to_owned(),
         is_held: true,
     };
     journal.store().write(WritePlan::new(whose, moment), page).unwrap();
