@@ -263,7 +263,10 @@ impl StoreSync {
             stepped = self.adopt(&next, stepped);
         }
 
+        // What was ordered so far is carried out whatever becomes of the turn that follows, which may have to be made again.
         stepped = self.keep_socket(&due, now, stepped)?;
+        self.owed = mem::take(&mut self.owed).followed_by(mem::take(&mut stepped));
+
         if let Some((opened_under, message)) = self.live.message() {
             let framed = now.engine.decide(now.framed(opened_under, message));
             return self.framed(framed, stepped);
