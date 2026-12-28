@@ -40,7 +40,7 @@ impl RequestWait {
     }
 
     // How long a sleep is after so many failures, drawn below a bound that doubles with each up to a ceiling.
-    fn sleep(failures: u32, ceiling: Duration, drawn: [u8; Self::DRAWS]) -> u64 {
+    pub(crate) fn sleep(failures: u32, ceiling: Duration, drawn: [u8; Self::DRAWS]) -> u64 {
         let doubled = BACKOFF_BASE.saturating_mul(2_u32.saturating_pow(failures));
         let bound = doubled.min(ceiling).as_millis();
         let slept = (u128::from(u64::from_be_bytes(drawn)) * bound) >> u64::BITS;
@@ -62,6 +62,11 @@ impl RequestWait {
             lone_refusals: 0,
             ..self
         }
+    }
+
+    // The instant the server asked not to be asked before.
+    pub fn floor(&self) -> u64 {
+        self.floor
     }
 
     // How much of what the server asked for is left.

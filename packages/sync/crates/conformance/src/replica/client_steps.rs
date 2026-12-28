@@ -30,6 +30,7 @@ use sync_replica::decisions::lifecycle::hear_session::HearSession;
 use sync_replica::decisions::lifecycle::reidentify::Reidentify;
 use sync_replica::decisions::lifecycle::sign_in::SignIn;
 use sync_replica::decisions::lifecycle::sign_out::SignOut;
+use sync_replica::decisions::puller::frame::Frame;
 use sync_replica::decisions::puller::pull::Pull;
 use sync_replica::decisions::puller::pull_response::PullResponse;
 use sync_replica::decisions::puller::reconcile::Reconcile;
@@ -687,6 +688,18 @@ impl StepCall {
     pub fn unsubscribe(scope: &OpenScope, tab: EngineActor) -> Self {
         let args = ObjectBuilder::new().str("scope", &scope.scope().to_string());
         Self::new(Reconcile::UNSUBSCRIBE, args.object()).with_tab(tab)
+    }
+
+    // The corpus's `frame` step: a message of the live socket, as the bytes of its canonical form. The corpus opens no socket, so it says no binding.
+    pub fn frame(step: &Json, tab: EngineActor, moment: ClockReading, drawn: &[u8]) -> Self {
+        let args = ObjectBuilder::new().str("appVersion", Self::app_version(step));
+        let frame = Canonical::new(step.get("frame").unwrap_or(&Json::Null));
+        Self {
+            moment: Some(moment),
+            draws: Some(drawn.to_vec()),
+            body: Some(frame.into_string().into_bytes()),
+            ..Self::new(Frame::NAME, args.object()).with_tab(tab)
+        }
     }
 
     // The corpus's `hello` step: the server's answer to a hello.
@@ -1419,13 +1432,14 @@ impl<'h> StepRunner<'h> {
                     let set = StepCall::subscriptions().with_tab(tab);
                     parsed(host.query(&set).map_err(failed)?)?
                 }
-                Some(op @ ("pushResponse" | "pullResponse" | "hello")) => {
+                Some(op @ ("pushResponse" | "pullResponse" | "hello" | "frame")) => {
                     let mut given_ids: Vec<ReplicaId> = Vec::new();
                     let mut given_actors: Vec<EngineActor> = Vec::new();
                     let mut drawn: Vec<u8> = Vec::new();
                     let ended = loop {
                         let ended = host.request(&match op {
                             "hello" => StepCall::hello(step, tab, &moment, &drawn),
+                            "frame" => StepCall::frame(step, tab, moment.clone(), &drawn),
                             "pullResponse" => StepCall::pull_response(
                                 step,
                                 tab,

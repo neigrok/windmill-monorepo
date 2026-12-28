@@ -695,20 +695,23 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     which a host holds whole between two calls and never reads; its one form is canonical JSON with no version,
     and `Instance::decode` answers none for anything this build did not write. `actor` holds `EngineActor`, the
     actor an instance bears, which is any actor but the server's: none is made of `srv`, so no instance bears it.
-    `presence` holds `Presence`, what the host last reported of who is before the engine: so far whether anybody
-    is, as it was said to the start. `open` holds `OpenScope`, a tree or an overlay, made from a scope in one
+    `presence` holds `Presence`, what the host last reported of who is before the engine: whether anybody
+    is. `open` holds `OpenScope`, a tree or an overlay, made from a scope in one
     place, so that nothing which takes one meets a product's scope; `TabId`; and `Open`, this tab's scopes in the
     order it opened them, each with the count of its holders, and what each other tab last said it holds. `sender`
     holds `Sender`, what sending knows between two calls: whether it awaits a hello, its `RequestWait`, the halved
     limit, a `RegistryStop` and `PushOut`, the push that is out and how far its answer is taken. `puller` holds
     `Puller`, what pulling knows: the scopes wanted and those that wait for their record's create, the set as last
     reconciled, its own `RequestWait`, `PullFaults`, and `PullOut`, the pull that is out, with the place its answer is
-    taken to (`PullPlace`) and what became of each page (`PageOutcome`). `request_wait` holds the wait both share.
+    taken to (`PullPlace`) and what became of each page (`PageOutcome`). `request_wait` holds the wait both share. `live` holds `Live`, a socket
+    that is closed or open under a binding, what it follows, and `LiveFrame`, what it is told; `doubts` holds `Doubts`,
+    the scopes the server ended and the replica did not believe it of, each with its sleeps.
   - `heard`: what `prepare` takes, a file for each source. `peer` holds `PeerPost`, another tab's `hello`,
     `visible`, `scopes(open)` and `bye` (engine.md §7.8), with what the instance makes of each: this tab's own
     scopes told to a tab that is new or in front, and another tab's kept as it last said them until it leaves.
     `sender` holds what a sender hears that is no answer: a kick, and that a request has none; `puller` the same of a
-    puller, whom a return to the front, a network and an account that changed wake.
+    puller, whom a network and an account that changed wake. `live` holds `LiveWord`, the socket opened, ended or closed
+    as its host was told, and `presence` `PresenceWord`, a person who came to the front or left.
   - `decisions`: one file for each request, which holds the request's own type and its decision over a
     `SliceReader` and a `Batch`. `seed_device` holds `SeedDevice`, the proof's way to a given state: it asks every
     table for its first record at once, is `Refused` with the first table that answered one, and otherwise puts the
@@ -798,7 +801,10 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     journal drops what it holds of it (step 4's J).
   - `puller`: `pull_answer` holds `PullAnswer`, the bytes of an answer walked once by the core's `JsonWalk`: every row
     is read and let go of, and what stays is where each stands, so that a turn reads the few it takes. `reconciled`
-    holds `Reconciled`, the subscription set with what the replica lets go of outside it.
+    holds `Reconciled`, the subscription set with what the replica lets go of outside it. `server_frame` holds
+    `ServerFrame`, one message of the live socket; `arrivals` holds `Arrivals`, what rows, a digest and an end do
+    whichever way they came, for `pullResponse` and `frame` alike; `governed` holds `Governed`, a tree by the record whose
+    life says whether the server holds it.
   - `queries`: `typed_query` holds `TypedQuery`, a query with the type of its own answer, which every query is and
     `Query`, the closed list a call names one of, is too. Then one file for each query, as `decisions` has one for each request, which holds the query's own
     type, its arguments' reader and its answer over a `SliceReader`: `device` (`DeviceQuery`, every table asked at

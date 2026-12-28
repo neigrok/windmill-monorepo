@@ -33,7 +33,7 @@ impl Reconciled {
         let known = reader.select(&known).ok_or(Stopped::Lacking)?;
         let held: Vec<ScopeRef> = open.scopes().into_iter().map(|held| held.scope()).collect();
 
-        let mut closed = Vec::new();
+        let mut unheld = Vec::new();
         for known in known {
             let known = KnownScope::read(known, &[], registry)?;
             let (ScopeRef::Tree(tree) | ScopeRef::Overlay(tree)) = known.scope() else {
@@ -46,14 +46,18 @@ impl Reconciled {
             if known.kind() == KnownKind::Gone || both.iter().any(|scope| held.contains(scope)) {
                 continue;
             }
-
-            let writing = both.map(|scope| KeySet::touching_scope(handle, &scope));
-            let writing = writing.map(|set| Selection::first(set, 1, Direction::Ascending));
-            let written = reader.select_all(&writing).ok_or(Stopped::Lacking)?;
-            if written.iter().all(|entries| entries.is_empty()) {
-                closed.push(known.scope().clone());
-            }
+            unheld.push((known.scope().clone(), both));
         }
+
+        // What still writes either scope of each is asked of the store together, and not in a round for each.
+        let writing = unheld.iter().flat_map(|(_, both)| both);
+        let writing = writing.map(|scope| KeySet::touching_scope(handle, scope));
+        let writing = writing.map(|set| Selection::first(set, 1, Direction::Ascending));
+        let writing: Vec<Selection> = writing.collect();
+        let written = reader.select_all(&writing).ok_or(Stopped::Lacking)?;
+        let unheld = unheld.into_iter().zip(written.chunks(2));
+        let closed = unheld.filter(|(_, written)| written.iter().all(|entries| entries.is_empty()));
+        let closed: Vec<ScopeRef> = closed.map(|((scope, _), _)| scope).collect();
 
         let set = SubscriptionSet::read_without(reader, registry, open, &closed)?;
         let set = set.ok_or(Stopped::Lacking)?.scopes().to_vec();

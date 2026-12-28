@@ -117,8 +117,13 @@ impl Reconcile {
         reconciled.apply(&mut work, reader)?;
 
         work.offload(batch);
+        // The next run of the puller brings the socket into step with the set, though it has nothing to pull.
+        let instance = instance.bound(&meta.binding());
         let puller = instance.puller().clone().reconciled(meta.binding(), reconciled.set());
+        let puller = puller.joining();
+        let doubts = instance.doubts().clone().kept(reconciled.set());
+        let instance = instance.with_puller(puller).with_doubts(doubts);
         let decided = Decided::new().with_change(work.change()).with_next(next);
-        Ok(decided.with_instance(instance.with_puller(puller)))
+        Ok(decided.with_instance(instance))
     }
 }

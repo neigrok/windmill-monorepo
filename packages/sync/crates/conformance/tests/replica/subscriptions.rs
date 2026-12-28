@@ -184,7 +184,7 @@ fn a_decision_answers_the_instance_its_call_carried_so_a_post_prepared_between_i
 
     assert_eq!(
         prepared_meanwhile.instance().canonical().as_str(),
-        r#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[{"scopes":["tree/b_00000002"],"tab":"first tab"}]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
+        r#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[],"peers":[{"scopes":["tree/b_00000002"],"tab":"first tab"}]},"presence":{"present":true},"puller":{"asleep":false,"awaiting":[],"every":false,"faults":{"runs":[]},"joined":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0},"wanted":[]},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
     );
     assert_eq!(
         decided.instance().unwrap().canonical().as_str(),
@@ -197,7 +197,7 @@ fn a_decision_answers_the_instance_its_call_carried_so_a_post_prepared_between_i
         in_turn.instance().canonical().as_str(),
         concat!(
             r#"{"actor":"r_aaaaaaaaaaaa","open":{"held":[{"holders":1,"scope":"tree/b_00000001"}],"#,
-            r#""peers":[{"scopes":["tree/b_00000002"],"tab":"first tab"}]},"presence":{"present":true},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
+            r#""peers":[{"scopes":["tree/b_00000002"],"tab":"first tab"}]},"presence":{"present":true},"puller":{"asleep":false,"awaiting":[],"every":false,"faults":{"runs":[]},"joined":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0},"wanted":[]},"sender":{"awaitsHello":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
         )
     );
 }

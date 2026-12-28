@@ -12,10 +12,10 @@ fn the_ledger_holds_how_much_of_the_client_corpus_still_waits_for_its_claim() {
 
     let pending = LEDGER.pending(&corpus).unwrap();
 
-    // The step runner runs 500 vectors of twenty-eight files, and a family the runs of failed pulls. What waits: a frame of the live channel (step 7's B), what a damaged row costs its scope (step 7's C), or an Undo of an act (step 4's J).
+    // The step runner runs 528 vectors of twenty-eight files, and a family the runs of failed pulls. What waits: what a damaged row costs its scope (step 7's C), or an Undo of an act (step 4's J).
     let vectors: usize = pending.iter().map(|(_, vectors)| vectors).sum();
-    assert_eq!(pending.len(), 6);
-    assert_eq!(vectors, 163);
+    assert_eq!(pending.len(), 5);
+    assert_eq!(vectors, 135);
 }
 
 #[test]

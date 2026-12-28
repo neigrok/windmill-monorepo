@@ -12,6 +12,7 @@ use crate::errors::{BodyError, Refusal, Stopped};
 use crate::hooks::questions::Question;
 use crate::identity::IdKind;
 use crate::instance::actor::EngineActor;
+use crate::instance::live::LiveFrame;
 use crate::instance::open::OpenScope;
 use crate::instance::puller::PageOutcome;
 use crate::instance::sender::{RegistryStop, ServerAsk};
@@ -107,10 +108,12 @@ impl Decided {
         Self { next, ..self }
     }
 
-    // When the next pull is due, as the instance it answers says; nothing of one that answers none.
-    pub(crate) fn with_pull_due(self) -> Self {
-        let due = self.instance.as_ref().and_then(Instance::pull_due);
-        let next = self.next.clone().with_pull(due);
+    // What the instance it answers says of the puller and of the socket; nothing of one that answers none.
+    pub(crate) fn with_standing(self) -> Self {
+        let next = match &self.instance {
+            Some(instance) => self.next.clone().with_standing(instance),
+            None => self.next.clone(),
+        };
         Self { next, ..self }
     }
 
@@ -421,6 +424,7 @@ pub enum DecidedAnswer {
     // The body of a pull its host sends; none where nothing is to be pulled, or nothing may be now.
     Pull(Option<Canonical>),
     Pulled(PullTaken),
+    Frame(FrameTaken),
     Greeted(Greeting),
 }
 
@@ -492,6 +496,36 @@ impl PullTaken {
     }
 }
 
+// What became of one message of the live socket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameTaken {
+    Applied,
+    // A word this build does not know, or the end of a scope the replica knows better of.
+    Ignored,
+    // It tells of a scope the replica follows no more, or came over a socket opened under another binding.
+    Outside,
+    Gone,
+    NotFound,
+    // What it tells is brought by a pull of its scope, which is due.
+    Pull,
+    // It was served to anyone but the replica's account, which is taken for signed out.
+    Paused,
+}
+
+impl FrameTaken {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Applied => "applied",
+            Self::Ignored => "ignored",
+            Self::Outside => "outside",
+            Self::Gone => "gone",
+            Self::NotFound => "not-found",
+            Self::Pull => "pull",
+            Self::Paused => "paused",
+        }
+    }
+}
+
 // Whether a hello leaves the store free to ask on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Greeting {
@@ -544,6 +578,7 @@ impl DecidedAnswer {
             Self::Pull(Some(body)) => body.clone(),
             Self::Pull(None) => Canonical::new(&Json::Null),
             Self::Pulled(taken) => Canonical::new(&taken.to_json()),
+            Self::Frame(taken) => Canonical::new(&Json::String(taken.name().into())),
             Self::Push(None) | Self::PushTaken(PushTaken::Whole) => Canonical::new(&Json::Null),
             Self::PushTaken(PushTaken::Halved(limit)) => {
                 Canonical::new(&ObjectBuilder::new().count("limit", *limit as u64).object())
@@ -947,6 +982,7 @@ pub struct Next {
     again: bool,
     ask: Option<ServerAsk>,
     pull: Option<u64>,
+    live: bool,
 }
 
 impl Next {
@@ -959,6 +995,7 @@ impl Next {
             again: false,
             ask: None,
             pull: None,
+            live: false,
         }
     }
 
@@ -973,8 +1010,18 @@ impl Next {
         Self { ask, ..self }
     }
 
-    pub(crate) fn with_pull(self, pull: Option<u64>) -> Self {
-        Self { pull, ..self }
+    // What holds for whatever answered an instance, in place of what was said before: when the next pull is due, and whether a live socket is kept.
+    pub(crate) fn with_standing(self, instance: &Instance) -> Self {
+        Self {
+            pull: instance.pull_due(),
+            live: instance.wants_live(),
+            ..self
+        }
+    }
+
+    // What the live socket is told, in order.
+    pub(crate) fn with_said(self, said: Vec<LiveFrame>) -> Self {
+        said.into_iter().fold(self, |next, frame| next.with_send(Outbound::Live(frame)))
     }
 
     pub(crate) fn with_send(mut self, outbound: Outbound) -> Self {
@@ -1018,21 +1065,27 @@ impl Next {
         self.ask
     }
 
-    // The instant of the monotonic clock from which its host asks for the next pull; none while one is out and while there is none to make. It holds for whatever answered an instance, in place of what was said before.
+    // The instant of the monotonic clock from which its host asks for the next pull; none while one is out and while there is none to make.
     pub fn pull(&self) -> Option<u64> {
         self.pull
     }
+
+    // Whether the host keeps a live socket: it opens one where none is, and closes the one there is where this says no.
+    pub fn live(&self) -> bool {
+        self.live
+    }
 }
 
-// What a host sends for the engine, of a closed list: so far what its tab tells the other tabs of its store.
+// What a host sends for the engine, of a closed list: what its tab tells the other tabs of its store, and what is said over the live socket.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outbound {
     // The scopes this tab holds open, in the order it opened them.
     Scopes(Vec<OpenScope>),
+    Live(LiveFrame),
 }
 
 impl Outbound {
-    // The post as the store's channel carries it, to which its host adds the id it posts under.
+    // The post as the store's channel carries it, to which its host adds the id it posts under, or the socket's frame as it is.
     pub fn canonical(&self) -> Canonical {
         match self {
             Self::Scopes(scopes) => {
@@ -1043,6 +1096,7 @@ impl Outbound {
                     .str("type", "scopes");
                 Canonical::new(&post.object())
             }
+            Self::Live(frame) => frame.canonical(),
         }
     }
 }
@@ -1059,8 +1113,8 @@ impl Prepared {
         Self { instance, next }
     }
 
-    pub(crate) fn with_pull_due(self) -> Self {
-        let next = self.next.with_pull(self.instance.pull_due());
+    pub(crate) fn with_standing(self) -> Self {
+        let next = self.next.with_standing(&self.instance);
         Self { next, ..self }
     }
 

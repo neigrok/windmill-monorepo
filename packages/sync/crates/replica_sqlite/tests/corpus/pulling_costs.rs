@@ -14,6 +14,7 @@ use sync_core::row::Row;
 use sync_core::seq::Seq;
 use sync_replica::call::{Call, Heard, Request};
 use sync_replica::clock::ClockReading;
+use sync_replica::decisions::puller::frame::Frame;
 use sync_replica::decisions::puller::pull::Pull;
 use sync_replica::decisions::puller::pull_response::PullResponse;
 use sync_replica::decisions::seed_device::SeedDevice;
@@ -176,6 +177,23 @@ impl Pulling {
         held
     }
 
+    // The one turn of a message of the live socket.
+    fn told(&mut self, rows: &[String], seq: u64, held: &[String]) -> Duration {
+        let change = format!(
+            r#"{{"op":"change","as":"John Doe","scope":"self/probe","epoch":"ep-1","seq":{seq},"rows":[{}],"digest":"{}"}}"#,
+            rows.join(","),
+            digest(held)
+        );
+        let instance = self.instance.clone();
+        let frame = Frame::new("1.0", change.into_bytes(), None, instance, now());
+        let (decided, held) = self.timed(Request::Frame(Box::new(frame)));
+        assert_eq!(
+            decided.answer().unwrap().canonical().as_str(),
+            r#""applied""#
+        );
+        held
+    }
+
     // The turns an answer takes, each as long as it held the store, after what reading it took off the store.
     fn hear(&mut self, body: Vec<u8>) -> (Duration, Vec<Duration>) {
         let began = Instant::now();
@@ -205,7 +223,7 @@ fn say(what: &str, turns: &[Duration]) {
     );
 }
 
-// Run by hand in a release build, it says how long each turn of a puller held the store: a year of rows over none and over as many, few rows over many, the entries a page covers, and the set a pull is asked from.
+// Run by hand in a release build, it says how long each turn of a puller held the store: a year of rows over none and over as many, few rows over many, a change told over the live socket, the entries a page covers, and the set a pull is asked from.
 #[test]
 #[ignore = "measures the turns of a pull over 20,000 rows: run by hand"]
 fn each_turn_of_a_pull_and_of_its_answer_is_measured() {
@@ -229,6 +247,19 @@ fn each_turn_of_a_pull_and_of_its_answer_is_measured() {
 
     seed(&folder, "a year moved", &year, Some(20_000), &[]);
     measure("a year moved", answer(&moved, 50_000, &moved));
+
+    // The most rows a message is taken with, ten times over the year.
+    seed(&folder, "a year told of", &year, Some(20_000), &[]);
+    let mut told = Pulling::new(&folder, "a year told of");
+    told.pull();
+    told.hear(answer(&[], 20_000, &year));
+    let changes = (1..=10).map(|no| {
+        let rows = cards(64, &format!("Told {no}"), 20_000 + no * 1000);
+        let held = [&rows[..], &year[64..]].concat();
+        told.told(&rows, 20_000 + no, &held)
+    });
+    let changes: Vec<Duration> = changes.collect();
+    say("a change of 64 rows, ten times", &changes);
 
     let acked: Vec<String> = (1..=2000).map(|order| entry(order, Some(20_000 + order))).collect();
     seed(

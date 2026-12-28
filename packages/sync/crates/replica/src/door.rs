@@ -729,7 +729,7 @@ impl OutcomeFrames {
             None => members,
         };
 
-        // What the sender does next: the same call again, the hello or the push to ask for and from which instant, and when the next pull is due, each named only where there is one.
+        // What the sender does next: the same call again, the hello or the push to ask for and from which instant, when the next pull is due, and that a live socket is kept, each named only where there is one.
         let members = match next.again() {
             true => members.bool("again", true),
             false => members,
@@ -739,9 +739,13 @@ impl OutcomeFrames {
             Some(ServerAsk::Push { at }) => members.count("pushAt", at),
             None => members,
         };
-        match next.pull() {
-            Some(at) => members.count("pullAt", at).object(),
-            None => members.object(),
+        let members = match next.pull() {
+            Some(at) => members.count("pullAt", at),
+            None => members,
+        };
+        match next.live() {
+            true => members.bool("live", true).object(),
+            false => members.object(),
         }
     }
 

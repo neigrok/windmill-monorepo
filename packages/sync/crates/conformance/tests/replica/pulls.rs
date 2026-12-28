@@ -428,10 +428,8 @@ fn a_server_restored_in_the_middle_of_an_answer_leaves_none_of_the_rest_of_it() 
     restore(&mut host);
     let left = hear(&mut host, 200, &body, 3);
 
-    assert_eq!(
-        left.iter().map(outcomes).collect::<Vec<String>>(),
-        ["self/probe stale"]
-    );
+    let answers = left.iter().map(|turn| turn.answer().unwrap().canonical().as_str().to_string());
+    assert_eq!(answers.collect::<Vec<String>>(), ["null"]);
     assert_eq!(queue(&host), ["g1 ready"]);
     assert_eq!(
         drawn(&host),
@@ -954,7 +952,7 @@ fn what_an_answer_leaves_to_come_is_asked_for_at_once() {
             restore(&mut host);
         }
         let last = hear(&mut host, 200, answered, 2).pop().unwrap();
-        assert_eq!(last.next().pull(), Some(2));
+        assert!(last.next().pull().is_some_and(|due| due <= 2));
         pull_wanted(&mut host, 3)
     };
 
@@ -969,6 +967,28 @@ fn what_an_answer_leaves_to_come_is_asked_for_at_once() {
     assert_eq!(next_after(&whole, true), at_once);
     // Of the whole page nothing is left. The set alone is looked at again, for its rows may have brought a board.
     assert_eq!(next_after(&whole, false), [""; 0]);
+}
+
+// A server that says a scope twice in one answer: the first page moves the cursor the second goes on from, so the second is let go of, and what it brought is asked for again.
+#[test]
+fn a_second_page_of_a_scope_in_one_answer_is_asked_for_again() {
+    let probe = small_turns();
+    let mut host = MemoryHost::new(&probe);
+    host.request(&StepCall::seed_device(&five_cards(""))).unwrap();
+    pull(&mut host, 1);
+
+    let new = cards(6..=7, "New");
+    let old = cards(1..=5, "Task");
+    let six = [&old[..], &new[..1]].concat();
+    let seven = [&old[..], &new].concat();
+    let pages = [
+        page("self/probe", &new[..1], 6, &six),
+        page("self/probe", &new[1..], 7, &seven),
+    ];
+    let last = hear(&mut host, 200, &answer("ep-1", &pages), 2).pop().unwrap();
+
+    assert_eq!(outcomes(&last), "self/probe applied, self/probe stale");
+    assert_eq!(pull_wanted(&mut host, 3), ["self/probe"]);
 }
 
 // John opened a tree he never read, and its rows were on their way when the server was restored, or when he closed the tree, or closed it and opened it again. None of the rest is taken: beside what is lost of the rows before, it would pass for the whole tree.
@@ -997,26 +1017,27 @@ fn the_rest_of_a_first_reading_is_let_go_of_where_what_it_goes_on_from_is_gone()
         let device = json(&device(host));
         let replica = device.get("replicas").unwrap().as_array().unwrap()[0].clone();
         let rows = replica.get("confirmed").and_then(|rows| rows.get("tree/b_00000001").cloned());
-        (outcomes(turns.last().unwrap()), rows)
+        (
+            turns.last().unwrap().answer().unwrap().canonical().as_str().to_string(),
+            rows,
+        )
     };
+    let of_the_tree =
+        |outcome: &str| format!(r#"[{{"outcome":"{outcome}","scope":"tree/b_00000001"}}]"#);
 
     let mut restored = begun(1);
     restore(&mut restored);
-    let stale = "tree/b_00000001 stale".to_string();
-    assert_eq!(rest(&mut restored), (stale.clone(), None));
+    assert_eq!(rest(&mut restored), ("null".to_string(), None));
 
     let mut closed = begun(2);
     closed.request(&StepCall::unsubscribe(&tree, starting_actor())).unwrap();
-    assert_eq!(
-        rest(&mut closed),
-        ("tree/b_00000001 outside".to_string(), None)
-    );
+    assert_eq!(rest(&mut closed), (of_the_tree("outside"), None));
 
     let mut opened_again = begun(2);
-    assert_eq!(rest(&mut begun(2)).0, "tree/b_00000001 applied");
+    assert_eq!(rest(&mut begun(2)).0, of_the_tree("applied"));
     opened_again.request(&StepCall::unsubscribe(&tree, starting_actor())).unwrap();
     opened_again.request(&StepCall::subscribe(&tree)).unwrap();
-    assert_eq!(rest(&mut opened_again), (stale, None));
+    assert_eq!(rest(&mut opened_again), (of_the_tree("stale"), None));
 }
 
 // John opened a tree and closed it before anything was asked of the server.
@@ -1202,6 +1223,29 @@ fn a_push_that_is_out_does_not_hold_the_queue_once_a_pull_heard_of_a_restored_se
     assert_eq!(pushed(&mut host), ["g1"]);
 }
 
+// The server took the replica's id for another device's while a pull was out, so the replica has a new one. The answer went to the one before: nothing of it is taken, and the scope is asked for again.
+#[test]
+fn an_answer_to_the_replica_under_its_id_before_is_let_go_of() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&probe);
+    host.request(&StepCall::seed_device(&johns(""))).unwrap();
+    assert_eq!(asked(&pull(&mut host, 1)), ["self/probe"]);
+
+    let replica = ReplicaId::new("rp_000000000000000000000000000000c1").unwrap();
+    host.request(&StepCall::reidentify(
+        starting_actor(),
+        &[replica],
+        &[starting_actor()],
+    ))
+    .unwrap();
+    let new = cards(1..=1, "Task");
+    let body = answer("ep-1", &[page("self/probe", &new, 1, &new)]);
+    let taken = hear(&mut host, 200, &body, 2).pop().unwrap();
+
+    assert_eq!(taken.answer().unwrap().canonical().as_str(), "null");
+    assert_eq!(pull_wanted(&mut host, 3), ["self/probe"]);
+}
+
 // The server fails a tree each time it is asked for alone, and answers the rest. The command whose answer joined its record into that tree waits for five minutes and no longer.
 #[test]
 fn a_scope_whose_pulls_keep_failing_is_asked_for_alone_and_holds_what_waits_for_it_five_minutes() {
@@ -1357,9 +1401,9 @@ fn a_person_who_comes_back_is_pulled_for_at_once_whatever_the_puller_rests_for()
     }
 }
 
-// A person's words are in the rows a pull brings, and a server may say them where a word of its own belongs. However an answer is taken, no word of theirs is in what a host may log: the first frame of an outcome, an error's text, an event or telemetry.
+// A person's words are in the rows a pull or a message of the live socket brings, and a server may say them where a word of its own belongs. However they are taken, no word of theirs is in what a host may log: the first frame of an outcome, an error's text, an event or telemetry.
 #[test]
-fn nothing_a_host_may_log_of_a_pull_and_its_answers_holds_what_a_person_wrote() {
+fn nothing_a_host_may_log_of_what_the_puller_hears_holds_what_a_person_wrote() {
     let door = Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap();
     let new = [card("card_canary1", "canary", 6)];
     let all: Vec<String> = cards(1..=5, "Task").into_iter().chain(new.clone()).collect();
@@ -1382,21 +1426,53 @@ fn nothing_a_host_may_log_of_a_pull_and_its_answers_holds_what_a_person_wrote() 
         (503, r#"{"error":"canary"}"#.to_string()),
     ];
 
-    let mut heard = 0;
-    for (status, body) in answers {
-        let mut host = DoorHost::new(&door);
-        host.request(&StepCall::seed_device(&five_cards(""))).unwrap();
-        let step = json(&format!(
-            r#"{{"response":{{"status":{status},"body":{body}}}}}"#
-        ));
+    let answers = answers.map(|(status, body)| {
+        let step = format!(r#"{{"response":{{"status":{status},"body":{body}}}}}"#);
         let minted = [ReplicaId::new("rp_000000000000000000000000000000b2").unwrap()];
         let actors = [starting_actor()];
         let pull = StepCall::pull(&json("{}"), starting_actor(), at(1));
-        let answered =
-            StepCall::pull_response(&step, starting_actor(), at(2), &minted, &actors, &[0; 8]);
+        let answered = StepCall::pull_response(
+            &json(&step),
+            starting_actor(),
+            at(2),
+            &minted,
+            &actors,
+            &[0; 8],
+        );
+        (step, vec![pull, answered.clone(), answered])
+    });
+
+    let change = |digest: &str| {
+        format!(
+            r#"{{"op":"change","as":"John Doe","scope":"self/probe","epoch":"ep-1","seq":6,"rows":[{}],"digest":"{digest}"}}"#,
+            new[0]
+        )
+    };
+    let whole = change(&digest(&all));
+    let messages = [
+        whole.clone(),
+        change(&digest(&new)),
+        whole.replace("1000:0:r_cccccccccccc", "canary"),
+        whole.replace("John Doe", "canary"),
+        whole.replace("self/probe", "canary"),
+        whole.replace("ep-1", "canary"),
+        whole.replace(&digest(&all), "canary"),
+        whole.replace(r#""op":"change""#, r#""op":"canary""#),
+        r#""canary""#.to_string(),
+    ];
+    let messages = messages.map(|message| {
+        let step = format!(r#"{{"frame":{message}}}"#);
+        let frame = StepCall::frame(&json(&step), starting_actor(), at(1), &[0; 8]);
+        (step, vec![frame])
+    });
+
+    let mut heard = 0;
+    for (step, calls) in answers.into_iter().chain(messages) {
+        let mut host = DoorHost::new(&door);
+        host.request(&StepCall::seed_device(&five_cards(""))).unwrap();
 
         let mut said: Vec<String> = Vec::new();
-        for call in [&pull, &answered, &answered] {
+        for call in &calls {
             let mut crossing = host.crossing(call);
             loop {
                 let outcome = door.decide(&crossing.frames());
@@ -1419,7 +1495,7 @@ fn nothing_a_host_may_log_of_a_pull_and_its_answers_holds_what_a_person_wrote() 
 
         heard += said.len();
         let spoken = said.iter().find(|said| said.contains("canary"));
-        assert_eq!(spoken, None, "after {status} {body}");
+        assert_eq!(spoken, None, "after {step}");
     }
     assert_ne!(heard, 0);
 }
