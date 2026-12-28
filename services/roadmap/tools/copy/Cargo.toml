@@ -10,7 +10,7 @@ name = "roadmap-copy"
 path = "src/main.rs"
 
 [dependencies]
-binding = { path = "../../crates/binding" }
+binding = { package = "roadmap_binding", path = "../../crates/binding" }
 product_roadmap = { path = "../../../../packages/products/crates/roadmap" }
 storage = { path = "../../crates/storage" }
 sync_core = { path = "../../../../packages/sync/crates/core" }

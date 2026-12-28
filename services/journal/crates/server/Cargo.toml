@@ -15,7 +15,7 @@ path = "../../tests/api/main.rs"
 
 [dependencies]
 actions = { path = "../actions" }
-binding = { path = "../binding" }
+binding = { package = "journal_binding", path = "../binding" }
 echoes = { path = "../echoes" }
 models = { path = "../models" }
 product_journal = { path = "../../../../packages/products/crates/journal" }
