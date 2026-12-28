@@ -1,11 +1,23 @@
 use std::path::Path;
 
 use device_kit::errors::StoreError;
+use sync_core::jcs::Canonical;
+use sync_core::json::Json;
+use sync_replica::account_change::answered_sign_out::AnsweredSignOut;
 use sync_replica_sqlite::keyed_table::{Entry, EntryWrite, KeyedTable};
 
 use crate::shell::{Appearance, Room, Shell};
 use crate::shut_door::ShutDoor;
 use crate::workout_notice::{NoticeQuestion, WorkoutNotice};
+
+// What the file holds of a sign-out that was answered and has not ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeptSignOut {
+    Nothing,
+    Answered(AnsweredSignOut),
+    // It says nothing this build can read, so nothing goes by it.
+    Unreadable,
+}
 
 // What belongs to the phone and to no product, in a file of its own beside the stores.
 pub struct PhoneFile {
@@ -29,6 +41,8 @@ impl PhoneFile {
 
     // One row for each seat: the handle of its replica follows.
     const COACH_SETUP: &'static str = "gym/coach_setup/";
+
+    const ANSWERED_SIGN_OUT: &'static [u8] = b"account/answered_sign_out";
 
     const SEEN: &'static [u8] = b"seen";
 
@@ -151,6 +165,41 @@ impl PhoneFile {
         let shut = Entry::new(PhoneFile::SHUT_DOOR, door.text().as_bytes());
 
         Ok(self.table.write(&[EntryWrite::Put(shut)])?)
+    }
+
+    pub fn answered_sign_out(&self) -> Result<KeptSignOut, StoreError> {
+        let Some(kept) = self.table.value(PhoneFile::ANSWERED_SIGN_OUT)? else {
+            return Ok(KeptSignOut::Nothing);
+        };
+
+        let answered = Json::parse(&kept).ok().and_then(|kept| AnsweredSignOut::decode(&kept));
+        Ok(answered.map_or(KeptSignOut::Unreadable, KeptSignOut::Answered))
+    }
+
+    pub fn keep_answered_sign_out(&self, answered: &AnsweredSignOut) -> Result<(), StoreError> {
+        let text = Canonical::new(&answered.to_json()).into_string();
+        let answered = Entry::new(PhoneFile::ANSWERED_SIGN_OUT, text.as_bytes());
+
+        Ok(self.table.write(&[EntryWrite::Put(answered)])?)
+    }
+
+    pub fn forget_answered_sign_out(&self) -> Result<(), StoreError> {
+        let key = PhoneFile::ANSWERED_SIGN_OUT.to_vec();
+
+        Ok(self.table.write(&[EntryWrite::Delete { key }])?)
+    }
+
+    // What names a person's own things goes as they leave. How the phone looks stays, and so does what was answered under a seat's handle, which is there again when they return.
+    pub fn forget_person(&self) -> Result<(), StoreError> {
+        let theirs = [
+            PhoneFile::LAST_ROADMAP,
+            PhoneFile::NOTICE_ASKED_IN,
+            PhoneFile::NOTICE_OFF_IN,
+        ];
+        let forgotten = theirs.map(|key| EntryWrite::Delete { key: key.to_vec() });
+
+        self.table.write(&forgotten)?;
+        Ok(self.table.empty_log()?)
     }
 }
 

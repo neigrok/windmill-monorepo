@@ -65,6 +65,8 @@ pub enum StoreError {
     // The store was not opened, or not started once it was: no call of a product was begun.
     Start(CallError<TurnError>),
     Call(CallError<TurnError>),
+    // A service said something over its socket that nobody can read. What it was is not kept.
+    LiveMessage,
     // Of a plain table beside the products' stores.
     Table(CallError<WriteError>),
 }
@@ -98,6 +100,7 @@ impl StoreError {
         match self {
             StoreError::RegistryText(_) | StoreError::Registry(_) => ("store.registry", None),
             StoreError::Guard(_) => ("store.guard", None),
+            StoreError::LiveMessage => ("sync.live_unreadable", None),
             StoreError::Start(error) | StoreError::Call(error) => match error {
                 CallError::Open(error) => StoreError::told_of_opening(error),
                 CallError::Failed(error) => StoreError::told_of_turn(error),
@@ -122,6 +125,7 @@ impl StoreError {
             | StoreError::Registry(_)
             | StoreError::Guard(_)
             | StoreError::Start(_)
+            | StoreError::LiveMessage
             | StoreError::Table(
                 CallError::Open(_) | CallError::Failed(_) | CallError::Stopped(_),
             ) => WriteEnd::NotWritten,
@@ -169,6 +173,7 @@ impl StoreError {
             | StoreError::Registry(_)
             | StoreError::Guard(_)
             | StoreError::Start(_)
+            | StoreError::LiveMessage
             | StoreError::Table(_) => false,
         }
     }
@@ -176,7 +181,7 @@ impl StoreError {
     // Whether we are to hear of it. A full disk is the person's to clear, and what stopped a store was told by the call that met it.
     pub fn is_reported(&self) -> bool {
         match self {
-            StoreError::RegistryText(_) | StoreError::Registry(_) => true,
+            StoreError::RegistryText(_) | StoreError::Registry(_) | StoreError::LiveMessage => true,
             StoreError::Guard(kind) => *kind != io::ErrorKind::StorageFull,
             StoreError::Start(error) | StoreError::Call(error) => match error {
                 CallError::Open(OpenError::File(fault))
@@ -284,6 +289,10 @@ impl fmt::Display for StoreError {
             }
             StoreError::Start(error) => write!(formatter, "the store did not start: {error}"),
             StoreError::Call(error) => write!(formatter, "{error}"),
+            StoreError::LiveMessage => write!(
+                formatter,
+                "the service said over its socket what nobody can read"
+            ),
             StoreError::Table(error) => write!(formatter, "the table did not answer: {error}"),
         }
     }

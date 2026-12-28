@@ -23,6 +23,7 @@ import works.windmill.core.Heard
 import works.windmill.core.LaneName
 import works.windmill.core.Order
 import works.windmill.core.SyncRequest
+import works.windmill.core.SyncSocket
 import works.windmill.core.Turn
 import works.windmill.system.Credential
 import works.windmill.system.Network
@@ -106,6 +107,43 @@ class DriverTest {
             delay(1_500)
             assertEquals(2, readings)
         }
+    }
+
+    @Test
+    fun `a page of one phone stands on the other as it is written`() = driven {
+        val folders = listOf(folder.newFolder("first"), folder.newFolder("second"))
+        ServicesOnLoopback(folders).use { services ->
+            val phones = folders.map(::phoneDevice)
+            for (phone in phones) {
+                val driver = Driver(phone, PlainNetwork(services.origin, lostAnswers = 0), everybody, nobody, this)
+                driver.start()
+                driver.hear(Heard.InFront)
+            }
+            // Each has its first reading by then and its socket open, and neither looks around again for five minutes.
+            delay(3_000)
+
+            val journal = checkNotNull(StoredJournal(phones[0]).read())
+            assertEquals(WriteEnd.Written, journal.save(LocalDate.parse("2026-01-01"), "Big task", over = ""))
+            withTimeout(20_000) {
+                while (checkNotNull(StoredJournal(phones[1]).read()).words(LocalDate.parse("2026-01-01")) != "Big task") delay(100)
+            }
+        }
+    }
+
+    @Test
+    fun `a socket that is closed ends, whether it had opened or not`() = driven {
+        val network = SilentNetwork()
+        val phone = phoneDevice(folder.root)
+        Driver(phone, network, everybody, nobody, this).start()
+
+        phone.tell(ordered(Order.OpenLive(LaneName.GYM, SyncSocket(1u, "/gym/v1/sync/live?schema=17", "John Doe"))))
+        assertEquals("opens /gym/v1/sync/live?schema=17", network.next())
+        phone.tell(ordered(Order.CloseLive(LaneName.JOURNAL, 1u), Order.CloseLive(LaneName.GYM, 2u)))
+        delay(200)
+        assertEquals(null, network.met.tryReceive().getOrNull())
+
+        phone.tell(ordered(Order.CloseLive(LaneName.GYM, 1u)))
+        assertEquals("closed", network.next())
     }
 
     @Test
