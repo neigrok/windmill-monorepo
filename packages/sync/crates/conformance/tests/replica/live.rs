@@ -266,16 +266,28 @@ fn a_change_is_applied_where_it_follows_and_pulled_where_it_does_not() {
     let mut host = started(&probe, &johns(""));
     pull(&mut host, 1);
     let first = card("card0001", "First", 1);
-    answer(&mut host, &[page("self/probe", &[first.clone()], 1)], 2);
+    answer(
+        &mut host,
+        &[page("self/probe", std::slice::from_ref(&first), 1)],
+        2,
+    );
     open(&mut host, false, 3);
 
     let second = card("card0002", "Second", 2);
     let both = [first, second.clone()];
-    let (taken, _) = frame(&mut host, &change(&[second.clone()], 2, &both), 4);
+    let (taken, _) = frame(
+        &mut host,
+        &change(std::slice::from_ref(&second), 2, &both),
+        4,
+    );
     assert_eq!((taken.as_str(), cards(&host).len()), ("applied", 2));
 
     let fourth = card("card0004", "Fourth", 4);
-    let (taken, next) = frame(&mut host, &change(&[fourth.clone()], 4, &both), 5);
+    let (taken, next) = frame(
+        &mut host,
+        &change(std::slice::from_ref(&fourth), 4, &both),
+        5,
+    );
     assert_eq!((taken.as_str(), next.pull()), ("pull", Some(5)));
     assert_eq!(asked(&pull(&mut host, 5)), ["self/probe"]);
 
@@ -403,7 +415,7 @@ fn a_tree_in_doubt_is_pulled_alone_after_growing_sleeps_and_followed_once_it_is_
     let mut due = 600;
     for _ in 0..6 {
         assert_eq!(asked(&pull(&mut host, due)), ["tree/b_00000001"]);
-        let next = answer(&mut host, &[not_found.clone()], due).next().clone();
+        let next = answer(&mut host, std::slice::from_ref(&not_found), due).next().clone();
         dues.push(next.pull().unwrap() - due);
         due = next.pull().unwrap();
     }

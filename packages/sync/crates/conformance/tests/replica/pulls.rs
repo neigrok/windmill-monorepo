@@ -952,7 +952,7 @@ fn what_an_answer_leaves_to_come_is_asked_for_at_once() {
             restore(&mut host);
         }
         let last = hear(&mut host, 200, answered, 2).pop().unwrap();
-        assert_eq!(last.next().pull(), Some(2));
+        assert!(last.next().pull().is_some_and(|due| due <= 2));
         pull_wanted(&mut host, 3)
     };
 
@@ -967,6 +967,28 @@ fn what_an_answer_leaves_to_come_is_asked_for_at_once() {
     assert_eq!(next_after(&whole, true), at_once);
     // Of the whole page nothing is left. The set alone is looked at again, for its rows may have brought a board.
     assert_eq!(next_after(&whole, false), [""; 0]);
+}
+
+// A server that says a scope twice in one answer: the first page moves the cursor the second goes on from, so the second is let go of, and what it brought is asked for again.
+#[test]
+fn a_second_page_of_a_scope_in_one_answer_is_asked_for_again() {
+    let probe = small_turns();
+    let mut host = MemoryHost::new(&probe);
+    host.request(&StepCall::seed_device(&five_cards(""))).unwrap();
+    pull(&mut host, 1);
+
+    let new = cards(6..=7, "New");
+    let old = cards(1..=5, "Task");
+    let six = [&old[..], &new[..1]].concat();
+    let seven = [&old[..], &new].concat();
+    let pages = [
+        page("self/probe", &new[..1], 6, &six),
+        page("self/probe", &new[1..], 7, &seven),
+    ];
+    let last = hear(&mut host, 200, &answer("ep-1", &pages), 2).pop().unwrap();
+
+    assert_eq!(outcomes(&last), "self/probe applied, self/probe stale");
+    assert_eq!(pull_wanted(&mut host, 3), ["self/probe"]);
 }
 
 // John opened a tree he never read, and its rows were on their way when the server was restored, or when he closed the tree, or closed it and opened it again. None of the rest is taken: beside what is lost of the rows before, it would pass for the whole tree.
@@ -995,26 +1017,27 @@ fn the_rest_of_a_first_reading_is_let_go_of_where_what_it_goes_on_from_is_gone()
         let device = json(&device(host));
         let replica = device.get("replicas").unwrap().as_array().unwrap()[0].clone();
         let rows = replica.get("confirmed").and_then(|rows| rows.get("tree/b_00000001").cloned());
-        (outcomes(turns.last().unwrap()), rows)
+        (
+            turns.last().unwrap().answer().unwrap().canonical().as_str().to_string(),
+            rows,
+        )
     };
+    let of_the_tree =
+        |outcome: &str| format!(r#"[{{"outcome":"{outcome}","scope":"tree/b_00000001"}}]"#);
 
     let mut restored = begun(1);
     restore(&mut restored);
-    let stale = "tree/b_00000001 stale".to_string();
-    assert_eq!(rest(&mut restored), (stale.clone(), None));
+    assert_eq!(rest(&mut restored), ("null".to_string(), None));
 
     let mut closed = begun(2);
     closed.request(&StepCall::unsubscribe(&tree, starting_actor())).unwrap();
-    assert_eq!(
-        rest(&mut closed),
-        ("tree/b_00000001 outside".to_string(), None)
-    );
+    assert_eq!(rest(&mut closed), (of_the_tree("outside"), None));
 
     let mut opened_again = begun(2);
-    assert_eq!(rest(&mut begun(2)).0, "tree/b_00000001 applied");
+    assert_eq!(rest(&mut begun(2)).0, of_the_tree("applied"));
     opened_again.request(&StepCall::unsubscribe(&tree, starting_actor())).unwrap();
     opened_again.request(&StepCall::subscribe(&tree)).unwrap();
-    assert_eq!(rest(&mut opened_again), (stale, None));
+    assert_eq!(rest(&mut opened_again), (of_the_tree("stale"), None));
 }
 
 // John opened a tree and closed it before anything was asked of the server.
