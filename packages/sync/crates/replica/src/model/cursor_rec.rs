@@ -340,6 +340,13 @@ impl CursorRec {
         }
     }
 
+    // The seq the rows stand at whole, after which the server's next change of the scope may be applied as it comes: none while a pull or a boot has brought a part.
+    pub fn stands_whole(&self) -> Option<u64> {
+        let cursor = self.cursor.as_ref().filter(|_| !self.behind)?;
+        let is_live = matches!(cursor.mode(), CursorMode::Live) && cursor.key().is_none();
+        is_live.then(|| cursor.seq().get())
+    }
+
     // Whether the rows stand where the server's digest of the scope at a seq is of the same ones: at its head, with no boot under way.
     pub fn stands_at(&self, seq: u64) -> bool {
         let live = self.cursor.as_ref().is_some_and(|cursor| {

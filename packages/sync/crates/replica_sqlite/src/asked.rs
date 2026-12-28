@@ -16,6 +16,7 @@ use sync_replica::decisions::lifecycle::epoch_change::EpochChange;
 use sync_replica::decisions::lifecycle::reidentify::Reidentify;
 use sync_replica::decisions::lifecycle::sign_in::{SignIn, SignInAnswer};
 use sync_replica::decisions::lifecycle::sign_out::{SignOut, SignOutChoice};
+use sync_replica::decisions::puller::frame::Frame;
 use sync_replica::decisions::puller::pull::Pull;
 use sync_replica::decisions::puller::pull_response::PullResponse;
 use sync_replica::decisions::puller::reconcile::Reconcile;
@@ -118,6 +119,13 @@ pub enum AskedRequest {
         live: bool,
         moment: ClockReading,
     },
+    // The live socket brought a message, whose bytes these are. The binding is the one its caller read before it opened the socket.
+    Frame {
+        app_version: Box<str>,
+        bytes: Vec<u8>,
+        opened_under: Binding,
+        moment: ClockReading,
+    },
     // The server answered the hello that comes before everything else. The binding is the one its caller read before it asked.
     Greeted {
         app_version: Box<str>,
@@ -133,11 +141,30 @@ pub enum SaidWord {
     // There may be something to send, or the server may be there again.
     Kick(ClockReading),
     // The push or the hello that was out has no answer, or none that could be read, and nobody waits for one any more.
-    Unanswered { moment: ClockReading, live: bool },
-    // Anything may have changed on the server: a person came to the front, the network or the credential is back, or another account is the active one. Every scope is pulled.
+    Unanswered {
+        moment: ClockReading,
+        live: bool,
+    },
+    // Anything may have changed on the server: the network or the credential is back, or another account is the active one. Every scope is pulled.
     Woken(ClockReading),
     // The same as `Unanswered`, of the pull that was out.
-    PullUnanswered { moment: ClockReading, live: bool },
+    PullUnanswered {
+        moment: ClockReading,
+        live: bool,
+    },
+    // The live socket is open, under the binding its caller read before it opened it. `missed` says that the one before it failed or ended.
+    LiveOpened {
+        binding: Binding,
+        missed: bool,
+        moment: ClockReading,
+    },
+    // The live socket did not open, or ended of itself.
+    LiveEnded(ClockReading),
+    // The caller closed the live socket, as it was told.
+    LiveClosed(ClockReading),
+    // A person came to the front, or left.
+    Front(ClockReading),
+    Behind,
 }
 
 impl AskedRequest {
@@ -225,6 +252,15 @@ impl AskedRequest {
             } => {
                 let answered = PullResponse::new(&app_version, answer, live, instance, moment);
                 Request::PullResponse(Box::new(answered))
+            }
+            Self::Frame {
+                app_version,
+                bytes,
+                opened_under,
+                moment,
+            } => {
+                let frame = Frame::new(&app_version, bytes, Some(opened_under), instance, moment);
+                Request::Frame(Box::new(frame))
             }
             Self::Greeted {
                 app_version,

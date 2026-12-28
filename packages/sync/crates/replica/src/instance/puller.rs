@@ -1,13 +1,13 @@
 use std::collections::BTreeSet;
 
 use sync_core::cursor::Cursor;
-use sync_core::id::ScopeRef;
+use sync_core::id::{ReplicaId, ScopeRef};
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::limits::{JOINED_PULL_FAULT, JOINED_PULL_GAP, PULL_FALLBACK};
 use sync_core::number::Number;
 
 use crate::instance::request_wait::RequestWait;
-use crate::model::replica_meta::Binding;
+use crate::model::replica_meta::{Binding, ReplicaMeta};
 
 // What became of one page of an answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,9 +130,10 @@ impl PullPlace {
     }
 }
 
-// A pull whose answer is still to come, or is being taken in: the binding it was asked under, each scope with the cursor it was asked from, and what became of the pages so far.
+// A pull whose answer is still to come, or is being taken in: the replica's id and the binding it was asked under, each scope with the cursor it was asked from, and what became of the pages so far.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PullOut {
+    replica: ReplicaId,
     binding: Binding,
     asked: Vec<(ScopeRef, Option<Cursor>)>,
     place: PullPlace,
@@ -140,8 +141,13 @@ pub struct PullOut {
 }
 
 impl PullOut {
-    pub fn new(binding: Binding, asked: Vec<(ScopeRef, Option<Cursor>)>) -> Self {
+    pub fn new(
+        replica: ReplicaId,
+        binding: Binding,
+        asked: Vec<(ScopeRef, Option<Cursor>)>,
+    ) -> Self {
         Self {
+            replica,
             binding,
             asked,
             place: PullPlace::Unread,
@@ -149,8 +155,14 @@ impl PullOut {
         }
     }
 
-    pub fn binding(&self) -> &Binding {
-        &self.binding
+    // Whether a replica is the one that asked: under the id it had then, and for the same person.
+    pub fn is_of(&self, meta: &ReplicaMeta) -> bool {
+        self.replica == *meta.replica() && self.binding == meta.binding()
+    }
+
+    // Its own answer gave the replica another id.
+    pub fn renamed(self, replica: ReplicaId) -> Self {
+        Self { replica, ..self }
     }
 
     pub fn asked(&self) -> &[(ScopeRef, Option<Cursor>)] {
@@ -195,6 +207,7 @@ impl PullOut {
             .json("binding", self.binding.to_json())
             .json("outcomes", Json::Array(outcomes.collect()))
             .json("place", self.place.to_json())
+            .str("replica", self.replica.as_str())
             .object()
     }
 
@@ -213,6 +226,7 @@ impl PullOut {
         });
 
         Some(Self {
+            replica: ReplicaId::new(out.get("replica")?.as_str()?).ok()?,
             binding: Binding::decode(out.get("binding")?)?,
             asked: asked.collect::<Option<Vec<_>>>()?,
             place: PullPlace::decode(out.get("place")?)?,
@@ -373,6 +387,33 @@ impl Puller {
         &self.faults
     }
 
+    // The binding the subscription set was last reconciled under.
+    pub fn binding(&self) -> Option<&Binding> {
+        self.reconciled.as_ref().map(|set| &set.binding)
+    }
+
+    // The subscription set, as it was last reconciled.
+    pub fn set(&self) -> Vec<ScopeRef> {
+        let set = self.reconciled.iter().flat_map(|set| &set.scopes);
+        set.cloned().collect()
+    }
+
+    pub fn is_asleep(&self) -> bool {
+        self.asleep
+    }
+
+    // The scopes of the set the server holds, or may: all but those whose record is still to be sent.
+    pub fn followable(&self) -> BTreeSet<ScopeRef> {
+        let scopes = self.reconciled.iter().flat_map(|set| &set.scopes);
+        scopes.filter(|scope| !self.awaiting.contains(scope)).cloned().collect()
+    }
+
+    // Whether a pull of a scope is out and another is to follow it.
+    pub fn goes_again(&self, scope: &ScopeRef) -> bool {
+        let out = self.out.as_ref().is_some_and(|out| out.cursor(scope).is_some());
+        out && self.wanted.contains(scope)
+    }
+
     // Whether a scope is of the subscription set, as it was last reconciled; before any was, nothing says it is not.
     pub fn follows(&self, scope: &ScopeRef) -> bool {
         self.reconciled.as_ref().is_none_or(|set| set.scopes.contains(scope))
@@ -405,7 +446,23 @@ impl Puller {
         }
     }
 
-    // A row came by which other scopes may be of the set.
+    // The server told of a scope what a pull alone brings.
+    pub fn called(self, scope: &ScopeRef, mono: u64) -> Self {
+        let wait = self.wait.kicked(mono);
+        self.wanting(std::slice::from_ref(scope)).with_wait(wait)
+    }
+
+    // Some scopes are no more, which the next reconciling finds too.
+    pub fn parted(mut self, scopes: &[ScopeRef]) -> Self {
+        if let Some(reconciled) = &mut self.reconciled {
+            reconciled.scopes.retain(|scope| !scopes.contains(scope));
+        }
+        self.wanted.retain(|scope| !scopes.contains(scope));
+        self.awaiting.retain(|scope| !scopes.contains(scope));
+        self
+    }
+
+    // The set may have moved: a row came by which other scopes may be of it, or a product closed one.
     pub fn joining(self) -> Self {
         Self {
             joined: true,
@@ -634,7 +691,8 @@ mod tests {
             (scope("self/probe"), Some(cursor)),
             (scope("tree/b_00000001"), None),
         ];
-        let out = PullOut::new(johns(), asked);
+        let replica = ReplicaId::new("rp_000000000000000000000000000000b1").unwrap();
+        let out = PullOut::new(replica, johns(), asked);
         let halfway = PullPlace::Rows {
             page: 1,
             from: 64,

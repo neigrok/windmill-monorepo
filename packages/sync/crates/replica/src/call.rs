@@ -23,6 +23,7 @@ use crate::decisions::lifecycle::hear_session::HearSession;
 use crate::decisions::lifecycle::reidentify::Reidentify;
 use crate::decisions::lifecycle::sign_in::SignIn;
 use crate::decisions::lifecycle::sign_out::SignOut;
+use crate::decisions::puller::frame::Frame;
 use crate::decisions::puller::pull::Pull;
 use crate::decisions::puller::pull_response::PullResponse;
 use crate::decisions::puller::reconcile::Reconcile;
@@ -34,7 +35,9 @@ use crate::decisions::subscribe::Subscribe;
 use crate::errors::FrameFault;
 use crate::errors::Stopped;
 use crate::given::Given;
+use crate::heard::live::LiveWord;
 use crate::heard::peer::PeerPost;
+use crate::heard::presence::PresenceWord;
 use crate::heard::puller::PullerWord;
 use crate::heard::sender::SenderWord;
 use crate::hooks::questions::HookAnswer;
@@ -98,6 +101,7 @@ pub enum Request {
     Hello(Box<Hello>),
     Pull(Box<Pull>),
     PullResponse(Box<PullResponse>),
+    Frame(Box<Frame>),
     Reconcile(Box<Reconcile>),
 }
 
@@ -133,6 +137,7 @@ impl Request {
             Self::Hello(_) => Hello::NAME,
             Self::Pull(_) => Pull::NAME,
             Self::PullResponse(_) => PullResponse::NAME,
+            Self::Frame(_) => Frame::NAME,
             Self::Reconcile(reconcile) => reconcile.name(),
         }
     }
@@ -183,6 +188,7 @@ impl Request {
                 let response = PullResponse::decode(registry, args, &mut given)?;
                 Self::PullResponse(Box::new(response))
             }
+            Frame::NAME => Self::Frame(Box::new(Frame::decode(args, &mut given)?)),
             Reconcile::NAME | Reconcile::UNSUBSCRIBE => {
                 Self::Reconcile(Box::new(Reconcile::decode(name, args, &mut given)?))
             }
@@ -253,6 +259,7 @@ impl Call {
             | Request::Push(_)
             | Request::Hello(_)
             | Request::Pull(_)
+            | Request::Frame(_)
             | Request::Reconcile(_)) => request,
         };
         Self::new(request)
@@ -292,6 +299,7 @@ impl Call {
             | Request::Hello(_)
             | Request::Pull(_)
             | Request::PullResponse(_)
+            | Request::Frame(_)
             | Request::Reconcile(_)) => request,
         };
         Self::new(request)
@@ -309,6 +317,7 @@ impl Call {
                 Request::PullResponse(Box::new(response.with_draws(drawn)))
             }
             Request::Hello(hello) => Request::Hello(Box::new(hello.with_draws(drawn))),
+            Request::Frame(frame) => Request::Frame(Box::new(frame.with_draws(drawn))),
             request @ (Request::SeedDevice(_)
             | Request::Subscribe(_)
             | Request::EngineStart(_)
@@ -504,10 +513,12 @@ impl TypedQuery for Query {
     }
 }
 
-// What `prepare` is told, of a closed list: so far what another tab of the store posted, and what wakes the sender or lets it sleep.
+// What `prepare` is told, of a closed list: what another tab of the store posted, what wakes the sender or the puller or lets it sleep, what became of the live socket, and whether a person is there.
 #[derive(Debug)]
 pub enum Heard {
     Peer(PeerPost),
     Sender(SenderWord),
     Puller(PullerWord),
+    Live(LiveWord),
+    Presence(PresenceWord),
 }

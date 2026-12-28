@@ -1,5 +1,5 @@
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{RecordId, ScopeRef};
+use sync_core::id::ScopeRef;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 
@@ -12,7 +12,8 @@ use crate::limits::Limits;
 use crate::model::device_meta::DeviceMeta;
 use crate::model::outbox_entry::EntryState;
 use crate::model::replica_meta::Replicas;
-use crate::outcome::{Decided, DecidedAnswer};
+use crate::outcome::{Decided, DecidedAnswer, Next};
+use crate::puller::governed::Governed;
 use crate::puller::reconciled::Reconciled;
 use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
@@ -92,38 +93,41 @@ impl Pull {
             return Err(Stopped::Lacking);
         };
 
-        let puller = self.instance.puller().clone();
-        let puller = match replicas.active() {
-            Some(meta) => puller.bound(&meta.binding()),
-            None => puller,
+        let instance = match replicas.active() {
+            Some(meta) => self.instance.clone().bound(&meta.binding()),
+            None => self.instance.clone(),
         };
+        let puller = instance.puller().clone();
         let nothing = |instance: Instance| {
             Decided::new().with_answer(DecidedAnswer::Pull(None)).with_instance(instance)
         };
         let Some(meta) = replicas.active() else {
-            return Ok(nothing(self.instance.clone().with_puller(puller.slept())));
+            return Ok(nothing(instance.with_puller(puller.slept())));
         };
         if self.instance.sender().holds_requests() {
-            return Ok(nothing(self.instance.clone()));
+            return Ok(nothing(instance));
         }
         if meta.is_paused() || device.stops(&self.app_version, registry.version()) {
-            return Ok(nothing(self.instance.clone().with_puller(puller.slept())));
+            return Ok(nothing(instance.with_puller(puller.slept())));
         }
         if self.asked == Asked::Wanted && puller.out().is_some() {
-            return Ok(nothing(self.instance.clone()));
+            return Ok(nothing(instance));
         }
 
         let actor = self.instance.actor().get();
         let queue = Queue::new(Vec::new());
         let mut work = Work::new(registry, meta.clone(), &queue, actor, self.moment.wall());
-        let whole = self.asked == Asked::Every || puller.falls_back(self.moment.mono());
+        let mono = self.moment.mono();
+        let doubts = instance.doubts().clone();
+        let whole = self.asked == Asked::Every || puller.falls_back(mono);
         let puller = if whole {
             puller.wanting_every()
         } else {
             puller
         };
         // The set is read where something called alone, so that a store at rest costs no read.
-        let puller = match (&self.asked, puller.is_called()) {
+        let called = puller.is_called() || doubts.due(mono).is_some();
+        let puller = match (&self.asked, called) {
             (Asked::Named(named), _) => puller.wanting(named),
             (Asked::Wanted | Asked::Every, true) => {
                 let reconciled =
@@ -134,11 +138,22 @@ impl Pull {
             (Asked::Wanted | Asked::Every, false) => puller,
         };
 
-        let wanted = match &self.asked {
-            Asked::Named(named) => named,
-            Asked::Wanted | Asked::Every => puller.wanted(),
+        // A scope in doubt is pulled alone once its sleep is over, before what is wanted besides.
+        let doubts = match puller.binding() {
+            Some(_) => doubts.kept(&puller.set()),
+            None => doubts,
+        };
+        let doubted = doubts.due(mono).filter(|_| self.asked == Asked::Wanted).cloned();
+        let wanted = match (&self.asked, &doubted) {
+            (Asked::Named(named), _) => named,
+            (Asked::Wanted | Asked::Every, Some(doubted)) => std::slice::from_ref(doubted),
+            (Asked::Wanted | Asked::Every, None) => puller.wanted(),
         };
         let (asked, awaiting) = self.chosen(&mut work, reader, wanted, limits)?;
+        let doubts = match &doubted {
+            Some(doubted) => doubts.taken(doubted),
+            None => doubts,
+        };
         let mut from = Vec::new();
         for scope in asked {
             let cursor = work.followed().find_cursor(reader, &scope)?;
@@ -155,17 +170,14 @@ impl Pull {
             let scopes = Json::Array(scopes.collect());
             Canonical::new(&ObjectBuilder::new().json("scopes", scopes).object())
         });
-        let out = body.is_some().then(|| PullOut::new(meta.binding(), from));
+        let out = body.is_some().then(|| PullOut::new(*meta.replica(), meta.binding(), from));
         let waits = out.is_none();
         let puller = puller.sent(out, &awaiting);
-        let puller = if waits {
-            puller.taken(self.moment.mono())
-        } else {
-            puller
-        };
+        let puller = if waits { puller.taken(mono) } else { puller };
+        let (instance, said) = instance.with_puller(puller).with_doubts(doubts).in_step(mono);
         let decided = Decided::new().with_change(work.change());
-        let decided = decided.with_answer(DecidedAnswer::Pull(body));
-        Ok(decided.with_instance(self.instance.clone().with_puller(puller)))
+        let decided = decided.with_answer(DecidedAnswer::Pull(body)).with_instance(instance);
+        Ok(decided.with_next(Next::new().with_said(said)))
     }
 
     // The scopes one request names of those wanted, and those the server holds no such scope of yet: what governs them is still to be sent. A scope whose rows a command's answer waits for is asked for alone, so that a fault of it is told from another's.
@@ -176,13 +188,25 @@ impl Pull {
         wanted: &[ScopeRef],
         limits: &Limits,
     ) -> Result<(Vec<ScopeRef>, Vec<ScopeRef>), Stopped> {
+        // What is queued for the records that govern the first of them is asked of the store together, and not in a round for each.
+        let governed = wanted.iter().take(limits.pull_max_scopes());
+        let governed = governed.filter_map(|scope| Governed::new(work.registry(), scope));
+        let handle = work.meta().handle();
+        let writing = governed.map(|governed| governed.writing(handle));
+        let writing: Vec<KeySet> = writing.collect();
+        Queue::read(reader, work.registry(), &writing, &Ending::none())?.ok_or(Stopped::Lacking)?;
+
         let mut pulled = Vec::new();
         let mut awaiting = Vec::new();
         for scope in wanted {
             if pulled.len() == limits.pull_max_scopes() {
                 break;
             }
-            match Self::awaits_create(work, reader, scope)? {
+            let awaits = match Governed::new(work.registry(), scope) {
+                Some(governed) => governed.awaits_create(work, reader)?,
+                None => false,
+            };
+            match awaits {
                 true => awaiting.push(scope.clone()),
                 false => pulled.push(scope.clone()),
             }
@@ -207,37 +231,5 @@ impl Pull {
             pulled.retain(|scope| !joined.contains(scope));
         }
         Ok((pulled, awaiting))
-    }
-
-    // Whether the record that governs a tree or an overlay is created by an entry no answer came for yet.
-    pub(crate) fn awaits_create(
-        work: &Work<'_>,
-        reader: &mut SliceReader<'_>,
-        scope: &ScopeRef,
-    ) -> Result<bool, Stopped> {
-        let (ScopeRef::Tree(tree) | ScopeRef::Overlay(tree)) = scope else {
-            return Ok(false);
-        };
-        let registry = work.registry();
-        let Some(governor) = registry.governor().map(|governor| registry.type_decl_by_id(governor))
-        else {
-            return Ok(false);
-        };
-
-        let id = RecordId::named(tree.as_str());
-        let writing = KeySet::touching(work.meta().handle(), governor.name(), &id);
-        let writing = Queue::read(reader, registry, &[writing], &Ending::none())?;
-        let writing = writing.ok_or(Stopped::Lacking)?;
-        let mut unanswered = writing.entries().iter().filter(|entry| match entry.state() {
-            EntryState::Held | EntryState::Ready | EntryState::Sent => true,
-            EntryState::Acked => false,
-        });
-        Ok(unanswered.any(|entry| {
-            let mut effects = entry.effects().into_iter();
-            effects.any(|(_, delta)| {
-                let name = delta.name();
-                name.type_name() == governor.name() && *name.id() == id && delta.creates()
-            })
-        }))
     }
 }

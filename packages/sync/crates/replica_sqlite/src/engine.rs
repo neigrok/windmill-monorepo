@@ -6,6 +6,8 @@ use sync_replica::decisions::commit_act::CommitAct;
 use sync_replica::decisions::lifecycle::engine_start::EngineStart;
 use sync_replica::errors::FrameFault;
 use sync_replica::gestures::act::Act;
+use sync_replica::heard::live::LiveWord;
+use sync_replica::heard::presence::PresenceWord;
 use sync_replica::heard::puller::PullerWord;
 use sync_replica::heard::sender::SenderWord;
 use sync_replica::hooks::questions::{NoHooks, ProductHooks};
@@ -126,6 +128,19 @@ impl Engine {
                         drawn: self.draw_sleep()?,
                     })
                 }
+                SaidWord::LiveOpened {
+                    binding,
+                    missed,
+                    moment,
+                } => Heard::Live(LiveWord::Opened {
+                    binding,
+                    missed,
+                    moment,
+                }),
+                SaidWord::LiveEnded(moment) => Heard::Live(LiveWord::Ended { moment }),
+                SaidWord::LiveClosed(moment) => Heard::Live(LiveWord::Closed { moment }),
+                SaidWord::Front(moment) => Heard::Presence(PresenceWord::Front { moment }),
+                SaidWord::Behind => Heard::Presence(PresenceWord::Behind),
             };
 
             let instance = self.instance().clone();
