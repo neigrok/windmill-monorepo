@@ -110,11 +110,11 @@ fn drawn(host: &MemoryHost<'_>, of: &str) -> Result<Vec<String>, HostError> {
 }
 
 // What a call named that is to be forgotten first.
-fn unread<A: std::fmt::Debug>(ended: Result<A, HostError>) -> Canonical {
-    match ended {
-        Err(HostError::Forgets(unread)) => unread,
-        ended => panic!("the call names what is to be forgotten: {ended:?}"),
-    }
+fn unread<A>(ended: Result<A, HostError>) -> Canonical {
+    let Err(HostError::Forgets(unread)) = ended else {
+        panic!("the call names what is to be forgotten");
+    };
+    unread
 }
 
 fn forget(host: &mut MemoryHost<'_>, unread: &Canonical, mono: u64) -> Decided {

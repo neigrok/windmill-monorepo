@@ -1126,7 +1126,16 @@ impl<'h> StepRunner<'h> {
                     stopped = Some(table);
                     break;
                 }
-                error => return Err(failed(error)),
+                error @ (HostError::Refused(_)
+                | HostError::NothingNew(_)
+                | HostError::LacksIds { .. }
+                | HostError::LacksDraws { .. }
+                | HostError::ActRefused(_)
+                | HostError::Answer(_)
+                | HostError::Arguments(_)
+                | HostError::DoorRefused { .. }
+                | HostError::DoorUnreadable { .. }
+                | HostError::OutcomeUnread { .. }) => return Err(failed(error)),
             }
         }
         if let Some(table) = stopped {
