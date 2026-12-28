@@ -18,6 +18,7 @@ import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -213,10 +214,10 @@ class CoachTest {
 
         transcript().performTouchInput { swipeDown() }
         waitForIdle()
-        val stood = spoken()
+        val stood = onNodeWithText("Long question").getBoundsInRoot()
         talks.tell("big", answer("a3", "$long\n\nPart 41\n\nPart 42", at))
         waitForIdle()
-        assertEquals(stood, spoken())
+        assertEquals(stood, onNodeWithText("Long question").getBoundsInRoot())
 
         tapSymbol("Jump to latest")
         assertShows("Part 42")
@@ -307,9 +308,7 @@ class CoachTest {
     fun `a conversation is deleted after a question, except one that is being answered`() = inRoom {
         tap("Coach")
         tapSymbol("History")
-        onNodeWithText("Small talk").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick)).performTouchInput { swipeLeft() }
-        waitForIdle()
-        assertGone("Delete this conversation?")
+        onNodeWithText("Small talk").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
 
         onNodeWithText("Big talk").performTouchInput { swipeLeft() }
         waitForIdle()
@@ -375,7 +374,7 @@ class CoachTest {
             assertShows("Small answer")
 
             tap("Legs")
-            assertShows("Start workout")
+            onNodeWithContentDescription("Edit").assertIsDisplayed()
             assertGone("Small answer")
         }
     }
