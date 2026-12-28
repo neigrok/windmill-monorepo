@@ -8,6 +8,7 @@ use device_coach::product::{Abilities as _, ProductFailure, TurnRecords as _};
 use device_kit::acts::{Outcome, Unwritten};
 use device_roadmap::acts::change_beside::{BesideChange, ChangeBeside};
 use device_roadmap::acts::change_step::ChangeStep;
+use device_roadmap::acts::delete_steps::DeleteSteps;
 use device_roadmap::acts::write_left::WriteLeft;
 use device_roadmap::coach::proposals::apply_proposal::ApplyProposal;
 use device_roadmap::coach::proposals::forget_replaced_words::ForgetReplacedWords;
@@ -282,7 +283,7 @@ fn an_apply_that_cannot_be_finished_says_so_and_the_next_one_waits_for_it() {
 }
 
 #[test]
-fn an_apply_over_a_full_roadmap_whose_new_step_waits_for_a_held_place_is_refused() {
+fn an_apply_whose_new_step_waits_for_a_held_place_is_refused_and_writes_nothing() {
     let folder = Folder::new("full");
     let phone = Phone::new(folder.path());
     phone.make();
@@ -308,6 +309,31 @@ fn an_apply_over_a_full_roadmap_whose_new_step_waits_for_a_held_place_is_refused
     assert_eq!(applied(&phone, 20_000, &id), refused);
     assert_eq!(phone.held().labelled("Next task"), 1);
     assert_eq!(phone.pending(), Some(id));
+
+    let steps = format!("tree/{}", Phone::TREE);
+    phone.write(
+        21_000,
+        &steps,
+        r#"[{"op":"delete","t":"node","id":"step3"}]"#,
+    );
+    let changes =
+        r#"{"treeId":"TREE","changes":[{"op":"add_step","ref":"new:small","label":"Small task"}]}"#;
+    let mut later = Asked::later(phone.clone());
+    later.run("propose_roadmap_change", changes);
+    let id = phone.pending().unwrap();
+
+    // The person's own new step takes the last place, and a delete that can still be undone keeps its own.
+    let own = r#"[{"op":"create","t":"node","id":"own","f":{"label":"My own step"}}]"#;
+    phone.write(22_000, &steps, own);
+    phone.act(
+        23_000,
+        DeleteSteps::new(Phone::tree(), vec![StepId::new("step4").unwrap()]),
+    );
+
+    let waits = Err(RecordRefusal::RoadmapNotReady(Phone::tree()));
+    assert_eq!(phone.act(24_000, ReviewProposal::new(id.clone())), waits);
+    assert_eq!(applied(&phone, 25_000, &id), waits);
+    assert_eq!(phone.pending(), Some(id));
 }
 
 #[test]
@@ -331,6 +357,7 @@ fn a_proposal_whose_apply_has_parts_to_come_is_not_settled_before_they_are_writt
     phone.act(20_000, ApplyProposal::new(id.clone())).unwrap();
 
     assert_eq!(phone.act(21_000, SettleApplying), []);
+    assert_eq!(phone.pending(), None);
     assert!(phone.row(&applying).is_some());
     assert!(phone.proposal(&id).is_unfinished());
     let other = phone.act(22_000, RejectProposal::new(id.clone()));
