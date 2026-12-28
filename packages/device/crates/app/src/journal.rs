@@ -139,6 +139,8 @@ mod tests {
 
     use product_journal::errors::{Breach, Field};
     use product_journal::page::Page;
+    use sync_core::id::AccountId;
+    use sync_replica_sqlite::asked::AskedRequest;
 
     use super::*;
     use crate::device::DeviceStart;
@@ -205,6 +207,47 @@ mod tests {
 
         assert_eq!(phone.device.decline_keep(&phone.room()), Turn::default());
         assert_eq!(offered(), (false, Turn::default()));
+    }
+
+    #[test]
+    fn whoever_has_an_account_is_not_offered_one() {
+        let phone = Phone::new("kept");
+        let day = Day::new("2026-10-04").unwrap();
+        phone.device.save_page(&phone.room(), TypedPage::new(day, "Big task", ""));
+
+        let sign_in = || AskedRequest::SignIn {
+            account: AccountId::new("John Doe").unwrap(),
+            holds_records: Default::default(),
+            answers: Default::default(),
+            asks: false,
+        };
+        let journal = Journal::new(
+            &DataPlace::new(&phone.root, &phone.root),
+            Presence::new(true),
+        );
+        journal.unwrap().store().change_account(sign_in).unwrap();
+
+        let room = phone.room();
+        assert_eq!(room.shown().page(day).document().body(), "Big task");
+        assert_eq!(phone.device.offers_keep(&room), (false, Turn::default()));
+    }
+
+    #[test]
+    fn no_account_is_offered_where_the_phone_cannot_say_whether_that_was_declined() {
+        let root = env::temp_dir().join(format!("app_keep_unknown_{}", process::id()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("phone.db"), "Original entity ".repeat(100)).unwrap();
+        let start = DeviceStart::new(Presence::new(true), "first boot", "1.0.0", &root);
+        let phone = Phone {
+            device: Device::new(&DataPlace::new(&root, &root), &start),
+            root,
+        };
+
+        let day = Day::new("2026-10-04").unwrap();
+        phone.device.save_page(&phone.room(), TypedPage::new(day, "Big task", ""));
+
+        assert!(phone.room().shown().offers_keep(false));
+        assert!(!phone.device.offers_keep(&phone.room()).0);
     }
 
     #[test]
