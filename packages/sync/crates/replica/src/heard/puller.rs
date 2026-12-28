@@ -1,4 +1,7 @@
+use sync_core::id::ScopeRef;
+
 use crate::clock::ClockReading;
+use crate::instance::puller::PullOut;
 use crate::instance::request_wait::RequestWait;
 use crate::instance::value::Instance;
 use crate::outcome::{Next, Prepared};
@@ -21,18 +24,26 @@ pub enum PullerWord {
 impl PullerWord {
     pub(crate) fn prepare(&self, instance: Instance) -> Prepared {
         let puller = instance.puller().clone();
-        let puller = match self {
-            Self::Wake { moment } => puller.woken(moment.mono()),
+        let doubts = instance.doubts().clone();
+        let (puller, doubts) = match self {
+            Self::Wake { moment } => (puller.woken(moment.mono()), doubts),
             Self::Unanswered {
                 moment,
                 live,
                 drawn,
             } => {
-                let wait = puller.wait().backoff(moment.mono(), *live, *drawn);
-                puller.unanswered().with_wait(wait)
+                let mono = moment.mono();
+                let asked = puller.out().into_iter().flat_map(PullOut::asked);
+                let asked: Vec<ScopeRef> = asked.map(|(scope, _)| scope.clone()).collect();
+                let wait = puller.wait().backoff(mono, *live, *drawn);
+                (
+                    puller.unanswered().with_wait(wait),
+                    doubts.pulled(&asked, mono, *drawn),
+                )
             }
         };
 
-        Prepared::new(instance.with_puller(puller), Next::new())
+        let instance = instance.with_puller(puller).with_doubts(doubts);
+        Prepared::new(instance, Next::new())
     }
 }

@@ -14,6 +14,7 @@ use sync_core::seq::Seq;
 use sync_core::stamp::Actor;
 use sync_replica::call::{Call, Heard, Query, Request};
 use sync_replica::clock::ClockReading;
+use sync_replica::decisions::puller::frame::Frame;
 use sync_replica::decisions::puller::pull::Pull;
 use sync_replica::decisions::puller::pull_response::PullResponse;
 use sync_replica::decisions::seed_device::SeedDevice;
@@ -38,10 +39,12 @@ use crate::killing::{DoomedWrite, KilledWrites};
 
 // What the server holds reaches the phone though it dies anywhere: over a scope half read, over one that begins anew because the server was restored, and beneath what the person has not sent.
 
-// A server of one scope of cards, which is restored to an older time as soon as it is asked from past its fourth seq.
+// A server of one scope of cards, which is restored to an older time as soon as it is asked from past its fourth seq, and writes a seventh card once a device holds its six.
 #[derive(Clone, Copy, Debug, Default)]
 struct PretendServer {
     restored: bool,
+    // It wrote one card more, and told of it over the live socket, once.
+    told: bool,
 }
 
 impl PretendServer {
@@ -94,6 +97,12 @@ impl PretendServer {
                 let every = Self::cards(1..=6, "Kept");
                 Self::page(&every[..4], &cursor, true, 6, &every)
             }
+            Some(cursor) if self.told && cursor.seq() >= seq(6) => {
+                let every = Self::cards(1..=7, "Kept");
+                let read = usize::try_from(cursor.seq().get()).unwrap();
+                let cursor = Cursor::live("ep-1", seq(7), None);
+                Self::page(&every[read..], &cursor, false, 7, &every)
+            }
             Some(_) => {
                 let every = Self::cards(1..=6, "Kept");
                 let cursor = Cursor::live("ep-1", seq(6), None);
@@ -103,6 +112,18 @@ impl PretendServer {
         let epoch = u8::from(self.restored);
         format!(r#"{{"as":"John Doe","epoch":"ep-{epoch}","serverTime":5000,"pages":[{page}]}}"#)
             .into_bytes()
+    }
+
+    // The change it tells of itself.
+    fn tell(&mut self) -> Vec<u8> {
+        self.told = true;
+        let every = Self::cards(1..=7, "Kept");
+        format!(
+            r#"{{"op":"change","as":"John Doe","scope":"self/probe","epoch":"ep-1","seq":7,"rows":[{}],"digest":"{}"}}"#,
+            every[6],
+            Self::digest(&every)
+        )
+        .into_bytes()
     }
 
     fn page(rows: &[String], cursor: &Cursor, more: bool, seq: u64, every: &[String]) -> String {
@@ -204,13 +225,21 @@ impl Phone {
         decided
     }
 
-    // One pull with the turns its answer takes. It answers whether there was anything to ask for. Each turn is told of, with the server as it was before it was asked and as it is by then.
+    // One pull with the turns its answer takes, or the message that comes once there is nothing to pull. It answers whether there was either. Each turn is told of, with the server as it was before it was asked and as it is by then.
     fn go_on(&mut self, stood: &mut Vec<[PretendServer; 2]>) -> bool {
         let now = ClockReading::new(5000, 1000, "first boot");
         let pull = Pull::new("1.0", self.instance.clone(), now.clone());
         let decided = self.decide(Request::Pull(Box::new(pull)));
         let body = Json::parse(decided.answer().unwrap().canonical().as_str().as_bytes()).unwrap();
         let unheard = self.server;
+        if body == Json::Null && !self.server.told {
+            let told = self.server.tell();
+            stood.push([unheard, self.server]);
+            let frame = Frame::new("1.0", told, None, self.instance.clone(), now);
+            self.decide(Request::Frame(Box::new(frame)));
+            stood.push([self.server, self.server]);
+            return true;
+        }
         if body == Json::Null {
             stood.push([unheard, unheard]);
             return false;
@@ -309,7 +338,7 @@ fn a_phone_that_died_anywhere_while_it_pulled_ends_as_one_that_did_not() {
     let end = ended(&whole);
     assert_eq!(
         end,
-        "drawn: Johns 3, Johns 4, Kept 3, Kept 4, Kept 5, Kept 6; queued: g3 ready, g4 ready; at: ep-1 6; bodies: 14"
+        "drawn: Johns 3, Johns 4, Kept 3, Kept 4, Kept 5, Kept 6, Kept 7; queued: g3 ready, g4 ready; at: ep-1 7; bodies: 15"
     );
 
     let waiting = "cut_pulling::a_phone_that_waits_to_be_killed_while_it_pulls";
@@ -335,7 +364,7 @@ fn a_phone_that_died_anywhere_while_it_pulled_ends_as_one_that_did_not() {
     // Where it died with the fifth card read and John's title of it not yet let go, the server's restore finds that title there, and it goes again.
     ends.sort();
     ends.dedup();
-    let sent_again = "drawn: Johns 3, Johns 4, Kept 3, Kept 4, Johns 2, Kept 6; queued: g2 ready, g3 ready, g4 ready; at: ep-1 6; bodies: 16";
+    let sent_again = "drawn: Johns 3, Johns 4, Kept 3, Kept 4, Johns 2, Kept 6, Kept 7; queued: g2 ready, g3 ready, g4 ready; at: ep-1 7; bodies: 17";
     assert_eq!(ends, [sent_again, &end]);
 
     // A title of his stands over the card beneath until the scope's cursor covers it, and the cards of the restored server come all at once.
@@ -347,6 +376,7 @@ fn a_phone_that_died_anywhere_while_it_pulled_ends_as_one_that_did_not() {
             "Johns 3, Johns 4, Task 3, Task 4, Johns 2",
             "Johns 3, Johns 4, Task 3, Task 4, Task 5",
             "Johns 3, Johns 4, Kept 3, Kept 4, Kept 5, Kept 6",
+            "Johns 3, Johns 4, Kept 3, Kept 4, Kept 5, Kept 6, Kept 7",
         ]
     );
 }

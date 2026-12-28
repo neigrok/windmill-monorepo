@@ -110,6 +110,7 @@ sender -> errors
 puller -> sender
 puller -> followed
 puller -> views
+puller -> outcome
 puller -> queue
 puller -> instance
 puller -> model
@@ -127,6 +128,7 @@ views -> model
 views -> store
 views -> errors
 heard -> instance
+heard -> model
 heard -> clock
 heard -> outcome
 gestures -> views

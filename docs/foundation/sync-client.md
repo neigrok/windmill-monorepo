@@ -626,10 +626,11 @@ The lists are closed enums. A request that is one corpus client step has that st
 | `decide`, from a gesture | `commit`, `commitAct`, `release`, `releaseAll`, `releaseDue`, `undo`, `requestInverse`, `releaseReversibleAct`, `dismiss`, `subscribe`, `unsubscribe`, `reconcile`, `dropDeviceRows` |
 | `decide`, from the lifecycle | `engineStart`, `beginSignIn`, `askSignIn`, `signIn`, `cancelSignIn`, `signOut`, `discardUnsent`, `reidentify`, `epochChange`, `cleanup` (rows a transaction took out of every view, engine.md §2.5), and the six of the next table |
 | `decide`, for the sender and the puller | `push` and `pull`: each names the next request and answers its body, ready to send; `pushResponse` and `hello`: what the server answered |
-| `decide`, the turns of one answer | `pullResponse`, called again while `next.again`: a chunk of a page's rows, a slice of its settling or a sweep in each. A frame (step 7's B) |
+| `decide`, the turns of one answer | `pullResponse`, called again while `next.again`: a chunk of a page's rows, a slice of its settling or a sweep in each |
+| `decide`, for the live socket | `frame`: one message of it |
 | `decide`, for the proof | `seedDevice`: a canonical device written through the batch, into an empty store only (§9) |
 | `read` | the queries of §3.6; `view` (drawn, stored), `notices`, `subscriptions`, `undoOffers`, `readInverseResult`, `anonCount`, `anonymousRecords`, `countedWrites`, the sign-in questions and the sign-out counts, `freshness`, `pulledSinceStart`, `settledHolder`, `sessionAccount`, `cleanupOwed`, `standing` (where the store stands in an account change), `status`, `due`, `device` (the canonical device) |
-| `prepare` | a pull without an answer, what wakes the puller, a live frame, the socket opened or closed, a kick of the sender, a push or a hello that has no answer with `liveHint`, a timer that fired, a step that did not commit, what another tab said (engine.md §7.8), what `due` answered, and what the page or the app saw: visible, online, leaving, restored, leader or not |
+| `prepare` | a pull without an answer, what wakes the puller, the socket opened, ended or closed, a kick of the sender, a push or a hello that has no answer with `liveHint`, a timer that fired, a step that did not commit, what another tab said (engine.md §7.8), what `due` answered, and what the page or the app saw: visible, online, leaving, restored, leader or not |
 
 A decision names its own wakes: a commit its hold's deadline; a release, a numbering and a batch of results
 the next hold and whether a push is due. What another tab wrote, a tab learns from `due`: a `read` of the first
@@ -779,10 +780,49 @@ replica decides which scopes are read, from where, in which order, what a page m
    last one ended, and never holds the lane while the network works.
 4. A pull that failed, that timed out, or whose answer was refused `unread-answer`, it gives up for good and says
    `pullUnanswered`. An answer that comes after that it drops.
-5. It says `woken` when the app comes to the front, when the network is back, when a credential was renewed and when
-   the account changed. Each scope is then read again from its cursor, which costs one request where nothing moved.
+5. It says `woken` when the network is back, when a credential was renewed and when the account changed, and `front`
+   when a person comes to the app. Each scope is then read again from its cursor, which costs one request where nothing moved.
 6. It says `subscribe` as a screen opens a tree and `unsubscribe` as it closes it, once each.
 7. It forwards `telemetry`. A scope that `change.scopes` names was replaced whole and is read again whole.
+
+**The live channel** (as built, step 7's B). One request and three things heard. The replica decides when there is a
+socket, what it follows, what a message changes and what is pulled for it.
+
+- **`next.live`** says whether a socket is kept: while a person is there, the server may be asked, and the set holds
+  anything. It holds for whatever answered an instance, as `next.pull` does. After an account change or a new id it is
+  false until the socket opened before is closed, and then true again.
+- **`next.send`** holds what the socket is told, `sub` and `unsub`, as the bytes to send. One function writes them and
+  what the instance holds as followed, `Instance::in_step`, at the start of a pull, at the end of its answer, after a
+  message and as a socket opens. It leaves out a scope whose record is still to be sent, one in doubt, and one the
+  server ended while a pull of it is out.
+- **`frame`** takes the app's version, the message's bytes, the binding its socket was opened under, `moment` and a
+  sleep's 8 random bytes, and is one turn. A change is applied where it is the next after the rows the device holds
+  whole. Any other brings a pull of its scope, and so does one that covers more of what a person sent than one turn lets
+  go of. While a pull of the scope is out nothing is applied, and the scope is pulled once more after it. The message
+  itself is not kept, since that pull brings the same.
+- **What a message answers**: `applied`, `pull`, `gone`, `not-found`, `ignored`, `outside` or `paused`, which a host
+  may count and need not read.
+- **A scope in doubt** (engine.md §7.9) is one the server ended where the replica knows better. It is pulled alone
+  after a sleep that doubles up to thirty seconds, which `next.pull` names among the rest, and followed again once its
+  rows came.
+- **What another tab holds open** moves the set, so its `scopes` and `bye` make a pull due where they change anything.
+
+**What a host does with the socket, exactly,** in the same lane:
+
+1. Where `next.live` is true and it has no socket and opens none, it reads `binding` and opens one with the account's
+   credential, at once or when its own backoff allows. Where it is false and there is one, it closes it, forwards nothing
+   more of it, and says `liveClosed`.
+2. The backoff is its own: a random wait below 1 s · 2^k and at most 30 s, k one more with each open that failed and
+   each socket that ended of itself, and 0 again once one stayed open 30 s or a credential was renewed. No kick, no
+   pull and no message cuts it short.
+3. As the socket opens it says `liveOpened` with that binding, and `missed` where k is above 0. It sends what
+   `next.send` holds, in order, before it asks for the pull that is due.
+4. It hands each message to `frame` in the order they came, with that binding. One refused `unread-answer` it takes for a
+   socket that broke. `ping` and `pong` are its own (engine.md §7.5): it sends a `ping` after 25 s with nothing heard,
+   and takes the socket for broken when 10 s bring nothing after it. It hands no `pong` on.
+5. A socket that did not open, that ended or that broke it says `liveEnded` of, once.
+6. It says `front` when a person comes to the app. When the app is left it calls `releaseAll`, sends what is ready, and
+   then says `behind`, upon which `next.live` is false.
 
 Holders are a count for each scope, as the corpus's `unsubscribe` has it, and not the identity of a holder: that
 a holder lets go once is its handle's guarantee, in the host's shell. An `unsubscribe` with no holder left
@@ -794,7 +834,6 @@ A decision that changes what this tab holds open says so to the other tabs in `n
 `scopes(open)`, to which the host adds the id it posts under. `prepare` hears theirs: a peer's `scopes(open)`
 replaces what that tab held, its `bye` drops it, and its `hello` or `visible` is answered with this tab's own.
 A peer that ends without a `bye` keeps its scopes here for as long as this instance lives, today as in the law.
-`prepare` hears nothing of the socket before step 7.
 
 **The subscription set is read and never kept.** `subscriptions` answers engine.md §7.9's set, in the order the
 reference builds it, from the store and from `open`, inside whichever transaction asks: the active replica's
@@ -1068,10 +1107,10 @@ in-memory state; none of it is a copy of the store.
 | `presence` | visible, online, reachable, leader, leaving, whether another tab is visible, and whether anybody is present: what the host last reported | `visible`, `online`, `unreachable`, the leadership and its `anyVisible()` | §7.4, §7.8 |
 | `open` | the trees this tab holds open, each with its holders, and those the other tabs hold | `openings`, `openScopes`, `peerScopes` | §7.8, §7.9 |
 | `sender` | the local ids of the entries in the push that is out, its backoff, the limit a too-large push set, the hello's retry | `sending`, `wait`, `pushLimit`, `helloRetryAt` | §7.4 |
-| `puller` | its backoff, the scopes to pull and those that wait for their record's create, the set as last reconciled, the pull that is out with how far its answer is taken, when it looks again uncalled. With step 7's B and C: the frames that wait for a pull, and the scopes pulled to their head since the start | `pullWait`, `pullDirty`, `repullSolo`, `pullInFlight`, `deferredFrames`, `pulledWhole`, `batchPulledLast` | §7.5, §7.7, §7.9 |
+| `puller` | its backoff, the scopes to pull and those that wait for their record's create, the set as last reconciled, the pull that is out with how far its answer is taken, when it looks again uncalled. With step 7's C: the scopes pulled to their head since the start | `pullWait`, `pullDirty`, `pullInFlight`, `pulledWhole`, `batchPulledLast` | §7.5, §7.7, §7.9 |
 | `gate` | a registry stop and its backoff | `registryGate.js` | §2.4 |
 | `live` | `Closed`, or `Open` with the scopes the socket follows, `Following` | `live.following` | §7.5 |
-| `doubts` | the doubts | `doubts` | §7.9 |
+| `doubts` | for each scope followed or in doubt: whether it is doubted, how many sleeps it had, when it is pulled again, since when it is followed | `doubts` | §7.9 |
 | `pull_faults` | the joined-pull fault runs | `pullFaults` | §7.7 |
 
 What must survive a restart is a row and not a part: `pushRetryAt`, the upgrade stop and a sign-out's
@@ -1096,7 +1135,7 @@ bound, one the network dropped and one nobody asked for are one state, `Closed`,
 decision differs by the reason. A replica without a socket is an ordinary state and no error, since the server
 bounds the sockets of a client and of a service and so refuses an upgrade in the ordinary course; engine.md
 §7.5's fallback pull serves every scope meanwhile. When to ask again, and that backoff, are the host's (C-10,
-§6). `Following` changes only in the one function that also writes the `sub` and `unsub` frames into
+§6). `Open` holds the binding the socket was opened under and whether the replica outlived it. `Following` changes only in the one function that also writes the `sub` and `unsub` frames into
 `next.send`, so what the instance says is followed is what the socket was told. The puller owns it. Step 6's
 sender answers which scopes its last batch acked and reads nothing of the socket, and step 7's puller decides
 whether to pull them (§12).
@@ -2611,7 +2650,7 @@ What of the corpus then still waits for an answer to a push waits for a pull too
 | Step 7's | What | Claims |
 |---|---|---|
 | A | Pulling (§3.7 **Pulling**): `pull` and `pullResponse`, chunks, staging and the swap, settling in slices, reset, the digest, scopes gone and not found, a new epoch by a pull's word, joined births, the waits and the runs of failed pulls, `reconcile` and `unsubscribe`, the puller's part of the instance, and the phone's engine for all of it. **Stands.** | 500 of the 663 stand with it, and the seven runs of `refusal/pull-faults`, which have no steps and so are not among the 663. |
-| B | The live channel: `live`, frames, `sub` and `unsub`, doubts, and what a peer's `scopes(open)` and `bye` make a leader do. | The 28 of `pull/pages` that hear a frame. |
+| B | The live channel (§3.7 **The live channel**): `live`, frames, `sub` and `unsub`, doubts, and what a peer's `scopes(open)` and `bye` make a leader do. **Stands.** | The 28 of `pull/pages` that hear a frame: 528 of the 663. |
 | C | The forgetting of a scope whose row, cursor or `KnownScope` does not decode, `freshness`, `pulledSinceStart`, and the generated comparison with the reference over all of it. | 8 of `refusal/undecodable`. |
 
 That makes 536 of the 663, beside the seven runs of `refusal/pull-faults`. The other 127 hold an act's Undo, and are

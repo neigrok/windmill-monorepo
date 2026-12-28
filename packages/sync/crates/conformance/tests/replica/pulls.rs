@@ -1357,9 +1357,9 @@ fn a_person_who_comes_back_is_pulled_for_at_once_whatever_the_puller_rests_for()
     }
 }
 
-// A person's words are in the rows a pull brings, and a server may say them where a word of its own belongs. However an answer is taken, no word of theirs is in what a host may log: the first frame of an outcome, an error's text, an event or telemetry.
+// A person's words are in the rows a pull or a message of the live socket brings, and a server may say them where a word of its own belongs. However they are taken, no word of theirs is in what a host may log: the first frame of an outcome, an error's text, an event or telemetry.
 #[test]
-fn nothing_a_host_may_log_of_a_pull_and_its_answers_holds_what_a_person_wrote() {
+fn nothing_a_host_may_log_of_what_the_puller_hears_holds_what_a_person_wrote() {
     let door = Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap();
     let new = [card("card_canary1", "canary", 6)];
     let all: Vec<String> = cards(1..=5, "Task").into_iter().chain(new.clone()).collect();
@@ -1382,21 +1382,53 @@ fn nothing_a_host_may_log_of_a_pull_and_its_answers_holds_what_a_person_wrote() 
         (503, r#"{"error":"canary"}"#.to_string()),
     ];
 
-    let mut heard = 0;
-    for (status, body) in answers {
-        let mut host = DoorHost::new(&door);
-        host.request(&StepCall::seed_device(&five_cards(""))).unwrap();
-        let step = json(&format!(
-            r#"{{"response":{{"status":{status},"body":{body}}}}}"#
-        ));
+    let answers = answers.map(|(status, body)| {
+        let step = format!(r#"{{"response":{{"status":{status},"body":{body}}}}}"#);
         let minted = [ReplicaId::new("rp_000000000000000000000000000000b2").unwrap()];
         let actors = [starting_actor()];
         let pull = StepCall::pull(&json("{}"), starting_actor(), at(1));
-        let answered =
-            StepCall::pull_response(&step, starting_actor(), at(2), &minted, &actors, &[0; 8]);
+        let answered = StepCall::pull_response(
+            &json(&step),
+            starting_actor(),
+            at(2),
+            &minted,
+            &actors,
+            &[0; 8],
+        );
+        (step, vec![pull, answered.clone(), answered])
+    });
+
+    let change = |digest: &str| {
+        format!(
+            r#"{{"op":"change","as":"John Doe","scope":"self/probe","epoch":"ep-1","seq":6,"rows":[{}],"digest":"{digest}"}}"#,
+            new[0]
+        )
+    };
+    let whole = change(&digest(&all));
+    let messages = [
+        whole.clone(),
+        change(&digest(&new)),
+        whole.replace("1000:0:r_cccccccccccc", "canary"),
+        whole.replace("John Doe", "canary"),
+        whole.replace("self/probe", "canary"),
+        whole.replace("ep-1", "canary"),
+        whole.replace(&digest(&all), "canary"),
+        whole.replace(r#""op":"change""#, r#""op":"canary""#),
+        r#""canary""#.to_string(),
+    ];
+    let messages = messages.map(|message| {
+        let step = format!(r#"{{"frame":{message}}}"#);
+        let frame = StepCall::frame(&json(&step), starting_actor(), at(1), &[0; 8]);
+        (step, vec![frame])
+    });
+
+    let mut heard = 0;
+    for (step, calls) in answers.into_iter().chain(messages) {
+        let mut host = DoorHost::new(&door);
+        host.request(&StepCall::seed_device(&five_cards(""))).unwrap();
 
         let mut said: Vec<String> = Vec::new();
-        for call in [&pull, &answered, &answered] {
+        for call in &calls {
             let mut crossing = host.crossing(call);
             loop {
                 let outcome = door.decide(&crossing.frames());
@@ -1419,7 +1451,7 @@ fn nothing_a_host_may_log_of_a_pull_and_its_answers_holds_what_a_person_wrote() 
 
         heard += said.len();
         let spoken = said.iter().find(|said| said.contains("canary"));
-        assert_eq!(spoken, None, "after {status} {body}");
+        assert_eq!(spoken, None, "after {step}");
     }
     assert_ne!(heard, 0);
 }

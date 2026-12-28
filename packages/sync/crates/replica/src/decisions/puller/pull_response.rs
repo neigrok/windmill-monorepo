@@ -1,14 +1,10 @@
-use std::collections::BTreeSet;
-
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{RecordId, ScopeRef};
+use sync_core::id::ScopeRef;
 use sync_core::json::Json;
-use sync_core::stamp::Stamp;
 
 use crate::clock::ClockReading;
-use crate::decisions::puller::pull::Pull;
 use crate::decisions::renewal::Renewal;
-use crate::errors::{BodyError, FrameFault, Stopped};
+use crate::errors::{FrameFault, Stopped};
 use crate::followed::covering::SettledThrough;
 use crate::followed::scopes::Followed;
 use crate::given::Given;
@@ -17,23 +13,18 @@ use crate::instance::puller::{PageOutcome, PullOut, PullPlace, Puller};
 use crate::instance::request_wait::RequestWait;
 use crate::instance::value::Instance;
 use crate::limits::Limits;
-use crate::model::confirmed_row::ConfirmedRow;
-use crate::model::cursor_rec::{CursorRec, DigestCheck};
+use crate::model::cursor_rec::CursorRec;
 use crate::model::device_meta::DeviceMeta;
-use crate::model::references::RecordName;
-use crate::model::replica_meta::{ReplicaState, Replicas};
+use crate::model::replica_meta::Replicas;
 use crate::model::scope_records::KnownKind;
-use crate::outcome::{Decided, DecidedAnswer, Next, PullTaken, Telemetry};
+use crate::outcome::{Decided, DecidedAnswer, Next, PullTaken};
+use crate::puller::arrivals::Arrivals;
 use crate::puller::pull_answer::{PageContent, PullAnswer, PulledPage, RowsPage};
-use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::sender::server_answer::{ServerAnswer, UnreadAnswer};
 use crate::sender::work::Work;
 use crate::store::batch::Batch;
-use crate::store::key::RowSet;
-use crate::store::selection::Selection;
 use crate::store::slice::SliceReader;
-use crate::views::view::{Records, ViewPart, ViewSource};
 
 // What the server answered a pull, taken in over as many turns as its rows need, so that a person's own write waits for none of them long. The first turn hears what the answer says of the server itself. Each later one takes the next chunk of a page's rows, or lets go of the next few entries the page covers, or deletes the next few rows a boot replaced. Its host makes the same call again while the turn says so. A page counts as pulled with its last chunk alone, which moves the scope's cursor: a process that ends before it asks for the page again.
 #[derive(Clone, Debug)]
@@ -156,10 +147,10 @@ impl PullResponse {
         decided.with_answer(answer).with_instance(instance)
     }
 
-    fn backoff(&self, wait: RequestWait) -> Result<RequestWait, Stopped> {
+    // The random bytes every sleep this answer begins is drawn from.
+    fn drawn(&self) -> Result<[u8; RequestWait::DRAWS], Stopped> {
         let drawn = self.draws.first_chunk::<{ RequestWait::DRAWS }>();
-        let drawn = drawn.ok_or(Stopped::LackingDraws(RequestWait::DRAWS))?;
-        Ok(wait.backoff(self.moment.mono(), self.live, *drawn))
+        drawn.copied().ok_or(Stopped::LackingDraws(RequestWait::DRAWS))
     }
 
     // The first turn: the server's time, whether it knows the account, and the epoch it is in, before anything of a page.
@@ -197,9 +188,10 @@ impl PullResponse {
                 None => faults,
             };
 
-            let wait = self.backoff(*puller.wait())?;
+            let wait = puller.wait().backoff(mono, self.live, self.drawn()?);
             let puller = puller.unanswered().with_wait(wait).with_faults(faults);
-            let instance = self.instance.clone().with_puller(puller);
+            let doubts = self.instance.doubts().clone().pulled(&asked, mono, self.drawn()?);
+            let instance = self.instance.clone().with_puller(puller).with_doubts(doubts);
             return Ok(Self::decided(&work, instance, Vec::new(), batch));
         }
 
@@ -262,6 +254,7 @@ impl PullResponse {
             if taken.joins {
                 puller = puller.joining();
             }
+            puller = puller.parted(&taken.ended);
             if taken.outcome == PageOutcome::Applied {
                 let faults = puller.faults().clone().ended(scope);
                 puller = puller.with_faults(faults);
@@ -318,11 +311,35 @@ impl PullResponse {
         let mono = self.moment.mono();
         let wait = match unsaid.is_empty() {
             true => puller.wait().answered(mono),
-            false => self.backoff(*puller.wait())?,
+            false => puller.wait().backoff(mono, self.live, self.drawn()?),
         };
         let puller = puller.taken(mono).with_wait(wait).wanting(&unsaid);
-        let instance = self.instance.clone().with_puller(puller);
-        Ok(Self::decided(&work, instance, outcomes, batch))
+
+        // A page of rows ends the doubt of its scope, and an end nobody believed begins one.
+        let doubts = self.instance.doubts().clone();
+        let doubts =
+            outcomes.iter().try_fold(doubts, |doubts, (scope, outcome)| match outcome {
+                PageOutcome::Applied => Ok(doubts.answered(scope)),
+                PageOutcome::Ignored => Ok(doubts.ended(scope, mono, self.drawn()?)),
+                PageOutcome::Partial
+                | PageOutcome::Unsettled
+                | PageOutcome::Reset
+                | PageOutcome::Gone
+                | PageOutcome::NotFound
+                | PageOutcome::Outside
+                | PageOutcome::Stale
+                | PageOutcome::Unread => Ok::<_, Stopped>(doubts),
+            })?;
+        let asked: Vec<ScopeRef> = out.asked().iter().map(|(scope, _)| scope.clone()).collect();
+        let doubts = match doubts.unscheduled(&asked).is_empty() {
+            true => doubts,
+            false => doubts.pulled(&asked, mono, self.drawn()?),
+        };
+
+        let instance = self.instance.clone().with_puller(puller).with_doubts(doubts);
+        let (instance, said) = instance.in_step(mono);
+        let decided = Self::decided(&work, instance, outcomes, batch);
+        Ok(decided.with_next(Next::new().with_said(said)))
     }
 
     // What one turn does of one page. What was so when the page was asked for is held to again in each: the scope is followed, its cursor stands where the page begins, and the server is in the same epoch.
@@ -362,14 +379,14 @@ impl PullResponse {
                 work.followed_mut().put_cursor(cursor.rewound());
                 Ok(TakenPage::written(PageOutcome::Reset).wanted())
             }
-            PageContent::Gone => self.end(work, reader, scope, KnownKind::Gone, PageOutcome::Gone),
-            PageContent::NotFound => self.end(
-                work,
-                reader,
-                scope,
-                KnownKind::NotFound,
-                PageOutcome::NotFound,
-            ),
+            PageContent::Gone => {
+                let ended = Arrivals::new(work).end(reader, scope, KnownKind::Gone)?;
+                Ok(TakenPage::ended(PageOutcome::Gone, ended))
+            }
+            PageContent::NotFound => {
+                let ended = Arrivals::new(work).end(reader, scope, KnownKind::NotFound)?;
+                Ok(TakenPage::ended(PageOutcome::NotFound, ended))
+            }
             PageContent::Rows(rows) => self.take_rows(work, out, scope, rows, limits, reader),
         }
     }
@@ -412,10 +429,7 @@ impl PullResponse {
 
         let to = page.count().min(from.saturating_add(limits.rows_per_turn()));
         let rows = self.answer.rows(page, from..to)?;
-        for ended in work.followed_mut().receive(reader, scope, &rows)? {
-            work.end_scope(reader, &ended)?;
-        }
-        work.observe(&Self::stamps(work, scope, &rows)?);
+        Arrivals::new(work).take_rows(reader, scope, &rows)?;
         if to < page.count() {
             let place = PullPlace::Rows {
                 page: at,
@@ -433,18 +447,13 @@ impl PullResponse {
             (_, _) => settled,
         };
 
-        let reset = self.check_digest(work, reader, scope, page)?;
+        let mut arrivals = Arrivals::new(work);
+        let seq = page.seq();
+        let reset = arrivals.check_digest(reader, scope, seq, page.digest(), &self.app_version)?;
         Ok(match page.more() || reset {
             true => settled.wanted(),
             false => settled,
         })
-    }
-
-    fn stamps(work: &Work<'_>, scope: &ScopeRef, rows: &[Json]) -> Result<Vec<Stamp>, Stopped> {
-        let row_set = RowSet::new(work.meta().handle().clone(), scope.clone(), 0);
-        let rows = rows.iter().map(|row| ConfirmedRow::new(row_set.clone(), work.registry(), row));
-        let rows = rows.collect::<Result<Vec<ConfirmedRow>, BodyError>>()?;
-        Ok(rows.iter().flat_map(ConfirmedRow::stamps).collect())
     }
 
     // The page's last chunk is in: its cursor is the scope's, and a boot whose scan it ends shows its rows in place of the old.
@@ -485,99 +494,6 @@ impl PullResponse {
             }
         }
     }
-
-    // At the scope's head its rows are held against the server's by their digest. It answers whether the scope is to be read anew.
-    fn check_digest(
-        &self,
-        work: &mut Work<'_>,
-        reader: &mut SliceReader<'_>,
-        scope: &ScopeRef,
-        page: &RowsPage,
-    ) -> Result<bool, Stopped> {
-        let cursor = work.followed().find_cursor(reader, scope)?;
-        let Some(cursor) = cursor.filter(|cursor| cursor.stands_at(page.seq())) else {
-            return Ok(false);
-        };
-
-        let (checked, check) = cursor.checked(page.digest(), &self.app_version);
-        let reset = checked.cursor().is_none();
-        work.followed_mut().put_cursor(checked);
-        if check == DigestCheck::Mismatched {
-            let kind = match scope {
-                ScopeRef::Product(_) | ScopeRef::Device(_) => "product",
-                ScopeRef::Tree(_) => "tree",
-                ScopeRef::Overlay(_) => "overlay",
-            };
-            let seq = page.seq();
-            work.report(Telemetry::DigestMismatch { kind, seq });
-        }
-        Ok(reset)
-    }
-
-    // The server says a scope is no more, or that it finds none. A product's scope never ends, and a tree whose record the replica holds alive, or is about to send, is there or soon will be: the word was written before that reached the server.
-    fn end(
-        &self,
-        work: &mut Work<'_>,
-        reader: &mut SliceReader<'_>,
-        scope: &ScopeRef,
-        kind: KnownKind,
-        outcome: PageOutcome,
-    ) -> Result<TakenPage, Stopped> {
-        let (ScopeRef::Tree(tree) | ScopeRef::Overlay(tree)) = scope else {
-            return Ok(TakenPage::passed(PageOutcome::Ignored));
-        };
-        if kind == KnownKind::NotFound
-            && (Pull::awaits_create(work, reader, scope)?
-                || Self::holds_governor(work, reader, &RecordId::named(tree.as_str()))?)
-        {
-            return Ok(TakenPage::passed(PageOutcome::Ignored));
-        }
-
-        let overlay = match (scope, work.meta().state()) {
-            (ScopeRef::Tree(tree), ReplicaState::Bound(_)) => Some(ScopeRef::Overlay(tree.clone())),
-            (_, _) => None,
-        };
-        let ended: BTreeSet<ScopeRef> = [scope.clone()].into_iter().chain(overlay).collect();
-        for scope in &ended {
-            if work.followed().find_known(reader, scope)? != Some(KnownKind::Gone) {
-                work.followed_mut().learn(scope, kind);
-            }
-            work.followed_mut().forget(scope);
-            work.end_scope(reader, scope)?;
-        }
-        Ok(TakenPage::written(outcome))
-    }
-
-    // Whether the record that governs a tree is alive as it is drawn or as it is stored.
-    fn holds_governor(
-        work: &Work<'_>,
-        reader: &mut SliceReader<'_>,
-        tree: &RecordId,
-    ) -> Result<bool, Stopped> {
-        let registry = work.registry();
-        let governor = registry.governor().map(|governor| registry.type_decl_by_id(governor));
-        let Some((governor, product)) =
-            governor.and_then(|governor| Some((governor, governor.scope().product()?)))
-        else {
-            return Ok(false);
-        };
-
-        let scope = ScopeRef::Product(registry.product(product).name().clone());
-        let name = RecordName::new(governor.name(), tree.clone());
-        let part = ViewPart::Named(BTreeSet::from([name.clone()]));
-        let handle = work.meta().handle();
-        let source = ViewSource::read(reader, registry, handle, &scope, &part)?;
-        let writings: Vec<Selection> =
-            part.writings(handle, &scope).into_iter().map(Selection::new).collect();
-        let queue = Queue::select(reader, registry, &writings, &Ending::none())?;
-        let (Some(source), Some(queue)) = (source, queue) else {
-            return Err(Stopped::Lacking);
-        };
-
-        let records = Records::new(registry, &source, &queue);
-        let views = [records.drawn(&name), records.stored(&name)];
-        Ok(views.into_iter().flatten().any(|record| record.is_alive()))
-    }
 }
 
 // What one turn did of a page: what became of it so far, whether it wrote, where the next turn goes on with it, and whether its scope is to be pulled again.
@@ -587,6 +503,8 @@ struct TakenPage {
     goes_on: Option<PullPlace>,
     wanted: bool,
     joins: bool,
+    // The scopes that are no more by it.
+    ended: Vec<ScopeRef>,
 }
 
 impl TakenPage {
@@ -597,6 +515,19 @@ impl TakenPage {
             goes_on: None,
             wanted: false,
             joins: false,
+            ended: Vec::new(),
+        }
+    }
+
+    // The end of a scope, which is ignored where the replica knows better of it.
+    fn ended(outcome: PageOutcome, ended: Vec<ScopeRef>) -> Self {
+        if ended.is_empty() {
+            return Self::passed(PageOutcome::Ignored);
+        }
+
+        Self {
+            ended,
+            ..Self::written(outcome)
         }
     }
 

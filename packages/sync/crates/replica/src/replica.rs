@@ -125,6 +125,9 @@ impl Replica {
             Request::PullResponse(response) => {
                 response.decide(&self.registry, &self.limits, &mut reader, &mut batch)
             }
+            Request::Frame(frame) => {
+                frame.decide(&self.registry, &self.limits, &mut reader, &mut batch)
+            }
             Request::Reconcile(reconcile) => {
                 reconcile.decide(&self.registry, &mut reader, &mut batch)
             }
@@ -145,7 +148,7 @@ impl Replica {
                 | Stopped::Asking(_),
             ) if !rows.is_empty() => Decision::Lacks(Lacks::new(rows), loaded),
             Ok(decided) => {
-                let decided = decided.with_pull_due().with_writes(batch.into_writes(loaded));
+                let decided = decided.with_standing().with_writes(batch.into_writes(loaded));
                 Decision::Decided(Box::new(decided))
             }
             Err(Stopped::Refused(refusal)) => Decision::Refused(refusal),
@@ -172,8 +175,10 @@ impl Replica {
             Heard::Peer(post) => post.prepare(instance),
             Heard::Sender(word) => word.prepare(instance),
             Heard::Puller(word) => word.prepare(instance),
+            Heard::Live(word) => word.prepare(instance),
+            Heard::Presence(word) => word.prepare(instance),
         };
-        prepared.with_pull_due()
+        prepared.with_standing()
     }
 
     // One evaluation of a query over a slice it borrows. A read writes nothing, so it spends nothing.
