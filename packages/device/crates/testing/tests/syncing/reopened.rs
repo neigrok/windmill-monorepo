@@ -59,8 +59,8 @@ fn a_phone_whose_disk_fails_while_a_request_is_out() {
     phone.hear(Heard::InFront);
     phone.run(1_000);
     let sent = phone.line().sent().iter();
-    let pulls = sent.filter(|request| matches!(request.question(), Question::Pull(_)));
-    let pull = pulls.last().unwrap().ask();
+    let mut pulls = sent.filter(|request| matches!(request.question(), Question::Pull(_)));
+    let pull = pulls.next_back().unwrap().ask();
     phone.writes_held_page("2026-01-04");
     fail_next_sync(&folder);
     phone.hear(Heard::Behind);
