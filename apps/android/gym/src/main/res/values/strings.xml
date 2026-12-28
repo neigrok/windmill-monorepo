@@ -175,13 +175,16 @@
     <string name="not_started">Not started</string>
     <string name="note">Note</string>
     <string name="note_too_long">This note is too long. Shorten it to save.</string>
+    <string name="nothing_logged">Nothing logged</string>
     <string name="nothing_logged_yet">Nothing logged yet</string>
+    <string name="notification_off">Notification off</string>
     <string name="of_this_workout">%1$s · this workout</string>
     <string name="one">One</string>
     <string name="one_dumbbell">One dumbbell</string>
     <string name="one_mark_only">One decimal point only.</string>
     <string name="one_of_all">%1$s of %2$s</string>
     <string name="one_rep_short">one short</string>
+    <string name="open_from_outside">Open</string>
     <string name="open_in_a_row">open</string>
     <string name="open_plan">Open plan</string>
     <string name="open_sets">Open</string>
@@ -192,6 +195,7 @@
     <string name="past_best">Past %1$s from %2$s</string>
     <string name="past_workouts_stay">Your past %1$s workouts stay in the log.</string>
     <string name="personal_record">Personal record</string>
+    <string name="pick_movement_in_app">Pick a movement in the app.</string>
     <string name="plan_of">plan %1$s</string>
     <string name="planned_as">Planned %1$s</string>
     <string name="receipt_done">Done</string>
@@ -210,6 +214,7 @@
     <string name="rest">Rest</string>
     <string name="rest_changed">Rest %1$s → %2$s</string>
     <string name="rest_of">rest %1$s</string>
+    <string name="rest_target">Rest target %1$s</string>
     <string name="routine">Routine</string>
     <string name="routine_changed_since">%1$s changed since you started.</string>
     <string name="routine_gone">That routine is no longer in your program</string>
@@ -230,6 +235,7 @@
         <item quantity="other">Set %1$s, logged, %2$s kilograms, %3$s reps</item>
     </plurals>
     <string name="set_number">Set %1$s</string>
+    <string name="set_of_all">Set %1$s of %2$s</string>
     <string name="set_planned">Set %1$s, planned, %2$s</string>
     <string name="sets">Sets</string>
     <plurals name="sets_of_all">
@@ -241,8 +247,11 @@
         <item quantity="one">%1$sm</item>
         <item quantity="other">%1$sm</item>
     </plurals>
+    <string name="show">Show</string>
+    <string name="show_on_lock_screen_question">Show this workout on the lock screen?</string>
     <string name="since_last_set">Since last set</string>
     <string name="start">Start</string>
+    <string name="start_named">Start %1$s</string>
     <string name="start_workout">Start workout</string>
     <string name="swap_movement">Swap movement</string>
     <string name="swap_named">Swap %1$s</string>

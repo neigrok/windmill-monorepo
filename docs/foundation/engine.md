@@ -4102,7 +4102,9 @@ subtree's record), `turn-final` (a write of a Coach message the writer has ended
 **Scope:** `self/gym`. **Device scope** `device/gym`, with rows keyed per session:
 `movementOrder:<session>` (the live movement order, exercise ids), `movement:<session>` (the chosen
 movement), `offer:<session>` (a pre-minted offer id) and `rack:<session>` (rack state); and the gym
-Coach's `runningTurn` (the id of the Coach message whose turn this device is running, gym Coach §4.5),
+Coach's `chatDrafts:<threadId>` and `chatDrafts:new` (`localOnly`: the words and the photo a person has not sent in one
+conversation, or in the one not begun; the Android app keeps it), `runningTurn` (the id of the Coach message whose turn this
+device is running, gym Coach §4.5),
 `runningRound` (`{message, callId, bytesBefore}`: that turn's round in flight and the UTF-8 bytes of its
 text before the round, Coach engine D-6) and `picture:<id>` (a `localOnly` picture held on this phone, gym Coach §9.3).
 **Surfaces:** web, iOS, Android. Coach writes through its device's replica on each. MCP writes as the server

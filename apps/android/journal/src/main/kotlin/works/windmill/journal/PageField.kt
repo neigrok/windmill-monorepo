@@ -78,6 +78,17 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
         raiseKeyboard(window, field)
     }
 
+    // The page may be asked for before it stands on the screen.
+    fun writeOnceThere(window: Window) {
+        val field = view
+        if (field == null) {
+            kept = null
+            goesOn = true
+        } else {
+            field.post { write(window) }
+        }
+    }
+
     fun rest() {
         val field = view ?: return
         field.windowInsetsController?.hide(WindowInsets.Type.ime())

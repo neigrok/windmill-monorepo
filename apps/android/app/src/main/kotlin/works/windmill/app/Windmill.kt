@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
+import works.windmill.app.outside.Way
 import works.windmill.design.bars.underButtons
 import works.windmill.design.pages.PageStack
 import works.windmill.design.theme.Palette
@@ -26,7 +27,7 @@ import works.windmill.shell.WhereToStart
 import works.windmill.shell.YouPage
 
 // The whole app on the screen: each page in its own colours, as light as a person wants them, and the ways from one to
-// another.
+// another. A `way` from outside the app leads into its room, and the room follows it to its end.
 @Composable
 fun Windmill(
     pages: Pages,
@@ -34,6 +35,7 @@ fun Windmill(
     journal: @Composable (menu: @Composable () -> Unit) -> Unit,
     gym: @Composable (menu: @Composable () -> Unit) -> Unit,
     roadmap: @Composable (menu: @Composable () -> Unit) -> Unit,
+    way: Way? = null,
 ) {
     val appearance = remembered.appearance
     AndroidWears(appearance)
@@ -42,6 +44,8 @@ fun Windmill(
         pages.replaceAll(Page.InRoom(room))
         remembered.entered(room)
     }
+
+    LaunchedEffect(way) { way?.let { enter(it.room) } }
 
     WindmillTheme(Palette.Shell, appearance.dark) {
         PageStack(pages.all, onBack = pages::back) { page ->

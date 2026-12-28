@@ -3,6 +3,7 @@ package works.windmill.gym.workout
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
@@ -28,6 +29,7 @@ class WorkoutFake(private val program: ProgramFake) : WorkoutStore {
 
     var receipt: Receipt? = null
     val told = mutableListOf<Place>()
+    var dialled: NewSet? = null
 
     // What was lifted last time, by the movement. Of one that is unread there is only this much to say.
     val lastTime = mutableMapOf("leg-curl" to 40.0)
@@ -71,6 +73,8 @@ class WorkoutFake(private val program: ProgramFake) : WorkoutStore {
         return if (known == null) AimedLoad.FirstTime else AimedLoad.Known(known)
     }
 
+    fun closesAt(last: Instant): Instant = last.plus(Duration.ofHours(4))
+
     private suspend fun answered(workout: String?, act: (Workout) -> WorkoutRefusal?): Outcome {
         held?.await()
         if (!writes) return Outcome.NotWritten
@@ -103,11 +107,11 @@ class WorkoutFake(private val program: ProgramFake) : WorkoutStore {
 
         this.routine = routine
         val id = "workout ${++made}"
-        open = Workout(id, from?.name, time, lastSetAt = null, from?.lines.orEmpty().map { walked(it) }, Place(null, isHidden = false))
+        open = Workout(id, from?.name, time, lastSetAt = null, closesAt(time), from?.lines.orEmpty().map { walked(it) }, Place(null, isHidden = false))
         return Outcome.Made(id)
     }
 
-    override suspend fun log(workout: String, set: NewSet) = answered(workout) { now ->
+    override suspend fun log(workout: String, set: NewSet, movesOn: Boolean) = answered(workout) { now ->
         val movement = now.movement(set.movement)
         when {
             movement == null || movement.current.number != set.number -> WorkoutRefusal.SetChanged
@@ -161,8 +165,9 @@ class WorkoutFake(private val program: ProgramFake) : WorkoutStore {
         null
     }
 
-    override suspend fun keepPlace(workout: String, place: Place) {
+    override suspend fun keepPlace(workout: String, place: Place, dialled: NewSet?) {
         told += place
+        this.dialled = dialled
         open = open?.takeIf { it.id == workout }?.copy(place = place) ?: open
     }
 

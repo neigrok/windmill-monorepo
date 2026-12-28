@@ -13,6 +13,7 @@ use crate::errors::Refused;
 use crate::records::{GymScope, Instant, Kilograms};
 use crate::workout::edit::WorkoutEdit;
 use crate::workout::log::HeldLog;
+use crate::workout::rack_set::RackSet;
 use crate::workout::walk::Walk;
 
 // The sets of a workout, as a person logs, corrects and deletes them.
@@ -43,7 +44,7 @@ impl<'l> SetBook<'l> {
 
         let held: Vec<&LoggedSet> = self.log.sets(set.workout()).collect();
         SetNumbers::new(&held).number(set).map_err(|_| Refused::SetNumberSpent)?;
-        self.refuse_load(set)?;
+        self.refuse_load(set.movement(), set.load())?;
 
         let id = RecordId::named(set.id().as_str());
         let created = RecordWrite::create(GymScope::SET, id)
@@ -71,7 +72,7 @@ impl<'l> SetBook<'l> {
 
         let is_reloaded = fixed.load() != held.set().load();
         if is_reloaded {
-            self.refuse_load(&fixed)?;
+            self.refuse_load(fixed.movement(), fixed.load())?;
         }
 
         let mut update = RecordWrite::update(GymScope::SET, RecordId::named(fix.id.as_str()));
@@ -95,13 +96,18 @@ impl<'l> SetBook<'l> {
         Some(Draft::new().with(deletion))
     }
 
-    fn refuse_load(&self, set: &LoggedSet) -> Result<(), Refused> {
-        let load = set.load().in_cents();
+    // Whether its load may be logged for its movement.
+    pub fn takes_load(&self, set: &RackSet) -> bool {
+        self.refuse_load(set.movement(), set.load()).is_ok()
+    }
+
+    fn refuse_load(&self, movement: &MovementId, load: HeldLoad) -> Result<(), Refused> {
+        let load = load.in_cents();
         if load.is_past_bound() {
             return Err(Refused::SetLoadBound);
         }
 
-        let movement = self.catalogue.find(set.movement());
+        let movement = self.catalogue.find(movement);
         let takes_assistance = movement.is_none_or(|movement| movement.takes_assistance());
         match load.kg() < 0.0 && !takes_assistance {
             true => Err(Refused::SetLoadFloor),
@@ -160,31 +166,30 @@ impl SetFix {
     }
 }
 
-// A set as a person logs it, at the moment it is written, by the number they saw waiting: counted from one among the sets of its movement.
+// The set that waits, as a person logs it, at the moment it is written.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NewSet {
-    movement: MovementId,
-    number: usize,
-    load: HeldLoad,
-    reps: Reps,
+    set: RackSet,
+    moves_on: bool,
 }
 
 impl NewSet {
-    pub fn new(
-        movement: MovementId,
-        number: usize,
-        load: HeldLoad,
-        reps: i64,
-    ) -> Result<NewSet, Refused> {
-        Ok(NewSet {
-            movement,
-            number,
-            load,
-            reps: Reps::new(reps).map_err(|_| Refused::SetReps)?,
-        })
+    pub fn new(set: RackSet) -> NewSet {
+        NewSet {
+            set,
+            moves_on: false,
+        }
     }
 
-    // A second tap finds that another set waits by now, and logs nothing. The walk goes on with it where it was the last one its movement waited for.
+    // Where nobody stands at the rack to turn to the next movement, the walk goes on by itself after the last set its movement waited for.
+    pub fn moving_on(self) -> NewSet {
+        NewSet {
+            moves_on: true,
+            ..self
+        }
+    }
+
+    // A second tap finds that another set waits by now, and logs nothing.
     pub fn draft(
         &self,
         id: SetId,
@@ -198,26 +203,30 @@ impl NewSet {
         let set = LoggedSet::new(
             id,
             workout.clone(),
-            self.movement.clone(),
-            self.load.in_cents(),
-            self.reps,
+            self.set.movement().clone(),
+            self.set.load().in_cents(),
+            self.set.reps(),
             logged.next_instant(log.now()),
         );
         let noted = NotedSet::new(set.clone(), String::new());
         let draft = SetBook::new(log, catalogue).log(&noted)?;
 
         let before = log.drawn().logged(standing.workout());
-        if self.number != before.movement_sets(&self.movement).len() + 1 {
-            return Err(Refused::OtherSet(self.movement.clone()));
+        if !self.set.waits(&before) {
+            return Err(Refused::OtherSet(self.set.movement().clone()));
         }
 
         let sets = before.sets().iter().cloned().chain([set]).collect();
         let after = LoggedWorkout::new(standing.workout().clone(), sets);
         let shown = walk.beside(&before);
-        let moved = shown.clone().beside(&after).moving_on(&after);
-        Ok(match moved == shown {
+        let left = shown.clone().beside(&after).dialling(None);
+        let left = match self.moves_on {
+            true => left.moving_on(&after),
+            false => left,
+        };
+        Ok(match left == shown {
             true => draft,
-            false => WorkoutEdit::kept(draft, workout, &moved),
+            false => WorkoutEdit::kept(draft, workout, &left),
         })
     }
 }

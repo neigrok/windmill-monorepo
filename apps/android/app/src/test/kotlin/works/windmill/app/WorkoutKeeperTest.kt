@@ -50,7 +50,7 @@ class WorkoutKeeperTest {
     private inner class Opened(scope: CoroutineScope) {
         private val device = phoneDevice(phone.root)
         val store = UnsteadyGym(StoredGym(device))
-        val keeper = GymKeeper(store, LibraryRules, LibraryWorkoutRules(device), ::libraryWeights, scope)
+        val keeper = GymKeeper(store, LibraryRules, LibraryWorkoutRules(device), ::libraryWeights, NothingOutside, scope)
 
         val gym get() = checkNotNull(keeper.gym)
         val workouts get() = checkNotNull(gym.workouts)
@@ -70,7 +70,7 @@ class WorkoutKeeperTest {
         suspend fun start(routine: String?): String = (work.start(routine) as Outcome.Made).workout
 
         suspend fun log(movement: String, number: Int, loadKg: Double = 80.0) =
-            work.log(open.id, NewSet(movement, number, Lift(loadKg, 5)))
+            work.log(open.id, NewSet(movement, number, Lift(loadKg, 5)), movesOn = false)
     }
 
     private suspend fun CoroutineScope.opened(): Opened {
@@ -94,7 +94,7 @@ class WorkoutKeeperTest {
         assertEquals(listOf(Outcome.Made(id), Outcome.Made(id)), listOf(before.log("back-squat", 1), before.log("back-squat", 2, 82.5)))
         val first = before.open.movements.first().logged.first()
         assertEquals(Outcome.Made(id), before.work.fix(id, first, Lift(77.5, 6), "Slow"))
-        before.work.keepPlace(id, Place("bench-press", isHidden = true))
+        before.work.keepPlace(id, Place("bench-press", isHidden = true), dialled = null)
 
         val after = opened()
         assertEquals(before.open, after.open)
@@ -198,9 +198,9 @@ class WorkoutKeeperTest {
 
         val refusals = listOf(
             work.start(routine),
-            work.log(id, NewSet("back-squat", 2, Lift(80.0, 0))),
-            work.log(id, NewSet("back-squat", 2, Lift(5000.0, 5))),
-            work.log(id, NewSet("back-squat", 2, Lift(-5.0, 5))),
+            work.log(id, NewSet("back-squat", 2, Lift(80.0, 0)), movesOn = false),
+            work.log(id, NewSet("back-squat", 2, Lift(5000.0, 5)), movesOn = false),
+            work.log(id, NewSet("back-squat", 2, Lift(-5.0, 5)), movesOn = false),
             work.fix(id, set, set.lift, "a".repeat(5000)),
             work.fix(id, set.copy(note = "Other"), Lift(90.0, 5), ""),
             work.fix(id, deleted, Lift(90.0, 5), ""),
@@ -235,7 +235,7 @@ class WorkoutKeeperTest {
         assertEquals(refused(WorkoutRefusal.RoutineGone), work.saveToRoutine(id))
         assertEquals(refused(WorkoutRefusal.RoutineGone), work.start(routine))
 
-        val over = listOf(work.log(id, NewSet("back-squat", 2, set.lift)), work.delete(id, set.id), work.finish("no-workout"))
+        val over = listOf(work.log(id, NewSet("back-squat", 2, set.lift), movesOn = false), work.delete(id, set.id), work.finish("no-workout"))
         assertEquals(List(3) { refused(WorkoutRefusal.NoLongerOpen) }, over)
         assertEquals(List(2) { Outcome.Made(id) }, List(2) { work.discard(id) })
         assertNull(work.receipt(id))
@@ -309,7 +309,7 @@ class WorkoutKeeperTest {
         val told = within.map { told(it) }
         assertEquals(listOf(true) + List(9) { true }, listOf(started) + told)
 
-        work.keepPlace(id, place)
+        work.keepPlace(id, place, dialled = null)
         assertEquals(place, opened.open.place)
         val ended = listOf(told { it.work.finish(id) }, told { it.work.saveToRoutine(id) }, told { it.work.discard(id) })
         assertEquals(List(3) { true }, ended)

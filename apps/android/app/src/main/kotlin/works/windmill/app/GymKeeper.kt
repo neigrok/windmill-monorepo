@@ -18,6 +18,7 @@ import works.windmill.gym.routines.ProgramStore
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.Refusal
 import works.windmill.gym.routines.RoutineSave
+import works.windmill.gym.workout.NewSet
 import works.windmill.gym.workout.WorkoutRules
 import works.windmill.gym.workout.WorkoutWork
 import works.windmill.gym.workout.Workouts
@@ -29,11 +30,13 @@ class GymKeeper(
     rules: ProgramRules,
     workoutRules: WorkoutRules,
     weightLimits: () -> WeightLimits,
+    outside: GymOutside,
     private val scope: CoroutineScope,
 ) : ProgramStore, ProgramRules by rules {
-    private val newest = NewestGym(store)
+    private val newest = NewestGym(store, outside)
+    private val workouts = WorkoutKeeper(newest, workoutRules)
     private val work = ProgramWork(this, scope)
-    private val workoutWork = WorkoutWork(WorkoutKeeper(newest, workoutRules), scope)
+    private val workoutWork = WorkoutWork(workouts, scope)
     private val logWork = LogWork(LogKeeper(newest, weightLimits), scope)
 
     // None until the gym is read for the first time. Nobody can sign in yet, so nothing leads to an account.
@@ -51,6 +54,24 @@ class GymKeeper(
     // A person has come to the gym, or asks for it once more.
     fun look() {
         scope.launch { isShut = !newest.read() && newest.moment == null }
+    }
+
+    // Whether there is a gym to show then.
+    suspend fun readNow(): Boolean {
+        newest.read()
+
+        return newest.moment != null
+    }
+
+    // For what stands outside the app, which may be the first to ask in this process.
+    suspend fun readOnce() {
+        if (newest.moment == null) newest.read()
+    }
+
+    suspend fun logOutside(workout: String, set: NewSet): LoggedOutside {
+        readOnce()
+
+        return workouts.logOutside(workout, set)
     }
 
     override suspend fun newRoutineId() = newest.moment?.newRoutineId()

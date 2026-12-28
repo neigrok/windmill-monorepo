@@ -79,6 +79,7 @@ import works.windmill.gym.workout.RackPage
 import works.windmill.gym.workout.UnderWayBar
 import works.windmill.gym.workout.WorkoutAnswers
 import works.windmill.gym.workout.WorkoutFormPage
+import works.windmill.gym.workout.WorkoutNotice
 import works.windmill.gym.workout.WorkoutPages
 import works.windmill.gym.workout.WorkoutPlace
 import works.windmill.gym.workout.Workouts
@@ -99,8 +100,15 @@ private enum class GymPage {
 
 // The three places, and over them the pages of the log or a routine, its editor, the movements to choose from and a
 // movement's form, and over all that the workout under way with pages of its own. Until there is a program its place is empty.
+// A `way` from outside the app is followed once there is one, and is told to have been.
 @Composable
-fun GymRoom(menu: @Composable () -> Unit, gym: Gym? = null) {
+fun GymRoom(
+    menu: @Composable () -> Unit,
+    gym: Gym? = null,
+    notice: WorkoutNotice? = null,
+    way: GymWay? = null,
+    onArrived: () -> Unit = {},
+) {
     val pages = rememberSaveable(saver = RoutinePages.Saver) { RoutinePages() }
     // Held above both, so the place a person is in stays as the program comes.
     var chosen by rememberSaveable { mutableIntStateOf(GymTab.Routines.ordinal) }
@@ -122,10 +130,27 @@ fun GymRoom(menu: @Composable () -> Unit, gym: Gym? = null) {
     DeletionQuestion(gym.work)
 
     val workouts = gym.workouts
-    val place = workouts?.let { WorkoutPlace(it, workoutPages, gym.program, gym.work, snackbar) }
+    val place = workouts?.let { WorkoutPlace(it, workoutPages, gym.program, gym.work, notice, snackbar) }
     val front = workoutPages.open
     val start = workouts?.let { { routine: Routine -> it.work.start(routine.id) } }
-    place?.let { WorkoutAnswers(it, snacks, onStarted = pages::closeAll) }
+    place?.let { WorkoutAnswers(it, snacks, onStarted = { if (pages.open.draft == null) pages.closeAll() }) }
+
+    LaunchedEffect(way) {
+        val under = workouts?.open
+        when (way) {
+            is GymWay.OpenWorkout -> if (under?.id == way.workout || workouts?.isRead == false) place?.show()
+            is GymWay.Start -> when {
+                under != null -> place?.show()
+                gym.program.routines.any { it.id == way.routine } -> workouts?.work?.start(way.routine)
+            }
+            GymWay.Routines -> {
+                chosen = GymTab.Routines.ordinal
+                while (logPages.isAnyOpen) logPages.goBack()
+            }
+            null -> return@LaunchedEffect
+        }
+        onArrived()
+    }
 
     val isLogInSight = place?.isInFront != true && (chosen == GymTab.Log.ordinal || logPages.isAnyOpen)
     val log = if (workouts == null || gym.logs == null) {

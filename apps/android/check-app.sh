@@ -11,6 +11,8 @@ LIBRARY_BUDGET=7000000
 
 # What an app may ask of the system, exactly. The last is the build's own, by which no other app reaches its receivers.
 PERMISSIONS='android.permission.INTERNET
+android.permission.POST_NOTIFICATIONS
+android.permission.POST_PROMOTED_NOTIFICATIONS
 works.windmill.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
 
 # English and the seven others, as Android names its folders for them, and as the app names them to Android's own page,

@@ -1,16 +1,17 @@
 use std::sync::Arc;
 
+use device_account::workout_notice::WorkoutNotice;
 use device_app::turn::Turn;
-use device_gym::errors::Unreadable;
+use device_gym::errors::{Refused, Unreadable};
 use device_gym::workout::edit::WorkoutEdit;
 use device_gym::workout::open::{Aim, OpenWorkout, SetAhead, WorkoutMovement};
+use device_gym::workout::rack_set::RackSet;
 use device_gym::workout::receipt::{Beside, LineRevision, ReceiptMovement, WorkoutReceipt};
 use device_gym::workout::sets::{NewSet, SetValues};
 use product_gym::ids::{MovementId, RoutineId, SetId, WorkoutId};
 use product_gym::ladder::{LoadLadder, LoadStep};
 use product_gym::plan::{Plan, SetTarget};
 use product_gym::reads::plan_changes::PlanOffer;
-use product_gym::reads::prefill::Prefill;
 use product_gym::reads::progress::Mark;
 use product_gym::reads::review::{PersonalRecord, RecordKind};
 use product_gym::time::EpochMillis;
@@ -106,13 +107,20 @@ impl Device {
         })
     }
 
-    // At the moment of the call. The number is the one the rack showed, so a second tap finds that another set waits, and logs nothing.
-    pub fn log_set(&self, gym: Arc<HeldGym>, workout: String, set: NewSetIn) -> GymAnswerOut {
+    // The set is the one that was shown. With `moves_on`, for where the rack is not in sight, a movement that is done leads to the next.
+    pub fn log_set(
+        &self,
+        gym: Arc<HeldGym>,
+        workout: String,
+        set: RackSetIn,
+        moves_on: bool,
+    ) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.log_set", || {
             let workout = WorkoutId::new(&workout).ok()?;
-            let movement = MovementId::new(&set.movement).ok()?;
-            let load = HeldLoad::new(set.load_kg).ok()?;
-            let set = NewSet::new(movement, set.number as usize, load, i64::from(set.reps));
+            let set = set.set()?.map(|set| match moves_on {
+                true => NewSet::new(set).moving_on(),
+                false => NewSet::new(set),
+            });
 
             Some(self.0.log_set(&gym.0, workout, set))
         })
@@ -197,6 +205,19 @@ impl Device {
         })
     }
 
+    pub fn workout_notice(&self) -> WorkoutNoticeReadOut {
+        let (notice, turn) = self.0.workout_notice();
+
+        WorkoutNoticeReadOut {
+            notice: Arc::new(HeldNotice(notice)),
+            turn: TurnOut::from(&turn),
+        }
+    }
+
+    pub fn keep_workout_notice(&self, notice: Arc<HeldNotice>) -> TurnOut {
+        TurnOut::from(&self.0.keep_workout_notice(&notice.0))
+    }
+
     // The plan a workout ended with becomes its routine's.
     pub fn keep_plan(&self, gym: Arc<HeldGym>, workout: String) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.keep_plan", || {
@@ -207,14 +228,26 @@ impl Device {
     }
 }
 
+// The set that waits, as its person sees or changed it.
 #[derive(uniffi::Record)]
-#[uniffi(name = "NewSet")]
-pub struct NewSetIn {
+#[uniffi(name = "RackSet")]
+pub struct RackSetIn {
     pub movement: String,
-    // The one the rack showed as waiting, counted from one.
+    // Counted from one.
     pub number: u32,
     pub load_kg: f64,
     pub reps: u32,
+}
+
+impl RackSetIn {
+    // None where no rack shows such a set, and a refusal where a person typed what cannot be.
+    fn set(&self) -> Option<Result<RackSet, Refused>> {
+        let movement = MovementId::new(&self.movement).ok()?;
+        let load = HeldLoad::new(self.load_kg).ok()?;
+        let reps = i64::from(self.reps);
+
+        Some(RackSet::typed(movement, self.number as usize, load, reps))
+    }
 }
 
 // What the form of a set shows and changes.
@@ -224,6 +257,58 @@ pub struct SetValuesIn {
     pub load_kg: f64,
     pub reps: u32,
     pub note: String,
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "WorkoutNoticeRead")]
+pub struct WorkoutNoticeReadOut {
+    pub notice: Arc<HeldNotice>,
+    pub turn: TurnOut,
+}
+
+// The notification of a workout, as its person has it on this phone. It never changes: each step makes another one, to be kept.
+#[derive(uniffi::Object)]
+pub struct HeldNotice(WorkoutNotice);
+
+#[uniffi::export]
+impl HeldNotice {
+    // Whether the person is to be asked for it in this workout.
+    pub fn asks_in(&self, workout: String) -> Result<bool, FailureOut> {
+        FailureOut::or_read("phone.notice_asks", || self.0.asks_in(&workout))
+    }
+
+    // Whether they have swiped it away in this workout.
+    pub fn is_off_in(&self, workout: String) -> Result<bool, FailureOut> {
+        FailureOut::or_read("phone.notice_is_off", || self.0.is_off_in(&workout))
+    }
+
+    pub fn asking_in(&self, workout: String) -> Result<Arc<HeldNotice>, FailureOut> {
+        self.after("phone.notice_asking", |notice| notice.asking_in(&workout))
+    }
+
+    pub fn answered(&self) -> Result<Arc<HeldNotice>, FailureOut> {
+        self.after("phone.notice_answered", WorkoutNotice::answered)
+    }
+
+    pub fn switched_off_in(&self, workout: String) -> Result<Arc<HeldNotice>, FailureOut> {
+        self.after("phone.notice_off", |notice| {
+            notice.switched_off_in(&workout)
+        })
+    }
+
+    pub fn switched_on(&self) -> Result<Arc<HeldNotice>, FailureOut> {
+        self.after("phone.notice_on", WorkoutNotice::switched_on)
+    }
+}
+
+impl HeldNotice {
+    fn after(
+        &self,
+        call: &'static str,
+        step: impl FnOnce(WorkoutNotice) -> WorkoutNotice,
+    ) -> Result<Arc<HeldNotice>, FailureOut> {
+        FailureOut::or_read(call, || Arc::new(HeldNotice(step(self.0.clone()))))
+    }
 }
 
 // Whether a person is in a workout. That it could not be read says neither.
@@ -282,6 +367,8 @@ pub struct RackOut {
     pub started_at_ms: i64,
     // When the last set was logged, none before the first.
     pub resting_since_ms: Option<i64>,
+    // When it closes by itself, unless something is done in it before.
+    pub closes_at_ms: i64,
     // In the order the person goes through them.
     pub movements: Vec<RackMovementOut>,
     // The one they are at, by its id. None while there is none.
@@ -297,6 +384,7 @@ impl From<&OpenWorkout> for RackOut {
             routine_name: open.plan().map(Plan::routine_name).map(str::to_owned),
             started_at_ms: EpochOut::millis(open.workout().started_at()),
             resting_since_ms: open.resting_since().map(EpochOut::millis),
+            closes_at_ms: EpochOut::millis(open.closes_at()),
             movements: open.movements().iter().map(RackMovementOut::from).collect(),
             selected: open.selected().map(|id| id.as_str().to_owned()),
             is_hidden: open.is_hidden(),
@@ -319,7 +407,7 @@ pub struct RackMovementOut {
     // None where its sets are left to the lifter.
     pub planned_sets: Option<u32>,
     pub is_done: bool,
-    // What the next set starts from.
+    // What the next set starts from: as the person has changed it, or as the plan and the last time say.
     pub next: NextSetOut,
     // Its own rest or the usual one, none where neither is set.
     pub rest_seconds: Option<u32>,
@@ -337,7 +425,7 @@ impl From<&WorkoutMovement> for RackMovementOut {
             ahead: movement.ahead().iter().map(SetAheadOut::from).collect(),
             planned_sets: movement.planned_sets().map(|count| count as u32),
             is_done: movement.is_done(),
-            next: NextSetOut::from(&movement.prefill()),
+            next: NextSetOut::from(&movement.next_set()),
             rest_seconds: movement.rest().map(RestSeconds::count),
             may_change: movement.may_change(),
         }
@@ -407,11 +495,11 @@ pub struct NextSetOut {
     pub reps: u32,
 }
 
-impl From<&Prefill> for NextSetOut {
-    fn from(prefill: &Prefill) -> Self {
+impl From<&RackSet> for NextSetOut {
+    fn from(set: &RackSet) -> Self {
         NextSetOut {
-            load_kg: prefill.load().kg(),
-            reps: prefill.reps().count(),
+            load_kg: set.load().kg(),
+            reps: set.reps().count(),
         }
     }
 }
@@ -442,10 +530,11 @@ pub enum WorkoutEditIn {
         movement: String,
         to: u32,
     },
-    // Where the person is, none for where they were, and whether they have hidden the workout.
+    // Where the person is, none for where they were, whether they have hidden the workout, and the set that waits there as they have changed it. Numbers that could not be logged are not kept.
     StandAt {
         movement: Option<String>,
         is_hidden: bool,
+        dialled: Option<RackSetIn>,
     },
 }
 
@@ -472,12 +561,17 @@ impl WorkoutEditIn {
             WorkoutEditIn::StandAt {
                 movement,
                 is_hidden,
+                dialled,
             } => WorkoutEdit::StandAt {
                 movement: match movement {
                     Some(movement) => Some(id(&movement)?),
                     None => None,
                 },
                 is_hidden,
+                dialled: match dialled {
+                    Some(dialled) => dialled.set()?.ok(),
+                    None => None,
+                },
             },
         })
     }
