@@ -371,6 +371,8 @@ impl Error for ServerFault {}
 #[derive(Clone, Debug, PartialEq)]
 pub enum HostError {
     Refused(Refusal),
+    // The scopes the replica has to forget before the call is made again, as the arguments of the request that forgets them.
+    Forgets(Canonical),
     Corrupt(BodyError),
     NothingNew(NothingNew),
     // Every row is in and the call lacks ids its host mints, by their kinds: the host that mints none hands the call back to whoever made it.
@@ -415,6 +417,13 @@ impl fmt::Display for HostError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Refused(refusal) => write!(formatter, "the replica refused: {refusal}"),
+            Self::Forgets(unread) => {
+                write!(
+                    formatter,
+                    "scopes are to be forgotten first: {}",
+                    unread.as_str()
+                )
+            }
             Self::Corrupt(error) => write!(formatter, "the store is corrupt: {error}"),
             Self::NothingNew(error) => write!(formatter, "{error}"),
             Self::LacksIds { call, kinds } => write!(

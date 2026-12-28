@@ -14,6 +14,7 @@ use sync_core::row::Row;
 use sync_core::seq::Seq;
 use sync_replica::call::{Call, Heard, Request};
 use sync_replica::clock::ClockReading;
+use sync_replica::decisions::puller::forget::Forget;
 use sync_replica::decisions::puller::frame::Frame;
 use sync_replica::decisions::puller::pull::Pull;
 use sync_replica::decisions::puller::pull_response::PullResponse;
@@ -24,6 +25,7 @@ use sync_replica::instance::presence::Presence;
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device::Device;
 use sync_replica::model::replica_meta::Binding;
+use sync_replica::model::unread_scopes::UnreadScopes;
 use sync_replica::outcome::Decided;
 use sync_replica::puller::pull_answer::PullAnswer;
 use sync_replica::replica::Replica;
@@ -223,7 +225,7 @@ fn say(what: &str, turns: &[Duration]) {
     );
 }
 
-// Run by hand in a release build, it says how long each turn of a puller held the store: a year of rows over none and over as many, few rows over many, a change told over the live socket, the entries a page covers, and the set a pull is asked from.
+// Run by hand in a release build, it says how long each turn of a puller held the store: a year of rows over none and over as many, few rows over many, a change told over the live socket, the letting go of a year, the entries a page covers, and the set a pull is asked from.
 #[test]
 #[ignore = "measures the turns of a pull over 20,000 rows: run by hand"]
 fn each_turn_of_a_pull_and_of_its_answer_is_measured() {
@@ -260,6 +262,19 @@ fn each_turn_of_a_pull_and_of_its_answer_is_measured() {
     });
     let changes: Vec<Duration> = changes.collect();
     say("a change of 64 rows, ten times", &changes);
+
+    // The one turn that lets go of the year, as a damaged row among it asks for.
+    let forgotten = (1..=3).map(|no| {
+        let name = format!("a year forgotten {no}");
+        seed(&folder, &name, &year, Some(20_000), &[]);
+        let mut forgetting = Pulling::new(&folder, &name);
+        let named = r#"{"scopes":[["rp_000000000000000000000000000000b1","self/probe"]],"tables":["ConfirmedRow"]}"#;
+        let unread = UnreadScopes::decode(&json(named)).unwrap();
+        let forget = Forget::new(unread, forgetting.instance.clone(), now());
+        forgetting.timed(Request::Forget(Box::new(forget))).1
+    });
+    let forgotten: Vec<Duration> = forgotten.collect();
+    say("a year forgotten, three times", &forgotten);
 
     let acked: Vec<String> = (1..=2000).map(|order| entry(order, Some(20_000 + order))).collect();
     seed(

@@ -6,14 +6,21 @@ use sync_core::number::Number;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PulledScope {
     is_first_complete: bool,
+    is_whole_since_start: bool,
     epoch: Option<Box<str>>,
     clean_seq: Option<u64>,
 }
 
 impl PulledScope {
-    pub fn new(is_first_complete: bool, epoch: Option<&str>, clean_seq: Option<u64>) -> Self {
+    pub fn new(
+        is_first_complete: bool,
+        is_whole_since_start: bool,
+        epoch: Option<&str>,
+        clean_seq: Option<u64>,
+    ) -> Self {
         Self {
             is_first_complete,
+            is_whole_since_start,
             epoch: epoch.map(Box::from),
             clean_seq,
         }
@@ -22,6 +29,11 @@ impl PulledScope {
     // Whether its first pull ended, or it waits for none: a scope the replica does not follow is never pulled.
     pub fn is_first_complete(&self) -> bool {
         self.is_first_complete
+    }
+
+    // Whether a pull asked for since the engine started has brought it to its head: the copy is as new as this start, which nothing the store keeps can say.
+    pub fn is_whole_since_start(&self) -> bool {
+        self.is_whole_since_start
     }
 
     // The checkpoint: the server's epoch, and the seq its rows are the server's through, none while a pull is owed or one of its sums did not match.
@@ -42,7 +54,8 @@ impl PulledScope {
             .object();
         let pulled = ObjectBuilder::new()
             .json("checkpoint", checkpoint)
-            .bool("firstPullComplete", self.is_first_complete);
+            .bool("firstPullComplete", self.is_first_complete)
+            .bool("pulledSinceStart", self.is_whole_since_start);
 
         Canonical::new(&pulled.object())
     }

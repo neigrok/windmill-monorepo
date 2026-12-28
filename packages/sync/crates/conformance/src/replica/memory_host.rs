@@ -128,6 +128,7 @@ impl<'r> MemoryHost<'r> {
                     loaded = read.with(answered.map_err(HostError::Answer)?);
                 }
                 Decision::Refused(refusal) => return Err(HostError::Refused(refusal)),
+                Decision::Forgets(unread) => return Err(HostError::Forgets(unread.canonical())),
                 Decision::Corrupt(error) => return Err(HostError::Corrupt(error)),
             }
         };
@@ -199,6 +200,7 @@ impl<'r> MemoryHost<'r> {
                     return Err(HostError::ActRefused(refusal.canonical()));
                 }
                 Reading::Refused(refusal) => return Err(HostError::Refused(refusal)),
+                Reading::Forgets(unread) => return Err(HostError::Forgets(unread.canonical())),
                 Reading::Corrupt(error) => return Err(HostError::Corrupt(error)),
             }
         }
@@ -238,7 +240,7 @@ impl<'r> MemoryHost<'r> {
 
     // The device the store holds, read through `read` from its bodies and from nothing else.
     pub fn device(&self) -> Result<Device, HostError> {
-        match self.read(&Query::Device(DeviceQuery))? {
+        match self.read(&Query::Device(DeviceQuery::Stored))? {
             Answer::Device(device) => Ok(*device),
             Answer::View(_)
             | Answer::Subscriptions(_)
@@ -259,7 +261,8 @@ impl<'r> MemoryHost<'r> {
             | Answer::AnonCount(_)
             | Answer::CleanupOwed(_)
             | Answer::Standing(_)
-            | Answer::Due(_) => {
+            | Answer::Due(_)
+            | Answer::Freshness(_) => {
                 unreachable!("a query for the device is answered the device")
             }
         }

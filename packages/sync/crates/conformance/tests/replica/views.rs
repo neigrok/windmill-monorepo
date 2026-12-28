@@ -33,6 +33,7 @@ fn over_every_corpus_device_each_scope_it_names_is_viewed_through_the_door_as_th
     let mut viewed = 0;
     let mut records = 0;
     let mut corrupt: BTreeSet<(&str, String)> = BTreeSet::new();
+    let mut forgotten: BTreeSet<String> = BTreeSet::new();
 
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
@@ -58,6 +59,10 @@ fn over_every_corpus_device_each_scope_it_names_is_viewed_through_the_door_as_th
                             assert_eq!(table, error.table().name(), "{}", device.place());
                             corrupt.insert((error.table().name(), device.place().to_string()));
                         }
+                        (Err(HostError::Forgets(asked)), Err(HostError::Forgets(answered))) => {
+                            assert_eq!(answered, asked, "{}", device.place());
+                            forgotten.insert(device.place().to_string());
+                        }
                         (asked, answered) => panic!(
                             "{} · {scope}: the calls answer {asked:?} and the door {answered:?}",
                             device.place()
@@ -77,10 +82,8 @@ fn over_every_corpus_device_each_scope_it_names_is_viewed_through_the_door_as_th
         .filter(|(_, places)| *places > 0)
         .collect();
     assert_eq!((viewed, records), (3478, 8040));
-    assert_eq!(
-        corrupt_tables,
-        [("ReplicaMeta", 2), ("ConfirmedRow", 2), ("CursorRec", 1)]
-    );
+    assert_eq!(corrupt_tables, [("ReplicaMeta", 2)]);
+    assert_eq!(forgotten.len(), 3);
 }
 
 // No vector asks a record by its name, and no decision loads a scope whole. So the reading by name is held to the whole view over every scope a device of the corpora names: each record alone, all of them at once, and the names the view holds no record of.
@@ -232,6 +235,7 @@ fn a_view_is_answered_in_three_rounds_and_by_name_it_loads_the_records_named_and
                 }
                 Reading::Refused(refusal) => panic!("{refusal}"),
                 Reading::ActRefused(refusal) => panic!("{refusal:?}"),
+                Reading::Forgets(unread) => panic!("{}", unread.canonical().as_str()),
                 Reading::Corrupt(error) => panic!("{error}"),
             }
         };
