@@ -137,7 +137,12 @@ while IFS= read -r sentence; do
     '$1 == "resource" {here = $3 == wanted; next} here && /^ *\(/ {print $1}' "$opened/resources" | LC_ALL=C sort)"
   [[ -n "$held" ]] || continue
   spoken=$((spoken + 1))
-  [[ "$held" == "$LANGUAGES" ]] || fail "the app says $sentence in ${held//$'\n'/, } and not in its eight; () is English"
+  everywhere="$(grep -v 'sw600dp' <<<"$held")"
+  [[ "$everywhere" == "$LANGUAGES" ]] || fail "the app says $sentence in ${everywhere//$'\n'/, } and not in its eight; () is English"
+
+  # What names a phone has another sentence for a wide window, and that one has every language too.
+  wide="$(sed -n 's/-\{0,1\}sw600dp//p' <<<"$held" | LC_ALL=C sort)"
+  [[ -z "$wide" || "$wide" == "$LANGUAGES" ]] || fail "the app says $sentence for a wide window in ${wide//$'\n'/, } and not in its eight"
 done < <(sed -n 's/^ *<string name="\([a-z_]*\)">.*/\1/p' ./*/src/main/res/values/strings.xml)
 (( spoken > 0 )) || fail "no sentence of ours was found in the app, so nothing is known of its languages"
 
