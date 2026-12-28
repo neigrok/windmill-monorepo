@@ -4,6 +4,7 @@ use device_kit::errors::StoreError;
 use sync_replica_sqlite::keyed_table::{Entry, EntryWrite, KeyedTable};
 
 use crate::shell::{Appearance, Room, Shell};
+use crate::workout_notice::{NoticeQuestion, WorkoutNotice};
 
 // What belongs to the phone and to no product, in a file of its own beside the stores.
 pub struct PhoneFile {
@@ -18,6 +19,10 @@ impl PhoneFile {
     const LAST_ROOM: &'static [u8] = b"shell/last_room";
 
     const LAST_ROADMAP: &'static [u8] = b"roadmap/last_open";
+
+    const NOTICE_ASKED_IN: &'static [u8] = b"workout/notice_asked_in";
+    const NOTICE_ANSWERED: &'static [u8] = b"workout/notice_answered";
+    const NOTICE_OFF_IN: &'static [u8] = b"workout/notice_off_in";
 
     const SEEN: &'static [u8] = b"seen";
 
@@ -76,6 +81,43 @@ impl PhoneFile {
         let opened = Entry::new(PhoneFile::LAST_ROADMAP, id.as_bytes());
 
         Ok(self.table.write(&[EntryWrite::Put(opened)])?)
+    }
+
+    pub fn workout_notice(&self) -> Result<WorkoutNotice, StoreError> {
+        let workout = |key: &[u8]| -> Result<Option<String>, StoreError> {
+            let kept = self.table.value(key)?;
+            Ok(kept.and_then(|id| String::from_utf8(id).ok()))
+        };
+
+        let is_answered = self.table.value(PhoneFile::NOTICE_ANSWERED)?.is_some();
+        let question = match workout(PhoneFile::NOTICE_ASKED_IN)? {
+            _ if is_answered => NoticeQuestion::Answered,
+            Some(asked) => NoticeQuestion::AskedIn(asked),
+            None => NoticeQuestion::Unasked,
+        };
+
+        Ok(WorkoutNotice::new(
+            question,
+            workout(PhoneFile::NOTICE_OFF_IN)?,
+        ))
+    }
+
+    pub fn keep_workout_notice(&self, notice: &WorkoutNotice) -> Result<(), StoreError> {
+        let kept = |key: &[u8], value: Option<&[u8]>| match value {
+            Some(value) => EntryWrite::Put(Entry::new(key, value)),
+            None => EntryWrite::Delete { key: key.to_vec() },
+        };
+        let (asked_in, answered) = match notice.question() {
+            NoticeQuestion::Unasked => (None, None),
+            NoticeQuestion::AskedIn(workout) => (Some(workout.as_bytes()), None),
+            NoticeQuestion::Answered => (None, Some(PhoneFile::SEEN)),
+        };
+
+        Ok(self.table.write(&[
+            kept(PhoneFile::NOTICE_ASKED_IN, asked_in),
+            kept(PhoneFile::NOTICE_ANSWERED, answered),
+            kept(PhoneFile::NOTICE_OFF_IN, notice.off_in().map(str::as_bytes)),
+        ])?)
     }
 }
 
@@ -139,6 +181,22 @@ mod tests {
         for id in ["Original roadmap", "Second roadmap"] {
             PhoneFile::new(&folder.file()).unwrap().keep_last_roadmap(id).unwrap();
             assert_eq!(last_roadmap(), Ok(Some(id.to_owned())));
+        }
+    }
+
+    #[test]
+    fn what_a_person_said_of_the_notification_of_a_workout_is_there_when_the_file_is_opened_anew() {
+        let folder = Folder::new("notice");
+        let kept = || PhoneFile::new(&folder.file()).unwrap().workout_notice().unwrap();
+        assert_eq!(kept(), WorkoutNotice::default());
+
+        let asked = WorkoutNotice::default().asking_in("first-workout");
+        let answered = asked.clone().answered();
+        let off = answered.clone().switched_off_in("first-workout");
+        let on = off.clone().switched_on();
+        for notice in [asked, answered, off, on] {
+            PhoneFile::new(&folder.file()).unwrap().keep_workout_notice(&notice).unwrap();
+            assert_eq!(kept(), notice);
         }
     }
 

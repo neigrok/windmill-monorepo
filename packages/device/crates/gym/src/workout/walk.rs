@@ -11,13 +11,15 @@ use sync_replica_sqlite::function::LentStore;
 
 use crate::errors::{ReadError, Refused};
 use crate::records::{GymScope, PlanLines};
+use crate::workout::rack_set::RackSet;
 
-// How a person goes through a workout on this phone: the order of its movements, the one they are at, whether they have hidden it, and the plan it started with, kept from the first change they make to it.
+// How a person goes through a workout on this phone: the order of its movements, the one they are at, whether they have hidden it, the set that waits there as they have changed it, and the plan it started with, kept from the first change they make to it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Walk {
     order: Vec<MovementId>,
     selected: Option<MovementId>,
     is_hidden: bool,
+    dialled: Option<RackSet>,
     started: Option<Plan>,
     // Whether the phone holds a row of it.
     is_kept: bool,
@@ -40,6 +42,7 @@ impl Walk {
             order: order.filter_map(id).collect(),
             selected: row.get("selected").and_then(id),
             is_hidden: row.get("hidden").and_then(Json::as_bool).unwrap_or_default(),
+            dialled: row.get("dialled").and_then(RackSet::read),
             started: row.get("startedPlan").and_then(PlanLines::plan),
             is_kept: true,
         }
@@ -70,10 +73,13 @@ impl Walk {
         let selected = self.selected.as_ref();
         let selected = selected.map_or(Json::Null, |id| Json::String(id.as_str().into()));
 
+        let dialled = self.dialled.as_ref().map_or(Json::Null, RackSet::written);
+
         ObjectBuilder::new()
             .json("order", Json::Array(order.collect()))
             .json("selected", selected)
             .bool("hidden", self.is_hidden)
+            .json("dialled", dialled)
             .json(
                 "startedPlan",
                 self.started.as_ref().map_or(Json::Null, PlanLines::written_plan),
@@ -116,6 +122,11 @@ impl Walk {
         self.is_hidden
     }
 
+    // None where the set starts from what the plan and the last time say.
+    pub fn dialled(&self) -> Option<&RackSet> {
+        self.dialled.as_ref()
+    }
+
     pub fn started(&self) -> Option<&Plan> {
         self.started.as_ref()
     }
@@ -143,6 +154,10 @@ impl Walk {
             is_hidden,
             ..self
         })
+    }
+
+    pub fn dialling(self, dialled: Option<RackSet>) -> Walk {
+        Walk { dialled, ..self }
     }
 
     // To a place counted from none, and to the end where the walk is shorter.
