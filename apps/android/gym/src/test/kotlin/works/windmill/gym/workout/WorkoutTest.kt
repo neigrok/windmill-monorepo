@@ -301,12 +301,12 @@ class WorkoutTest {
         repeat(2) { tapSymbol("Log set") }
         tapSymbol("Set 1, logged")
         tap("Delete set")
-        onNodeWithText("Delete Set 1?").assertIsDisplayed()
+        onNodeWithText("Delete set 1?").assertIsDisplayed()
         onAllNodesWithText("Delete set").onLast().performClick()
         waitForIdle()
 
         assertEquals(1, store.open!!.countOfSets)
-        onNodeWithText("Delete Set 1?").assertDoesNotExist()
+        onNodeWithText("Delete set 1?").assertDoesNotExist()
         onNodeWithText("Delete set").assertDoesNotExist()
     }
 

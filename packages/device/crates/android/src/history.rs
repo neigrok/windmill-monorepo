@@ -503,7 +503,7 @@ impl From<&DatedSet> for DatedSetOut {
             day: set.day.text(),
             load_kg: set.mark.load().kg(),
             reps: set.mark.reps().count(),
-            estimate_kg: set.mark.estimate_kg(),
+            estimate_kg: set.mark.stated_kg(),
         }
     }
 }

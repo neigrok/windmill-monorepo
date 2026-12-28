@@ -189,10 +189,14 @@ impl MovementRecord {
             is_heaviest: true,
         });
 
+        // Where the heaviest load stands for it, there is no estimate that could have gone anywhere.
+        let is_estimated = !matches!(headline, Some(Headline::Heaviest(_)));
+        let strength = (is_estimated && series.workout_count() > 0)
+            .then(|| Strength::new(history, &series, best, window));
+
         MovementRecord {
             headline,
-            strength: (series.workout_count() > 0)
-                .then(|| Strength::new(history, &series, best, window)),
+            strength,
             rows: heaviest_row.into_iter().chain(passed).collect(),
         }
     }
@@ -202,7 +206,7 @@ impl MovementRecord {
         self.headline
     }
 
-    // None where no workout that is over holds it.
+    // None where no workout that is over holds it, and where its heaviest load is all there is to tell.
     pub fn strength(&self) -> Option<&Strength> {
         self.strength.as_ref()
     }
@@ -256,7 +260,25 @@ mod tests {
             };
             let history = case.history(now);
             let record = MovementRecord::new(&history, &movement, window);
-            let strength = record.strength().unwrap();
+            // A window has no records of its own on the page: those are of all there is.
+            if !is_windowed {
+                let series = history.progress().series(&movement);
+                let best = series.best_point().map(|best| best.workout().as_str().to_owned());
+                assert_eq!(best, expected_id("best"), "{name}");
+
+                let heaviest = series.heaviest_point();
+                let heaviest = heaviest.map(|top| top.workout().as_str().to_owned());
+                assert_eq!(heaviest, expected_id("heaviest"), "{name}");
+                let ladder = series.ladder_points();
+                let ladder: Vec<&str> = ladder.iter().map(|step| step.workout().as_str()).collect();
+                assert_eq!(ladder, expected_ids("records"), "{name}");
+            }
+
+            // Its heaviest load tells all there is of a movement without an estimate.
+            let Some(strength) = record.strength() else {
+                assert_eq!(expected_ids("estimates"), [""; 0], "{name}");
+                continue;
+            };
             assert_eq!(
                 strength.workout_count(),
                 expected_ids("sessions").len(),
@@ -271,21 +293,6 @@ mod tests {
                 expected_id("latest"),
                 "{name}"
             );
-            // A window has no records of its own on the page: those are of all there is.
-            if !is_windowed {
-                let best = strength.estimates().iter().find(|estimate| estimate.is_best);
-                let best = best.map(|best| best.workout.as_str().to_owned());
-                assert_eq!(best, expected_id("best"), "{name}");
-
-                let series = history.progress().series(&movement);
-                let heaviest = series.heaviest_point();
-                let heaviest = heaviest.map(|top| top.workout().as_str().to_owned());
-                assert_eq!(heaviest, expected_id("heaviest"), "{name}");
-                let ladder = series.ladder_points();
-                let ladder: Vec<&str> = ladder.iter().map(|step| step.workout().as_str()).collect();
-                assert_eq!(ladder, expected_ids("records"), "{name}");
-            }
-
             // The gaps of a chart that is too short to be drawn are shown nowhere.
             let expects_chart = expected.get("hasChart").and_then(Json::as_bool);
             assert_eq!(Some(strength.chart().is_some()), expects_chart, "{name}");
@@ -376,6 +383,7 @@ mod tests {
         };
         assert_eq!(heaviest.mark.load().kg(), 60.0);
         assert_eq!(squat.rows(), []);
+        assert_eq!(squat.strength(), None);
 
         let chin_up = record("chin-up");
         assert_eq!(chin_up.headline(), None);

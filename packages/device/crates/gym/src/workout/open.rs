@@ -383,7 +383,7 @@ mod tests {
                 "SessionReadout" => continue,
                 // How a phone words its numbers, which its screens do.
                 "Readout" => continue,
-                // The log, the records and what Coach is told of them. Their rules stand in the product, held to these cases there.
+                // The log and the records answer theirs beside their own code. What Coach is told of them stands in the product.
                 "TrainingHistory" | "GymVolume" | "GymEstimateScore" | "GymEstimate" => continue,
                 "MovementProgress" | "ProgressRecords" | "ProgressCompleteness" => continue,
                 "StatsProgress" | "Consistency" | "BodyweightReps" => continue,

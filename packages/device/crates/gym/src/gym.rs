@@ -118,6 +118,7 @@ mod tests {
     use crate::history::log_page::LogPage;
     use crate::history::past::History;
     use crate::history::record::MovementRecord;
+    use crate::history::weigh_ins::WeighInSave;
     use crate::movement_edit::{MovementEdit, NewMovement};
     use crate::routine_save::{RoutineSave, StagedMovement};
     use crate::routines::Program;
@@ -911,10 +912,16 @@ mod tests {
 
     #[test]
     #[ignore = "it measures, and only a release build tells anything"]
-    fn the_time_a_set_takes_after_three_hundred_workouts_is_told() {
+    fn the_time_a_gym_takes_after_a_year_of_three_hundred_workouts_is_told() {
         let mut phone = Phone::new("measured");
+        let tables = ZoneTables::open(Path::new("/usr/share/zoneinfo")).unwrap();
+        let berlin = tables.zone("Europe/Berlin").unwrap();
         for _ in 0..300 {
-            phone.now += 3_600_000;
+            phone.now += 29 * 3_600_000;
+            let day = berlin.day(History::instant(EpochMillis::new(phone.now))).unwrap();
+            let weigh_in = WeighInSave::new(day, 80.0, day).unwrap();
+            assert_eq!(phone.act(GymAct::SaveWeighIn(weigh_in)), Outcome::Done(()));
+
             let past = phone.start(None);
             let added = phone
                 .gym
@@ -954,7 +961,6 @@ mod tests {
             assert_eq!(open.movements()[0].last_time().unwrap().sets().len(), 20);
         }
 
-        let tables = ZoneTables::open(Path::new("/usr/share/zoneinfo")).unwrap();
         for _ in 0..5 {
             let held = phone.held();
             let zone = tables.zone("Europe/Berlin").unwrap();
@@ -973,8 +979,14 @@ mod tests {
             let squat = movement("back-squat");
             let record = MovementRecord::new(&history, &squat, ChartWindow::All);
             assert!(record.strength().is_some());
+            let record = started.elapsed();
+
+            let today = history.today();
+            let weigh_in = WeighInSave::new(today, 81.0, today).unwrap();
+            let started = Instant::now();
+            assert_eq!(phone.act(GymAct::SaveWeighIn(weigh_in)), Outcome::Done(()));
             println!(
-                "log {opened:?}, a page {page:?}, a record {:?}",
+                "log {opened:?}, a page {page:?}, a record {record:?}, a weigh-in {:?}",
                 started.elapsed()
             );
         }

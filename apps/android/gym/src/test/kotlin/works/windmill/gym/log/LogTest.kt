@@ -1,0 +1,346 @@
+package works.windmill.gym.log
+
+import android.content.ComponentName
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.AndroidComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.StateRestorationTester
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import java.time.Instant
+import java.time.LocalDate
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import works.windmill.design.theme.Palette
+import works.windmill.design.theme.WindmillTheme
+import works.windmill.gym.Gym
+import works.windmill.gym.GymRoom
+import works.windmill.gym.routines.ProgramFake
+import works.windmill.gym.routines.ProgramWork
+import works.windmill.gym.workout.WorkoutFake
+import works.windmill.gym.workout.WorkoutRefusal
+import works.windmill.gym.workout.WorkoutWork
+import works.windmill.gym.workout.Workouts
+
+@RunWith(RobolectricTestRunner::class)
+@OptIn(ExperimentalTestApi::class)
+class LogTest {
+    private val program = ProgramFake(emptyList())
+    private val rack = WorkoutFake(program)
+    private val store = LogFake(program)
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val programWork = ProgramWork(program, scope)
+    private val workoutWork = WorkoutWork(rack, scope)
+    private val work = LogWork(store, scope)
+    private val felt = mutableListOf<HapticFeedbackType>()
+
+    @Before
+    fun `the empty activity is known`() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
+        RuntimeEnvironment.setQualifiers("en-w412dp-h839dp-mdpi")
+    }
+
+    private inner class Touches : HapticFeedback {
+        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+            felt += hapticFeedbackType
+        }
+    }
+
+    private fun inLog(steps: AndroidComposeUiTest<ComponentActivity>.(StateRestorationTester) -> Unit) =
+        runAndroidComposeUiTest<ComponentActivity> {
+            val restoration = StateRestorationTester(this)
+            restoration.setContent {
+                CompositionLocalProvider(LocalHapticFeedback provides Touches()) {
+                    WindmillTheme(Palette.Gym) {
+                        val workouts = Workouts(rack.open, workoutWork, rack.isRead)
+                        GymRoom(menu = {}, Gym(program.program, programWork, workouts, Logs(store.log, work)))
+                    }
+                }
+            }
+            tap("The log")
+            steps(restoration)
+        }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.tap(words: String) {
+        onAllNodesWithText(words).onLast().performClick()
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.tapSymbol(says: String) {
+        onNodeWithContentDescription(says).performClick()
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.hold(words: String) {
+        onNodeWithText(words).performTouchInput { longClick() }
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.goBack() {
+        runOnUiThread { activity!!.onBackPressedDispatcher.onBackPressed() }
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.type(words: String) {
+        onNode(hasSetTextAction()).performTextReplacement(words)
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.assertSays(words: String) {
+        mainClock.advanceTimeBy(500)
+        onNodeWithText(words).assertIsDisplayed()
+    }
+
+    private fun startsWith(words: String) = SemanticsMatcher("says $words…") { node ->
+        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith(words) }
+    }
+
+    private suspend fun history() = checkNotNull(store.log.read())
+
+    private fun weighed(day: LocalDate) = runBlocking { history().weighed(day)?.kg }
+
+    @Test
+    fun `a full month stands between the cards of its day, under one head`() {
+        val day = LocalDate.of(2026, 10, 1)
+        val past = PastWorkout("big", "Big day", day, Instant.EPOCH, Instant.EPOCH, 60, 3)
+        val rows = listOf(
+            LogRow.Trained(past, isBest = false),
+            LogRow.Best(program.squat, "big", 100.0),
+            LogRow.FullMonth(day.minusMonths(1)),
+            LogRow.Weighed(DayWeight(day, 80.0, at = null)),
+        )
+
+        val items = LogPage(listOf(LogDay(day, rows)), hasOlder = false, countOfWorkouts = 1).items
+
+        assertEquals(
+            listOf("2026-10-01", "workout big", "best back-squat big", "month 2026-09-01", "weight 2026-10-01", "end"),
+            items.map { it.key },
+        )
+    }
+
+    @Test
+    fun `a typed weight is read with the language's mark, and what is wrong with it is told`() {
+        val limits = WeightLimits(leastKg = 20, mostKg = 400, decimals = 2)
+        val typed = listOf("82,4", "20", "400", "82,456", ",", "", "8,2,4", "19,99", "400,01")
+
+        val read = typed.map { TypedWeight.read(it, ',', limits) }
+
+        val expected = listOf(
+            TypedWeight.Kg(82.4),
+            TypedWeight.Kg(20.0),
+            TypedWeight.Kg(400.0),
+            TypedWeight.Kg(82.46),
+            TypedWeight.Fault.NotANumber,
+            TypedWeight.Fault.NotANumber,
+            TypedWeight.Fault.TwoMarks,
+            TypedWeight.Fault.OutOfRange,
+            TypedWeight.Fault.OutOfRange,
+        )
+        assertEquals(expected, read)
+    }
+
+    @Test
+    fun `older workouts come as the list nears its end, which counts them all`() = inLog {
+        onNode(hasScrollToIndexAction()).performScrollToNode(hasText("45 workouts"))
+
+        assertSays("45 workouts")
+        onNodeWithContentDescription("Weigh in").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a set is put right, and another deleted, in a workout that is over`() = inLog {
+        tap("Lower B")
+        onNode(startsWith("Set 2, logged, 105")).performClick()
+        waitForIdle()
+        onNode(hasSetTextAction() and startsWith("Load")).performTextReplacement("102.5")
+        waitForIdle()
+        tap("Save")
+        onNode(startsWith("Set 2, logged, 102.5")).assertIsDisplayed()
+
+        onNode(startsWith("Set 4, logged, 100")).performTouchInput { swipeLeft() }
+        waitForIdle()
+        assertSays("Back Squat, 100 × 3. You can’t undo this.")
+        tap("Cancel")
+        onNode(startsWith("Set 4, logged, 100")).assertIsDisplayed().performTouchInput { longClick() }
+        waitForIdle()
+        tap("Delete set")
+        tap("Delete set")
+        onNode(startsWith("Set 4, logged, 100")).assertDoesNotExist()
+        goBack()
+        onNodeWithText("8 sets · 56m", substring = true).assertExists()
+    }
+
+    @Test
+    fun `a workout is discarded once that is confirmed, and its page closes`() = inLog {
+        tap("Lower B")
+        tapSymbol("More")
+        tap("Discard workout")
+        assertSays("This deletes the workout and its 9 sets. You can’t undo this.")
+        tap("Discard")
+
+        onNodeWithContentDescription("Weigh in").assertIsDisplayed()
+        onNodeWithText("Lower B").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a weigh-in is made for a day, put right and deleted`() = inLog {
+        val before = store.today.minusDays(1)
+        tapSymbol("Weigh in")
+        onNodeWithText("Save").assertIsNotEnabled()
+        type("8")
+        onNode(hasSetTextAction()).performImeAction()
+        assertSays("Between 20 and 500 kg")
+        type("81.75")
+        onNodeWithText("Between 20 and 500 kg").assertDoesNotExist()
+        tap("Date")
+        onNode(hasText("October 22, 2026", substring = true)).performClick()
+        tap("Use date")
+        tap("Save")
+        assertEquals(81.75, weighed(before))
+
+        tap("81.75 kg")
+        onNodeWithText("Save").assertIsNotEnabled()
+        type("81.5")
+        onNodeWithText("Save").assertIsEnabled()
+        tap("Save")
+        assertEquals(81.5, weighed(before))
+
+        hold("81.5 kg")
+        tap("Delete weigh-in")
+        assertSays("81.5 kg, Thu, Oct 22. You can’t undo this.")
+        tap("Delete weigh-in")
+        assertEquals(null, weighed(before))
+    }
+
+    @Test
+    fun `a typed weight is not lost to a tap on Back, nor to the end of the app`() = inLog { restoration ->
+        tapSymbol("Weigh in")
+        type("81.5")
+        goBack()
+        assertSays("Discard changes?")
+        tap("Keep editing")
+
+        restoration.emulateSaveAndRestore()
+        onNode(hasSetTextAction()).assertExists()
+        tap("Save")
+        assertEquals(81.5, weighed(store.today))
+    }
+
+    @Test
+    fun `what could not be written is said, and what was typed stays`() = inLog {
+        store.writes = false
+        tapSymbol("Weigh in")
+        type("81.5")
+        tap("Save")
+        assertSays("That weigh-in could not be saved. Try again.")
+        onNode(hasSetTextAction()).assertExists()
+
+        store.writes = true
+        tap("Save")
+        assertEquals(81.5, weighed(store.today))
+    }
+
+    @Test
+    fun `a set that changed elsewhere is said, and its sheet closes`() = inLog {
+        tap("Lower B")
+        onNode(startsWith("Set 2, logged, 105")).performClick()
+        waitForIdle()
+        onNode(hasSetTextAction() and startsWith("Load")).performTextReplacement("102.5")
+        store.refuses = WorkoutRefusal.SetChanged
+        waitForIdle()
+        tap("Save")
+
+        onNode(hasSetTextAction() and startsWith("Load")).assertDoesNotExist()
+        onNode(startsWith("Set 2, logged, 105")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a finger held on the chart reads the dot that is nearest, and lets go of it after a while`() = inLog {
+        tap("New best · Back Squat")
+        val chart = onNodeWithContentDescription("Estimated strength chart")
+        assertEquals("129.5 kg est · Today · 111 × 5", chart.fetchSemanticsNode().config[SemanticsProperties.StateDescription].replace('\u00A0', ' '))
+
+        mainClock.autoAdvance = false
+        chart.performTouchInput {
+            down(Offset(width - 10f, 80f))
+            advanceEventTime(800)
+            moveTo(Offset(width - 11f, 80f))
+        }
+        mainClock.advanceTimeBy(800)
+        chart.performTouchInput { moveTo(Offset(50f, 80f)) }
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeByFrame()
+        onNodeWithText("12 workouts").assertDoesNotExist()
+        assertEquals("116.7 kg est · Aug 7 · 100 × 5", chart.fetchSemanticsNode().config[SemanticsProperties.StateDescription].replace('\u00A0', ' '))
+        assertEquals(2, felt.count { it == HapticFeedbackType.SegmentTick })
+
+        chart.performTouchInput { up() }
+        mainClock.advanceTimeBy(1_000)
+        onNodeWithText("12 workouts").assertDoesNotExist()
+        mainClock.advanceTimeBy(1_000)
+        onNodeWithText("12 workouts").assertExists()
+    }
+
+    @Test
+    fun `a movement is renamed from its record`() = inLog {
+        tap("Lower B")
+        tap("Back Squat")
+        tapSymbol("Edit movement")
+        type("Big squat")
+        tap("Save")
+
+        onNodeWithText("Big squat").assertIsDisplayed()
+        goBack()
+        onNodeWithText("Big squat").assertIsDisplayed()
+        goBack()
+        onNodeWithText("New best · Big squat").assertExists()
+    }
+
+    @Test
+    fun `a workout that went elsewhere while its page is open is said to be gone`() = inLog { restoration ->
+        tap("Lower B")
+        runBlocking { store.discard("legs") }
+        waitForIdle()
+        assertSays("This workout is no longer here")
+
+        store.lose()
+        restoration.emulateSaveAndRestore()
+        assertSays("Workout unavailable")
+        tap("Try again")
+        assertSays("This workout is no longer here")
+    }
+}
