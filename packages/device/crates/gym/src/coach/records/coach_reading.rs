@@ -150,6 +150,11 @@ impl<'r, 'l, 't> CoachReading<'r, 'l, 't> {
         Ok(kept.map(str::to_owned).collect())
     }
 
+    // Whether everything the person had when they signed in is here.
+    pub fn is_whole(&mut self) -> Result<bool, ReadError> {
+        self.gym.is_whole(self.store)
+    }
+
     // Whether everything the person has is here, and no write of the server's is known to be missing.
     pub fn has_caught_up(&mut self) -> Result<bool, ReadError> {
         Ok(self.store.has_caught_up(self.gym.scope())?)

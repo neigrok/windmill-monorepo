@@ -55,6 +55,7 @@ the reference refuses such a file as it loads.
 | `../rules/bodyweight.json` | Bodyweight stance, readings, chart windows and gaps |
 | `../rules/collation.json` | The kit's `Collation`, which orders `list_exercises`: `{read: "collation", names}` → `{result: {order}}`, the names sorted stably. Accents composed and decomposed, the marks of combining class 0 (U+FE0F, U+0E31, U+0941), case, punctuation, digits, emoji, ties at each level, and every edge of the combining table the toolchains share. The Swift rule writes the expectations; Swift and the web claim them |
 | `../../gym-ladder.json` | The existing cross-surface ladder, also run directly by both domains |
+| `../../gym-note-text.json` | A note's one text and the title and body it is kept as. Gym's rules in Rust claim it; the iPhone will after Apple's review of 1.0 |
 
 Entity vectors may name `nonFinite: {path, value}` with `NaN`, `Infinity` or `-Infinity` to exercise the declared field check on a typed draft value. The harness exercises that check before completing whole-entity validation, keeping non-finite numbers outside wire JSON and production decoders.
 

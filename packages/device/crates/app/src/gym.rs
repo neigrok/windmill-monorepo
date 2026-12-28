@@ -33,7 +33,6 @@ impl Opened for Gym {
 }
 
 impl Product for Gym {
-    type Refused = Refused;
     type Unreadable = Unreadable;
 
     const LANE: Lane = Lane::Gym;
@@ -50,6 +49,7 @@ impl Synced for Gym {
 
 impl Performs<GymAct> for Gym {
     type Made = ();
+    type Refused = Refused;
 
     fn perform(
         &self,
@@ -242,8 +242,8 @@ impl Device {
         })
     }
 
-    pub(crate) fn gym_plan(&self, gym: &Held<GymPicture>) -> WritePlan {
-        WritePlan::new(gym.binding().cloned(), self.clock.now())
+    pub(crate) fn gym_plan<S>(&self, shown: &Held<S>) -> WritePlan {
+        WritePlan::new(shown.binding().cloned(), self.clock.now())
     }
 }
 

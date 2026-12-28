@@ -44,7 +44,6 @@ impl Opened for Roadmaps {
 }
 
 impl Product for Roadmaps {
-    type Refused = Refusal;
     type Unreadable = Unreadable;
 
     const LANE: Lane = Lane::Roadmap;
@@ -64,6 +63,7 @@ where
     A::Made: Clone,
 {
     type Made = A::Made;
+    type Refused = Refusal;
 
     fn perform(
         &self,

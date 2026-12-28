@@ -158,7 +158,7 @@ private class StoredProgram(private val held: HeldGym) : Program {
 
 internal fun shownTarget(held: PlanSet) = SetTarget(held.reps?.toInt(), held.loadKg)
 
-private fun shownRoutine(held: HeldRoutine) = Routine(held.id, held.name, held.lines.map(::shownLine))
+internal fun shownRoutine(held: HeldRoutine) = Routine(held.id, held.name, held.lines.map(::shownLine))
 
 internal fun shownLine(held: StoredLine) = PlanLine(
     held.movement,
@@ -216,7 +216,7 @@ private fun refusal(refusal: GymRefusal, hasLines: Boolean): Refusal = when (ref
     is GymRefusal.LoadFloor -> Refusal.LoadUnderZero
     is GymRefusal.Gone -> when (refusal.record) {
         is GymRecord.Routine -> Refusal.Gone
-        is GymRecord.Movement, is GymRecord.Workout, is GymRecord.Set -> Refusal.Other
+        is GymRecord.Movement, is GymRecord.Workout, is GymRecord.Set, is GymRecord.Note, is GymRecord.Proposal -> Refusal.Other
     }
     is GymRefusal.Stale -> Refusal.ChangedElsewhere
     GymRefusal.OtherRoutines, is GymRefusal.Taken -> Refusal.Other
@@ -226,4 +226,7 @@ private fun refusal(refusal: GymRefusal, hasLines: Boolean): Refusal = when (ref
     GymRefusal.PlanAbsent, is GymRefusal.MovementAbsent, is GymRefusal.MovementLogged, GymRefusal.MovementRepeated -> Refusal.Other
     // And only a weigh-in by these.
     GymRefusal.BodyWeight, GymRefusal.WeighInAhead -> Refusal.Other
+    // And only a note or a decision on a proposal by these.
+    GymRefusal.NoteBlank, GymRefusal.CoachNoteTooLong, GymRefusal.NotesFull, is GymRefusal.ProposalSettled,
+    is GymRefusal.ProposalOutdated -> Refusal.Other
 }

@@ -246,7 +246,10 @@ impl<'f> Case<'f> {
 
     pub fn held_notes(&self) -> HeldNotes {
         let notes = |view: &str| {
-            Notes::new(self.records(view, GymScope::NOTE, StoredRecord::note).unwrap())
+            Notes::new(
+                self.records(view, GymScope::NOTE, StoredRecord::note).unwrap(),
+                true,
+            )
         };
         HeldNotes::new(notes("drawn"), notes("stored"))
     }

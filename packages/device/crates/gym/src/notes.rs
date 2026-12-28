@@ -4,7 +4,7 @@ use device_kit::acts::Held;
 use device_kit::draft::{Draft, RecordWrite};
 use product_gym::errors::RecordRef;
 use product_gym::ids::NoteId;
-use product_gym::note::Note;
+use product_gym::note::{Note, NoteText};
 use product_gym::values::EnteredText;
 use sync_core::id::RecordId;
 use sync_core::json::Json;
@@ -18,32 +18,40 @@ use crate::records::{GymScope, StoredRecord};
 
 // What a person wrote for Coach, in the order it weighs with Coach.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Notes(Vec<Note>);
+pub struct Notes {
+    all: Vec<Note>,
+    is_whole: bool,
+}
 
 impl Notes {
-    pub fn new(mut notes: Vec<Note>) -> Notes {
-        notes.sort_by(Note::compare_place);
+    pub fn new(mut all: Vec<Note>, is_whole: bool) -> Notes {
+        all.sort_by(Note::compare_place);
 
-        Notes(notes)
+        Notes { all, is_whole }
     }
 
     pub fn read(store: &mut LentStore<'_, '_>, kind: ViewKind) -> Result<Notes, ReadError> {
         let gym = GymScope::new()?;
         let notes = gym.read_all(store, kind, GymScope::NOTE, StoredRecord::note)?;
 
-        Ok(Notes::new(notes))
+        Ok(Notes::new(notes, gym.is_whole(store)?))
+    }
+
+    // Whether every note is here. Until it is, nobody can say that there is none.
+    pub fn is_whole(&self) -> bool {
+        self.is_whole
     }
 
     pub fn all(&self) -> &[Note] {
-        &self.0
+        &self.all
     }
 
     pub fn find(&self, id: &NoteId) -> Option<&Note> {
-        self.0.iter().find(|note| note.id() == id)
+        self.all.iter().find(|note| note.id() == id)
     }
 
     pub fn has_room(&self) -> bool {
-        self.0.len() < Note::MOST
+        self.all.len() < Note::MOST
     }
 
     // One that is not shown is deleted already.
@@ -216,6 +224,21 @@ impl NoteSave {
         }
     }
 
+    // The one text a note is written as, over the note its editor was opened with. One that is left as it was changes nothing, however it would be cut today.
+    pub fn typed(id: NoteId, opened: Option<Note>, text: &str) -> NoteSave {
+        let cut = NoteText::new(text);
+
+        match opened {
+            Some(opened) if opened.text() == text => {
+                let title = opened.title().as_str().to_owned();
+                let body = opened.body().to_owned();
+                NoteSave::edit(opened, &title, &body)
+            }
+            Some(opened) => NoteSave::edit(opened, cut.title(), cut.body()),
+            None => NoteSave::create(id, cut.title(), cut.body()),
+        }
+    }
+
     // None where it changes nothing. A new note goes below every other one.
     pub fn draft(&self, notes: &HeldNotes) -> Result<Option<Draft>, Refused> {
         let Some(opened) = &self.opened else {
@@ -227,11 +250,11 @@ impl NoteSave {
 
         let mut changed: Vec<(NoteField, EnteredText)> = Vec::new();
         for field in NoteField::all() {
-            if self.typed(field) == field.text(opened) {
+            if self.entry(field) == field.text(opened) {
                 continue;
             }
 
-            let entered = field.entered(self.typed(field))?;
+            let entered = field.entered(self.entry(field))?;
             if entered.as_str() != field.text(stored) {
                 changed.push((field, entered));
             }
@@ -273,7 +296,7 @@ impl NoteSave {
         Ok(Draft::new().with(created))
     }
 
-    fn typed(&self, field: NoteField) -> &str {
+    fn entry(&self, field: NoteField) -> &str {
         match field {
             NoteField::Title => &self.title,
             NoteField::Body => &self.body,
@@ -349,7 +372,7 @@ mod tests {
         let long = "a".repeat(61);
         let opened = note("note0001", &long, "a0");
         let held = |stored: &Note| {
-            let notes = Notes::new(vec![stored.clone()]);
+            let notes = Notes::new(vec![stored.clone()], true);
             HeldNotes::new(notes.clone(), notes)
         };
         let save = |title: &str, body: &str| NoteSave::edit(opened.clone(), title, body);
@@ -368,7 +391,10 @@ mod tests {
         assert_eq!(refused(" ", "New words", &opened), Refused::NoteTitle);
         assert_eq!(refused(&long, &"é".repeat(251), &opened), Refused::NoteBody);
 
-        let deleting = HeldNotes::new(Notes::new(vec![]), Notes::new(vec![opened.clone()]));
+        let deleting = HeldNotes::new(
+            Notes::new(vec![], true),
+            Notes::new(vec![opened.clone()], true),
+        );
         let gone = Refused::Gone(RecordRef::Note(opened.id().clone()));
         assert_eq!(save("New title", "").draft(&deleting).unwrap_err(), gone);
         assert!(deleting.drawn().deletion(opened.id()).is_none());
@@ -395,7 +421,7 @@ mod tests {
             .collect();
         let new = NoteSave::create(NoteId::new("note0010").unwrap(), " Big note ", "");
 
-        let nine = Notes::new(notes[..9].to_vec());
+        let nine = Notes::new(notes[..9].to_vec(), true);
         let record = RecordId::named("note0010");
         let below = Some(RecordId::named("note0008"));
         let created = RecordWrite::create_in(GymScope::NOTE, record, "ord", below)
@@ -407,7 +433,7 @@ mod tests {
             format!("{:?}", Draft::new().with(created))
         );
 
-        let ten = Notes::new(notes);
+        let ten = Notes::new(notes, true);
         let deleting = HeldNotes::new(nine, ten);
         assert_eq!(new.draft(&deleting).unwrap_err(), Refused::NotesFull);
 

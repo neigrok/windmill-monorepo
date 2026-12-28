@@ -9,6 +9,7 @@ use product_gym::ids::WorkoutId;
 use sync_core::json::{Json, ObjectBuilder};
 
 use crate::coach::ability::GymAbility;
+use crate::coach::records::record_refusal::RecordRefusal;
 use crate::coach::refusal::CoachRefusal;
 
 // An ability as the catalog states it to the model.
@@ -230,6 +231,8 @@ impl GymCoach {
         }
 
         let codes = CallOutcome::all().into_iter().map(CallOutcome::name);
+        // The person is told of this one, and the model never.
+        let codes = codes.chain([RecordRefusal::LogArriving.name()]);
         let unsaid = codes.filter(|code| self.refusals.get(code).is_none());
         Ok(unsaid.fold(sentences, |sentences, code| sentences.str(code, "")).object())
     }
