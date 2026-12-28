@@ -4,6 +4,7 @@ use device_account::account_desk::{AccountDesk, Standstill};
 use device_account::phone_file::{KeptSignOut, PhoneFile};
 use device_account::phone_stores::PhoneStores;
 use device_app::account::Progress;
+use device_app::store_on_phone::{StoreOnPhone, Tried};
 use device_app::turn::Lane;
 use device_gym::gym::Gym;
 use device_journal::journal::Journal;
@@ -48,7 +49,7 @@ impl Process {
         let roadmap = Roadmaps::new(&place, presence).unwrap();
         let journal = Journal::new(&place, presence).unwrap();
         let gym = Gym::new(&place, presence).unwrap();
-        let phone = PhoneFile::new(&place.store("phone")).unwrap();
+        let phone = PhoneFile::new(&place.made_store("phone").unwrap()).unwrap();
         let beside = vec![journal.store(), gym.store()];
         let stores = PhoneStores::new("1.0.0", &phone, roadmap.store(), beside);
 
@@ -302,7 +303,7 @@ fn nothing_is_held_any_more_once_somebody_asks_to_leave() {
     let roadmap = Roadmaps::new(&place, presence).unwrap();
     let journal = Journal::new(&place, presence).unwrap();
     let gym = Gym::new(&place, presence).unwrap();
-    let phone = PhoneFile::new(&place.store("phone")).unwrap();
+    let phone = PhoneFile::new(&place.made_store("phone").unwrap()).unwrap();
     let beside = vec![journal.store(), gym.store()];
     let stores = PhoneStores::new("1.0.0", &phone, roadmap.store(), beside);
 
@@ -378,7 +379,7 @@ fn held_stores(folder: &Folder) -> [bool; 3] {
     })
 }
 
-// The phone's own file is lost with the answer in it, and the stores alone tell how far the sign-out came. Nobody can prove a Discard any more.
+// The phone's own file is broken with the answer in it and set aside, and the stores alone tell how far the sign-out came. Nobody can prove a Discard any more.
 #[test]
 fn a_discard_whose_answer_is_lost_goes_on_as_a_keep_or_leaves_its_person_signed_in() {
     let mut deaths = 0;
@@ -397,9 +398,21 @@ fn a_discard_whose_answer_is_lost_goes_on_as_a_keep_or_leaves_its_person_signed_
 
         let first = process(true, deaths).run(&folder);
         let [seat, journal, gym] = held_stores(&folder);
-        for file in ["phone.db", "phone.db-wal", "phone.db-shm"] {
-            let _ = fs::remove_file(folder.path().join(file));
+        fs::write(
+            folder.path().join("stores/phone/phone.db"),
+            "Original entity ".repeat(100),
+        )
+        .unwrap();
+        for file in ["phone.db-wal", "phone.db-shm"] {
+            let _ = fs::remove_file(folder.path().join("stores/phone").join(file));
         }
+
+        let phone = WholePhone::new(&folder, &services);
+        assert_eq!(
+            phone.device.set_store_aside(StoreOnPhone::Phone).0,
+            Tried::Opens
+        );
+        drop(phone);
         let second = process(false, 100).run(&folder);
         assert!(second.is_at_rest, "after {deaths} steps");
         assert_eq!(second.asked, None, "after {deaths} steps");

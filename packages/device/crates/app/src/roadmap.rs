@@ -37,6 +37,8 @@ use crate::turn::{Answer, Lane, Turn};
 
 impl Opened for Roadmaps {
     const OPENING: CallName = CallName::new("roadmap.open");
+    const SETTING_ASIDE: CallName = CallName::new("roadmap.set_aside");
+    const FILES: &'static str = "roadmap";
 
     fn open(place: &DataPlace, presence: Presence) -> Result<Roadmaps, StoreError> {
         Roadmaps::new(place, presence)
@@ -603,7 +605,8 @@ mod tests {
     #[test]
     fn a_store_that_does_not_open_is_told_once_though_it_is_asked_twice() {
         let phone = Phone::new("damaged");
-        fs::write(phone.root.join("roadmap.db"), "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
+        let place = DataPlace::new(&phone.root, &phone.root);
+        fs::write(place.made_store("roadmap").unwrap(), "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
 
         let (list, turn) = phone.device.roadmaps();
         assert!(list.is_none());

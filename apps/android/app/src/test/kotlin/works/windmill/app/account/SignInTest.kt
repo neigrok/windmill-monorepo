@@ -29,6 +29,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import works.windmill.app.BrokenStores
 import works.windmill.app.JournalKeeper
 import works.windmill.app.Page
 import works.windmill.app.Pages
@@ -86,7 +87,7 @@ class SignInTest {
         val told = mutableListOf<AppEvent>()
         val phone = phoneDevice(folder.root)
         private val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
-        val account = AccountKeeper(phone, server, vault, { }, { }, told::add, scope)
+        val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, scope)
         val signIn = SignInKeeper(AccountDoors(server, told::add), account, told::add, scope)
         val journal = JournalKeeper(StoredJournal(phone), scope) { 100 }
 

@@ -8,6 +8,12 @@
     <string name="add_work">Adicionar</string>
     <string name="address_unfinished">O endereço parece incompleto. Confira o final.</string>
     <string name="appearance">Aparência</string>
+    <string name="broken_pages">Não deu para abrir as páginas do seu diário</string>
+    <string name="broken_roadmaps">Não deu para abrir seus roteiros</string>
+    <string name="broken_settings">Não deu para abrir os ajustes do app</string>
+    <string name="broken_settings_words">O arquivo está danificado. Você pode deixá-lo de lado e começar com ajustes novos. Seu trabalho não está nele.</string>
+    <string name="broken_store_words">O arquivo está danificado. Você pode deixá-lo de lado e começar com um vazio. O que está na sua conta volta assim que você entrar. Nada é apagado, mas o que nunca foi enviado fica no arquivo antigo, e este app não consegue mostrar isso agora.</string>
+    <string name="broken_training">Não deu para abrir seus treinos</string>
     <string name="cancel_discarding">Cancelar</string>
     <string name="cancel_sign_in">Cancelar o login</string>
     <string name="change_address">Alterar</string>
@@ -95,6 +101,7 @@
     <string name="known_pages">páginas do diário</string>
     <string name="known_roadmaps">roteiros</string>
     <string name="known_training">treinos</string>
+    <string name="leave_broken">Agora não</string>
     <string name="light">Claro</string>
     <string name="list_of_last">%1$s e %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -113,6 +120,7 @@
     <string name="resend_code_in">Reenviar código em %1$s</string>
     <string name="roadmap">Roteiro</string>
     <string name="send_code">Enviar código</string>
+    <string name="set_broken_aside">Deixar de lado</string>
     <string name="sign_in">Entrar</string>
     <string name="sign_in_again">Entrar de novo</string>
     <string name="sign_in_needs_connection">Para entrar, é preciso conexão.</string>

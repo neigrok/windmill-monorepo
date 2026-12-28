@@ -22,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import works.windmill.core.CountedWork
 import works.windmill.core.LaneName
+import works.windmill.core.StoreOnPhone
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
@@ -69,6 +70,10 @@ class PicturesTest {
                 shut("bengali-in-a-room", Phone(360, 724, language = "bn", night = true)) { Menu() },
                 shut("text-200-in-a-room", Phone(360, 724, language = "pt-rBR", textScale = 2f)) { Menu() },
                 shut("on-its-side-in-a-room", Phone(712, 320)) { Menu() },
+                broken("broken-day", Phone(412, 839), StoreOnPhone.GYM),
+                broken("broken-night", Phone(412, 839, night = true), StoreOnPhone.JOURNAL),
+                broken("broken-settings", Phone(360, 724, language = "ru"), StoreOnPhone.PHONE),
+                broken("broken-text-200", Phone(360, 724, language = "de", textScale = 2f), StoreOnPhone.ROADMAP),
             ) +
             emailWayIn("day", Phone(412, 839)) +
             emailWayIn("night", Phone(412, 839, night = true)) +
@@ -150,6 +155,9 @@ class PicturesTest {
 
     private fun shut(name: String, phone: Phone, menu: (@Composable () -> Unit)? = null) =
         Picture("store-shut", name, phone) { Shell { StoreShut(onTryAgain = {}, menu) } }
+
+    private fun broken(name: String, phone: Phone, store: StoreOnPhone) =
+        Picture("store-shut", name, phone) { Shell { BrokenStoreQuestion(store, onSetAside = {}, onLeave = {}) } }
 
     @Composable
     private fun Menu() = IconButton(works.windmill.design.R.drawable.book_2, "Journal", {})

@@ -8,6 +8,12 @@
     <string name="add_work">যোগ করুন</string>
     <string name="address_unfinished">ঠিকানাটা পুরো হয়নি মনে হচ্ছে। শেষটা একবার দেখে নিন।</string>
     <string name="appearance">চেহারা</string>
+    <string name="broken_pages">আপনার জার্নালের পাতাগুলো খোলা গেল না</string>
+    <string name="broken_roadmaps">আপনার রোডম্যাপগুলো খোলা গেল না</string>
+    <string name="broken_settings">অ্যাপের সেটিংস খোলা গেল না</string>
+    <string name="broken_settings_words">ফাইলটা নষ্ট হয়ে গেছে। এটা সরিয়ে রেখে নতুন সেটিংস দিয়ে শুরু করতে পারেন। আপনার কাজ এতে নেই।</string>
+    <string name="broken_store_words">ফাইলটা নষ্ট হয়ে গেছে। এটা সরিয়ে রেখে একটা খালি ফাইল দিয়ে শুরু করতে পারেন। সাইন ইন করা থাকলে আপনার অ্যাকাউন্টে যা আছে তা ফিরে আসবে। কিছুই মোছা হয় না, তবে যে কাজ কখনও পাঠানো হয়নি তা পুরনো ফাইলে থেকে যায়, আর এই অ্যাপ এখন সেটা দেখাতে পারে না।</string>
+    <string name="broken_training">আপনার ট্রেনিংয়ের ডেটা খোলা গেল না</string>
     <string name="cancel_discarding">বাতিল</string>
     <string name="cancel_sign_in">সাইন ইন বাতিল করুন</string>
     <string name="change_address">বদলান</string>
@@ -85,6 +91,7 @@
     <string name="known_pages">জার্নালের পাতা</string>
     <string name="known_roadmaps">রোডম্যাপ</string>
     <string name="known_training">ট্রেনিংয়ের ডেটা</string>
+    <string name="leave_broken">এখন নয়</string>
     <string name="light">লাইট</string>
     <string name="list_of_last">%1$s ও %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -103,6 +110,7 @@
     <string name="resend_code_in">%1$s পরে আবার কোড পাঠান</string>
     <string name="roadmap">রোডম্যাপ</string>
     <string name="send_code">কোড পাঠান</string>
+    <string name="set_broken_aside">সরিয়ে রাখুন</string>
     <string name="sign_in">সাইন ইন করুন</string>
     <string name="sign_in_again">আবার সাইন ইন করুন</string>
     <string name="sign_in_needs_connection">সাইন ইন করতে ইন্টারনেট সংযোগ লাগে।</string>

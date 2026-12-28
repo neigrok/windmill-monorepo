@@ -17,6 +17,8 @@ use crate::turn::{Answer, Lane, Turn};
 
 impl Opened for Journal {
     const OPENING: CallName = CallName::new("journal.open");
+    const SETTING_ASIDE: CallName = CallName::new("journal.set_aside");
+    const FILES: &'static str = "journal";
 
     fn open(place: &DataPlace, presence: Presence) -> Result<Journal, StoreError> {
         Journal::new(place, presence)
@@ -236,10 +238,15 @@ mod tests {
     fn no_account_is_offered_where_the_phone_cannot_say_whether_that_was_declined() {
         let root = env::temp_dir().join(format!("app_keep_unknown_{}", process::id()));
         fs::create_dir_all(&root).unwrap();
-        fs::write(root.join("phone.db"), "Original entity ".repeat(100)).unwrap();
+        let place = DataPlace::new(&root, &root);
+        fs::write(
+            place.made_store("phone").unwrap(),
+            "Original entity ".repeat(100),
+        )
+        .unwrap();
         let start = DeviceStart::new(Presence::new(true), "first boot", "1.0.0", &root);
         let phone = Phone {
-            device: Device::new(&DataPlace::new(&root, &root), &start),
+            device: Device::new(&place, &start),
             root,
         };
 

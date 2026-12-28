@@ -201,10 +201,8 @@ impl Folder {
 
     fn copy(&self, name: &str) -> Folder {
         let copy = Folder::new(name);
-        for file in fs::read_dir(&self.0).unwrap() {
-            let file = file.unwrap();
-            fs::copy(file.path(), copy.0.join(file.file_name())).unwrap();
-        }
+        let copied = Command::new("cp").arg("-R").arg(self.0.join(".")).arg(&copy.0).status();
+        assert!(copied.unwrap().success());
         copy
     }
 

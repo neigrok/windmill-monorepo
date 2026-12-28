@@ -12,11 +12,15 @@ use sync_replica_sqlite::function::WritePlan;
 
 use crate::entry::Entry;
 use crate::report::{CallName, Cause, Report};
+use crate::store_on_phone::Tried;
 use crate::turn::{Answer, End, Lane, LaneOrder, Turn};
 
 // What stands behind a door: a file of its own on this phone.
 pub(crate) trait Opened: Sized {
     const OPENING: CallName;
+    const SETTING_ASIDE: CallName;
+    // The name its files lie under.
+    const FILES: &'static str;
 
     fn open(place: &DataPlace, presence: Presence) -> Result<Self, StoreError>;
 }
@@ -130,6 +134,56 @@ impl<P: Opened> Door<P> {
             .and_then(|opened| opened.map_err(|error| Unanswered::failed(P::OPENING, &error)));
 
         opened.map_err(|unanswered| unanswered.turn)
+    }
+
+    // Asked where a person tries once more. A broken file is told apart only here, so nobody is offered a way out at the first look.
+    pub fn try_again(&self) -> (Tried, Turn) {
+        match self.entry.run(P::OPENING, || self.opened()) {
+            Ok(Ok(_)) => (Tried::Opens, Turn::default()),
+            Ok(Err(error)) => {
+                let tried = match error.is_of_damage() {
+                    true => Tried::Damaged,
+                    false => Tried::Shut,
+                };
+                (tried, Unanswered::failed(P::OPENING, &error).turn)
+            }
+            Err(report) => (Tried::Shut, Turn::default().with_report(report)),
+        }
+    }
+
+    // Moves a broken file away, by a person's word, and opens a new one in its place. One that opens after all stays, and so does one that is shut for another reason. Nobody opens it meanwhile, and an opening that failed holds nothing open.
+    pub fn set_aside(&self) -> (Tried, Turn) {
+        let moved = self.entry.run(P::SETTING_ASIDE, || {
+            let mut product = self.product.lock().unwrap_or_else(PoisonError::into_inner);
+            if product.is_some() {
+                return Ok(None);
+            }
+
+            let broken = match P::open(&self.place, self.presence) {
+                Ok(opened) => {
+                    *product = Some(Arc::new(opened));
+                    return Ok(None);
+                }
+                Err(error) if error.is_of_damage() => error,
+                Err(error) => return Err(error),
+            };
+
+            self.place.set_aside(P::FILES)?;
+            *product = Some(Arc::new(P::open(&self.place, self.presence)?));
+            Ok(Some(broken))
+        });
+
+        match moved {
+            Ok(Ok(broken)) => {
+                let told = broken.map(|error| Unanswered::failed(P::SETTING_ASIDE, &error).turn);
+                (Tried::Opens, told.unwrap_or_default())
+            }
+            Ok(Err(error)) => {
+                let told = Unanswered::failed(P::SETTING_ASIDE, &error).turn;
+                (Tried::Shut, told)
+            }
+            Err(report) => (Tried::Shut, Turn::default().with_report(report)),
+        }
     }
 
     fn call<A>(
@@ -347,6 +401,8 @@ mod tests {
 
     impl Opened for FailingDisk {
         const OPENING: CallName = CallName::new("gym.open");
+        const SETTING_ASIDE: CallName = CallName::new("gym.set_aside");
+        const FILES: &'static str = "gym";
 
         fn open(_: &DataPlace, _: Presence) -> Result<FailingDisk, StoreError> {
             Ok(FailingDisk)

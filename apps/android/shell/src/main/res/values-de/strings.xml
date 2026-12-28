@@ -8,6 +8,12 @@
     <string name="add_work">Hinzufügen</string>
     <string name="address_unfinished">Die Adresse sieht unvollständig aus. Schau dir das Ende noch mal an.</string>
     <string name="appearance">Darstellung</string>
+    <string name="broken_pages">Deine Tagebuchseiten lassen sich nicht öffnen</string>
+    <string name="broken_roadmaps">Deine Roadmaps lassen sich nicht öffnen</string>
+    <string name="broken_settings">Die Einstellungen der App lassen sich nicht öffnen</string>
+    <string name="broken_settings_words">Die Datei ist beschädigt. Du kannst sie beiseitelegen und mit neuen Einstellungen anfangen. Deine Arbeit steckt nicht darin.</string>
+    <string name="broken_store_words">Die Datei ist beschädigt. Du kannst sie beiseitelegen und mit einer leeren anfangen. Was in deinem Konto ist, kommt zurück, sobald du angemeldet bist. Gelöscht wird nichts, aber was nie gesendet wurde, bleibt in der alten Datei, und diese App kann es jetzt nicht zeigen.</string>
+    <string name="broken_training">Deine Trainingsdaten lassen sich nicht öffnen</string>
     <string name="cancel_discarding">Abbrechen</string>
     <string name="cancel_sign_in">Anmeldung abbrechen</string>
     <string name="change_address">Ändern</string>
@@ -85,6 +91,7 @@
     <string name="known_pages">Tagebuchseiten</string>
     <string name="known_roadmaps">Roadmaps</string>
     <string name="known_training">Trainingsdaten</string>
+    <string name="leave_broken">Nicht jetzt</string>
     <string name="light">Hell</string>
     <string name="list_of_last">%1$s und %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -103,6 +110,7 @@
     <string name="resend_code_in">Code erneut senden in %1$s</string>
     <string name="roadmap">Roadmap</string>
     <string name="send_code">Code senden</string>
+    <string name="set_broken_aside">Beiseitelegen</string>
     <string name="sign_in">Anmelden</string>
     <string name="sign_in_again">Erneut anmelden</string>
     <string name="sign_in_needs_connection">Zur Anmeldung braucht es eine Verbindung.</string>

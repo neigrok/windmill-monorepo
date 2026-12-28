@@ -44,7 +44,7 @@ impl Process {
         let roadmap = Roadmaps::new(&place, presence).unwrap();
         let journal = Journal::new(&place, presence).unwrap();
         let gym = Gym::new(&place, presence).unwrap();
-        let phone = PhoneFile::new(&place.store("phone")).unwrap();
+        let phone = PhoneFile::new(&place.made_store("phone").unwrap()).unwrap();
         let beside = vec![journal.store(), gym.store()];
         let stores = PhoneStores::new("1.0.0", &phone, roadmap.store(), beside);
 
