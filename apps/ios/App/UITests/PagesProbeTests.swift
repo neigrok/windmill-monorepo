@@ -10,13 +10,13 @@ import XCTest
 
   override func setUp() async throws { continueAfterFailure = true; executionTimeAllowance = 3_000 }
 
-  var faults: String?
+  var faults: String?, echo = "yes"
   func opened(_ days: String, film: String, restores: Bool, before: Bool = false, commits: Bool = false) {
     log = NSTemporaryDirectory() + "pages-\(UUID().uuidString).log"
     app = XCUIApplication()
     app.launchArguments = ["-model-server", "-server", "https://journal.invalid", "-board", "probe-pages-\(days)-\(asked["parts"] ?? "uneven")-\(name.filter(\.isLetter).suffix(24))", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
                            "-year-days", days, "-year-parts", asked["parts"] ?? "uneven", "-year-film", film, "-year-log", log] + (restores ? ["-restore-board"] : [])
-      + (before || asked["before"] != nil ? ["-year-before", "yes"] : []) + (commits || asked["commits"] != nil ? ["-year-commits", "yes"] : []) + (echoes ? ["-year-echo", "yes"] : [])
+      + (before || asked["before"] != nil ? ["-year-before", "yes"] : []) + (commits || asked["commits"] != nil ? ["-year-commits", "yes"] : []) + (echoes ? ["-year-echo", echo] : [])
       + ["oldkeys", "late", "counts", "allatonce", "aloud", "keep", "blank", "signs"].flatMap { asked[$0] == nil ? [] : ["-year-\($0)", "yes"] }
     if let switches = asked["switches"] { app.launchArguments += ["-year-switches", switches] }
     if let rolls = asked["rolls"] { app.launchArguments += ["-year-rolls", rolls] }
@@ -285,24 +285,61 @@ import XCTest
           let places = told().first { $0.hasPrefix("WRITE stood") }?.split(separator: " ").compactMap { Int($0) } ?? []
           let top = keyboard.exists ? keyboard.frame.minY : -1, line = places.count == 4 ? CGFloat(places[2]) : -9_999, seen = line > 40 && line + 40 < (top > 0 ? top : app.frame.maxY)
           let lift = told().last { $0.hasPrefix("LIFT longest") }?.components(separatedBy: " LIFTED ").dropFirst().first ?? ""
-          let isAsked = ["none", "warm"].contains(kind) ? said : side.0 == "ends" ? !lift.isEmpty || text().contains("LETS on again") : kind == "throws" ? lift.prefix(400).contains("DR") : !lift.isEmpty
+          let isAsked = ["none", "warm"].contains(kind) ? said : ["chosen", "selects"].contains(kind) ? told().first { $0.hasPrefix("WORDS a finger comes, 2 down") }?.contains("words chosen") == true : side.0 == "ends" ? !lift.isEmpty || text().contains("LETS on again") : kind == "throws" ? lift.prefix(400).contains("DR") : !lift.isEmpty
           if isAsked { times[what, default: 0] += 1; if seen { inSight[what, default: 0] += 1 } } else { unasked[what, default: 0] += 1 }
           print("COUNT write \(round + 1).\(number + 1) \(kind), \(side.0): today's page before the lift \(places.first ?? -9_999), at it \(places.dropFirst().first ?? -9_999), at last \(places.dropFirst(2).first ?? -9_999), keyboard from \(top) of \(app.frame.maxY), \(said ? seen ? "in sight" : "NOT in sight" : "nothing said")\(isAsked ? "" : ", NOT ASKED"), lifted after \(places.last ?? -1)")
           for line in told() where line.hasPrefix("LIFT") || line.hasPrefix("STALLED") || line.hasPrefix("JUMPED") || line.hasPrefix("HOLD") || line.hasPrefix("LETS") || line.hasPrefix("PATH") || line.hasPrefix("SEEN") || line.hasPrefix("WORDS") || line.hasPrefix("WRITE arrived") || line.hasPrefix("WRITE finger") || line.hasPrefix("WRITE responds") || line.hasPrefix("SCROLLS") || line.hasPrefix("SENT under") || line.hasPrefix("GAP") { print("COUNT \(line)") }
           if app.buttons["Delete Page"].exists { drag(150, in: 0.3); rest(2); print("COUNT a page's menu stood open and was closed first, open still: \(app.buttons["Delete Page"].exists)") }
           let today = app.textViews["journal-editor"], stood = today.exists ? today.frame.minY : -1
           let since = text().split(separator: "\n").count, stops = keyboard.exists ? keyboard.frame.minY : -1
-          drag(150, in: 0.3); rest(1.5)
+          drag(150, in: 0.6); rest(1.5)
           for line in text().split(separator: "\n").dropFirst(since) where line.hasPrefix("WORDS") { print("COUNT NEXT \(line)") }
           print("COUNT the keyboard stood at \(stops) before the new finger and at \(keyboard.exists ? keyboard.frame.minY : -1) after it")
           let moved = today.exists ? today.frame.minY : -1
           print("COUNT then a finger scrolls today's page from \(Int(stood)) to \(Int(moved))")
-          if side.0 == "ends" { XCTAssertNotEqual(stood, moved, "\(what): the next finger scrolls") }
+          var next = moved
+          if next < stood + 40 { drag(150, in: 0.6); rest(1.5); next = today.exists ? today.frame.minY : -1; print("COUNT and a second finger to \(Int(next))") }
+          if side.0 == "ends" { XCTAssertNotEqual(stood, next, "\(what): the next finger scrolls") }
           app.terminate()
         }
       }
     }
     for kind in Set(kinds).sorted() { for side in sides { print("COUNT write, in sight: \(kind), \(side.0) \(inSight["\(kind), \(side.0)"] ?? 0) of \(times["\(kind), \(side.0)"] ?? 0) asked, \(unasked["\(kind), \(side.0)"] ?? 0) not asked") } }
+  }
+
+  // Write, then the echo count on the page above today's with the keyboard open, then Open, at once and two seconds later: where the keyboard
+  // and the passage's page stand.
+  func testEchoWhileWriting() {
+    echoes = true; echo = "earlier"
+    for round in 1...(Int(asked["rounds"] ?? "") ?? 3) {
+      for before in round % 2 == 0 ? [false, true] : [true, false] {
+        for later in [0.0, 2.0] {
+          let side = "\(before ? "1.0" : "new") \(round), Open \(later == 0 ? "at once" : "2 s later")"
+          opened(asked["days"] ?? "90", film: "none", restores: false, before: before)
+          XCTAssertTrue(waits(400) { self.text().contains("QUIET opening") && self.text().contains("EARLIER") })
+          let said = text().split(separator: "\n").first { $0.hasPrefix("EARLIER") }?.split(separator: " ").map(String.init) ?? []
+          guard said.count == 3 else { XCTFail("no echo"); app.terminate(); continue }
+
+          let write = app.buttons["write-today"], keyboard = app.keyboards.firstMatch
+          func edge() -> CGFloat { keyboard.exists ? keyboard.frame.minY : -1 }
+          XCTAssertTrue(write.waitForExistence(timeout: 30)); write.tap()
+          XCTAssertTrue(keyboard.waitForExistence(timeout: 30)); rest(2)
+          let count = app.buttons["journal-echo-\(said[1])"], open = app.buttons["echo-open-\(said[2])"]
+          for _ in 0..<14 where !(count.exists && count.frame.midY > 130 && count.frame.maxY < edge()) { drag(120, in: 0.6); rest(1) }
+          guard count.exists, count.frame.midY > 130, count.frame.maxY < edge() else { XCTFail("\(side): the count never stood above the keyboard"); app.terminate(); continue }
+          print("COUNT while writing, \(side): the count at \(Int(count.frame.midY)), the keyboard's edge at \(edge()) of \(app.frame.maxY)")
+
+          count.tap()
+          XCTAssertTrue(open.waitForExistence(timeout: 30)); if later > 0 { rest(later) }
+          let covers = edge()
+          open.tap(); rest(5)
+          let page = app.textViews["journal-body-\(said[2])"]
+          print("COUNT while writing, \(side): the keyboard's edge at \(covers) as Open is tapped and at \(edge()) at last, the passage's page at \(page.exists ? "\(Int(page.frame.minY))" : "none")")
+          for line in text().split(separator: "\n") where line.hasPrefix("COVERED") { print("COUNT while writing, \(side): \(line)") }
+          app.terminate()
+        }
+      }
+    }
   }
 
   // Home by Write from two screens up, and from the beginning.

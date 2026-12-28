@@ -129,10 +129,11 @@ import UIKit
     if value("echo") != nil {
       let today = model.journal.today, first = today.adding(days: 1 - days)
       let match = JournalEchoMatch(day: first.text, text: "Earlier page \(days - 1).", isSelf: true, source: "typed", useful: false, occurrenceHint: 0)
-      let response = JournalEchoResponse(pages: [JournalEchoPage(day: today.text, matches: [match])], pagesWritten: days, floorWaived: false, firstEchoEver: false)
+      let response = JournalEchoResponse(pages: [JournalEchoPage(day: today.text, matches: [match])] + (value("echo") == "earlier" ? [JournalEchoPage(day: today.adding(days: -1).text, matches: [match])] : []), pagesWritten: days, floorWaived: false, firstEchoEver: false)
       model.journal.echoes = JournalEchoes(service: JournalEchoFixtureService(response: response), preferences: model.preferences, telemetry: model.telemetry)
       model.refresh()
       say("ECHO \(today.text) \(first.text)")
+      say("EARLIER \(today.adding(days: -1).text) \(first.text)")
     }
     meter()
     if value("film") != nil { film.begin(model) }
@@ -292,6 +293,26 @@ import UIKit
     let shows: @convention(block) @MainActor (UIScrollView, CGRect, Bool) -> Void = { says("to show", $1.maxY, $2, $0); one($0, rect, $1, $2) }
     let goes: @convention(block) @MainActor (UIScrollView, CGPoint, Bool) -> Void = { says("to", $1.y, $2, $0); two($0, offset, $1, $2) }
     method_setImplementation(first, imp_implementationWithBlock(shows)); method_setImplementation(second, imp_implementationWithBlock(goes))
+  }
+  // What covers the canvas's foot, where the keyboard's upper edge is and where the canvas stands, each time one of them is another, for
+  // fifteen seconds from the moment an echo's sheet opens.
+  static var covered = { "" }
+  static func covers() {
+    guard let window, let scroll = all(in: window, { $0 is UIScrollView && !($0 is UITextView) }).compactMap({ $0 as? UIScrollView }).max(by: { $0.contentSize.height < $1.contentSize.height }) else { return }
+    let from = now(), guide = window.keyboardLayoutGuide
+    var told = (foot: CGFloat(-1), keys: CGFloat(-1), stands: CGFloat(-9_999))
+    covered = { "\(Int(scroll.adjustedContentInset.bottom)) points at the foot, the keyboard's edge at \(Int(guide.layoutFrame.minY)), the canvas at \(Int(scroll.contentOffset.y))" }
+    say("COVERED the sheet opens at \(Int(from)): \(covered())")
+    Task {
+      await Ticks.run {
+        let foot = scroll.adjustedContentInset.bottom, keys = guide.layoutFrame.minY, stands = scroll.contentOffset.y
+        if foot != told.foot || keys != told.keys || abs(stands - told.stands) > 200 {
+          told = (foot, keys, stands)
+          say("COVERED \(Int(now())): \(Int(foot)) points at the foot, the keyboard's edge at \(Int(keys)), the canvas at \(Int(stands))")
+        }
+        return now() - from < 15_000
+      }
+    }
   }
   static func follows() {
     if value("who") != nil { tellsWhoScrolls(); tellsWhoScrolls = {} }

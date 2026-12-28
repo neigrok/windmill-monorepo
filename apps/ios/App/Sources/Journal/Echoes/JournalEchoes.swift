@@ -166,6 +166,7 @@ extension JournalEchoMatch {
   func open(_ day: String, expanded: Bool = false) {
     guard pages[day] != nil else { return }
     sheetDay = day; arrivalDay = nil; hops = []
+    YearProbe.covers()
     if day == firstEchoDay { introducing = day; claimFirstEcho() }
     telemetry.event("journal_echo_ink", properties: ["action": "open"])
     if expanded { expand() }
@@ -210,6 +211,7 @@ extension JournalEchoMatch {
     introducing = nil; arrivalDay = nil
     hops = trigger == access.today ? [trigger, match.day] : [access.today, trigger, match.day]
     destination = JournalEchoDestination(day: match.day, text: match.text, occurrenceHint: match.occurrenceHint)
+    YearProbe.say("COVERED the echo is asked for at \(Int(YearProbe.now())): \(YearProbe.covered())")
     telemetry.event("journal_echo_opened")
     let id = UUID(), mine = generation, service = service
     signals[id] = Task { [weak self] in

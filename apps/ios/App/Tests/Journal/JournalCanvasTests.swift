@@ -1177,6 +1177,7 @@ import WindmillPlatform
   @Test func aWayEndsAFingersHold() async throws {
     let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 40), of: 37, then: 10)
     let journal = canvas.app.journal, scroll = try canvas.scroll(), stand = try #require(canvas.ground?.canvas)
+    let covered = scroll.adjustedContentInset.bottom
     defer { canvas.close(); journal.echoes.suspend() }
     func leads(_ setOut: () throws -> Void) async throws -> [CGFloat] {
       var way: [CGFloat] = []
@@ -1207,6 +1208,23 @@ import WindmillPlatform
     }
     #expect(journal.editing)
     #expect(abs(try canvas.fromTheEnd()) < 1)
+
+    // As the tap on an echo count does, before a sheet stands to open the echo from.
+    let from = Date.now, frames = Task { [scroll] in
+      var told = CGPoint(x: -1, y: -1)
+      while !Task.isCancelled {
+        let now = CGPoint(x: scroll.adjustedContentInset.bottom, y: scroll.contentOffset.y)
+        if now != told { told = now; print("COUNT COVERED \(Int(Date.now.timeIntervalSince(from) * 1_000)) ms: \(now.x) points at the foot, the canvas at \(now.y)") }
+        try? await Task.sleep(for: .milliseconds(4))
+      }
+    }
+    defer { frames.cancel() }
+    if !YearProbe.wrong.contains("wrong=writing") {
+      journal.editing = false
+      for _ in 0..<1_000 where scroll.adjustedContentInset.bottom != covered { try await Task.sleep(for: .milliseconds(10)) }
+      try #require(scroll.adjustedContentInset.bottom == covered, "The keyboard has gone")
+    }
+    print("COUNT COVERED \(Int(Date.now.timeIntervalSince(from) * 1_000)) ms: the echo is asked for, \(covered) points were covered before the writing")
 
     _ = try await leads { journal.echoes.walk(from: matches[0].day, to: matches[1]) }
     try stands(on: matches[1])
