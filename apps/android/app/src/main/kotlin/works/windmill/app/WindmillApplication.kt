@@ -40,7 +40,7 @@ class WindmillApplication : Application() {
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 
     private val network = OkHttpNetwork(BuildConfig.SERVICES)
-    private val vault = SessionVault(File(noBackupFilesDir, "sessions"), KeystoreSeal("sessions")) { fault -> failures.send(told(fault)) }
+    private val vault = SessionVault({ File(noBackupFilesDir, "sessions") }, KeystoreSeal("sessions")) { fault -> failures.send(told(fault)) }
     private val build = AppBuild(
         version = BuildConfig.VERSION_NAME,
         build = BuildConfig.VERSION_CODE.toString(),

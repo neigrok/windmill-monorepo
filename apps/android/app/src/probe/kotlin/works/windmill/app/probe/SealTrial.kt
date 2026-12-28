@@ -16,7 +16,7 @@ object SealTrial {
     suspend fun run(context: Context): String {
         val file = File(context.noBackupFilesDir, KEY)
         val faults = mutableListOf<String>()
-        fun vault() = SessionVault(file, KeystoreSeal(KEY)) { faults += it.word }
+        fun vault() = SessionVault({ file }, KeystoreSeal(KEY)) { faults += it.word }
 
         file.delete()
         vault().keep(Session("John Doe", Credential("trial token"), name = "John", email = "john@example.com"))
