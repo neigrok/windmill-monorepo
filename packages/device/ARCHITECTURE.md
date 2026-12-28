@@ -81,8 +81,8 @@ Of a `StoreError`, `told` is the word a report names it by, `write_end` is wheth
 
 A `Draft` (`draft.rs`) is what one act writes, all of it or nothing: the `RecordWrite`s it makes and the gestures of
 earlier acts it takes the place of, with the fields it is guarded by, what it ends of the queue, its rows on the phone
-and whether it is held. A draft may be `calling` a command of the server's instead, with the one write the phone expects
-of it. It becomes the replica's gesture by the registry, so a field no registry declares
+and whether it is held. A draft may be `calling` a command of the server's instead, `predicting` each write the phone
+expects of it. It becomes the replica's gesture by the registry, so a field no registry declares
 fails the turn. A draft of changes alone can wait in a row of the phone's, for an act that writes in more than one go.
 
 `Held` (`acts.rs`) is what a store showed, with whose it is. An act on it ends as `Acted`, whose `Outcome` is the same four
@@ -183,7 +183,9 @@ it for its picture; the order of the routines has a call and no way on the scree
 - **RoutineSave** (`routine_save.rs`): a routine beside the one its editor was opened over, with the movements that wait for
   it: all of it is written at once. What the editor left alone is not judged again.
 - **GymAct** (`acts.rs`): one act: the five on routines and movements, a workout's start, what is done in one (`WorkoutAct`),
-  and the usual rest.
+  the usual rest, a note, and what a person says to a proposal.
+- **Notes** (`notes.rs`): what a person wrote for Coach, in the order it weighs. `HeldNotes` puts one below another, and
+  `NoteSave` is one beside the note its editor was opened over.
 - **RestPreference** (`rest.rs`): how long a person rests where a movement has no rest of its own. Only what changed is
   written, and nothing guards it.
 
@@ -195,7 +197,8 @@ act too.
 An edit is guarded by the fields it changes. Loads mean what they say only while a movement is loaded as the form showed, so
 an edit that sets them is guarded by the loading as well. The acts answer the contract's `routines-actions.json`,
 `catalogue-actions.json`, `training-actions.json`, `workout-plan-actions.json` and `rest-settings-actions.json`, and the
-reads what concerns a workout in `training-reads.json`; the tests name what they leave out of each, and why.
+reads what concerns a workout in `training-reads.json`; the tests name what they leave out of each, and why. The notes and
+the proposals answer `notes-actions.json`, `proposals-actions.json` and `workout-proposals-actions.json`.
 
 ### `workout/`
 
@@ -253,6 +256,21 @@ keeps each workout's sets beside it, so none is looked for among all. With 6,000
 3 ms to write on an M-series Mac, in a release build, and 7 ms to be read again; through the binding, from the tap to the
 new snapshot, 11 ms. A test tells the first two, and no phone has. The
 log of such a year takes 2 ms to make, a page of it a hundredth of one, a record 0.2 ms and a weigh-in 4.5 ms to write.
+
+### `proposals/`
+
+What Coach or a connected agent asked to change, and what a person said to it. An ability makes a proposal; only
+`GymAct::DecideProposal`, which no ability can reach, applies one or turns it down.
+
+- **HeldProposals** (`held.rs`): the proposals beside what they would change, of one reading, with the routines as the
+  account last confirmed them. Without an account the stamps of the records tell which proposal a later one or a change
+  overtook, as the account will at sign-in.
+- **StandingRoutineProposal**, **StandingWorkoutProposal** (`routine.rs`, `workout.rs`): one of them beside its routine or
+  its workout. Each says whether it waits, was decided or is out of date, and drafts what a decision writes. What is out of
+  date is refused with its reason, and nothing is written.
+- **Decision** (`decision.rs`): the server's command with the settled proposal; an Apply predicts the routine or the plan too.
+- **ProposedLines** (`lines.rs`): the lines of a change, the loads they may ask for, and the blocks a card lists, as typed
+  values that the app words. **ProposalBoard** (`board.rs`): the cards, the newest first.
 
 ### `coach/`
 

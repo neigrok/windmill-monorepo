@@ -127,6 +127,10 @@ impl GymView {
         }
     }
 
+    pub fn record(&self, type_name: &str, id: &str) -> Option<&Record> {
+        self.0.record(&RecordName::new(type_name, RecordId::named(id)))
+    }
+
     // The names of every record of one type, one that is gone among them.
     pub fn names(&self, type_name: &str) -> BTreeSet<RecordName> {
         let names = self.0.records().iter().map(|record| record.name());

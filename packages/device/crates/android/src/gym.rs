@@ -667,6 +667,13 @@ impl From<&Refused> for GymEndOut {
                 id: id.as_str().to_owned(),
             },
             Refused::PlanEdit(refusal) => GymRefusalOut::from(refusal),
+            Refused::NoteTitle
+            | Refused::NoteBody
+            | Refused::NotesFull
+            | Refused::ProposalSettled(_)
+            | Refused::ProposalOutdated(_) => {
+                unreachable!("no screen writes a note or decides on a proposal yet")
+            }
         };
 
         GymEndOut::Refused { refusal }
