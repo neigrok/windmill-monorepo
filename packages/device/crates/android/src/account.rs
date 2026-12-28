@@ -141,8 +141,7 @@ impl AccountTurnOut {
 pub enum ProgressOut {
     // Nothing is left to do.
     Rests,
-    // The phone asks all of these side by side, and says what came by `hear_first_hellos`.
-    // A hello that is not answered after so long has no answer.
+    // The phone asks all of these side by side, each for so long at most, and says what came by `hear_first_hellos`.
     Greets {
         hellos: Vec<FirstHelloOut>,
         longest_millis: u64,
