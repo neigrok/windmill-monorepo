@@ -220,7 +220,9 @@ private fun MadeMovement(made: Made.OfMovement) {
 
 @Composable
 private fun MadeCard(symbol: Int, title: String, what: @Composable () -> Unit) {
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    val colours = MaterialTheme.colorScheme
+
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = colours.surfaceContainerLow, contentColor = colours.onSurface) {
         Row(
             Modifier.padding(Space.side).semantics(mergeDescendants = true) {},
             Arrangement.spacedBy(Space.line),
