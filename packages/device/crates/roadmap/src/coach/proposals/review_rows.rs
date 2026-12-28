@@ -102,24 +102,24 @@ impl ReviewRows {
 
     fn rows(&self, roadmap: Option<&Roadmap>, folded: Option<FoldedPair<'_>>) -> Vec<ReviewRow> {
         let after = folded.map(|folded| folded.after);
-        let mut rows: Vec<ReviewRow> = Vec::new();
-        let mut places: BTreeMap<Touched, usize> = BTreeMap::new();
+        let mut order: Vec<Touched> = Vec::new();
+        let mut rows: BTreeMap<Touched, ReviewRow> = BTreeMap::new();
 
         for change in &self.changes {
             let touched = Touched::new(change);
-            let place = *places.entry(touched.clone()).or_insert(rows.len());
-            if place == rows.len() {
+            let row = rows.remove(&touched).unwrap_or_else(|| {
+                order.push(touched.clone());
                 let label = match &touched {
                     Touched::Step(step) => self.step_label(step, roadmap, after),
                     Touched::Kind(kind) => self.kind_label(kind, roadmap, after),
                 };
-                rows.push(ReviewRow::new(touched.clone(), label));
-            }
+                ReviewRow::new(touched.clone(), label)
+            });
 
             let effects = self.effects(change, roadmap, folded);
-            let row = rows[place].clone().with_op(change.op());
+            let row = row.with_op(change.op());
             let row = effects.into_iter().fold(row, ReviewRow::with);
-            rows[place] = match (touched.step(), after) {
+            let row = match (touched.step(), after) {
                 (Some(step), Some(after)) if !row.drops().is_empty() => {
                     let is_there = after.graph().is_present(step);
                     let unlocks = if is_there {
@@ -131,8 +131,10 @@ impl ReviewRows {
                 }
                 (Some(_) | None, Some(_) | None) => row,
             };
+            rows.insert(touched, row);
         }
-        rows
+
+        order.iter().filter_map(|touched| rows.remove(touched)).collect()
     }
 
     fn effects(
@@ -170,7 +172,7 @@ impl ReviewRows {
             } => {
                 let followed = after.map(|after| ReviewRows::followed(after, step.id()));
                 let requires = match &followed {
-                    Some(followed) => followed.iter().map(|step| named(step)).collect(),
+                    Some(followed) => followed.iter().map(&named).collect(),
                     None => prerequisites.iter().map(named).collect(),
                 };
                 let worn = step.kind().map(wears);

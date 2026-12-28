@@ -205,6 +205,31 @@ mod tests {
     }
 
     #[test]
+    fn the_first_wrong_one_of_a_list_is_told_where_nothing_else_is_wrong() {
+        let schema = InputSchema::new(&parsed(
+            r#"{"type":"object","additionalProperties":false,"required":["treeId","steps"],"properties":{
+                "treeId":{"type":"string"},
+                "steps":{"type":"array","minItems":1,"items":{"type":"string"}}}}"#,
+        ));
+        let schema = schema.unwrap();
+        let misfit = |input: &str| schema.misfit(&parsed(input), "steps");
+
+        assert_eq!(
+            misfit(r#"{"treeId":"one","steps":["first",7,"next",8]}"#),
+            Some(1)
+        );
+        let elsewhere = [
+            r#"{"treeId":"one","steps":["first"]}"#,
+            r#"{"treeId":"one","steps":[]}"#,
+            r#"{"treeId":"one","steps":"first"}"#,
+            r#"{"steps":[7]}"#,
+            r#"{"treeId":7,"steps":[7]}"#,
+            r#"{"treeId":"one","steps":[7],"title":"Big task"}"#,
+        ];
+        assert_eq!(elsewhere.map(misfit), [None; 6]);
+    }
+
+    #[test]
     fn a_schema_with_a_rule_nobody_wrote_here_is_none() {
         let unknown = [
             r#"{"type":"string","maxLength":7}"#,

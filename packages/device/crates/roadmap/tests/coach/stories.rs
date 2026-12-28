@@ -22,42 +22,7 @@ use sync_core::id::ReplicaId;
 use sync_replica::model::replica_meta::Binding;
 use sync_replica::store::key::Handle;
 
-use crate::phone::{Folder, Phone, WoundClock, call, call_id, parsed, told, words};
-
-// A phone whose question about its roadmap is asked, in the round of the call A.
-struct Asked {
-    phone: Phone,
-    clock: WoundClock,
-    turn: RoadmapTurn,
-    // The last of all, so that the store is closed before its folder goes.
-    _folder: Folder,
-}
-
-impl Asked {
-    fn new(name: &str) -> Asked {
-        let folder = Folder::new(name);
-        let phone = Phone::new(folder.path());
-        phone.make();
-        phone.ask("Big task?");
-
-        let clock = WoundClock::new(10_000);
-        let chat = Phone::chat();
-        let mut turn = phone.turn(&clock, TurnSubject::Draft { chat, thread: None });
-        turn.open().unwrap();
-        turn.keep_round(&RoundMark::new(call_id("A"), 0), &words("")).unwrap();
-
-        Asked {
-            phone,
-            clock,
-            turn,
-            _folder: folder,
-        }
-    }
-
-    fn run(&mut self, name: &str, input: &str) -> String {
-        told(self.turn.run(&call(name, input), &call_id("A")))
-    }
-}
+use crate::phone::{Asked, Folder, Phone, WoundClock, call, call_id, parsed, told, words};
 
 // New words and new subtasks at once, which are written in two commits.
 fn both_parts() -> &'static str {
@@ -573,6 +538,14 @@ fn nothing_told_of_a_turn_holds_a_word_of_the_person_or_of_the_model() {
         ),
         call("get_nodes", r#"{"treeId":"Secret","nodeIds":["Secret"]}"#),
         call("find_nodes", r#"{"treeId":"TREE","query":"Big task"}"#),
+        call(
+            "propose_roadmap_change",
+            r#"{"treeId":"TREE","changes":[{"op":"rename","nodeId":"Secret","label":"Secret"}]}"#,
+        ),
+        call(
+            "propose_roadmap_change",
+            r#"{"treeId":"TREE","changes":[{"op":"rename","nodeId":"first","label":"Secret"}]}"#,
+        ),
     ];
     for call in &calls {
         printed += &format!("{call:?} {:?}", asked.turn.check(ProductRule::Shape, call));

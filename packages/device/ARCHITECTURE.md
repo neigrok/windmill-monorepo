@@ -328,10 +328,14 @@ product's too (`written_plan`).
   every roadmap for the list, and else one roadmap with what is around it.
 - **Records** (`records/`): an act a file, over `coach_reading.rs`. `RunningMark` is the phone's row of a turn, with the
   writes that stand. `RunWrite` commits a write with that row, and `FinishWrite` adds the subtasks that a second scope takes.
+- **Proposals** (`proposals/`): `ProposalFold` makes the changes over a copy, one by one, for a call, a review and an Apply
+  alike. `ReducedProposal` is what they come to, in the parts an Apply writes. `Roadmaps::apply` finishes what is left,
+  applies, and finishes again; only the person's own press calls it. `ReplacedWords` is the phone's row of what an Apply took
+  the place of.
 - **RoadmapTurn** (`roadmap_turn.rs`): both traits of `device_coach` over the phone's store, for one turn. **TurnStore**
   (`turn_store.rs`) holds each write to the person whose turn it is, and keeps what went wrong as a `TurnFault`, which holds
   no word of theirs or of the model's. A write whose end is not known is asked again only where the act finds its own work.
-  Neither names the acts that apply or reject a proposal, which are the person's.
+  It runs a `TurnAct` alone, and the acts that apply, review or reject a proposal are none: those are the person's.
 - **RoadmapCoach** (`profile.rs`): the prompt, the tools, the limits and the first content, read from the contract's files,
   which are built into the library.
 

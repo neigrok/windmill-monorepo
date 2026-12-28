@@ -8,7 +8,7 @@ use device_ai::consent::AiConsent;
 use device_ai::ids::{CallId, CallIds};
 use device_ai::words::{WordedJson, Words};
 use device_coach::call::{AbilityCall, AbilityResult};
-use device_coach::product::{ProductFailure, Ran};
+use device_coach::product::{Abilities as _, ProductFailure, Ran, RoundMark, TurnRecords as _};
 use device_coach::turn::{Connection, TurnPorts};
 use device_kit::acts::Outcome;
 use device_kit::draft::Draft;
@@ -17,6 +17,7 @@ use device_kit::store::DataPlace;
 use device_roadmap::acts::act::RoadmapAct;
 use device_roadmap::acts::create_step::CreateStep;
 use device_roadmap::coach::profile::RoadmapCoach;
+use device_roadmap::coach::proposals::readings::{OpenProposal, ReadPendingProposal, ReadProposal};
 use device_roadmap::coach::records::chat_drafts::{Chat, ChatDraft, ChatDrafts};
 use device_roadmap::coach::records::coach_reading::CoachReading;
 use device_roadmap::coach::records::coach_record::CoachRecord;
@@ -32,7 +33,7 @@ use device_roadmap::reading::RoadmapReading;
 use device_roadmap::roadmaps::Roadmaps;
 use device_roadmap::words::StepWords;
 use product_roadmap::coach::{CoachMessage, MessageRole, Payload};
-use product_roadmap::ids::{StepId, TreeId};
+use product_roadmap::ids::{ProposalId, StepId, TreeId};
 use product_roadmap::records::{Life as _, Step};
 use sync_core::id::GestureId;
 use sync_core::jcs::Canonical;
@@ -313,8 +314,70 @@ impl Phone {
         rows.first().map(|row| Canonical::new(row.value()).as_str().to_owned())
     }
 
+    // Every record of the roadmap that is drawn, a line for each.
+    pub fn drawn(&self) -> Vec<String> {
+        self.roadmaps.store().read(ReadDrawn).unwrap().into_parts().0.unwrap()
+    }
+
+    pub fn proposal(&self, id: &ProposalId) -> OpenProposal {
+        let read = ReadProposal::new(id.clone());
+        let read = self.roadmaps.store().read(read).unwrap().into_parts().0;
+
+        read.unwrap().unwrap()
+    }
+
+    pub fn pending(&self) -> Option<ProposalId> {
+        let read = ReadPendingProposal::new(Phone::tree());
+
+        self.roadmaps.store().read(read).unwrap().into_parts().0.unwrap()
+    }
+
     pub fn held(&self) -> HeldPhone {
         self.roadmaps.store().read(ReadHeld).unwrap().into_parts().0.unwrap()
+    }
+}
+
+// A phone whose question about its roadmap is asked, in the round of the call A.
+pub struct Asked {
+    pub phone: Phone,
+    pub clock: WoundClock,
+    pub turn: RoadmapTurn,
+    // The last of all, so that the store is closed before its folder goes.
+    pub folder: Option<Folder>,
+}
+
+impl Asked {
+    pub fn new(name: &str) -> Asked {
+        let folder = Folder::new(name);
+        let phone = Phone::new(folder.path());
+        phone.make();
+
+        Asked {
+            folder: Some(folder),
+            ..Asked::later(phone)
+        }
+    }
+
+    // The question that begins one more conversation of a phone that stands.
+    pub fn later(phone: Phone) -> Asked {
+        phone.ask("Big task?");
+
+        let clock = WoundClock::new(10_000);
+        let chat = Phone::chat();
+        let mut turn = phone.turn(&clock, TurnSubject::Draft { chat, thread: None });
+        turn.open().unwrap();
+        turn.keep_round(&RoundMark::new(call_id("A"), 0), &words("")).unwrap();
+
+        Asked {
+            phone,
+            clock,
+            turn,
+            folder: None,
+        }
+    }
+
+    pub fn run(&mut self, name: &str, input: &str) -> String {
+        told(self.turn.run(&call(name, input), &call_id("A")))
     }
 }
 
@@ -322,6 +385,7 @@ impl Phone {
 pub struct HeldPhone {
     pub drafts: ChatDrafts,
     pub conversations: usize,
+    pub proposals: usize,
     pub messages: Vec<CoachMessage>,
     pub marks: Vec<String>,
     pictures: Vec<String>,
@@ -396,6 +460,43 @@ impl HeldPhone {
     }
 }
 
+struct ReadDrawn;
+
+impl ReadingFunction for ReadDrawn {
+    type Answer = Result<Vec<String>, Unreadable>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+        let drawn = RoadmapReading::new(store).and_then(|mut reading| {
+            let mut lines = Vec::new();
+            for scope in [
+                RoadmapScope::Tree(Phone::tree()),
+                RoadmapScope::Overlay(Phone::tree()),
+            ] {
+                let view = reading.store().drawn(ScopePart::Whole(scope.reference()?))?;
+                let drawn = RoadmapReading::drawn(&view, None).into_iter();
+                let drawn = drawn.filter(|drawn| drawn.record().is_alive());
+                lines.extend(drawn.map(|drawn| {
+                    let fields = drawn.record().lattices().registers();
+                    let fields = fields.filter(|(_, held)| !held.stamp().is_unset());
+                    let fields = fields.map(|(field, held)| {
+                        format!(
+                            " {}={}",
+                            field.name(),
+                            Canonical::new(held.value()).as_str()
+                        )
+                    });
+                    let id = drawn.record_id().to_json();
+                    let id = Canonical::new(&id).as_str().to_owned();
+                    format!("{} {id}{}", drawn.type_name(), fields.collect::<String>())
+                }));
+            }
+            Ok(lines)
+        });
+
+        ReadingError::answered(drawn)
+    }
+}
+
 struct ReadHeld;
 
 impl ReadingFunction for ReadHeld {
@@ -420,6 +521,7 @@ impl ReadingFunction for ReadHeld {
             Ok(HeldPhone {
                 drafts,
                 conversations: alive(DrawnRecord::THREAD, &mut roadmaps)?,
+                proposals: alive(DrawnRecord::PROPOSAL, &mut roadmaps)?,
                 messages: every_message(&mut roadmaps)?,
                 marks,
                 pictures,

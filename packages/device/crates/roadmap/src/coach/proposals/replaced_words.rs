@@ -7,7 +7,7 @@ use crate::coach::proposals::review_row::{NamedStep, ReviewRow};
 use crate::step::workspace::{OwnLink, Subtask, Workspace, Workspaces};
 
 // What a step or a kind said before the person applied a proposal that says it anew, or lets go of it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default)]
 pub struct WordsBefore {
     id: String,
     label: String,
@@ -133,7 +133,7 @@ impl WordsBefore {
 }
 
 // The person's words that an Apply takes the place of. An Apply is not taken back on a phone, so the row that is written with it is where they are read from then on, and no other device has them.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct ReplacedWords {
     steps: Vec<WordsBefore>,
     kinds: Vec<WordsBefore>,

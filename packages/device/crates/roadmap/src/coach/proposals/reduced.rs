@@ -298,3 +298,63 @@ impl ReducedProposal {
         }))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use product_roadmap::time::RecordStamp;
+    use sync_core::jcs::Canonical;
+
+    use super::*;
+
+    fn step(id: &str) -> Step {
+        Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped)
+            .with_label("Big task".to_owned())
+    }
+
+    fn roadmap(steps: Vec<Step>) -> Roadmap {
+        let none = (vec![], vec![], vec![], vec![]);
+
+        Roadmap::new(
+            TreeId::derived(1),
+            None,
+            steps,
+            none.0,
+            none.1,
+            none.2,
+            none.3,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_step_that_is_gone_takes_a_hue_and_stays_gone() {
+        let gone = step("first").with_present(false);
+        let before = roadmap(vec![gone.clone()]);
+        let after = roadmap(vec![gone.with_color(Hue::Sky)]);
+
+        let parts = ReducedProposal::new(&before, &after, &[]).into_parts().unwrap();
+
+        let rows = parts.into_iter().map(|(_, draft)| draft.into_row().unwrap());
+        let rows: Vec<String> = rows.map(|row| Canonical::new(&row).as_str().to_owned()).collect();
+        assert_eq!(
+            rows,
+            [
+                r#"{"changes":[{"f":{"color":"sky"},"id":"first","op":"update","t":"node"}],"retire":[]}"#
+            ]
+        );
+    }
+
+    #[test]
+    fn what_is_new_needs_a_place_beside_what_goes() {
+        let full = (1..Roadmap::MAX_STEPS).map(|place| step(&format!("step{place}")));
+        let before = roadmap(full.clone().collect());
+        let after = roadmap(full.chain([step("last")]).collect());
+
+        let reduced = ReducedProposal::new(&before, &after, &[]);
+
+        assert_eq!(
+            [0, 1].map(|leaving| reduced.fits(&before, leaving)),
+            [true, false]
+        );
+    }
+}
