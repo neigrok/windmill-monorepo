@@ -58,6 +58,12 @@ interface OpenRoadmap {
     // None of a step that is not there.
     suspend fun page(step: String): StepPage?
 
+    // What it says of itself beside its steps. None where that was not read.
+    suspend fun about(): RoadmapAbout?
+
+    // The whole of it as a file, which goes by the name that the roadmap is shown by.
+    suspend fun exported(shownName: String): RoadmapFile?
+
     // The steps that can be linked to one, the `leading` ones first. None of a step that is not there.
     suspend fun choices(step: String, side: LinkedSide, words: String, leading: List<String>): StepChoices?
 

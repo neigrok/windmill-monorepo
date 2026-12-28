@@ -8,11 +8,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -26,6 +26,7 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -129,6 +130,41 @@ class StepScreenTest {
         runOnUiThread { (activity!!.lifecycle as LifecycleRegistry).currentState = Lifecycle.State.CREATED }
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Buy nails", store.drafts.getValue("one").line?.words?.text)
+    }
+
+    @Test
+    fun `words are kept as the page is left, before they have rested`() = inRoom {
+        // Nothing rests here, since no time passes for the work.
+        runOnUiThread { work = RoadmapWork(store, CoroutineScope(UnconfinedTestDispatcher())) }
+        tap("First task")
+        type("Buy nails", "New subtask")
+        assertEquals(emptyMap<String, StepWords>(), store.drafts)
+
+        goBack()
+        onNodeWithText("Big roadmap").assertIsDisplayed()
+        assertEquals("Buy nails", store.drafts.getValue("one").line?.words?.text)
+    }
+
+    @Test
+    fun `Next saves the line alone, and brings it back where that fails`() = inRoom {
+        val next = {
+            onNode(hasSetTextAction() and hasText("Buy nails")).performImeAction()
+            waitForIdle()
+        }
+        tap("First task")
+        type("My task", "Name this step")
+        type("Buy nails", "New subtask")
+
+        store.writes = false
+        next()
+        onNodeWithText("Buy nails").assertIsDisplayed()
+        onNodeWithText("Couldn’t save. Your words are still here.").assertIsDisplayed()
+
+        store.writes = true
+        next()
+        assertEquals(listOf("Buy nails"), step("one").beside.subtasks.map { it.label })
+        assertEquals("First task", step("one").title)
+        assertEquals(StepWords(name = Typed("My task", "First task")), store.drafts.getValue("one"))
     }
 
     @Test
@@ -299,6 +335,9 @@ class StepScreenTest {
         assertEquals(setOf("one", "four"), step("two").after)
         tap("First task")
         assertEquals(setOf("four"), step("two").after)
+        // It was linked as the list was opened, and keeps its place there.
+        val places = listOf("First task", "Fourth task").map { onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals(places.sorted(), places)
 
         goBack()
         type("Renamed task", "Name this step")

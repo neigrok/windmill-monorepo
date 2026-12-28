@@ -175,9 +175,9 @@ pub struct WrittenPlan {
 
 impl WrittenPlan {
     const FIRST_EDITION: &'static str = "<!-- windmill:roadmap -->";
-    const SECOND_EDITION: &'static str = "<!-- windmill:roadmap 2 -->";
-    const GUIDE_OPEN: &'static str = "<!-- windmill:guide -->";
-    const GUIDE_CLOSE: &'static str = "<!-- /windmill:guide -->";
+    pub(crate) const SECOND_EDITION: &'static str = "<!-- windmill:roadmap 2 -->";
+    pub(crate) const GUIDE_OPEN: &'static str = "<!-- windmill:guide -->";
+    pub(crate) const GUIDE_CLOSE: &'static str = "<!-- /windmill:guide -->";
 
     // The kinds are the legend it is read over: that a new roadmap starts from, or that of the roadmap it is pasted into.
     pub fn new(text: &str, kinds: Vec<PlanKind>, plan_use: PlanUse) -> WrittenPlan {

@@ -153,6 +153,7 @@ mod tests {
 
     use device_kit::draft::Draft;
     use product_roadmap::account::Counts;
+    use product_roadmap::errors::TextError;
     use product_roadmap::reads::graph::StepState;
     use product_roadmap::records::Hue;
     use product_roadmap::values::{StepNoteText, SubtaskLabel, TreeTitle};
@@ -172,23 +173,31 @@ mod tests {
 
     use super::*;
     use crate::acts::change_beside::{BesideChange, ChangeBeside};
+    use crate::acts::change_kind::ChangeKind;
     use crate::acts::change_step::ChangeStep;
+    use crate::acts::create_kind::CreateKind;
     use crate::acts::create_roadmap::CreateRoadmap;
     use crate::acts::create_step::CreateStep;
+    use crate::acts::delete_kind::DeleteKind;
     use crate::acts::delete_roadmap::DeleteRoadmap;
     use crate::acts::delete_steps::DeleteSteps;
     use crate::acts::import_steps::ImportSteps;
     use crate::acts::keep_draft::KeepDraft;
     use crate::acts::mark_step::{MarkStep, StepMark};
     use crate::acts::move_step::MoveStep;
+    use crate::acts::name_hue::NameHue;
+    use crate::acts::recolor_kind::{RecolorKind, Wearers};
     use crate::acts::recolor_steps::RecolorSteps;
     use crate::acts::rename_roadmap::RenameRoadmap;
     use crate::acts::save_beside::SaveBeside;
     use crate::acts::save_step::SaveStep;
+    use crate::acts::write_guide::WriteGuide;
     use crate::board::{Board, BoardQuery};
+    use crate::held_kind::KindWords;
     use crate::losses::Beside;
     use crate::made_note::MadeNote;
     use crate::open::OpenRoadmap;
+    use crate::read_plan::ReadPlan;
     use crate::step::draft::{DraftLine, LineTarget, Saving, StepDraft, StepDrafts, Typed};
     use crate::step::page::StepPage;
     use crate::step::workspace::{OwnLink, Subtask, Workspace};
@@ -1084,6 +1093,176 @@ mod tests {
         assert_eq!(phone.held_drafts(tree), left.row());
         phone.act(8000, DeleteRoadmap::new(tree));
         assert_eq!(phone.held_drafts(tree), None);
+    }
+
+    #[test]
+    fn a_roadmaps_kinds_are_made_named_recolored_with_their_steps_and_deleted() {
+        let phone = Phone::new("kinds");
+        let tree = TreeId::new("t_000000000000000a").unwrap();
+        let steps = vec![
+            step("big", "Big task", "a0"),
+            step("small", "Small task", "a1"),
+        ];
+        phone.make(5000, "t_000000000000000a", "Original roadmap", steps);
+        let recolored = RecolorSteps::new(tree, vec![StepId::new("small").unwrap()], Hue::Olive);
+        assert!(phone.act(6000, recolored).has_written());
+        let legend = || -> Vec<(Hue, String, String, usize)> {
+            let details = phone.open("t_000000000000000a").shown().details().unwrap();
+            let rows = details.kinds().iter();
+            rows.map(|row| {
+                (
+                    row.hue(),
+                    row.label().to_owned(),
+                    row.description().to_owned(),
+                    row.steps(),
+                )
+            })
+            .collect()
+        };
+        let row = |hue, label: &str, description: &str, steps| {
+            (hue, label.to_owned(), description.to_owned(), steps)
+        };
+
+        let words = KindWords::default().with_label("Build").unwrap();
+        let made = phone.act(7000, CreateKind::new(tree, Hue::Terracotta, words));
+        let Outcome::Done(build) = made.outcome() else {
+            panic!("no kind was made");
+        };
+        let words = KindWords::default().with_description("Things you make").unwrap();
+        assert!(phone.act(8000, ChangeKind::new(tree, build.clone(), words)).has_written());
+        assert_eq!(
+            legend(),
+            [
+                row(Hue::Terracotta, "Build", "Things you make", 1),
+                row(Hue::Olive, "", "", 1),
+            ]
+        );
+
+        let kind = Wearers::Kind(build.clone());
+        let claimed = RecolorKind::new(tree, Wearers::Hue(Hue::Olive), Hue::Terracotta);
+        let worn = Refusal::HueWorn {
+            place: 0,
+            hue: Hue::Terracotta,
+        };
+        assert_eq!(phone.act(9000, claimed).outcome(), Outcome::Refused(worn));
+        assert!(phone.act(9000, RecolorKind::new(tree, kind, Hue::Plum)).has_written());
+        let alone = RecolorKind::new(tree, Wearers::Hue(Hue::Olive), Hue::Sky);
+        assert!(phone.act(10_000, alone).has_written());
+        assert_eq!(
+            legend(),
+            [
+                row(Hue::Plum, "Build", "Things you make", 1),
+                row(Hue::Sky, "", "", 1),
+            ]
+        );
+
+        let named = NameHue::new(
+            tree,
+            Hue::Sky,
+            KindWords::default().with_label("Learn").unwrap(),
+        );
+        assert!(phone.act(10_100, named).has_written());
+        let described = KindWords::default().with_description("Things to know").unwrap();
+        assert!(phone.act(10_200, NameHue::new(tree, Hue::Sky, described)).has_written());
+        assert!(
+            phone
+                .act(
+                    10_300,
+                    RecolorKind::new(tree, Wearers::Hue(Hue::Sky), Hue::Gold)
+                )
+                .has_written()
+        );
+        assert_eq!(
+            legend(),
+            [
+                row(Hue::Plum, "Build", "Things you make", 1),
+                row(Hue::Gold, "Learn", "Things to know", 1),
+            ]
+        );
+
+        let refused = phone.act(11_000, DeleteKind::new(tree, build.clone())).outcome();
+        assert_eq!(refused, Outcome::Refused(Refusal::KindWorn(build.clone())));
+        let big = vec![StepId::new("big").unwrap()];
+        assert!(phone.act(12_000, RecolorSteps::new(tree, big, Hue::Gold)).has_written());
+        assert!(phone.act(13_000, DeleteKind::new(tree, build.clone())).has_written());
+        assert!(!phone.act(14_000, DeleteKind::new(tree, build.clone())).has_written());
+        assert_eq!(legend(), [row(Hue::Gold, "Learn", "Things to know", 2)]);
+        let gone = RecolorKind::new(tree, Wearers::Kind(build.clone()), Hue::Brick);
+        let gone = phone.act(15_000, gone).outcome();
+        assert_eq!(gone, Outcome::Refused(Refusal::GoneKind(build)));
+    }
+
+    #[test]
+    fn a_guide_is_joined_with_what_was_written_meanwhile_and_a_blank_one_is_none() {
+        let phone = Phone::new("guide");
+        let tree = TreeId::new("t_000000000000000a").unwrap();
+        phone.make(5000, "t_000000000000000a", "Original roadmap", vec![]);
+        let guide = |text: &str, over: &str| {
+            WriteGuide::new(tree, Typed::new(text.to_owned(), over.to_owned()))
+        };
+        let stands = || {
+            let details = phone.open("t_000000000000000a").shown().details().unwrap();
+            details.guide().to_owned()
+        };
+
+        let original = "First line.\nLast line.";
+        assert!(phone.act(6000, guide(original, "")).has_written());
+        let elsewhere = guide("Another first line.\nLast line.", original);
+        assert!(phone.act(7000, elsewhere).has_written());
+        let here = guide("First line.\nAnother last line.", original);
+        assert!(phone.act(8000, here).has_written());
+        let joined = "Another first line.\nAnother last line.";
+        assert_eq!(stands(), joined);
+
+        let refused = phone.act(9000, guide(&"a".repeat(5001), joined)).outcome();
+        let too_long = TextError::TooLong {
+            chars: 5001,
+            max_chars: 5000,
+        };
+        assert_eq!(refused, Outcome::Refused(Refusal::Guide(too_long)));
+        assert!(phone.act(10_000, guide(" \n ", joined)).has_written());
+        assert_eq!(stands(), "");
+    }
+
+    #[test]
+    fn an_exported_roadmap_is_read_back_to_the_same_steps() {
+        let phone = Phone::new("export");
+        let described = json!({ "op": "update", "t": "node", "id": "small",
+            "f": { "color": "olive", "description": "Its words",
+                "links": [{ "url": "https://example.org", "label": "" }] } });
+        let steps = vec![
+            step("big", "Big task", "a0"),
+            step("small", "Small task", "a1"),
+            step("last", "Last task", "a2"),
+            link("big", "small"),
+            link("big", "last"),
+            link("small", "last"),
+        ];
+        phone.make(5000, "t_000000000000000a", "Original roadmap", steps);
+        phone.write(5200, "tree/t_000000000000000a", json!([described]));
+        let learn = KindWords::default().with_label("Learn").unwrap();
+        let tree = TreeId::new("t_000000000000000a").unwrap();
+        assert!(phone.act(5500, CreateKind::new(tree, Hue::Olive, learn)).has_written());
+        phone.mark(6000, "t_000000000000000a", "big");
+
+        let open = phone.open("t_000000000000000a");
+        let file = open.shown().exported("Work/home: plans").unwrap();
+        assert_eq!(file.file_name(), "Work-home- plans.md");
+        assert_eq!(
+            file.text(),
+            "# Original roadmap\n\
+             <!-- windmill:roadmap 2 -->\n\
+             - [x] Big task <!-- windmill:kind terracotta -->\n  \
+               - Small task <!-- windmill:kind olive Learn -->\n    \
+                 > Its words\n    \
+                 <https://example.org>\n  \
+               - Last task <!-- windmill:kind terracotta -->\n    \
+                 > needs also: Small task"
+        );
+
+        let plan = ReadPlan::new(file.text());
+        let counts = plan.counts();
+        assert_eq!((counts.steps, counts.done, counts.notes), (3, 1, 2));
     }
 
     #[test]

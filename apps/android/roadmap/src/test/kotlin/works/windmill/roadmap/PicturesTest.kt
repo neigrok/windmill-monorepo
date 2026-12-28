@@ -53,7 +53,10 @@ import works.windmill.roadmap.kept.Emphasis
 import works.windmill.roadmap.kept.FakePlan
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
+import works.windmill.roadmap.kept.GuideAbove
 import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.Kind
+import works.windmill.roadmap.kept.LegendKind
 import works.windmill.roadmap.kept.NameSide
 import works.windmill.roadmap.kept.NoteBlock
 import works.windmill.roadmap.kept.NoteRun
@@ -63,6 +66,7 @@ import works.windmill.roadmap.kept.Openers
 import works.windmill.roadmap.kept.OwnLink
 import works.windmill.roadmap.kept.PlannedStep
 import works.windmill.roadmap.kept.Refusal
+import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.RoadmapFake
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.StepLink
@@ -114,6 +118,17 @@ class PicturesTest {
                 else -> step
             }
         },
+        about = RoadmapAbout(
+            guide = "Move in before the winter.\n\nWe build with wood from nearby, and ask before we pay for help.",
+            above = listOf(GuideAbove("Life in the country", "One big thing a year.")),
+            kinds = listOf(
+                LegendKind("learn", Kind(Hue.Olive, "Learn"), "Things you study", steps = 2),
+                LegendKind("build", Kind(Hue.Terracotta, "Build"), "Things you make", steps = 6),
+                LegendKind("milestone", Kind(Hue.Gold, "Milestone"), "Moments to celebrate", isRemovable = true),
+                LegendKind(null, Kind(Hue.Sky, null), steps = 1),
+            ),
+            nextHue = Hue.Plum,
+        ),
     )
 
     private fun link(address: String, title: String) = StepLink(address, title, "example.com", opens = address)
@@ -185,6 +200,9 @@ class PicturesTest {
         "Add next step" to "Nächsten Schritt hinzufügen",
         "Delete step" to "Schritt löschen",
         "Edit" to "Bearbeiten",
+        "Roadmap details" to "Roadmap-Details",
+        "Guides" to "Leitfäden",
+        "Kinds" to "Kategorien",
     )
 
     private val night = Phone(412, 839, night = true)
@@ -314,12 +332,22 @@ class PicturesTest {
             picture("step", "history", day, listOf(furnished)) { openDone(); tap("Find a plot"); openStepMenu(); tap("History") } +
 
             overlaidEverywhere("step-details", listOf(furnished)) { openDetails() } +
-            overlaid("step-details", "kind", day, listOf(furnished)) { openDetails(); tap("Kind") } +
+            overlaid("step-details", "kind", onItsSide, listOf(furnished)) { openDetails(); tap("Kind") } +
             picture("step-details", "requires", day, listOf(furnished)) { openRequires() } +
             picture("step-details", "requires-night", night, listOf(furnished)) { openRequires() } +
             picture("step-details", "requires-text-200", largeText, listOf(furnished)) { openRequires() } +
             picture("step-details", "links", day, listOf(furnished)) { openDetails(); tap("Links") } +
             overlaid("step-details", "new-link", day, listOf(furnished)) { openDetails(); tap("Links"); tap("New link") } +
+
+            overlaidEverywhere("details", listOf(furnished)) { openAbout() } +
+            overlaid("details", "order", day, listOf(furnished)) { openAbout(); tap("Order") } +
+            everywhere("kinds", listOf(furnished)) { openKinds() } +
+            picture("kinds", "edited", day, listOf(furnished)) { openKinds(); tap("Edit") } +
+            everywhere("kind", listOf(furnished)) { openKinds(); tap("Build") } +
+            everywhere("guide", listOf(furnished)) { openGuide() } +
+            picture("guide", "none", day, listOf(house)) { openGuide() } +
+            picture("guide", "written", day, listOf(furnished)) { writeGuide("Build it room by room.") } +
+            picture("guide", "over", night, listOf(furnished)) { writeGuide("Build it room by room. ".repeat(44)) } +
 
             overlaidEverywhere("deletion") { askToDeleteGarden() } +
             overlaid("deletion", "steps", day) { choose(); tap("Delete 2 steps") } +
@@ -534,6 +562,27 @@ class PicturesTest {
         tap("Edit")
     }
 
+    private fun ComposeUiTest.openAbout() {
+        act(hasText(house.title.orEmpty()), SemanticsActions.OnClick)
+        tap("Roadmap details")
+    }
+
+    private fun ComposeUiTest.openKinds() {
+        openAbout()
+        tap("Kinds")
+    }
+
+    private fun ComposeUiTest.openGuide() {
+        openAbout()
+        act(said("Guide") or said("Guides"), SemanticsActions.OnClick)
+    }
+
+    private fun ComposeUiTest.writeGuide(words: String) {
+        openGuide()
+        tap("Edit")
+        type(words)
+    }
+
     private fun ComposeUiTest.openRequires() {
         openDetails()
         tap("Requires")
@@ -567,7 +616,6 @@ class PicturesTest {
     // As the room will be once every page has come.
     private val everyDoor = RoadmapDoors(
         onCoach = { _, _ -> },
-        onDetails = { },
         onSetAside = { },
     )
 
@@ -602,11 +650,23 @@ class PicturesTest {
     fun `a step's details`() = pictures.assertUnchanged("step-details")
 
     @Test
+    fun `a roadmap's details`() = pictures.assertUnchanged("details")
+
+    @Test
+    fun `the kinds of a roadmap`() = pictures.assertUnchanged("kinds")
+
+    @Test
+    fun `one kind`() = pictures.assertUnchanged("kind")
+
+    @Test
+    fun `a guide`() = pictures.assertUnchanged("guide")
+
+    @Test
     fun `copied steps`() = pictures.assertUnchanged("paste-steps")
 
     @Test
     fun `the questions before a deletion`() = pictures.assertUnchanged("deletion")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 5_000_000)
+    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 5_800_000)
 }

@@ -98,15 +98,15 @@ private fun shownWords(held: StepPageDraft): StepWords {
 }
 
 internal fun storedWords(words: StepWords): StepPageDraft {
-    val stored = { typed: Typed -> TypedWords(wellFormed(typed.text), wellFormed(typed.over)) }
-
     return StepPageDraft(
-        words.name?.let(stored),
-        words.description?.let(stored),
-        words.note?.let(stored),
-        words.line?.let { DraftLine(storedTarget(it.target), stored(it.words)) },
+        words.name?.let(::storedTyped),
+        words.description?.let(::storedTyped),
+        words.note?.let(::storedTyped),
+        words.line?.let { DraftLine(storedTarget(it.target), storedTyped(it.words)) },
     )
 }
+
+internal fun storedTyped(typed: Typed) = TypedWords(wellFormed(typed.text), wellFormed(typed.over))
 
 private fun shownTarget(held: StoredTarget): LineTarget = when (held) {
     StoredTarget.NewSubtask -> LineTarget.NewSubtask

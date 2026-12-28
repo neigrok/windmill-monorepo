@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use device_kit::acts::Held;
 use product_roadmap::account::Account;
-use product_roadmap::ids::{AccountId, StepId, TreeId};
+use product_roadmap::ids::{AccountId, KindId, StepId, TreeId};
 use product_roadmap::reads::neighbourhood::{Neighbourhood, Reach, Records, Wave};
 use product_roadmap::records::{Life, Mark, Meta, Pointer, Step, Tree};
 use product_roadmap::roadmap::Roadmap;
@@ -28,6 +28,7 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 use crate::drawn::{DrawnRecord, Receipt, RoadmapScope};
 use crate::errors::{ReadingError, Unreadable};
 use crate::held::{Arrival, HeldRecords, RoadmapDates};
+use crate::held_kind::HeldKind;
 use crate::held_step::HeldStep;
 use crate::landing::LandingNote;
 use crate::list::RoadmapList;
@@ -290,6 +291,22 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
             spent.iter().any(|spent| *spent.id() == id)
         };
         Ok(steps.iter().filter(is_spent).cloned().collect())
+    }
+
+    // One kind as an act finds it.
+    pub fn kind(&mut self, tree: TreeId, kind: &KindId) -> Result<HeldKind, ReadingError> {
+        let name = RecordName::new(DrawnRecord::KIND, RecordId::named(kind.as_str()));
+        let scope = RoadmapScope::Tree(tree).reference()?;
+        let named = |scope| ScopeNames::new(scope, BTreeSet::from([name.clone()]));
+
+        let drawn = ScopePart::Named(named(scope.clone()));
+        let view = self.store.read(&ViewQuery::new(drawn, ViewKind::Drawn))?;
+        let drawn = view.record(&name).map(|record| DrawnRecord::new(&name, record).kind());
+        let drawn = drawn.transpose()?;
+
+        let names = named(scope);
+        let is_spent = drawn.is_none() && !self.store.read(&SpentQuery::new(names))?.is_empty();
+        Ok(HeldKind::new(kind.clone(), drawn, is_spent))
     }
 
     // The steps of a roadmap and the links between them, without what its owner set over them.

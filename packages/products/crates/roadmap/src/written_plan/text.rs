@@ -67,6 +67,63 @@ impl<'t> PlanText<'t> {
         read
     }
 
+    // A name as the reading takes it back whole: what would end it or say something else is written by its number, and so are the blanks around it and a bracket that would begin a checkbox.
+    pub(crate) fn as_name(self, also: &[char]) -> String {
+        let trimmed = self.trimmed().0;
+        let blanks = self.0.len() - self.0.trim_start_matches(PlanText::is_blank).len();
+        let (before, after) = match trimmed.is_empty() {
+            true => (self.0, ""),
+            false => (&self.0[..blanks], &self.0[blanks + trimmed.len()..]),
+        };
+
+        let numbered = |blanks: &str| blanks.chars().map(PlanText::numbered).collect::<String>();
+        let words = trimmed.chars().enumerate().map(|(place, character)| {
+            let is_marked = matches!(character, '&' | '<' | '>' | '\r' | '\n')
+                || PlanText::SEPARATORS.contains(&character)
+                || also.contains(&character)
+                || (place == 0 && character == '[');
+
+            match is_marked {
+                true => PlanText::numbered(character),
+                false => character.to_string(),
+            }
+        });
+        let words: String = words.collect();
+        format!("{}{words}{}", numbered(before), numbered(after))
+    }
+
+    // A line of a text as a quote.
+    pub(crate) fn as_quote(self) -> String {
+        if self.0.is_empty() {
+            return ">".to_owned();
+        }
+
+        format!(
+            "> {}",
+            self.with_numbered(|character| matches!(character, '&' | '\r' | '\n'))
+        )
+    }
+
+    pub(crate) fn as_address(self) -> String {
+        let is_marked =
+            |character| matches!(character, '&' | '<' | '>') || PlanText::is_blank(character);
+
+        format!("<{}>", self.with_numbered(is_marked))
+    }
+
+    fn with_numbered(self, is_marked: fn(char) -> bool) -> String {
+        let written = self.0.chars().map(|character| match is_marked(character) {
+            true => PlanText::numbered(character),
+            false => character.to_string(),
+        });
+
+        written.collect()
+    }
+
+    fn numbered(character: char) -> String {
+        format!("&#{};", u32::from(character))
+    }
+
     fn entity(text: &str) -> Option<(char, &str)> {
         let numbered = text.strip_prefix("&#")?;
         let after = numbered.trim_start_matches(|digit: char| digit.is_ascii_digit());

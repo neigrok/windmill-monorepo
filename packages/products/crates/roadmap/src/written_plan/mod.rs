@@ -1,3 +1,4 @@
+pub mod file;
 pub mod imported;
 pub mod kinds;
 mod lines;

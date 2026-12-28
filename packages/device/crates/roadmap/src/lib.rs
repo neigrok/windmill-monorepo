@@ -3,11 +3,14 @@ pub mod board;
 #[cfg(test)]
 mod cases;
 pub mod chosen_steps;
+pub mod details;
 pub mod drawn;
 pub mod errors;
+pub mod export;
 pub mod found_line;
 pub mod graph;
 pub mod held;
+pub mod held_kind;
 pub mod held_step;
 pub mod landing;
 pub mod list;

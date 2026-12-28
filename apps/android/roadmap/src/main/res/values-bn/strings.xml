@@ -350,4 +350,41 @@
         <item quantity="other">আনলক করে: %1$sটি ধাপ</item>
     </plurals>
     <string name="words_not_saved">সেভ করা যায়নি। আপনার লেখা এখানেই আছে।</string>
+    <string name="add_guide">গাইড যোগ করুন</string>
+    <string name="add_kind">ধরন যোগ করুন</string>
+    <plurals name="characters_left">
+        <item quantity="one">%1$s বাকি</item>
+        <item quantity="other">%1$s বাকি</item>
+    </plurals>
+    <plurals name="characters_over">
+        <item quantity="one">%1$s বেশি</item>
+        <item quantity="other">%1$s বেশি</item>
+    </plurals>
+    <string name="color">রং</string>
+    <string name="delete_kind">ধরন মুছুন</string>
+    <string name="edit_guide">এডিট করুন</string>
+    <string name="edit_kinds">ধরন এডিট করুন…</string>
+    <string name="edit_kinds_list">এডিট করুন</string>
+    <string name="export">এক্সপোর্ট</string>
+    <string name="file_not_saved">ফাইলটা সেভ করা গেল না।</string>
+    <string name="from_above">%1$s · ওপর থেকে</string>
+    <string name="guide">গাইড</string>
+    <string name="guides">গাইড</string>
+    <plurals name="guides_and_from_above">
+        <item quantity="one">গাইড, ওপর থেকে +%1$s</item>
+        <item quantity="other">গাইড, ওপর থেকে +%1$s</item>
+    </plurals>
+    <string name="in_use">ব্যবহৃত</string>
+    <string name="in_use_by">ব্যবহার করছে: %1$s</string>
+    <string name="kinds">ধরন</string>
+    <string name="newest_first">নতুন আগে</string>
+    <string name="no_guide_yet">এখনো কোনো গাইড নেই</string>
+    <string name="oldest_first">পুরোনো আগে</string>
+    <string name="order">ক্রম</string>
+    <string name="roadmap_order">রোডম্যাপের ক্রম</string>
+    <string name="stop_editing">হয়ে গেছে</string>
+    <string name="up_to_six_kinds">একটি রোডম্যাপে সর্বোচ্চ ছয়টি ধরন থাকতে পারে।</string>
+    <string name="what_belongs_here">এখানে কী থাকবে?</string>
+    <string name="working_toward">আপনি কোন লক্ষ্যের দিকে কাজ করছেন?</string>
+    <string name="worn_kinds_stay">যে ধরন কোনো ধাপে ব্যবহৃত, তা সরানো যায় না।</string>
 </resources>

@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt;
 
 use product_roadmap::errors::{AccountError, Capacity, LinksError, RoadmapError, TextError};
-use product_roadmap::ids::{StepId, TreeId};
+use product_roadmap::ids::{KindId, StepId, TreeId};
 use product_roadmap::records::Hue;
 use sync_replica::errors::FrameFault;
 use sync_replica_sqlite::errors::TurnError;
@@ -150,6 +150,11 @@ pub enum Refusal {
     Loop { link: usize },
     HueWorn { place: usize, hue: Hue },
     Title(TextError),
+    Guide(TextError),
+    // The roadmap never held the kind, or draws it no more.
+    GoneKind(KindId),
+    // Steps wear it, so it stays.
+    KindWorn(KindId),
     // A kind or a step of those brought, by its place among them.
     Kind { place: usize, error: TextError },
     Step { place: usize, error: WordsError },

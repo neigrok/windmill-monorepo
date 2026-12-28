@@ -27,6 +27,7 @@ import works.windmill.roadmap.kept.NamesMoment
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
 import works.windmill.roadmap.kept.Opening
+import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepState
 import works.windmill.roadmap.kept.StepWords
@@ -122,6 +123,24 @@ class RoadmapGraphTest {
             assertTrue("${now.said()}", said in now.said())
             last = now
         }
+    }
+
+    @Test
+    fun `a kind keeps the seats when it is named, and seats its steps anew when it is recoloured`() = runBlocking {
+        val keeper = keeper()
+        val id = keeper.plant("Original roadmap", "- Big task\n  - Small task\n- Last task\n")
+        val terracotta = checkNotNull(checkNotNull(keeper.open(id).about()).wearer(Hue.Terracotta)).key
+        val first = keeper.graph(id)
+
+        assertEquals(done, keeper.change(id, RoadmapChange.NameKind(terracotta, "House")))
+        val named = keeper.graph(id, first)
+        assertSame(first.seats, named.seats)
+        assertEquals("House", named.steps(listOf(0)).single().kind.name)
+
+        assertEquals(done, keeper.change(id, RoadmapChange.RecolourKind(terracotta, Hue.Plum)))
+        val plum = keeper.graph(id, named)
+        assertNotSame(first.seats, plum.seats)
+        assertEquals("Original roadmap, UpNext, Plum", plum.said().first())
     }
 
     @Test

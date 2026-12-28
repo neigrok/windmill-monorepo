@@ -1,6 +1,7 @@
 package works.windmill.roadmap.kept
 
 import java.time.Instant
+import kotlinx.serialization.Serializable
 
 // A step where it stands, as the lists beside another step show it.
 data class PlacedStep(val row: StepRow, val state: StepState)
@@ -67,6 +68,7 @@ data class NoteRun(val text: String, val emphasis: Emphasis? = null, val opens: 
 enum class Emphasis { Bold, Italic }
 
 // What a person typed, and what it was typed over, by which a save tells what was written elsewhere since.
+@Serializable
 data class Typed(val text: String, val over: String)
 
 // The line of a step's card that is being written: something new, or one that stands and is renamed.

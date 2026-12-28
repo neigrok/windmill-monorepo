@@ -15,6 +15,8 @@ import works.windmill.roadmap.kept.Camera
 import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.HELD_BY_WORK
 import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.KindKey
+import works.windmill.roadmap.kept.Typed
 import works.windmill.roadmap.lists.RoadmapDraft
 import works.windmill.roadmap.steps.PastedText
 import works.windmill.roadmap.steps.StepDraft
@@ -34,6 +36,19 @@ data class Finding(val words: String = "", val kind: Hue? = null) {
 data class OpenDetails(val step: String, val list: StepList? = null)
 
 enum class StepList { Requires, Opens, Links }
+
+// A roadmap's Details, and the page of theirs that stands over them. The kinds can be opened from a step's Details too.
+@Serializable
+data class OpenAbout(
+    val page: AboutPage? = null,
+    val kind: KindKey? = null,
+    // The kind was made a moment ago, and waits for its name.
+    val isKindNew: Boolean = false,
+    // The guide as it is written, until it is saved or let go.
+    val guide: Typed? = null,
+)
+
+enum class AboutPage { Guide, Kinds }
 
 // What a person has open in the room, and all that was typed there. Android keeps it for an app it has ended, by these
 // names. The last of `roadmaps` is seen, and each of the others holds the step that the next was gone into by.
@@ -60,6 +75,7 @@ data class OpenPages(
     val isListOpen: Boolean = false,
     val listWords: String = "",
     val roadmap: RoadmapDraft? = null,
+    val about: OpenAbout? = null,
 ) {
     // Other roadmaps, looked at in the same way. That lasts as long as the visit.
     fun visiting(roadmaps: List<String>) = OpenPages(roadmaps, order = order, isGraph = isGraph, cameras = cameras)
@@ -212,6 +228,44 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
     fun closeDetails() {
         open = open.copy(details = null)
+    }
+
+    // The order lasts as long as the visit.
+    fun arrange(order: BoardOrder) {
+        open = open.copy(order = order)
+    }
+
+    fun openAbout() {
+        open = open.copy(about = OpenAbout())
+    }
+
+    fun openAbout(page: AboutPage) {
+        open = open.copy(about = OpenAbout(page))
+    }
+
+    // Back to the Details it was opened from, which may be a step's.
+    fun closeAboutPage() {
+        open = open.copy(about = OpenAbout().takeIf { open.details == null })
+    }
+
+    fun closeAbout() {
+        open = open.copy(about = null)
+    }
+
+    fun openKind(kind: KindKey, isNew: Boolean = false) {
+        open = open.copy(about = OpenAbout(AboutPage.Kinds, kind, isNew))
+    }
+
+    fun closeKind() {
+        open = open.copy(about = OpenAbout(AboutPage.Kinds))
+    }
+
+    fun writeGuide(words: Typed) {
+        if (open.about?.page == AboutPage.Guide) open = open.copy(about = OpenAbout(AboutPage.Guide, guide = words))
+    }
+
+    fun closeGuideDraft() {
+        if (open.about?.page == AboutPage.Guide) openAbout(AboutPage.Guide)
     }
 
     fun startStep(draft: StepDraft) {

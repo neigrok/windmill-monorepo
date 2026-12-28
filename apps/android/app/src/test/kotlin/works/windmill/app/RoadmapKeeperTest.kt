@@ -37,6 +37,7 @@ import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.PlannedStep
 import works.windmill.roadmap.kept.Refusal
+import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.StepState
 import works.windmill.roadmap.kept.Unlocks
 
@@ -85,7 +86,7 @@ class RoadmapKeeperTest {
 
         assertEquals(Ended.Made(emptySet<String>()), again.mark(first, start, isDone = false))
         assertEquals(listOf("Big task"), again.board(first).locked.titles)
-        assertEquals(done, again.rename(first, " Renamed "))
+        assertEquals(done, again.change(first, RoadmapChange.Rename(" Renamed ")))
         assertEquals(setOf("Renamed", "Second roadmap"), again.roadmaps.listed.map { it.title }.toSet())
     }
 
@@ -196,7 +197,7 @@ class RoadmapKeeperTest {
                 keeper.create(step),
                 keeper.mark(id, start, isDone = true),
                 keeper.recolour(id, ofStart, Hue.Plum),
-                keeper.rename(id, " Renamed "),
+                keeper.change(id, RoadmapChange.Rename(" Renamed ")),
                 keeper.create(another),
                 keeper.delete(Deletion.OfRoadmap(another.id, "Second roadmap", openers = null, losesWords = false)),
             )
@@ -266,7 +267,18 @@ class RoadmapKeeperTest {
     fun `what the library refuses is said as what is wrong with it`() = runBlocking {
         val shelf = phone.shelf()
         val keeper = keeper(shelf)
-        assertEquals(Limits(stepTitle = 200, description = 16000, roadmapTitle = 200, note = 16000, subtask = 200, linkTitle = 200), shelf.limits)
+        val limits = Limits(
+            stepTitle = 200,
+            description = 16000,
+            roadmapTitle = 200,
+            note = 16000,
+            subtask = 200,
+            linkTitle = 200,
+            guide = 5000,
+            kindName = 24,
+            kindDescription = 80,
+        )
+        assertEquals(limits, shelf.limits)
         val id = keeper.plant("Original roadmap", "")
 
         val unfit = NewStep(checkNotNull(keeper.newStepId(id)), id, "a".repeat(201), "", after = null)

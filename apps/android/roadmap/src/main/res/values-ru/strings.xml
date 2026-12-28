@@ -448,4 +448,47 @@
         <item quantity="other">Откроет %1$s шага</item>
     </plurals>
     <string name="words_not_saved">Не удалось сохранить. Текст остаётся здесь.</string>
+    <string name="add_guide">Добавить инструкцию</string>
+    <string name="add_kind">Добавить тип</string>
+    <plurals name="characters_left">
+        <item quantity="one">Осталось: %1$s</item>
+        <item quantity="few">Осталось: %1$s</item>
+        <item quantity="many">Осталось: %1$s</item>
+        <item quantity="other">Осталось: %1$s</item>
+    </plurals>
+    <plurals name="characters_over">
+        <item quantity="one">Лишних: %1$s</item>
+        <item quantity="few">Лишних: %1$s</item>
+        <item quantity="many">Лишних: %1$s</item>
+        <item quantity="other">Лишних: %1$s</item>
+    </plurals>
+    <string name="color">Цвет</string>
+    <string name="delete_kind">Удалить тип</string>
+    <string name="edit_guide">Изменить</string>
+    <string name="edit_kinds">Изменить типы…</string>
+    <string name="edit_kinds_list">Изменить</string>
+    <string name="export">Экспорт</string>
+    <string name="file_not_saved">Не получилось сохранить файл.</string>
+    <string name="from_above">%1$s · уровнем выше</string>
+    <string name="guide">Инструкция</string>
+    <string name="guides">Инструкции</string>
+    <plurals name="guides_and_from_above">
+        <item quantity="one">Инструкции, ещё %1$s уровнем выше</item>
+        <item quantity="few">Инструкции, ещё %1$s уровнем выше</item>
+        <item quantity="many">Инструкции, ещё %1$s уровнем выше</item>
+        <item quantity="other">Инструкции, ещё %1$s уровнем выше</item>
+    </plurals>
+    <string name="in_use">Используется</string>
+    <string name="in_use_by">Занят типом «%1$s»</string>
+    <string name="kinds">Типы</string>
+    <string name="newest_first">Сначала новые</string>
+    <string name="no_guide_yet">Инструкции пока нет</string>
+    <string name="oldest_first">Сначала старые</string>
+    <string name="order">Порядок</string>
+    <string name="roadmap_order">Порядок карты</string>
+    <string name="stop_editing">Готово</string>
+    <string name="up_to_six_kinds">В карте может быть до шести типов.</string>
+    <string name="what_belongs_here">Что сюда входит?</string>
+    <string name="working_toward">К чему ты стремишься?</string>
+    <string name="worn_kinds_stay">Тип, который используют шаги, удалить нельзя.</string>
 </resources>

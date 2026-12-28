@@ -23,7 +23,7 @@ data class FakeStep(
     val nameAt: NameSide = NameSide.Below,
 )
 
-data class FakeRoadmap(val id: String, val title: String?, val steps: List<FakeStep>, val isRead: Boolean = true)
+data class FakeRoadmap(val id: String, val title: String?, val steps: List<FakeStep>, val isRead: Boolean = true, val about: RoadmapAbout = RoadmapAbout())
 
 data class FakePlan(
     override val title: String?,
@@ -72,7 +72,7 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
     private var made = 0
     private val now = Instant.parse("2030-01-31T12:00:00Z")
 
-    override val limits = Limits(stepTitle = 60, description = 200, roadmapTitle = 40, note = 300, subtask = 60, linkTitle = 60)
+    override val limits = Limits(stepTitle = 60, description = 200, roadmapTitle = 40, note = 300, subtask = 60, linkTitle = 60, guide = 1_000, kindName = 24, kindDescription = 80)
 
     override suspend fun newRoadmapId() = "roadmap ${++made}"
 
@@ -225,9 +225,25 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
         }
     }
 
-    override suspend fun rename(roadmap: String, title: String) = act {
-        change { roadmaps -> roadmaps.map { if (it.id == roadmap) it.copy(title = title) else it } }
+    override suspend fun change(roadmap: String, change: RoadmapChange) = act {
+        change { roadmaps -> roadmaps.map { if (it.id == roadmap) it.changed(change) else it } }
     }
+
+    private fun FakeRoadmap.changed(change: RoadmapChange): FakeRoadmap = when (change) {
+        is RoadmapChange.Rename -> copy(title = change.title)
+        is RoadmapChange.WriteGuide -> copy(about = about.copy(guide = change.words.text))
+        is RoadmapChange.MakeKind -> copy(about = about.of(about.kinds + LegendKind("kind ${++made}", Kind(change.hue, null), isRemovable = true)))
+        is RoadmapChange.NameKind -> changed(change.kind) { it.copy(kind = it.kind.copy(name = change.name.ifBlank { null })) }
+        is RoadmapChange.DescribeKind -> changed(change.kind) { it.copy(description = change.description) }
+        is RoadmapChange.RecolourKind -> changed(change.kind) { it.copy(kind = it.kind.copy(hue = change.hue)) }
+        is RoadmapChange.DeleteKind -> copy(about = about.of(about.kinds.filter { it.id != change.id }))
+    }
+
+    private fun FakeRoadmap.changed(key: KindKey, change: (LegendKind) -> LegendKind) =
+        copy(about = about.of(about.kinds.map { if (it == about.kind(key)) change(it) else it }))
+
+    private fun RoadmapAbout.of(kinds: List<LegendKind>) =
+        copy(kinds = kinds, nextHue = Hue.entries.firstOrNull { hue -> kinds.none { it.kind.hue == hue } })
 
     override suspend fun readPlan(text: String, into: String?): Plan? = plans[text]
 
@@ -339,6 +355,10 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
             }
             return PlacedStep(row(step, ""), state)
         }
+
+        override suspend fun about() = roadmap.about
+
+        override suspend fun exported(shownName: String) = RoadmapFile("$shownName.md", "# $shownName")
 
         override suspend fun choices(step: String, side: LinkedSide, words: String, leading: List<String>): StepChoices? {
             val page = page(step) ?: return null

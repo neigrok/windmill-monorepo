@@ -35,11 +35,16 @@ import works.windmill.roadmap.board.BoardReading
 import works.windmill.roadmap.board.Following
 import works.windmill.roadmap.board.GroupPage
 import works.windmill.roadmap.deleting.DeletionQuestion
+import works.windmill.roadmap.details.GuidePage
+import works.windmill.roadmap.details.KindPage
+import works.windmill.roadmap.details.KindsPage
+import works.windmill.roadmap.details.RoadmapDetails
 import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.LinkedSide
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.Opening
+import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.Plan
 import works.windmill.roadmap.kept.RoadmapStore
 import works.windmill.roadmap.kept.RoadmapWork
@@ -71,6 +76,12 @@ private sealed interface RoomPlace {
 
     data class Beside(val step: String, val list: StepList) : RoomPlace
 
+    data object Guide : RoomPlace
+
+    data object Kinds : RoomPlace
+
+    data object Kind : RoomPlace
+
     data object AllRoadmaps : RoomPlace
 
     data object NewRoadmap : RoomPlace
@@ -94,6 +105,8 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
     val readings = readings(stack, roadmap, pages)
 
     val shown = (stack.lastOrNull()?.let(readings::get)?.opening as? Opening.Read)?.roadmap
+
+    val about = about(shown.takeIf { open.about != null })
 
     val snacks = remember { SnackbarHostState() }
     val snackbar = @Composable { SnackbarPlace(snacks) }
@@ -139,6 +152,12 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             for (step in open.trail) add(RoomPlace.Step(step))
             if (open.isHistoryOpen) add(RoomPlace.History(open.trail.last()))
             open.details?.run { list?.let { add(RoomPlace.Beside(step, it)) } }
+            when (open.about?.page) {
+                AboutPage.Guide -> add(RoomPlace.Guide)
+                AboutPage.Kinds -> add(RoomPlace.Kinds)
+                null -> Unit
+            }
+            if (open.about?.kind != null) add(RoomPlace.Kind)
             if (open.isListOpen) add(RoomPlace.AllRoadmaps)
             if (open.roadmap != null) add(RoomPlace.NewRoadmap)
         },
@@ -146,6 +165,8 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             when {
                 open.roadmap != null -> pages.closeRoadmap()
                 open.isListOpen -> pages.closeList()
+                open.about?.kind != null -> pages.closeKind()
+                open.about != null -> pages.closeAboutPage()
                 open.details?.list != null -> pages.closeStepList()
                 open.isHistoryOpen -> pages.closeHistory()
                 open.trail.isNotEmpty() -> pages.leaveStep()
@@ -179,6 +200,14 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 }
             }
 
+            RoomPlace.Guide -> AboutOpen(shown, about) { opened, now -> GuidePage(opened, now, work, pages, snackbar) }
+
+            RoomPlace.Kinds -> AboutOpen(shown, about) { opened, now -> KindsPage(opened, now, work, pages, snackbar) }
+
+            RoomPlace.Kind -> AboutOpen(shown, about) { opened, now ->
+                whileOpen(open.about?.kind?.let(now::kind))?.let { KindPage(it, opened, now, work, pages, snackbar) }
+            }
+
             RoomPlace.AllRoadmaps -> {
                 LaunchedEffect(Unit) { work.store.refreshList() }
 
@@ -206,7 +235,27 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
         }
     }
 
-    if (shown != null) StepSheets(shown, work, pages)
+    if (shown != null) {
+        StepSheets(shown, work, pages)
+        if (about != null) RoadmapDetails(shown, about, work, pages, onPaste = { frame.onPaste(shown.id) })
+    }
+}
+
+// What the open roadmap says of itself, once it is asked for, and again after each change.
+@Composable
+private fun about(asked: OpenRoadmap?): RoadmapAbout? {
+    var about by remember(asked?.id) { mutableStateOf<RoadmapAbout?>(null) }
+    LaunchedEffect(asked) { about = asked?.about() }
+
+    return about
+}
+
+@Composable
+private fun AboutOpen(shown: OpenRoadmap?, about: RoadmapAbout?, page: @Composable (OpenRoadmap, RoadmapAbout) -> Unit) {
+    val opened = whileOpen(shown) ?: return
+    val now = whileOpen(about) ?: return
+
+    page(opened, now)
 }
 
 // Reads each roadmap on the stack, so that the one beneath is there when Back shows it. Only the one on top has a search, a

@@ -350,4 +350,41 @@
         <item quantity="other">Schaltet %1$s Schritte frei</item>
     </plurals>
     <string name="words_not_saved">Speichern hat nicht geklappt. Dein Text ist noch da.</string>
+    <string name="add_guide">Leitfaden hinzufügen</string>
+    <string name="add_kind">Kategorie hinzufügen</string>
+    <plurals name="characters_left">
+        <item quantity="one">noch %1$s</item>
+        <item quantity="other">noch %1$s</item>
+    </plurals>
+    <plurals name="characters_over">
+        <item quantity="one">%1$s zu viel</item>
+        <item quantity="other">%1$s zu viel</item>
+    </plurals>
+    <string name="color">Farbe</string>
+    <string name="delete_kind">Kategorie löschen</string>
+    <string name="edit_guide">Bearbeiten</string>
+    <string name="edit_kinds">Kategorien bearbeiten …</string>
+    <string name="edit_kinds_list">Bearbeiten</string>
+    <string name="export">Exportieren</string>
+    <string name="file_not_saved">Die Datei ließ sich nicht sichern.</string>
+    <string name="from_above">%1$s · von oben</string>
+    <string name="guide">Leitfaden</string>
+    <string name="guides">Leitfäden</string>
+    <plurals name="guides_and_from_above">
+        <item quantity="one">Leitfäden, +%1$s von oben</item>
+        <item quantity="other">Leitfäden, +%1$s von oben</item>
+    </plurals>
+    <string name="in_use">Belegt</string>
+    <string name="in_use_by">Belegt von %1$s</string>
+    <string name="kinds">Kategorien</string>
+    <string name="newest_first">Neueste zuerst</string>
+    <string name="no_guide_yet">Noch kein Leitfaden</string>
+    <string name="oldest_first">Älteste zuerst</string>
+    <string name="order">Reihenfolge</string>
+    <string name="roadmap_order">Roadmap-Reihenfolge</string>
+    <string name="stop_editing">Fertig</string>
+    <string name="up_to_six_kinds">Eine Roadmap hat höchstens sechs Kategorien.</string>
+    <string name="what_belongs_here">Was gehört hierher?</string>
+    <string name="working_toward">Worauf arbeitest du hin?</string>
+    <string name="worn_kinds_stay">Eine Kategorie, die noch Schritte hat, lässt sich nicht entfernen.</string>
 </resources>
