@@ -924,6 +924,17 @@ them, and `device_app` keeps the one that runs. The room hears of each write as 
 change of seat and a lost connection go to `Turn` as they happen, whichever screen is open. `SweepPictures` is called at a
 quiet moment and lets go of the pictures nothing names. `share_session` and `revoke_share` come with step 25.
 
+### Step 35: what our pages should say of a failure report
+
+The live privacy page says more of Android than a report holds. Its sentences change with step 35, and the owner approves
+them. By `SentReport` a report holds:
+
+- **no id of the installation.** The page says that Sentry makes one and that a report carries it;
+- **no language, no start time and no memory.** The page names all three for Android and iOS together.
+
+**Open: the connection's address.** The page says that an iPhone's report asks Sentry not to take one from the
+connection. Android's asks nothing of the kind, and what Sentry then keeps is to be looked up in its documentation.
+
 ## §13 What can go wrong
 
 1. **The boundary is dearer than it looks on a cheap phone.** Drawing 5,000 steps, or an answer that arrives word by
