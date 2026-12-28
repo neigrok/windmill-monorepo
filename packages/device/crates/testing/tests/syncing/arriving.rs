@@ -1,20 +1,27 @@
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use device_ai::ids::CallId;
 use device_coach::asked::ChatDraft;
+use device_gym::coach::ability::GymAbility;
 use device_gym::coach::records::act::{CoachAct, Decision};
 use device_gym::coach::records::chat::Chat;
 use device_gym::coach::records::keep_chat_draft::KeepChatDraft;
 use device_gym::coach::records::open_turn::OpenTurn;
 use device_gym::coach::records::record_refusal::RecordRefusal;
+use device_gym::coach::records::run_call::{AskedCall, RanCall, RunCall};
 use device_gym::errors::ReadError;
 use device_gym::gym::Gym;
 use device_kit::acts::Outcome;
 use device_kit::draft::{Draft, RecordWrite};
 use device_kit::store::{DataPlace, ProductStore};
+use device_kit::syncing::orders::{Heard, Question, Request};
 use device_testing::line::Line;
 use device_testing::phone::Phone;
 use device_testing::service::{self, Service};
+use product_gym::addresses::AppOrigin;
+use product_gym::ids::MessageId;
 use product_gym::time::EpochMillis;
 use sync_core::id::{AccountId, RecordId};
 use sync_core::json::Json;
@@ -25,20 +32,61 @@ use sync_replica_sqlite::function::{WritePlan, WritingDesk};
 
 use crate::pages::{Folder, Person};
 
-// Conversations as another phone of the account began them.
-struct Begun(usize);
+// So many conversations and movements, as another phone of the account made them.
+struct Filled(usize);
 
-impl CoachAct for Begun {
+impl CoachAct for Filled {
     type Made = ();
 
     fn decide(self, _: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ReadError> {
-        let threads = (0..self.0).map(|number| {
-            let thread =
-                RecordWrite::create("thread", RecordId::named(&format!("big-talk-{number}")));
-            thread.with_value("title", Json::String("Big talk".into()))
+        let text = |text: &str| Json::String(text.into());
+        let made = (0..self.0).fold(Draft::new(), |draft, number| {
+            let id = RecordId::named(&format!("big-record-{number}"));
+            let thread = RecordWrite::create("thread", id.clone());
+            let movement = RecordWrite::create("exercise", id)
+                .with_value("name", text(&format!("Big movement {number}")))
+                .with_value("pattern", text("squat"))
+                .with_value("equipment", text("barbell"))
+                .with_value("stepKg", Json::parse(b"2.5").unwrap());
+
+            draft.with(thread.with_value("title", text("Big talk"))).with(movement)
         });
 
-        Ok(Decision::new((), threads.fold(Draft::new(), Draft::with)))
+        Ok(Decision::new((), made))
+    }
+}
+
+// The gym's service, which can be made to answer a pull that everything has to be read anew.
+struct ReadAnew {
+    service: Box<dyn Service>,
+    is_due: Cell<bool>,
+}
+
+impl ReadAnew {
+    fn new() -> ReadAnew {
+        ReadAnew {
+            service: service::gym(),
+            is_due: Cell::new(false),
+        }
+    }
+}
+
+impl Service for ReadAnew {
+    fn answer(&self, request: &Request, server_now: u64) -> (u16, Vec<u8>) {
+        let is_pull = matches!(request.question(), Question::Pull(_));
+        if !is_pull || !self.is_due.take() {
+            return self.service.answer(request, server_now);
+        }
+
+        let account = request.account().as_str();
+        let reset = format!(
+            r#"{{"serverTime":{server_now},"epoch":"ep-1","as":"{account}","pages":[{{"scope":"self/gym","kind":"reset"}}]}}"#
+        );
+        (200, reset.into_bytes())
+    }
+
+    fn records(&self) -> Vec<String> {
+        self.service.records()
     }
 }
 
@@ -91,6 +139,29 @@ impl CoachRoom {
         }
     }
 
+    fn asks(&self, text: &str) {
+        let typed = ChatDraft::new(text.to_owned(), None);
+
+        self.act(KeepChatDraft::new(Chat::New, typed, None));
+    }
+
+    // How many of the account's movements a call of the turn is told of.
+    fn movements(&self, answer: &MessageId) -> usize {
+        let gym = self.gym();
+        let app = AppOrigin::new("https://example.test");
+        let asked = AskedCall::new(
+            CallId::new(&"A".repeat(22)).unwrap(),
+            "call-1".to_owned(),
+            GymAbility::ListExercises,
+            Json::parse(b"{}").unwrap(),
+        );
+
+        match self.act(RunCall::new(answer.clone(), asked, gym.seeds(), &app)).unwrap() {
+            RanCall::Answered(words) => words.as_str().matches("Big movement").count(),
+            RanCall::Refused(outcome) => panic!("{}", outcome.name()),
+        }
+    }
+
     // How many conversations are here, and whether these are all of them.
     fn conversations(&self) -> (usize, bool) {
         let read = self.gym().conversations(EpochMillis::new(0)).unwrap();
@@ -100,23 +171,27 @@ impl CoachRoom {
     }
 }
 
+// The account's gym, of a hundred conversations and a hundred movements.
+fn fill(service: &Rc<dyn Service>, test: &str) {
+    let folder = Folder::new(test);
+    let room = CoachRoom::new(folder.path());
+    room.sign_in();
+    room.act(Filled(100));
+
+    let mut phone = room.phone(service);
+    phone.step();
+    phone.run(10_000);
+    assert_eq!(service.records().len(), 200);
+}
+
 #[test]
 fn a_question_waits_until_the_last_of_a_long_gym_has_come() {
     let service: Rc<dyn Service> = Rc::from(service::gym());
-    let elsewhere = Folder::new("gym_elsewhere");
-    let elsewhere = CoachRoom::new(elsewhere.path());
-    elsewhere.sign_in();
-    elsewhere.act(Begun(100));
-    let mut other = elsewhere.phone(&service);
-    other.step();
-    other.run(10_000);
-    assert_eq!(service.records().len(), 100);
-
+    fill(&service, "gym_elsewhere");
     let folder = Folder::new("gym_arriving");
     let room = CoachRoom::new(folder.path());
     room.sign_in();
-    let typed = ChatDraft::new("Big task?".to_owned(), None);
-    room.act(KeepChatDraft::new(Chat::New, typed, None));
+    room.asks("Big task?");
     assert_eq!(room.conversations(), (0, false));
 
     let mut phone = room.phone(&service);
@@ -139,4 +214,39 @@ fn a_question_waits_until_the_last_of_a_long_gym_has_come() {
     assert_eq!(room.conversations(), (100, true));
     let opened = room.act(OpenTurn::new(Chat::New)).unwrap();
     assert_eq!(opened.asked().text(), "Big task?");
+}
+
+#[test]
+fn a_call_reads_the_whole_gym_while_a_pull_that_begins_anew_is_halfway() {
+    let anew = Rc::new(ReadAnew::new());
+    let service: Rc<dyn Service> = anew.clone();
+    fill(&service, "gym_elsewhere_anew");
+    let folder = Folder::new("gym_read_anew");
+    let room = CoachRoom::new(folder.path());
+    room.sign_in();
+    room.asks("Big task?");
+    let mut phone = room.phone(&service);
+    phone.step();
+    phone.run(10_000);
+
+    let opened = room.act(OpenTurn::new(Chat::New)).unwrap();
+    phone.step();
+    phone.run(10_000);
+    assert_eq!(phone.pulls().last().unwrap(), "John Doe self/gym+");
+
+    anew.is_due.set(true);
+    phone.hear(Heard::NetworkBack);
+    while phone.pulls().last().unwrap() != "John Doe self/gym" {
+        phone.receive_next();
+        phone.step();
+    }
+    phone.receive_next();
+    assert!(phone.step_once(), "all of it came at once");
+    assert_eq!(room.movements(opened.ids().answer()), 100);
+    assert_eq!(room.conversations(), (101, true));
+
+    phone.step();
+    phone.run(10_000);
+    assert_eq!(room.movements(opened.ids().answer()), 100);
+    assert_eq!(room.conversations(), (101, true));
 }

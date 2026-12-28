@@ -354,9 +354,10 @@ What the model may read and write of the gym, and the turn that keeps it.
   a `CoachAct` alone, and to apply a proposal is none: that is the person's.
 - **A question waits for the whole log.** Until the first pull of the gym has ended, `OpenTurn` refuses with `log-arriving`:
   nothing is written or sent, the question stays in its field, and the turn ends unrecorded with that code. No call asks
-  again: the store never lets go of a log that came whole while a turn runs, for a pull that begins anew is staged beside
-  it, and a sign-in ends the turn. Roadmap's Coach asks the store the same (`LentStore::is_whole`), but as a call reads: a
-  roadmap comes in a scope of its own, so a question about one that is here need not wait for the others.
+  again: the store never lets go of a log that came whole while a turn runs. A pull that begins anew is staged beside it, and
+  a sign-in or a restored service, after which the phone's replica is another, ends the turn. Roadmap's Coach asks the store
+  the same (`LentStore::is_whole`), but as a call reads: a roadmap comes in a scope of its own, so a question about one that
+  is here need not wait for the others.
 
 - **The room's reads** (`room/`): each is one reading of the store, a pure function over plain values, and answers codes that
   a screen words. `RoomRecords` is the gym beside a conversation, in which what a call read or made is looked up as it stands
