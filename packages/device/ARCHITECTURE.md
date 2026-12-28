@@ -339,7 +339,9 @@ product's too (`written_plan`).
 - **RoadmapCoach** (`profile.rs`): the prompt, the tools, the limits and the first content, read from the contract's files,
   which are built into the library.
 
-A read of Coach's takes some 10 ms of a roadmap of 5,000 steps, on an M-series Mac in a release build.
+Of a roadmap of 5,000 steps a read of Coach's takes some 10 to 15 ms once its view is kept, and some 140 ms the first time,
+on an M-series Mac in a release build. `list_trees` keeps no view, as the list does not, so it takes some 150 ms each time.
+A proposal of 100 changes takes some 0.2 s to make, as much to review and as much to apply.
 
 **The Board of 5,000 steps** is read in some 10 ms after a mark, on an M-series Mac in a release build, and in some 130
 ms the first time; android.md §11.5 asks 50 ms and 300 ms of a slow phone. The library keeps the last four views it drew
