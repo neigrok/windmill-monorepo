@@ -32,7 +32,7 @@ private enum class Named(val type: String, @PluralsRes val counted: Int) {
 // What the journal remembers of its own first evening, which nobody made.
 private const val FIRST_EVENING = "journalState"
 
-private class Part(val count: Int, val words: String)
+private class Phrase(val count: Int, val words: String)
 
 // What becomes of the work that was made before a person signed in. That of `joining` joins the account whatever they
 // answer, and is named for that. What is discarded is gone for good, so that is asked once more. Back is the last answer
@@ -48,9 +48,9 @@ fun JoinQuestion(
     onCancel: () -> Unit,
 ) {
     val parts = parts(asked)
-    val work = listed(parts.map(Part::words))
+    val work = listed(parts.map(Phrase::words))
     val isOne = parts.singleOrNull()?.count == 1
-    val either = parts(joining).filter { it.count > 0 }.map(Part::words)
+    val either = parts(joining).filter { it.count > 0 }.map(Phrase::words)
     val joins = if (either.isEmpty()) null else stringResource(R.string.either_way_joins, listed(either))
     fun with(sentence: String) = listOfNotNull(sentence, joins).joinToString("\n\n")
 
@@ -83,11 +83,11 @@ fun JoinQuestion(
 }
 
 @Composable
-private fun parts(works: List<CountedWork>): List<Part> =
+private fun parts(works: List<CountedWork>): List<Phrase> =
     Known.entries.mapNotNull { known -> works.find { it.lane == known.lane } }.flatMap { parts(it) }
 
 @Composable
-private fun parts(work: CountedWork): List<Part> {
+private fun parts(work: CountedWork): List<Phrase> {
     val named = Named.entries.mapNotNull { named -> work.records[named.type]?.let { part(it.toInt(), named.counted) } }
     val drafts = work.drafts.toInt()
     val unsaved = if (drafts > 0) listOf(part(drafts, R.plurals.held_unsaved_changes)) else emptyList()
@@ -100,7 +100,7 @@ private fun parts(work: CountedWork): List<Part> {
 }
 
 @Composable
-private fun part(count: Int, @PluralsRes counted: Int) = Part(count, pluralStringResource(counted, count, count.toString()))
+private fun part(count: Int, @PluralsRes counted: Int) = Phrase(count, pluralStringResource(counted, count, count.toString()))
 
 // *a*, *a and b*, *a, b and c*.
 @Composable
