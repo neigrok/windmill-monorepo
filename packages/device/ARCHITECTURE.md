@@ -11,6 +11,8 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_app` | the composition root: the one `Device`, what a call answers, and the one entry every call passes |
 | `device_kit` | what every product stands on: its store on this phone, and a person's local days, by the phone's own zone tables |
 | `device_account` | what belongs to the phone and to no product, in a file of its own |
+| `device_ai` | one call to the AI service: what is asked, when again and when no more; the pass and the network join with step 25 |
+| `device_coach` | a Coach turn, for any product |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
 | `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
 | `device_gym` | the gym's routines, movements, the workout under way, the log and the weigh-ins as a phone keeps them; Coach is not here yet |
@@ -105,6 +107,43 @@ on while the phone sleeps, beside the phone's count of its own starts, which it 
   had been chosen and stays in the file until a person chooses again.
 - **Shell** (`shell.rs`): whether the introduction was seen, the appearance and the last room, read in one reading, and
   out of them where the app opens. The rest of what D-10 puts here joins with the steps that write it.
+- **ShutDoor** (`shut_door.rs`): that signed-out AI was answered `anonymous_ai_unavailable`, by the day of UTC and the
+  build it was answered to. While both are the same nobody asks again (D-21).
+
+## `device_ai`
+
+What a phone asks the AI service for one call, as [coach-engine.md](../../docs/foundation/coach-engine.md) §4.2 has it,
+with no network in it: a caller carries out an `Ask` and gives back what came of it as a `ServiceHeard`.
+
+- **Asking** (`asking.rs`): one call under one id, from its first sending to its last event: which refusals are waited
+  out and for how long, a pass renewed once, pictures sent once more, and how certain it is that the service took the
+  call on. A moment is a number the caller passes; a timer may be early or late.
+- **Uploading** (`uploading.rs`): pictures on their way, one after another.
+- **TurnedOn** (`consent.rs`): a person's leave for one sending. It has no public constructor, only `asked`, and is used
+  up by `leave`. An `Ask` with words or a picture in it can be made in this crate alone, and only after a `leave`, so a
+  sending nobody was asked about does not compile.
+- **Words and WordedJson** (`words.rs`): what a person or a model wrote. Printed, each says its size and no word. Ids
+  that open an answer print their type's name.
+
+## `device_coach`
+
+The Coach engine of [coach-engine.md](../../docs/foundation/coach-engine.md) §5 and §6 as a machine without I/O.
+
+- **Turn** (`turn.rs`): `hear` takes in what happened, `next` says the one thing to do now, and `step` makes one call of
+  the product, which is one commit (D-11). Between any two of them Stop, a new seat or a lost connection may be heard.
+  An ask has a number: it is made once for each, an older one is dropped, and what an older one still says is not heard.
+  A product that panics finds the turn already at its end, so no ability runs twice.
+- **TurnRecords and Abilities** (`product.rs`): what a product implements. `TurnRecords` keeps the records, the mark and
+  the text; `withdraw` is given the question and answers with the `DraftRow` it went back to. `Abilities` answers the
+  gate's rules that only a product can, and runs a call: at once, or `Elsewhere`, with the result heard later.
+- **Profile, Gate, Conversation**: the product's plain data, checked once; what a turn's calls have used up; and what the
+  service is told, which lives in memory alone.
+- **TurnOver, Access, Told**: how a turn ended and what is left of it, what a person can do about it, and what it tells
+  us: codes of closed lists, the profile's own names, and counts.
+
+After a kill a product finds its mark and makes the turn with `Turn::recovered`, which reads one answer at most. It runs
+no ability. One whose commit was made and whose round was not is known by what it wrote: `run` is given the call it was
+asked in, and with the ability's own id that names the run, so a product writes both into the same commit.
 
 ## `device_journal`
 
@@ -343,6 +382,8 @@ the load changes (`load_steps`).
 |---|---|
 | `device_app` | `device_account`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
 | `device_account` | `device_kit`, `sync_replica_sqlite` |
+| `device_ai` | `sync_core` |
+| `device_coach` | `device_ai`, `sync_core`; its tests, `device_kit`, `sync_replica`, `sync_replica_sqlite` |
 | `device_graph` | nothing |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
 | `device_gym` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |

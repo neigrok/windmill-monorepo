@@ -7,6 +7,7 @@ set -euo pipefail
 # into the app on a person's phone.
 ALLOWED_EDGES='device_account -> device_kit
 device_account -> sync_replica_sqlite
+device_ai -> sync_core
 device_android -> device_account
 device_android -> device_app
 device_android -> uniffi
@@ -32,6 +33,8 @@ device_app -> product_journal
 device_app -> product_roadmap
 device_app -> sync_replica
 device_app -> sync_replica_sqlite
+device_coach -> device_ai
+device_coach -> sync_core
 device_kit -> jiff
 device_kit -> rustix
 device_kit -> sync_core
