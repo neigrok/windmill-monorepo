@@ -1096,6 +1096,7 @@ import WindmillPlatform
     let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 40), of: 37, then: 10)
     let journal = canvas.app.journal, scroll = try canvas.scroll()
     defer { canvas.close(); journal.echoes.suspend() }
+    try await until("The heights are in, which would move the canvas once more") { journal.pageHeights.landed.count > 0 }
     // How much of the way each step takes.
     func steps(_ setOut: () throws -> Void) async throws -> [CGFloat] {
       try setOut()
@@ -1319,6 +1320,27 @@ import WindmillPlatform
       }
       print("LINES loses \(place), \(change), \(moment): \(off.count) of 20 off, \(never) never left, \(cuts) were cuts, \(unasked) not seen asked \(off)")
     }
+  }
+
+  @Test(.enabled(if: YearProbe.wrong.contains("ways=late"))) func theHeightsComeInAfterAFarCut() async throws {
+    let line = "Then it rained for an hour."
+    let (app, _) = try journal((0..<40).map { String(repeating: line + " ", count: 5) + "The passage of page \($0)." + String(repeating: " " + line, count: 5) })
+    let measured = WordsMeasured(heldBack: true), heights = PageHeights { measured.height(of: $0, in: $1) }
+    app.account = "account-a"
+    app.journal.type("The evening came slowly on the way home.")
+    app.journal.pageHeights = heights
+    let canvas = try Canvas(app)
+    defer { measured.letIn(); canvas.close(); app.journal.echoes.suspend() }
+    for _ in 0..<4 { try await canvas.settle() }
+    let (match, today) = try await echo(of: "The passage of page 10.", in: app), scroll = try canvas.scroll()
+    let from = scroll.contentOffset.y
+    #expect(app.journal.echoes.walk(from: today, to: match))
+    try await canvas.rest()
+    let cut = scroll.contentOffset.y, stood = try canvas.place(of: match.text).midY
+    measured.letIn()
+    try await until("The heights come in") { heights.landed.count > 0 }
+    try await canvas.rest()
+    print("LINES late: the cut took \(Int(cut - from)), the heights moved the canvas \(Int(scroll.contentOffset.y - cut)) more, the passage stood at \(Int(stood)) and stands at \(Int(try canvas.place(of: match.text).midY))")
   }
 
   // What another device wrote on an older day comes in above the page being read, which stays where the reader has it: today's at
