@@ -203,7 +203,7 @@ test('a roadmap opened from many places: what a step may open, a subtree under i
   }
 });
 
-test('the person’s list is grouped by folder, an empty one among them, with the loose roadmaps after; the room reads the folder’s guide first and says where the roadmap is filed', async () => {
+test('the person’s list says each roadmap’s folder in its own order, and is grouped by folder, an empty one among them, with the loose roadmaps after; the room reads the folder’s guide first and says where the roadmap is filed', async () => {
   const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
   try {
     const { folder: work } = committed(await a.runner.runAct(new CreateFolder('Work', { guide: 'Ship weekly.' })));
@@ -219,7 +219,8 @@ test('the person’s list is grouped by folder, an empty one among them, with th
     const replica = new ReplicaRoadmap(roadmapRegistry, filed, held, { folders: list.filter((record) => record.t === 'folder') });
     const rows = new Map(replica.list('account').map((row) => [row.id, row]));
 
-    assert.deepEqual({ grouped: replica.groupedList('account'), guides: replica.guides, filed: replica.filed }, {
+    assert.deepEqual({ listed: [...rows.values()].map(({ title, folder }) => [title, folder]), grouped: replica.groupedList('account'), guides: replica.guides, filed: replica.filed }, {
+      listed: [['My year', { id: work, name: 'Work' }], ['Learn to sail', null]],
       grouped: {
         folders: [{ id: empty, name: 'Empty', guide: '', roadmaps: [] }, { id: work, name: 'Work', guide: 'Ship weekly.', roadmaps: [rows.get(filed)] }],
         loose: [rows.get(loose)],

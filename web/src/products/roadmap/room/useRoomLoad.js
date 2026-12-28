@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSyncSession } from '../../../platform/sync/react.js';
 import { plantedToast, welcomeBackToast } from '../copy.js';
 import { DEMO_TREE_ID } from '../demo/demoStage.js';
-import { filedRoadmaps } from '../folders/roadmapGroups.js';
 import { layoutNameFrom, loadLayoutEngine } from '../layout/index.js';
 import { Openings } from '../model/Opening.js';
 import { SkillTree } from '../model/SkillTree.js';
@@ -246,18 +245,14 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
     return true;
   }, []);
 
-  // The account's roadmaps as the replica keeps them, the open room's switcher's list, each saying the folder it is in
-  // (`filedTrees`), and Coach's (`listTrees`); and the person's roadmaps as the recovery switcher reads its list and
+  // The account's roadmaps as the replica keeps them, each saying the folder it is in, for the open room's switcher and for
+  // Coach (`listTrees`); and the person's roadmaps as the recovery switcher reads its list and
   // the tree picker the roadmaps a step may open: not authoritative before the device's copy opens, when it cannot say
   // which are theirs, the copy's failure already told. An address of one of them is read there, and any other from the
   // copy too, by a reading of its own that subscribes the roadmap while it reads it, as a reader's room does: one
   // reading an address at a time, whose answer every read of that address asks while it is out shares. What the death
   // of a roadmap takes from the others is read there too, null before the copy opens.
   const listTrees = useCallback(async () => readingRef.current?.list() ?? [], []);
-  const filedTrees = useCallback(async () => {
-    const grouped = readingRef.current?.groupedList();
-    return grouped ? filedRoadmaps(grouped) : [];
-  }, []);
   const card = useCallback((id) => readingRef.current?.card(id) ?? null, []);
   const heldTrees = useMemo(() => {
     const asked = new Map();
@@ -283,7 +278,7 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
 
   return {
     loading, loadError, reloadKey, syncSession, treeVisibility, setTreeVisibility, treeMine, treePlace, takeForkNote, guides, filed,
-    listTrees, filedTrees, card, heldTrees,
+    listTrees, card, heldTrees,
     retryLoad: useCallback(() => setReloadKey((key) => key + 1), []),
   };
 }

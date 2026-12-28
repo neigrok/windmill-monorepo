@@ -242,6 +242,14 @@ export class Folders {
   /** @param {string} name */
   named(name) { return this.byName.get(folderNameKey(name))?.[0] ?? null; }
 
+  // The other folder that holds a name, for the folder `own`, whose name it may be already, or a twin's, or for a new one
+  // (null); null where the name is free to it.
+  /** @param {string} name @param {string | null} own */
+  takenBy(name, own) {
+    const holder = this.named(name);
+    return holder === this.readAs(own) ? null : holder;
+  }
+
   // The folders as the person's list shows them, by name in byte order, then id.
   listed() {
     return [...this.byName.values()].flatMap(([eldest]) => eldest ?? []).sort((a, b) => compareText(a.name, b.name) || compareText(a.id, b.id));

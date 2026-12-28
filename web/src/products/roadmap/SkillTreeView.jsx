@@ -390,7 +390,7 @@ export function SkillTreeView({ treeId, demo = false }) {
     track('roadmap_verb', { verb: 'fork', door: 'pill', view: 'graph', band: 'phone' });
     setForkOpen(true);
   };
-  const verbs = useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room, listTrees: load.filedTrees, openersOf: load.heldTrees.openersOf });
+  const verbs = useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room, listTrees: load.listTrees, openersOf: load.heldTrees.openersOf });
   const folders = useRoomFolders({ treeId, title: tree?.title?.trim() || t('roadmap.common.untitled'), movable: owner && !inSubtree && boardFacts.loaded,
     phone, filed: load.filed, replicaRef: room.replicaRef, showToast });
   const headVerbs = useHeadVerbs({

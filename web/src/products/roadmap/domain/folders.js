@@ -29,8 +29,7 @@ function drawnGroup(account, folders, id) {
 // A name another folder holds is refused where the person writes it; `own` is the folder that may hold it already.
 /** @param {string} name @param {Folders} folders @param {string | null} [own] */
 function checkNameFree(name, folders, own = null) {
-  const holder = folders.named(name);
-  if (holder !== null && holder.id !== own) throw new Violation(RoadmapChecks.takenName, new Path('name'), { kind: 'custom', custom: 'taken' });
+  if (folders.takenBy(name, own) !== null) throw new Violation(RoadmapChecks.takenName, new Path('name'), { kind: 'custom', custom: 'taken' });
 }
 
 // A new folder under a minted id, its name without the white space around it, never blank and no other folder's. Where a

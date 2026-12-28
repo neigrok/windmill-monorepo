@@ -275,19 +275,22 @@ export class ReplicaRoadmap {
     return this.listRead ? this.account.nextUp() : { kind: 'unread' };
   }
 
-  // The person's roadmaps as the switcher lists them, in the domain's order, each in the hue most of its steps wear.
-  // `place` says where they live: `account` for a replica bound to an account, else this device.
+  // The person's roadmaps as the switcher lists them, in the domain's order, each in the hue most of its steps wear and
+  // saying the folder it is in, `{ id, name }`, null for none. `place` says where they live: `account` for a replica bound
+  // to an account, else this device.
   list(place) {
-    return this.account.list().map(({ id, title, counts, updatedAt, hue }) => ({ id, title: title ?? '', done: counts?.done, total: counts?.total,
-      updatedAt, ...(hue === null ? {} : { dominantKind: hue }), ...(place === 'account' ? { origin: 'server' } : { origin: 'device', claimed: false }) }));
+    return this.account.list().map(({ id, title, counts, updatedAt, hue }) => {
+      const folder = this.account.folderOf(id);
+      return { id, title: title ?? '', done: counts?.done, total: counts?.total, updatedAt, folder: folder && { id: folder.id, name: folder.name },
+        ...(hue === null ? {} : { dominantKind: hue }), ...(place === 'account' ? { origin: 'server' } : { origin: 'device', claimed: false }) };
+    });
   }
 
   // The same roadmaps as the list groups them: `folders`, each `{ id, name, guide, roadmaps }` by name, an empty one among
   // them, and `loose`, those in no folder; every row as `list` gives it, in its order.
   groupedList(place) {
-    const rows = new Map(this.list(place).map((row) => [row.id, row]));
-    const folders = this.account.filedList().map((folder) => ({ ...folder, roadmaps: folder.roadmaps.map((id) => rows.get(id)) }));
-    for (const { roadmaps } of folders) for (const { id } of roadmaps) rows.delete(id);
-    return { folders, loose: [...rows.values()] };
+    const rows = this.list(place);
+    const folders = this.account.folders.listed().map(({ id, name, guide }) => ({ id, name, guide, roadmaps: rows.filter(({ folder }) => folder?.id === id) }));
+    return { folders, loose: rows.filter(({ folder }) => folder === null) };
   }
 }
