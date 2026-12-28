@@ -171,6 +171,21 @@ fn a_cleared_store_is_told_of_once_and_by_no_name_through_the_calls_and_the_door
     by_account.request(&StepCall::sign_in(&signs_in, &[])).unwrap();
     assert_eq!(by_account.telemetry(), []);
 
+    // Nobody's replica that goes into John's own is no replica the store still holds: a session that last pushed for it finds the store cleared, as the reference has it.
+    let mut joined = store(
+        &registry,
+        false,
+        &[
+            replica(1, "anon", None),
+            replica(2, "dormant", Some("John Doe")),
+        ],
+    );
+    let pushed_for_nobodys = read.replace(id(9).as_str(), id(1).as_str());
+    joined.request(&StepCall::hear_session(&json(&pushed_for_nobodys))).unwrap();
+    joined.request(&StepCall::sign_in(&json(sign_in), &[])).unwrap();
+    let told: Vec<&str> = joined.telemetry().iter().map(Canonical::as_str).collect();
+    assert_eq!(told, [r#"{"event":"sync-store-cleared"}"#]);
+
     for hosts in [&registry as &dyn StepHosts, &door] {
         let mut host = hosts.open();
         host.request(&StepCall::seed_device(&json(&device))).unwrap();
