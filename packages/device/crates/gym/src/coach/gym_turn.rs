@@ -3,7 +3,7 @@ use std::sync::Arc;
 use device_ai::ids::{CallId, PictureId};
 use device_ai::service::{MediaType, Picture};
 use device_ai::words::Words;
-use device_coach::call::{AbilityCall, AbilityResult};
+use device_coach::call::{AbilityCall, AbilityRefusal, AbilityResult};
 use device_coach::end::{EndCode, EndState, TurnEnd};
 use device_coach::product::{
     Abilities, DraftRow, MarkedTurn, OpenedTurn, ProductFailure, ProductRule, Question, Ran,
@@ -297,7 +297,7 @@ impl Abilities for GymTurn {
         &mut self,
         rule: ProductRule,
         call: &AbilityCall,
-    ) -> Result<Option<&'static str>, ProductFailure> {
+    ) -> Result<Option<AbilityRefusal>, ProductFailure> {
         let refused_by = match rule {
             ProductRule::Seat => Some(CoachRefusal::SeatRequired),
             ProductRule::Shape => Some(CoachRefusal::InvalidInput),
@@ -307,7 +307,7 @@ impl Abilities for GymTurn {
 
         let admitted = self.coach.admit(self.seat, call.name(), call.input().json());
         let refusal = admitted.err().filter(|refusal| Some(*refusal) == refused_by);
-        Ok(refusal.map(|refusal| refusal.outcome().name()))
+        Ok(refusal.map(AbilityRefusal::from))
     }
 
     fn run(&mut self, call: &AbilityCall, asked_in: &CallId) -> Result<Ran, ProductFailure> {
@@ -337,7 +337,9 @@ impl Abilities for GymTurn {
 
         Ok(Ran::Answered(match ran {
             RanCall::Answered(result) => AbilityResult::Done(result),
-            RanCall::Refused(outcome) => AbilityResult::Refused(outcome.name()),
+            RanCall::Refused(outcome) => {
+                AbilityResult::Refused(AbilityRefusal::new(outcome.name()))
+            }
         }))
     }
 }

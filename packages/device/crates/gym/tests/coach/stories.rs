@@ -1,8 +1,10 @@
 use device_coach::asked::ChatDraft;
+use device_coach::call::AbilityRefusal;
 use device_coach::end::{EndCode, EndState, TurnEnd};
 use device_coach::product::{
     Abilities, DraftRow, MarkedTurn, ProductFailure, ProductRule, Question, RoundMark, TurnRecords,
 };
+use device_coach::told::SeatKind;
 use device_gym::acts::GymAct;
 use device_gym::coach::gym_turn::{GymTurn, TurnSubject};
 use device_gym::coach::records::chat::Chat;
@@ -21,7 +23,9 @@ use sync_core::id::ReplicaId;
 use sync_replica::model::replica_meta::Binding;
 use sync_replica::store::key::Handle;
 
-use crate::phone::{Folder, HeldPhone, Phone, WoundClock, call, call_id, parsed, told, words};
+use crate::phone::{
+    Folder, HeldPhone, Phone, WoundClock, call, call_id, parsed, read_by_model, told, words,
+};
 
 // A phone whose question is asked, in the round of the call A.
 struct Asked {
@@ -378,7 +382,37 @@ fn a_call_is_held_to_its_schema_by_that_rule_alone() {
     let rules = [ProductRule::Seat, ProductRule::Shape, ProductRule::Product];
     let said = rules.map(|rule| asked.turn.check(rule, &shapeless).unwrap());
 
-    assert_eq!(said, [None, Some("invalid-input"), None]);
+    assert_eq!(
+        said,
+        [None, Some(AbilityRefusal::new("invalid-input")), None]
+    );
+}
+
+// Its refusals are a code and a sentence: no rule of Gym's names an id or the place of a change.
+#[test]
+fn the_model_reads_why_a_call_was_refused() {
+    let folder = Folder::new("read_refusals");
+    let phone = Phone::new(folder.path());
+    phone.make();
+    phone.ask("Big task?");
+
+    let mut turn = phone.turn(
+        Box::new(WoundClock::new(10_000)),
+        TurnSubject::Draft(Chat::New),
+    );
+    let profile = phone.coach.profile(SeatKind::Bound).unwrap();
+    let calls = r#"
+        {"toolCall":{"id":"one","name":"save_note","input":{}}},
+        {"toolCall":{"id":"two","name":"last_time","input":{"exerciseId":"no-such-movement"}}}"#;
+    let read = read_by_model(&mut turn, profile, calls);
+
+    assert_eq!(
+        read,
+        [
+            r#"{"code":"invalid-input","message":""}"#,
+            r#"{"code":"refused","message":""}"#,
+        ]
+    );
 }
 
 #[test]

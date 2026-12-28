@@ -1,11 +1,14 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use device_coach::call::AbilityRefusal;
 use device_coach::end::{EndCode, EndState, TurnEnd};
 use device_coach::product::{
     Abilities, DraftRow, MarkedTurn, ProductFailure, ProductRule, Question, RoundMark, TurnRecords,
 };
+use device_coach::told::SeatKind;
 use device_roadmap::acts::change_step::ChangeStep;
 use device_roadmap::coach::ability::ReadAbility;
+use device_roadmap::coach::profile::CoachScope;
 use device_roadmap::coach::readings::AnswerRead;
 use device_roadmap::coach::records::chat_drafts::ChatDraft;
 use device_roadmap::coach::records::fail_turn::FailTurn;
@@ -22,7 +25,9 @@ use sync_core::id::ReplicaId;
 use sync_replica::model::replica_meta::Binding;
 use sync_replica::store::key::Handle;
 
-use crate::phone::{Asked, Folder, Phone, WoundClock, call, call_id, parsed, told, words};
+use crate::phone::{
+    Asked, Folder, Phone, WoundClock, call, call_id, parsed, read_by_model, told, words,
+};
 
 // New words and new subtasks at once, which are written in two commits.
 fn both_parts() -> &'static str {
@@ -250,13 +255,55 @@ fn a_write_to_a_roadmap_the_conversation_is_not_about_is_out_of_scope() {
         asked.turn.check(ProductRule::Product, &call(name, &input(tree))).unwrap()
     };
 
-    assert_eq!(check("set_progress", other), Some("out-of-scope"));
-    assert_eq!(check("propose_roadmap_change", other), Some("out-of-scope"));
+    let refusal = AbilityRefusal::new("out-of-scope").with_about(other);
+    assert_eq!(check("set_progress", other), Some(refusal.clone()));
+    assert_eq!(check("propose_roadmap_change", other), Some(refusal));
     assert_eq!(check("set_progress", Phone::TREE), None);
     assert_eq!(check("set_progress", "t_000000000000000c"), None);
     assert_eq!(check("get_progress", other), None);
     let shapeless = asked.turn.check(ProductRule::Shape, &call("set_progress", "{}"));
-    assert_eq!(shapeless, Ok(Some("invalid-input")));
+    assert_eq!(shapeless, Ok(Some(AbilityRefusal::new("invalid-input"))));
+    let unheard_of = asked.turn.check(ProductRule::Shape, &call("no_such_ability", "{}"));
+    assert_eq!(unheard_of, Ok(Some(AbilityRefusal::new("invalid-input"))));
+}
+
+#[test]
+fn the_model_reads_what_a_refusal_is_about_and_which_change_it_met() {
+    let folder = Folder::new("read_refusals");
+    let phone = Phone::new(folder.path());
+    phone.make();
+    phone.ask("Big task?");
+
+    let subject = TurnSubject::Draft {
+        chat: Phone::chat(),
+        thread: None,
+    };
+    let mut turn = phone.turn(&WoundClock::new(10_000), subject);
+    let scope = CoachScope::Roadmap { is_own: true };
+    let profile = phone.coach.profile(SeatKind::Bound, scope).unwrap();
+    let tree = Phone::TREE;
+    let calls = format!(
+        r#"
+        {{"toolCall":{{"id":"one","name":"get_nodes","input":{{"treeId":"{tree}","nodeIds":["gone"]}}}}}},
+        {{"toolCall":{{"id":"two","name":"set_progress","input":{{"treeId":"{tree}","nodeId":"gone","status":"complete"}}}}}},
+        {{"toolCall":{{"id":"three","name":"propose_roadmap_change","input":{{"treeId":"{tree}","changes":[
+            {{"op":"rename","nodeId":"first","label":"Bigger task"}},{{"op":"remove_step","nodeId":"gone"}}]}}}}}},
+        {{"toolCall":{{"id":"four","name":"propose_roadmap_change","input":{{"treeId":"{tree}","changes":[
+            {{"op":"rename","nodeId":"first","label":"Bigger task"}},{{"op":"rename","nodeId":"next","label":7}}]}}}}}}"#
+    );
+    let read = read_by_model(&mut turn, profile, &calls);
+
+    let unknown = "the roadmap holds no step with this id; read it again before you name one.";
+    let malformed = "the input does not match the ability's schema; check it and call again.";
+    assert_eq!(
+        read,
+        [
+            format!(r#"{{"code":"unknown-step","id":"gone","message":"{unknown}"}}"#),
+            format!(r#"{{"code":"unknown-step","id":"gone","message":"{unknown}"}}"#),
+            format!(r#"{{"at":1,"code":"unknown-step","id":"gone","message":"{unknown}"}}"#),
+            format!(r#"{{"at":1,"code":"invalid-input","id":"next","message":"{malformed}"}}"#),
+        ]
+    );
 }
 
 #[test]
@@ -564,4 +611,20 @@ fn nothing_told_of_a_turn_holds_a_word_of_the_person_or_of_the_model() {
         assert!(!printed.contains(word), "{word} is told in {printed}");
     }
     assert!(printed.contains("answer-too-long"));
+}
+
+#[test]
+fn a_step_that_is_named_as_a_new_one_is_unknown_to_a_proposal_that_makes_none() {
+    let mut asked = Asked::new("named_as_new");
+    let tree = Phone::TREE;
+    let odd = r#"[{"op":"create","t":"node","id":"new:a","f":{"label":"Odd task"}}]"#;
+    asked.phone.write(3000, &format!("tree/{tree}"), odd);
+
+    let renamed = format!(
+        r#"{{"treeId":"{tree}","changes":[{{"op":"rename","nodeId":"new:a","label":"Bigger task"}}]}}"#
+    );
+    assert_eq!(
+        asked.run("propose_roadmap_change", &renamed),
+        "refused: unknown-step"
+    );
 }

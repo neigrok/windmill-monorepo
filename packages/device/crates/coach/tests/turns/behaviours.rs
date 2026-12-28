@@ -7,7 +7,7 @@ use device_ai::service::{
     AnswerEnd, Ask, MediaType, Picture, Said, ServiceEvent, ServiceHeard, Stop,
 };
 use device_ai::words::{WordedJson, Words};
-use device_coach::call::{AbilityCall, AbilityResult};
+use device_coach::call::{AbilityCall, AbilityRefusal, AbilityResult};
 use device_coach::end::{TurnEnd, TurnOver};
 use device_coach::product::{
     Abilities, DraftRow, MarkedTurn, OpenedTurn, ProductFailure, ProductRule, Question, Ran,
@@ -16,6 +16,7 @@ use device_coach::product::{
 use device_coach::profile::Profile;
 use device_coach::told::{SeatKind, Told};
 use device_coach::turn::{Heard, Next, Turn};
+use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 
 use crate::phone::Phone;
@@ -107,7 +108,7 @@ impl Abilities for Desk {
         &mut self,
         rule: ProductRule,
         call: &AbilityCall,
-    ) -> Result<Option<&'static str>, ProductFailure> {
+    ) -> Result<Option<AbilityRefusal>, ProductFailure> {
         self.called("check", &format!("{rule:?} {}", call.id()))?;
         Ok(None)
     }
@@ -115,13 +116,34 @@ impl Abilities for Desk {
     fn run(&mut self, call: &AbilityCall, asked_in: &CallId) -> Result<Ran, ProductFailure> {
         self.called("run", &format!("{} of {:.1}", call.id(), asked_in.as_str()))?;
         if self.refuses == Some(call.id()) {
-            return Ok(Ran::Answered(AbilityResult::Refused("load-floor")));
+            return Ok(Ran::Answered(AbilityResult::Refused(AbilityRefusal::new(
+                "load-floor",
+            ))));
         }
         match self.runs_elsewhere {
             true => Ok(Ran::Elsewhere),
             false => Ok(Ran::Answered(AbilityResult::Done(words("made")))),
         }
     }
+}
+
+#[test]
+fn a_refusal_says_what_it_is_about_only_by_a_code_the_profile_knows() {
+    let profile = Profile::new(&profile()).unwrap();
+    let read = |code: &str| {
+        let refusal = AbilityRefusal::new(code).with_about("first").with_place(2);
+        Canonical::new(&profile.refusal(&refusal)).into_string()
+    };
+
+    let told = ["load-floor", "a code of nobody's"].map(read);
+
+    assert_eq!(
+        told,
+        [
+            r#"{"at":2,"code":"load-floor","id":"first","message":"Too light."}"#,
+            r#"{"code":"product-refused","message":"product-refused"}"#,
+        ]
+    );
 }
 
 fn told_end(end: &TurnEnd) -> String {
@@ -387,7 +409,9 @@ fn an_ability_that_runs_elsewhere_is_waited_for_and_answered_once() {
     let result = Heard::Ability(AbilityResult::Done(words("made")));
     assert_eq!(scene.hear(result.clone()), "elsewhere");
     assert_eq!(
-        scene.hear(Heard::Ability(AbilityResult::Refused("load-floor"))),
+        scene.hear(Heard::Ability(AbilityResult::Refused(AbilityRefusal::new(
+            "load-floor"
+        )))),
         "pass"
     );
     assert_eq!(scene.hear(result), "pass");
@@ -697,7 +721,7 @@ fn an_answer_with_calls_nobody_can_tell_apart_runs_none() {
 #[test]
 fn a_profile_that_could_not_run_is_told_by_its_first_wrong_member() {
     let wrong = |path: &str, value: &str| {
-        let text = sync_core::jcs::Canonical::new(&profile()).into_string();
+        let text = Canonical::new(&profile()).into_string();
         assert!(text.contains(path), "{path}");
         let profile = json(&text.replace(path, value));
         Profile::new(&profile).err().map(|fault| fault.to_string())

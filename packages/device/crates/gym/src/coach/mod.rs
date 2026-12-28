@@ -10,7 +10,6 @@ pub mod readings;
 pub mod reads;
 pub mod records;
 pub mod refusal;
-pub mod schema;
 pub mod standing_gym;
 pub mod turn_store;
 pub mod writes;

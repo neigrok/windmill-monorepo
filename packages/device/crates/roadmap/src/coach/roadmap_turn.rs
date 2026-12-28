@@ -3,7 +3,7 @@ use std::sync::Arc;
 use device_ai::ids::{CallId, PictureId};
 use device_ai::service::{MediaType, Picture};
 use device_ai::words::Words;
-use device_coach::call::{AbilityCall, AbilityResult};
+use device_coach::call::{AbilityCall, AbilityRefusal, AbilityResult};
 use device_coach::end::{EndCode, EndState, TurnEnd};
 use device_coach::product::{
     Abilities, DraftRow, MarkedTurn, OpenedTurn, ProductFailure, ProductRule, Question, Ran,
@@ -17,6 +17,7 @@ use sync_core::json::{Json, ObjectBuilder};
 use sync_replica::model::replica_meta::Binding;
 
 use crate::coach::ability::{ReadAbility, WriteAbility};
+use crate::coach::input::CallInput;
 use crate::coach::profile::RoadmapCoach;
 use crate::coach::proposals::propose::ProposeRoadmapChange;
 use crate::coach::readings::{AnswerRead, ReadListed, ReadTurn};
@@ -36,7 +37,7 @@ use crate::coach::records::run_write::{AskedWrite, RunRefusal, RunWrite, Standin
 use crate::coach::records::running_mark::{CoachRun, RunMade, RunStage, RunningMark};
 use crate::coach::records::show_text::ShowText;
 use crate::coach::records::withdraw_turn::WithdrawTurn;
-use crate::coach::refusal::RefusalCode;
+use crate::coach::refusal::{CoachRefusal, RefusalCode};
 use crate::coach::standing_reading::{Extent, StandingReading};
 use crate::coach::turn_reads::TurnReads;
 use crate::coach::turn_store::{TurnAct, TurnClock, TurnFault, TurnStore};
@@ -230,7 +231,7 @@ impl RoadmapTurn {
             Err(refusal) => {
                 let code = refusal.code().name();
                 opened.calls.push(CallFacts::call(ability.name(), input, code));
-                return Ok(AbilityResult::Refused(code));
+                return Ok(AbilityResult::Refused(AbilityRefusal::from(refusal)));
             }
         };
         if let Some(tree) = named {
@@ -250,7 +251,8 @@ impl RoadmapTurn {
         let input = call.input().json();
         let named = input.get("treeId").and_then(Json::as_str);
         let Some(tree) = named.and_then(|named| TreeId::new(named).ok()) else {
-            return Ok(self.refuse_write(ability.name(), input, RefusalCode::InvalidInput));
+            let refusal = CallInput::malformed();
+            return Ok(self.refuse_write(ability.name(), input, &refusal));
         };
 
         let asked = AskedWrite::new(
@@ -261,7 +263,7 @@ impl RoadmapTurn {
         );
         let made = match self.make(tree, asked)? {
             Ok(made) => made,
-            Err(code) => return Ok(self.refuse_write(ability.name(), input, code)),
+            Err(refusal) => return Ok(self.refuse_write(ability.name(), input, &refusal)),
         };
         if let TurnStage::Opened(opened) = &mut self.stage {
             opened.calls.push(made.run().facts().clone());
@@ -289,7 +291,7 @@ impl RoadmapTurn {
         let input = call.input().json();
         let named = input.get("treeId").and_then(Json::as_str);
         let Some(tree) = named.and_then(|named| TreeId::new(named).ok()) else {
-            return Ok(self.refuse_write(ability, input, RefusalCode::InvalidInput));
+            return Ok(self.refuse_write(ability, input, &CallInput::malformed()));
         };
         let TurnStage::Opened(opened) = &self.stage else {
             return Err(ProductFailure::Fault);
@@ -301,7 +303,7 @@ impl RoadmapTurn {
             .with_turn(opened.records.about().tree(), opened.reads.clone());
         let run = match self.made_once(act)? {
             Ok(run) => run,
-            Err(code) => return Ok(self.refuse_write(ability, input, code)),
+            Err(refusal) => return Ok(self.refuse_write(ability, input, &refusal)),
         };
 
         if let TurnStage::Opened(opened) = &mut self.stage {
@@ -316,30 +318,30 @@ impl RoadmapTurn {
         }
     }
 
-    // What a call made, or the code of why it made nothing.
-    fn made_once<A, M>(&mut self, act: A) -> Result<Result<M, RefusalCode>, ProductFailure>
+    // What a call made, or why it made nothing.
+    fn made_once<A, M>(&mut self, act: A) -> Result<Result<M, CoachRefusal>, ProductFailure>
     where
         A: TurnAct<Made = Result<M, RunRefusal>> + Clone,
         M: Clone,
     {
         let fault = match self.store.settle(act) {
             Ok(Ok(made)) => return Ok(Ok(made)),
-            Ok(Err(RunRefusal::Call(refusal))) => return Ok(Err(refusal.code())),
+            Ok(Err(RunRefusal::Call(refusal))) => return Ok(Err(refusal)),
             Ok(Err(RunRefusal::Record(refusal))) => return Err(self.refused(&refusal)),
             Err(fault) => fault,
         };
 
         let code = fault.refusal_code();
         let failure = self.store.report(fault);
-        code.map(Err).ok_or(failure)
+        code.map(CoachRefusal::new).map(Err).ok_or(failure)
     }
 
-    // The write as it stands, or the code of why it was not made.
+    // The write as it stands, or why it was not made.
     fn make(
         &mut self,
         tree: TreeId,
         asked: AskedWrite,
-    ) -> Result<Result<StandingRun, RefusalCode>, ProductFailure> {
+    ) -> Result<Result<StandingRun, CoachRefusal>, ProductFailure> {
         let TurnStage::Opened(opened) = &self.stage else {
             return Err(ProductFailure::Fault);
         };
@@ -365,13 +367,13 @@ impl RoadmapTurn {
         &mut self,
         ability: &'static str,
         input: &Json,
-        code: RefusalCode,
+        refusal: &CoachRefusal,
     ) -> AbilityResult {
         if let TurnStage::Opened(opened) = &mut self.stage {
-            opened.calls.push(CallFacts::call(ability, input, code.name()));
+            opened.calls.push(CallFacts::call(ability, input, refusal.code().name()));
         }
 
-        AbilityResult::Refused(code.name())
+        AbilityResult::Refused(AbilityRefusal::from(refusal))
     }
 
     // What the model hears of a write that stands. Where a part of it does not, it hears which, and by what code.
@@ -592,15 +594,15 @@ impl Abilities for RoadmapTurn {
         &mut self,
         rule: ProductRule,
         call: &AbilityCall,
-    ) -> Result<Option<&'static str>, ProductFailure> {
+    ) -> Result<Option<AbilityRefusal>, ProductFailure> {
         let input = call.input().json();
 
         match rule {
             // Every ability is anybody's, signed in or not.
             ProductRule::Seat => Ok(None),
             ProductRule::Shape => {
-                let is_taken = self.coach.takes(call.name(), input);
-                Ok((!is_taken).then_some(RefusalCode::InvalidInput.name()))
+                let refusal = self.coach.refusal(call.name(), input);
+                Ok(refusal.as_ref().map(AbilityRefusal::from))
             }
             // A roadmap that is not on the person's list is the ability's to answer.
             ProductRule::Product => {
@@ -616,8 +618,9 @@ impl Abilities for RoadmapTurn {
                     return Ok(None);
                 };
 
+                let refusal = CoachRefusal::naming(RefusalCode::OutOfScope, &elsewhere.text());
                 let is_listed = self.store.read(ReadListed::new(elsewhere))?;
-                Ok(is_listed.then_some(RefusalCode::OutOfScope.name()))
+                Ok(is_listed.then_some(AbilityRefusal::from(&refusal)))
             }
         }
     }

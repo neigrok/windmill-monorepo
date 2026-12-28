@@ -144,6 +144,10 @@ The Coach engine of [coach-engine.md](../../docs/foundation/coach-engine.md) §5
   gate's rules that only a product can, and runs a call: at once, or `Elsewhere`, with the result heard later.
 - **ChatDraft and SentPicture** (`asked.rs`): what a person typed and has not sent, as a phone's row keeps it, and a picture as
   a message names it. Gym's turn uses them; Roadmap's still has its own.
+- **AbilityRefusal** (`call.rs`): why a call has no result: a code of the profile's, and where the product's rule names them
+  the id it is about and the place of the change at fault. The model reads all three, beside the profile's sentence.
+- **InputSchema** (`schema.rs`): what an ability takes, read from its schema in a catalog. The engine never asks it: a room
+  answers the rule of the shape with it. A schema with a word it does not know is none, so no rule of one is passed over.
 - **Profile, Gate, Conversation**: the product's plain data, checked once; what a turn's calls have used up; and what the
   service is told, which lives in memory alone.
 - **TurnOver, Access, Told**: how a turn ended and what is left of it, what a person can do about it, and what it tells
@@ -468,7 +472,7 @@ the load changes (`load_steps`).
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
 | `device_gym` | `device_ai`, `device_coach`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
-| `device_roadmap` | `device_graph`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
+| `device_roadmap` | `device_ai`, `device_coach`, `device_graph`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
 | `device_android` | `device_account`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core` |
 
 `check-dependencies.sh` enforces the table over every feature, and that no other feature turns the probe on. It also

@@ -12,7 +12,7 @@ use device_ai::words::{WordedJson, Words};
 use sync_core::jcs::Canonical;
 use sync_core::json::ObjectBuilder;
 
-use crate::call::{AbilityCall, AbilityResult};
+use crate::call::{AbilityCall, AbilityRefusal, AbilityResult};
 use crate::conversation::Conversation;
 use crate::end::{EndCode, EndState, TurnEnd, TurnOver};
 use crate::gate::Gate;
@@ -285,7 +285,7 @@ impl Turn {
             Heard::Ability(result) => {
                 if matches!(&self.phase, Phase::Calling(calling) if calling.stage == Stage::Elsewhere)
                 {
-                    self.ability_answered(result);
+                    self.answer_call(&result);
                 }
             }
             Heard::Clock => {
@@ -371,8 +371,8 @@ impl Turn {
                         ProductRule::Product => Stage::Run,
                     };
                     self.phase = Phase::Calling(calling);
-                    if let Some(code) = refused.or(of_the_turn) {
-                        self.refuse_call(code);
+                    if let Some(refusal) = refused.or(of_the_turn.map(AbilityRefusal::new)) {
+                        self.refuse_call(refusal);
                     }
                 }
                 Err(failure) => self.product_failed(failure, now),
@@ -382,7 +382,7 @@ impl Turn {
                 match product.run(call, &calling.asked_in) {
                     Ok(Ran::Answered(result)) => {
                         self.phase = Phase::Calling(calling);
-                        self.ability_answered(result);
+                        self.answer_call(&result);
                     }
                     Ok(Ran::Elsewhere) => {
                         calling.stage = Stage::Elsewhere;
@@ -718,10 +718,12 @@ impl Turn {
                 }
                 (Stage::New, None) => self.finish_calls(now),
                 (Stage::New, Some(call)) if self.profile.tool(call.name()).is_none() => {
-                    self.refuse_call(Gate::NOT_OFFERED);
+                    self.refuse_call(AbilityRefusal::new(Gate::NOT_OFFERED));
                 }
                 (Stage::New, Some(_)) => calling.stage = Stage::Rule(ProductRule::Seat),
-                (Stage::Run, _) if self.is_stop_asked => self.refuse_call(Gate::STOPPED),
+                (Stage::Run, _) if self.is_stop_asked => {
+                    self.refuse_call(AbilityRefusal::new(Gate::STOPPED))
+                }
                 (Stage::Rule(_) | Stage::Run | Stage::Elsewhere, _) => return,
             }
         }
@@ -741,19 +743,13 @@ impl Turn {
         }
     }
 
-    fn refuse_call(&mut self, code: &str) {
+    // Before it ran, which is counted.
+    fn refuse_call(&mut self, refusal: AbilityRefusal) {
         self.refusals += 1;
-        self.answer_call(Err(code));
+        self.answer_call(&AbilityResult::Refused(refusal));
     }
 
-    fn ability_answered(&mut self, result: AbilityResult) {
-        match result {
-            AbilityResult::Done(words) => self.answer_call(Ok(words)),
-            AbilityResult::Refused(code) => self.answer_call(Err(code)),
-        }
-    }
-
-    fn answer_call(&mut self, result: Result<Words, &str>) {
+    fn answer_call(&mut self, result: &AbilityResult) {
         let Phase::Calling(calling) = &mut self.phase else {
             return;
         };
@@ -762,20 +758,22 @@ impl Turn {
         };
         calling.stage = Stage::New;
 
-        let refused = result.as_ref().err().map(|code| self.profile.refusal_code(code));
+        let (content, refused) = match result {
+            AbilityResult::Done(words) => {
+                self.gate.count_success(&self.profile, call.name());
+                (words.as_str().to_owned(), None)
+            }
+            AbilityResult::Refused(refusal) => (
+                Canonical::new(&self.profile.refusal(refusal)).into_string(),
+                Some(self.profile.refusal_code(refusal.code())),
+            ),
+        };
         let name = self.profile.tool(call.name()).map(|tool| tool.name().into());
         self.told.push(Told::Ability {
             name,
             refused: refused.map(Box::from),
         });
 
-        let content = match &result {
-            Ok(words) => words.as_str().to_owned(),
-            Err(code) => Canonical::new(&self.profile.refusal(code)).into_string(),
-        };
-        if result.is_ok() {
-            self.gate.count_success(&self.profile, call.name());
-        }
         let answered = ObjectBuilder::new()
             .str("id", call.id())
             .str("content", &content)
