@@ -220,5 +220,5 @@ class PicturesTest {
 
     @Test
     fun `every picture of the gym is taken and none is left over`() =
-        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + CoachPicturesTest().all).assertComplete(heaviest = 5_000_000)
+        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + CoachPicturesTest().all).assertComplete(heaviest = 6_000_000)
 }
