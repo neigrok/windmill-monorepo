@@ -684,6 +684,101 @@ fn a_record_written_again_over_what_a_cursor_covered_when_the_process_ended_keep
     );
 }
 
+// Seventy entries the server took later than the page tells stand before three it covers, and one between those. A turn settles one entry, and looks at no more than sixty-four: were it to stop at either, John Doe's changes would wait in the queue for a pull that nothing asks for.
+#[test]
+fn every_entry_a_page_covers_is_let_go_of_whatever_stands_before_it_or_between() {
+    let probe = small_turns();
+    let mut host = MemoryHost::new(&probe);
+    let is_covered = |order: u64| [71, 72, 74].contains(&order);
+    let entries = (1..=74).map(|order| {
+        let delta = title("card0001", &format!("Mine {order}"));
+        entry(
+            order,
+            "self/probe",
+            &delta,
+            Some(if is_covered(order) { 6 } else { 100 }),
+        )
+    });
+    let entries: Vec<String> = entries.collect();
+    let outbox = format!(r#","outbox":[{}]"#, entries.join(","));
+    host.request(&StepCall::seed_device(&five_cards(&outbox))).unwrap();
+    pull(&mut host, 1);
+
+    let new = cards(6..=6, "New");
+    let all: Vec<String> = cards(1..=5, "Task").into_iter().chain(new.clone()).collect();
+    let body = answer("ep-1", &[page("self/probe", &new, 6, &all)]);
+    hear(&mut host, 200, &body, 2);
+
+    let waiting: Vec<String> = (1..=70).chain([73]).map(|n| format!("g{n} acked")).collect();
+    assert_eq!(queue(&host), waiting);
+}
+
+// John Doe's command joined another board and only guessed the birth of a tag in its tree; two titles of his for that tag carry the guess. This is what they write once the tree is pulled, with these rows.
+fn labels_after_the_tree_came(rows: &[String]) -> Vec<String> {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&probe);
+    let command = r#"{"localId":"g1/0","gestureId":"g1","lineage":"John Doe","scope":"self/probe","state":"acked","commitOrder":1,
+        "releaseAt":0,"stamp":"1000:0:r_aaaaaaaaaaaa","n":1,"digest":"7a58e6bffafdd5527c11a456d1aaa5a10c82b60ba56a84f6504137e6e575704f",
+        "resultSeq":2,"resultEpoch":"ep-1",
+        "intent":{"scope":"self/probe","gestureId":"g1","n":1,
+                  "cmd":{"name":"probe.branch","args":{"parent":"b_00000001","child":"b_00000002","title":"Branch"}}},
+        "writeTargets":[{"t":"board","from":"b_00000002","id":"b_00000003","born":"900:0:r_cccccccccccc"}],
+        "predictions":[{"scope":"self/probe","d":[],"resultSeq":2},
+                       {"scope":"tree/b_00000003","resultSeq":4,
+                        "d":[{"t":"tag","id":"oak","born":"1000:0:r_aaaaaaaaaaaa","life":["alive","1000:0:r_aaaaaaaaaaaa"],
+                              "f":{"color":["green","1000:0:r_aaaaaaaaaaaa"],"label":["Oak","1000:0:r_aaaaaaaaaaaa"]}}]}],
+        "acceptedEffects":[{"scope":"self/probe","beforeSeq":1,"seq":2,"rows":[]},
+                           {"scope":"tree/b_00000003","beforeSeq":3,"seq":4,"rows":[]}]}"#;
+    let label = |order: u64| {
+        let stamp = format!("{order}000:0:r_aaaaaaaaaaaa");
+        let delta = format!(
+            r#"{{"t":"tag","id":"oak","born":"1000:0:r_aaaaaaaaaaaa","f":{{"label":["Oak {order}","{stamp}"]}}}}"#
+        );
+        entry(order, "tree/b_00000003", &delta, None)
+            .replace(r#""stamp":"1000:0:"#, &format!(r#""stamp":"{order}000:0:"#))
+    };
+    let outbox = format!(r#","outbox":[{command},{},{}]"#, label(2), label(3));
+    host.request(&StepCall::seed_device(&johns(&outbox))).unwrap();
+    pull(&mut host, 1);
+
+    let body = answer("ep-1", &[page("tree/b_00000003", rows, 4, rows)]);
+    hear(&mut host, 200, &body, 2);
+
+    let device = json(&device(&host));
+    let replica = &device.get("replicas").unwrap().as_array().unwrap()[0];
+    let entries = replica.get("outbox").unwrap().as_array().unwrap().iter();
+    let unsent = entries.filter(|entry| entry.get("state").unwrap().as_str() == Some("ready"));
+    let written =
+        unsent.map(|entry| Canonical::new(entry.get("intent").unwrap().get("d").unwrap()));
+    written.map(Canonical::into_string).collect()
+}
+
+// Sent with the guess, the server would refuse them.
+#[test]
+fn what_carries_a_guessed_birth_takes_the_one_the_pulled_record_has() {
+    let oak = r#"{"t":"tag","id":"oak","born":"900:0:r_cccccccccccc","seq":4,"life":["alive","900:0:r_cccccccccccc"],
+        "f":{"label":["Oak","900:0:r_cccccccccccc"]},"rc":900,"ru":900}"#;
+
+    assert_eq!(
+        labels_after_the_tree_came(&[oak.to_string()]),
+        [
+            r#"[{"born":"900:0:r_cccccccccccc","f":{"label":["Oak 2","2000:0:r_aaaaaaaaaaaa"]},"id":"oak","t":"tag"}]"#,
+            r#"[{"born":"900:0:r_cccccccccccc","f":{"label":["Oak 3","3000:0:r_aaaaaaaaaaaa"]},"id":"oak","t":"tag"}]"#,
+        ]
+    );
+}
+
+#[test]
+fn the_first_that_carries_a_guessed_birth_makes_the_record_the_pulled_scope_lacks() {
+    assert_eq!(
+        labels_after_the_tree_came(&[]),
+        [
+            r#"[{"born":"2000:0:r_aaaaaaaaaaaa","f":{"color":["green","2000:0:r_aaaaaaaaaaaa"],"label":["Oak 2","2000:0:r_aaaaaaaaaaaa"]},"id":"oak","life":["alive","2000:0:r_aaaaaaaaaaaa"],"t":"tag"}]"#,
+            r#"[{"born":"2000:0:r_aaaaaaaaaaaa","f":{"label":["Oak 3","3000:0:r_aaaaaaaaaaaa"]},"id":"oak","t":"tag"}]"#,
+        ]
+    );
+}
+
 // Another device made a board. Its row comes with the product's page, and its tree and its overlay are pulled at once, before anything calls for them; what was read already is not asked for again.
 #[test]
 fn a_board_that_arrives_brings_its_tree_and_its_overlay_in_the_next_pull() {
@@ -720,6 +815,95 @@ fn a_page_that_brings_its_scope_no_further_is_followed_by_a_sleep() {
     assert_eq!(last.next().pull(), Some(600));
 }
 
+// A tree is gone. What the server took of John Doe's in it is let go of, and what he has not sent yet stays: its push says what became of it.
+#[test]
+fn what_was_not_sent_into_a_tree_that_is_gone_stays_in_the_queue() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&probe);
+    let label = |order: u64, taken_at: Option<u64>| {
+        let delta = format!(
+            r#"{{"t":"tag","id":"oak","born":"900:0:r_cccccccccccc","f":{{"label":["Oak {order}","1000:0:r_aaaaaaaaaaaa"]}}}}"#
+        );
+        entry(order, "tree/b_00000001", &delta, taken_at)
+    };
+    let outbox = format!(r#","outbox":[{},{}]"#, label(1, Some(3)), label(2, None));
+    host.request(&StepCall::seed_device(&johns(&outbox))).unwrap();
+    let tree = OpenScope::new(&ScopeRef::new("tree/b_00000001").unwrap()).unwrap();
+    host.request(&StepCall::subscribe(&tree)).unwrap();
+    pull(&mut host, 1);
+
+    let gone = r#"{"scope":"tree/b_00000001","kind":"gone"}"#.to_string();
+    hear(&mut host, 200, &answer("ep-1", &[gone]), 2);
+
+    assert_eq!(queue(&host), ["g2 ready"]);
+}
+
+// John Doe closed a tree with one change of his in it taken by the server and one that is still to be sent.
+#[test]
+fn what_was_not_sent_into_a_tree_that_was_closed_stays_in_the_queue() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&probe);
+    let label = |order: u64, taken_at: Option<u64>| {
+        let delta = format!(
+            r#"{{"t":"tag","id":"oak","born":"900:0:r_cccccccccccc","f":{{"label":["Oak {order}","1000:0:r_aaaaaaaaaaaa"]}}}}"#
+        );
+        entry(order, "tree/b_00000001", &delta, taken_at)
+    };
+    let outbox = format!(r#","outbox":[{},{}]"#, label(1, Some(3)), label(2, None));
+    host.request(&StepCall::seed_device(&johns(&outbox))).unwrap();
+    let tree = OpenScope::new(&ScopeRef::new("tree/b_00000001").unwrap()).unwrap();
+    host.request(&StepCall::subscribe(&tree)).unwrap();
+    assert_eq!(queue(&host), ["g1 acked", "g2 ready"]);
+
+    host.request(&StepCall::unsubscribe(&tree, starting_actor())).unwrap();
+
+    assert_eq!(queue(&host), ["g2 ready"]);
+}
+
+// Nobody was signed in as the pull went out, and John Doe signed in under the same replica before it was answered, or after. The answer was served to nobody, which says nothing of his credential: he is not paused, and all that is his is pulled, what nobody had pulled among it.
+#[test]
+fn what_nobody_asked_for_is_asked_for_again_for_the_person_who_signed_in() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mine = entry(1, "self/probe", &title("card0001", "Mine"), None).replace("John Doe", "anon");
+    let nobodys = r#"{"active":"rp_000000000000000000000000000000a1","replicas":[{
+        "meta":{"replica":"rp_000000000000000000000000000000a1","state":"anon","nextN":1,
+                "hlc":{"ms":1000,"counter":0},"hlcHigh":"1000:0:r_aaaaaaaaaaaa","admittedHigh":"0:0:","serverOffsetMs":0,
+                "offsetSamples":[],"serverEpoch":"ep-1","ackThrough":0,"authPaused":false},"outbox":["#;
+    let nobodys = json(&format!("{nobodys}{mine}]}}]}}"));
+    let tree = |id: &str| OpenScope::new(&ScopeRef::new(id).unwrap()).unwrap();
+    let served = answer("ep-1", &[page("tree/b_00000001", &[], 1, &[])]);
+    let served = served.replace(r#""as":"John Doe""#, r#""as":null"#);
+
+    for answered_before in [false, true] {
+        let mut host = MemoryHost::new(&probe);
+        host.request(&StepCall::seed_device(&nobodys)).unwrap();
+        host.request(&StepCall::subscribe(&tree("tree/b_00000001"))).unwrap();
+        assert_eq!(pull_wanted(&mut host, 1), ["tree/b_00000001"]);
+
+        if answered_before {
+            hear(&mut host, 200, &served, 2);
+        }
+        let sign_in = json(r#"{"account":"John Doe","decisions":{"probe":"add"}}"#);
+        let replica = ReplicaId::new("rp_000000000000000000000000000000b1").unwrap();
+        host.request(&StepCall::sign_in(&sign_in, &[replica])).unwrap();
+        if !answered_before {
+            hear(&mut host, 200, &served, 2);
+        }
+        host.request(&StepCall::subscribe(&tree("tree/b_00000002"))).unwrap();
+
+        assert_eq!(
+            pull_wanted(&mut host, 3),
+            [
+                "self/probe",
+                "tree/b_00000001",
+                "self/overlay/b_00000001",
+                "tree/b_00000002",
+                "self/overlay/b_00000002"
+            ]
+        );
+    }
+}
+
 // The server fails a tree each time it is asked for alone, and answers the rest. The command whose answer joined its record into that tree waits for five minutes and no longer.
 #[test]
 fn a_scope_whose_pulls_keep_failing_is_asked_for_alone_and_holds_what_waits_for_it_five_minutes() {
@@ -731,16 +915,16 @@ fn a_scope_whose_pulls_keep_failing_is_asked_for_alone_and_holds_what_waits_for_
         "writeTargets":[{"t":"board","from":"b_00000002","id":"b_00000001"}],
         "predictions":[{"scope":"tree/b_00000001","resultSeq":2,
                         "d":[{"t":"tag","id":"oak","born":"1000:0:r_aaaaaaaaaaaa","life":["alive","1000:0:r_aaaaaaaaaaaa"],"f":{"label":["Oak","1000:0:r_aaaaaaaaaaaa"]}}]}]}"#;
-    host.request(&StepCall::seed_device(&johns(&format!(
-        r#","outbox":[{command}]"#
-    ))))
-    .unwrap();
+    let label = r#"{"t":"tag","id":"elm","born":"900:0:r_cccccccccccc","f":{"label":["Elm","1000:0:r_aaaaaaaaaaaa"]}}"#;
+    let label = entry(2, "tree/b_00000001", label, Some(3));
+    let outbox = format!(r#","outbox":[{command},{label}]"#);
+    host.request(&StepCall::seed_device(&johns(&outbox))).unwrap();
     start(&mut host, true);
     hello(&mut host, 0);
 
     let mut mono = host.instance().pull_due().unwrap();
     let mut told = Vec::new();
-    while queue(&host) == ["g1 acked"] && mono < 1_000_000 {
+    while queue(&host) == ["g1 acked", "g2 acked"] && mono < 1_000_000 {
         let scopes = pull_wanted(&mut host, mono);
         let last = match scopes.contains(&"tree/b_00000001".to_string()) {
             true => {
@@ -760,11 +944,12 @@ fn a_scope_whose_pulls_keep_failing_is_asked_for_alone_and_holds_what_waits_for_
         told.iter().all(|scopes| *scopes == ["tree/b_00000001"]),
         "{told:?}"
     );
-    assert_eq!(queue(&host), Vec::<String>::new());
+    // What he wrote himself in that tree guessed nothing, and is still drawn until its row comes.
+    assert_eq!(queue(&host), ["g2 acked"]);
     assert!((300_000..700_000).contains(&mono), "{mono}");
 }
 
-// A host asks when the puller says so: not before the hello, at once after it, again after a while where a person is there, and never of itself where none is or the credential is gone.
+// A host asks when the puller says so: not before the hello, at once after it, again after a while where a person is there, and never of itself where none is, the credential is gone or the build is refused.
 #[test]
 fn the_next_pull_is_due_as_the_instance_says() {
     let probe = Replica::new(load_probe_registry().unwrap());
@@ -777,7 +962,10 @@ fn the_next_pull_is_due_as_the_instance_says() {
         let greeted = hello(&mut host, 10);
         pull_wanted(&mut host, 10);
         let out = host.instance().pull_due();
-        let body = answer("ep-1", &[page("self/probe", &[], 1, &[])]);
+        let body = match status {
+            426 => r#"{"error":"upgrade-required"}"#.to_string(),
+            _ => answer("ep-1", &[page("self/probe", &[], 1, &[])]),
+        };
         let last = hear(&mut host, status, &body, 100).pop().unwrap();
         ([started, greeted, out], last.next().pull())
     };
@@ -787,6 +975,7 @@ fn the_next_pull_is_due_as_the_instance_says() {
     assert_eq!(due(false, 200), (asked, None));
     assert_eq!(due(true, 500), (asked, Some(600)));
     assert_eq!(due(true, 401), (asked, None));
+    assert_eq!(due(true, 426), (asked, None));
 }
 
 // A person's words are in the rows a pull brings, and a server may say them where a word of its own belongs. However an answer is taken, no word of theirs is in what a host may log: the first frame of an outcome, an error's text, an event or telemetry.

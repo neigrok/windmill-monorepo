@@ -7,6 +7,7 @@ use sync_core::limits::{JOINED_PULL_FAULT, JOINED_PULL_GAP, PULL_FALLBACK};
 use sync_core::number::Number;
 
 use crate::instance::request_wait::RequestWait;
+use crate::model::replica_meta::Binding;
 
 // What became of one page of an answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,27 +130,27 @@ impl PullPlace {
     }
 }
 
-// A pull whose answer is still to come, or is being taken in: which replica it is of, by the store's handle of it, each scope with the cursor it was asked from, and what became of the pages so far.
+// A pull whose answer is still to come, or is being taken in: the binding it was asked under, each scope with the cursor it was asked from, and what became of the pages so far.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PullOut {
-    handle: Box<str>,
+    binding: Binding,
     asked: Vec<(ScopeRef, Option<Cursor>)>,
     place: PullPlace,
     outcomes: Vec<(ScopeRef, PageOutcome)>,
 }
 
 impl PullOut {
-    pub fn new(handle: &str, asked: Vec<(ScopeRef, Option<Cursor>)>) -> Self {
+    pub fn new(binding: Binding, asked: Vec<(ScopeRef, Option<Cursor>)>) -> Self {
         Self {
-            handle: handle.into(),
+            binding,
             asked,
             place: PullPlace::Unread,
             outcomes: Vec::new(),
         }
     }
 
-    pub fn handle(&self) -> &str {
-        &self.handle
+    pub fn binding(&self) -> &Binding {
+        &self.binding
     }
 
     pub fn asked(&self) -> &[(ScopeRef, Option<Cursor>)] {
@@ -191,7 +192,7 @@ impl PullOut {
         });
         ObjectBuilder::new()
             .json("asked", Json::Array(asked.collect()))
-            .str("handle", &self.handle)
+            .json("binding", self.binding.to_json())
             .json("outcomes", Json::Array(outcomes.collect()))
             .json("place", self.place.to_json())
             .object()
@@ -212,7 +213,7 @@ impl PullOut {
         });
 
         Some(Self {
-            handle: out.get("handle")?.as_str()?.into(),
+            binding: Binding::decode(out.get("binding")?)?,
             asked: asked.collect::<Option<Vec<_>>>()?,
             place: PullPlace::decode(out.get("place")?)?,
             outcomes: outcomes.collect::<Option<Vec<_>>>()?,
@@ -310,10 +311,10 @@ impl PullFaults {
     }
 }
 
-// The subscription set of a replica, by the store's handle of it, as it was last reconciled.
+// The subscription set of a binding, as it was last reconciled.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct FollowedSet {
-    handle: Box<str>,
+    binding: Binding,
     scopes: BTreeSet<ScopeRef>,
 }
 
@@ -440,10 +441,10 @@ impl Puller {
         self.wanting(scopes)
     }
 
-    // The puller of the replica that is active. What was wanted of another is no use to it, and the wait and the runs of faults were for that one's scopes. A pull that is out for that one is still to be answered.
-    pub fn of_replica(self, handle: &str) -> Self {
+    // The puller of the binding that stands. What was wanted under another is no use to it, be it another replica's or the same one's before its person signed in, and the wait and the runs of faults were for that one's scopes. A pull that is out for that one is still to be answered.
+    pub fn bound(self, binding: &Binding) -> Self {
         match &self.reconciled {
-            Some(reconciled) if &*reconciled.handle != handle => Self {
+            Some(reconciled) if reconciled.binding != *binding => Self {
                 out: self.out,
                 every: true,
                 ..Self::default()
@@ -452,8 +453,8 @@ impl Puller {
         }
     }
 
-    // The set of a replica as it is now. A pull that wanted every scope takes all of it, and any other what it wanted of it and what joined it since the last.
-    pub fn reconciled(self, handle: &str, set: &[ScopeRef]) -> Self {
+    // The set of a binding as it is now. A pull that wanted every scope takes all of it, and any other what it wanted of it and what joined it since the last.
+    pub fn reconciled(self, binding: Binding, set: &[ScopeRef]) -> Self {
         let before = self.reconciled.as_ref().map(|before| &before.scopes);
         let joins = |scope: &ScopeRef| before.is_none_or(|before| !before.contains(scope));
         let wanted: Vec<ScopeRef> = match self.every {
@@ -470,7 +471,7 @@ impl Puller {
             joined: false,
             wanted,
             reconciled: Some(FollowedSet {
-                handle: handle.into(),
+                binding,
                 scopes: set.iter().cloned().collect(),
             }),
             ..self
@@ -549,7 +550,7 @@ impl Puller {
             puller = puller.count("fallback", fallback);
         }
         if let Some(reconciled) = &self.reconciled {
-            let followed = ObjectBuilder::new().str("handle", &reconciled.handle);
+            let followed = ObjectBuilder::new().json("binding", reconciled.binding.to_json());
             let followed = followed.json("scopes", named(reconciled.scopes.iter().collect()));
             puller = puller.json("reconciled", followed.object());
         }
@@ -579,7 +580,7 @@ impl Puller {
         };
         let reconciled = match members.get("reconciled") {
             Some(reconciled) => Some(FollowedSet {
-                handle: reconciled.get("handle")?.as_str()?.into(),
+                binding: Binding::decode(reconciled.get("binding")?)?,
                 scopes: named(reconciled.get("scopes")?)?.into_iter().collect(),
             }),
             None => None,
@@ -609,10 +610,21 @@ impl Puller {
 
 #[cfg(test)]
 mod tests {
+    use sync_core::id::{AccountId, ReplicaId};
+
     use super::*;
+    use crate::store::key::Handle;
 
     fn scope(text: &str) -> ScopeRef {
         ScopeRef::new(text).unwrap()
+    }
+
+    fn johns() -> Binding {
+        let replica = ReplicaId::new("rp_000000000000000000000000000000b1").unwrap();
+        Binding::new(
+            Handle::new(&replica),
+            Some(AccountId::new("John Doe").unwrap()),
+        )
     }
 
     #[test]
@@ -622,7 +634,7 @@ mod tests {
             (scope("self/probe"), Some(cursor)),
             (scope("tree/b_00000001"), None),
         ];
-        let out = PullOut::new("first handle", asked);
+        let out = PullOut::new(johns(), asked);
         let halfway = PullPlace::Rows {
             page: 1,
             from: 64,
@@ -633,10 +645,7 @@ mod tests {
         let started = Puller::started();
         let followed = started
             .clone()
-            .reconciled(
-                "first handle",
-                &[scope("self/probe"), scope("tree/b_00000001")],
-            )
+            .reconciled(johns(), &[scope("self/probe"), scope("tree/b_00000001")])
             .sent(Some(out.clone()), &[scope("tree/b_00000002")]);
         let filling = followed.clone().with_out(Some(
             out.clone().with_outcome(&scope("self/probe"), PageOutcome::Applied).at(halfway),
@@ -669,10 +678,7 @@ mod tests {
     #[test]
     fn a_scope_that_awaits_its_board_is_wanted_again_once_the_server_took_something() {
         let puller = Puller::started()
-            .reconciled(
-                "first handle",
-                &[scope("self/probe"), scope("tree/b_00000001")],
-            )
+            .reconciled(johns(), &[scope("self/probe"), scope("tree/b_00000001")])
             .sent(None, &[scope("tree/b_00000001")]);
         assert_eq!(puller.wanted(), [scope("self/probe")]);
 

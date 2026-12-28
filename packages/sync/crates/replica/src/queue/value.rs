@@ -40,7 +40,7 @@ impl Queue {
         Self::select(reader, registry, &named, ending)
     }
 
-    // Each scope a replica's queue writes, once, off the search keys of the queue's index: however long the queue is, no entry of it is read. None where the walk is still to be loaded.
+    // Each scope a replica's queue writes, once, off the search keys of the queue's index: however long the queue is, no entry of it is decoded, though a store hands the bodies over with the keys. None where the walk is still to be loaded.
     pub(crate) fn read_written(
         reader: &mut SliceReader<'_>,
         handle: &Handle,

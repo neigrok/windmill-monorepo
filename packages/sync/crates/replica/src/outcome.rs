@@ -309,6 +309,7 @@ impl StoreChange {
         for (product, row_keys) in &later.rows {
             joined = row_keys.iter().fold(joined, |joined, key| joined.with_row(product, key));
         }
+        joined = later.scopes.iter().fold(joined, Self::with_scope);
         joined = later.entries.iter().fold(joined, Self::with_entry);
         later.notices.iter().fold(joined, Self::with_notice)
     }

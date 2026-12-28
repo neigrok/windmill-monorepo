@@ -120,10 +120,10 @@ impl PullResponse {
             return Ok(decided.with_instance(self.instance.clone().with_puller(puller)));
         }
 
-        // The replica a pull went for may be the active one no longer. An answer that was taken in already is heard again as one that nothing was asked for.
+        // The binding a pull went under may stand no longer: another replica is active, or its person signed in since. An answer that was taken in already is heard again as one that nothing was asked for.
         let active = replicas
             .active()
-            .filter(|meta| puller.out().is_none_or(|out| out.handle() == meta.handle().as_str()));
+            .filter(|meta| puller.out().is_none_or(|out| *out.binding() == meta.binding()));
         let Some(meta) = active else {
             let decided = Decided::new().with_answer(DecidedAnswer::Pulled(PullTaken::OfAnother));
             let puller = puller.with_out(None).wanting_every();
@@ -131,7 +131,7 @@ impl PullResponse {
         };
 
         let out = puller.out().cloned();
-        let out = out.unwrap_or_else(|| PullOut::new(meta.handle().as_str(), Vec::new()));
+        let out = out.unwrap_or_else(|| PullOut::new(meta.binding(), Vec::new()));
         let actor = self.instance.actor().get();
         let queue = Queue::new(Vec::new());
         let work = Work::new(registry, meta.clone(), &queue, actor, self.moment.wall());

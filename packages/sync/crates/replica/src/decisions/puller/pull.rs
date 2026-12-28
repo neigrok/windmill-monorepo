@@ -94,7 +94,7 @@ impl Pull {
 
         let puller = self.instance.puller().clone();
         let puller = match replicas.active() {
-            Some(meta) => puller.of_replica(meta.handle().as_str()),
+            Some(meta) => puller.bound(&meta.binding()),
             None => puller,
         };
         let nothing = |instance: Instance| {
@@ -129,7 +129,7 @@ impl Pull {
                 let reconciled =
                     Reconciled::read(reader, registry, meta.handle(), self.instance.open())?;
                 reconciled.apply(&mut work, reader)?;
-                puller.reconciled(meta.handle().as_str(), reconciled.set())
+                puller.reconciled(meta.binding(), reconciled.set())
             }
             (Asked::Wanted | Asked::Every, false) => puller,
         };
@@ -155,7 +155,7 @@ impl Pull {
             let scopes = Json::Array(scopes.collect());
             Canonical::new(&ObjectBuilder::new().json("scopes", scopes).object())
         });
-        let out = body.is_some().then(|| PullOut::new(meta.handle().as_str(), from));
+        let out = body.is_some().then(|| PullOut::new(meta.binding(), from));
         let waits = out.is_none();
         let puller = puller.sent(out, &awaiting);
         let puller = if waits {

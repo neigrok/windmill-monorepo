@@ -117,7 +117,7 @@ impl Reconcile {
         reconciled.apply(&mut work, reader)?;
 
         work.offload(batch);
-        let puller = instance.puller().clone().reconciled(meta.handle().as_str(), reconciled.set());
+        let puller = instance.puller().clone().reconciled(meta.binding(), reconciled.set());
         let decided = Decided::new().with_change(work.change()).with_next(next);
         Ok(decided.with_instance(instance.with_puller(puller)))
     }

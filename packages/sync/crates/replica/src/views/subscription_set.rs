@@ -120,7 +120,7 @@ impl SubscriptionSet {
             ReplicaState::Anon | ReplicaState::Dormant(_) => false,
         };
 
-        // What only a bound replica follows is asked of the store for it alone: the governing type's records in the product scope they live in, what is queued for them, and which scopes the queue writes, by its search keys alone. That scope and the queue may hold far more than them, so nothing of another type is read. A signed-out replica's queue only grows, and nothing of it is followed. All of it is asked for together with what the replica knows of scopes.
+        // What only a bound replica follows is asked of the store for it alone: the governing type's records in the product scope they live in, what is queued for them, and which scopes the queue writes, by its search keys, with no entry decoded. That scope and the queue may hold far more than them, so nothing of another type is read. A signed-out replica's queue only grows, and nothing of it is followed. All of it is asked for together with what the replica knows of scopes.
         let governor = registry.governor().filter(|_| bound);
         let governed = governor.and_then(|governor| {
             let product = registry.type_decl_by_id(governor).scope().product()?;
