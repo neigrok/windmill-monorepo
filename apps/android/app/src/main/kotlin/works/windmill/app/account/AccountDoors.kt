@@ -16,7 +16,18 @@ import works.windmill.system.ServiceRequest
 import works.windmill.system.Session
 
 // Why a door did not open. The server's own sentence is English alone, so the app has the words.
-enum class DoorRefusal { UnfinishedAddress, TooManyCodes, WrongCode, NewerAppAlone, NoAnswer }
+enum class DoorRefusal {
+    UnfinishedAddress,
+    TooManyCodes,
+    WrongCode,
+    NewerAppAlone,
+
+    // The server was reached, and cannot do it now.
+    NotNow,
+
+    // Nothing came back.
+    NoAnswer,
+}
 
 sealed interface CodeRequest {
     data object Sent : CodeRequest
@@ -43,7 +54,8 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
             400 -> CodeRequest.Refused(DoorRefusal.UnfinishedAddress)
             429 -> CodeRequest.Refused(DoorRefusal.TooManyCodes)
             426 -> CodeRequest.Refused(DoorRefusal.NewerAppAlone)
-            else -> CodeRequest.Refused(DoorRefusal.NoAnswer)
+            null -> CodeRequest.Refused(DoorRefusal.NoAnswer)
+            else -> CodeRequest.Refused(DoorRefusal.NotNow)
         }
     }
 
@@ -53,11 +65,12 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
         val answer = post(ApiOperation.VERIFY_CODE, "/v1/auth/verify-code", typed.toString())
 
         val told = when (answer?.status) {
-            200 -> session(answer)?.let(CodeAnswer::SignedIn) ?: CodeAnswer.Refused(DoorRefusal.NoAnswer)
+            200 -> session(answer)?.let(CodeAnswer::SignedIn) ?: CodeAnswer.Refused(DoorRefusal.NotNow)
             400, 410 -> CodeAnswer.Refused(DoorRefusal.WrongCode)
             429 -> CodeAnswer.Refused(DoorRefusal.TooManyCodes)
             426 -> CodeAnswer.Refused(DoorRefusal.NewerAppAlone)
-            else -> CodeAnswer.Refused(DoorRefusal.NoAnswer)
+            null -> CodeAnswer.Refused(DoorRefusal.NoAnswer)
+            else -> CodeAnswer.Refused(DoorRefusal.NotNow)
         }
         if (told is CodeAnswer.Refused) tell(AppEvent.AuthSignedIn(SignInOutcome.FAILED))
         return told

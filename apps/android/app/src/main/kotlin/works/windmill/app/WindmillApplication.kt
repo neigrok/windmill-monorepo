@@ -6,7 +6,10 @@ import java.io.File
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.SignInKeeper
+import works.windmill.app.account.Whose
 import works.windmill.app.events.EventKeeper
 import works.windmill.app.outside.NoticeKeeper
 import works.windmill.app.outside.Outside
@@ -19,6 +22,7 @@ import works.windmill.core.Heard
 import works.windmill.core.LaneName
 import works.windmill.core.Report
 import works.windmill.core.maxPageBytes
+import works.windmill.shell.SignInOffer
 import works.windmill.system.KeystoreSeal
 import works.windmill.system.NetworkWatch
 import works.windmill.system.OkHttpNetwork
@@ -35,9 +39,6 @@ class WindmillApplication : Application() {
     val journal = JournalKeeper(StoredJournal(phone), scope) { maxPageBytes().toInt() }
     val notice = NoticeKeeper(phone, phoneFile)
     val outside = Outside(this, LibraryRules, notice, phone::now)
-    val gym = GymKeeper(StoredGym(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope)
-    val outsideActs = OutsideActs(gym, outside, notice)
-    val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 
     private val network = OkHttpNetwork(BuildConfig.SERVICES)
     private val vault = SessionVault({ File(noBackupFilesDir, "sessions") }, KeystoreSeal("sessions")) { fault -> failures.send(told(fault)) }
@@ -49,6 +50,12 @@ class WindmillApplication : Application() {
     )
     val events = EventKeeper(phone, network, vault, build, scope)
     val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, events::tell, scope)
+    val signIn = SignInKeeper(AccountDoors(network, events::tell), account, events::tell, scope)
+
+    val gym = GymKeeper(StoredGym(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
+    val outsideActs = OutsideActs(gym, outside, notice)
+    val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
+
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
 
     override fun onCreate() {
@@ -71,9 +78,13 @@ class WindmillApplication : Application() {
             this,
             onBack = {
                 hear(Heard.NetworkBack)
+                signIn.hearNetwork(isThere = true)
                 account.endSessions()
             },
-            onGone = { hear(Heard.NetworkGone) },
+            onGone = {
+                hear(Heard.NetworkGone)
+                signIn.hearNetwork(isThere = false)
+            },
         )
         registerActivityLifecycleCallbacks(
             FrontWatch(
@@ -90,6 +101,12 @@ class WindmillApplication : Application() {
                 },
             ),
         )
+    }
+
+    // Whoever is signed in keeps it already.
+    private fun wayToKeep(): (() -> Unit)? = when (account.whose) {
+        Whose.Phones, null -> ({ signIn.offer(SignInOffer.KeepLog) })
+        is Whose.Persons -> null
     }
 
     private suspend fun readAgain(lane: LaneName) = when (lane) {

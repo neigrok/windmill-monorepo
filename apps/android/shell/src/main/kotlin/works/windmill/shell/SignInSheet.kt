@@ -2,7 +2,6 @@ package works.windmill.shell
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -70,26 +69,23 @@ internal fun Offer(offer: SignInOffer, isOffline: Boolean, onEmail: () -> Unit) 
             style = MaterialTheme.typography.bodyLarge,
         )
         EmailDoor(ButtonSize.Large, isOffline, onEmail)
-    }
-}
-
-// The way in by email. It rests while there is no connection, and says so under itself.
-@Composable
-internal fun EmailDoor(size: ButtonSize, isOffline: Boolean, onEmail: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Space.close)) {
-        Button(
-            stringResource(R.string.continue_with_email),
-            onEmail,
-            Modifier.fillMaxWidth(),
-            size = size,
-            state = if (isOffline) ButtonState.Disabled else ButtonState.Enabled,
-        )
         if (isOffline) {
             Text(
                 stringResource(R.string.sign_in_needs_connection),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Modifier.padding(top = Space.close),
+                color = quiet,
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
     }
 }
+
+// The way in by email. It rests while there is no connection, and whoever shows it says why.
+@Composable
+internal fun EmailDoor(size: ButtonSize, isOffline: Boolean, onEmail: () -> Unit) = Button(
+    stringResource(R.string.continue_with_email),
+    onEmail,
+    Modifier.fillMaxWidth(),
+    size = size,
+    state = if (isOffline) ButtonState.Disabled else ButtonState.Enabled,
+)

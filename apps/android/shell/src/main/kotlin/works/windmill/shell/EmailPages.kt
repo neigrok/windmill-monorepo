@@ -63,7 +63,7 @@ enum class SignInRefusal(@StringRes internal val words: Int) {
     WrongCode(R.string.code_refused),
     TooManyCodes(R.string.codes_in_a_row),
     NoConnection(R.string.sign_in_needs_connection_work),
-    ServerFault(R.string.sign_in_not_now),
+    NotNow(R.string.sign_in_not_now),
     NewerAppAlone(R.string.update_to_sign_in),
 
     // The phone could not write down who signed in.

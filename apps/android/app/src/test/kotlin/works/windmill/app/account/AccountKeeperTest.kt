@@ -300,7 +300,7 @@ class AccountKeeperTest {
 
         app.writes("Small task")
         app.signsIn("John Doe")
-        app.account.turnAway("John Doe")
+        app.account.turnAway()
         app.rests()
         app.signsIn("John Doe")
         app.account.answer(JoinChoice.ADD)

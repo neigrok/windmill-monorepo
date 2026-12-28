@@ -27,22 +27,28 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import works.windmill.design.R as Design
+import works.windmill.design.acts.ButtonSize
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.TopBar
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuChoice
+import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowGap
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
+import works.windmill.design.rows.SectionHead
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
@@ -61,15 +67,42 @@ enum class Appearance(@StringRes internal val words: Int) {
         }
 }
 
-// What is the person's and belongs to no room. A row comes with the step that gives it something to do. `kept` counts
-// what this phone alone holds for a person who has not signed in.
+// Whose rooms these are. `kept` counts what this phone alone holds, and there is a way to sign in once the app has one.
+sealed interface Owner {
+    class Phone(val kept: String? = null, val onEmail: (() -> Unit)? = null) : Owner
+
+    class Person(val name: String, val email: String) : Owner
+}
+
+// Why a sign-in stands before its end. The server did not answer, serves a newer app alone, or does not know the person
+// any more, or the phone could not read its own files.
+enum class SignInStand(@StringRes internal val words: Int) {
+    NoConnection(R.string.sign_in_needs_connection_work),
+    NoAnswer(R.string.sign_in_not_now),
+    NewerAppAlone(R.string.update_finishes_sign_in),
+    Refused(R.string.sign_in_not_now),
+    Unread(R.string.account_unread),
+}
+
+// A sign-in that is not whole yet, and what its person can do about it.
+class UnfinishedSignIn(
+    val stand: SignInStand,
+    val isUnderWay: Boolean,
+    val onTryAgain: () -> Unit,
+    val onSignInAgain: () -> Unit,
+    val onCancel: () -> Unit,
+)
+
+// What is the person's and belongs to no room. A row comes with the step that gives it something to do.
 @Composable
 fun YouPage(
     appearance: Appearance,
     onAppearance: (Appearance) -> Unit,
     onAbout: () -> Unit,
     onBack: () -> Unit,
-    kept: String? = null,
+    owner: Owner = Owner.Phone(),
+    isOffline: Boolean = false,
+    unfinished: UnfinishedSignIn? = null,
 ) {
     Scaffold(topBar = { TopBar(stringResource(R.string.you), lead = { BackButton(onBack) }) }) { bars ->
         Column(
@@ -83,7 +116,11 @@ fun YouPage(
                 .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(Space.group),
         ) {
-            ThisPhone(kept)
+            unfinished?.let { FinishSigningIn(it) }
+            when (owner) {
+                is Owner.Phone -> ThisPhone(owner, isOffline)
+                is Owner.Person -> Person(owner)
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
                 AppearanceRow(appearance, onAppearance)
@@ -98,52 +135,109 @@ fun YouPage(
     }
 }
 
-// Whose rooms these are, as long as nobody has signed in: the phone's. In large text its picture goes, and the words
-// have the whole width.
+// One that waits for a newer app has nothing to try, and one whose person is not known any more begins anew.
 @Composable
-private fun ThisPhone(kept: String?) {
-    val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
-    val title = when {
-        kept == null -> R.string.not_signed_in
-        tablet -> R.string.only_on_this_device
-        else -> R.string.only_on_this_phone
+private fun FinishSigningIn(unfinished: UnfinishedSignIn) {
+    val stand = unfinished.stand
+    val said = if (unfinished.isUnderWay) R.string.signing_in else stand.words
+    val again = when (stand) {
+        SignInStand.NoConnection, SignInStand.NoAnswer, SignInStand.Unread -> Design.string.try_again to unfinished.onTryAgain
+        SignInStand.Refused -> R.string.sign_in_again to unfinished.onSignInAgain
+        SignInStand.NewerAppAlone -> null
     }
+
+    Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
+        SectionHead(stringResource(R.string.finish_signing_in), voice = HeadVoice.Quiet)
+        ListRow(RowPlace.Top) {
+            Text(
+                stringResource(said),
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        if (again != null && !unfinished.isUnderWay) {
+            ActRow(again.first, MaterialTheme.colorScheme.primary, RowPlace.Middle, again.second)
+        }
+        ActRow(R.string.cancel_sign_in, MaterialTheme.colorScheme.error, RowPlace.Bottom, unfinished.onCancel)
+    }
+}
+
+@Composable
+private fun ActRow(@StringRes words: Int, ink: Color, place: RowPlace, onTap: () -> Unit) {
+    ListRow(place, acts = RowActs(onTap)) {
+        Text(stringResource(words), color = ink, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+// Some have no name at the server, and are known by their address alone.
+@Composable
+private fun Person(person: Owner.Person) {
+    val words = if (person.name.isBlank()) RowWords(person.email) else RowWords(person.name, second = person.email)
+
+    ListRow(words)
+}
+
+// The rooms are the phone's as long as nobody has signed in. In large text its picture goes, and the words have the
+// whole width.
+@Composable
+private fun ThisPhone(phone: Owner.Phone, isOffline: Boolean) {
+    val onEmail = phone.onEmail
+
+    Column(verticalArrangement = Arrangement.spacedBy(Space.close)) {
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Column(Modifier.padding(horizontal = Space.side, vertical = Space.line), Arrangement.spacedBy(Space.close)) {
+                PhoneItself(phone.kept)
+                if (onEmail != null) EmailDoor(ButtonSize.Small, isOffline, onEmail)
+            }
+        }
+        if (onEmail != null && isOffline) {
+            Text(
+                stringResource(R.string.sign_in_needs_connection),
+                Modifier.padding(horizontal = Space.side),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PhoneItself(kept: String?) {
+    val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
     val picture = if (tablet) Design.drawable.tablet_android else Design.drawable.smartphone
 
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .semantics(mergeDescendants = true) { }
-                .padding(horizontal = Space.side, vertical = Space.line)
-                .heightIn(min = 48.dp),
-            horizontalArrangement = Arrangement.spacedBy(Space.side),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (!largeText) {
-                Box(Modifier.size(48.dp), Alignment.Center) {
-                    Icon(
-                        painterResource(picture),
-                        contentDescription = null,
-                        Modifier.size(40.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            Column {
-                Text(
-                    stringResource(title),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.titleMedium,
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) { }
+            .heightIn(min = 48.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.side),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (!largeText) {
+            Box(Modifier.size(48.dp), Alignment.Center) {
+                Icon(
+                    painterResource(picture),
+                    contentDescription = null,
+                    Modifier.size(40.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                kept?.let {
-                    Text(
-                        it,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
+            }
+        }
+
+        Column {
+            Text(
+                stringResource(if (kept == null) R.string.not_signed_in else R.string.only_on_this_phone),
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            kept?.let {
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
         }
     }

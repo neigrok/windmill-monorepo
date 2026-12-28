@@ -32,6 +32,7 @@ class GymKeeper(
     weightLimits: () -> WeightLimits,
     outside: GymOutside,
     private val scope: CoroutineScope,
+    private val onKeep: () -> (() -> Unit)? = { null },
 ) : ProgramStore, ProgramRules by rules {
     private val newest = NewestGym(store, outside)
     private val workouts = WorkoutKeeper(newest, workoutRules)
@@ -39,10 +40,10 @@ class GymKeeper(
     private val workoutWork = WorkoutWork(workouts, scope)
     private val logWork = LogWork(LogKeeper(newest, weightLimits), scope)
 
-    // None until the gym is read for the first time. Nobody can sign in yet, so nothing leads to an account.
+    // None until the gym is read for the first time. `onKeep` leads to an account for as long as nobody is signed in.
     val gym: Gym? by derivedStateOf {
         newest.moment?.let { now ->
-            val workouts = Workouts(newest.workout, workoutWork, newest.isWorkoutRead, onKeep = null)
+            val workouts = Workouts(newest.workout, workoutWork, newest.isWorkoutRead, onKeep())
             Gym(now.program, work, workouts, Logs(newest.log, logWork))
         }
     }
