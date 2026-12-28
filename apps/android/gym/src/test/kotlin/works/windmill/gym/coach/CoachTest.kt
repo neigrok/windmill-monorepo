@@ -77,7 +77,7 @@ class CoachTest {
         ),
         steps = mapOf(
             "a1" to listOf(
-                ReadStep(Ability.ListRoutines, StepDetail.Routines(listOf("Legs"))),
+                ReadStep(Ability.ListRoutines, StepDetail.Routines(listOf("Legs", "Arms"))),
                 ReadStep(Ability.ListNotes, StepDetail.Notes(2)),
             ),
         ),
@@ -258,7 +258,7 @@ class CoachTest {
     }
 
     @Test
-    fun `a held answer can be selected, until Back leaves it as it was`() = inTalk {
+    fun `a held answer can be selected once it is whole, until Back leaves it as it was`() = inTalk {
         onNodeWithText("Big answer").performTouchInput { longClick() }
         waitForIdle()
         assertGone("Report answer")
@@ -268,6 +268,10 @@ class CoachTest {
         goBack()
         assertShows("Small answer")
         onAllNodes(hasCustomAction("Select text")).assertCountEquals(3)
+
+        talks.tell("big", answer("a2", "Small answer", "2030-06-15T10:20:10", Standing.Working(latest = null)))
+        waitForIdle()
+        onAllNodes(hasCustomAction("Select text")).assertCountEquals(2)
     }
 
     private fun hasCustomAction(words: String) = SemanticsMatcher("can $words") { node ->
@@ -279,7 +283,7 @@ class CoachTest {
         tap("Read 4 workouts · 2 weeks")
         assertShows("What Coach read")
         assertShows("Read your program")
-        assertShows("Legs")
+        assertShows("Legs · Arms")
         assertShows("Read your notes")
         assertShows("2 notes")
 
