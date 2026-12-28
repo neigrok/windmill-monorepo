@@ -40,7 +40,8 @@ The check of `draft_step` (§6.2) is built on both domains, which claim its vect
 New step form has a composer (§8).
 On Android (`packages/device/crates/roadmap/src/coach/`) the abilities but `propose_roadmap_change`, the turn's records, the
 chat's drafts and the engine's profile stand in the library over the phone's store, and claim the same vectors. No screen
-asks a turn yet, proposals are not built, and nothing there undoes a write (§15.1).
+asks a turn yet, and proposals are not built. As on the iPhone, there is no Undo there of a write or of an Apply; a receipt
+whose write was undone on the web is to read *Undone* there too (§6).
 On the web a turn runs for everyone, signed in and signed out: the page's Coach (`web/src/products/roadmap/coach/roadmapCoach.js`)
 runs it on the Coach engine with roadmap's profile and host over the room's standing roadmap,
 each direct write through the room's doors with its receipt and its Undo's fate, each proposal minted, a turn a closed tab
@@ -1073,12 +1074,10 @@ states them. This document's own:
 
 ### §15.1 Open
 
-- **What an Undo of Coach's write needs on Android.** An Undo restores what stood before the write, which Android's sync
-  client does not answer yet (`requestInverse`). Nothing is stored for it today. Proposed, to be decided once the client has
-  it: a `localOnly` row `coachUndo:<turnId>:<receipt's index>`, written in the write's own commit, which holds the gesture's
-  id and the recipe that `undo.json` names for the act, by ids and stamps and without the words that were replaced. It goes
-  when the Undo is taken or its time in the room has passed, and at the next start at the latest. It would be a new row kind
-  in the registry that every client reads.
+- **What a held delete takes at once.** The engine holds a delete for nine seconds before it sends it, yet a conversation's
+  photos (§9) and a roadmap's or a step's unsaved step drafts ([Roadmap on iOS](roadmap-ios.md) §3) go from the device at
+  once. Only the web can take a delete back, so only there can a photo be lost that way. It has to be settled, for all
+  clients together, before a phone shows an Undo of a delete.
 
 The four states the design's first boards did not draw are each drawn and ✅ Ready for dev (owner, 2026-11-24): on
 the Roadmap Coach page, section 10 (10.1 a reader's Coach on the web, 10.2 a card applied and then undone, 10.3 a
