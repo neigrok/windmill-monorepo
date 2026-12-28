@@ -42,8 +42,8 @@ class OkHttpNetworkTest {
         assertEquals("Big task", answer?.body?.decodeToString())
         val expected = """
             POST /journal/v1/sync/push HTTP/1.1
-            Sync-Schema: 17
             Authorization: Bearer John-Doe
+            Sync-Schema: 17
             Content-Type: application/json
             Content-Length: 11
             Host: 127.0.0.1:${server.localPort}
