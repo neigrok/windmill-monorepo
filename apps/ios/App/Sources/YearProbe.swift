@@ -127,13 +127,14 @@ import UIKit
     model.openRoom(.journal)
     // Tonight's echo leads to the year's first page.
     if value("echo") != nil {
-      let today = model.journal.today, first = today.adding(days: 1 - days)
-      let match = JournalEchoMatch(day: first.text, text: "Earlier page \(days - 1).", isSelf: true, source: "typed", useful: false, occurrenceHint: 0)
-      let response = JournalEchoResponse(pages: [JournalEchoPage(day: today.text, matches: [match])] + (value("echo") == "earlier" ? [JournalEchoPage(day: today.adding(days: -1).text, matches: [match])] : []), pagesWritten: days, floorWaived: false, firstEchoEver: false)
+      let way = (value("echo") ?? "").split(separator: "-").compactMap { Int($0) }, today = model.journal.today, back = way.count == 2 ? way[1] : days - 1, first = today.adding(days: -back)
+      if way.count == 2 { aim = (first.text, "The passage of page \(back).") }
+      let match = JournalEchoMatch(day: first.text, text: aim?.text ?? "Earlier page \(back).", isSelf: true, source: "typed", useful: false, occurrenceHint: 0)
+      let response = JournalEchoResponse(pages: [JournalEchoPage(day: today.text, matches: [match])] + (value("echo") == "yes" ? [] : [JournalEchoPage(day: today.adding(days: -(way.first ?? 1)).text, matches: [match])]), pagesWritten: days, floorWaived: false, firstEchoEver: false)
       model.journal.echoes = JournalEchoes(service: JournalEchoFixtureService(response: response), preferences: model.preferences, telemetry: model.telemetry)
       model.refresh()
       say("ECHO \(today.text) \(first.text)")
-      say("EARLIER \(today.adding(days: -1).text) \(first.text)")
+      say("EARLIER \(today.adding(days: -(way.first ?? 1)).text) \(first.text)")
     }
     meter()
     if value("film") != nil { film.begin(model) }
@@ -154,7 +155,7 @@ import UIKit
                  "I read two chapters before sleep. "]
     var length = 0
     for offset in (value("blank") == nil ? 0 : 1)..<days {
-      let body = !uneven.isEmpty ? "Earlier page \(offset)." + String(repeating: " Then it rained for an hour.", count: uneven[offset % uneven.count]) : (0..<parts).map { part in (0..<3).map { lines[(offset * 3 + part * 2 + $0) % lines.count] }.joined() }.joined(separator: "\n\n")
+      let body = !uneven.isEmpty ? "Earlier page \(offset)." + String(repeating: " Then it rained for an hour.", count: uneven[offset % uneven.count] / 2) + (value("echo")?.hasPrefix("to-") == true ? " The passage of page \(offset)." : "") + String(repeating: " Then it rained for an hour.", count: uneven[offset % uneven.count] - uneven[offset % uneven.count] / 2) : (0..<parts).map { part in (0..<3).map { lines[(offset * 3 + part * 2 + $0) % lines.count] }.joined() }.joined(separator: "\n\n")
       let saved = try runtime.journalRunner(daysAgo: offset).run(SavePage(day: model.journal.today.adding(days: -offset), document: PageDocument(body: body), typedOver: PageDocument()))
       guard saved.refusal == nil else { throw AppFailure(message: "page \(offset) refused") }
       length += body.count
@@ -297,7 +298,53 @@ import UIKit
   // What covers the canvas's foot, where the keyboard's upper edge is and where the canvas stands, each time one of them is another, for
   // fifteen seconds from the moment an echo's sheet opens.
   static var covered = { "" }
-  static func asksForEcho() { say("COVERED the echo is asked for at \(Int(now())): \(covered())") }
+  static func asksForEcho() { say("COVERED the echo is asked for at \(Int(now())): \(covered())"); follows(aim) }
+  static var aim: (day: String, text: String)?
+  static var askedAt = 0.0
+  static weak var aimed: UIScrollView?
+  static func wayIsOver() { tellsCover("the way is over") }
+  static func tellsCover(_ what: String) {
+    if let aimed { say("PLACE \(what): \(Int(now() - askedAt)) ms, \(Int(aimed.adjustedContentInset.bottom)) at the foot, the canvas at \(Int(aimed.contentOffset.y))") }
+  }
+  // Every frame for seven seconds from the moment an echo is asked for: what is covered, where the canvas stands, where on the screen the
+  // passage's first line is and where the sheet's upper edge.
+  static func follows(_ aim: (day: String, text: String)?) {
+    guard let aim, let window, let scroll = all(in: window, { $0 is UIScrollView && !($0 is UITextView) }).compactMap({ $0 as? UIScrollView }).max(by: { $0.contentSize.height < $1.contentSize.height }) else { return }
+    struct Seen { let at: Int; let top, foot, stands, sheet: CGFloat; let line: CGRect? }
+    func line() -> CGRect? {
+      guard let page = all(in: window, { $0 is UITextView && $0.accessibilityIdentifier == "journal-body-\(aim.day)" }).first as? UITextView else { return nil }
+      let words = (page.text as NSString).range(of: aim.text)
+      guard words.location != NSNotFound, let start = page.position(from: page.beginningOfDocument, offset: words.location), let end = page.position(from: start, offset: 1),
+            let one = page.textRange(from: start, to: end) else { return nil }
+      return page.convert(page.firstRect(for: one), to: window)
+    }
+    func look(_ at: Double) -> Seen {
+      var above = window.rootViewController
+      while let next = above?.presentedViewController { above = next }
+      let sheet = above === window.rootViewController ? window.bounds.height : above?.view.map { $0.convert($0.bounds, to: window).minY } ?? -1
+      return Seen(at: Int(at), top: scroll.adjustedContentInset.top, foot: scroll.adjustedContentInset.bottom, stands: scroll.contentOffset.y, sheet: sheet, line: line())
+    }
+    func told(_ seen: Seen) -> String {
+      "\(seen.at) ms, \(Int(seen.foot)) at the foot, the sheet from \(Int(seen.sheet)), the canvas at \(Int(seen.stands)), the line \(seen.line.map { "from \(Int($0.minY)) to \(Int($0.maxY))" } ?? "not mounted")"
+    }
+    let from = now()
+    askedAt = from; aimed = scroll
+    var seen = [look(0)]
+    Task {
+      await Ticks.run { let at = now() - from; seen.append(look(at)); return at < 7_000 }
+      let moves = seen.indices.dropFirst().filter { abs(seen[$0].stands - seen[$0 - 1].stands) >= 1 }
+      say("PLACE asked: " + told(seen[0]))
+      if let first = moves.first, let last = moves.last {
+        say("PLACE sets out, the frame before: " + told(seen[first - 1])); say("PLACE sets out: " + told(seen[first])); say("PLACE arrives: " + told(seen[last]))
+        say("PLACE \(moves.count) frames moved, the longest step \(Int(moves.map { abs(seen[$0].stands - seen[$0 - 1].stands) }.max() ?? 0))")
+      }
+      for at in seen.indices.dropFirst() where seen[at].foot != seen[at - 1].foot || seen[at].top != seen[at - 1].top { say("PLACE another cover: " + told(seen[at])) }
+      let rest = seen[seen.count - 1], free = (rest.top, min(rest.sheet, window.bounds.height - rest.foot))
+      say("PLACE at rest: " + told(rest))
+      guard let line = rest.line else { return say("PLACE ends, NO LINE") }
+      say(String(format: "PLACE ends, free from %.1f to %.1f, its middle %.1f, the line's middle %.1f, off by %.1f, a line's height %.1f, %@", free.0, free.1, (free.0 + free.1) / 2, line.midY, line.midY - (free.0 + free.1) / 2, line.height, line.minY >= free.0 && line.maxY <= free.1 ? "whole" : "NOT WHOLE"))
+    }
+  }
   static func covers() {
     guard let window, let scroll = all(in: window, { $0 is UIScrollView && !($0 is UITextView) }).compactMap({ $0 as? UIScrollView }).max(by: { $0.contentSize.height < $1.contentSize.height }) else { return }
     let from = now(), guide = window.keyboardLayoutGuide
@@ -457,7 +504,7 @@ import UIKit
     scroll.contentOffset.y = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
     lift.append("PUT:\(Int(scroll.contentOffset.y))" + how(scroll))
   }
-  static func cuts(_ scroll: UIScrollView, _ glides: Bool) { lift.append((glides ? "CUT-glide" : "CUT") + how(scroll)) }
+  static func cuts(_ scroll: UIScrollView, _ glides: Bool) { tellsCover(glides ? "the glide's last step" : "the cut is made"); lift.append((glides ? "CUT-glide" : "CUT") + how(scroll)) }
   static func all(in view: UIView, _ met: (UIView) -> Bool) -> [UIView] { (met(view) ? [view] : []) + view.subviews.flatMap { all(in: $0, met) } }
   static var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
 }

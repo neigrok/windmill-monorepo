@@ -1,11 +1,11 @@
-name: iOS probe, an echo asked for while someone writes
+name: iOS probe, where an echo's passage stands
 
 # THROWAWAY, on a branch that is never merged: the journal's canvas with every page in its place and only the near ones views, beside 1.0's
 # own room (its stack, its ways, its text views), on iOS 27.2, 26.5 and 18.6. The app is built once, with the iOS 27 SDK.
 
 on:
   push:
-    branches: ['try/journal-lift']
+    branches: ['try/journal-passage']
 
 permissions:
   contents: read
@@ -71,7 +71,8 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "18.6 and 26.5, an echo while writing", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: small, limit: 200, artifact: combo-writing }
+          - { name: "18.6, passages", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: passages, limit: 130, artifact: passages-18 }
+          - { name: "26.5, passages", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: passages, limit: 130, artifact: passages-26 }
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -106,7 +107,6 @@ jobs:
           tar -C "$RUNNER_TEMP/hosted/Build/Products" -xzf "$RUNNER_TEMP/handoff/pages.tgz"; rm "$RUNNER_TEMP/handoff/pages.tgz"
           if [ "${{ matrix.xcode }}" != 27.3 ]; then tar -C "$RUNNER_TEMP/hosted/Build/Products/Debug-iphonesimulator" -xzf "$RUNNER_TEMP/handoff/library.tgz"; fi
           phone=$(xcrun simctl create "Pages" "com.apple.CoreSimulator.SimDeviceType.${{ matrix.phone }}" "com.apple.CoreSimulator.SimRuntime.${{ matrix.system }}")
-          echo "$phone" > "$RUNNER_TEMP/phone"
           (cd Tools && python3 -c '
           import sys
           from pathlib import Path
@@ -133,12 +133,23 @@ jobs:
             began "\$1" || echo "\$1 NEVER RAN" >> "$RUNNER_TEMP/cut-off"
           }
           began() { grep -aqE "Test Case .* started|Test run started" "$OUT/\$1.log"; }
+          # The numbers of the phone's SpringBoard and backboardd, one line each time one of them is another, with the time.
+          lives() {
+            before=; while sleep 5; do
+              now=\$(xcrun simctl spawn "$phone" launchctl list 2> /dev/null | awk '/com.apple.SpringBoard\$|com.apple.backboardd\$/ {printf "%s %s  ", \$3, \$1}')
+              [ "\$now" = "\$before" ] || echo "\$(date +%T) \$now" >> "$OUT/\$1-phone.txt"; before=\$now
+            done
+          }
           ask() {
             case "\$4" in WindmillTests*) from=hosted ;; *) from=build ;; esac
             film=; case "\$4" in *YearProbeTests*) ;; *) xcrun simctl io "$phone" recordVideo --codec h264 --force "$OUT/\$1.mp4" > /dev/null 2>&1 & film=\$! ;; esac
+            lives=; case "\$4" in WindmillTests*|*YearProbeTests*) ;; *) lives "\$1" & lives=\$! ;; esac
             TEST_RUNNER_WM_PROBE="\$3" perl -e 'alarm shift; exec @ARGV' \$2 xcodebuild test-without-building -xctestrun "\$(ls "$RUNNER_TEMP/\$from/Build/Products/"*.xctestrun)" \
               -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage \${LANGUAGE:-en} -testRegion \${REGION:-US} -resultBundlePath "$RUNNER_TEMP/\$1.xcresult" \$(printf -- '-only-testing:%s ' \$4) > "$OUT/\$1.log" 2>&1 && code=0 || code=\$?
             [ -z "\$film" ] || { kill -INT \$film || true; wait \$film || true; }
+            [ -z "\$lives" ] || { kill \$lives || true; wait \$lives 2> /dev/null || true; }
+            [ \$code = 0 ] || [ \$from = hosted ] || { xcrun simctl spawn "$phone" log show --last 10m --style compact --predicate 'process IN {"SpringBoard", "backboardd", "runningboardd", "Windmill"}' 2> /dev/null | tail -c 4000000 > "$OUT/\$1-phone.log" || true; }
+            [ \$(sort -u "$OUT/\$1-phone.txt" 2> /dev/null | wc -l) -le 2 ] || { echo "\$1: a process of the phone's own is another"; cat "$OUT/\$1-phone.txt"; }
             case "\$4" in *PagesProbeTests/test[FCWEI]*) ;; *) rm -f "$OUT/\$1.mp4" ;; esac
             echo "== \$1 ends with \$code"
             case "\$1 \$code" in *" 142"|canvas-tests\ [1-9]*|rooms-*\ [1-9]*) echo "\$1 ended with \$code" >> "$RUNNER_TEMP/cut-off" ;; esac
@@ -148,67 +159,10 @@ jobs:
           }
           EOF
 
-      - name: "18.6: the hold's test, its reds, the old order, and an echo opened from the keyboard"
+      - name: An echo opened to a passage in the middle of the journal, 1.0's room and the new one by turns
         run: |
           source "$RUNNER_TEMP/walk.sh"
-          one="WindmillTests/JournalCanvasTests/aWayEndsAFingersHold()"
-          for time in 1 2; do walk w18-hold-$time 600 "days=3" "$one"; done
-          for red in writing held off phase; do walk w18-$red 600 "wrong=$red" "$one"; done
-          walk w18-echo 2400 "rounds=3 motion=on" WindmillUITests/PagesProbeTests/testEchoWhileWriting
-
-      - name: The first phone goes, one with 26.5 comes
-        timeout-minutes: 45
-        run: |
-          xcrun simctl shutdown "$(cat "$RUNNER_TEMP/phone")"
-          phone=$(xcrun simctl create "Pages" "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro" "com.apple.CoreSimulator.SimRuntime.iOS-26-5")
-          (cd Tools && python3 -c '
-          import sys
-          from pathlib import Path
-          from prepare_simulator import prepare
-          prepare(sys.argv[1], Path.home() / "Library/Developer/CoreSimulator/Devices")' "$phone") || { echo "NOT prepared, booted plainly"; xcrun simctl bootstatus "$phone" -b > /dev/null; }
-          xcrun simctl spawn "$phone" defaults write NSGlobalDomain KeyboardContinuousPathEnabled -bool false
-          xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
-          # The keyboard on the screen, as people have it, and not the bar a Mac's own keyboard leaves of it.
-          xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool false
-          start=$SECONDS
-          until perl -e 'alarm shift; exec @ARGV' 90 xcrun simctl launch "$phone" com.apple.Preferences > /dev/null 2>&1 || [ $((SECONDS - start)) -ge 900 ]; do sleep 10; done
-          echo "the phone opens Settings after $((SECONDS - start)) s"
-          xcrun simctl terminate "$phone" com.apple.Preferences || true
-          until load=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$load" -lt 20 ] || [ $((SECONDS - start)) -ge 1200 ]; do sleep 15; done
-          echo "load $load after $((SECONDS - start)) s"
-          cat > "$RUNNER_TEMP/walk.sh" <<EOF
-          # walk <name> <seconds> <WM_PROBE> <test>: a test, its lines, its film
-          walk() {
-            ask "\$@"
-            began "\$1" && return 0
-            echo "\$1 never began, asked again"
-            mv "$OUT/\$1.log" "$OUT/\$1-never-began.log"; rm -rf "$RUNNER_TEMP/\$1.xcresult"; touch "$RUNNER_TEMP/cut-off"; sed -i '' "/^\$1 /d" "$RUNNER_TEMP/cut-off"
-            ask "\$@"
-            began "\$1" || echo "\$1 NEVER RAN" >> "$RUNNER_TEMP/cut-off"
-          }
-          began() { grep -aqE "Test Case .* started|Test run started" "$OUT/\$1.log"; }
-          ask() {
-            case "\$4" in WindmillTests*) from=hosted ;; *) from=build ;; esac
-            film=; case "\$4" in *YearProbeTests*) ;; *) xcrun simctl io "$phone" recordVideo --codec h264 --force "$OUT/\$1.mp4" > /dev/null 2>&1 & film=\$! ;; esac
-            TEST_RUNNER_WM_PROBE="\$3" perl -e 'alarm shift; exec @ARGV' \$2 xcodebuild test-without-building -xctestrun "\$(ls "$RUNNER_TEMP/\$from/Build/Products/"*.xctestrun)" \
-              -destination "platform=iOS Simulator,id=$phone" -parallel-testing-enabled NO -testLanguage \${LANGUAGE:-en} -testRegion \${REGION:-US} -resultBundlePath "$RUNNER_TEMP/\$1.xcresult" \$(printf -- '-only-testing:%s ' \$4) > "$OUT/\$1.log" 2>&1 && code=0 || code=\$?
-            [ -z "\$film" ] || { kill -INT \$film || true; wait \$film || true; }
-            case "\$4" in *PagesProbeTests/test[FCWEI]*) ;; *) rm -f "$OUT/\$1.mp4" ;; esac
-            echo "== \$1 ends with \$code"
-            case "\$1 \$code" in *" 142"|canvas-tests\ [1-9]*|rooms-*\ [1-9]*) echo "\$1 ended with \$code" >> "$RUNNER_TEMP/cut-off" ;; esac
-            # A hosted test that was asked for by name and skipped is no answer.
-            case "\$1" in canvas-tests) ;; *) ! grep -aq "^.*Test .*) skipped" "$OUT/\$1.log" || echo "\$1 was skipped" >> "$RUNNER_TEMP/cut-off" ;; esac
-            grep -aE "^YEAR|^COUNT|^ASKED|^LOG|^LEFT|^ROOMS|^LINES|^SENT|^SAID|widest →|^SPEAKS|^PAGES|^DUO|^HOME|^TRACE commit|^TRACE told|error: -|recorded an issue|Lost connection|Test (Case )?.*(passed|failed)" "$OUT/\$1.log" | grep -av "LOG| TURN" | cut -c1-900 || true
-          }
-          EOF
-
-      - name: "26.5: the hold's test, its reds, the old order, and an echo opened from the keyboard"
-        run: |
-          source "$RUNNER_TEMP/walk.sh"
-          one="WindmillTests/JournalCanvasTests/aWayEndsAFingersHold()"
-          for time in 1 2; do walk w26-hold-$time 600 "days=3" "$one"; done
-          for red in writing held off phase; do walk w26-$red 600 "wrong=$red" "$one"; done
-          walk w26-echo 2400 "rounds=3 motion=on" WindmillUITests/PagesProbeTests/testEchoWhileWriting
+          for round in 1 2; do walk passages-$round 2700 "round=$round motion=on" WindmillUITests/PagesProbeTests/testEchoToAPassage; done
 
       - name: Every plain round is green, and none was cut off
         if: ${{ !cancelled() }}
@@ -217,7 +171,7 @@ jobs:
       - name: Take the crash reports along
         if: ${{ always() }}
         run: |
-          mkdir -p "$OUT/crashes"; cp ~/Library/Logs/DiagnosticReports/Windmill* "$OUT/crashes/" 2>/dev/null || true; ls "$OUT/crashes"; ls -la "$OUT"
+          mkdir -p "$OUT/crashes"; find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name '*.ips' -mmin -180 -exec cp {} "$OUT/crashes/" \; 2>/dev/null || true; ls "$OUT/crashes"; ls -la "$OUT"
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:

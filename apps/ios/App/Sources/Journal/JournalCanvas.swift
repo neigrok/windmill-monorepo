@@ -303,7 +303,7 @@ nonisolated final class PageHeights: Sendable {
   let near = NearPages()
   nonisolated let places = PageStack.Places()
   // The way the canvas was sent on last, until it stands where the way leads or a finger takes it, and how many there have been.
-  private var way: Way?
+  private var way: Way? { didSet { if way == nil, oldValue != nil { YearProbe.wayIsOver() } } }
   private var ways = 0
   var phase = ScrollPhase.idle { didSet { if phase == .tracking || phase == .interacting { YearProbe.write(isHeld ? "finger" : "missed", way != nil) }; if isHeld, !YearProbe.wrong.contains("wrong=finger") { way = nil } } }
   fileprivate weak var ground: CanvasGround.Ground?

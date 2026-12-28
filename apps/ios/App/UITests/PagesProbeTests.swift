@@ -223,6 +223,22 @@ import XCTest
     }
     return shown.filter { !$0.isNull }
   }
+  // The phone's own alert, as "Enable Dictation?" on 26.5: named, closed with its own refusal, and the turn isn't read. An app opened under it
+  // shows nothing, so one is, to see whether it comes up once the alert is closed.
+  func alertLies(_ turn: String, opens: () -> Void) -> Bool {
+    let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard"), asks = phone.alerts.firstMatch, refusal = phone.buttons["Not Now"]
+    guard asks.exists || refusal.exists else { return false }
+    print("COUNT the phone's own alert lay over the app, \(turn): \(asks.exists ? asks.label : "without a name")")
+    app.terminate(); opens()
+
+    let page = app.buttons["write-today"], under = page.waitForExistence(timeout: 8)
+    (refusal.exists ? refusal : asks.buttons.firstMatch).tap()
+    let closed = Date(), after = page.waitForExistence(timeout: 30)
+    print("COUNT an app opened under the alert shows its page \(under ? "under it" : "not under it"), \(after ? "and \(Int(Date().timeIntervalSince(closed) * 1000)) ms after it was closed" : "nor in 30 s after it was closed")")
+    app.terminate()
+    return true
+  }
+
   func testWriteUnderAFingerByTurns() {
     let rounds = Int(asked["rounds"] ?? "") ?? 5, days = asked["days"] ?? "90", kinds = (asked["fingers"] ?? "lies,moved,throws").split(separator: ",").map(String.init)
     let sides = [("1.0", nil), ("refuses", "wrong=refused wrong=phase"), ("refuses, tracking", "wrong=refused"), ("waits", "wrong=waits"), ("reverted", "wrong=waits wrong=over"), ("ends", nil)].filter { asked["sides"]?.contains($0.0) != false } as [(String, String?)]
@@ -289,6 +305,7 @@ import XCTest
           if isAsked { times[what, default: 0] += 1; if seen { inSight[what, default: 0] += 1 } } else { unasked[what, default: 0] += 1 }
           print("COUNT write \(round + 1).\(number + 1) \(kind), \(side.0): today's page before the lift \(places.first ?? -9_999), at it \(places.dropFirst().first ?? -9_999), at last \(places.dropFirst(2).first ?? -9_999), keyboard from \(top) of \(app.frame.maxY), \(said ? seen ? "in sight" : "NOT in sight" : "nothing said")\(isAsked ? "" : ", NOT ASKED"), lifted after \(places.last ?? -1)")
           for line in told() where line.hasPrefix("LIFT") || line.hasPrefix("STALLED") || line.hasPrefix("JUMPED") || line.hasPrefix("HOLD") || line.hasPrefix("LETS") || line.hasPrefix("PATH") || line.hasPrefix("SEEN") || line.hasPrefix("WORDS") || line.hasPrefix("WRITE arrived") || line.hasPrefix("WRITE finger") || line.hasPrefix("WRITE responds") || line.hasPrefix("SCROLLS") || line.hasPrefix("SENT under") || line.hasPrefix("GAP") { print("COUNT \(line)") }
+          if alertLies("\(kind), \(side.0)", opens: { opened(days, film: "none", restores: true, before: side.0 == "1.0") }) { continue }
           if app.buttons["Delete Page"].exists { drag(150, in: 0.3); rest(2); print("COUNT a page's menu stood open and was closed first, open still: \(app.buttons["Delete Page"].exists)") }
           let today = app.textViews["journal-editor"], stood = today.exists ? today.frame.minY : -1
           let since = text().split(separator: "\n").count, stops = keyboard.exists ? keyboard.frame.minY : -1
@@ -305,6 +322,66 @@ import XCTest
       }
     }
     for kind in Set(kinds).sorted() { for side in sides { print("COUNT write, in sight: \(kind), \(side.0) \(inSight["\(kind), \(side.0)"] ?? 0) of \(times["\(kind), \(side.0)"] ?? 0) asked, \(unasked["\(kind), \(side.0)"] ?? 0) not asked") } }
+  }
+
+  // From a page twelve above today's to one next to it and to one fifty further, each a short and a long page, by the sheet at its middle size,
+  // at its large one, and from the keyboard: 1.0 and the new one by turns.
+  func testEchoToAPassage() {
+    echoes = true
+    let cases = (asked["cases"] ?? "15-medium,16-medium,48-medium,45-medium,16-large,45-large,45-keyboard,12-medium").split(separator: ",").map { $0.split(separator: "-").map(String.init) }
+    // XCTest closes an alert of its own accord before a tap; the turn it lay over is named and not read.
+    var interrupted = false
+    let watch = addUIInterruptionMonitor(withDescription: "an alert of the phone's own") { alert in
+      print("COUNT the phone's own alert lay over the app, a passage: \(alert.label)")
+      interrupted = true
+      (alert.buttons["Not Now"].exists ? alert.buttons["Not Now"] : alert.buttons.firstMatch).tap()
+      return true
+    }
+    defer { removeUIInterruptionMonitor(watch) }
+    for round in asked["round"].flatMap({ Int($0) }).map({ $0...$0 }) ?? 1...2 {
+      for one in cases {
+        for before in round % 2 == 0 ? [false, true] : [true, false] {
+          let aim = one[0], how = one[1], side = "\(before ? "1.0" : "new") \(round), page \(aim), \(how)"
+          echo = "to-\(how == "keyboard" ? 3 : 14)-\(aim)"
+          opened(asked["days"] ?? "90", film: "none", restores: false, before: before)
+          XCTAssertTrue(waits(400) { self.text().contains("QUIET opening") && self.text().contains("EARLIER") })
+          let said = text().split(separator: "\n").first { $0.hasPrefix("EARLIER") }?.split(separator: " ").map(String.init) ?? []
+          guard said.count == 3 else { XCTFail("no echo"); app.terminate(); continue }
+
+          let write = app.buttons["write-today"], keyboard = app.keyboards.firstMatch, count = app.buttons["journal-echo-\(said[1])"], open = app.buttons["echo-open-\(said[2])"]
+          XCTAssertTrue(write.waitForExistence(timeout: 30))
+          if how == "keyboard" { write.tap(); XCTAssertTrue(keyboard.waitForExistence(timeout: 30)); rest(2) }
+          let foot = how == "keyboard" ? keyboard.frame.minY : app.frame.maxY - 120
+          // By a snapshot, for a page that has gone since it was asked about ends the test.
+          func place() -> CGRect? { (try? count.snapshot())?.frame }
+          func stands() -> Bool { place().map { $0.midY > 140 && $0.maxY < foot } ?? false }
+          for _ in 0..<40 where !stands() { drag(place().map { max(60, min(300, 260 - $0.midY)) } ?? 300, in: 0.5); rest(0.6) }
+          guard stands() else { XCTFail("\(side): the count never stood on the screen"); app.terminate(); continue }
+
+          rest(1); count.tap()
+          guard open.waitForExistence(timeout: 30) else {
+            if alertLies(side, opens: { opened(asked["days"] ?? "90", film: "none", restores: true, before: before) }) { print("COUNT place, \(side): NOT READ, the phone's own alert lay over it") } else { XCTFail("\(side): the sheet never stood") }
+            app.terminate(); continue
+          }
+          if how == "large" {
+            rest(1.5)
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 201, dy: app.frame.maxY - 430)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 201, dy: 70)))
+            rest(1.5)
+          }
+          print("COUNT place, \(side): Open stands at \(Int(open.frame.midY)), the keyboard is \(keyboard.exists ? "UP" : "down"), it can \(open.isHittable ? "" : "NOT ")be tapped")
+          guard open.isHittable else { XCTFail("\(side): Open can't be tapped"); app.terminate(); continue }
+          open.tap()
+          let told = waits(40) { self.text().contains("PLACE ends") }
+          let alert = alertLies(side, opens: { opened(asked["days"] ?? "90", film: "none", restores: true, before: before) }) || interrupted
+          interrupted = false
+          guard !alert else { print("COUNT place, \(side): NOT READ, the phone's own alert lay over it"); app.terminate(); continue }
+          XCTAssertTrue(told, "\(side): nothing told of the passage's place")
+          try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/year-place-\(before ? "old" : "new")-\(round)-\(aim)-\(how).png"))
+          for line in text().split(separator: "\n") where line.hasPrefix("PLACE") { print("COUNT place, \(side): \(line)") }
+          app.terminate()
+        }
+      }
+    }
   }
 
   // Write, then the echo count on the page above today's with the keyboard open, then Open, at once and two seconds later: where the keyboard
