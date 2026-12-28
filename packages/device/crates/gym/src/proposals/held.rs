@@ -407,7 +407,7 @@ mod tests {
     }
 
     fn standing(held: &HeldProposals, name: &ProposalName) -> ProposalStanding {
-        ProposalBoard::shown(held).unwrap().find(name).unwrap().standing()
+        ProposalBoard::shown(held, true).unwrap().find(name).unwrap().standing()
     }
 
     fn decided(held: &HeldProposals, name: &ProposalName, said: Verdict) -> Result<bool, Refused> {
@@ -442,7 +442,7 @@ mod tests {
         assert_eq!(standing(&held, &older), replaced);
         assert_eq!(standing(&held, &newer), ProposalStanding::Waiting);
 
-        let board = ProposalBoard::shown(&held).unwrap();
+        let board = ProposalBoard::shown(&held, true).unwrap();
         let shown = board.all().iter().map(|card| card.name().text());
         assert_eq!(
             shown.collect::<Vec<&str>>(),
@@ -595,7 +595,7 @@ mod tests {
             |card: &ProposalCard| (card.blocks().len(), card.unchanged(), card.change_count());
 
         let held = records.held(&rows, false);
-        let board = ProposalBoard::shown(&held).unwrap();
+        let board = ProposalBoard::shown(&held, true).unwrap();
         assert_eq!(
             told(board.find(&routine_proposal("proposal2")).unwrap()),
             (0, 2, None)

@@ -53,6 +53,7 @@ impl HeldOpenable {
             rows.into_iter()
                 .map(|row| OpenableRowOut {
                     id: row.tree().text(),
+                    is_on_its_way: row.is_on_its_way(),
                     title: row.title().map(str::to_owned),
                     counts: row.counts().map(RoadmapCountsOut::from),
                     depth: row.above().len() as u32,
@@ -78,7 +79,8 @@ impl HeldOpenable {
 #[uniffi(name = "OpenableRow")]
 pub struct OpenableRowOut {
     pub id: String,
-    // Neither title nor counts of one that is on its way.
+    pub is_on_its_way: bool,
+    // No counts of one that is, and no title unless it is named as a step is.
     pub title: Option<String>,
     pub counts: Option<RoadmapCountsOut>,
     // How many roadmaps it stands under.

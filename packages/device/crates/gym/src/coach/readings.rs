@@ -7,6 +7,7 @@ use crate::coach::records::coach_reading::CoachReading;
 use crate::errors::{ReadError, Unreadable};
 
 // Coach's message of a turn as it stands. None where it is gone.
+#[derive(Clone)]
 pub struct ReadTurn {
     message: MessageId,
 }

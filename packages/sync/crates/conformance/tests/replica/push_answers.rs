@@ -2,7 +2,7 @@ use sync_conformance::errors::HostError;
 use sync_conformance::probe::load_probe_registry;
 use sync_conformance::replica::client_steps::{StepCall, StepHost, starting_actor};
 use sync_conformance::replica::memory_host::MemoryHost;
-use sync_core::id::ReplicaId;
+use sync_core::id::{GestureId, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::limits::ByteCount;
@@ -548,5 +548,42 @@ fn a_receipt_out_of_its_order_is_reported_and_its_command_ends_all_the_same() {
                 vec![r#"{"event":"sync-push-malformed"}"#.to_string()]
             ),
         ]
+    );
+}
+
+// The server stamped the title of the plan ahead of every clock John's phone has seen. The title he gives it next is stamped later still: were it not, the server would keep its own and his would be lost without a word.
+#[test]
+fn what_is_written_after_a_receipt_is_stamped_later_than_all_the_receipt_says() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&probe);
+    let command = r#""cmd":{"name":"probe.branch","args":{"parent":"b_00000001","child":"b_00000002","title":"Branch"}}"#;
+    let predictions = r#","predictions":[{"scope":"self/probe","d":[]},{"scope":"tree/b_00000001","d":[]},{"scope":"tree/b_00000002","d":[]}]"#;
+    let branched = entry(1, "ready", "self/probe", command, predictions);
+    let plan = r#","confirmed":{"tree/b_00000001":[{"t":"meta","id":"meta","f":{"title":["Parent","1000:0:r_aaaaaaaaaaaa"]},"seq":5,"rc":5000,"ru":5000}]},
+                    "cursors":{"tree/b_00000001":{"cursor":"eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6NX0",
+                                                  "digest":"9dc6740dee98ee2376c6d0c6d34c3564981a75bed01ace6a6efeaecc23df6083","booted":true}}"#;
+    host.request(&StepCall::seed_device(&johns(&[&branched], plan))).unwrap();
+    push(&mut host, "{}", 1);
+
+    let titled = r#"{"t":"meta","id":"meta","beforeRowSeq":5,"rowSeq":6,"slots":[{"slot":{"kind":"field","name":"title"},"version":{"kind":"stamp","stamp":"9000:0:srv"}}]}"#;
+    let taken = format!(
+        r#"{{"n":1,"s":"ok","seq":2,"write":[],"detail":{{"windmillKit":{{"v":1,"effects":[
+             {{"scope":"self/probe","beforeSeq":1,"seq":2,"rows":[]}},{{"scope":"tree/b_00000001","beforeSeq":5,"seq":6,"rows":[{titled}]}},
+             {{"scope":"tree/b_00000002","beforeSeq":null,"seq":null,"rows":[]}}]}}}}}}"#
+    );
+    hear(&mut host, 200, &answer("ep-1", 1, &[&taken]), 2);
+
+    let retitled = json(
+        r#"{"scope":"tree/b_00000001","changes":[{"op":"write","t":"meta","id":"meta","f":{"title":"Johns plan"}}]}"#,
+    );
+    let binding = json(host.query(&StepCall::binding()).unwrap().as_str());
+    let gesture = [GestureId::new("g2")];
+    let commit = StepCall::commit(&retitled, &binding, starting_actor(), at(3), &gesture, &[]);
+    host.request(&commit).unwrap();
+
+    assert_eq!(queue(&host), pairs(&[("g1", "acked"), ("g2", "ready")]));
+    assert_eq!(
+        written(&host, "g2"),
+        r#"[{"f":{"title":["Johns plan","9000:1:r_aaaaaaaaaaaa"]},"id":"meta","t":"meta"}]"#
     );
 }

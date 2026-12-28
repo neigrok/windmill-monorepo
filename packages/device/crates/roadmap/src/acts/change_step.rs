@@ -10,6 +10,7 @@ use crate::reading::RoadmapReading;
 use crate::words::StepWords;
 
 // New words for a step, of which only those that differ are written.
+#[derive(Clone)]
 pub struct ChangeStep {
     tree: TreeId,
     step: StepId,

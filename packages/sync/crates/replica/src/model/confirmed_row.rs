@@ -1,9 +1,11 @@
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::RowHash;
-use sync_core::id::RecordId;
+use sync_core::id::{RecordId, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
+use sync_core::record::Life;
 use sync_core::row::Row;
+use sync_core::stamp::Stamp;
 
 use crate::errors::{BodyError, BodyFault};
 use crate::store::body::Body;
@@ -20,6 +22,33 @@ pub enum Kept {
         alive: bool,
         row: Json,
     },
+}
+
+impl Kept {
+    // A row as a page, a frame or a body carries it, held to the type that declares it.
+    pub fn new(registry: &Registry, row: &Json) -> Result<Self, BodyError> {
+        let refused = |error| BodyError::record(Table::ConfirmedRow, error);
+        let not_a = |member, expected| {
+            BodyError::new(Table::ConfirmedRow, BodyFault::NotA { member, expected })
+        };
+
+        let type_name = row.get("t").and_then(Json::as_str);
+        let type_name = type_name.ok_or_else(|| not_a("t", "a type's name"))?;
+        if registry.type_decl(type_name).is_some() {
+            return Ok(Self::Read(
+                Row::decode_paged(registry, row).map_err(refused)?,
+            ));
+        }
+
+        let id = row.get("id").and_then(|id| RecordId::new(id).ok());
+        let life = row.get("life").and_then(Json::as_array).and_then(<[Json]>::first);
+        Ok(Self::Unread {
+            type_name: type_name.into(),
+            id: id.ok_or_else(|| not_a("id", "a record id"))?,
+            alive: life.is_none_or(|state| state.as_str() == Some("alive")),
+            row: row.clone(),
+        })
+    }
 }
 
 // A confirmed row in its row set. It is replaced whole and never joined; a row no view shows is kept all the same.
@@ -40,26 +69,7 @@ impl ConfirmedRow {
 
     // A row a page, a frame or a body carries, in the row set it belongs to.
     pub fn new(row_set: RowSet, registry: &Registry, row: &Json) -> Result<Self, BodyError> {
-        let refused = |error| BodyError::record(Table::ConfirmedRow, error);
-        let not_a = |member, expected| {
-            BodyError::new(Table::ConfirmedRow, BodyFault::NotA { member, expected })
-        };
-
-        let type_name = row.get("t").and_then(Json::as_str);
-        let type_name = type_name.ok_or_else(|| not_a("t", "a type's name"))?;
-        if registry.type_decl(type_name).is_some() {
-            let kept = Kept::Read(Row::decode(registry, row).map_err(refused)?);
-            return Ok(Self { row_set, kept });
-        }
-
-        let id = row.get("id").and_then(|id| RecordId::new(id).ok());
-        let life = row.get("life").and_then(Json::as_array).and_then(<[Json]>::first);
-        let kept = Kept::Unread {
-            type_name: type_name.into(),
-            id: id.ok_or_else(|| not_a("id", "a record id"))?,
-            alive: life.is_none_or(|state| state.as_str() == Some("alive")),
-            row: row.clone(),
-        };
+        let kept = Kept::new(registry, row)?;
         Ok(Self { row_set, kept })
     }
 
@@ -91,6 +101,42 @@ impl ConfirmedRow {
             Kept::Read(row) => Some(row),
             Kept::Unread { .. } => None,
         }
+    }
+
+    // Where the server's order of the scope puts the row: a row of a later one replaces it.
+    pub fn seq(&self) -> Option<u64> {
+        match &self.kept {
+            Kept::Read(row) => Some(row.seq().get()),
+            Kept::Unread { row, .. } => row.get("seq")?.as_number()?.safe_count(),
+        }
+    }
+
+    pub fn is_alive(&self) -> bool {
+        match &self.kept {
+            Kept::Read(row) => row.record().is_alive(),
+            Kept::Unread { alive, .. } => *alive,
+        }
+    }
+
+    // The stamps the server gave the row, which its replica's clock goes past.
+    pub fn stamps(&self) -> Vec<Stamp> {
+        let Some(row) = self.row() else {
+            return Vec::new();
+        };
+
+        let lattices = row.record().lattices();
+        let life = lattices.life().map(Life::stamp);
+        let born = lattices.born().map(|born| born.stamp());
+        let registers = lattices.registers().map(|(_, register)| register.stamp());
+        life.into_iter().chain(born).chain(registers).collect()
+    }
+
+    // The tree and the overlay a record of the governing type stands for; none of any other record.
+    pub fn governed(&self) -> Vec<ScopeRef> {
+        let governing = self.row().filter(|row| row.type_decl().governs());
+        let tree = governing.and_then(|row| TreeId::new(row.id().text()?.as_ref()).ok());
+        let governed = tree.map(|tree| [ScopeRef::Tree(tree.clone()), ScopeRef::Overlay(tree)]);
+        governed.into_iter().flatten().collect()
     }
 
     // What the row adds to its scope's digest: the hash of an alive row, the registry's or not.

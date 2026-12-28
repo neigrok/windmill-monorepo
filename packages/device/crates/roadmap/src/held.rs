@@ -1,3 +1,4 @@
+use device_kit::syncing::awaits::Awaits;
 use product_roadmap::ids::TreeId;
 use product_roadmap::records::Meta;
 use product_roadmap::roadmap::Roadmap;
@@ -40,6 +41,33 @@ pub enum Arrival {
     Whole,
     MadeHere,
     Partial,
+}
+
+// What of the person's roadmaps is still to come to the phone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Outstanding {
+    // Whether every roadmap is listed, however little of each is here.
+    is_list_whole: bool,
+    awaits: Awaits,
+}
+
+impl Outstanding {
+    pub fn new(is_list_whole: bool, awaits: Awaits) -> Outstanding {
+        Outstanding {
+            is_list_whole,
+            awaits,
+        }
+    }
+
+    // What a roadmap waits for that is not listed. None where it will not come: it was deleted, or never was.
+    pub fn unlisted(self) -> Option<Awaits> {
+        (!self.is_list_whole).then_some(self.awaits)
+    }
+
+    // What one that is listed waits for, while it is not all here.
+    pub fn unread(self) -> Awaits {
+        self.awaits
+    }
 }
 
 // The records the phone holds of one roadmap: its own in the person's list, those of its steps, and those its owner set over them.

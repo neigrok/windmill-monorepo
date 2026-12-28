@@ -32,6 +32,7 @@ use device_gym::routine_save::RoutineSave;
 use device_kit::acts::Outcome;
 use device_kit::clock::Clock;
 use device_kit::draft::Draft;
+use device_kit::picture_row::PictureFiles;
 use device_kit::store::DataPlace;
 use product_gym::addresses::AppOrigin;
 use product_gym::coach::{Created, Role, Thread};
@@ -41,6 +42,7 @@ use product_gym::plan::{PlanEntry, SetTarget, Targets};
 use product_gym::proposal::RoutineProposal;
 use product_gym::routine::Routine;
 use product_gym::values::{HeldLoad, Name, TargetReps};
+use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::clock::ClockReading;
@@ -48,6 +50,7 @@ use sync_replica::gestures::gesture::Gesture;
 use sync_replica::instance::presence::Presence;
 use sync_replica::model::replica_meta::Binding;
 use sync_replica::queries::binding::BindingQuery;
+use sync_replica_sqlite::asked::AskedRequest;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{
     Drafted, LentStore, ReadingFunction, WritePlan, WritingDesk, WritingFunction,
@@ -250,6 +253,18 @@ impl Phone {
         self.gym.store().read(AskBinding).unwrap().into_parts().0
     }
 
+    // Nothing of the account's has come yet.
+    pub fn sign_in(&self) {
+        let sign_in = || AskedRequest::SignIn {
+            account: AccountId::new("John Doe").unwrap(),
+            holds_records: Default::default(),
+            answers: Default::default(),
+            asks: false,
+        };
+
+        self.gym.store().change_account(sign_in).unwrap();
+    }
+
     pub fn plan(&self, at: u64) -> WritePlan {
         WritePlan::new(self.binding(), ClockReading::new(at, 1000, "first boot"))
     }
@@ -315,8 +330,9 @@ impl Phone {
 
     // A question that waits to be sent, with a picture beside it.
     pub fn ask(&self, words: &str) {
-        let picture =
-            parsed(r#"{"mediaType":"image/jpeg","original":"iVBORw0KGgo=","model":"/9j/4AAQ"}"#);
+        let original = vec![137, 80, 78, 71, 13, 10, 26, 10];
+        let model = vec![255, 216, 255, 224, 0, 16];
+        let picture = PictureFiles::new("image/jpeg", original, model);
         let draft = ChatDraft::new(words.to_owned(), Some(Phone::PICTURE.to_owned()));
 
         self.act(2000, KeepChatDraft::new(Chat::New, draft, Some(picture)));
@@ -460,6 +476,7 @@ impl HeldPhone {
     }
 }
 
+#[derive(Clone)]
 struct ReadHeld;
 
 impl ReadingFunction for ReadHeld {
@@ -488,6 +505,7 @@ impl ReadingFunction for ReadHeld {
     }
 }
 
+#[derive(Clone)]
 struct ReadRow(String);
 
 impl ReadingFunction for ReadRow {
@@ -501,6 +519,7 @@ impl ReadingFunction for ReadRow {
     }
 }
 
+#[derive(Clone)]
 struct SeededId {
     type_name: String,
     message: String,
@@ -517,6 +536,7 @@ impl ReadingFunction for SeededId {
     }
 }
 
+#[derive(Clone)]
 struct AskBinding;
 
 impl ReadingFunction for AskBinding {
@@ -527,6 +547,7 @@ impl ReadingFunction for AskBinding {
     }
 }
 
+#[derive(Clone)]
 struct WriteChanges(Json);
 
 impl WritingFunction for WriteChanges {
@@ -541,6 +562,7 @@ impl WritingFunction for WriteChanges {
     }
 }
 
+#[derive(Clone)]
 struct WriteRow {
     key: String,
     row: Json,

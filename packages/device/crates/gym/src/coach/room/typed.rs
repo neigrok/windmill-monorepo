@@ -1,8 +1,7 @@
 use device_ai::ids::PictureId;
 use device_coach::asked::ChatDraft;
 use device_kit::acts::Held;
-use device_kit::picture_row::{PictureBytes, PictureRow};
-use sync_core::json::Json;
+use device_kit::picture_row::{PictureBytes, PictureFiles};
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
@@ -68,32 +67,33 @@ impl ChatField {
 // A picture as a person just chose it, with the smaller copy that a model reads. It is theirs, so it is never printed.
 pub struct ChosenPicture {
     id: PictureId,
-    row: Json,
+    files: PictureFiles,
 }
 
 impl ChosenPicture {
     // None under an id that the AI service would refuse, and none of a copy that holds nothing.
-    pub fn new(id: &str, media_type: &str, original: &[u8], model: &[u8]) -> Option<ChosenPicture> {
+    pub fn new(
+        id: &str,
+        media_type: &str,
+        original: Vec<u8>,
+        model: Vec<u8>,
+    ) -> Option<ChosenPicture> {
         let id = PictureId::new(id)?;
-        if media_type.is_empty() || original.is_empty() || model.is_empty() {
-            return None;
-        }
+        let files = PictureFiles::new(media_type, original, model);
 
-        Some(ChosenPicture {
-            id,
-            row: PictureRow::row(media_type, original, model),
-        })
+        files.is_whole().then_some(ChosenPicture { id, files })
     }
 
     pub fn id(&self) -> &str {
         self.id.as_str()
     }
 
-    pub fn into_row(self) -> Json {
-        self.row
+    pub fn into_files(self) -> PictureFiles {
+        self.files
     }
 }
 
+#[derive(Clone)]
 pub struct ReadTyped {
     chat: Chat,
 }
@@ -128,6 +128,7 @@ impl ReadingFunction for ReadTyped {
 }
 
 // A picture that a message names, as the person chose it. None on every phone but the one that sent it.
+#[derive(Clone)]
 pub struct ReadSentPicture {
     picture: String,
 }

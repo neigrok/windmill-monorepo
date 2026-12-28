@@ -76,6 +76,7 @@ pub struct History {
     // The first days of the two charts' recent windows.
     trained_since: LocalDay,
     weighed_since: LocalDay,
+    is_whole: bool,
 }
 
 impl History {
@@ -131,6 +132,7 @@ impl History {
             zone,
             now,
             today,
+            is_whole: logbook.is_whole(),
         })
     }
 
@@ -142,6 +144,11 @@ impl History {
     // The day of an instant that this history was made of, each of which was dated as it was made.
     pub fn day(&self, at: time::EpochMillis) -> LocalDay {
         self.zone.day(History::instant(at)).unwrap_or(self.today)
+    }
+
+    // Whether the phone holds all that was ever logged. Until it does, a count or a best may be missing some.
+    pub fn is_whole(&self) -> bool {
+        self.is_whole
     }
 
     // Newest first.

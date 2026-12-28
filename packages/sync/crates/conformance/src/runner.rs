@@ -54,6 +54,7 @@ pub enum Runner {
     ViewDrawn,
     ViewStored,
     RefsTraversal,
+    RefusalPullFaults,
     AccountChange,
 }
 
@@ -96,6 +97,7 @@ impl Runner {
             Self::ViewDrawn => families::view::views(file, ViewKind::Drawn)?,
             Self::ViewStored => families::view::views(file, ViewKind::Stored)?,
             Self::RefsTraversal => families::references::traversal(file)?,
+            Self::RefusalPullFaults => families::pull_faults::runs(file)?,
             Self::AccountChange => families::account_change::next_steps(file)?,
         };
 

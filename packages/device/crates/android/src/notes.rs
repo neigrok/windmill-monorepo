@@ -104,6 +104,11 @@ pub struct HeldNotes(Held<Notes>);
 
 #[uniffi::export]
 impl HeldNotes {
+    // Whether every note is here. Until it is, nobody can say that there is none.
+    pub fn is_whole(&self) -> Result<bool, FailureOut> {
+        FailureOut::or_read("gym.notes_are_whole", || self.0.shown().is_whole())
+    }
+
     // In the order they weigh with Coach.
     pub fn all(&self) -> Result<Vec<NoteOut>, FailureOut> {
         FailureOut::or_read("gym.all_notes", || {

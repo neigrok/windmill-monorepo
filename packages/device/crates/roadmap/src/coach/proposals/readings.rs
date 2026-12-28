@@ -71,6 +71,7 @@ impl OpenProposal {
     }
 }
 
+#[derive(Clone)]
 pub struct ReadProposal {
     proposal: ProposalId,
 }
@@ -124,6 +125,7 @@ impl ReadingFunction for ReadProposal {
 }
 
 // The proposal that waits for the person, if a roadmap has one.
+#[derive(Clone)]
 pub struct ReadPendingProposal {
     tree: TreeId,
 }
@@ -150,6 +152,7 @@ impl ReadingFunction for ReadPendingProposal {
 }
 
 // Whether the phone applied a proposal whose record does not say so yet.
+#[derive(Clone)]
 pub struct ReadApplying;
 
 impl ReadingFunction for ReadApplying {

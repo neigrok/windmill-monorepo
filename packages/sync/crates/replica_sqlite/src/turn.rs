@@ -122,6 +122,7 @@ impl<'t> Turn<'t> {
                 Reading::Lacks(lacks) => lacks,
                 Reading::ActRefused(refusal) => return Err(TurnError::ActRefused(refusal)),
                 Reading::Refused(refusal) => return Err(TurnError::Refused(refusal)),
+                Reading::Forgets(unread) => return Err(TurnError::Forgets(unread)),
                 Reading::Corrupt(error) => return Err(TurnError::Corrupt(error)),
             };
 
@@ -195,6 +196,7 @@ impl<'t> Turn<'t> {
                 Decision::Decided(decided) => break *decided,
                 Decision::Lacks(lacks, read) => (lacks, read),
                 Decision::Refused(refusal) => return Err(TurnError::Refused(refusal)),
+                Decision::Forgets(unread) => return Err(TurnError::Forgets(unread)),
                 Decision::Corrupt(error) => return Err(TurnError::Corrupt(error)),
             };
 

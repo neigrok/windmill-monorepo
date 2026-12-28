@@ -30,6 +30,8 @@ data class FakeRoadmap(
     val title: String?,
     val steps: List<FakeStep>,
     val isRead: Boolean = true,
+    // What it waits for, where it is still on its way.
+    val awaits: Awaits? = null,
     val about: RoadmapAbout = RoadmapAbout(),
     // The roadmap that it stands in, which stands before it among all of them.
     val under: String? = null,
@@ -57,8 +59,8 @@ class Listed<T>(private val items: List<T>, private val onAsked: () -> Unit = {}
 }
 
 // Roadmaps in memory. Whatever changes them gives the room a new moment, as the store on a phone does.
-class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore {
-    var moment by mutableStateOf(Moment(roadmaps, setAside))
+class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0, awaits: Awaits? = null) : RoadmapStore {
+    var moment by mutableStateOf(Moment(roadmaps, setAside, awaits))
         private set
 
     // How many windows of rows the room has asked for.
@@ -99,11 +101,16 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
 
     // What another device has done, which a sync brings.
     fun change(roadmap: String, change: (List<FakeStep>) -> List<FakeStep>) {
-        moment = Moment(moment.roadmaps.map { if (it.id == roadmap) it.copy(steps = change(it.steps)) else it }, moment.setAside)
+        moment = Moment(moment.roadmaps.map { if (it.id == roadmap) it.copy(steps = change(it.steps)) else it }, moment.setAside, moment.awaits)
     }
 
     fun change(change: (List<FakeRoadmap>) -> List<FakeRoadmap>) {
-        moment = Moment(change(moment.roadmaps), moment.setAside)
+        moment = Moment(change(moment.roadmaps), moment.setAside, moment.awaits)
+    }
+
+    // What the rest of the list waits for now.
+    fun wait(awaits: Awaits?) {
+        moment = Moment(moment.roadmaps, moment.setAside, awaits)
     }
 
     fun steps(roadmap: String) = moment.roadmaps.single { it.id == roadmap }.steps
@@ -271,10 +278,11 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
 
     private fun open(roadmap: String) = Opened(moment.roadmaps.single { it.id == roadmap })
 
-    inner class Moment(val roadmaps: List<FakeRoadmap>, override val setAside: Int) : Roadmaps {
+    inner class Moment(val roadmaps: List<FakeRoadmap>, override val setAside: Int, override val awaits: Awaits?) : Roadmaps {
         override val listed = roadmaps.map { roadmap ->
             val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
-            Listing(roadmap.id, roadmap.title, counts.takeIf { roadmap.isRead })
+            val isOnItsWay = roadmap.awaits != null
+            Listing(roadmap.id, roadmap.title, counts.takeIf { roadmap.isRead && !isOnItsWay }, isOnItsWay)
         }
         override val first = roadmaps.firstOrNull()?.id
 
@@ -282,7 +290,11 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0) : RoadmapStore
 
         override suspend fun open(roadmap: String): Opening {
             val kept = roadmaps.find { it.id == roadmap } ?: return Opening.Gone
-            return if (kept.isRead) Opening.Read(Opened(kept)) else Opening.Unread
+            return when {
+                kept.awaits != null -> Opening.OnItsWay(kept.awaits)
+                kept.isRead -> Opening.Read(Opened(kept))
+                else -> Opening.Unread
+            }
         }
     }
 

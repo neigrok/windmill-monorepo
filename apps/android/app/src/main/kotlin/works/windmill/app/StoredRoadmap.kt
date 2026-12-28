@@ -2,6 +2,7 @@ package works.windmill.app
 
 import java.time.Instant
 import works.windmill.core.AskedRoadmap
+import works.windmill.core.Awaits as StoredAwaits
 import works.windmill.core.BesideChange
 import works.windmill.core.BoardColumnName
 import works.windmill.core.BoardOrder as StoredOrder
@@ -44,6 +45,7 @@ import works.windmill.core.roadmapLimits
 import works.windmill.core.typedAddress as readAddress
 import works.windmill.journal.wellFormed
 import works.windmill.roadmap.kept.Belongings
+import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Board
 import works.windmill.roadmap.kept.BoardOrder
 import works.windmill.roadmap.kept.BoardQuery
@@ -126,7 +128,8 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
             val asked = when (val stands = read.roadmap) {
                 is AskedRoadmap.Open -> Asked.Read(ReadRoadmap(stands.roadmap))
                 AskedRoadmap.Missing -> Asked.Gone
-                AskedRoadmap.OnItsWay, AskedRoadmap.NotRead -> Asked.Unread
+                is AskedRoadmap.OnItsWay -> Asked.OnItsWay(shownAwaits(stands.awaits))
+                AskedRoadmap.NotRead -> Asked.Unread
             }
             asked to read.turn
         }
@@ -151,6 +154,8 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         override val listed: List<Listing>,
         override val first: String?,
     ) : ListMoment {
+        override val awaits = held.awaits()?.let(::shownAwaits)
+
         override fun find(words: String) = held.listed(wellFormed(words)).map(::shownListing)
 
         override suspend fun newRoadmapId() = minted { it.mintRoadmapId(held) }
@@ -457,7 +462,15 @@ private fun storedQuery(query: BoardQuery) = StoredQuery(
     revealed = query.revealed,
 )
 
-private fun shownListing(held: ListedRoadmap) = Listing(held.id, held.title?.ifBlank { null }, held.counts?.let(::shownCounts))
+private fun shownListing(held: ListedRoadmap) =
+    Listing(held.id, held.title?.ifBlank { null }, held.counts?.let(::shownCounts), held.isOnItsWay)
+
+internal fun shownAwaits(awaits: StoredAwaits): Awaits = when (awaits) {
+    StoredAwaits.ANSWERS -> Awaits.Answers
+    StoredAwaits.NETWORK -> Awaits.Network
+    StoredAwaits.SIGN_IN -> Awaits.SignIn
+    StoredAwaits.UPDATE -> Awaits.Update
+}
 
 internal fun shownCounts(held: RoadmapCounts) = Counts(held.done.toInt(), held.total.toInt())
 
@@ -496,7 +509,7 @@ internal fun shownOpening(held: StoredOpening): OpenedRoadmap {
     val state = when (held.state) {
         OpenedRoadmapState.HERE -> OpenedState.Readable
         OpenedRoadmapState.LOOPS_BACK -> OpenedState.LoopsBack
-        OpenedRoadmapState.ON_ITS_WAY -> OpenedState.Unread
+        OpenedRoadmapState.ON_ITS_WAY -> OpenedState.OnItsWay
         OpenedRoadmapState.NOT_KNOWN, OpenedRoadmapState.GONE -> OpenedState.Missing
     }
     val counts = held.counts?.takeIf { state == OpenedState.Readable }

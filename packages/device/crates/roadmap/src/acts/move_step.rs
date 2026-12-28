@@ -11,6 +11,7 @@ use crate::held_step::HeldStep;
 use crate::reading::RoadmapReading;
 
 // A step dropped below another of the steps drawn beside it, or above them all.
+#[derive(Clone)]
 pub struct MoveStep {
     tree: TreeId,
     step: StepId,

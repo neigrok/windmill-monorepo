@@ -9,6 +9,7 @@ use crate::held_kind::{HeldKind, KindWords};
 use crate::reading::RoadmapReading;
 
 // What a kind is called, and what belongs to it.
+#[derive(Clone)]
 pub struct ChangeKind {
     tree: TreeId,
     kind: KindId,

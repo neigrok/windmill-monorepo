@@ -119,7 +119,13 @@ mod tests {
         let names = Names::new(&records, None).unwrap();
         let account = RoadmapRecord::account(&records, &names).unwrap();
 
-        OpenRoadmap::new(account, &RoadmapNames::default(), names.id("Home").unwrap()).unwrap()
+        OpenRoadmap::new(
+            account,
+            &RoadmapNames::default(),
+            names.id("Home").unwrap(),
+            true,
+        )
+        .unwrap()
     }
 
     #[test]

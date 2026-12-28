@@ -9,6 +9,7 @@ use crate::reading::RoadmapReading;
 use crate::step::draft::{StepDraft, StepDrafts};
 
 // Keeps what is typed on a step's page until it is saved, on this phone alone. Words that are all gone leave nothing kept.
+#[derive(Clone)]
 pub struct KeepDraft {
     tree: TreeId,
     step: StepId,

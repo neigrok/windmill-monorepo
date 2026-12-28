@@ -96,6 +96,7 @@ fn asked(
             }
             Decision::Refused(refusal) => return Err(refusal),
             Decision::Decided(_) => return Ok(None),
+            Decision::Forgets(unread) => panic!("{}", unread.canonical().as_str()),
             Decision::Corrupt(error) => panic!("{error}"),
         }
     }

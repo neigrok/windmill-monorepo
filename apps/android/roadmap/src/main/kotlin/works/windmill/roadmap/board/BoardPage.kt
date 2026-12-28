@@ -58,6 +58,7 @@ import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.colour
 import works.windmill.roadmap.counted
 import works.windmill.roadmap.graph.GraphPage
+import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.Chosen
 import works.windmill.roadmap.kept.Hue
@@ -102,8 +103,12 @@ fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, page
 
     val opened = when (val opening = reading.opening) {
         is Opening.Read -> opening.roadmap
+        is Opening.OnItsWay -> {
+            ClosedBoard(id, room, pages, frame, lead) { OnItsWay(opening.awaits, isOneRoadmap = true) }
+            return
+        }
         Opening.Unread -> {
-            UnreadBoard(id, reading, room, pages, frame, lead)
+            ClosedBoard(id, room, pages, frame, lead) { Unread(reading::tryAgain) }
             return
         }
         Opening.Gone, null -> null
@@ -274,7 +279,7 @@ private fun TitleMenu(
         if (above.isEmpty()) {
             for (roadmap in near) {
                 MenuItem(
-                    roadmapTitle(roadmap.title),
+                    roadmapTitle(roadmap.title, roadmap.isOnItsWay),
                     onClick = {
                         onDismiss()
                         pages.show(roadmap.id)
@@ -387,42 +392,61 @@ internal fun Middle(inside: PaddingValues, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().padding(inside), Alignment.Center) { content() }
 }
 
-// One roadmap that cannot be read does not close the way to the others.
+// One roadmap that is not here, or cannot be read, does not close the way to the others.
 @Composable
-private fun UnreadBoard(
+private fun ClosedBoard(
     id: String,
-    reading: BoardReading,
     room: Roadmap,
     pages: RoadmapPages,
     frame: BoardFrame,
     lead: @Composable () -> Unit,
+    content: @Composable () -> Unit,
 ) {
     val listing = room.roadmaps.listed.find { it.id == id }.takeIf { room.roadmaps.listed.size > 1 }
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
-    val tells = if (LocalConfiguration.current.smallestScreenWidthDp >= 600) {
-        R.string.copy_on_device_unread
-    } else {
-        R.string.copy_on_phone_unread
-    }
 
     RoomPage(
         bar = {
             Box {
-                TopBar(listing?.let { roadmapTitle(it.title) }, onTitle = { isMenuOpen = true }, lead = lead)
+                TopBar(listing?.let { roadmapTitle(it.title, it.isOnItsWay) }, onTitle = { isMenuOpen = true }, lead = lead)
                 Box(Modifier.align(Alignment.BottomStart).padding(start = 52.dp)) {
                     TitleMenu(isMenuOpen, onDismiss = { isMenuOpen = false }, id, room, pages, frame) {}
                 }
             }
         },
         snackbar = frame.snackbar,
-    ) { inside ->
-        Middle(inside) {
-            StatePage(StateSymbol.Unread, stringResource(R.string.roadmap_not_loaded), words = stringResource(tells)) {
-                Button(stringResource(Design.string.try_again), reading::tryAgain)
-            }
-        }
+    ) { inside -> Middle(inside, content) }
+}
+
+@Composable
+private fun Unread(onTryAgain: () -> Unit) {
+    val tells = if (isPhone()) R.string.copy_on_phone_unread else R.string.copy_on_device_unread
+
+    StatePage(StateSymbol.Unread, stringResource(R.string.roadmap_not_loaded), words = stringResource(tells)) {
+        Button(stringResource(Design.string.try_again), onTryAgain)
     }
 }
+
+// In the place of a roadmap that is not here yet, or of all of them. It turns only while it can come: where the network is
+// away it says so, and goes on by itself. Why the person is not signed in any more is told with the way to sign in.
+@Composable
+internal fun OnItsWay(awaits: Awaits, isOneRoadmap: Boolean) {
+    when (awaits) {
+        Awaits.Answers -> LoadingPage()
+        Awaits.Network -> {
+            val tells = if (isPhone()) R.string.roadmap_not_on_phone else R.string.roadmap_not_on_device
+            StatePage(
+                StateSymbol.Offline,
+                stringResource(R.string.needs_a_connection),
+                words = if (isOneRoadmap) stringResource(tells) else null,
+            )
+        }
+        Awaits.SignIn, Awaits.Update -> Unit
+    }
+}
+
+@Composable
+private fun isPhone() = LocalConfiguration.current.smallestScreenWidthDp < 600
 
 // A group that the Board shows a part of, or only names.
 @Composable

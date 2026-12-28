@@ -408,6 +408,27 @@ mod tests {
     }
 
     #[test]
+    fn a_line_from_the_other_seat_waits_behind_the_one_that_stands_and_is_there_once() {
+        let line = |text: &str| {
+            let words = Typed::new(text.to_owned(), String::new());
+            DraftLine::new(LineTarget::NewSubtask, words)
+        };
+        let page = |text: &str, waiting: &[&str]| {
+            let waiting = waiting.iter().map(|text| line(text)).collect();
+            StepDraft::default().with_line(Some(line(text))).with_waiting(waiting)
+        };
+
+        let stood = page("Big task", &["First task"]);
+        let came = page("Small task", &["First task", "Second task"]);
+        let met = page("Big task", &["First task", "Small task", "Second task"]);
+        assert_eq!(stood.joined(came), met);
+
+        let alone = page("Big task", &[]);
+        assert_eq!(alone.clone().joined(alone.clone()), alone);
+        assert_eq!(StepDraft::default().joined(alone.clone()), alone);
+    }
+
+    #[test]
     fn a_draft_that_holds_nothing_leaves_no_row() {
         let step = StepId::new("big-task").unwrap();
         let note = Some(Typed::new("Its words".to_owned(), String::new()));

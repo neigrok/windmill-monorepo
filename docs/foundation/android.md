@@ -308,7 +308,14 @@ CREATE INDEX search_by_body ON search (body);
   Kotlin each store has one *lane*, a dispatcher that runs one call at a time, first come, first served.
   `Turn.more` names the lane that has a step to run, and the driver puts one `step` at the end of that lane for each:
   a step does one turn of the engine that writes at most, so a tap waits for the one before it and never for a pull,
-  which is what sync-client.md §4 asks of a host's queue.
+  which is what sync-client.md §4 asks of a host's queue. An answer is read beside the lane, before it is said to it.
+- **What is shown is read again after a store's own step** as after a person's write, by whoever keeps that room, and a
+  room nobody has come to yet is not read. During a long first reading that is twice a second at most, and the last
+  change is always shown.
+- **What is not all here is told from what is empty, gone or unreadable** in the domain, from what the replica has
+  pulled, and never by a screen. Each such read says why the rest is not here: it is asked for, there is no network,
+  the person is not signed in any more, or the service has no more answers for this version of the app. When the reason
+  changes, what is shown is read again, though no record has changed.
 - The receiver, the tile and the job run in the app's own process, so there is one instance of the engine and nothing
   to lead.
 - Reads run beside the writer on the read connections, off the main thread.
@@ -358,7 +365,7 @@ What Android does, and what the design makes of it:
   would carry a credential to where nobody sent it; nothing is logged and nothing kept, neither a cookie nor an answer.
   It sets no time for an answer: the store that asked says when nobody waits any more, by the clock that counts sleep.
 - **The app is in front** from its first activity on the screen until its last is left. The driver says so to every
-  store, which opens all three; while it is in front it also says when a network is there again.
+  store, which opens all three; while it is in front it also says when a network is there again, and when there is none.
 - **The live connection** is one socket for each product, open only while the app is in front, carried by OkHttp like
   every other request. When it opens, closes and is tried again is decided in `sync_replica_sqlite`, since
   sync-client.md leaves that to the host and the driver decides nothing.
@@ -784,18 +791,22 @@ of §11.3, on the release build.
 | Frames late while scrolling the Board, the log or an answer that arrives | 1 in 100 | steps 13, 14, 27 |
 | Memory after an hour of use | no growth between the second and the tenth pass through the rooms | step 20 |
 
-The library is built small, and what a person waits for over 5,000 steps is built fast: SQLite, `device_roadmap`,
+The library is built small, and what a person waits for over 5,000 steps is built fast: `device_roadmap`,
 `product_roadmap` and `sync_core`, each named in `packages/device/Cargo.toml` with the figure it holds. The slow phone
 has to confirm two figures of that build first: the Board after a mark, and the Graph as it is first seated. Where the
-library passes its budget again, the sorts are the first place to look: some 0.8 MB, one copy for each type that is
+library passes its budget again, the sorts are the first place to look: some 0.7 MB, one copy for each type that is
 sorted or collected into an ordered map.
+
+SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
+push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
+worst by the fewest cycles of a run.
 
 The budget was 7 MB until step 18, whose driver brings the whole of the sync client into the app:
 
 | The library with the driver, for one processor, stripped | Raw | gzip |
 |---|---|---|
 | All of it built fast, as before | 7.99 MB | 4.06 MB |
-| Built small but for the four above | 6.96 MB | 3.57 MB |
+| Built small but for the three above and SQLite | 6.96 MB | 3.57 MB |
 | The same with pulling, the live connection and forgetting, *estimated* from what they add to the web's module | 7.3 MB | 3.7 MB |
 
 So 7.4 MB leaves step 18 a tenth of a megabyte beyond the estimate and no more.
@@ -897,6 +908,7 @@ and its records, the proposals and the notes. Its calls stand in `device_app` an
 |---|---|---|
 | GY-01, the greeting | `KeepChatDraft` for what is typed or chosen; `Chat::New` for a conversation not begun; `Gym::setup`, whose `offers_setup` is the iPhone's `CoachSetupEligibility`; `PhoneFile::{is_coach_setup_answered, keep_coach_setup_answered}`, one row of `phone.db` for each seat, by the handle of its replica | Nothing. The shell adds that nothing else is open |
 | GY-02, a photo | `KeepChatDraft` takes the picture as `ChosenPicture`, under an id of 22 to 64 letters that Kotlin makes (a random UUID), and lets go of the one it replaces; one picture a question; `Gym::typed` gives it back with its bytes, and `Gym::sent_picture` that of a message | Nothing in Rust. The picker, the two sizes and the id are Kotlin's |
+| A question while the log is still arriving | `OpenTurn` refuses it with `log-arriving`, before anything is written or sent, and it stays in its field; `is_whole` of a conversation, of the list, of the proposals and of the notes, without which no screen says that there is none | The sentence, from the turn's end, with step 25 |
 | GY-03, GY-70, GY-71, GY-75, a conversation | `Gym::conversation` (`RoomConversation`): the messages in order and in windows, each answer with its `AnswerStanding`, what its calls made that still stands, its line, and whether a call needs an account | Nothing. The step's name is a code that Kotlin words |
 | GY-05, GY-06, routines saved | `RoomAnswer::made`; `GymAct::StartWorkout` | Nothing. GY-04 is not built (its row says why) |
 | GY-07, GY-08, GY-76, GY-78, refused or used up | `EndCode` and `Access` of `device_coach`; `CallRefusal` of `device_ai`; a refused question is back in its field (`WithdrawTurn`) | The last refusal as a typed value for the notice, with the time it ends. All but the drawing waits for steps 19a and 25 |

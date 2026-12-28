@@ -126,7 +126,7 @@ fn answered(first: u64, last: u64, mono: u64) -> AskedRequest {
 fn standing(path: &Path) -> [usize; 3] {
     let replica = Replica::new(load_probe_registry().unwrap());
     let mut reader = StoreFile::new(path).open_reader().unwrap();
-    let device = reader.read(&replica, &Query::Device(DeviceQuery)).unwrap();
+    let device = reader.read(&replica, &Query::Device(DeviceQuery::Stored)).unwrap();
     let device: Canonical = device.canonical();
     let device = Json::parse(device.as_str().as_bytes()).unwrap();
     let replica = &device.get("replicas").unwrap().as_array().unwrap()[0];
@@ -147,7 +147,7 @@ fn what_a_person_makes_is_sent_after_a_hello_and_its_answer_leaves_room_between_
 
     assert_eq!(push(&engine, 100), None);
     let kicked = engine.hear(SaidWord::Kick(at(100))).unwrap();
-    assert_eq!(kicked, Some(ServerAsk::Hello { at: 100 }));
+    assert_eq!(kicked.ask(), Some(ServerAsk::Hello { at: 100 }));
     assert_eq!(hello(&engine, 110), Some(ServerAsk::Push { at: 110 }));
     let sent = push(&engine, 110).unwrap();
     assert_eq!((carried(&sent), standing(&path)), (20, [0, 20, 0]));
@@ -184,7 +184,7 @@ fn a_push_whose_answer_was_lost_goes_again_as_it_was() {
         moment: at(500),
         live: false,
     };
-    let Some(ServerAsk::Push { at: slept }) = engine.hear(lost).unwrap() else {
+    let Some(ServerAsk::Push { at: slept }) = engine.hear(lost).unwrap().ask() else {
         panic!("a push that was lost is asked for again");
     };
     assert!((500..1500).contains(&slept), "{slept}");

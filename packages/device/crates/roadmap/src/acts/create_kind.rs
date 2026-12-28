@@ -13,6 +13,7 @@ use crate::held_kind::KindWords;
 use crate::reading::RoadmapReading;
 
 // A kind after those the roadmap has, in a hue that none of them wears. The steps that wear the hue already are of it.
+#[derive(Clone)]
 pub struct CreateKind {
     tree: TreeId,
     hue: Hue,

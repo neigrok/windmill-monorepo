@@ -57,6 +57,7 @@ impl LinkChange {
     }
 }
 
+#[derive(Clone)]
 pub struct ChangeLinks {
     tree: TreeId,
     step: StepId,

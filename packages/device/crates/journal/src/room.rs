@@ -12,7 +12,6 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
 use crate::drawn::{DrawnRecord, JournalScope};
 use crate::earlier::EarlierPages;
-use crate::held::Keeper;
 
 // Whether this phone holds all that the account has. Until it does, a page it lacks may still be on its way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +70,7 @@ impl Room {
 }
 
 // The room as the store holds it now, or the rule that a stored record breaks.
+#[derive(Clone)]
 pub struct ReadRoom;
 
 impl ReadingFunction for ReadRoom {
@@ -82,9 +82,9 @@ impl ReadingFunction for ReadRoom {
         let whole = ScopePart::Whole(journal.scope().clone());
         let view = store.read(&ViewQuery::new(whole, ViewKind::Drawn))?;
 
-        // Signed in, all the account has is here once a pull says so, and nothing pulls yet.
+        // Signed in, all the account has is here once its first pull ended.
         let binding = store.read(&BindingQuery)?;
-        let reach = if Keeper::is_phone(binding.as_ref()) {
+        let reach = if store.is_whole(journal.scope())? {
             Reach::Whole
         } else {
             Reach::Partial

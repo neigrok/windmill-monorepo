@@ -14,6 +14,7 @@ use crate::made_note::MadeNote;
 use crate::reading::RoadmapReading;
 
 // Steps brought into a roadmap that stands, under one of its steps or beside its first ones, with their marks and the kinds that are new to it.
+#[derive(Clone)]
 pub struct ImportSteps {
     tree: TreeId,
     graft: Graft,

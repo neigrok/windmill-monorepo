@@ -27,7 +27,6 @@ use product_roadmap::errors::TextError;
 use product_roadmap::ids::{StepId, TreeId};
 use product_roadmap::records::Hue;
 use product_roadmap::values::TreeTitle;
-use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
@@ -45,16 +44,13 @@ impl Opened for Roadmaps {
 }
 
 impl Product for Roadmaps {
-    type Shown = RoadmapList;
     type Unreadable = Unreadable;
 
     const LANE: Lane = Lane::Roadmap;
     const UNREADABLE: &'static str = "roadmap.unreadable";
 
-    fn read(&self, _: &ClockReading) -> Result<Option<Held<RoadmapList>>, StoreError> {
-        let observed = self.list()?;
-
-        Ok(observed.into_parts().0.ok())
+    fn has_forgotten(&self) -> bool {
+        self.store().has_forgotten()
     }
 }
 
@@ -127,7 +123,9 @@ impl Device {
     // The person's roadmaps, or none where they could not be read.
     pub fn roadmaps(&self) -> (Option<Held<RoadmapList>>, Turn) {
         let finished = self.finish_roadmaps();
-        let (list, turn) = self.roadmap.read(CallName::new("roadmap.list"), &self.clock.now());
+        let (list, turn) = self.roadmap.read(CallName::new("roadmap.list"), |roadmaps| {
+            Ok(roadmaps.list(&self.app_version)?.into_parts().0.ok())
+        });
 
         (list, finished.followed_by(turn))
     }
@@ -148,8 +146,8 @@ impl Device {
 
     pub fn open_roadmap(&self, tree: TreeId) -> (Option<Asked>, Turn) {
         let finished = self.finish_roadmaps();
-        let (asked, turn) = self.roadmap.look(CallName::new("roadmap.board"), |roadmaps| {
-            Ok(roadmaps.open(tree)?.into_parts().0.ok())
+        let (asked, turn) = self.roadmap.read(CallName::new("roadmap.board"), |roadmaps| {
+            Ok(roadmaps.open(tree, &self.app_version)?.into_parts().0.ok())
         });
 
         (asked, finished.followed_by(turn))
@@ -188,7 +186,7 @@ impl Device {
     ) -> (Option<StepLosses>, Turn) {
         let tree = open.shown().tree();
 
-        self.roadmap.look(CallName::new("roadmap.step_losses"), |roadmaps| {
+        self.roadmap.read(CallName::new("roadmap.step_losses"), |roadmaps| {
             Ok(roadmaps.step_losses(tree, steps)?.into_parts().0.ok())
         })
     }
@@ -197,14 +195,14 @@ impl Device {
     pub fn openable_roadmaps(&self, open: &Held<OpenRoadmap>) -> (Option<OpenableRoadmaps>, Turn) {
         let tree = open.shown().tree();
 
-        self.roadmap.look(CallName::new("roadmap.openable"), |roadmaps| {
+        self.roadmap.read(CallName::new("roadmap.openable"), |roadmaps| {
             Ok(roadmaps.openable(tree)?.into_parts().0.ok())
         })
     }
 
     // What goes with a roadmap beside its own steps.
     pub fn roadmap_losses(&self, tree: TreeId) -> (Option<RoadmapLosses>, Turn) {
-        self.roadmap.look(CallName::new("roadmap.losses"), |roadmaps| {
+        self.roadmap.read(CallName::new("roadmap.losses"), |roadmaps| {
             Ok(roadmaps.roadmap_losses(tree)?.into_parts().0.ok())
         })
     }
@@ -395,7 +393,7 @@ mod tests {
             assert_eq!(turn.reports(), []);
             match asked.unwrap() {
                 Asked::Open(open) => open,
-                Asked::Missing | Asked::Unread => panic!("{} is not open", tree.text()),
+                Asked::Missing | Asked::OnItsWay(_) => panic!("{} is not open", tree.text()),
             }
         }
 

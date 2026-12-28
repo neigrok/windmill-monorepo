@@ -19,6 +19,7 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
 use crate::phone_file::PhoneFile;
 
+#[derive(Clone)]
 struct ReadStanding;
 
 impl ReadingFunction for ReadStanding {

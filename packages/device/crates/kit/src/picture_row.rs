@@ -9,6 +9,38 @@ pub struct PictureRow {
     model: Arc<[u8]>,
 }
 
+// A picture that was just chosen, and beside it the smaller copy a model reads. Megabytes, which every copy of an act that carries them shares.
+#[derive(Clone)]
+pub struct PictureFiles {
+    media_type: Arc<str>,
+    original: Arc<Vec<u8>>,
+    model: Arc<Vec<u8>>,
+}
+
+impl PictureFiles {
+    pub fn new(media_type: &str, original: Vec<u8>, model: Vec<u8>) -> PictureFiles {
+        PictureFiles {
+            media_type: media_type.into(),
+            original: Arc::new(original),
+            model: Arc::new(model),
+        }
+    }
+
+    // None of it may be missing: a model could not read it, or nobody could see it.
+    pub fn is_whole(&self) -> bool {
+        !self.media_type.is_empty() && !self.original.is_empty() && !self.model.is_empty()
+    }
+
+    // As the phone keeps it, written out as the store is about to take it.
+    pub fn row(&self) -> Json {
+        ObjectBuilder::new()
+            .str("mediaType", &self.media_type)
+            .str("original", &STANDARD.encode(self.original.as_slice()))
+            .str("model", &STANDARD.encode(self.model.as_slice()))
+            .object()
+    }
+}
+
 // A picture's bytes for a screen. It is the person's, so it is never printed.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PictureBytes(Arc<[u8]>);
@@ -29,15 +61,6 @@ impl PictureRow {
     // The picture a row of this kind is of.
     pub fn picture(key: &str) -> Option<&str> {
         key.strip_prefix(PictureRow::KIND)?.strip_prefix(':')
-    }
-
-    // The row of a picture that was just chosen.
-    pub fn row(media_type: &str, original: &[u8], model: &[u8]) -> Json {
-        ObjectBuilder::new()
-            .str("mediaType", media_type)
-            .str("original", &STANDARD.encode(original))
-            .str("model", &STANDARD.encode(model))
-            .object()
     }
 
     // None of a row that holds no copy that can be read, which is a picture that is missing.
@@ -70,7 +93,7 @@ mod tests {
 
     #[test]
     fn a_chosen_picture_is_kept_whole_beside_the_copy_a_model_reads() {
-        let row = PictureRow::row("image/png", &[1, 2, 3], &[255, 216, 255]);
+        let row = PictureFiles::new("image/png", vec![1, 2, 3], vec![255, 216, 255]).row();
 
         let expected = br#"{"mediaType":"image/png","original":"AQID","model":"/9j/"}"#;
         assert_eq!(row, Json::parse(expected).unwrap());

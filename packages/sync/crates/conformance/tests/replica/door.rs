@@ -436,9 +436,9 @@ fn a_record_under_a_key_its_table_does_not_write_is_corrupt_whatever_its_body_sa
     );
 }
 
-// Each body of every corpus device in turn under the key of the next record of its table, which holds another body. Where a body names its record the reading is corrupt; the rest of the count is what a body does not say of its key.
+// Each body of every corpus device in turn under the key of the next record of its table, which holds another body. Where a body names its record the reading is corrupt, or its scope is to be forgotten where the server holds the record too; the rest of the count is what a body does not say of its key.
 #[test]
-fn a_body_under_another_records_key_is_corrupt_wherever_the_body_names_its_record() {
+fn a_body_under_another_records_key_ends_the_reading_wherever_the_body_names_its_record() {
     let mut said: BTreeMap<(String, String), usize> = BTreeMap::new();
 
     let corpora = CorpusDevices::all();
@@ -484,7 +484,7 @@ fn a_body_under_another_records_key_is_corrupt_wherever_the_body_names_its_recor
         said,
         [
             ("ConfirmedRow", "answered", 28),
-            ("ConfirmedRow", "corrupt", 2516),
+            ("ConfirmedRow", "forgets", 2516),
             ("CursorRec", "answered", 416),
             ("DeviceRow", "answered", 43),
             ("InverseRequest", "corrupt", 28),
@@ -494,7 +494,7 @@ fn a_body_under_another_records_key_is_corrupt_wherever_the_body_names_its_recor
             ("OutboxEntry, a writing", "corrupt", 435),
             ("ReplicaMeta", "answered", 39),
             ("ReversibleAct", "corrupt", 94),
-            ("SpentId", "corrupt", 13),
+            ("SpentId", "forgets", 13),
         ]
     );
 }

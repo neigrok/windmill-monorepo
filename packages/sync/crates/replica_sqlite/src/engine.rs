@@ -6,14 +6,17 @@ use sync_replica::decisions::commit_act::CommitAct;
 use sync_replica::decisions::lifecycle::engine_start::EngineStart;
 use sync_replica::errors::FrameFault;
 use sync_replica::gestures::act::Act;
+use sync_replica::heard::live::LiveWord;
+use sync_replica::heard::presence::PresenceWord;
+use sync_replica::heard::puller::PullerWord;
 use sync_replica::heard::sender::SenderWord;
 use sync_replica::hooks::questions::{NoHooks, ProductHooks};
 use sync_replica::identity::{IdKind, Minted};
 use sync_replica::instance::presence::Presence;
-use sync_replica::instance::sender::{SenderWait, ServerAsk};
+use sync_replica::instance::request_wait::RequestWait;
 use sync_replica::instance::value::Instance;
 use sync_replica::model::device_meta::{BackupCopy, ForkGuard};
-use sync_replica::outcome::{ActAnswer, Answer, Decided, DecidedAnswer};
+use sync_replica::outcome::{ActAnswer, Answer, Decided, DecidedAnswer, Next};
 use sync_replica::queries::head::HeadQuery;
 use sync_replica::queries::typed_query::TypedQuery;
 use sync_replica::replica::Replica;
@@ -107,30 +110,52 @@ impl Engine {
         })
     }
 
-    // What wakes the sender or lets it sleep, heard between two turns, and what its caller asks the server next. It reads and writes no store.
-    pub fn hear(&self, said: SaidWord) -> Result<Option<ServerAsk>, CallError<TurnError>> {
+    // What wakes the sender or the puller, or lets either sleep, heard between two turns, and what its caller asks the server next. It reads and writes no store.
+    pub fn hear(&self, said: SaidWord) -> Result<Next, CallError<TurnError>> {
         self.lane.write(|_| {
-            let word = match said {
-                SaidWord::Kick(moment) => SenderWord::Kick { moment },
-                SaidWord::Unanswered { moment, live } => {
-                    let drawn = self.entropy.draw(SenderWait::DRAWS);
-                    let drawn = drawn.and_then(|drawn| drawn.try_into().ok());
-                    let drawn = drawn.ok_or(TurnError::LacksDraws {
-                        call: "prepare",
-                        draws: SenderWait::DRAWS,
-                    })?;
-                    SenderWord::Unanswered {
+            let heard = match said {
+                SaidWord::Kick(moment) => Heard::Sender(SenderWord::Kick { moment }),
+                SaidWord::Unanswered { moment, live } => Heard::Sender(SenderWord::Unanswered {
+                    moment,
+                    live,
+                    drawn: self.draw_sleep()?,
+                }),
+                SaidWord::Woken(moment) => Heard::Puller(PullerWord::Wake { moment }),
+                SaidWord::PullUnanswered { moment, live } => {
+                    Heard::Puller(PullerWord::Unanswered {
                         moment,
                         live,
-                        drawn,
-                    }
+                        drawn: self.draw_sleep()?,
+                    })
                 }
+                SaidWord::LiveOpened {
+                    binding,
+                    missed,
+                    moment,
+                } => Heard::Live(LiveWord::Opened {
+                    binding,
+                    missed,
+                    moment,
+                }),
+                SaidWord::LiveEnded(moment) => Heard::Live(LiveWord::Ended { moment }),
+                SaidWord::LiveClosed(moment) => Heard::Live(LiveWord::Closed { moment }),
+                SaidWord::Front(moment) => Heard::Presence(PresenceWord::Front { moment }),
+                SaidWord::Behind => Heard::Presence(PresenceWord::Behind),
             };
 
             let instance = self.instance().clone();
-            let prepared = self.replica.prepare(&Heard::Sender(word), instance);
+            let prepared = self.replica.prepare(&heard, instance);
             *self.instance() = prepared.instance().clone();
-            Ok(prepared.next().ask())
+            Ok(prepared.next().clone())
+        })
+    }
+
+    fn draw_sleep(&self) -> Result<[u8; RequestWait::DRAWS], TurnError> {
+        let drawn = self.entropy.draw(RequestWait::DRAWS);
+        let drawn = drawn.and_then(|drawn| drawn.try_into().ok());
+        drawn.ok_or(TurnError::LacksDraws {
+            call: "prepare",
+            draws: RequestWait::DRAWS,
         })
     }
 
@@ -152,7 +177,8 @@ impl Engine {
         let as_of = self.revision();
         self.lane.read(|reader| {
             let turn = reader.turn(&self.replica).map_err(TurnError::File)?;
-            let mut store = LentStore::new(&turn, &self.kept_views);
+            let instance = self.instance().clone();
+            let mut store = LentStore::new(&turn, &self.kept_views, instance);
             let answered = function.run(&mut store);
             let watch = Watch::new(store.basis().clone(), as_of);
 
@@ -171,10 +197,12 @@ impl Engine {
             let turn = writer.turn(&self.replica).map_err(TurnError::File)?;
 
             let instance = self.instance().clone();
-            let gate = HeadQuery::new(plan.planned().cloned(), plan.moment().clone(), instance);
+            let moment = plan.moment().clone();
+            let gate = HeadQuery::new(plan.planned().cloned(), moment, instance.clone());
             let head = turn.read(&gate)?;
 
-            let mut desk = WritingDesk::new(&turn, &self.kept_views, head, &*self.entropy);
+            let mut desk =
+                WritingDesk::new(&turn, &self.kept_views, instance, head, &*self.entropy);
             let drafted = function.run(&mut desk);
             let (answer, gesture) = desk.settle(drafted)?.into_parts();
             let Some(gesture) = gesture else {
@@ -219,9 +247,9 @@ impl Engine {
             let planned = plan.planned().cloned();
             let act = Act::new(hold, Some(gesture_id));
             let moment = plan.moment().clone();
-            let so_far = CommitAct::new(planned, act, instance, moment, None, Vec::new());
+            let so_far = CommitAct::new(planned, act, instance.clone(), moment, None, Vec::new());
 
-            let desk = WritingDesk::new(&turn, &self.kept_views, head, &*self.entropy);
+            let desk = WritingDesk::new(&turn, &self.kept_views, instance, head, &*self.entropy);
             let mut desk = ActingDesk::new(desk, ActSoFar::new(so_far, &*self.entropy));
             let answered = function.run(&mut desk);
             let (answer, commit_act) = match desk.settle(answered) {
@@ -353,12 +381,18 @@ mod tests {
 
     // A store of John Doe's, whose replica knows of one tree that it was not found.
     fn seeded_store(path: &Path) -> StoreFile {
-        let device = r#"{"active":"rp_00000000000000000000000000000001",
-            "meta":{"forkGuard":"fg_00000000000000000000000000000001"},"replicas":[{
-            "meta":{"replica":"rp_00000000000000000000000000000001","state":"bound","account":"John Doe","nextN":1,
-                    "hlc":{"ms":0,"counter":0},"hlcHigh":"0:0:","admittedHigh":"0:0:","serverOffsetMs":0,
-                    "offsetSamples":[],"serverEpoch":"ep-1","ackThrough":0,"authPaused":false},
-            "known":{"tree/b_00000001":"not-found"}}]}"#;
+        store_of_john_does(path, r#""known":{"tree/b_00000001":"not-found"}"#)
+    }
+
+    // One whose replica holds what is given beside its meta.
+    fn store_of_john_does(path: &Path, held: &str) -> StoreFile {
+        let device = format!(
+            r#"{{"active":"rp_00000000000000000000000000000001",
+            "meta":{{"forkGuard":"fg_00000000000000000000000000000001"}},"replicas":[{{
+            "meta":{{"replica":"rp_00000000000000000000000000000001","state":"bound","account":"John Doe","nextN":1,
+                    "hlc":{{"ms":0,"counter":0}},"hlcHigh":"0:0:","admittedHigh":"0:0:","serverOffsetMs":0,
+                    "offsetSamples":[],"serverEpoch":"ep-1","ackThrough":0,"authPaused":false}},{held}}}]}}"#
+        );
         let replica = Replica::new(load_probe_registry().unwrap());
         let device = Json::parse(device.as_bytes()).unwrap();
         let device = Device::decode(&device, replica.registry()).unwrap();
@@ -382,7 +416,7 @@ mod tests {
     fn stored(path: &Path) -> String {
         let replica = Replica::new(load_probe_registry().unwrap());
         let mut reader = StoreFile::new(path).open_reader().unwrap();
-        let device = reader.read(&replica, &Query::Device(DeviceQuery));
+        let device = reader.read(&replica, &Query::Device(DeviceQuery::Stored));
         device.unwrap().canonical().into_string()
     }
 
@@ -453,7 +487,7 @@ mod tests {
             launched,
             [
                 r#"{"actor":"r_0123456789ab","reidentified":false}"#,
-                r#"{"actor":"r_0123456789ab","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
+                r#"{"actor":"r_0123456789ab","open":{"held":[],"peers":[]},"presence":{"present":true},"puller":{"asleep":false,"awaiting":[],"every":true,"faults":{"runs":[]},"joined":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0},"wanted":[]},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
                 "",
             ]
         );
@@ -474,7 +508,7 @@ mod tests {
             woken,
             [
                 r#"{"actor":"r_3456789abcde","reidentified":false}"#,
-                r#"{"actor":"r_3456789abcde","open":{"held":[],"peers":[]},"presence":{"present":false},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
+                r#"{"actor":"r_3456789abcde","open":{"held":[],"peers":[]},"presence":{"present":false},"puller":{"asleep":false,"awaiting":[],"every":true,"faults":{"runs":[]},"joined":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0},"wanted":[]},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
                 "",
             ]
         );
@@ -485,7 +519,7 @@ mod tests {
             restored,
             [
                 r#"{"actor":"r_456789abcdef","reidentified":true}"#,
-                r#"{"actor":"r_456789abcdef","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
+                r#"{"actor":"r_456789abcdef","open":{"held":[],"peers":[]},"presence":{"present":true},"puller":{"asleep":false,"awaiting":[],"every":true,"faults":{"runs":[]},"joined":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0},"wanted":[]},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
                 concat!(
                     r#"{"event":"activeReplicaChanged","previous":"rp_123456789abcdef0123456789abcdef0","#,
                     r#""replica":"rp_56789abcdef0123456789abcdef01234"}"#
@@ -523,6 +557,47 @@ mod tests {
         };
         assert_eq!(started.err(), Some(CallError::Failed(lacking)));
         assert_eq!(stored(&path), r#"{"replicas":[]}"#);
+    }
+
+    // What is still to come of a scope is told by its first pull and its checkpoint, and by what the engine holds open: a tree nobody opened is waited for by nobody. Signed out, nothing is to come.
+    #[test]
+    fn a_function_is_told_whether_all_of_a_scope_is_here_and_whether_it_caught_up() {
+        struct Received(&'static str);
+
+        impl ReadingFunction for Received {
+            type Answer = (bool, bool);
+
+            fn run(self, store: &mut LentStore<'_, '_>) -> Result<(bool, bool), TurnError> {
+                let scope = ScopeRef::new(self.0).unwrap();
+                Ok((store.is_whole(&scope)?, store.has_caught_up(&scope)?))
+            }
+        }
+
+        let folder = ScratchFolder::new("received").unwrap();
+        let started = |file: StoreFile| engine(file, Box::new(Arc::new(KnownBytes::default())));
+        let received =
+            |engine: &Engine, scope| *engine.read_through(Received(scope)).unwrap().answer();
+        let pulled = |cursor: &str| {
+            let cursors = format!(
+                r#""cursors":{{"self/probe":{{"cursor":"{cursor}","digest":"617418f16c3b7b1c1b9c75a077405160ba5cc6945c7c780cbd6fd81b6bb0f1d8","booted":true}}}}"#
+            );
+            started(store_of_john_does(&folder.new_store(), &cursors))
+        };
+
+        let signed_out = started(StoreFile::new(&folder.new_store()));
+        assert_eq!(received(&signed_out, "self/probe"), (true, true));
+
+        let not_pulled = started(seeded_store(&folder.new_store()));
+        assert_eq!(received(&not_pulled, "self/probe"), (false, false));
+        assert_eq!(received(&not_pulled, "tree/b_00000001"), (true, false));
+        not_pulled.decide(subscribe()).unwrap();
+        assert_eq!(received(&not_pulled, "tree/b_00000001"), (false, false));
+
+        // Pulled once, and behind since or not.
+        let is_behind = pulled("eyJhIjoyLCJlIjoiZXAtMSIsIm0iOiJib290IiwicyI6Mn0");
+        assert_eq!(received(&is_behind, "self/probe"), (true, false));
+        let is_through = pulled("eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0");
+        assert_eq!(received(&is_through, "self/probe"), (true, true));
     }
 
     #[test]
@@ -566,12 +641,12 @@ mod tests {
         assert_eq!(later, CallError::Stopped(Stop::Unsettled(fault)));
         assert_eq!(
             held_after,
-            r#"{"actor":"r_0123456789ab","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
+            r#"{"actor":"r_0123456789ab","open":{"held":[],"peers":[]},"presence":{"present":true},"puller":{"asleep":false,"awaiting":[],"every":true,"faults":{"runs":[]},"joined":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0},"wanted":[]},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
         );
         assert_eq!(stored_after, before);
         assert_eq!(
             engine.instance().canonical().as_str(),
-            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":2,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
+            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":2,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true},"puller":{"asleep":false,"awaiting":[],"every":true,"faults":{"runs":[]},"joined":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0},"wanted":["tree/b_00000001","self/overlay/b_00000001"]},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
         );
         assert_eq!(
             subscriptions.as_str(),
@@ -629,7 +704,7 @@ mod tests {
         assert!(turn_runs);
         assert_eq!(
             engine.instance().canonical().as_str(),
-            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":3,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
+            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":3,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true},"puller":{"asleep":false,"awaiting":[],"every":true,"faults":{"runs":[]},"joined":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0},"wanted":["tree/b_00000001","self/overlay/b_00000001"]},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
         );
     }
 
@@ -762,7 +837,7 @@ mod tests {
         assert_eq!(after, before);
         assert_eq!(
             engine.instance().canonical().as_str(),
-            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":2,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
+            r#"{"actor":"r_0123456789ab","open":{"held":[{"holders":2,"scope":"tree/b_00000001"}],"peers":[]},"presence":{"present":true},"puller":{"asleep":false,"awaiting":[],"every":true,"faults":{"runs":[]},"joined":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0},"wanted":["tree/b_00000001","self/overlay/b_00000001"]},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#
         );
 
         // A turn has ended since, so this one is the first again. A reading between two does not part them, and hears of the second.
@@ -815,6 +890,41 @@ mod tests {
         assert_eq!(by_a_reading.decide(subscribe()).unwrap_err(), stopped);
     }
 
+    // What is known of the tree is torn, which the server tells again: no call is lost to it, and none after it is stopped.
+    #[test]
+    fn a_row_the_server_gives_again_stops_no_call_once_the_engine_forgot_its_scope() {
+        let folder = ScratchFolder::new("forgotten").unwrap();
+        let path = folder.new_store();
+        let engine = engine(seeded_store(&path), Box::new(SystemEntropy));
+        let beside = Connection::open(&path).unwrap();
+        let known = "UPDATE body SET value = CAST('Dear diary' AS BLOB) WHERE place >= x'06' AND place < x'07'";
+        assert_eq!(beside.execute(known, []).unwrap(), 1);
+
+        let met = engine.read(AskedQuery::Subscriptions).unwrap_err();
+        assert_eq!(engine.decide(subscribe()).unwrap_err(), met);
+        assert_eq!(
+            met.to_string(),
+            "1 scopes are to be forgotten, for what does not decode of: KnownScope"
+        );
+        let CallError::Failed(TurnError::Forgets(unread)) = met else {
+            panic!("the reading ended otherwise: {met}");
+        };
+        let moment = ClockReading::new(5000, 1000, "first boot");
+        let forgotten = engine.decide(AskedRequest::Forget { unread, moment }).unwrap();
+
+        let told =
+            forgotten.decided().telemetry().iter().map(|word| word.canonical().into_string());
+        assert_eq!(
+            told.collect::<Vec<String>>(),
+            [r#"{"event":"sync-undecodable","table":"KnownScope"}"#]
+        );
+        assert!(engine.decide(subscribe()).is_ok());
+        assert_eq!(
+            engine.read(AskedQuery::Subscriptions).unwrap().answer().canonical().as_str(),
+            r#"["self/probe","tree/b_00000001","self/overlay/b_00000001"]"#
+        );
+    }
+
     // Each gesture creates two runs, whose type has no cap, and opens the tree once more, from two threads at a time, while a third reads.
     #[test]
     fn turns_of_two_threads_come_one_by_one_and_a_reading_beside_them_meets_each_whole() {
@@ -861,7 +971,7 @@ mod tests {
         assert_eq!(
             instance.canonical().as_str(),
             format!(
-                r#"{{"actor":"{}","open":{open},"presence":{{"present":true}},"sender":{{"awaitsHello":true,"wait":{{"afterSkew":false,"failures":0,"floor":0,"until":0}}}}}}"#,
+                r#"{{"actor":"{}","open":{open},"presence":{{"present":true}},"puller":{{"asleep":false,"awaiting":[],"every":true,"faults":{{"runs":[]}},"joined":false,"wait":{{"afterSkew":false,"failures":0,"floor":0,"until":0}},"wanted":["tree/b_00000001","self/overlay/b_00000001"]}},"sender":{{"awaitsHello":true,"wait":{{"afterSkew":false,"failures":0,"floor":0,"until":0}}}}}}"#,
                 instance.actor().as_str()
             )
         );
@@ -960,6 +1070,15 @@ mod tests {
             john_leaves(None),
             format!(r#"{{"complete":false,{entry},"ready":1,"sent":0,"unsent":1}}"#)
         );
+        let asked = engine.decide(AskedRequest::SignOut {
+            choice: None,
+            cleanup: None,
+        });
+        let asked = asked.unwrap();
+        let Some(DecidedAnswer::SignedOut(asked)) = asked.decided().answer() else {
+            panic!("it does not say what a sign-out would ask");
+        };
+        assert_eq!((asked.work().queued(), asked.work().refused()), (1, 0));
         assert_eq!(owed(), "null");
         assert_eq!(
             john_leaves(Some(SignOutChoice::Keep)),
@@ -997,6 +1116,19 @@ mod tests {
         assert_eq!(drawn(), [false, true]);
 
         let probe = ProductName::new("probe").unwrap();
+        let asked = engine.decide(AskedRequest::AskSignIn {
+            holds_records: BTreeSet::from([probe.clone()]),
+        });
+        let asked = asked.unwrap();
+        let Some(DecidedAnswer::SignedIn(asked)) = asked.decided().answer() else {
+            panic!("it does not say what a sign-in would ask");
+        };
+        let counts = asked.due().iter().map(|work| work.count().by_type().clone());
+        assert_eq!(
+            counts.collect::<Vec<_>>(),
+            [BTreeMap::from([("card".into(), 1)])]
+        );
+
         let add = SignInAnswer::new(SignInChoice::Add, None);
         assert_eq!(
             jane_comes(BTreeMap::from([(probe, add)])),

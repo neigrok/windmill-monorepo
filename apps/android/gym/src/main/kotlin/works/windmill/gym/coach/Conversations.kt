@@ -7,7 +7,10 @@ import works.windmill.gym.routines.Routine
 // A conversation with Coach as it stood when it was read, the first message first. It never changes, and a window of it is
 // asked for while a frame is drawn, so it comes from memory.
 interface Conversation {
-    // None where the conversation is gone, and then nothing is said in it.
+    // Whether all of the gym is here. Until it is, nobody can say that the conversation, or a proposal made in it, is gone.
+    val isWhole: Boolean
+
+    // None where the conversation is not here, and then nothing is said in it.
     val title: String?
     val count: Int
 
@@ -130,6 +133,9 @@ sealed interface StepDetail {
 // Every conversation as they stood when they were read, the one last spoken in first. They never change, and a window of
 // them comes from memory.
 interface Conversations {
+    // Whether every conversation is here. Until it is, nobody can say that there is none.
+    val isWhole: Boolean
+
     val count: Int
 
     // Something is typed or chosen for a conversation that has not begun.

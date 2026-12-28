@@ -17,7 +17,7 @@ use device_coach::turn::{Connection, Heard, Next, Turn, TurnPorts};
 use device_kit::acts::Outcome;
 use device_kit::clock::Clock;
 use device_kit::draft::Draft;
-use device_kit::picture_row::PictureRow;
+use device_kit::picture_row::{PictureFiles, PictureRow};
 use device_kit::store::DataPlace;
 use device_roadmap::acts::act::RoadmapAct;
 use device_roadmap::acts::create_step::CreateStep;
@@ -334,8 +334,9 @@ impl Phone {
 
     // A question about the roadmap that waits to be sent, with a picture beside it.
     pub fn ask(&self, words: &str) {
-        let picture =
-            parsed(r#"{"mediaType":"image/png","original":"iVBORw0KGgo=","model":"/9j/4AAQ"}"#);
+        let original = vec![137, 80, 78, 71, 13, 10, 26, 10];
+        let model = vec![255, 216, 255, 224, 0, 16];
+        let picture = PictureFiles::new("image/png", original, model);
         let draft = ChatDraft::new(words.to_owned(), Some(Phone::PICTURE.to_owned()));
 
         self.act(
@@ -506,6 +507,7 @@ impl HeldPhone {
     }
 }
 
+#[derive(Clone)]
 struct ReadDrawn;
 
 impl ReadingFunction for ReadDrawn {
@@ -543,6 +545,7 @@ impl ReadingFunction for ReadDrawn {
     }
 }
 
+#[derive(Clone)]
 struct ReadHeld;
 
 impl ReadingFunction for ReadHeld {
@@ -604,6 +607,7 @@ fn every_message(
     Ok(messages.collect::<Result<Vec<CoachMessage>, Unreadable>>()?)
 }
 
+#[derive(Clone)]
 struct ReadRow(String);
 
 impl ReadingFunction for ReadRow {
@@ -616,6 +620,7 @@ impl ReadingFunction for ReadRow {
     }
 }
 
+#[derive(Clone)]
 struct AskBinding;
 
 impl ReadingFunction for AskBinding {
@@ -626,6 +631,7 @@ impl ReadingFunction for AskBinding {
     }
 }
 
+#[derive(Clone)]
 struct ReadOffers;
 
 impl ReadingFunction for ReadOffers {
@@ -639,6 +645,7 @@ impl ReadingFunction for ReadOffers {
     }
 }
 
+#[derive(Clone)]
 struct TakeBack(Vec<GestureId>);
 
 impl WritingFunction for TakeBack {
@@ -657,6 +664,7 @@ impl WritingFunction for TakeBack {
     }
 }
 
+#[derive(Clone)]
 struct WriteChanges {
     scope: Json,
     changes: Json,
@@ -673,6 +681,7 @@ impl WritingFunction for WriteChanges {
     }
 }
 
+#[derive(Clone)]
 struct WriteRow {
     key: String,
     row: Json,

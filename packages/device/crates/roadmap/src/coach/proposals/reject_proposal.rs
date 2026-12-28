@@ -10,6 +10,7 @@ use crate::errors::ActError;
 use crate::reading::RoadmapReading;
 
 // The person does not want a proposal, and nothing is written to its roadmap.
+#[derive(Clone)]
 pub struct RejectProposal {
     proposal: ProposalId,
 }

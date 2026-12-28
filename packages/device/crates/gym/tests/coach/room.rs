@@ -532,6 +532,29 @@ fn what_is_typed_in_a_chat_is_there_again_with_its_picture() {
 }
 
 #[test]
+fn the_room_says_that_not_all_is_here_until_the_account_has_sent_it() {
+    let folder = Folder::new("room_arriving");
+    let phone = Phone::new(folder.path());
+    let told = || {
+        let proposals = phone.gym.proposals(EpochMillis::new(90_000)).unwrap();
+        let proposals = proposals.into_parts().0.unwrap();
+        let notes = phone.gym.notes().unwrap().into_parts().0.unwrap();
+
+        [
+            phone.conversation("big-talk").is_whole(),
+            phone.conversations().is_whole(),
+            proposals.shown().is_whole(),
+            notes.shown().is_whole(),
+            phone.offers_setup(),
+        ]
+    };
+    assert_eq!(told(), [true; 5]);
+
+    phone.sign_in();
+    assert_eq!(told(), [false; 5]);
+}
+
+#[test]
 fn coach_speaks_first_only_in_a_gym_nobody_has_used() {
     let folder = Folder::new("room_setup");
     let phone = Phone::new(folder.path());

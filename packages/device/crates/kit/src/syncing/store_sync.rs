@@ -2,12 +2,14 @@ use std::mem;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use sync_core::limits::REQUEST_TIMEOUT;
+use sync_core::id::AccountId;
 use sync_replica::clock::ClockReading;
 use sync_replica::errors::Refusal;
 use sync_replica::instance::sender::ServerAsk;
 use sync_replica::model::replica_meta::Binding;
+use sync_replica::model::unread_scopes::UnreadScopes;
 use sync_replica::outcome::DecidedAnswer;
+use sync_replica::puller::pull_answer::PullAnswer;
 use sync_replica::queries::due::{Due, DueQuery};
 use sync_replica::sender::server_answer::ServerAnswer;
 use sync_replica_sqlite::asked::{AskedRequest, SaidWord};
@@ -17,35 +19,22 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 use sync_replica_sqlite::watch::Settled;
 
 use crate::errors::StoreError;
+use crate::syncing::awaits::Awaits;
+use crate::syncing::exchange::Exchange;
 use crate::syncing::orders::{AskId, Heard, Order, Question, Request, Stepped};
 
+// What the store sends of its own. A pull is asked for beside it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Asked {
+enum Sent {
     // With whose account and for which replica. A push names its replica itself.
     Hello(Binding),
     Push,
 }
 
-// The one request a store has with its service at a time.
-#[derive(Debug)]
-enum Exchange {
-    Idle,
-    Out {
-        ask: AskId,
-        asked: Asked,
-        // When nobody waits for it any more, by the clock that counts sleep.
-        until: u64,
-    },
-    // Its answer is taken in, a turn at a time.
-    Answered {
-        asked: Asked,
-        answer: ServerAnswer,
-    },
-    // It ended without an answer, which the engine is still to be told.
-    Failed,
-}
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Pull;
 
-// What one store asks of its service, and when. The replica decides that; this holds what is on its way, compares it with the clock, and is made anew with each opening of the store. Nothing of it is on the disk: what was sent and not answered goes again under its numbers.
+// What one store asks of its service, and when. The replica decides that; this holds what is on its way, compares it with the clock, and is made anew with each opening of the store. Nothing of it is on the disk: what was sent and not answered goes again under its numbers, and what was not pulled is asked for from where the store stands.
 #[derive(Debug)]
 pub(crate) struct StoreSync {
     // The version of the store's registry, which each request names.
@@ -60,10 +49,21 @@ pub(crate) struct StoreSync {
     is_silent: bool,
     // There may be something to send, or the service may be there again.
     is_kicked: bool,
+    // Anything may have changed at the service since it was last asked.
+    is_woken: bool,
+    // As the phone last said.
+    has_network: bool,
+    // What a missing part of the store waits for, as whoever shows that was last told.
+    awaits: Awaits,
+    // What came between two steps or of one that failed, and the next one tells.
+    owed: Stepped,
     // Nobody waits for what is out any more: its credential was replaced or let go, or its account is leaving.
     is_given_up: bool,
     next: Option<ServerAsk>,
-    exchange: Exchange,
+    // When the next pull is due, by the clock that counts sleep.
+    pulls_at: Option<u64>,
+    sending: Exchange<Sent, ServerAnswer>,
+    pulling: Exchange<Pull, PullAnswer>,
 }
 
 impl StoreSync {
@@ -76,9 +76,15 @@ impl StoreSync {
             is_leaving: false,
             is_silent: false,
             is_kicked: true,
+            is_woken: false,
+            has_network: true,
+            awaits: Awaits::Answers,
+            owed: Stepped::default(),
             is_given_up: false,
             next: None,
-            exchange: Exchange::Idle,
+            pulls_at: None,
+            sending: Exchange::Idle,
+            pulling: Exchange::Idle,
         }
     }
 
@@ -89,7 +95,7 @@ impl StoreSync {
     // Whoever signs in again may be the same, and the replica cannot tell the old credential from the new one: only this can.
     pub fn change_account(&mut self) {
         self.is_given_up = true;
-        self.is_kicked = true;
+        self.wake();
     }
 
     // Whether the service may be asked. What is out is given up where it may not, and what was put off is asked as soon as it may be again.
@@ -99,138 +105,231 @@ impl StoreSync {
         }
 
         self.is_silent = !may_ask;
+        self.is_given_up |= self.is_silent;
+        self.wake();
+    }
+
+    // The replica lets go of the scopes a call could not read, and asks for them anew: each was due since the phone started, so no reading of its clocks is needed. What a person made and has not sent stays.
+    pub fn forget(
+        &mut self,
+        engine: &Engine,
+        unread: UnreadScopes,
+    ) -> Result<(), CallError<TurnError>> {
+        let moment = ClockReading::new(0, 0, "");
+        let forgotten = engine.decide(AskedRequest::Forget { unread, moment })?;
+
+        self.owed = mem::take(&mut self.owed).with_turn(forgotten.decided());
         self.is_kicked = true;
-        if self.is_silent && self.ask_out().is_some() {
-            self.is_given_up = true;
-        }
+        Ok(())
+    }
+
+    pub fn has_forgotten(&self) -> bool {
+        !self.owed.told().is_empty()
     }
 
     pub fn is_kicked(&self) -> bool {
         self.is_kicked
     }
 
-    // An answer to a request that nobody waits for is let go of here.
+    pub fn has_network(&self) -> bool {
+        self.has_network
+    }
+
+    pub fn is_sending(&self, ask: AskId) -> bool {
+        self.sending.is_out(ask)
+    }
+
+    pub fn is_pulling(&self, ask: AskId) -> bool {
+        self.pulling.is_out(ask)
+    }
+
     pub fn hear(&mut self, heard: Heard) {
         match heard {
-            Heard::Answered { ask, answer } => {
-                if self.is_given_up || self.ask_out() != Some(ask) {
-                    return;
-                }
-                let out = mem::replace(&mut self.exchange, Exchange::Idle);
-                let Exchange::Out { asked, .. } = out else {
-                    unreachable!("a request that is out has its number");
-                };
-                self.exchange = Exchange::Answered { asked, answer };
-            }
+            Heard::Answered { ask, answer } => self.sending.answer(ask, answer),
+            Heard::Pulled { ask, answer } => self.pulling.answer(ask, answer),
             Heard::NoAnswer(ask) => {
-                if self.ask_out() == Some(ask) {
-                    self.exchange = Exchange::Failed;
-                }
+                self.sending.fail(ask);
+                self.pulling.fail(ask);
             }
             Heard::Woke => {}
             Heard::InFront => {
                 self.is_behind = false;
-                self.is_kicked = true;
+                self.wake();
             }
             Heard::Behind => {
                 self.is_behind = true;
                 self.is_leaving = true;
             }
-            Heard::NetworkBack => self.is_kicked = true,
+            Heard::NetworkBack => {
+                self.has_network = true;
+                self.wake();
+            }
+            Heard::NetworkGone => self.has_network = false,
         }
     }
 
-    // The next thing to do, in one turn of the engine that writes at most, and what is waited for once nothing is left to do at once.
+    // Both ways may go again at once, whatever each had to wait for.
+    fn wake(&mut self) {
+        self.is_kicked = true;
+        self.is_woken = true;
+    }
+
+    // The next thing to do, and what was still to be told. A step that failed leaves that to the one after it.
     pub fn step(&mut self, now: &Now<'_>) -> Result<Stepped, CallError<TurnError>> {
-        let mut stepped = self.speak_for(now.engine);
+        self.speak_for(now.engine);
+        let stepped = self.go_on(now)?;
+
+        Ok(mem::take(&mut self.owed).followed_by(stepped))
+    }
+
+    // The next thing to do, in one turn of the engine that writes at most, and what is waited for once nothing is left to do at once. What a person wrote goes before what is taken in: a turn of a long answer to a pull is made only where nothing is to be sent.
+    fn go_on(&mut self, now: &Now<'_>) -> Result<Stepped, CallError<TurnError>> {
+        let mut stepped = Stepped::default();
 
         if self.is_leaving {
             let released = now.engine.decide(AskedRequest::ReleaseAll)?;
             self.is_leaving = false;
             self.is_kicked = true;
-            return Ok(stepped.with_turn(released.decided()).with_more());
+            return Ok(self.taken(&released, stepped));
         }
 
         let due = now.due()?;
-        if let Some(order) = self.outlived(now.moment) {
-            stepped = stepped.with_order(order);
+        let awaits = Awaits::new(due.silence(), self.has_network);
+        if awaits != mem::replace(&mut self.awaits, awaits) {
+            self.owed = mem::take(&mut self.owed).with_change();
         }
-        if let Exchange::Failed = &self.exchange {
-            self.next = now.hear_no_answer()?;
-            self.exchange = Exchange::Idle;
+        for order in self.outlived(now.moment).into_iter().flatten() {
+            self.owed = mem::take(&mut self.owed).with_order(order);
         }
-        if let Exchange::Answered { asked, answer, .. } = &self.exchange {
-            let answered = now.engine.decide(now.answered(asked, answer.clone()));
-            return self.taken(answered, stepped);
-        }
+        self.tell_what_ended(now)?;
 
+        if let Exchange::Answered { asked, answer } = &self.sending {
+            let answered = now.engine.decide(now.answered(asked, answer.clone()));
+            return self.answered(answered, stepped);
+        }
         if due.first_hold().is_some_and(|ends| ends <= now.moment.wall()) {
             let released = now.engine.decide(AskedRequest::ReleaseDue(now.moment.clone()))?;
             self.is_kicked = true;
-            return Ok(stepped.with_turn(released.decided()).with_more());
+            return Ok(self.taken(&released, stepped));
+        }
+        if self.is_kicked {
+            let next = now.engine.hear(SaidWord::Kick(now.moment.clone()))?;
+            self.is_kicked = false;
+            self.next = next.ask();
+            self.pulls_at = next.pull();
         }
 
-        if self.is_kicked {
-            let ask = now.engine.hear(SaidWord::Kick(now.moment.clone()))?;
-            self.is_kicked = false;
-            self.next = ask;
+        let asks_for = due.asks_for().filter(|_| !self.is_silent);
+        let speaks_as = asks_for.and_then(|binding| Some((binding, binding.account()?)));
+        if let (Exchange::Idle, Some((binding, account))) = (&self.sending, speaks_as) {
+            match self.next {
+                Some(ServerAsk::Hello { at }) if at <= now.moment.mono() => {
+                    let hello = self.request(Question::Hello, account);
+                    self.next = None;
+                    let asked = Sent::Hello(binding.clone());
+                    self.sending = Exchange::sent(hello.ask(), asked, now.moment);
+                    stepped = stepped.with_order(Order::Send(hello));
+                }
+                Some(ServerAsk::Push { at }) if at <= now.moment.mono() => {
+                    return self.push(account, now, stepped);
+                }
+                Some(ServerAsk::Hello { .. } | ServerAsk::Push { .. }) | None => {}
+            }
         }
-        let stepped = self.ask(&due, now, stepped)?;
-        Ok(stepped.with_order(self.wait(&due, now.moment)))
+
+        if let Exchange::Answered { answer, .. } = &self.pulling {
+            let pulled = now.engine.decide(now.pulled(answer.clone()));
+            return self.pulled(pulled, stepped);
+        }
+        let is_pull_due = self.pull_waited_for().is_some_and(|at| at <= now.moment.mono());
+        match speaks_as {
+            Some((_, account)) if is_pull_due => self.pull(account, now, stepped),
+            Some(_) | None => Ok(stepped.with_order(self.wait(&due, now.moment))),
+        }
     }
 
     // An engine that opened the store again knows of no request that the one before it sent, and has released what was held.
-    fn speak_for(&mut self, engine: &Arc<Engine>) -> Stepped {
+    fn speak_for(&mut self, engine: &Arc<Engine>) {
         if Weak::ptr_eq(&self.engine, &Arc::downgrade(engine)) {
-            return Stepped::default();
+            return;
         }
 
-        let given_up = self.ask_out();
+        let given_up = [self.sending.give_up(), self.pulling.give_up()];
+        let given_up = given_up.into_iter().flatten();
+        let owed = given_up.fold(mem::take(&mut self.owed), Stepped::with_order);
         *self = StoreSync {
             engine: Arc::downgrade(engine),
             last_ask: self.last_ask,
             is_behind: self.is_behind,
             is_silent: self.is_silent,
+            has_network: self.has_network,
+            awaits: self.awaits,
+            owed,
             ..StoreSync::new(self.schema)
         };
-        match given_up {
-            Some(ask) => Stepped::default().with_order(Order::GiveUp(ask)),
-            None => Stepped::default(),
-        }
     }
 
-    // A request ends when its time is up, and when its account or its credential was replaced: an answer to an account that left is let go of, and the one that came is asked for at once.
-    fn outlived(&mut self, moment: &ClockReading) -> Option<Order> {
-        let is_given_up = mem::take(&mut self.is_given_up);
-        let is_late = match &self.exchange {
-            Exchange::Out { until, .. } => *until <= moment.mono(),
-            Exchange::Answered { .. } => false,
-            Exchange::Idle | Exchange::Failed => return None,
-        };
-        if !is_given_up && !is_late {
-            return None;
+    // A request ends when its time is up, and when its account is leaving or its credential was replaced: an answer to an account that left is let go of, and the one that came is asked for at once.
+    fn outlived(&mut self, moment: &ClockReading) -> [Option<Order>; 2] {
+        if mem::take(&mut self.is_given_up) {
+            return [self.sending.give_up(), self.pulling.give_up()];
         }
 
-        let given_up = self.ask_out();
-        self.exchange = Exchange::Failed;
-        given_up.map(Order::GiveUp)
+        let sent = self.sending.is_late(moment).then(|| self.sending.give_up());
+        let pull = self.pulling.is_late(moment).then(|| self.pulling.give_up());
+        [sent.flatten(), pull.flatten()]
     }
 
-    // One turn over an answer, which is asked again as it is while the turn says so. An answer nobody can read is one that did not come: a network that wants a person to sign in to it answers with a page of its own.
-    fn taken(
+    // The engine is told of the requests that ended without an answer, and then that it may ask again: so whatever each had to wait for is over once it is woken.
+    fn tell_what_ended(&mut self, now: &Now<'_>) -> Result<(), CallError<TurnError>> {
+        if let Exchange::Failed = &self.sending {
+            let next = now.engine.hear(SaidWord::Unanswered {
+                moment: now.moment.clone(),
+                live: false,
+            })?;
+            self.sending = Exchange::Idle;
+            self.next = next.ask();
+            self.pulls_at = next.pull();
+        }
+
+        if let Exchange::Failed = &self.pulling {
+            let next = now.engine.hear(SaidWord::PullUnanswered {
+                moment: now.moment.clone(),
+                live: false,
+            })?;
+            self.pulling = Exchange::Idle;
+            self.pulls_at = next.pull();
+        }
+
+        if self.is_woken {
+            let next = now.engine.hear(SaidWord::Woken(now.moment.clone()))?;
+            self.is_woken = false;
+            self.pulls_at = next.pull();
+        }
+        Ok(())
+    }
+
+    // A turn of the engine is made, and another step follows. One that leaves the instance as it was says nothing of when to pull.
+    fn taken(&mut self, settled: &Settled, stepped: Stepped) -> Stepped {
+        let decided = settled.decided();
+        if decided.instance().is_some() {
+            self.pulls_at = decided.next().pull();
+        }
+        stepped.with_turn(decided).with_more()
+    }
+
+    // One turn over an answer to a hello or a push, which is asked again as it is while the turn says so.
+    fn answered(
         &mut self,
         answered: Result<Settled, CallError<TurnError>>,
         stepped: Stepped,
     ) -> Result<Stepped, CallError<TurnError>> {
         let settled = match answered {
             Ok(settled) => settled,
+            Err(error @ CallError::Failed(TurnError::Forgets(_))) => return Err(error),
             Err(CallError::Failed(error)) => {
-                self.exchange = Exchange::Failed;
-                if matches!(error, TurnError::Refused(Refusal::UnreadAnswer)) {
-                    return Ok(stepped.with_more());
-                }
-                let failure = StoreError::Call(CallError::Failed(error));
-                return Ok(stepped.with_failure(failure).with_more());
+                self.sending = Exchange::Failed;
+                return Ok(StoreSync::untaken(error, stepped));
             }
             Err(error) => return Err(error),
         };
@@ -238,111 +337,146 @@ impl StoreSync {
         let next = settled.decided().next();
         if !next.again() {
             self.next = next.ask();
-            self.exchange = Exchange::Idle;
+            self.sending = Exchange::Idle;
         }
-        Ok(stepped.with_turn(settled.decided()).with_more())
+        Ok(self.taken(&settled, stepped))
     }
 
-    // Asks what is to be asked by now, where the store has whom to ask for and nothing is out.
-    fn ask(
+    // One turn over an answer to a pull, some rows of it, on the same terms. An answer of a server that was restored has what was sent to it sent again.
+    fn pulled(
         &mut self,
-        due: &Due,
+        pulled: Result<Settled, CallError<TurnError>>,
+        stepped: Stepped,
+    ) -> Result<Stepped, CallError<TurnError>> {
+        let settled = match pulled {
+            Ok(settled) => settled,
+            Err(error @ CallError::Failed(TurnError::Forgets(_))) => return Err(error),
+            Err(CallError::Failed(error)) => {
+                self.pulling = Exchange::Failed;
+                return Ok(StoreSync::untaken(error, stepped));
+            }
+            Err(error) => return Err(error),
+        };
+
+        let next = settled.decided().next();
+        if let Some(ask) = next.ask() {
+            self.next = Some(ask);
+        }
+        if !next.again() {
+            self.pulling = Exchange::Idle;
+        }
+        Ok(self.taken(&settled, stepped))
+    }
+
+    // An answer nobody can read is one that did not come: a network that wants a person to sign in to it answers with a page of its own.
+    fn untaken(error: TurnError, stepped: Stepped) -> Stepped {
+        if matches!(error, TurnError::Refused(Refusal::UnreadAnswer)) {
+            return stepped.with_more();
+        }
+        stepped.with_failure(StoreError::Call(CallError::Failed(error))).with_more()
+    }
+
+    fn push(
+        &mut self,
+        account: &AccountId,
         now: &Now<'_>,
         stepped: Stepped,
     ) -> Result<Stepped, CallError<TurnError>> {
-        if self.is_silent {
-            return Ok(stepped);
-        }
+        let numbered = now.engine.decide(AskedRequest::Push {
+            app_version: now.app_version.into(),
+            moment: now.moment.clone(),
+        })?;
+        self.next = numbered.decided().next().ask();
 
-        let (Exchange::Idle, Some(binding)) = (&self.exchange, due.asks_for()) else {
+        let stepped = self.taken(&numbered, stepped);
+        let Some(DecidedAnswer::Push(Some(push))) = numbered.decided().answer() else {
             return Ok(stepped);
         };
-
-        match self.next {
-            Some(ServerAsk::Hello { at }) if at <= now.moment.mono() => {
-                Ok(self.send(Question::Hello, binding, now.moment, stepped))
-            }
-            Some(ServerAsk::Push { at }) if at <= now.moment.mono() => {
-                let numbered = now.engine.decide(AskedRequest::Push {
-                    app_version: now.app_version.into(),
-                    moment: now.moment.clone(),
-                })?;
-                self.next = numbered.decided().next().ask();
-
-                let stepped = stepped.with_turn(numbered.decided());
-                let Some(DecidedAnswer::Push(Some(push))) = numbered.decided().answer() else {
-                    return Ok(stepped);
-                };
-                let question = Question::Push(push.body().clone());
-                Ok(self.send(question, binding, now.moment, stepped))
-            }
-            Some(ServerAsk::Hello { .. } | ServerAsk::Push { .. }) | None => Ok(stepped),
-        }
+        let push = self.request(Question::Push(push.body().clone()), account);
+        self.next = None;
+        self.sending = Exchange::sent(push.ask(), Sent::Push, now.moment);
+        Ok(stepped.with_order(Order::Send(push)))
     }
 
-    fn send(
+    fn pull(
         &mut self,
-        question: Question,
-        binding: &Binding,
-        moment: &ClockReading,
+        account: &AccountId,
+        now: &Now<'_>,
         stepped: Stepped,
-    ) -> Stepped {
-        let Some(account) = binding.account() else {
-            return stepped;
-        };
+    ) -> Result<Stepped, CallError<TurnError>> {
+        let named = now.engine.decide(AskedRequest::Pull {
+            app_version: now.app_version.into(),
+            moment: now.moment.clone(),
+        })?;
 
-        self.last_ask += 1;
-        let ask = AskId::new(self.last_ask);
-        self.next = None;
-        self.exchange = Exchange::Out {
-            ask,
-            asked: match &question {
-                Question::Hello => Asked::Hello(binding.clone()),
-                Question::Push(_) => Asked::Push,
-            },
-            until: moment.mono().saturating_add(StoreSync::millis(REQUEST_TIMEOUT)),
+        let stepped = self.taken(&named, stepped);
+        let Some(DecidedAnswer::Pull(Some(scopes))) = named.decided().answer() else {
+            return Ok(stepped);
         };
-        let request = Request::new(ask, question, account.clone(), self.schema);
-        stepped.with_order(Order::Send(request))
+        let pull = self.request(Question::Pull(scopes.clone()), account);
+        self.pulling = Exchange::sent(pull.ask(), Pull, now.moment);
+        Ok(stepped.with_order(Order::Send(pull)))
+    }
+
+    fn request(&mut self, question: Question, account: &AccountId) -> Request {
+        self.last_ask += 1;
+        Request::new(
+            AskId::new(self.last_ask),
+            question,
+            account.clone(),
+            self.schema,
+        )
+    }
+
+    // Behind nothing is pulled, since nobody looks: the app does it as it comes back.
+    fn pull_waited_for(&self) -> Option<u64> {
+        match &self.pulling {
+            Exchange::Idle if !self.is_behind => self.pulls_at,
+            Exchange::Idle
+            | Exchange::Out { .. }
+            | Exchange::Answered { .. }
+            | Exchange::Failed => None,
+        }
     }
 
     // The first of what is waited for: the end of a request's time, the next one, and the end of a hold. Behind, or while an account leaves, no timer runs for a request that is still to be made: the app makes it as it comes back, or once somebody may be asked for again.
     fn wait(&self, due: &Due, moment: &ClockReading) -> Order {
-        let asks_at = match (&self.exchange, self.next) {
-            (Exchange::Out { until, .. }, _) => Some(*until),
+        let sends_at = match (&self.sending, self.next) {
             (Exchange::Idle, Some(ServerAsk::Hello { at } | ServerAsk::Push { at }))
-                if !self.is_behind && !self.is_silent && due.asks_for().is_some() =>
+                if !self.is_behind =>
             {
                 Some(at)
             }
-            (Exchange::Idle | Exchange::Answered { .. } | Exchange::Failed, _) => None,
+            (
+                Exchange::Idle
+                | Exchange::Out { .. }
+                | Exchange::Answered { .. }
+                | Exchange::Failed,
+                _,
+            ) => None,
         };
-        let asks_in = asks_at.map(|at| at.saturating_sub(moment.mono()));
-        let hold_ends_in = due.first_hold().map(|ends| ends.saturating_sub(moment.wall()));
+        let asks_at = due.asks_for().filter(|_| !self.is_silent).and_then(|_| {
+            let asks_at = sends_at.into_iter().chain(self.pull_waited_for());
+            asks_at.min()
+        });
+        let ends_at = self.sending.ends_at().into_iter().chain(self.pulling.ends_at());
 
-        match asks_in.into_iter().chain(hold_ends_in).min() {
+        let first = asks_at.into_iter().chain(ends_at).min();
+        let first_in = first.map(|at| at.saturating_sub(moment.mono()));
+        let hold_ends_in = due.first_hold().map(|ends| ends.saturating_sub(moment.wall()));
+        match first_in.into_iter().chain(hold_ends_in).min() {
             Some(first) => Order::WakeAfter(Duration::from_millis(first)),
             None => Order::Rest,
         }
     }
-
-    fn ask_out(&self) -> Option<AskId> {
-        match &self.exchange {
-            Exchange::Out { ask, .. } => Some(*ask),
-            Exchange::Idle | Exchange::Answered { .. } | Exchange::Failed => None,
-        }
-    }
-
-    fn millis(duration: Duration) -> u64 {
-        u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
-    }
 }
 
-pub(crate) struct ReadDue(DueQuery);
+#[derive(Clone)]
+pub(crate) struct ReadDue(Box<str>);
 
 impl ReadDue {
     pub fn new(app_version: &str) -> ReadDue {
-        ReadDue(DueQuery::new(app_version))
+        ReadDue(app_version.into())
     }
 }
 
@@ -350,7 +484,7 @@ impl ReadingFunction for ReadDue {
     type Answer = Due;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Due, TurnError> {
-        store.read(&self.0)
+        store.read(&DueQuery::new(&self.0))
     }
 }
 
@@ -375,28 +509,30 @@ impl<'e> Now<'e> {
         Ok(due.into_parts().0)
     }
 
-    fn hear_no_answer(&self) -> Result<Option<ServerAsk>, CallError<TurnError>> {
-        self.engine.hear(SaidWord::Unanswered {
-            moment: self.moment.clone(),
-            live: false,
-        })
-    }
-
-    fn answered(&self, asked: &Asked, answer: ServerAnswer) -> AskedRequest {
+    fn answered(&self, asked: &Sent, answer: ServerAnswer) -> AskedRequest {
         let app_version = self.app_version.into();
         match asked {
-            Asked::Hello(asked_under) => AskedRequest::Greeted {
+            Sent::Hello(asked_under) => AskedRequest::Greeted {
                 app_version,
                 answer,
                 asked_under: asked_under.clone(),
                 live: false,
             },
-            Asked::Push => AskedRequest::PushAnswered {
+            Sent::Push => AskedRequest::PushAnswered {
                 app_version,
                 answer,
                 live: false,
                 moment: self.moment.clone(),
             },
+        }
+    }
+
+    fn pulled(&self, answer: PullAnswer) -> AskedRequest {
+        AskedRequest::PullAnswered {
+            app_version: self.app_version.into(),
+            answer,
+            live: false,
+            moment: self.moment.clone(),
         }
     }
 }

@@ -12,6 +12,7 @@ use crate::held_kind::{HeldKind, KindWords};
 use crate::reading::RoadmapReading;
 
 // Words for a hue that steps wear: they make a kind of it, or go to the one that has claimed it since it was shown.
+#[derive(Clone)]
 pub struct NameHue {
     tree: TreeId,
     hue: Hue,

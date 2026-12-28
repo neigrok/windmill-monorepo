@@ -13,6 +13,7 @@ use crate::step::draft::{DraftLine, LineTarget, Saving, StepDrafts};
 use crate::step::workspace::{ItemId, Workspaces};
 
 // Saves what was typed beside a step: the person's note, and the line of a subtask or of a link of their own.
+#[derive(Clone)]
 pub struct SaveBeside {
     tree: TreeId,
     step: StepId,
