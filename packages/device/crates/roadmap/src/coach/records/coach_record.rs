@@ -1,5 +1,6 @@
 use product_roadmap::coach::{
-    CoachMessage, CoachThread, CoachWriteFate, MessageRole, MessageState, Payload, WriteFateKind,
+    CoachMessage, CoachProposal, CoachThread, CoachWriteFate, MessageRole, MessageState, Payload,
+    ProposalState, WriteFateKind,
 };
 use product_roadmap::ids::{
     MessageId, ProposalId, ReplicaId, StepId, ThreadId, TreeId, WriteFateId,
@@ -9,6 +10,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::number::Number;
 
+use crate::coach::proposals::held_proposal::HeldProposal;
 use crate::drawn::DrawnRecord;
 use crate::errors::Unreadable;
 
@@ -102,6 +104,30 @@ impl<'d, 'r> CoachRecord<'d, 'r> {
         let type_name = DrawnRecord::PROPOSAL;
 
         ProposalId::new(&self.drawn.id(type_name)?).map_err(|_| Unreadable::Id { type_name })
+    }
+
+    pub fn proposal(&self) -> Result<HeldProposal, Unreadable> {
+        let type_name = DrawnRecord::PROPOSAL;
+        let state = self.drawn.text(type_name, "state")?;
+        let state = state.unwrap_or(ProposalState::Pending.name());
+        let state = ProposalState::all().into_iter().find(|known| known.name() == state);
+        let undone = self.drawn.value("undone").and_then(Json::as_bool);
+
+        let proposal = CoachProposal::new(
+            self.proposal_id()?,
+            self.named(type_name, "threadId", |id| ThreadId::new(id).ok())?,
+            self.named(type_name, "treeId", |id| TreeId::new(id).ok())?,
+        )
+        .with_present(self.drawn.record().is_alive())
+        .with_message(self.named(type_name, "messageId", |id| MessageId::new(id).ok())?)
+        .with_base(self.payload("base"))
+        .with_changes(self.payload("changes"))
+        .with_state(state.ok_or(Unreadable::Field {
+            type_name,
+            field: "state",
+        })?)
+        .with_undone(undone.unwrap_or(false));
+        Ok(HeldProposal::new(proposal, self.drawn.born()))
     }
 
     fn named<I>(

@@ -1,8 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use product_roadmap::account::Account;
 use product_roadmap::ids::{StepId, TreeId};
-use product_roadmap::records::Life;
-use sync_replica::queries::arguments::ScopePart;
+use product_roadmap::records::{Life, Step};
+use product_roadmap::roadmap::Roadmap;
+use sync_replica::queries::arguments::{ScopePart, ScopeType};
 use sync_replica::queries::view::ViewQuery;
 use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::errors::TurnError;
@@ -24,12 +26,19 @@ pub enum Extent {
     Around(TreeId),
 }
 
+// The steps a write may name.
+#[derive(Clone, Debug)]
+enum Written {
+    Named(Vec<StepId>),
+    Every,
+}
+
 // What a call reads of the store before it is answered.
 #[derive(Clone, Debug)]
 pub struct StandingReading {
     extent: Extent,
     // The steps a write names, which may be under a delete that can still be undone.
-    written: Vec<StepId>,
+    written: Written,
     has_stamps: bool,
 }
 
@@ -37,13 +46,24 @@ impl StandingReading {
     pub fn new(extent: Extent) -> StandingReading {
         StandingReading {
             extent,
-            written: Vec::new(),
+            written: Written::Named(Vec::new()),
             has_stamps: false,
         }
     }
 
     pub fn with_written(self, written: Vec<StepId>) -> StandingReading {
-        StandingReading { written, ..self }
+        StandingReading {
+            written: Written::Named(written),
+            ..self
+        }
+    }
+
+    // For a set of changes, which may name any step and counts them all.
+    pub fn with_every_step(self) -> StandingReading {
+        StandingReading {
+            written: Written::Every,
+            ..self
+        }
     }
 
     // With when each part of the roadmap was written, which a turn notes of what it has read.
@@ -74,7 +94,7 @@ impl StandingReading {
             let dates = dates.get(&tree).copied().unwrap_or(RoadmapDates::default());
             let copy = RoadmapCopy::new(title, dates);
             let copy = match self.extent == Extent::Around(tree) {
-                true => self.named(reading, tree, copy)?,
+                true => self.named(reading, &account, tree, copy)?,
                 false => copy,
             };
             copies.insert(tree, copy);
@@ -89,11 +109,12 @@ impl StandingReading {
     fn named(
         &self,
         reading: &mut RoadmapReading<'_, '_, '_>,
+        account: &Account,
         tree: TreeId,
         copy: RoadmapCopy,
     ) -> Result<RoadmapCopy, ReadingError> {
         let copy = copy.with_workspaces(reading.workspaces(tree)?);
-        let copy = copy.with_leaving(self.leaving(reading, tree)?);
+        let copy = copy.with_leaving(self.leaving(reading, account.roadmap(tree), tree)?);
         if !self.has_stamps {
             return Ok(copy);
         }
@@ -111,25 +132,25 @@ impl StandingReading {
     fn leaving(
         &self,
         reading: &mut RoadmapReading<'_, '_, '_>,
+        drawn: Option<&Roadmap>,
         tree: TreeId,
     ) -> Result<BTreeSet<StepId>, ReadingError> {
-        if self.written.is_empty() {
-            return Ok(BTreeSet::new());
-        }
+        let part = match &self.written {
+            Written::Named(steps) if steps.is_empty() => return Ok(BTreeSet::new()),
+            Written::Named(steps) => ScopePart::Named(RoadmapReading::step_names(tree, steps)?),
+            Written::Every => {
+                let scope = RoadmapScope::Tree(tree).reference()?;
+                let registry = reading.store().registry();
+                ScopePart::OneType(ScopeType::new(registry, scope, DrawnRecord::STEP)?)
+            }
+        };
 
-        let mut standing = [BTreeSet::new(), BTreeSet::new()];
-        for (kind, standing) in [ViewKind::Stored, ViewKind::Drawn].into_iter().zip(&mut standing) {
-            let names = RoadmapReading::step_names(tree, &self.written)?;
-            let view = reading.store().read(&ViewQuery::new(ScopePart::Named(names), kind))?;
-            let steps = RoadmapReading::drawn(&view, None);
-            let steps = steps.iter().map(DrawnRecord::step);
-            let steps = steps.collect::<Result<Vec<_>, Unreadable>>()?;
-            standing
-                .extend(steps.iter().filter(|step| step.present()).map(|step| step.id().clone()));
-        }
-
-        let [stored, drawn] = standing;
-        Ok(stored.difference(&drawn).cloned().collect())
+        let view = reading.store().read(&ViewQuery::new(part, ViewKind::Stored))?;
+        let steps = RoadmapReading::drawn(&view, None);
+        let steps = steps.iter().filter(|step| step.record().is_alive()).map(DrawnRecord::step);
+        let steps = steps.collect::<Result<Vec<_>, Unreadable>>()?;
+        let is_shown = |step: &Step| drawn.is_some_and(|drawn| drawn.has_step(step.id()));
+        Ok(steps.iter().filter(|step| !is_shown(step)).map(|step| step.id().clone()).collect())
     }
 }
 

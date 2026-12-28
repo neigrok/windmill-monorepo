@@ -48,6 +48,14 @@ impl TurnMessage {
         coach.ok_or(RecordRefusal::GoneMessage(self.id.clone()))
     }
 
+    // The phone's row of a turn that it still writes, and that takes more.
+    pub fn running(&self) -> Result<RunningMark, RecordRefusal> {
+        self.coach()?;
+
+        let mark = self.mark().filter(|_| self.is_ours());
+        mark.ok_or(RecordRefusal::Final(self.id.clone()))
+    }
+
     // Whether this phone writes the turn: its replica began it, and it runs, or another device called it interrupted while this one still marks it.
     pub fn is_ours(&self) -> bool {
         let Ok(message) = self.coach() else {

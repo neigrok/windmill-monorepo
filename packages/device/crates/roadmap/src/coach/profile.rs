@@ -9,9 +9,13 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 
 use crate::coach::ability::{ReadAbility, WriteAbility};
+use crate::coach::input::CallInput;
+use crate::coach::proposals::propose::ProposeRoadmapChange;
+use crate::coach::proposals::sent_change::SentChange;
+use crate::coach::refusal::CoachRefusal;
 use crate::coach::schema::InputSchema;
 
-// What a conversation lets Coach do: each roadmap the person has can be read, and one of their own that it is about can be written to.
+// What a conversation lets Coach do: each roadmap the person has can be read, one of their own that it is about can be written to, and changes can be proposed to any of their own that it may reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CoachScope {
     EveryRoadmap,
@@ -135,8 +139,13 @@ impl RoadmapCoach {
     pub fn profile(&self, seat: SeatKind, scope: CoachScope) -> Result<Profile, CoachWordsFault> {
         let reads = ReadAbility::all().into_iter().filter(|&read| scope.reads(read));
         let mut offered: Vec<&str> = reads.map(ReadAbility::name).collect();
-        if scope == (CoachScope::Roadmap { is_own: true }) {
-            offered.extend(WriteAbility::all().map(WriteAbility::name));
+        match scope {
+            CoachScope::EveryRoadmap => offered.push(ProposeRoadmapChange::NAME),
+            CoachScope::Roadmap { is_own: true } => {
+                offered.extend(WriteAbility::all().map(WriteAbility::name));
+                offered.push(ProposeRoadmapChange::NAME);
+            }
+            CoachScope::Roadmap { is_own: false } => {}
         }
         let tools = self.abilities.iter().filter(|ability| offered.contains(&&*ability.name));
         let tools: Box<[Json]> = tools.map(|ability| ability.tool.clone()).collect();
@@ -187,6 +196,29 @@ impl RoadmapCoach {
         described
             .find(|described| described.name == ability)
             .is_some_and(|it| it.input.holds(input))
+    }
+
+    // Why it does not. Of a set of changes that is the first one not of the catalog's form.
+    pub fn refusal(&self, ability: &str, input: &Json) -> Option<CoachRefusal> {
+        if self.takes(ability, input) {
+            return None;
+        }
+
+        let refusal = CallInput::malformed();
+        let mut described = self.abilities.iter();
+        let at = described
+            .find(|described| described.name == ability)
+            .and_then(|it| it.input.misfit(input, "changes"));
+        let Some(at) = at else {
+            return Some(refusal);
+        };
+        let change = input.get("changes").and_then(Json::as_array).and_then(|all| all.get(at));
+        let subject = change.and_then(|change| SentChange::new(change).subject());
+        let refusal = match subject {
+            Some(subject) => CoachRefusal::naming(refusal.code(), subject),
+            None => refusal,
+        };
+        Some(refusal.with_place(at))
     }
 
     // What was said before the question, oldest first, with no more of it than fits. Each text stands inside a string, so none of it reads as a line of ours. Empty where nothing was said.
@@ -284,12 +316,14 @@ mod tests {
         let reads = "get_tree get_nodes find_nodes get_progress get_diagnostics";
         assert_eq!(
             offered(CoachScope::EveryRoadmap),
-            format!("{reads} list_trees")
+            format!("{reads} list_trees propose_roadmap_change!")
         );
         assert_eq!(offered(CoachScope::Roadmap { is_own: false }), reads);
         assert_eq!(
             offered(CoachScope::Roadmap { is_own: true }),
-            format!("{reads} set_progress! update_node! create_node! connect!")
+            format!(
+                "{reads} set_progress! update_node! create_node! connect! propose_roadmap_change!"
+            )
         );
     }
 

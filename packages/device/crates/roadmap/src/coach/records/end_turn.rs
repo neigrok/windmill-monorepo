@@ -117,15 +117,15 @@ impl EndTurn {
 
         // The writes that stand are told of from the phone's row, which outlives the process that made them.
         let runs = turn.mark().map(|mark| mark.runs().to_vec()).unwrap_or_default();
-        let told = |facts: &Option<Vec<Json>>, of_run: fn(&CoachRun) -> Json| match facts {
+        let told = |facts: &Option<Vec<Json>>, of_run: fn(&CoachRun) -> Option<Json>| match facts {
             Some(facts) => Some(facts.clone()),
             None if runs.is_empty() && self.end.calls.is_none() => None,
-            None => Some(runs.iter().map(of_run).collect()),
+            None => Some(runs.iter().filter_map(of_run).collect()),
         };
         let facts = [
             (
                 "calls",
-                told(&self.end.calls, |run| run.facts().clone()).map(CallFacts::fitting),
+                told(&self.end.calls, |run| Some(run.facts().clone())).map(CallFacts::fitting),
             ),
             (
                 "receipts",

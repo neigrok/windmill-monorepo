@@ -16,6 +16,7 @@ use device_roadmap::coach::profile::CoachScope;
 use device_roadmap::coach::records::recover_turns::RecoverTurns;
 use device_roadmap::coach::roadmap_turn::{RoadmapTurn, TurnSubject};
 use device_roadmap::coach::turn_store::TurnClock;
+use product_roadmap::coach::CoachMessage;
 use sync_replica::clock::ClockReading;
 
 use crate::phone::{Folder, HeldPhone, Phone, parsed, ports};
@@ -76,10 +77,17 @@ enum Script {
     Breaks,
     // Nothing was taken.
     Refused,
+    // Changes to the roadmap are proposed in the first round, and the answer is in the second.
+    Proposes,
 }
 
 impl Script {
-    const ALL: [Script; 3] = [Script::Writes, Script::Breaks, Script::Refused];
+    const ALL: [Script; 4] = [
+        Script::Writes,
+        Script::Breaks,
+        Script::Refused,
+        Script::Proposes,
+    ];
 
     fn answer(self, call: &str) -> Vec<Said> {
         let text = |text: &str| Said::Text(Words::new(text.to_owned()));
@@ -94,7 +102,18 @@ impl Script {
             {{"toolCall":{{"id":"three","name":"set_progress","input":{{"treeId":"{tree}","nodeId":"first","status":"complete"}}}}}}]}}"#
         );
 
-        if self == Script::Writes && call.starts_with('A') {
+        let proposal = format!(
+            r#"{{"role":"assistant","parts":[
+            {{"toolCall":{{"id":"one","name":"propose_roadmap_change","input":{{"treeId":"{tree}","changes":[
+            {{"op":"rename","nodeId":"first","label":"Bigger task"}},{{"op":"remove_step","nodeId":"next"}}]}}}}}}]}}"#
+        );
+
+        let calls = match self {
+            Script::Writes => Some(calls),
+            Script::Proposes => Some(proposal),
+            Script::Breaks | Script::Refused => None,
+        };
+        if let Some(calls) = calls.filter(|_| call.starts_with('A')) {
             return vec![Said::Started, text("One "), ended(Stop::ToolCalls, &calls)];
         }
         let end = ended(Stop::Completed, r#"{"role":"assistant","parts":[]}"#);
@@ -260,6 +279,15 @@ fn check(held: &HeldPhone, at: &str) {
     let made = held.labelled("Small task");
     assert_eq!(held.subtasks, subtasks, "{at}");
     assert!(made <= 1, "{at}");
+    // What Coach proposes is kept, and changes nothing of the roadmap.
+    assert!(held.proposals <= 1, "{at}");
+    assert_eq!(
+        held.labelled("Big task") + held.labelled("Next task"),
+        2,
+        "{at}"
+    );
+    let named = held.answer().and_then(CoachMessage::proposal);
+    assert_eq!(usize::from(named.is_some()), held.proposals, "{at}");
 
     let receipts = held.receipts();
     let told = parsed(if receipts.is_empty() { "[]" } else { &receipts });
@@ -318,6 +346,7 @@ fn ends_after_each_kill(script: Script) -> (u64, Vec<String>) {
             held.step("first").unwrap().description() == "New words",
             held.labelled("Small task") == 1,
             held.is_done,
+            held.proposals == 1,
         ];
         let writes = writes.into_iter().filter(|stands| *stands).count();
         let end = format!("{found:?}: {}, {writes} writes", held.told());
@@ -344,6 +373,24 @@ fn a_write_stands_once_wherever_its_turn_is_killed() {
             r#"RunningTurn: interrupted "One ", 3 writes"#,
             r#"RunningTurn: completed "One Two three", 3 writes"#,
             r#"Nothing: completed "One Two three", 3 writes"#,
+        ]
+    );
+}
+
+#[test]
+fn a_proposal_is_made_once_wherever_its_turn_is_killed() {
+    let (moments, ends) = ends_after_each_kill(Script::Proposes);
+
+    assert_eq!(moments, 50);
+    assert_eq!(
+        ends,
+        [
+            r#"Question: completed "One Two three", 1 writes"#,
+            r#"RunningTurn: interrupted "", 0 writes"#,
+            r#"RunningTurn: interrupted "One ", 0 writes"#,
+            r#"RunningTurn: interrupted "One ", 1 writes"#,
+            r#"RunningTurn: completed "One Two three", 1 writes"#,
+            r#"Nothing: completed "One Two three", 1 writes"#,
         ]
     );
 }

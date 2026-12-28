@@ -15,7 +15,7 @@ use crate::coach::coach_write::{CoachWrite, StepWrite};
 use crate::coach::records::coach_reading::CoachReading;
 use crate::coach::records::facts::{CallFacts, ReceiptFacts};
 use crate::coach::records::record_refusal::RecordRefusal;
-use crate::coach::records::running_mark::{CoachRun, RestOfWrite, RunningMark};
+use crate::coach::records::running_mark::{CoachRun, RestOfWrite, RunMade, RunStage, RunningMark};
 use crate::coach::refusal::{CoachRefusal, RefusalCode};
 use crate::coach::standing::StandingRoadmaps;
 use crate::coach::standing_reading::StandingReading;
@@ -204,11 +204,9 @@ impl RoadmapAct for RunWrite {
         let replica = ReplicaId::new(desk.head().replica().as_str());
         let mut reading = RoadmapReading::new(desk.store())?;
         let turn = CoachReading::new(&mut reading).turn_message(&self.message, replica)?;
-        if let Err(refusal) = turn.coach() {
-            return refused(RunRefusal::Record(refusal));
-        }
-        let Some(mark) = turn.mark().filter(|_| turn.is_ours()) else {
-            return refused(RunRefusal::Record(RecordRefusal::Final(self.message)));
+        let mark = match turn.running() {
+            Ok(mark) => mark,
+            Err(refusal) => return refused(RunRefusal::Record(refusal)),
         };
         if let Some(run) = mark.run(&self.asked.asked_in, &self.asked.call) {
             let run = run.clone();
@@ -246,11 +244,12 @@ impl RoadmapAct for RunWrite {
             (None, StepWrite::Change { subtasks, .. }) => receipt.with_items(subtasks),
             (_, _) => receipt,
         };
-        let run = CoachRun::new(&self.asked.asked_in, &self.asked.call, step, facts, receipt);
-        let run = match rest {
-            Some(rest) => run.with_rest(rest),
-            None => run,
+        let made = RunMade::Step {
+            step,
+            receipt,
+            stage: rest.map_or(RunStage::Whole, RunStage::Rest),
         };
+        let run = CoachRun::new(&self.asked.asked_in, &self.asked.call, facts, made);
         let mark = mark.with_run(run.clone());
         let draft = draft.with_device_row(&RunningMark::key(&self.message), Some(mark.row()));
         let made = StandingRun {

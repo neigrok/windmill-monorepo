@@ -6,6 +6,7 @@ pub mod input;
 pub mod long_field;
 pub mod pages;
 pub mod profile;
+pub mod proposals;
 pub mod readings;
 pub mod reads;
 pub mod records;

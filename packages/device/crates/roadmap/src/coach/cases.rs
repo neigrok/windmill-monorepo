@@ -22,10 +22,18 @@ use crate::coach::ability::{ReadAbility, WriteAbility};
 use crate::coach::coach_write::{CoachWrite, StepWrite};
 use crate::coach::input::CallInput;
 use crate::coach::pages::ReadPages;
+use crate::coach::profile::RoadmapCoach;
+use crate::coach::proposals::fold::ProposalFold;
+use crate::coach::proposals::propose::{ProposeRoadmapChange, ProposedChange};
+use crate::coach::proposals::review::ProposalReview;
+use crate::coach::proposals::review_row::{NamedStep, ReviewRow};
+use crate::coach::proposals::review_rows::ReviewRows;
+use crate::coach::proposals::sent_change::ChangeOp;
 use crate::coach::refusal::CoachRefusal;
 use crate::coach::setting::Setting;
 use crate::coach::stamps::RecordStamps;
 use crate::coach::standing::{RoadmapCopy, StandingRoadmaps};
+use crate::coach::standing_roadmap::StandingRoadmap;
 use crate::coach::step_form::{DraftStep, StepForm};
 use crate::coach::turn_reads::{ReadWords, TurnReads};
 use crate::drawn::RoadmapScope;
@@ -211,7 +219,8 @@ fn standing(given: &Value) -> StandingRoadmaps {
 }
 
 fn reads(given: &Value) -> TurnReads {
-    list(&given["words"]).iter().fold(TurnReads::default(), |reads, read| {
+    let reads = TurnReads::default().with_seen(stamps(&given["seen"]));
+    list(&given["words"]).iter().fold(reads, |reads, read| {
         let links = read["links"].as_array().map(|links| links.iter().map(parsed).collect());
         let words = ReadWords::new(read["description"].as_str().map(str::to_owned), links);
         reads.with_words(tree(&read["tree"]).unwrap(), step(&read["step"]), words)
@@ -234,12 +243,15 @@ fn form(case: &Value) -> Option<StepForm> {
 }
 
 fn refused(refusal: &CoachRefusal) -> Value {
-    let code = refusal.code().name();
-
-    match refusal.about() {
-        Some(about) => json!({"refused": {"code": code, "id": about}}),
-        None => json!({"refused": {"code": code}}),
+    let mut told = json!({"code": refusal.code().name()});
+    if let Some(about) = refusal.about() {
+        told["id"] = json!(about);
     }
+    if let Some(at) = refusal.at() {
+        told["at"] = json!(at);
+    }
+
+    json!({"refused": told})
 }
 
 // A write as the corpus names what a person does by hand, with the id a new step would take.
@@ -302,7 +314,59 @@ fn noted(reads: &TurnReads) -> Value {
     json!({"seen": seen, "words": words})
 }
 
+// The present kinds and steps of a roadmap in the order it shows them, each step with what it follows and how it stands.
+fn folded(roadmaps: &StandingRoadmaps, tree: TreeId) -> Value {
+    let standing = roadmaps.open(&tree.text(), Some(tree)).unwrap();
+    let kinds = standing.roadmap().present_kinds().into_iter().map(|kind| {
+        json!({"id": kind.id().as_str(), "label": kind.label(), "hue": kind.hue().name(), "description": kind.description()})
+    });
+    let steps = standing.graph().steps().iter().map(|step| {
+        let followed = standing.graph().followed(step.id()).into_iter();
+        let followed: Vec<&str> = followed.map(|followed| followed.step().id().as_str()).collect();
+        json!({
+            "id": step.id().as_str(), "label": step.label(), "color": step.color().name(),
+            "description": step.description(), "links": written(&StandingRoadmap::links(step)),
+            "prerequisites": followed, "state": standing.state(step.id()).unwrap().name(),
+        })
+    });
+
+    json!({"kinds": kinds.collect::<Vec<Value>>(), "steps": steps.collect::<Vec<Value>>()})
+}
+
+fn proposed(case: &Value) -> Result<Value, CoachRefusal> {
+    let given = &case["given"];
+    let input = parsed(&case["call"]["input"]);
+    let coach = RoadmapCoach::new().unwrap();
+    if let Some(refusal) = coach.refusal(ProposeRoadmapChange::NAME, &input) {
+        return Err(refusal);
+    }
+
+    let roadmaps = standing(given);
+    let reads = reads(given);
+    let already = list(&given["proposed"]).iter().filter_map(tree).collect();
+    let call = ProposeRoadmapChange::new(&input)?;
+    let change = call.answer(&roadmaps, tree(&case["about"]), &reads, &already)?;
+    let mut drawn = list(&given["ids"]).iter().map(text);
+    let id = drawn.next().unwrap();
+    let refs = change.refs().into_iter().map(|(name, _)| name.to_owned());
+    let ids: BTreeMap<String, String> = refs.zip(drawn).collect();
+    let minted = change.minted(&id, &ids)?;
+
+    let of = tree(&case["call"]["input"]["treeId"]).unwrap();
+    let changes = minted.changes().as_array().unwrap();
+    let again = ProposalFold::of_record(&roadmaps, of, changes).unwrap();
+    Ok(json!({
+        "result": written(minted.result()),
+        "proposal": {"changes": written(minted.changes()), "base": written(minted.base())},
+        "folded": folded(again.after(), of),
+    }))
+}
+
 fn answered(file: &str, case: &Value) -> Value {
+    if file == ProposeRoadmapChange::NAME {
+        return proposed(case).unwrap_or_else(|refusal| refused(&refusal));
+    }
+
     let given = &case["given"];
     let roadmaps = standing(given);
     let about = tree(&case["about"]);
@@ -363,17 +427,10 @@ fn coach_reads_and_writes_as_every_shared_case_says() {
     files.sort();
 
     let mut claimed = Vec::new();
-    let mut waiting = Vec::new();
     let mut failures = Vec::new();
     for path in files {
         let file = path.file_stem().unwrap().to_str().unwrap().to_owned();
         let cases: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        // Its rules wait for the step of the proposals.
-        if file == "propose_roadmap_change" {
-            waiting.push((file, list(&cases).len()));
-            continue;
-        }
-
         for case in list(&cases) {
             let answer = answered(&file, case);
             if answer != case["expect"] {
@@ -391,7 +448,6 @@ fn coach_reads_and_writes_as_every_shared_case_says() {
     let named = |files: &[(String, usize)]| -> Vec<String> {
         files.iter().map(|(file, cases)| format!("{file} {cases}")).collect()
     };
-    assert_eq!(named(&waiting), ["propose_roadmap_change 62"]);
     assert_eq!(
         named(&claimed),
         [
@@ -404,12 +460,107 @@ fn coach_reads_and_writes_as_every_shared_case_says() {
             "get_progress 6",
             "get_tree 14",
             "list_trees 3",
+            "propose_roadmap_change 62",
             "seen 7",
             "set_progress 12",
             "setting 6",
             "update_node 19",
         ]
     );
+}
+
+fn named(step: &NamedStep) -> Value {
+    json!({ "id": step.id().as_str(), "label": step.label(), "added": step.is_added() })
+}
+
+fn every_named(steps: &[NamedStep]) -> Value {
+    steps.iter().map(named).collect()
+}
+
+fn row(row: &ReviewRow) -> Value {
+    let subject = match row.touched().step() {
+        Some(step) => ("step", step.as_str()),
+        None => ("kind", row.touched().kind().unwrap().as_str()),
+    };
+    let kind = row
+        .kind()
+        .map(|(kind, label)| json!({ "id": kind.as_str(), "label": label, "added": false }));
+    let cost = row.cost().map(|cost| {
+        let followers = cost.followers().iter().map(|follower| {
+            let step = follower.step();
+            json!({
+                "id": step.id().as_str(), "label": step.label(),
+                "follows": every_named(follower.follows()),
+            })
+        });
+        json!({ "done": cost.is_done(), "followers": followers.collect::<Value>() })
+    });
+
+    json!({
+        "subject": subject.0, "id": subject.1, "label": row.label(),
+        "ops": row.ops().iter().map(|op| op.name()).collect::<Value>(),
+        "added": row.is_added(), "removed": row.is_removed(), "renamed": row.renamed(),
+        "described": row.described().map(|(from, to)| json!({ "from": from, "to": to })),
+        "linksChanged": row.has_new_links(), "kind": kind,
+        "requires": every_named(row.requires()), "drops": every_named(row.drops()),
+        "status": row.status().map(MarkStatus::name),
+        "merged": every_named(row.merged()), "parts": every_named(row.parts()),
+        "hue": row.hue().map(|(from, to)| json!({ "from": from.map(Hue::name), "to": to.name() })),
+        "cost": cost, "unlocks": row.unlocks(),
+    })
+}
+
+fn reviewed(review: &ProposalReview) -> Value {
+    let steps = review.steps().iter().map(|step| {
+        let follows = step.follows().iter();
+        let follows =
+            follows.map(|(step, mark)| json!({ "id": step.as_str(), "mark": mark.name() }));
+        json!({
+            "id": step.id().as_str(), "label": step.label(), "color": step.color().name(),
+            "ord": step.ord().map(FracKey::as_str), "mark": step.mark().name(),
+            "fields": step.fields(), "done": step.is_done(), "follows": follows.collect::<Value>(),
+        })
+    });
+    let kinds = review.kinds().iter().map(|kind| {
+        json!({
+            "id": kind.id().as_str(), "label": kind.label(), "hue": kind.hue().name(),
+            "mark": kind.mark().name(), "fields": kind.fields(),
+        })
+    });
+
+    json!({
+        "steps": steps.collect::<Value>(), "kinds": kinds.collect::<Value>(),
+        "rows": review.rows().iter().map(row).collect::<Value>(),
+        "after": { "done": review.done(), "total": review.total() },
+    })
+}
+
+#[test]
+fn a_proposal_is_reviewed_as_every_shared_case_says() {
+    let cases = include_str!("../../../../../api-contract/roadmap/domain/proposal-review.json");
+    let cases: Vec<Value> = serde_json::from_str(cases).unwrap();
+
+    for case in &cases {
+        let input = &case["input"];
+        let roadmaps = standing(&input["given"]);
+        let about = tree(&input["treeId"]).unwrap();
+        let changes: Vec<Json> = list(&input["changes"]).iter().map(parsed).collect();
+
+        let mut read = match ProposalReview::new(&roadmaps, about, &changes) {
+            Ok(review) => json!({ "review": reviewed(&review) }),
+            Err(refusal) => refused(&refusal),
+        };
+        let rows = ReviewRows::new(&changes);
+        // One that has not come whole is named by what has.
+        let held = list(&input["given"]["trees"]).iter().find(|held| held["id"] == about.text());
+        let recorded = rows.recorded(held.map(roadmap).as_ref());
+        read["recorded"] = recorded.iter().map(row).collect();
+        let opened = roadmaps.open(&about.text(), Some(about));
+        read["deleted"] = opened.map_or(json!([]), |opened| every_named(&rows.deleted(&opened)));
+
+        assert_eq!(read, case["expect"], "{}", case["name"]);
+    }
+    assert_eq!(cases.len(), 16);
 }
 
 #[test]
@@ -434,10 +585,11 @@ fn a_write_is_held_to_every_cap_the_contract_names() {
         ("kinds", Roadmap::MAX_KINDS),
         ("kindLabel", KindLabel::MAX_CHARS),
         ("kindDescription", KindDescription::MAX_CHARS),
+        ("proposalChanges", ProposeRoadmapChange::MAX_CHANGES),
+        ("proposalChangesBytes", ProposedChange::MAX_CHANGES_BYTES),
+        ("proposalBaseBytes", ProposedChange::MAX_BASE_BYTES),
     ]);
-    // Those of a proposal's record wait for the step of the proposals.
-    let of_a_write = named.into_iter().filter(|(name, _)| !name.starts_with("proposal"));
-    assert_eq!(of_a_write.collect::<BTreeMap<_, _>>(), held);
+    assert_eq!(named, held);
 }
 
 #[test]
@@ -449,4 +601,15 @@ fn a_page_holds_as_much_as_the_catalog_lets_an_answer() {
         abilities.filter_map(|ability| ability["result"]["maxBytes"].as_u64()).collect();
 
     assert_eq!(most, BTreeSet::from([ReadPages::MAX_BYTES as u64]));
+}
+
+#[test]
+fn a_change_is_one_of_those_the_catalog_names() {
+    let catalog = include_str!("../../../../../api-contract/roadmap/catalog.json");
+    let catalog: Value = serde_json::from_str(catalog).unwrap();
+    let mut abilities = list(&catalog["abilities"]).iter();
+    let propose = abilities.find(|ability| ability["name"] == ProposeRoadmapChange::NAME).unwrap();
+
+    let ops = &propose["input"]["properties"]["changes"]["items"]["properties"]["op"]["enum"];
+    assert_eq!(*ops, json!(ChangeOp::all().map(ChangeOp::name)));
 }

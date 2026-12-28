@@ -1,6 +1,8 @@
 use product_roadmap::errors::{LinksError, TextError};
 use product_roadmap::records::Link;
-use product_roadmap::values::{Links, StepDescription, StepLabel, SubtaskLabel};
+use product_roadmap::values::{
+    KindDescription, KindLabel, Links, StepDescription, StepLabel, SubtaskLabel,
+};
 
 use crate::coach::refusal::RefusalCode;
 
@@ -15,6 +17,14 @@ impl SentTexts {
 
     pub fn with_description(self, description: Option<&str>) -> SentTexts {
         self.with(description.and_then(|text| StepDescription::new(text).err()))
+    }
+
+    pub fn with_kind_label(self, label: Option<&str>) -> SentTexts {
+        self.with(label.and_then(|label| KindLabel::new(label).err()))
+    }
+
+    pub fn with_kind_description(self, description: Option<&str>) -> SentTexts {
+        self.with(description.and_then(|text| KindDescription::new(text).err()))
     }
 
     pub fn with_subtasks(self, labels: &[&str]) -> SentTexts {

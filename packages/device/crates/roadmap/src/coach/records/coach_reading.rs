@@ -15,9 +15,11 @@ use sync_replica::queries::referring::ReferringQuery;
 use sync_replica::queries::view::ViewQuery;
 use sync_replica::views::view::{View, ViewKind};
 
+use crate::coach::proposals::held_proposal::{ApplyingRow, HeldProposal, HeldProposals};
 use crate::coach::records::chat_drafts::{Chat, ChatDrafts};
 use crate::coach::records::coach_record::CoachRecord;
 use crate::coach::records::conversation::Conversation;
+use crate::coach::records::history::History;
 use crate::coach::records::picture::CoachPicture;
 use crate::coach::records::running_mark::RunningMark;
 use crate::coach::records::turn_message::TurnMessage;
@@ -101,6 +103,72 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         Ok(ids)
     }
 
+    pub fn proposal(&mut self, id: &ProposalId) -> Result<Option<HeldProposal>, ReadingError> {
+        let view = self.named(DrawnRecord::PROPOSAL, id.as_str())?;
+
+        Ok(CoachReading::held(&view)?.pop())
+    }
+
+    // Whether the phone draws it at all, in whatever shape.
+    pub fn shows_proposal(&mut self, id: &ProposalId) -> Result<bool, ReadingError> {
+        let view = self.named(DrawnRecord::PROPOSAL, id.as_str())?;
+
+        Ok(!CoachReading::alive(&view).is_empty())
+    }
+
+    // A proposal, with every other about the same roadmap.
+    pub fn proposals_beside(&mut self, id: &ProposalId) -> Result<HeldProposals, ReadingError> {
+        let held = Vec::from_iter(self.proposal(id)?);
+
+        let about = held.iter().filter_map(|held| held.proposal().tree()).collect();
+        self.proposals(held, about)
+    }
+
+    pub fn proposals_about(&mut self, tree: TreeId) -> Result<HeldProposals, ReadingError> {
+        self.proposals(Vec::new(), BTreeSet::from([tree]))
+    }
+
+    // Those a conversation made, with every other about the same roadmaps.
+    pub fn proposals_of(&mut self, thread: &ThreadId) -> Result<HeldProposals, ReadingError> {
+        let named = RecordId::named(thread.as_str());
+        let view = self.referring(DrawnRecord::PROPOSAL, "threadId", named, ViewKind::Drawn)?;
+        let held = CoachReading::held(&view)?;
+
+        let about = held.iter().filter_map(|held| held.proposal().tree()).collect();
+        self.proposals(held, about)
+    }
+
+    pub fn history(&mut self, current: Option<TreeId>) -> Result<History, ReadingError> {
+        let threads = self.every_thread()?;
+        let messages = self.every_message(ViewKind::Drawn)?;
+        let proposals = self.every_proposal()?;
+
+        Ok(History::new(threads, &messages, &proposals, current))
+    }
+
+    pub fn every_proposal(&mut self) -> Result<HeldProposals, ReadingError> {
+        let view = self.every(DrawnRecord::PROPOSAL, ViewKind::Drawn)?;
+        let held = CoachReading::held(&view)?;
+
+        self.proposals(held, BTreeSet::new())
+    }
+
+    fn proposals(
+        &mut self,
+        mut held: Vec<HeldProposal>,
+        about: BTreeSet<TreeId>,
+    ) -> Result<HeldProposals, ReadingError> {
+        for tree in about {
+            let named = RecordId::named(&tree.text());
+            let view = self.referring(DrawnRecord::PROPOSAL, "treeId", named, ViewKind::Drawn)?;
+            held.extend(CoachReading::held(&view)?);
+        }
+
+        let applying = self.rows(ApplyingRow::KIND)?;
+        let applying = applying.iter().filter_map(|row| ApplyingRow::proposal(row.row_key()));
+        Ok(HeldProposals::new(held, applying.collect()))
+    }
+
     pub fn conversation(
         &mut self,
         thread: &ThreadId,
@@ -114,7 +182,8 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         for message in &messages {
             fates.extend(self.write_fates(message.id())?);
         }
-        Ok(Some(Conversation::new(held, messages, fates)))
+        let proposals = self.proposals_of(thread)?;
+        Ok(Some(Conversation::new(held, messages, fates, &proposals)))
     }
 
     // The server's time of its last write to a message. None of one it has not taken.
@@ -147,26 +216,14 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         &mut self,
         drafts: &[(String, ChatDrafts)],
     ) -> Result<BTreeSet<String>, ReadingError> {
-        let scope = RoadmapScope::Account.reference()?;
-        let of_type = ScopeType::new(self.reading.store().registry(), scope, DrawnRecord::MESSAGE)?;
-        let every = ViewQuery::new(ScopePart::OneType(of_type), ViewKind::Stored);
-        let view = self.reading.store().read(&every)?;
-        let messages = CoachReading::alive(&view);
-        let messages = messages.iter().map(|drawn| CoachRecord::new(drawn).message());
-        let messages = messages.collect::<Result<Vec<CoachMessage>, Unreadable>>()?;
+        let messages = self.every_message(ViewKind::Stored)?;
 
         Ok(CoachPicture::every_named(&messages, drafts))
     }
 
     // What every conversation of the person's is about, and every roadmap on their list.
     pub fn spoken_of(&mut self) -> Result<BTreeSet<TreeId>, ReadingError> {
-        let scope = RoadmapScope::Account.reference()?;
-        let of_type = ScopeType::new(self.reading.store().registry(), scope, DrawnRecord::THREAD)?;
-        let every = ViewQuery::new(ScopePart::OneType(of_type), ViewKind::Drawn);
-        let view = self.reading.store().read(&every)?;
-        let threads = CoachReading::alive(&view);
-        let threads = threads.iter().map(|drawn| CoachRecord::new(drawn).thread());
-        let threads = threads.collect::<Result<Vec<CoachThread>, Unreadable>>()?;
+        let threads = self.every_thread()?;
 
         let trees = self.reading.every_tree()?;
         let listed = trees.iter().filter(|tree| tree.present()).map(|tree| tree.id());
@@ -192,6 +249,29 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         Ok(rows)
     }
 
+    fn every_thread(&mut self) -> Result<Vec<CoachThread>, ReadingError> {
+        let view = self.every(DrawnRecord::THREAD, ViewKind::Drawn)?;
+        let threads = CoachReading::alive(&view);
+        let threads = threads.iter().map(|drawn| CoachRecord::new(drawn).thread());
+
+        Ok(threads.collect::<Result<_, Unreadable>>()?)
+    }
+
+    fn every_message(&mut self, kind: ViewKind) -> Result<Vec<CoachMessage>, ReadingError> {
+        let view = self.every(DrawnRecord::MESSAGE, kind)?;
+        let messages = CoachReading::alive(&view);
+        let messages = messages.iter().map(|drawn| CoachRecord::new(drawn).message());
+
+        Ok(messages.collect::<Result<_, Unreadable>>()?)
+    }
+
+    fn every(&mut self, type_name: &'static str, kind: ViewKind) -> Result<View, ReadingError> {
+        let scope = RoadmapScope::Account.reference()?;
+        let of_type = ScopeType::new(self.reading.store().registry(), scope, type_name)?;
+
+        Ok(self.reading.store().read(&ViewQuery::new(ScopePart::OneType(of_type), kind))?)
+    }
+
     fn named(&mut self, type_name: &'static str, id: &str) -> Result<View, ReadingError> {
         let names = BTreeSet::from([RecordName::new(type_name, RecordId::named(id))]);
         let names = ScopeNames::new(RoadmapScope::Account.reference()?, names);
@@ -210,6 +290,12 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         let of_type = ScopeType::new(self.reading.store().registry(), scope, type_name)?;
 
         Ok(self.reading.store().read(&ReferringQuery::new(of_type, via, target, kind)?)?)
+    }
+
+    fn held(view: &View) -> Result<Vec<HeldProposal>, Unreadable> {
+        let proposals = CoachReading::alive(view);
+
+        proposals.iter().map(|drawn| CoachRecord::new(drawn).proposal()).collect()
     }
 
     fn alive(view: &View) -> Vec<DrawnRecord<'_>> {

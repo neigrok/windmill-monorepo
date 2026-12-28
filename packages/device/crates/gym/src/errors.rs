@@ -3,6 +3,7 @@ use std::fmt;
 use product_gym::errors::{RecordRef, ValueError};
 use product_gym::ids::{MovementId, WorkoutId};
 use product_gym::plan_edit::PlanEditRefusal;
+use product_gym::proposal::{Outdated, Verdict};
 use sync_replica::errors::FrameFault;
 use sync_replica_sqlite::errors::TurnError;
 
@@ -101,6 +102,15 @@ pub enum Refused {
     PlanAbsent,
     PlanEdit(PlanEditRefusal),
     NotInWorkout(MovementId),
+    // Blank, or past what a note's title or its text may hold.
+    NoteTitle,
+    NoteBody,
+    // As many notes as Coach reads are there already.
+    NotesFull,
+    // The person said the other thing to it before.
+    ProposalSettled(Verdict),
+    // What it would change was changed since, and nothing of it is applied.
+    ProposalOutdated(Outdated),
     Gone(RecordRef),
     Taken(RecordRef),
     // What the act changes was changed since by another.

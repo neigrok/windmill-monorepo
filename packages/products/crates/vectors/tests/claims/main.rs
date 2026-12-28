@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 mod coach_message;
+mod collation;
 mod effects;
 mod genesis;
 mod written_plan;

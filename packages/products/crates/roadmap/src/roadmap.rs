@@ -6,6 +6,7 @@ use crate::ids::{FracKey, KindId, StepId, TreeId};
 use crate::intent::{Record, Writes};
 use crate::records::{Branch, Edge, Kind, Life, Mark, Meta, Pointer, Step};
 
+#[derive(Clone)]
 pub struct Roadmap {
     tree: TreeId,
     meta: Option<Meta>,

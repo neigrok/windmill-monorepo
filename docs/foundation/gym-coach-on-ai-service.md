@@ -411,6 +411,10 @@ every proposal door.
   mid-round and found again, and an app killed in its last round.
 - One turn on each surface is driven by hand in production with a real provider before the cutover
   day, and its evidence names what it cost.
+- Still due in `abilities-3/`: a case for a malformed id a call names, a routine's, a workout's or one
+  inside its lines. The iPhone, the web and Android refuse it as `refused`, as one nobody knows, and
+  only once every bound of the call has been read, whose code is `invalid-arguments`. Only Android's own
+  test says so.
 
 ## §11 Observability
 

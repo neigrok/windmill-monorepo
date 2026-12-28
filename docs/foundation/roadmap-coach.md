@@ -38,9 +38,9 @@ review drawing the changes on the Graph and listing them, and Apply as one act (
 with no Undo there of a write or of an Apply ([Roadmap on iOS](roadmap-ios.md) R-17).
 The check of `draft_step` (§6.2) is built on both domains, which claim its vectors; no surface offers it, since neither's
 New step form has a composer (§8).
-On Android (`packages/device/crates/roadmap/src/coach/`) the abilities but `propose_roadmap_change`, the turn's records, the
-chat's drafts and the engine's profile stand in the library over the phone's store, and claim the same vectors. No screen
-asks a turn yet, and proposals are not built. As on the iPhone, there is no Undo there of a write or of an Apply; a receipt
+On Android (`packages/device/crates/roadmap/src/coach/`) the abilities, the turn's records, the
+chat's drafts, proposals with their review and their Apply, History and the engine's profile stand in the library over the
+phone's store, and claim the same vectors. No screen asks a turn or shows a proposal yet. As on the iPhone, there is no Undo there of a write or of an Apply; a receipt
 whose write was undone on the web is to read *Undone* there too (§6).
 On the web a turn runs for everyone, signed in and signed out: the page's Coach (`web/src/products/roadmap/coach/roadmapCoach.js`)
 runs it on the Coach engine with roadmap's profile and host over the room's standing roadmap,
@@ -738,6 +738,14 @@ A proposal is a record (§9): `{id, treeId, threadId, messageId, base, changes[]
   as any two edits do, and nothing about a later sync returns it to the person for a second look.
 - A row found `applying`, after a crash or written in another tab, is settled by its act, which landed
   with it: the record becomes `applied`, and the row is removed.
+- **On Android an Apply is written in several commits**, for its store takes the records of one scope at a time: each
+  recolour, the structure, the held deaths and the marks, in that order. The first commit holds the `applying` row, the
+  replaced words (§9) and a note of every part that is left, so the proposal is applied from then on. The app writes the
+  rest at once, or after a kill at its next start, before anything is read. `SettleApplying` leaves the row until no part of
+  that roadmap is left. A part the store does not take stays in the note and is told of; the review says that the Apply is
+  not finished. Until it is, that roadmap's next proposal and the next Apply are refused `roadmap-not-ready`. So that no
+  later part is refused by a cap, an Apply is refused, and nothing is written, where what is new has no place beside what
+  goes.
 - Two devices that both apply one proposal before they sync write the same changes with the same
   ids. Its links and marks merge as one. The later device's creation of each new step and kind is
   refused `id-taken`, since its twin was born at the other device's stamp ([sync engine](engine.md)
@@ -798,7 +806,8 @@ stays in History under its tag and opens as any other, and an answer of its that
 - The mark is the device row `runningTurn:<turnId>`, which holds the round in flight as the engine's
   mark does.
 - On Android the mark also holds `runs`, a key of that device's own: each direct write that stands, by the call it was asked
-  in and the ability's own id, with its facts, its receipt and what is left of it (§6). It is written in the write's own
+  in and the ability's own id, with its facts, its receipt and what is left of it (§6), and each proposal made, with its
+  roadmap and what the model was answered. It is written in the write's own
   commit, so a run whose round was not kept is known after a kill and is not made twice, and a recovered turn's end has its
   receipts. A key or a run that a build does not know is passed over. A mark that names no round is let go of, and the
   answer it left running is ended `interrupted`; the question stays in the conversation.
@@ -861,7 +870,7 @@ composition. (R-4) They join the registry that holds a roadmap's structure
 | `coachProposal` | §7 |
 | `coachWriteFate` | What became of one receipt's write after its turn ended: undone, or refused by the server |
 
-A device also keeps rows of its own, which do not sync: the mark (§8), `applying` (§7), on the iPhone the words an Apply
+A device also keeps rows of its own, which do not sync: the mark (§8), `applying` (§7), on the iPhone and on Android the words an Apply
 replaced and those typed to Coach and not sent ([Roadmap on iOS](roadmap-ios.md) §8), and a
 picture's original and the copy the model reads, as gym keeps one, written by the turn's opening with its records and
 forgotten by its withdrawal, by the conversation's delete and by its roadmap's, at once though the delete is held, so an
@@ -869,7 +878,8 @@ Undo brings back the conversation and not the photo; and, as Coach starts, every
 any more,
 as a conversation deleted on another device leaves (`SweepPictures`), on a copy caught up with its log: the device's own
 signed out, or one whose first pull has ended and whose log stands clean. A copy behind its log forgets no photo, since a
-message naming one may not have arrived yet.
+message naming one may not have arrived yet. On Android the words an Apply replaced go with their conversation, and, by the
+same rule of a copy caught up, once nothing draws their proposal any more (`ForgetReplacedWords`).
 
 A Coach message's `calls` and `receipts` are facts, written once with the turn's end, none where the record refused that end
 (§8), never a sentence and never a word of what a call answered (INV-5):

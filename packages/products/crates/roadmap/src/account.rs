@@ -211,6 +211,7 @@ impl WayBack {
     }
 }
 
+#[derive(Clone)]
 pub struct Account {
     owner: AccountId,
     branches: Branches,
@@ -545,7 +546,7 @@ impl Account {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Standings {
     standings: BTreeMap<TreeId, Standing>,
 }
@@ -586,7 +587,7 @@ impl Standings {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Opened {
     roadmaps: BTreeMap<TreeId, OpenedRoadmap>,
     openers: BTreeMap<TreeId, Vec<TreeId>>,
@@ -681,7 +682,7 @@ impl Opened {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct OpenedRoadmap {
     openings: BTreeMap<StepId, Opening>,
     stale_branches: Vec<StaleBranch>,
@@ -775,7 +776,7 @@ impl OpenedRoadmap {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Loops {
     loops: Vec<Vec<TreeId>>,
     loop_by_tree: BTreeMap<TreeId, usize>,

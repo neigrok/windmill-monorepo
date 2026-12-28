@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use product_roadmap::account::{Account, Opening, OpeningStatus, Standing};
 use product_roadmap::ids::{StepId, TreeId};
+use product_roadmap::intent::Writes;
 use product_roadmap::reads::progress::Progress;
 use product_roadmap::records::{Life, Mark, Step};
 use product_roadmap::roadmap::Roadmap;
@@ -77,6 +78,7 @@ impl RoadmapCopy {
 }
 
 // The roadmaps of a phone as its screens show them, read in one turn of the store, which is all that Coach reads and writes over.
+#[derive(Clone)]
 pub struct StandingRoadmaps {
     account: Account,
     copies: BTreeMap<TreeId, RoadmapCopy>,
@@ -105,6 +107,27 @@ impl StandingRoadmaps {
         standing.completions = trees.iter().map(|&tree| (tree, standing.completed(tree))).collect();
         standing.waiting = standing.waiting_roadmaps();
         standing
+    }
+
+    // As they stand once these are written too.
+    pub fn with_writes(self, writes: &Writes) -> StandingRoadmaps {
+        let account = self.account.with_writes(writes);
+        if writes.touches_openings() {
+            return StandingRoadmaps::new(account, self.copies, self.is_whole);
+        }
+
+        StandingRoadmaps { account, ..self }
+    }
+
+    // As they stand once every delete that waits for its Undo is over.
+    pub fn without_leaving(self) -> StandingRoadmaps {
+        let copies = self.copies.into_iter();
+        let copies = copies.map(|(tree, copy)| (tree, copy.with_leaving(BTreeSet::new())));
+
+        StandingRoadmaps {
+            copies: copies.collect(),
+            ..self
+        }
     }
 
     pub fn account(&self) -> &Account {

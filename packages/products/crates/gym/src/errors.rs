@@ -416,7 +416,7 @@ pub enum Refusal {
     NotesFull {
         count: usize,
     },
-    ProposalChangesNothing(RoutineId),
+    ProposalChangesNothing(RecordRef),
     SetRefused {
         set: SetId,
         because: Box<Refusal>,
@@ -797,11 +797,9 @@ impl fmt::Display for Refusal {
                 completed_at.millis(),
                 started_at.millis()
             ),
-            Refusal::ProposalChangesNothing(routine) => write!(
-                formatter,
-                "routine {} reads as the proposal would leave it",
-                routine.as_str()
-            ),
+            Refusal::ProposalChangesNothing(named) => {
+                write!(formatter, "{named} reads as the proposal would leave it")
+            }
             Refusal::SetRefused { set, because } => {
                 write!(formatter, "set {}: {because}", set.as_str())
             }

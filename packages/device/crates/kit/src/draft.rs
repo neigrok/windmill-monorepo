@@ -1,8 +1,9 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{GestureId, RecordId, ScopeRef};
-use sync_core::json::{Json, ObjectBuilder};
+use sync_core::jcs::Canonical;
+use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_replica::errors::FrameFault;
 use sync_replica::gestures::gesture::{Gesture, SaidChange};
 
@@ -49,8 +50,8 @@ pub struct RecordWrite {
     op: Op,
     type_name: &'static str,
     id: RecordId,
-    values: ObjectBuilder,
-    texts: ObjectBuilder,
+    values: BTreeMap<Box<str>, Json>,
+    texts: BTreeMap<Box<str>, Json>,
 }
 
 impl RecordWrite {
@@ -105,25 +106,21 @@ impl RecordWrite {
             op,
             type_name,
             id,
-            values: ObjectBuilder::new(),
-            texts: ObjectBuilder::new(),
+            values: BTreeMap::new(),
+            texts: BTreeMap::new(),
         }
     }
 
-    pub fn with_value(self, field: &str, value: Json) -> RecordWrite {
-        RecordWrite {
-            values: self.values.json(field, value),
-            ..self
-        }
+    pub fn with_value(mut self, field: &str, value: Json) -> RecordWrite {
+        self.values.insert(field.into(), value);
+        self
     }
 
     // A text goes with the one it was typed over, so what was written elsewhere since is joined to it.
-    pub fn with_text(self, field: &str, text: &str, typed_over: &str) -> RecordWrite {
+    pub fn with_text(mut self, field: &str, text: &str, typed_over: &str) -> RecordWrite {
         let edit = ObjectBuilder::new().str("text", text).str("from", typed_over);
-        RecordWrite {
-            texts: self.texts.json(field, edit.object()),
-            ..self
-        }
+        self.texts.insert(field.into(), edit.object());
+        self
     }
 
     // Whether it changes nothing: a write or an update of no field. Every other op says something by itself.
@@ -139,30 +136,40 @@ impl RecordWrite {
         }
     }
 
+    // As its record is measured to be sent, which leaves out what is done to it.
+    pub fn measured_bytes(&self) -> usize {
+        let record = ObjectBuilder::new().str("t", self.type_name).json("id", self.id.to_json());
+
+        Canonical::new(&self.with_fields(record).object()).as_str().len()
+    }
+
+    fn with_fields(&self, mut record: ObjectBuilder) -> ObjectBuilder {
+        if !self.values.is_empty() {
+            record = record.json("f", Json::Object(Object::new(self.values.clone())));
+        }
+        if !self.texts.is_empty() {
+            record = record.json("x", Json::Object(Object::new(self.texts.clone())));
+        }
+        record
+    }
+
     fn into_change(self) -> Json {
         let mut change = ObjectBuilder::new()
             .str("op", self.op.name())
             .str("t", self.type_name)
             .json("id", self.id.to_json());
 
-        match self.op {
+        match &self.op {
             Op::CreateIn { field, below } | Op::Move { field, below } => {
-                let below = below.map_or(Json::Null, |below| below.to_json());
+                let below = below.as_ref().map_or(Json::Null, RecordId::to_json);
                 let anchor = ObjectBuilder::new().str("field", field).json("below", below);
                 change = change.json("anchor", anchor.object());
             }
-            Op::Put { is_present } => change = change.bool("present", is_present),
+            Op::Put { is_present } => change = change.bool("present", *is_present),
             Op::Write | Op::Create | Op::Update | Op::Revive | Op::Delete => {}
         }
 
-        if !self.values.is_empty() {
-            change = change.json("f", self.values.object());
-        }
-        if !self.texts.is_empty() {
-            change = change.json("x", self.texts.object());
-        }
-
-        change.object()
+        self.with_fields(change).object()
     }
 }
 
@@ -200,10 +207,18 @@ impl Draft {
         self
     }
 
-    // Asks the account to do what its own rules decide, and shows meanwhile what it is expected to leave of a record.
-    pub fn calling(mut self, name: &str, args: Json, predicted: RecordWrite) -> Draft {
+    // Asks the account to do what its own rules decide.
+    pub fn calling(self, name: &str, args: Json) -> Draft {
         let command = ObjectBuilder::new().str("name", name).json("args", args);
-        self.command = Some(command.object());
+
+        Draft {
+            command: Some(command.object()),
+            ..self
+        }
+    }
+
+    // What a command is expected to leave of a record, which is shown until the account has answered.
+    pub fn predicting(mut self, predicted: RecordWrite) -> Draft {
         self.predicted.push(predicted.into_change());
         self
     }
@@ -244,19 +259,22 @@ impl Draft {
         self
     }
 
-    // As a row of the phone's keeps it until its turn comes. Only a draft of changes alone waits so.
+    // As a row of the phone's keeps it until its turn comes. Only a draft of changes alone waits so, one that is held for its Undo among them.
     pub fn into_row(self) -> Result<Json, FrameFault> {
         let is_changes_alone = self.guards.is_empty()
             && self.superseded.is_empty()
             && self.device_rows.is_empty()
-            && self.command.is_none()
-            && !self.is_held;
+            && self.command.is_none();
         if !is_changes_alone {
             return Err(FrameFault::shape("later", "a draft of changes alone"));
         }
 
         let row = ObjectBuilder::new().json("changes", Json::Array(self.changes.into()));
-        Ok(row.json("retire", Json::Array(self.retired.into())).object())
+        let row = row.json("retire", Json::Array(self.retired.into()));
+        match self.is_held {
+            true => Ok(row.bool("held", true).object()),
+            false => Ok(row.object()),
+        }
     }
 
     // None of a row that `into_row` did not make.
@@ -266,6 +284,7 @@ impl Draft {
         Some(Draft {
             changes: listed("changes")?.to_vec(),
             retired: listed("retire")?.to_vec(),
+            is_held: row.get("held").and_then(Json::as_bool).unwrap_or(false),
             ..Draft::default()
         })
     }
@@ -383,7 +402,7 @@ mod tests {
         let args = args.json("finishedAt", finished.clone()).object();
         let predicted = RecordWrite::update("session", RecordId::named("workout1"))
             .with_value("finishedAt", finished);
-        let draft = Draft::new().calling("gym.finish", args, predicted);
+        let draft = Draft::new().calling("gym.finish", args).predicting(predicted);
 
         let expected = gesture(
             "self/gym",
@@ -409,13 +428,11 @@ mod tests {
         let kept = Draft::from_row(&draft().into_row().unwrap()).unwrap();
         let written = draft().gesture(&registry, &scope);
         assert_eq!(kept.gesture(&registry, &scope), written);
+        let kept = Draft::from_row(&draft().held().into_row().unwrap()).unwrap();
+        let written = draft().held().gesture(&registry, &scope);
+        assert_eq!(kept.gesture(&registry, &scope), written);
 
-        assert!(draft().held().into_row().is_err());
-        let called = draft().calling(
-            "tree.start",
-            Json::Null,
-            RecordWrite::put("edge", link.clone(), true),
-        );
+        let called = draft().calling("tree.start", Json::Null);
         assert!(called.into_row().is_err());
         assert!(Draft::from_row(&Json::Array([].into())).is_none());
     }

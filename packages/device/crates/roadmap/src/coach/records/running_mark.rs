@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use device_ai::ids::CallId;
 use device_coach::product::RoundMark;
 use product_roadmap::ids::{MessageId, StepId, TreeId};
@@ -90,65 +92,126 @@ pub enum RunStage {
     Short(RefusalCode),
 }
 
-// A write of the turn that stands, by the call that asked for it. It is kept in the write's own commit, so nothing asks for it twice.
+// What a call made that is to be made once.
+#[derive(Clone, PartialEq)]
+pub enum RunMade {
+    // A write of a step, with what the conversation keeps of it.
+    Step {
+        step: StepId,
+        receipt: ReceiptFacts,
+        stage: RunStage,
+    },
+    // A proposal, with what the model was told of it.
+    Proposal {
+        tree: TreeId,
+        answer: Json,
+    },
+}
+
+impl RunMade {
+    const PROPOSAL: &'static str = "proposal";
+
+    fn from_row(row: &Json) -> Option<RunMade> {
+        let text = |member: &str| row.get(member).and_then(Json::as_str);
+        if let Some(proposal) = row.get(RunMade::PROPOSAL) {
+            let tree = proposal.get("treeId").and_then(Json::as_str)?;
+            return Some(RunMade::Proposal {
+                tree: TreeId::new(tree).ok()?,
+                answer: proposal.get("answer")?.clone(),
+            });
+        }
+
+        let stage = match (row.get("rest"), text("short")) {
+            (Some(rest), _) => RunStage::Rest(RestOfWrite::from_row(rest)?),
+            (None, Some(name)) => {
+                let code = RefusalCode::all().into_iter().find(|code| code.name() == name);
+                RunStage::Short(code?)
+            }
+            (None, None) => RunStage::Whole,
+        };
+        Some(RunMade::Step {
+            step: StepId::new(text("nodeId")?).ok()?,
+            receipt: ReceiptFacts::from_json(row.get("receipt")?.clone()),
+            stage,
+        })
+    }
+
+    fn noted(&self, row: ObjectBuilder) -> ObjectBuilder {
+        let (step, receipt, stage) = match self {
+            RunMade::Step {
+                step,
+                receipt,
+                stage,
+            } => (step, receipt, stage),
+            RunMade::Proposal { tree, answer } => {
+                let made = ObjectBuilder::new().str("treeId", &tree.text());
+                let made = made.json("answer", answer.clone());
+                return row.json(RunMade::PROPOSAL, made.object());
+            }
+        };
+
+        let row = row.str("nodeId", step.as_str()).json("receipt", receipt.json().clone());
+        match stage {
+            RunStage::Rest(rest) => row.json("rest", rest.row()),
+            RunStage::Short(code) => row.str("short", code.name()),
+            RunStage::Whole => row,
+        }
+    }
+}
+
+// A call of the turn whose write stands. It is kept in the write's own commit, so nothing asks for it twice.
 #[derive(Clone, PartialEq)]
 pub struct CoachRun {
     asked_in: CallId,
     call: String,
-    step: StepId,
     facts: Json,
-    receipt: ReceiptFacts,
-    stage: RunStage,
+    made: RunMade,
 }
 
 impl CoachRun {
-    pub fn new(
-        asked_in: &CallId,
-        call: &str,
-        step: StepId,
-        facts: Json,
-        receipt: ReceiptFacts,
-    ) -> CoachRun {
+    pub fn new(asked_in: &CallId, call: &str, facts: Json, made: RunMade) -> CoachRun {
         CoachRun {
             asked_in: asked_in.clone(),
             call: call.to_owned(),
-            step,
             facts,
-            receipt,
-            stage: RunStage::Whole,
-        }
-    }
-
-    pub fn with_rest(self, rest: RestOfWrite) -> CoachRun {
-        CoachRun {
-            stage: RunStage::Rest(rest),
-            ..self
+            made,
         }
     }
 
     // Once the rest stands too.
     pub fn finished(self) -> CoachRun {
-        let receipt = match &self.stage {
-            RunStage::Rest(rest) => {
-                let items: Vec<SubtaskLabel> =
-                    rest.added.items().iter().map(|(_, label)| label.clone()).collect();
-                self.receipt.with_items(&items)
+        let (step, receipt, rest) = match self.made {
+            RunMade::Step {
+                step,
+                receipt,
+                stage: RunStage::Rest(rest),
+            } => (step, receipt, rest),
+            made @ (RunMade::Step { .. } | RunMade::Proposal { .. }) => {
+                return CoachRun { made, ..self };
             }
-            RunStage::Whole | RunStage::Short(_) => self.receipt,
         };
 
-        CoachRun {
-            receipt,
+        let items: Vec<SubtaskLabel> =
+            rest.added.items().iter().map(|(_, label)| label.clone()).collect();
+        let made = RunMade::Step {
+            step,
+            receipt: receipt.with_items(&items),
             stage: RunStage::Whole,
-            ..self
-        }
+        };
+        CoachRun { made, ..self }
     }
 
     pub fn cut_short(self, code: RefusalCode) -> CoachRun {
-        CoachRun {
-            stage: RunStage::Short(code),
-            ..self
-        }
+        let made = match self.made {
+            RunMade::Step { step, receipt, .. } => RunMade::Step {
+                step,
+                receipt,
+                stage: RunStage::Short(code),
+            },
+            made @ RunMade::Proposal { .. } => made,
+        };
+
+        CoachRun { made, ..self }
     }
 
     pub fn is_of(&self, asked_in: &CallId, call: &str) -> bool {
@@ -163,50 +226,45 @@ impl CoachRun {
         &self.call
     }
 
-    pub fn step(&self) -> &StepId {
-        &self.step
-    }
-
     pub fn facts(&self) -> &Json {
         &self.facts
     }
 
-    pub fn receipt(&self) -> &ReceiptFacts {
-        &self.receipt
+    pub fn made(&self) -> &RunMade {
+        &self.made
     }
 
-    // What the conversation keeps of the write. A part that does not stand is named as missing.
-    pub fn told_receipt(&self) -> Json {
-        match &self.stage {
-            RunStage::Whole => self.receipt.json().clone(),
+    // What the conversation keeps of the write. A part that does not stand is named as missing. A proposal is a record of its own, which the message names.
+    pub fn told_receipt(&self) -> Option<Json> {
+        let (receipt, stage) = match &self.made {
+            RunMade::Step { receipt, stage, .. } => (receipt, stage),
+            RunMade::Proposal { .. } => return None,
+        };
+
+        Some(match stage {
+            RunStage::Whole => receipt.json().clone(),
             RunStage::Rest(_) | RunStage::Short(_) => {
-                self.receipt.clone().with_missing("subtasks").json().clone()
+                receipt.clone().with_missing("subtasks").json().clone()
             }
-        }
+        })
     }
 
+    // A proposal is made in one commit, whole.
     pub fn stage(&self) -> &RunStage {
-        &self.stage
+        match &self.made {
+            RunMade::Step { stage, .. } => stage,
+            RunMade::Proposal { .. } => &RunStage::Whole,
+        }
     }
 
     fn from_row(row: &Json) -> Option<CoachRun> {
         let text = |member: &str| row.get(member).and_then(Json::as_str);
-        let stage = match (row.get("rest"), text("short")) {
-            (Some(rest), _) => RunStage::Rest(RestOfWrite::from_row(rest)?),
-            (None, Some(name)) => {
-                let code = RefusalCode::all().into_iter().find(|code| code.name() == name);
-                RunStage::Short(code?)
-            }
-            (None, None) => RunStage::Whole,
-        };
 
         Some(CoachRun {
             asked_in: CallId::new(text("callId")?)?,
             call: text("id")?.to_owned(),
-            step: StepId::new(text("nodeId")?).ok()?,
             facts: row.get("call")?.clone(),
-            receipt: ReceiptFacts::from_json(row.get("receipt")?.clone()),
-            stage,
+            made: RunMade::from_row(row)?,
         })
     }
 
@@ -214,15 +272,9 @@ impl CoachRun {
         let row = ObjectBuilder::new()
             .str("callId", self.asked_in.as_str())
             .str("id", &self.call)
-            .str("nodeId", self.step.as_str())
-            .json("call", self.facts.clone())
-            .json("receipt", self.receipt.json().clone());
+            .json("call", self.facts.clone());
 
-        match &self.stage {
-            RunStage::Rest(rest) => row.json("rest", rest.row()).object(),
-            RunStage::Short(code) => row.str("short", code.name()).object(),
-            RunStage::Whole => row.object(),
-        }
+        self.made.noted(row).object()
     }
 }
 
@@ -327,6 +379,16 @@ impl RunningMark {
 
     pub fn run(&self, asked_in: &CallId, call: &str) -> Option<&CoachRun> {
         self.runs.iter().find(|run| run.is_of(asked_in, call))
+    }
+
+    // The roadmaps it has made a proposal about.
+    pub fn proposed(&self) -> BTreeSet<TreeId> {
+        let trees = self.runs.iter().filter_map(|run| match run.made() {
+            RunMade::Proposal { tree, .. } => Some(*tree),
+            RunMade::Step { .. } => None,
+        });
+
+        trees.collect()
     }
 
     pub fn row(&self) -> Json {

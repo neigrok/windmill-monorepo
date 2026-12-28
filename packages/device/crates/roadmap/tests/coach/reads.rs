@@ -23,7 +23,7 @@ impl Phone {
     }
 
     // A roadmap whose every step but its first follows the one before it.
-    fn grow(&self, tree: &str, title: &str, steps: usize) {
+    pub fn grow(&self, tree: &str, title: &str, steps: usize) {
         let listed = format!(r#"[{{"op":"create","t":"tree","id":"{tree}"}}]"#);
         self.write(1000, "self/roadmap", &listed);
 

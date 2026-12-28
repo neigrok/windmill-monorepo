@@ -313,6 +313,7 @@ dependencies = [
 name = "device_gym"
 version = "0.0.0"
 dependencies = [
+ "device_coach",
  "device_kit",
  "product_gym",
  "sync_core",

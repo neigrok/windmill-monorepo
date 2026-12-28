@@ -15,7 +15,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_coach` | a Coach turn, for any product |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
 | `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
-| `device_gym` | the gym's routines, movements, the workout under way, the log and the weigh-ins as a phone keeps them; Coach is not here yet |
+| `device_gym` | the gym's routines, movements, the workout under way, the log and the weigh-ins as a phone keeps them, and what its Coach may read and write of them |
 | `device_roadmap` | the roadmaps as a phone draws them: the person's list, one roadmap's Board, and what is done to them there |
 | `device_testing` | for tests alone: the three services in memory, by their own rules, and a phone whose clock, network and death a test decides |
 | `device_android` | the binding: typed values and calls that only delegate, out of which UniFFI makes the Kotlin |
@@ -109,8 +109,8 @@ number, and the moment nobody waits for it any more.
 
 A `Draft` (`draft.rs`) is what one act writes, all of it or nothing: the `RecordWrite`s it makes and the gestures of
 earlier acts it takes the place of, with the fields it is guarded by, what it ends of the queue, its rows on the phone
-and whether it is held. A draft may be `calling` a command of the server's instead, with the one write the phone expects
-of it. It becomes the replica's gesture by the registry, so a field no registry declares
+and whether it is held. A draft may be `calling` a command of the server's instead, `predicting` each write the phone
+expects of it. It becomes the replica's gesture by the registry, so a field no registry declares
 fails the turn. A draft of changes alone can wait in a row of the phone's, for an act that writes in more than one go.
 
 `Held` (`acts.rs`) is what a store showed, with whose it is. An act on it ends as `Acted`, whose `Outcome` is the same four
@@ -214,7 +214,9 @@ it for its picture; the order of the routines has a call and no way on the scree
 - **RoutineSave** (`routine_save.rs`): a routine beside the one its editor was opened over, with the movements that wait for
   it: all of it is written at once. What the editor left alone is not judged again.
 - **GymAct** (`acts.rs`): one act: the five on routines and movements, a workout's start, what is done in one (`WorkoutAct`),
-  and the usual rest.
+  the usual rest, a note, and what a person says to a proposal.
+- **Notes** (`notes.rs`): what a person wrote for Coach, in the order it weighs. `HeldNotes` puts one below another, and
+  `NoteSave` is one beside the note its editor was opened over.
 - **RestPreference** (`rest.rs`): how long a person rests where a movement has no rest of its own. Only what changed is
   written, and nothing guards it.
 
@@ -226,7 +228,8 @@ act too.
 An edit is guarded by the fields it changes. Loads mean what they say only while a movement is loaded as the form showed, so
 an edit that sets them is guarded by the loading as well. The acts answer the contract's `routines-actions.json`,
 `catalogue-actions.json`, `training-actions.json`, `workout-plan-actions.json` and `rest-settings-actions.json`, and the
-reads what concerns a workout in `training-reads.json`; the tests name what they leave out of each, and why.
+reads what concerns a workout in `training-reads.json`; the tests name what they leave out of each, and why. The notes and
+the proposals answer `notes-actions.json`, `proposals-actions.json` and `workout-proposals-actions.json`.
 
 ### `workout/`
 
@@ -284,6 +287,37 @@ keeps each workout's sets beside it, so none is looked for among all. With 6,000
 3 ms to write on an M-series Mac, in a release build, and 7 ms to be read again; through the binding, from the tap to the
 new snapshot, 11 ms. A test tells the first two, and no phone has. The
 log of such a year takes 2 ms to make, a page of it a hundredth of one, a record 0.2 ms and a weigh-in 4.5 ms to write.
+
+### `proposals/`
+
+What Coach or a connected agent asked to change, and what a person said to it. An ability makes a proposal; only
+`GymAct::DecideProposal`, which no ability can reach, applies one or turns it down.
+
+- **HeldProposals** (`held.rs`): the proposals beside what they would change, of one reading, with the routines as the
+  account last confirmed them. Without an account the stamps of the records tell which proposal a later one or a change
+  overtook, as the account will at sign-in.
+- **StandingRoutineProposal**, **StandingWorkoutProposal** (`routine.rs`, `workout.rs`): one of them beside its routine or
+  its workout. Each says whether it waits, was decided or is out of date, and drafts what a decision writes. What is out of
+  date is refused with its reason, and nothing is written.
+- **Decision** (`decision.rs`): the server's command with the settled proposal; an Apply predicts the routine or the plan too.
+- **ProposedLines** (`lines.rs`): the lines of a change, the loads they may ask for, and the blocks a card lists, as typed
+  values that the app words. **ProposalBoard** (`board.rs`): the cards, the newest first.
+
+### `coach/`
+
+What the model may read and write of the gym. No turn runs over it yet.
+
+- **GymAbility** (`ability.rs`): the sixteen that this phone runs, one file for each under `reads/` and `writes/`; the two
+  proposals over a routine are one. Each is read from its call, a `CallInput` that holds the bounds a strict schema cannot
+  state, and answered over a `StandingGym`: one reading of the store, of which a part is read only as a call asks for it.
+- **CoachAnswer** (`answer.rs`): what the model reads, how much of the log it was handed, and a `Draft` that nobody has
+  committed. A write whose id stands already is answered by what stands there, and writes nothing.
+- **GymCoach** (`profile.rs`): the prompt, the tools, the limits and the first content, read from the contract's files, which
+  are built into the library. `admit` holds a call to its name, its seat and its schema, in that order.
+- **`documents/`**: the workouts, the program and the proposals in the words of the catalog.
+
+They answer sixteen of the files of `abilities-3` to the byte. A test names the other eight: the two shares are the
+account's to run, and the catalog withholds the other six from Coach.
 
 ## `device_roadmap`
 
@@ -361,14 +395,20 @@ product's too (`written_plan`).
   every roadmap for the list, and else one roadmap with what is around it.
 - **Records** (`records/`): an act a file, over `coach_reading.rs`. `RunningMark` is the phone's row of a turn, with the
   writes that stand. `RunWrite` commits a write with that row, and `FinishWrite` adds the subtasks that a second scope takes.
+- **Proposals** (`proposals/`): `ProposalFold` makes the changes over a copy, one by one, for a call, a review and an Apply
+  alike. `ReducedProposal` is what they come to, in the parts an Apply writes. `Roadmaps::apply` finishes what is left,
+  applies, and finishes again; only the person's own press calls it. `ReplacedWords` is the phone's row of what an Apply took
+  the place of.
 - **RoadmapTurn** (`roadmap_turn.rs`): both traits of `device_coach` over the phone's store, for one turn. **TurnStore**
   (`turn_store.rs`) holds each write to the person whose turn it is, and keeps what went wrong as a `TurnFault`, which holds
   no word of theirs or of the model's. A write whose end is not known is asked again only where the act finds its own work.
-  Neither names the acts that apply or reject a proposal, which are the person's.
+  It runs a `TurnAct` alone, and the acts that apply, review or reject a proposal are none: those are the person's.
 - **RoadmapCoach** (`profile.rs`): the prompt, the tools, the limits and the first content, read from the contract's files,
   which are built into the library.
 
-A read of Coach's takes some 10 ms of a roadmap of 5,000 steps, on an M-series Mac in a release build.
+Of a roadmap of 5,000 steps a read of Coach's takes some 10 to 15 ms once its view is kept, and some 140 ms the first time,
+on an M-series Mac in a release build. `list_trees` keeps no view, as the list does not, so it takes some 150 ms each time.
+A proposal of 100 changes takes some 0.2 s to make, as much to review and as much to apply.
 
 **The Board of 5,000 steps** is read in some 10 ms after a mark, on an M-series Mac in a release build, and in some 130
 ms the first time; android.md §11.5 asks 50 ms and 300 ms of a slow phone. The library keeps the last four views it drew
@@ -453,7 +493,7 @@ the load changes (`load_steps`).
 | `device_coach` | `device_ai`, `sync_core`; its tests, `device_kit`, `sync_replica`, `sync_replica_sqlite` |
 | `device_graph` | nothing |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
-| `device_gym` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
+| `device_gym` | `device_coach`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
 | `device_roadmap` | `device_graph`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
 | `device_android` | `device_account`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core` |
