@@ -1,9 +1,10 @@
 import SwiftUI
 import RoadmapDomain
 
-// The question each delete asks (Roadmap · iOS F.9, F.27, F.31, 01.10, 06.5): what goes by its name or its count, what goes
-// with it, that it is final, and the one red answer. It stands on the view that stays on screen once the swipe or the
-// menu that asked has closed. Closed any other way, it deletes nothing.
+// The question each delete asks (Roadmap · iOS F.9, F.27, F.31, 01.10, 06.5, FI.9): what goes by its name or its count,
+// what goes with it, that it is final, and the one red answer; a folder's asks which of two deletes is meant. It stands
+// on the view that stays on screen once the swipe or the menu that asked has closed. Closed any other way, it deletes
+// nothing.
 
 // A step's, on its Board row or its page's … button.
 struct DeleteQuestion: ViewModifier {
@@ -214,17 +215,18 @@ struct DeleteKindQuestion: ViewModifier {
   }
 }
 
-// A roadmap's, on Roadmap Details' Delete Roadmap or the roadmap's row in All Roadmaps: what else goes. The words typed in it
-// and not saved do, and the steps elsewhere that open it, once the phone has read every roadmap of the person's, as a count
-// from fewer would say less than goes.
+// A roadmap's, on Roadmap Details' Delete Roadmap or the roadmap's row in All Roadmaps or on its folder's page: what else
+// goes. The words typed in it and not saved do, and the steps elsewhere that open it, once the phone has read every
+// roadmap of the person's, as a count from fewer would say less than goes.
 struct DeleteRoadmapQuestion: ViewModifier {
   let roadmap: RoadmapModel
   let asked: (name: String, message: String)?
 
-  // `row` is the roadmap whose row in All Roadmaps this is; none in Roadmap Details, which asks of the open roadmap.
-  init(roadmap: RoadmapModel, row: String?) {
+  // `place` is where it stands: the list or the folder's page whose `row` this is, or Roadmap Details, which has none and
+  // asks of the open roadmap.
+  init(roadmap: RoadmapModel, from place: RoadmapModel.Place, row: String? = nil) {
     self.roadmap = roadmap
-    guard case .roadmap(let listed, let place) = roadmap.question, row.map({ place == .list && $0 == listed.id }) ?? (place == .details) else {
+    guard case .roadmap(let listed, place) = roadmap.question, row == nil || row == listed.id else {
       asked = nil
       return
     }
@@ -318,5 +320,56 @@ struct DeleteRoadmapQuestion: ViewModifier {
       return String(localized: "Also removes \(steps) steps that open it in \(roadmaps) of your other roadmaps", locale: .app,
                     comment: "A roadmap's delete question: how many steps open it, and how many of the person's roadmaps hold them")
     }
+  }
+}
+
+// A folder's, on its row in All Roadmaps or on its page's … button (FI.9): whether its roadmaps stay, in no folder, or go
+// with it. A folder that holds none has its guide alone to lose, and one answer.
+struct DeleteFolderQuestion: ViewModifier {
+  let roadmap: RoadmapModel
+  let asked: (name: String, roadmaps: Int, message: String)?
+
+  init(roadmap: RoadmapModel, folder id: String, from place: RoadmapModel.Place) {
+    self.roadmap = roadmap
+    guard case .folder(let folder, place) = roadmap.question, folder.id == id else {
+      asked = nil
+      return
+    }
+    let filed = roadmap.folders.roadmaps(in: folder)
+    asked = (folder.name, filed.count, Self.message(roadmaps: filed.count, openers: roadmap.folders.openers(of: filed) ?? 0,
+                                                    words: filed.contains { roadmap.keepsWords(in: $0.id) }))
+  }
+
+  func body(content: Content) -> some View {
+    content.confirmationDialog(String(localized: "Delete \(asked?.name ?? "")?", comment: "The question a delete asks, with the name of the step, the kind or the roadmap"),
+                               isPresented: Binding(get: { asked != nil }, set: { if !$0 { roadmap.answer(delete: false) } }), titleVisibility: .visible) {
+      if let asked, asked.roadmaps > 0 {
+        Button("Delete Folder Only") { roadmap.answerUngroup() }
+        Button(String(localized: "Delete \(asked.roadmaps) Roadmaps Too", locale: .app,
+                      comment: "A folder's delete question: the answer that deletes the folder and every roadmap in it, how many"),
+               role: .destructive) { roadmap.answer(delete: true) }
+      } else {
+        Button("Delete Folder", role: .destructive) { roadmap.answer(delete: true) }
+      }
+    } message: {
+      Text(asked?.message ?? "")
+    }
+  }
+
+  // What the two answers do to its roadmaps, then what else goes with them: the steps elsewhere that open them, and words
+  // typed in them and not saved.
+  static func message(roadmaps: Int, openers: Int, words: Bool) -> String {
+    let final = String(localized: "You can’t undo this.")
+    guard roadmaps > 0 else {
+      let guide = String(localized: "guide", comment: "Inside a folder's delete question, after Its: the folder's guide")
+      return [DeleteQuestion.goes(guide, count: 1), final].joined(separator: " ")
+    }
+    let choice = String(localized: "Keep its \(roadmaps) roadmaps, or delete them too.", locale: .app,
+                        comment: "A folder's delete question: how many roadmaps it holds, which stay in no folder or go with it")
+    let left = openers > 0
+      ? String(localized: "That also removes \(openers) steps elsewhere that lead there.", locale: .app,
+               comment: "A folder's delete question, after the choice to delete its roadmaps too: how many steps of other roadmaps open them")
+      : nil
+    return [choice, left, words ? DeleteQuestion.unsaved : nil, final].compactMap { $0 }.joined(separator: " ")
   }
 }

@@ -1,10 +1,11 @@
 import SwiftUI
 import RoadmapDomain
 
-// Roadmap Details (Roadmap · iOS F.20), raised by the title menu: a large sheet with its own stack that holds what a person
-// seldom asks of a roadmap. Its name; its guide, its kinds and its Activity, each a page pushed inside the sheet; the order
-// of Up next and Locked; Paste Steps and Export; and Delete Roadmap, which asks on its row. A roadmap gone into is named and
-// deleted where it stands, so it has neither here.
+// Roadmap Details (Roadmap · iOS F.20), raised by the title menu: a large sheet with its own stack that holds what a
+// person seldom asks of a roadmap. Its name and the folder it is in (FI.10), once the person has one; its guide, its
+// kinds and its Activity, each a page pushed inside the sheet; the order of Up next and Locked; Paste Steps and Export;
+// and Delete Roadmap, which asks on its row. A roadmap gone into is named and deleted where it stands and is where its
+// root is, so it has none of the three here.
 struct RoadmapDetails: View {
   @Bindable var details: DetailsSheet
   // Signed out the guide is the phone's alone, so no footer says who else reads it.
@@ -47,6 +48,7 @@ struct RoadmapDetails: View {
             TextField("Name", text: $details.name, prompt: Text("Untitled roadmap")).focused($naming).submitLabel(.done)
               .onSubmit { details.commitName() }.accessibilityIdentifier("roadmap-details-name")
           }
+          if !roadmap.folders.listed.isEmpty { folder(of: open.listed) }
         }.listRowBackground(RoadmapPalette.card)
       }
       Section {
@@ -75,11 +77,22 @@ struct RoadmapDetails: View {
         Section {
           Button(role: .destructive) { roadmap.askDelete(open.listed, from: .details) } label: {
             Label { Text("Delete Roadmap") } icon: { Image(systemName: "trash").foregroundStyle(RoomColors.destructive) }
-          }.tint(RoomColors.destructive).modifier(DeleteRoadmapQuestion(roadmap: roadmap, row: nil)).accessibilityIdentifier("roadmap-details-delete")
+          }.tint(RoomColors.destructive).modifier(DeleteRoadmapQuestion(roadmap: roadmap, from: .details)).accessibilityIdentifier("roadmap-details-delete")
         }.listRowBackground(RoadmapPalette.card)
       }
     }.scrollContentBackground(.hidden).contentMargins(.top, RoomSpace.related, for: .scrollContent)
       .onChange(of: naming) { _, naming in if !naming { details.commitName() } }
+  }
+
+  // The folders by name, then none, each tagged by the ForEach's id as the orders are.
+  func folder(of listed: ListedRoadmap) -> some View {
+    let folders = details.room.folders
+    let chosen = Binding(get: { listed.folder }, set: { folders.file(listed, in: $0, from: .details) })
+    return Picker("Folder", selection: chosen) {
+      ForEach(folders.listed.map { Optional($0.id) } + [nil], id: \.self) { id in
+        if let folder = folders.folder(id) { Text(folder.name) } else { Text("No Folder") }
+      }
+    }.pickerStyle(.menu).foregroundStyle(RoadmapPalette.ink).tint(RoadmapPalette.inkDim).accessibilityIdentifier("roadmap-details-folder")
   }
 
   // Guide, or Guides with a stack of books while guides from above apply, its spoken label counting them (08.5).

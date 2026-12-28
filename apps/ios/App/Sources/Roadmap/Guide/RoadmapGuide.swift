@@ -2,15 +2,15 @@ import SwiftUI
 import UIKit
 import RoadmapDomain
 
-// The guide's page (Roadmap · iOS 08.1 to 08.5), pushed inside Roadmap Details. Read, it is the open roadmap's guide as one
-// column, then who else reads it where the phone is signed in, then each guide of a roadmap above under that roadmap's name,
-// nearest first and read-only; a roadmap with no guide of its own stands as the room's empty view with Add Guide. Edit and
+// The guide's page (Roadmap · iOS 08.1 to 08.5), pushed inside Roadmap Details, or a folder's in a sheet of its own
+// (`FolderGuide`). Read, it is the guide as one column, then who else reads it where the phone is signed in, then each guide
+// from above under the name of its folder or its roadmap, the folder's first, then the nearest, read-only; a roadmap or a
+// folder with no guide of its own stands as the room's empty view with Add Guide. Edit and
 // Add Guide turn the same page into the editor: one field over the draft with the keyboard up, Cancel and Save in the bar in
 // place of Back, and the footer counting from 4,500 characters, in ink past 5,000, where Save is dimmed. Cancel asks once on
 // a changed draft, which a swipe down does not send away.
 struct RoadmapGuide: View {
   @Bindable var sheet: GuideSheet
-  // Signed out the guide is the phone's alone, so no footer says who else reads it.
   let signedIn: Bool
   @FocusState private var writing: Bool
 
@@ -51,12 +51,12 @@ struct RoadmapGuide: View {
       VStack(alignment: .leading, spacing: 0) {
         if sheet.written {
           Text(sheet.text).foregroundStyle(RoadmapPalette.ink).textSelection(.enabled).accessibilityIdentifier("roadmap-guide-text")
-          if signedIn { audience.padding(.top, RoomSpace.inset) }
+          audience.padding(.top, RoomSpace.inset)
         } else {
           empty.padding(.vertical, RoomSpace.panel)
         }
-        ForEach(sheet.above, id: \.tree) { guide in
-          Text("\(ListedRoadmap.name(of: guide.title)) · from above", comment: "A guide of a roadmap above this one: that roadmap's name")
+        ForEach(sheet.above, id: \.source.id) { guide in
+          Text("\(ListedRoadmap.name(of: guide.title)) · from above", comment: "A guide from above a roadmap: the name of the roadmap above it, or of the folder it is in")
             .font(.footnote.weight(.semibold)).foregroundStyle(RoadmapPalette.inkDim)
             .padding(.top, RoomSpace.panel + RoomSpace.related).padding(.bottom, RoomSpace.related).accessibilityAddTraits(.isHeader)
           Text(guide.text).foregroundStyle(RoadmapPalette.inkDim).textSelection(.enabled).accessibilityIdentifier("roadmap-guide-above")
@@ -77,8 +77,14 @@ struct RoadmapGuide: View {
     }
   }
 
+  // Signed out a roadmap's guide is the phone's alone, so nothing says who else reads it; a folder's says where it is read.
   var audience: some View {
-    Text("Your agents and people you share this roadmap with can read the guide.").font(.footnote).foregroundStyle(RoadmapPalette.inkDim)
+    Group {
+      switch sheet.subject {
+      case .roadmap: if signedIn { Text("Your agents and people you share this roadmap with can read the guide.") }
+      case .folder: Text("It’s read first in every roadmap here. Only you and your agents can read it.")
+      }
+    }.font(.footnote).foregroundStyle(RoadmapPalette.inkDim)
   }
 
   // 08.3 and 08.4: the field over the draft, with the keyboard up as it opens, and under it the counter, or who reads the
@@ -92,7 +98,7 @@ struct RoadmapGuide: View {
       Group {
         if let count = draft.count {
           Text(count).foregroundStyle(draft.fits ? RoadmapPalette.inkDim : RoadmapPalette.ink).accessibilityIdentifier("roadmap-guide-count")
-        } else if signedIn {
+        } else {
           audience
         }
       }.font(.footnote).padding(.horizontal, RoomSpace.small).padding(.vertical, RoomSpace.related)

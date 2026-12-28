@@ -794,7 +794,7 @@ import Synchronization
     let learn = try row("Learn to sail", in: model)
     let sail = try #require(learn.opening?.tree)
     model.askDelete(listed, from: .details)
-    #expect(DeleteRoadmapQuestion(roadmap: model, row: nil).asked?.message
+    #expect(DeleteRoadmapQuestion(roadmap: model, from: .details).asked?.message
       == "Also removes 3 steps that open it or its subtrees, in Holidays and Work. You can’t undo this.")
     model.answer(delete: false)
 
@@ -850,12 +850,12 @@ import Synchronization
 
     stillReading()
     model.askDelete(listed, from: .details)
-    #expect(DeleteRoadmapQuestion(roadmap: model, row: nil).asked.map { "\($0.name): \($0.message)" } == "My year: You can’t undo this.")
+    #expect(DeleteRoadmapQuestion(roadmap: model, from: .details).asked.map { "\($0.name): \($0.message)" } == "My year: You can’t undo this.")
     let seen = Seen()
-    withObservationTracking { _ = DeleteRoadmapQuestion(roadmap: model, row: nil).asked } onChange: { seen.changed.withLock { $0 = true } }
+    withObservationTracking { _ = DeleteRoadmapQuestion(roadmap: model, from: .details).asked } onChange: { seen.changed.withLock { $0 = true } }
     model.observe()
     #expect(seen.changed.withLock { $0 })
-    #expect(DeleteRoadmapQuestion(roadmap: model, row: nil).asked?.message
+    #expect(DeleteRoadmapQuestion(roadmap: model, from: .details).asked?.message
       == "Also removes 3 steps that open it or its subtrees, in Holidays and Work. You can’t undo this.")
     model.answer(delete: true)
     #expect(told(telemetry, ["roadmap_deletion"]) == [
