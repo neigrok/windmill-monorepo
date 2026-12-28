@@ -39,7 +39,9 @@ what arrives. The last two are switched on and nobody has seen them arrive yet.
 
 `SentReport` builds a new report out of the first list, field by field, so a newer version of the library that finds more
 tells no more. `FailureReportsTest` fills the fields of the second list and compares the whole report that leaves. The
-envelope around it adds the release and the number of a trace, which is drawn anew each time the app starts.
+envelope around it adds the release and the number of a trace, which is drawn anew each time the app starts. No test of
+Kotlin sees that envelope, so `probe.mjs` reads it on a phone: a field there that is not on its list fails the check, an
+id of the person or the installation among them, and so does a trace that two starts share.
 
 ## How it is read
 
