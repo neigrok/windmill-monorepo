@@ -15,6 +15,7 @@ mod downgrades;
 mod engine_start;
 mod holds;
 mod key_bytes;
+mod keying;
 mod keys;
 mod notices;
 mod pending;

@@ -7,7 +7,10 @@ use crate::decisions::holds::release::Release;
 use crate::decisions::holds::release_all::ReleaseAll;
 use crate::decisions::holds::release_due::ReleaseDue;
 use crate::decisions::holds::undo::Undo;
+use crate::decisions::lifecycle::discard_unsent::DiscardUnsent;
 use crate::decisions::lifecycle::engine_start::EngineStart;
+use crate::decisions::lifecycle::sign_in::SignIn;
+use crate::decisions::lifecycle::sign_out::SignOut;
 use crate::decisions::seed_device::SeedDevice;
 use crate::decisions::subscribe::Subscribe;
 use crate::errors::FrameFault;
@@ -48,6 +51,9 @@ pub enum Request {
     ReleaseAll(ReleaseAll),
     ReleaseDue(ReleaseDue),
     Undo(Undo),
+    SignIn(SignIn),
+    SignOut(SignOut),
+    DiscardUnsent(DiscardUnsent),
 }
 
 impl Request {
@@ -62,6 +68,9 @@ impl Request {
             Self::ReleaseAll(_) => ReleaseAll::NAME,
             Self::ReleaseDue(_) => ReleaseDue::NAME,
             Self::Undo(_) => Undo::NAME,
+            Self::SignIn(_) => SignIn::NAME,
+            Self::SignOut(_) => SignOut::NAME,
+            Self::DiscardUnsent(_) => DiscardUnsent::NAME,
         }
     }
 
@@ -85,6 +94,9 @@ impl Request {
             ReleaseAll::NAME => Self::ReleaseAll(ReleaseAll::decode(args)?),
             ReleaseDue::NAME => Self::ReleaseDue(ReleaseDue::decode(args, &mut given)?),
             Undo::NAME => Self::Undo(Undo::decode(args)?),
+            SignIn::NAME => Self::SignIn(SignIn::decode(args, &mut given)?),
+            SignOut::NAME => Self::SignOut(SignOut::decode(args, &mut given)?),
+            DiscardUnsent::NAME => Self::DiscardUnsent(DiscardUnsent::decode(args)?),
             _ => return Err(FrameFault::shape("request", "a request of the closed list")),
         };
         given.finish()?;
@@ -113,13 +125,16 @@ impl Call {
         let request = match self.request {
             Request::Commit(commit) => Request::Commit(Box::new(commit.with_minted(minted))),
             Request::EngineStart(start) => Request::EngineStart(start.with_minted(minted)),
+            Request::SignIn(sign_in) => Request::SignIn(sign_in.with_minted(minted)),
+            Request::SignOut(sign_out) => Request::SignOut(sign_out.with_minted(minted)),
             request @ (Request::SeedDevice(_)
             | Request::Subscribe(_)
             | Request::Dismiss(_)
             | Request::Release(_)
             | Request::ReleaseAll(_)
             | Request::ReleaseDue(_)
-            | Request::Undo(_)) => request,
+            | Request::Undo(_)
+            | Request::DiscardUnsent(_)) => request,
         };
         Self::new(request)
     }
@@ -135,7 +150,10 @@ impl Call {
             | Request::Release(_)
             | Request::ReleaseAll(_)
             | Request::ReleaseDue(_)
-            | Request::Undo(_)) => request,
+            | Request::Undo(_)
+            | Request::SignIn(_)
+            | Request::SignOut(_)
+            | Request::DiscardUnsent(_)) => request,
         };
         Self::new(request)
     }

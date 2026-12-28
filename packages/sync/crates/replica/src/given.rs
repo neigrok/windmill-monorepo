@@ -5,6 +5,7 @@ use crate::errors::FrameFault;
 use crate::instance::actor::EngineActor;
 use crate::instance::value::Instance;
 use crate::model::device_meta::ForkGuard;
+use crate::store::key::Key;
 
 // What a host gives a call beside its arguments: the instance of its tab, the clocks read once for the call, the gesture ids it minted for it, random bytes, and for the lifecycle the replica ids, actors and fork guards it minted. A request or a query takes from it what it reads, and what none of them took is a fault of the call: nothing a host hands over is passed by unread.
 #[derive(Debug)]
@@ -16,6 +17,7 @@ pub struct Given {
     replica_ids: Option<Vec<ReplicaId>>,
     actors: Option<Vec<EngineActor>>,
     fork_guards: Option<Vec<ForkGuard>>,
+    keyed_through: Option<Key>,
 }
 
 impl Given {
@@ -33,6 +35,7 @@ impl Given {
             replica_ids: None,
             actors: None,
             fork_guards: None,
+            keyed_through: None,
         }
     }
 
@@ -47,6 +50,14 @@ impl Given {
             replica_ids,
             actors,
             fork_guards,
+            ..self
+        }
+    }
+
+    // With the key the last turn of an engine start keyed the store through, which its host hands back as it was answered.
+    pub fn with_keyed_through(self, keyed_through: Option<Key>) -> Self {
+        Self {
+            keyed_through,
             ..self
         }
     }
@@ -96,6 +107,11 @@ impl Given {
         self.fork_guards.take().unwrap_or_default()
     }
 
+    // The key a store that is keyed again was keyed through, for a call that goes on from it: none where it begins.
+    pub fn take_keyed_through(&mut self) -> Option<Key> {
+        self.keyed_through.take()
+    }
+
     // Whether the call read all it was given: the first member nobody took is at fault, at its own place.
     pub fn finish(self) -> Result<(), FrameFault> {
         if self.instance.is_some() {
@@ -138,6 +154,12 @@ impl Given {
             return Err(FrameFault::shape(
                 "args.forkGuards",
                 "no fork guards: its call gives the store none",
+            ));
+        }
+        if self.keyed_through.is_some() {
+            return Err(FrameFault::shape(
+                "args.keyedThrough",
+                "no key: its call keys no store",
             ));
         }
 

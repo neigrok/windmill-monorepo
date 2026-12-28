@@ -141,13 +141,20 @@ impl<'r> SqliteHost<'r> {
 
 impl StepHost for SqliteHost<'_> {
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
-        let given = self.given(call);
-        let request = Request::decode(self.replica.registry(), call.name(), call.args(), given);
-        let request = Call::new(request.map_err(HostError::Arguments)?);
+        let mut keyed_through = None;
+        let (decided, rounds) = loop {
+            let given = self.given(call).with_keyed_through(keyed_through);
+            let request = Request::decode(self.replica.registry(), call.name(), call.args(), given);
+            let request = Call::new(request.map_err(HostError::Arguments)?);
 
-        let mut rounds = Rounds::new(call.name());
-        let turn = self.writer.turn(self.replica).unwrap();
-        let decided = turn.decide(request, &NoBytes, &mut rounds).map_err(Self::told)?;
+            let turn = self.writer.turn(self.replica).unwrap();
+            let mut rounds = Rounds::new(call.name());
+            let decided = turn.decide(request, &NoBytes, &mut rounds).map_err(Self::told)?;
+            keyed_through = decided.next().keyed_through().cloned();
+            if keyed_through.is_none() {
+                break (decided, rounds);
+            }
+        };
 
         if let Some(instance) = decided.instance() {
             self.tabs.insert(*instance.actor(), instance.clone());

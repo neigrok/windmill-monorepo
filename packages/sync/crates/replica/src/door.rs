@@ -411,11 +411,20 @@ impl<'f> CallFrames<'f> {
             None => None,
         };
 
-        let given = Given::new(instance, moment, gesture_ids, draws);
-        Ok((
-            Json::Object(Object::new(members)),
-            given.with_minted(replica_ids, actors, fork_guards),
-        ))
+        // The key an engine start stopped at rides as the frame it was answered in, which its host hands back unread.
+        let keyed_through = match members.remove("keyedThrough") {
+            Some(index) => {
+                let (frame, key) = self.take("args.keyedThrough", Some(&index))?;
+                let key = Key::read(key);
+                Some(key.map_err(|error| FrameError::new(frame, FrameFault::Key(error)))?)
+            }
+            None => None,
+        };
+
+        let given = Given::new(instance, moment, gesture_ids, draws)
+            .with_minted(replica_ids, actors, fork_guards)
+            .with_keyed_through(keyed_through);
+        Ok((Json::Object(Object::new(members)), given))
     }
 
     // The instance, from the frame the door last answered it in, which its host hands back unread. A frame that holds no instance of this build is at fault, and is never read as a new instance.
@@ -627,11 +636,15 @@ impl OutcomeFrames {
         self.add(canonical.into_string().into_bytes())
     }
 
-    // What the engine does now: each thing to send is a frame, in order, and the fork guard to keep a copy of is its text, named only where there is one.
+    // What the engine does now: each thing to send is a frame, in order, the fork guard to keep a copy of is its text, and the key an engine start goes on from is a frame. Those two are named only where there is one.
     fn next(&mut self, next: &Next) -> Json {
         let send: Vec<Json> =
             next.send().iter().map(|outbound| self.canonical(outbound.canonical())).collect();
         let members = ObjectBuilder::new().json("send", Json::Array(send.into()));
+        let members = match next.keyed_through() {
+            Some(key) => members.json("keyedThrough", self.add(key.bytes())),
+            None => members,
+        };
 
         match next.keep_guard() {
             Some(guard) => members.str("keepGuard", guard.as_str()).object(),
@@ -742,9 +755,13 @@ impl OutcomeFrames {
         let members = ObjectBuilder::new().str("outcome", "refused").str("code", refusal.code());
         let malformed = match refusal {
             Refusal::Malformed(malformed) => malformed,
-            Refusal::StoreNotEmpty { .. } | Refusal::NotWritable | Refusal::ReplicaChanged => {
-                return members;
-            }
+            Refusal::StoreNotEmpty { .. }
+            | Refusal::NotWritable
+            | Refusal::ReplicaChanged
+            | Refusal::SignedIn
+            | Refusal::SignedOut
+            | Refusal::SignOutOpen
+            | Refusal::NotDormant => return members,
         };
 
         let members = members.str("reason", malformed.reason().name());

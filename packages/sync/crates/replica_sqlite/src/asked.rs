@@ -1,6 +1,12 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use sync_core::id::{AccountId, ProductName, ReplicaId};
 use sync_replica::call::{Query, Request};
 use sync_replica::clock::ClockReading;
 use sync_replica::decisions::commit::Commit;
+use sync_replica::decisions::lifecycle::discard_unsent::DiscardUnsent;
+use sync_replica::decisions::lifecycle::sign_in::{SignIn, SignInAnswer};
+use sync_replica::decisions::lifecycle::sign_out::{SignOut, SignOutChoice};
 use sync_replica::decisions::subscribe::Subscribe;
 use sync_replica::gestures::gesture::{Gesture, SaidChange};
 use sync_replica::instance::open::OpenScope;
@@ -22,6 +28,16 @@ pub enum AskedRequest {
         gesture: Box<Gesture<SaidChange>>,
         moment: ClockReading,
     },
+    // A person signs in, after a hello that said in which products the account holds records. Until every product that asks is answered the sign-in waits, and it is asked again with the answers.
+    SignIn {
+        account: AccountId,
+        holds_records: BTreeSet<ProductName>,
+        answers: BTreeMap<ProductName, SignInAnswer>,
+    },
+    // The account signed in leaves, once what could be sent was: with what the person chose of the rest, or without a choice to be told what the rest is.
+    SignOut(Option<SignOutChoice>),
+    // A person gives up what an account that signed out left here.
+    DiscardUnsent(ReplicaId),
 }
 
 impl AskedRequest {
@@ -36,6 +52,13 @@ impl AskedRequest {
                 let commit = Commit::new(planned, *gesture, instance, moment, None, Vec::new());
                 Request::Commit(Box::new(commit))
             }
+            Self::SignIn {
+                account,
+                holds_records,
+                answers,
+            } => Request::SignIn(SignIn::new(account, holds_records, answers, None)),
+            Self::SignOut(choice) => Request::SignOut(SignOut::new(choice, None)),
+            Self::DiscardUnsent(replica) => Request::DiscardUnsent(DiscardUnsent::new(replica)),
         }
     }
 }

@@ -69,6 +69,11 @@ impl Replica {
                 release_due.decide(&self.registry, &mut reader, &mut batch)
             }
             Request::Undo(undo) => undo.decide(&self.registry, &mut reader, &mut batch),
+            Request::SignIn(sign_in) => sign_in.decide(&self.registry, &mut reader, &mut batch),
+            Request::SignOut(sign_out) => sign_out.decide(&self.registry, &mut reader, &mut batch),
+            Request::DiscardUnsent(discard) => {
+                discard.decide(&self.registry, &mut reader, &mut batch)
+            }
         };
 
         let rows = reader.into_lacks();

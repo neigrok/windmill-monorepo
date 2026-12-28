@@ -87,6 +87,10 @@ queue -> errors
 journal -> model
 journal -> store
 journal -> errors
+lineage -> journal
+lineage -> model
+lineage -> store
+lineage -> errors
 views -> instance
 views -> queue
 views -> model
@@ -101,6 +105,7 @@ decisions -> given
 decisions -> gestures
 decisions -> queue
 decisions -> journal
+decisions -> lineage
 decisions -> clock
 decisions -> identity
 decisions -> instance

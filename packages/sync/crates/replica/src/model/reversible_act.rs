@@ -231,6 +231,11 @@ impl ReversibleAct {
         &self.handle
     }
 
+    // The act in another replica's journal, under the id it was made with.
+    pub fn moved_to(self, handle: Handle) -> Self {
+        Self { handle, ..self }
+    }
+
     pub fn act_id(&self) -> &GestureId {
         &self.act_id
     }

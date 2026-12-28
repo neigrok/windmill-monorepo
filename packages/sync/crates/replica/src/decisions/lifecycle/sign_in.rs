@@ -1,0 +1,374 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use sync_core::declarations::products::ProductDecl;
+use sync_core::declarations::registry::Registry;
+use sync_core::id::{AccountId, ProductName, ReplicaId};
+use sync_core::json::{Json, Object};
+use sync_core::stamp::Stamp;
+
+use crate::errors::{BodyError, FrameFault, Refusal, Stopped};
+use crate::given::Given;
+use crate::identity::{IdKind, Minted};
+use crate::lineage::adoption::Adoption;
+use crate::lineage::counted::Counted;
+use crate::lineage::signed_out_work::SignedOutWork;
+use crate::model::device_meta::DeviceMeta;
+use crate::model::device_row::DeviceRow;
+use crate::model::outbox_entry::{EndedEntry, EntryState, IntentEvent, OutboxEntry};
+use crate::model::replica_meta::{ReplicaMeta, ReplicaState, Replicas};
+use crate::outcome::{Decided, DecidedAnswer, Event, SignedIn, StoreChange};
+use crate::queue::ending::Ending;
+use crate::queue::value::Queue;
+use crate::store::batch::Batch;
+use crate::store::entity::Entity;
+use crate::store::key::{Key, Table};
+use crate::store::selection::{KeySet, Selection};
+use crate::store::slice::SliceReader;
+
+// What a person chose of the work a product was given signed out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignInChoice {
+    Add,
+    Discard,
+}
+
+impl SignInChoice {
+    pub const ALL: [Self; 2] = [Self::Add, Self::Discard];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Add => "add",
+            Self::Discard => "discard",
+        }
+    }
+}
+
+// The answer to one product's question: what was chosen, and the work it was chosen for, where the answer pins it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignInAnswer {
+    choice: SignInChoice,
+    counted: Option<Counted>,
+}
+
+impl SignInAnswer {
+    pub fn new(choice: SignInChoice, counted: Option<Counted>) -> Self {
+        Self { choice, counted }
+    }
+
+    // Whether it answers a question as it stands now: one asked of other work is due again.
+    pub fn answers(&self, work: &SignedOutWork) -> bool {
+        work.counted().is_pinned_by(self.counted.as_ref())
+    }
+}
+
+// A person signs in to a store nobody is signed in to, after a hello that said in which products the account holds records. Work made signed out joins the account, and in such a product only by the person's word: until every such question is answered nothing changes hands.
+#[derive(Debug)]
+pub struct SignIn {
+    account: AccountId,
+    holds_records: BTreeSet<ProductName>,
+    answers: BTreeMap<ProductName, SignInAnswer>,
+    replica_id: Option<ReplicaId>,
+}
+
+impl SignIn {
+    pub const NAME: &'static str = "signIn";
+
+    pub fn new(
+        account: AccountId,
+        holds_records: BTreeSet<ProductName>,
+        answers: BTreeMap<ProductName, SignInAnswer>,
+        replica_id: Option<ReplicaId>,
+    ) -> Self {
+        Self {
+            account,
+            holds_records,
+            answers,
+            replica_id,
+        }
+    }
+
+    // The same sign-in with the id its host minted for it since: the account's own replica takes it, where the account binds no other.
+    pub(crate) fn with_minted(self, minted: Minted) -> Self {
+        match minted {
+            Minted::Replica(replica) => Self {
+                replica_id: Some(replica),
+                ..self
+            },
+            Minted::Actor(_) | Minted::ForkGuard(_) | Minted::Gesture(_) => self,
+        }
+    }
+
+    // The arguments of the corpus's step. A product the registry does not declare may be one the server knows of and this build does not: that the account holds records of it asks nothing here.
+    pub fn decode(args: &Json, given: &mut Given) -> Result<Self, FrameFault> {
+        let names = ["account", "counted", "decisions", "holdsRecords"];
+        let members = args.as_object().filter(|args| args.holds_only(&names));
+        let no_members =
+            "an account, the products it holds records in, answers, their pins, and nothing else";
+        let members = members.ok_or(FrameFault::shape("args", no_members))?;
+
+        let account = members.get("account").and_then(Json::as_str);
+        let account = account.and_then(|account| AccountId::new(account).ok());
+        let account = account.ok_or(FrameFault::shape("args.account", "an account id"))?;
+
+        // An object by product; an absent one names none.
+        let by_product = |member: &'static str, place: &'static str| match members.get(member) {
+            Some(Json::Object(products)) => {
+                let products = products.members().iter();
+                let products = products
+                    .map(|(product, value)| Some((ProductName::new(product).ok()?, value)))
+                    .collect::<Option<BTreeMap<ProductName, &Json>>>();
+                products.ok_or(FrameFault::shape(place, "an object by product"))
+            }
+            Some(_) => Err(FrameFault::shape(place, "an object by product")),
+            None => Ok(BTreeMap::new()),
+        };
+
+        let mut holds_records = BTreeSet::new();
+        for (product, holds) in by_product("holdsRecords", "args.holdsRecords")? {
+            let holds = holds.as_bool();
+            let whether = "whether the account holds records, by product";
+            if holds.ok_or(FrameFault::shape("args.holdsRecords", whether))? {
+                holds_records.insert(product);
+            }
+        }
+
+        let mut pins = by_product("counted", "args.counted")?;
+        let mut answers = BTreeMap::new();
+        for (product, choice) in by_product("decisions", "args.decisions")? {
+            let choice = choice.as_str();
+            let choice = SignInChoice::ALL.into_iter().find(|known| choice == Some(known.name()));
+            let choice = choice.ok_or(FrameFault::shape(
+                "args.decisions",
+                "add or discard, by product",
+            ))?;
+            let counted = match pins.remove(&product) {
+                Some(pinned) => {
+                    let pinned = Counted::decode(pinned);
+                    let no_pins =
+                        FrameFault::shape("args.counted", "lists of what a question counted");
+                    Some(pinned.ok_or(no_pins)?)
+                }
+                None => None,
+            };
+
+            answers.insert(product, SignInAnswer::new(choice, counted));
+        }
+        if !pins.is_empty() {
+            let unanswered = "pins of the products answered alone";
+            return Err(FrameFault::shape("args.counted", unanswered));
+        }
+
+        let replica_id = match given.take_replica_ids().as_slice() {
+            [] => None,
+            [replica] => Some(*replica),
+            [_, _, ..] => {
+                let one = "one replica id at most: a sign-in makes one replica";
+                return Err(FrameFault::shape("args.ids", one));
+            }
+        };
+
+        Ok(Self::new(account, holds_records, answers, replica_id))
+    }
+
+    pub(crate) fn decide(
+        &self,
+        registry: &Registry,
+        reader: &mut SliceReader<'_>,
+        batch: &mut Batch,
+    ) -> Result<Decided, Stopped> {
+        // What the store says of itself and of each of its replicas, asked together.
+        let device = DeviceMeta::find(reader, registry)?;
+        let replicas = Replicas::read(reader, registry)?;
+        let (Some(device), Some(replicas)) = (device, replicas) else {
+            return Err(Stopped::Lacking);
+        };
+
+        // No sign-in passes an open sign-out, and none binds a store an account is signed in to: that account leaves first, or two would hold the store.
+        if device.sign_out().is_some() {
+            return Err(Stopped::Refused(Refusal::SignOutOpen));
+        }
+        let active = replicas.active().ok_or(Stopped::Refused(Refusal::NotWritable))?;
+        let anon = match active.state() {
+            ReplicaState::Anon => active,
+            ReplicaState::Bound(_) => return Err(Stopped::Refused(Refusal::SignedIn)),
+            ReplicaState::Dormant(_) => unreachable!("a dormant replica is never the active one"),
+        };
+        let dormant = replicas.dormant_of(&self.account);
+
+        // The queue of nobody's replica, and that of the account's own where it left one here.
+        let queued = [KeySet::replica(Table::OutboxEntry, anon.handle())];
+        let queued = Queue::read(reader, registry, &queued, &Ending::none())?;
+        let left: Vec<KeySet> = dormant
+            .iter()
+            .map(|dormant| KeySet::replica(Table::OutboxEntry, dormant.handle()))
+            .collect();
+        let left = Queue::read(reader, registry, &left, &Ending::none())?;
+        let (Some(queued), Some(left)) = (queued, left) else {
+            return Err(Stopped::Lacking);
+        };
+
+        // Every hold ends before the questions, answered or not: Undo does not survive a sign-in.
+        let held = queued.entries().iter().filter(|entry| entry.state() == EntryState::Held);
+        let released = held.map(|entry| entry.local_id().clone());
+        let released = released.fold(StoreChange::new(), |change, local_id| {
+            change.with_entry(&local_id)
+        });
+        let work: Vec<OutboxEntry> =
+            queued.entries().iter().map(|entry| entry.clone().released()).collect();
+
+        // One question for each product the account holds records of and work was made in, each judged by its own answer.
+        let mut products: Vec<&ProductName> =
+            registry.products().iter().map(ProductDecl::name).collect();
+        products.sort_by(|a, b| Object::compare_keys(a.as_str(), b.as_str()));
+        let asked = products.into_iter().filter(|product| self.holds_records.contains(product));
+        let due: Vec<SignedOutWork> =
+            asked.filter_map(|product| SignedOutWork::new(registry, product, &work)).collect();
+        let answers: Vec<Option<&SignInAnswer>> = due
+            .iter()
+            .map(|asked| self.answers.get(asked.product()).filter(|answer| answer.answers(asked)))
+            .collect();
+        let Some(answers) = answers.into_iter().collect::<Option<Vec<&SignInAnswer>>>() else {
+            // The sign-in waits: the store remembers whose it is, and changes nothing else but the holds.
+            for entry in &work {
+                batch.put(entry);
+            }
+            batch.put(&device.with_pending_sign_in(Some(self.account.clone())));
+
+            let answer = DecidedAnswer::SignedIn(SignedIn::waiting(due));
+            return Ok(Decided::new().with_change(released).with_answer(answer));
+        };
+
+        // The work of each product discarded ends, in the order of the questions, and the rest is the account's.
+        let discarded: Vec<&ProductName> = due
+            .iter()
+            .zip(answers)
+            .filter(|(_, answer)| match answer.choice {
+                SignInChoice::Discard => true,
+                SignInChoice::Add => false,
+            })
+            .map(|(asked, _)| asked.product())
+            .collect();
+        let is_of = |entry: &OutboxEntry, product: &ProductName| {
+            SignedOutWork::is_of(registry, entry.intent().scope(), product)
+        };
+        let ending: Vec<&OutboxEntry> = discarded
+            .iter()
+            .flat_map(|product| work.iter().filter(|entry| is_of(entry, product)))
+            .collect();
+        let ended: Vec<EndedEntry> =
+            ending.iter().filter_map(|entry| entry.ended(IntentEvent::Discard)).collect();
+        let added =
+            work.iter().filter(|entry| !discarded.iter().any(|product| is_of(entry, product)));
+        let added: Vec<OutboxEntry> =
+            added.map(|entry| entry.clone().owned_by(self.account.clone())).collect();
+
+        // The replica the account takes is its own, which lay dormant; or nobody's, bound as it stands, where work is left in it; or a new one beside nobody's, whose id is asked for once every row is in.
+        let taken = match (dormant, added.is_empty(), self.replica_id) {
+            (Some(own), true | false, _) => own.clone(),
+            (None, false, _) => anon.clone(),
+            (None, true, Some(replica)) => ReplicaMeta::first(replica),
+            (None, true, None) => return Err(Stopped::LackingIds(vec![IdKind::Replica])),
+        };
+        let bound_in_place = taken.handle() == anon.handle();
+        let joins_own = dormant.is_some() && !added.is_empty();
+
+        // The work joins what the account left here, behind it: every entry after its last, and beside them what else nobody's replica kept.
+        let left = left.entries().iter();
+        let left: Vec<OutboxEntry> =
+            left.map(|entry| entry.clone().owned_by(self.account.clone())).collect();
+        let last_order = left.last().map_or(0, OutboxEntry::commit_order);
+        let added: Vec<OutboxEntry> = match joins_own {
+            true => (last_order + 1..)
+                .zip(added)
+                .map(|(order, entry)| entry.moved_to(taken.handle().clone(), order))
+                .collect(),
+            false => added,
+        };
+        let adoption = match joins_own {
+            true => {
+                let read =
+                    Adoption::read(reader, registry, anon.handle(), taken.handle(), &discarded)?;
+                Some(read.ok_or(Stopped::Lacking)?)
+            }
+            false => None,
+        };
+
+        // The device rows a discarded product loses in the replica that stays the active one, which its observers are told of by name.
+        let discarded_rows: Vec<KeySet> = discarded
+            .iter()
+            .map(|product| KeySet::product_rows(anon.handle(), product.as_str()))
+            .collect();
+        let named_rows = discarded_rows.iter().filter(|_| bound_in_place);
+        let named_rows: Vec<Selection> = named_rows.cloned().map(Selection::new).collect();
+        let named_rows = reader.select_all(&named_rows).ok_or(Stopped::Lacking)?;
+        let named_rows = named_rows.into_iter().flatten();
+        let named_rows = named_rows.map(|row| DeviceRow::read(row, &[], registry));
+        let named_rows = named_rows.collect::<Result<Vec<DeviceRow>, BodyError>>()?;
+
+        // Nobody's replica gives up what is discarded, or goes whole once its work is another's. One left beside the account's keeps no tree a person opened signed out: nothing reconciles it while it lies there, and whoever is at the device next would read it.
+        if joins_own {
+            for table in KeySet::whole_replica(anon.handle()) {
+                batch.delete(table);
+            }
+        } else {
+            let ended_keys =
+                ending.iter().flat_map(|entry| entry.keys()).collect::<BTreeSet<Key>>();
+            batch.delete(KeySet::keys(ended_keys));
+            for rows in discarded_rows {
+                batch.delete(rows);
+            }
+
+            let trees = KeySet::followed_trees(anon.handle()).into_iter();
+            for followed in trees.filter(|_| !bound_in_place) {
+                batch.delete(followed);
+            }
+        }
+
+        // What the account's own replica followed when it was left is stale, and it follows every scope anew.
+        if dormant.is_some() {
+            batch.delete(KeySet::replica(Table::CursorRec, taken.handle()));
+            batch.delete(KeySet::replica(Table::ConfirmedRow, taken.handle()));
+        }
+
+        // Every entry of the account's replica is the account's, and the replica's clock is past each stamp they carry.
+        let owned: Vec<&OutboxEntry> = left.iter().chain(&added).collect();
+        let stamps: Vec<Stamp> = owned.iter().flat_map(|entry| entry.stamps()).collect();
+        for entry in &owned {
+            batch.put(*entry);
+        }
+        if let Some(adoption) = &adoption {
+            adoption.offload(batch);
+        }
+        batch.put(&taken.clone().signed_in(self.account.clone()).observing(&stamps));
+        batch.put(&device.with_pending_sign_in(None));
+
+        // Nobody's replica bound in place is the active one still, and shows what it showed but for what was discarded. Another that became active is told of as an event, for it shows other records under every name.
+        let ended_change = StoreChange::new().with_ended(&ended);
+        let (change, events) = match bound_in_place {
+            true => {
+                let change = owned.iter().fold(ended_change, |change, entry| {
+                    change.with_entry(entry.local_id())
+                });
+                let effects = ending.iter().flat_map(|entry| entry.effects());
+                let change = effects.fold(change, |change, (scope, delta)| {
+                    change.with_record(scope, delta.name())
+                });
+                let change = named_rows.iter().fold(change, |change, row| {
+                    change.with_row(row.product(), row.row_key())
+                });
+                (change, Vec::new())
+            }
+            false => {
+                let changed = Event::ActiveReplicaChanged {
+                    previous: *anon.replica(),
+                    replica: *taken.replica(),
+                };
+                (ended_change, vec![changed])
+            }
+        };
+
+        let answer = DecidedAnswer::SignedIn(SignedIn::complete(due));
+        let decided = Decided::new().with_change(change).with_answer(answer).with_events(events);
+        Ok(decided)
+    }
+}

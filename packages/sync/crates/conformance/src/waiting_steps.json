@@ -12,8 +12,7 @@
   ],
   "commit/throws.json": [
     "a predicted delete with a unknown serial field throws before any write or push",
-    "a predicted delete with a zero serial throws before any write or push",
-    "a gestureId a dormant replica's outbox entry carries throws: gesture ids are unique on the device"
+    "a predicted delete with a zero serial throws before any write or push"
   ],
   "hold/release.json": [
     "numbering stops before an entry that would take the request body, its jcs, over PUSH_MAX_BYTES; the next push sends it",
@@ -29,9 +28,17 @@
     "undo of a held create keeps a later guard on its record: the guard names no stamp, since it reads stored, and the entry is sent with it",
     "a keyed put that carries the life a held put wrote is held back, and the undo folds it silently"
   ],
+  "lineage/binding.json": [
+    "a re-identify changes the replica's id and not its binding"
+  ],
+  "lineage/signin.json": [
+    "cancelling an incomplete sign-in drops pendingSignIn, so nothing resumes, and owes its credential; the anon replica stays active with its work",
+    "a cancel naming another account owes that account's credential and leaves the pending sign-in as it was",
+    "a cancel after the sign-in completed refuses and changes nothing",
+    "anonCount counts, by type, the distinct records the product's entries create or change"
+  ],
   "lineage/start.json": [
-    "a missing backup-excluded copy re-identifies every replica under a new forkGuard",
-    "engine start answers a pending sign-in for the caller to resume"
+    "a missing backup-excluded copy re-identifies every replica under a new forkGuard"
   ],
   "pull/pages.json": [
     "a first boot goes straight into confirmed, turns the cursor live and checks the digest",

@@ -82,7 +82,7 @@ fn every_claimed_vector_is_run_by_each_kind_of_host() {
     let through_the_door = LEDGER.step(&corpus, &door).unwrap();
 
     let vectors: usize = claimed.values().map(BTreeSet::len).sum();
-    assert_eq!((claimed.len(), vectors), (12, 155));
+    assert_eq!((claimed.len(), vectors), (15, 185));
     assert_eq!(by_calls.answered(), claimed);
     assert_eq!(through_the_door.answered(), claimed);
 }
@@ -110,9 +110,13 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         HostError::Refused(refusal) => {
             let malformed = match refusal {
                 Refusal::Malformed(malformed) => Some(malformed),
-                Refusal::StoreNotEmpty { .. } | Refusal::NotWritable | Refusal::ReplicaChanged => {
-                    None
-                }
+                Refusal::StoreNotEmpty { .. }
+                | Refusal::NotWritable
+                | Refusal::ReplicaChanged
+                | Refusal::SignedIn
+                | Refusal::SignedOut
+                | Refusal::SignOutOpen
+                | Refusal::NotDormant => None,
             };
             let reason = malformed.map(|malformed| malformed.reason().name());
             refused(
@@ -197,6 +201,7 @@ fn each_throw_of_a_claimed_vector_is_the_fault_its_vector_names() {
         "an update writing the field a move of the same record places throws · unreadable frame 0, shape at args.changes.f",
         "a gestureId an outbox entry already carries throws · malformed, gesture-taken",
         "a gestureId a notice already carries throws: a too-large gesture's id is not reused · malformed, gesture-taken",
+        "a gestureId a dormant replica's outbox entry carries throws: gesture ids are unique on the device · malformed, gesture-taken",
         "a change holding U+0000 throws, as the server would refuse it · malformed, nul at change 0",
         "a command argument holding U+0000 throws · malformed, nul",
         "an opts.gestureId holding U+0000 throws · malformed, nul",

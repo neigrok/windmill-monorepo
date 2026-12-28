@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::store::entity::{Stored, StoredRecord};
 use crate::store::key::Key;
@@ -16,6 +16,8 @@ pub enum StoreWrite {
 pub(crate) struct Batch {
     writes: Vec<Option<StoreWrite>>,
     puts: BTreeMap<Key, usize>,
+    // The keys of what is put again though its body stands: the store finds the record by other search keys, which a slice does not say.
+    again: BTreeSet<Key>,
 }
 
 impl Batch {
@@ -35,12 +37,20 @@ impl Batch {
         }
     }
 
+    // A put of a record under the search keys it has now, whatever body the store holds of it.
+    pub fn put_again(&mut self, entity: &dyn Stored) {
+        for record in entity.stored() {
+            self.again.insert(record.body().key().clone());
+        }
+        self.put(entity);
+    }
+
     // A delete names its records whole and walks nothing: one that stopped at a limit would take another record once a put before it went.
     pub fn delete(&mut self, key_set: KeySet) {
         self.writes.push(Some(StoreWrite::Delete(key_set)));
     }
 
-    // What a store that held the slice's bodies has to apply, in order: a put of a body it holds is left out. The slice is spent with it.
+    // What a store that held the slice's bodies has to apply, in order: a put of a body it holds is left out, but for one that is put again. The slice is spent with it.
     pub fn into_writes(self, loaded: Slice) -> Vec<StoreWrite> {
         let mut deletes: Vec<KeySet> = Vec::new();
         let mut writes = Vec::new();
@@ -53,7 +63,7 @@ impl Batch {
                     let held = loaded.body(key) == Some(record.body());
                     let taken =
                         deletes.iter().any(|delete| delete.may_find(key, record.search_keys()));
-                    if held && !taken {
+                    if held && !taken && !self.again.contains(key) {
                         continue;
                     }
                 }

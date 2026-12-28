@@ -57,6 +57,11 @@ impl DeviceRow {
         &self.row_key
     }
 
+    // The row among another replica's, under the key its product chose.
+    pub fn moved_to(self, handle: Handle) -> Self {
+        Self { handle, ..self }
+    }
+
     // The kind the registry declares its key under.
     pub fn kind(&self) -> Option<&str> {
         self.kind.as_deref()

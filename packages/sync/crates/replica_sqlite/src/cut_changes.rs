@@ -1,0 +1,348 @@
+use std::fs;
+use std::path::Path;
+
+use rusqlite::Connection;
+use sync_conformance::probe::{PROBE_REGISTRY, load_probe_registry};
+use sync_conformance::scratch_folder::ScratchFolder;
+use sync_core::declarations::registry::Registry;
+use sync_core::id::{GestureId, ReplicaId};
+use sync_core::json::Json;
+use sync_core::stamp::Actor;
+use sync_replica::call::{Call, Request};
+use sync_replica::clock::ClockReading;
+use sync_replica::decisions::lifecycle::engine_start::EngineStart;
+use sync_replica::decisions::seed_device::SeedDevice;
+use sync_replica::given::Given;
+use sync_replica::instance::actor::EngineActor;
+use sync_replica::instance::presence::Presence;
+use sync_replica::instance::value::Instance;
+use sync_replica::model::device::Device;
+use sync_replica::model::device_meta::BackupCopy;
+use sync_replica::replica::Replica;
+use sync_replica::rounds::Rounds;
+
+use crate::connections::Writer;
+use crate::entropy::SystemEntropy;
+use crate::file::StoreFile;
+use crate::killing::{DoomedWrite, KilledWrites};
+
+// The store as a file holds it: every body, with the search keys its index finds it by, and without the file's own count of its turns.
+fn bodies(path: &Path) -> Vec<(Vec<u8>, Vec<u8>, Option<String>)> {
+    let store = Connection::open(path).unwrap();
+    let sound: String = store.query_row("PRAGMA integrity_check", [], |row| row.get(0)).unwrap();
+    assert_eq!(sound, "ok");
+
+    let bodies = "SELECT place, value, (SELECT group_concat(hex(place) ORDER BY place) \
+                                       FROM search WHERE body = body.id) \
+                  FROM body WHERE place != x'00' ORDER BY place";
+    let mut bodies = store.prepare(bodies).unwrap();
+    let bodies = bodies.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
+    bodies.unwrap().map(Result::unwrap).collect()
+}
+
+fn seed(replica: &Replica, path: &Path, device: &str) {
+    let device = Json::parse(device.as_bytes()).unwrap();
+    let device = Device::decode(&device, replica.registry()).unwrap();
+    let seed = Call::new(Request::SeedDevice(SeedDevice::new(device)));
+
+    let mut writer = StoreFile::new(path).open_writer().unwrap();
+    let turn = writer.turn(replica).unwrap();
+    turn.decide(seed, &SystemEntropy, &mut Rounds::new("seedDevice")).unwrap();
+}
+
+// John Doe is signed in and Jane Roe, who signed out, left her work. Each holds a card nobody sent, a refused save and a device row, and John a card the server sent him.
+fn two_accounts() -> String {
+    let replica = |id: &str, state: &str, account: &str, first_name: &str| {
+        format!(
+            r#""meta":{{"replica":"rp_000000000000000000000000000000{id}","state":"{state}","account":"{account}","nextN":1,
+                      "hlc":{{"ms":1000,"counter":0}},"hlcHigh":"1000:0:r_aaaaaaaaaaaa","admittedHigh":"0:0:",
+                      "serverOffsetMs":0,"offsetSamples":[],"serverEpoch":"ep-1","ackThrough":0,"authPaused":false}},
+               "outbox":[{{"localId":"g{id}/0","gestureId":"g{id}","scope":"self/probe","state":"ready","commitOrder":1,
+                          "lineage":"{account}","releaseAt":0,"stamp":"1000:0:r_aaaaaaaaaaaa",
+                          "intent":{{"scope":"self/probe","gestureId":"g{id}",
+                                    "d":[{{"t":"card","id":"card00{id}","born":"1000:0:r_aaaaaaaaaaaa",
+                                          "life":["alive","1000:0:r_aaaaaaaaaaaa"],
+                                          "f":{{"title":["{first_name}s task","1000:0:r_aaaaaaaaaaaa"]}}}}]}}}}],
+               "notices":[{{"id":"notice:n{id}/0","scope":"self/probe","code":"too-large","at":1000,
+                           "content":{{"d":[{{"t":"card","id":"note00{id}","f":{{"title":["{first_name}s page","1000:0:r_aaaaaaaaaaaa"]}}}}]}}}}],
+               "device":{{"probe":{{"picture:card00{id}":"{first_name}s photo"}}}}"#
+        )
+    };
+    format!(
+        r#"{{"active":"rp_000000000000000000000000000000b1","replicas":[{{{johns},
+                "known":{{"tree/b_00000001":"not-found"}}}},{{{janes}}}]}}"#,
+        johns = replica("b1", "bound", "John Doe", "John"),
+        janes = replica("c1", "dormant", "Jane Roe", "Jane"),
+    )
+}
+
+// One turn of the changes, by the name of its request, the id its host minted for it, and its arguments.
+struct Turn {
+    name: &'static str,
+    minted: &'static str,
+    args: &'static str,
+}
+
+impl Turn {
+    // John leaves and his work stays. A card is made signed out and added to what Jane left, who discards everything as she leaves. One more is made signed out, John signs in, is asked, and adds it to his own.
+    const ALL: [Self; 7] = [
+        Self {
+            name: "signOut",
+            minted: "rp_000000000000000000000000000000a1",
+            args: r#"{"choice":"keep"}"#,
+        },
+        Self {
+            name: "commit",
+            minted: "g1",
+            args: r#"{"binding":{"handle":"rp_000000000000000000000000000000a1"},"scope":"self/probe",
+                      "changes":[{"op":"create","t":"card","id":"card0001","f":{"title":"First task"}}],
+                      "opts":{"local":{"picture:card0001":"First photo"}}}"#,
+        },
+        Self {
+            name: "signIn",
+            minted: "rp_000000000000000000000000000000a2",
+            args: r#"{"account":"Jane Roe","holdsRecords":{"probe":true},"decisions":{"probe":"add"}}"#,
+        },
+        Self {
+            name: "signOut",
+            minted: "rp_000000000000000000000000000000a3",
+            args: r#"{"choice":"discard"}"#,
+        },
+        Self {
+            name: "commit",
+            minted: "g2",
+            args: r#"{"binding":{"handle":"rp_000000000000000000000000000000a3"},"scope":"self/probe",
+                      "changes":[{"op":"create","t":"card","id":"card0002","f":{"title":"Next task"}}],
+                      "opts":{"local":{"picture:card0002":"Next photo"}}}"#,
+        },
+        Self {
+            name: "signIn",
+            minted: "rp_000000000000000000000000000000a4",
+            args: r#"{"account":"John Doe","holdsRecords":{"probe":true}}"#,
+        },
+        Self {
+            name: "signIn",
+            minted: "rp_000000000000000000000000000000a4",
+            args: r#"{"account":"John Doe","holdsRecords":{"probe":true},"decisions":{"probe":"add"}}"#,
+        },
+    ];
+
+    fn run(&self, writer: &mut Writer, replica: &Replica) {
+        let given = match self.name {
+            "commit" => {
+                let actor = EngineActor::new(Actor::new("r_bbbbbbbbbbbb").unwrap()).unwrap();
+                Given::new(
+                    Some(Instance::new(actor)),
+                    Some(ClockReading::new(5000, 1000, "first boot")),
+                    Some(vec![GestureId::new(self.minted)]),
+                    Some(Vec::new()),
+                )
+            }
+            _ => {
+                let minted = ReplicaId::new(self.minted).unwrap();
+                Given::new(None, None, None, None).with_minted(Some(vec![minted]), None, None)
+            }
+        };
+        let args = Json::parse(self.args.as_bytes()).unwrap();
+        let request = Request::decode(replica.registry(), self.name, &args, given).unwrap();
+
+        let turn = writer.turn(replica).unwrap();
+        turn.decide(
+            Call::new(request),
+            &SystemEntropy,
+            &mut Rounds::new(self.name),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+#[ignore = "it stops between two accounts until it is killed: the test below runs it, in processes of its own"]
+fn changes_of_account_that_wait_to_be_killed() {
+    let doomed = DoomedWrite::new();
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let mut writer = StoreFile::new(doomed.store()).open_writer().unwrap();
+
+    doomed.count(writer.connection());
+    for turn in &Turn::ALL {
+        turn.run(&mut writer, &replica);
+    }
+    DoomedWrite::wait();
+}
+
+// Killed as each statement of each change is about to run, and once more after the last.
+#[test]
+fn a_change_of_account_killed_anywhere_left_the_store_between_two_turns_and_goes_on_from_there() {
+    let folder = ScratchFolder::new("cut_accounts").unwrap();
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let seeded = folder.new_store();
+    seed(&replica, &seeded, &two_accounts());
+
+    // The store before the first turn and after each, and what a person made that it holds there.
+    let whole = folder.new_store();
+    fs::copy(&seeded, &whole).unwrap();
+    let mut writer = StoreFile::new(&whole).open_writer().unwrap();
+    let statements = KilledWrites::watch_statements(writer.connection());
+    let mut stood = vec![bodies(&whole)];
+    for turn in &Turn::ALL {
+        turn.run(&mut writer, &replica);
+        stood.push(bodies(&whole));
+    }
+    drop(writer);
+
+    let made = |stood: &[(Vec<u8>, Vec<u8>, Option<String>)]| {
+        let texts: Vec<&str> =
+            stood.iter().map(|(_, body, _)| str::from_utf8(body).unwrap()).collect();
+        let made = [
+            "Johns task",
+            "Johns page",
+            "Johns photo",
+            "Janes task",
+            "Janes page",
+            "Janes photo",
+            "First task",
+            "First photo",
+            "Next task",
+            "Next photo",
+        ];
+        let kept = made.into_iter().filter(|made| texts.iter().any(|text| text.contains(made)));
+        kept.collect::<Vec<&str>>().join(", ")
+    };
+    let johns = "Johns task, Johns page, Johns photo";
+    let janes = "Janes task, Janes page, Janes photo";
+    let first = "First task, First photo";
+    let next = "Next task, Next photo";
+    assert_eq!(
+        stood.iter().map(|stood| made(stood)).collect::<Vec<String>>(),
+        [
+            format!("{johns}, {janes}"),
+            format!("{johns}, {janes}"),
+            format!("{johns}, {janes}, {first}"),
+            format!("{johns}, {janes}, {first}"),
+            johns.into(),
+            format!("{johns}, {next}"),
+            format!("{johns}, {next}"),
+            format!("{johns}, {next}"),
+        ]
+    );
+
+    // Each process left the store as it stands after a whole number of turns, one more at each commit, and the turns after them end in the same store.
+    let waiting = "cut_changes::changes_of_account_that_wait_to_be_killed";
+    let killed = KilledWrites::new(statements, waiting, &seeded, &folder);
+    let committed = |killed_at: usize| {
+        let ran = killed.statements()[..killed_at].iter();
+        ran.filter(|statement| *statement == "COMMIT").count()
+    };
+    for (killed_at, (store, _)) in killed.stores().iter().enumerate() {
+        let turns = committed(killed_at);
+        assert!(bodies(store) == stood[turns], "killed at {killed_at}");
+
+        let mut writer = StoreFile::new(store).open_writer().unwrap();
+        for turn in &Turn::ALL[turns..] {
+            turn.run(&mut writer, &replica);
+        }
+        assert!(
+            bodies(store) == stood[Turn::ALL.len()],
+            "killed at {killed_at}"
+        );
+    }
+}
+
+// The probe as an older build declared it, whose cards had no cap.
+fn older_build() -> Replica {
+    let probe = fs::read_to_string(PROBE_REGISTRY).unwrap();
+    let older = probe.replace(r#""version": 6"#, r#""version": 5"#).replace(r#""cap": 3,"#, "");
+    let older = Registry::load(&Json::parse(older.as_bytes()).unwrap()).unwrap();
+    Replica::new(older)
+}
+
+// A process starts over a store, a turn at a time until it is keyed whole.
+fn start(writer: &mut Writer, replica: &Replica) -> usize {
+    let actor = EngineActor::new(Actor::new("r_bbbbbbbbbbbb").unwrap()).unwrap();
+    let start = EngineStart::new(
+        Presence::new(true),
+        BackupCopy::NotKept,
+        Some(actor),
+        Vec::new(),
+        None,
+    );
+
+    let mut turns = 0;
+    let mut keyed_through = None;
+    loop {
+        let start = start.clone().with_keyed_through(keyed_through);
+        let turn = writer.turn(replica).unwrap();
+        let started = turn
+            .decide(
+                Call::new(Request::EngineStart(start)),
+                &SystemEntropy,
+                &mut Rounds::new("engineStart"),
+            )
+            .unwrap();
+
+        turns += 1;
+        keyed_through = started.next().keyed_through().cloned();
+        if keyed_through.is_none() {
+            return turns;
+        }
+    }
+}
+
+#[test]
+#[ignore = "it stops while it keys a store until it is killed: the test below runs it, in processes of its own"]
+fn a_keying_that_waits_to_be_killed() {
+    let doomed = DoomedWrite::new();
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let mut writer = StoreFile::new(doomed.store()).open_writer().unwrap();
+
+    doomed.count(writer.connection());
+    start(&mut writer, &replica);
+    DoomedWrite::wait();
+}
+
+#[test]
+fn a_keying_killed_anywhere_begins_again_and_ends_in_the_store_todays_build_makes() {
+    let folder = ScratchFolder::new("cut_keying").unwrap();
+    let todays = Replica::new(load_probe_registry().unwrap());
+
+    // A capped card, and one more device row than a turn keys.
+    let pictures: Vec<String> =
+        (1..=17).map(|place| format!(r#""picture:card{place:04}":"Picture {place}""#)).collect();
+    let device = format!(
+        r#"{{"active":"rp_00000000000000000000000000000001","replicas":[{{
+            "meta":{{"replica":"rp_00000000000000000000000000000001","state":"anon","nextN":1,
+                     "hlc":{{"ms":0,"counter":0}},"hlcHigh":"0:0:","admittedHigh":"0:0:",
+                     "serverOffsetMs":0,"offsetSamples":[],"serverEpoch":null,"ackThrough":0,"authPaused":false}},
+            "outbox":[{{"localId":"g1/0","gestureId":"g1","scope":"self/probe","state":"ready","commitOrder":1,
+                       "lineage":"anon","releaseAt":0,"stamp":"1000:0:r_aaaaaaaaaaaa",
+                       "intent":{{"scope":"self/probe","gestureId":"g1",
+                                 "d":[{{"t":"card","id":"card0001","born":"1000:0:r_aaaaaaaaaaaa",
+                                       "life":["alive","1000:0:r_aaaaaaaaaaaa"]}}]}}}}],
+            "device":{{"probe":{{{pictures}}}}}}}]}}"#,
+        pictures = pictures.join(","),
+    );
+    let made_today = folder.new_store();
+    seed(&todays, &made_today, &device);
+    let made_today = bodies(&made_today);
+    let seeded = folder.new_store();
+    seed(&older_build(), &seeded, &device);
+
+    let whole = folder.new_store();
+    fs::copy(&seeded, &whole).unwrap();
+    let mut writer = StoreFile::new(&whole).open_writer().unwrap();
+    let statements = KilledWrites::watch_statements(writer.connection());
+    assert_eq!(start(&mut writer, &todays), 2);
+    drop(writer);
+    assert!(bodies(&whole) == made_today);
+
+    let waiting = "cut_changes::a_keying_that_waits_to_be_killed";
+    let killed = KilledWrites::new(statements, waiting, &seeded, &folder);
+    for (killed_at, (store, _)) in killed.stores().iter().enumerate() {
+        let done = killed_at == killed.statements().len();
+        assert_eq!(bodies(store) == made_today, done, "killed at {killed_at}");
+
+        let mut writer = StoreFile::new(store).open_writer().unwrap();
+        start(&mut writer, &todays);
+        assert!(bodies(store) == made_today, "killed at {killed_at}");
+    }
+}

@@ -4,6 +4,7 @@ use sync_core::declarations::registry::Registry;
 use sync_core::id::ReplicaId;
 use sync_core::json::Json;
 
+use crate::decisions::lifecycle::keying::Keying;
 use crate::errors::{FrameFault, Stopped};
 use crate::given::Given;
 use crate::identity::{IdKind, Minted};
@@ -17,18 +18,19 @@ use crate::outcome::{Decided, DecidedAnswer, EngineStarted, Event, Next, StoreCh
 use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::batch::Batch;
-use crate::store::entity::Entity;
+use crate::store::key::Key;
 use crate::store::selection::KeySet;
-use crate::store::slice::{Found, SliceReader};
+use crate::store::slice::SliceReader;
 
 // A process opens a store: the engine's first call, which makes the instance every later call takes. It reads no instance and no clock, so it stands before either.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct EngineStart {
     presence: Presence,
     backup: BackupCopy,
     actor: Option<EngineActor>,
     replica_ids: Vec<ReplicaId>,
     fork_guard: Option<ForkGuard>,
+    keyed_through: Option<Key>,
 }
 
 impl EngineStart {
@@ -47,6 +49,15 @@ impl EngineStart {
             actor,
             replica_ids,
             fork_guard,
+            keyed_through: None,
+        }
+    }
+
+    // The same start once a turn of it keyed a part of its store, which it goes on from.
+    pub fn with_keyed_through(self, keyed_through: Option<Key>) -> Self {
+        Self {
+            keyed_through,
+            ..self
         }
     }
 
@@ -114,7 +125,14 @@ impl EngineStart {
             }
         };
 
-        Ok(Self::new(presence, backup, actor, replica_ids, fork_guard))
+        let keyed_through = given.take_keyed_through();
+        if keyed_through.as_ref().is_some_and(|key| !Keying::ends_at(key)) {
+            let no_place = "a key an engine start answered, which its store is keyed through";
+            return Err(FrameFault::shape("args.keyedThrough", no_place));
+        }
+
+        let start = Self::new(presence, backup, actor, replica_ids, fork_guard);
+        Ok(start.with_keyed_through(keyed_through))
     }
 
     pub(crate) fn decide(
@@ -124,20 +142,26 @@ impl EngineStart {
         batch: &mut Batch,
     ) -> Result<Decided, Stopped> {
         // What the store says of itself and of each of its replicas, asked together.
-        let device = reader.find(&DeviceMeta::key());
+        let device = DeviceMeta::find(reader, registry)?;
         let replicas = Replicas::read(reader, registry)?;
-        let (device, replicas) = match (device, replicas) {
-            (Found::Body(device), Some(replicas)) => {
-                (DeviceMeta::read(device, &[], registry)?, replicas)
-            }
-            (Found::Absent, Some(replicas)) => (DeviceMeta::default(), replicas),
-            (Found::Lacking, Some(_)) | (Found::Body(_) | Found::Absent | Found::Lacking, None) => {
-                return Err(Stopped::Lacking);
-            }
+        let (Some(device), Some(replicas)) = (device, replicas) else {
+            return Err(Stopped::Lacking);
         };
 
-        // What the start is of: the first launch of a store that holds no replica, and of a store that differs from its host's copy of the guard, a restore or a clone, which re-identifies every replica.
+        // What the start is of: the first launch of a store that holds no replica, or a later one.
         let first_launch = replicas.metas().is_empty();
+
+        // A store another registry keyed, or one that never said which did, is keyed by this one before anything is read of it by a list, a cap or a kind. It takes as many turns as it has slices, of which each but the last answers how far it came and no instance. A start cut short leaves a store that says of no registry that it is keyed for it, so the next one begins again.
+        let keyed = device.keyed_for() == Some(registry.version());
+        if !keyed && !first_launch {
+            let keying = Keying::new(self.keyed_through.clone());
+            if let Some(keyed_through) = keying.put_again(registry, reader, batch)? {
+                batch.put(&device.without_keyed_for());
+                return Ok(Decided::new().with_next(Next::new().with_keyed_through(keyed_through)));
+            }
+        }
+
+        // A store that differs from its host's copy of the guard is a restore or a clone, and every replica of it is re-identified.
         let forked = device.forked(&self.backup);
         let lacks_guard = device.lacks_guard(&self.backup);
 
@@ -173,13 +197,10 @@ impl EngineStart {
             return Err(Stopped::LackingIds(lacked));
         };
 
-        // The store's own record, before any replica's: a first launch says which registry the store's keys are made for, and a new guard is the store's own from this transaction on, of which its host keeps its copy once the writes are in. A record the start changed in nothing is put as it stood, which a store that holds it does not write.
+        // The store's own record, before any replica's: it says which registry the store's keys are made for, which they are from this transaction on, and a new guard is the store's own from this transaction on, of which its host keeps its copy once the writes are in. A record the start changed in nothing is put as it stood, which a store that holds it does not write.
         let pending_sign_in = device.pending_sign_in().cloned();
         let first_replica = self.replica_ids.first().filter(|_| first_launch);
-        let device = match first_replica {
-            Some(_) => device.with_keyed_for(registry.version()),
-            None => device,
-        };
+        let device = device.with_keyed_for(registry.version());
         let device = match &fork_guard {
             Some(guard) => device.with_fork_guard(guard.clone()),
             None => device,
