@@ -50,6 +50,7 @@ import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
+import works.windmill.gym.workout.Lift
 import works.windmill.gym.workout.WorkoutFake
 import works.windmill.gym.workout.WorkoutRefusal
 import works.windmill.gym.workout.WorkoutWork
@@ -171,6 +172,22 @@ class LogTest {
             TypedWeight.Fault.OutOfRange,
         )
         assertEquals(expected, read)
+    }
+
+    @Test
+    fun `a record opens on the window that shows the workout it was opened for, until another is chosen`() {
+        val estimate = EstimatedSet("recent", Estimate(LocalDate.of(2026, 10, 1), Lift(100.0, 5), 116.7), isBest = false)
+        val recent = MovementRecord(headline = null, Strength(1, listOf(estimate), chart = null, untoldBest = null), rows = emptyList())
+        val opened = listOf(
+            OpenRecord("squat"),
+            OpenRecord("squat", marked = "recent"),
+            OpenRecord("squat", marked = "long ago"),
+            OpenRecord("squat", marked = "long ago", window = ChartWindow.Recent),
+        )
+
+        val windows = opened.map { it.shownWindow(recent) }
+
+        assertEquals(listOf(ChartWindow.Recent, ChartWindow.Recent, ChartWindow.All, ChartWindow.Recent), windows)
     }
 
     @Test

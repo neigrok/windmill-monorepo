@@ -36,7 +36,14 @@ data class OpenLog(
 
 // `marked` is the workout whose best led here. Until a person chooses a window, it is the one that shows that.
 @Serializable
-data class OpenRecord(val movement: String, val marked: String? = null, val window: ChartWindow? = null)
+data class OpenRecord(val movement: String, val marked: String? = null, val window: ChartWindow? = null) {
+    fun shownWindow(recent: MovementRecord): ChartWindow {
+        if (window != null) return window
+
+        val isRecent = marked == null || recent.strength?.estimates.orEmpty().any { it.workout == marked }
+        return if (isRecent) ChartWindow.Recent else ChartWindow.All
+    }
+}
 
 // A weight as it is typed, for a day by its text. One that is put right has the weight that it had, and keeps its day.
 @Serializable

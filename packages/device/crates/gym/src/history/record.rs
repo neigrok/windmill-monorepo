@@ -365,6 +365,28 @@ mod tests {
     }
 
     #[test]
+    fn a_window_whose_chart_shows_its_best_does_not_tell_it_again() {
+        let log = [
+            ("2026-06-01", 120.0),
+            ("2026-12-01", 100.0),
+            ("2026-12-10", 101.0),
+            ("2026-12-20", 102.0),
+            ("2027-01-05", 103.0),
+        ];
+        let log = log.into_iter().fold(SampleLog::new(), |log, (day, kg)| {
+            log.with_workout(&format!("{day}T10:00:00Z"), 60, &[("bench-press", kg, 5)])
+        });
+        let history = log.history("2027-01-15T18:00:00Z");
+        let bench = MovementId::new("bench-press").unwrap();
+
+        let record = MovementRecord::new(&history, &bench, ChartWindow::Recent);
+        let strength = record.strength().unwrap();
+        assert_eq!(strength.chart().unwrap().dots().len(), 4);
+        assert!(strength.estimates().iter().all(|estimate| !estimate.is_best));
+        assert_eq!(strength.untold_best(), None);
+    }
+
+    #[test]
     fn a_movement_without_an_estimate_opens_on_its_heaviest_load_or_on_nothing() {
         let log = SampleLog::new().with_workout(
             "2027-01-05T10:00:00Z",

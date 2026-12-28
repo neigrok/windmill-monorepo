@@ -96,6 +96,7 @@ class LogKeeperTest {
         val plan = Planned.Line(List(2) { SetTarget(reps = 5, loadKg = 80.0) })
         assertEquals(listOf(plan, Planned.Line(emptyList())), finished.movements.map { it.planned })
         assertEquals(listOf(OffPlan.LoadOver(5.0), OffPlan.RepsShort(2)), squats.sets.map { it.offPlan })
+        assertEquals(listOf(listOf(1, 2), listOf(1)), finished.movements.map { movement -> movement.sets.map { it.set.number } })
         assertEquals(listOf("Back Squat", "Deadlift"), finished.movements.map { it.movement.name })
         assertEquals(listOf(3065.0, 1, false), finished.run { listOf(volumeKg, workout.minutes, closedItself) })
 

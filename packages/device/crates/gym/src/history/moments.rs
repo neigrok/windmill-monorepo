@@ -166,6 +166,7 @@ mod tests {
 
     use super::*;
     use crate::cases::CaseFile;
+    use crate::history::samples::SampleLog;
 
     #[test]
     fn a_new_best_is_what_the_shared_cases_say() {
@@ -209,5 +210,21 @@ mod tests {
         }
 
         assert_eq!(answered, 5);
+    }
+
+    #[test]
+    fn a_month_trained_in_each_of_its_weeks_is_told_once_it_is_over() {
+        let log = ["01", "08", "15", "22"].into_iter().fold(SampleLog::new(), |log, day| {
+            let start = format!("2027-02-{day}T10:00:00Z");
+            log.with_workout(&start, 60, &[("bench-press", 60.0, 5)])
+        });
+        let told = |now: &str| -> Vec<String> {
+            let history = log.history(now);
+            let days = history.moments().said().iter().map(|moment| moment.day().text());
+            days.collect()
+        };
+
+        assert_eq!(told("2027-02-28T12:00:00Z"), [""; 0]);
+        assert_eq!(told("2027-03-01T12:00:00Z"), ["2027-02-28"]);
     }
 }

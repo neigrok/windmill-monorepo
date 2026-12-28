@@ -226,8 +226,7 @@ internal fun LogRecordPage(place: LogPlace) {
     }
 
     val recent = remember(history, open.movement) { history.record(open.movement, ChartWindow.Recent) }
-    val isMarkedRecent = open.marked == null || recent.strength?.estimates.orEmpty().any { it.workout == open.marked }
-    val window = open.window ?: if (isMarkedRecent) ChartWindow.Recent else ChartWindow.All
+    val window = open.shownWindow(recent)
     val record = remember(history, open.movement, window) {
         if (window == ChartWindow.Recent) recent else history.record(open.movement, window)
     }
