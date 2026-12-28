@@ -116,7 +116,8 @@ impl ProposeRoutine {
             return Err(Refusal::RoutineUncounted(self.routine.clone()));
         };
         if base.change_count() == 0 {
-            return Err(Refusal::ProposalChangesNothing(self.routine.clone()));
+            let named = RecordRef::Routine(self.routine.clone());
+            return Err(Refusal::ProposalChangesNothing(named));
         }
 
         propose_for_routine(
@@ -204,7 +205,9 @@ mod tests {
         let revise =
             |name: Option<&str>| propose(RoutineAsk::revise(name, vec![line(120)]).unwrap());
 
-        let nothing = Err(Refusal::ProposalChangesNothing(routine().id().clone()));
+        let nothing = Err(Refusal::ProposalChangesNothing(RecordRef::Routine(
+            routine().id().clone(),
+        )));
         assert_eq!(run(&revise(None)), nothing);
         assert_eq!(run(&revise(Some("Push"))), nothing);
 

@@ -1,0 +1,165 @@
+use crate::commands::propose_routine::ProposeRoutine;
+use crate::errors::{RecordRef, Refusal, ValueError};
+use crate::ids::{WorkoutId, WorkoutProposalId};
+use crate::intent::{Guard, Named, Origin};
+use crate::movement::Movements;
+use crate::plan::PlanEntry;
+use crate::proposal::{Diff, Proposal, ProposalSource, WorkoutProposal};
+use crate::rules::workout_proposals::propose_for_workout;
+use crate::time::EpochMillis;
+use crate::values::{EnteredText, Words};
+use crate::workout::LoggedWorkout;
+
+// A change to the plan of an open workout an agent proposes, under the id it minted, for the person to apply.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProposeWorkout {
+    id: WorkoutProposalId,
+    workout: WorkoutId,
+    entries: Vec<PlanEntry>,
+    summary: Words,
+    source: ProposalSource,
+}
+
+impl ProposeWorkout {
+    pub fn new(
+        id: WorkoutProposalId,
+        workout: WorkoutId,
+        entries: Vec<PlanEntry>,
+        summary: Option<&str>,
+        source: ProposalSource,
+    ) -> Result<ProposeWorkout, ValueError> {
+        let summary = EnteredText::new(summary.unwrap_or_default())
+            .within_bytes("a proposal's summary", ProposeRoutine::SUMMARY_BYTES)?;
+
+        Ok(ProposeWorkout {
+            id,
+            workout,
+            entries,
+            summary: summary.into_words(),
+            source,
+        })
+    }
+
+    pub fn id(&self) -> &WorkoutProposalId {
+        &self.id
+    }
+
+    pub fn workout(&self) -> &WorkoutId {
+        &self.workout
+    }
+
+    // The proposal as it lands, with the plan's revision it was made over. The ones it takes the place of are its rule's to settle.
+    pub fn run(
+        &self,
+        held: &Named<WorkoutProposal>,
+        workout: &Named<LoggedWorkout>,
+        movements: &Movements,
+        now: EpochMillis,
+    ) -> Result<WorkoutProposal, Refusal> {
+        held.refuse_taken(RecordRef::WorkoutProposal(self.id.clone()))?;
+        let named = RecordRef::Workout(self.workout.clone());
+        let workout = workout.standing(named.clone())?;
+
+        let planned = workout.workout().planned();
+        let changes = Diff::new(planned, &self.entries);
+        let change_count = changes.change_count(planned);
+        let proposal = Proposal::new(self.id.clone(), changes, self.source.clone())
+            .with_summary(self.summary.as_str().to_owned());
+        let proposal = WorkoutProposal::new(self.workout.clone(), proposal);
+
+        propose_for_workout(
+            &proposal,
+            Origin::Server,
+            Guard::Missing,
+            Some(workout),
+            movements,
+            &[],
+            now,
+        )?;
+        if change_count == 0 {
+            return Err(Refusal::ProposalChangesNothing(named));
+        }
+
+        let landed = proposal
+            .proposal()
+            .clone()
+            .with_base_revision(workout.workout().plan_revision())
+            .with_change_count(change_count);
+        Ok(proposal.with_proposal(landed))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::MovementId;
+    use crate::movement::{Equipment, Pattern, SeedMovement, Seeds};
+    use crate::plan::{Plan, Targets};
+    use crate::proposal::Door;
+    use crate::values::{Name, RestSeconds, Revision};
+    use crate::workout::{Finish, Workout};
+
+    fn line(rest: i64) -> PlanEntry {
+        let rest = RestSeconds::new(rest).unwrap();
+        PlanEntry::new(
+            MovementId::new("bench-press").unwrap(),
+            Targets::new(None, Some(rest)),
+        )
+    }
+
+    fn run(entries: Vec<PlanEntry>, workout: Workout) -> Result<WorkoutProposal, Refusal> {
+        let bench = SeedMovement::new(
+            MovementId::new("bench-press").unwrap(),
+            Name::new("Bench press"),
+            Pattern::Press,
+            Equipment::Barbell,
+            Equipment::Barbell.step(),
+            None,
+        );
+        let seeds = Seeds::new(vec![bench]);
+        let movements = Movements::new(&seeds, vec![], vec![]);
+
+        let proposed = ProposeWorkout::new(
+            WorkoutProposalId::new("proposal-1").unwrap(),
+            workout.id().clone(),
+            entries,
+            Some("Rest longer"),
+            ProposalSource::new(Door::Ask, None, None, None),
+        );
+        proposed.unwrap().run(
+            &Named::Unknown,
+            &Named::Alive(LoggedWorkout::new(workout, vec![])),
+            &movements,
+            EpochMillis::new(2_000),
+        )
+    }
+
+    #[test]
+    fn a_plan_s_proposal_is_made_over_the_revision_it_changes_and_never_over_a_workout_that_ended()
+    {
+        let workout = Workout::new(
+            WorkoutId::new("workout-1").unwrap(),
+            EpochMillis::new(1_000),
+        )
+        .with_plan(Plan::new("Push".to_owned(), vec![line(120)]))
+        .with_plan_revision(Revision::FIRST);
+        let named = RecordRef::Workout(workout.id().clone());
+
+        let made = run(vec![line(180)], workout.clone()).unwrap();
+        assert_eq!(made.proposal().base_revision(), Some(Revision::FIRST));
+        assert_eq!(made.proposal().change_count(), Some(1));
+        assert_eq!(made.proposal().summary(), "Rest longer");
+        assert_eq!(made.proposal().changes().document(), [line(180)]);
+
+        assert_eq!(
+            run(vec![line(120)], workout.clone()),
+            Err(Refusal::ProposalChangesNothing(named))
+        );
+
+        let ended = workout.clone().with_finish(Finish::new(EpochMillis::new(1_500), None));
+        assert_eq!(
+            run(vec![line(180)], ended),
+            Err(Refusal::WorkoutFinished(workout.id().clone()))
+        );
+    }
+}
