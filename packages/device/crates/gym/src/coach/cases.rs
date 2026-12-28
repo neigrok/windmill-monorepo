@@ -380,8 +380,8 @@ fn a_malformed_id_is_refused_as_one_nobody_knows_and_only_after_every_bound_is_r
     assert_eq!(create("back squat", 5), "invalid-arguments");
 
     let long = "a".repeat(401);
-    let change = |ability: GymAbility, target: &str, summary: &str, rest: u32| {
-        let lines = lines("back squat", rest);
+    let change = |ability: GymAbility, target: &str, movement: &str, summary: &str, rest: u32| {
+        let lines = lines(movement, rest);
         let ask = format!(
             r#"{{"id":"proposal-1","{target}":"no id","name":null,"summary":"{summary}","entries":{lines}}}"#
         );
@@ -391,12 +391,22 @@ fn a_malformed_id_is_refused_as_one_nobody_knows_and_only_after_every_bound_is_r
         (GymAbility::ProposeRoutineChange, "routineId"),
         (GymAbility::ProposeWorkoutChange, "sessionId"),
     ] {
-        assert_eq!(change(ability, target, "Rest longer", 60), "refused");
         assert_eq!(
-            change(ability, target, "Rest longer", 5),
+            change(ability, target, "back-squat", "Rest longer", 60),
+            "refused"
+        );
+        assert_eq!(
+            change(ability, target, "back squat", "Rest longer", 60),
+            "refused"
+        );
+        assert_eq!(
+            change(ability, target, "back squat", "Rest longer", 5),
             "invalid-arguments"
         );
-        assert_eq!(change(ability, target, &long, 60), "invalid-arguments");
+        assert_eq!(
+            change(ability, target, "back squat", &long, 60),
+            "invalid-arguments"
+        );
     }
 }
 
