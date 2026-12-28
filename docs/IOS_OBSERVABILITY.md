@@ -789,8 +789,8 @@ against the verify skill's backend, emits `roadmap_verb` (open, publish, copy, l
 saved) as the owner shares and exports, then `roadmap_tree_attach` (open, paste readable, fork, attach) with
 `fork_attempt` and `fork_claim` in mode instant as the reader forks the pasted link first, each with only the labels its
 row names.
-The room's drive against `tools/roadmap-e2e/drive_stack.py` (the verify skill's "The iOS Roadmap room against the
-backend") runs the end-to-end cases of the roadmap spec's §10 and keeps each case's events, write lines and Sentry events.
+The room's drive against `tools/roadmap-e2e/drive_stack.py` (the verify skill's "Roadmap, and the three rooms
+together") runs the end-to-end cases of the roadmap spec's §10 and keeps each case's events, write lines and Sentry events.
 Each case fails unless every event its steps name arrived, and fails where an event's labels or an envelope, its header's
 DSN aside, hold a title or step text the case wrote, an id its browsers planted, the email of an account the stack signed
 in, or `127.0.0.1` or `localhost`, the hosts every address of the stack names. When the stack closes it searches every log and record it wrote
