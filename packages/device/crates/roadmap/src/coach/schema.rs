@@ -24,7 +24,7 @@ impl TextForm {
         }
     }
 
-    fn holds(self, text: &str) -> bool {
+    pub fn holds(self, text: &str) -> bool {
         match self {
             TextForm::Any => true,
             TextForm::RoadmapId => TreeId::new(text).is_ok(),
@@ -130,6 +130,26 @@ impl InputSchema {
             }),
         }
     }
+
+    // The first of a list that is not one of those it takes, in an input that is right in all else.
+    pub fn misfit(&self, input: &Json, list: &str) -> Option<usize> {
+        let InputSchema::Fields { fields, required } = self else {
+            return None;
+        };
+        let Some(InputSchema::List { of, least }) = fields.get(list) else {
+            return None;
+        };
+        let items = input.get(list).and_then(Json::as_array)?;
+
+        let has_required = required.iter().all(|name| input.get(name).is_some());
+        let mut others = input.as_object()?.members().iter().filter(|(name, _)| &**name != list);
+        let is_right =
+            others.all(|(name, value)| fields.get(&**name).is_some_and(|field| field.holds(value)));
+        if !has_required || !is_right || items.len() < *least {
+            return None;
+        }
+        items.iter().position(|item| !of.holds(item))
+    }
 }
 
 #[cfg(test)]
@@ -182,6 +202,31 @@ mod tests {
         assert!(!schema.holds(&parsed("{}")));
         assert!(!schema.holds(&parsed(r#"{"treeId":"t_1"}"#)));
         assert!(!schema.holds(&parsed(r#"["treeId"]"#)));
+    }
+
+    #[test]
+    fn the_first_wrong_one_of_a_list_is_told_where_nothing_else_is_wrong() {
+        let schema = InputSchema::new(&parsed(
+            r#"{"type":"object","additionalProperties":false,"required":["treeId","steps"],"properties":{
+                "treeId":{"type":"string"},
+                "steps":{"type":"array","minItems":1,"items":{"type":"string"}}}}"#,
+        ));
+        let schema = schema.unwrap();
+        let misfit = |input: &str| schema.misfit(&parsed(input), "steps");
+
+        assert_eq!(
+            misfit(r#"{"treeId":"one","steps":["first",7,"next",8]}"#),
+            Some(1)
+        );
+        let elsewhere = [
+            r#"{"treeId":"one","steps":["first"]}"#,
+            r#"{"treeId":"one","steps":[]}"#,
+            r#"{"treeId":"one","steps":"first"}"#,
+            r#"{"steps":[7]}"#,
+            r#"{"treeId":7,"steps":[7]}"#,
+            r#"{"treeId":"one","steps":[7],"title":"Big task"}"#,
+        ];
+        assert_eq!(elsewhere.map(misfit), [None; 6]);
     }
 
     #[test]

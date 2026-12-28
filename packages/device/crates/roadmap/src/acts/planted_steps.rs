@@ -8,9 +8,9 @@ use product_roadmap::roadmap::Roadmap;
 use product_roadmap::written_plan::placement::Placement;
 use product_roadmap::written_plan::plan::PlanStep;
 use sync_core::id::RecordId;
-use sync_core::jcs::Canonical;
-use sync_core::json::{Json, ObjectBuilder};
+use sync_core::json::Json;
 
+use crate::acts::scope_parts::ScopeParts;
 use crate::drawn::{DrawnRecord, RoadmapScope};
 use crate::errors::{ActError, Refusal, WordsError};
 use crate::landing::LandingNote;
@@ -20,8 +20,6 @@ use crate::words::StepWords;
 struct PlantedStep {
     write: RecordWrite,
     links: Vec<RecordId>,
-    // As the records are measured to be sent.
-    bytes: usize,
 }
 
 impl PlantedStep {
@@ -31,34 +29,17 @@ impl PlantedStep {
         ord: &FracKey,
         follows: &[EdgeKey],
     ) -> Result<PlantedStep, ActError> {
-        let id = DrawnRecord::step_id(id);
         let mut fields = words.whole();
         fields.push(("ord", Json::String(ord.as_str().into())));
 
-        let measured = |record: ObjectBuilder| Canonical::new(&record.object()).as_str().len();
-        let written = fields.iter();
-        let written = written.fold(ObjectBuilder::new(), |written, (field, value)| {
-            written.json(field, value.clone())
-        });
-        let record = ObjectBuilder::new().str("t", DrawnRecord::STEP).json("id", id.to_json());
-        let mut bytes = measured(record.json("f", written.object()));
-
-        let mut links = Vec::with_capacity(follows.len());
-        for link in follows {
-            let link = DrawnRecord::edge_id(link)?;
-            let record = ObjectBuilder::new().str("t", DrawnRecord::EDGE);
-            bytes += measured(record.json("id", link.to_json()));
-            links.push(link);
-        }
-
-        let write = RecordWrite::create(DrawnRecord::STEP, id);
+        let write = RecordWrite::create(DrawnRecord::STEP, DrawnRecord::step_id(id));
         let write = fields.into_iter().fold(write, |write, (field, value)| {
             write.with_value(field, value)
         });
+        let links = follows.iter().map(DrawnRecord::edge_id);
         Ok(PlantedStep {
             write,
-            links,
-            bytes,
+            links: links.collect::<Result<_, _>>()?,
         })
     }
 }
@@ -74,10 +55,6 @@ pub struct PlantedSteps {
 }
 
 impl PlantedSteps {
-    // What the server takes in one go.
-    const CHUNK_RECORDS: usize = 500;
-    const CHUNK_BYTES: usize = 1024 * 1024;
-
     // The ids are the steps' own, in the order they come. One that follows no other of them follows the step they land under, or stands last of the first steps.
     pub fn new(
         steps: &[PlanStep],
@@ -170,37 +147,18 @@ impl PlantedSteps {
         begun: Draft,
         records: usize,
     ) -> Vec<(RoadmapScope, Draft)> {
-        let mut parts = Vec::new();
-        let mut draft = begun;
-        let mut records = records;
-        let mut bytes = 0;
-        for step in self.steps {
-            let count = 1 + step.links.len();
-            let is_full = records + count > PlantedSteps::CHUNK_RECORDS
-                || bytes + step.bytes > PlantedSteps::CHUNK_BYTES;
-            if is_full && records > 0 {
-                parts.push((RoadmapScope::Tree(tree), draft));
-                draft = Draft::new();
-                records = 0;
-                bytes = 0;
-            }
+        let begun = ScopeParts::new(RoadmapScope::Tree(tree), begun, records);
+        let steps = self.steps.into_iter();
+        let steps = steps.fold(begun, |parts, step| {
+            parts.with(vec![step.write], step.links)
+        });
 
-            records += count;
-            bytes += step.bytes;
-            draft = draft.with(step.write);
-            for link in step.links {
-                draft = draft.retiring(DrawnRecord::EDGE, &link);
-                draft = draft.with(RecordWrite::put(DrawnRecord::EDGE, link, true));
-            }
-        }
-        parts.push((RoadmapScope::Tree(tree), draft));
-
-        for done in self.done.chunks(PlantedSteps::CHUNK_RECORDS) {
-            let marks = done.iter();
-            let marks = marks.map(|step| DrawnRecord::marking(step, MarkStatus::Complete, false));
-            let marks = marks.fold(Draft::new(), Draft::with);
-            parts.push((RoadmapScope::Overlay(tree), marks));
-        }
-        parts
+        let marks = ScopeParts::new(RoadmapScope::Overlay(tree), Draft::new(), 0);
+        let marks = self.done.iter().fold(marks, |parts, step| {
+            let mark = DrawnRecord::marking(step, MarkStatus::Complete, false);
+            parts.with(vec![mark], Vec::new())
+        });
+        let marks = marks.into_parts().into_iter().filter(|(_, draft)| !draft.is_empty());
+        steps.into_parts().into_iter().chain(marks).collect()
     }
 }

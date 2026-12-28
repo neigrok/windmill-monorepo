@@ -10,6 +10,7 @@ pub mod finish_workout;
 pub mod import_workout;
 pub mod log_sets;
 pub mod propose_routine;
+pub mod propose_workout;
 pub mod save_note;
 pub mod share_log;
 pub mod start_workout;

@@ -1,9 +1,22 @@
 use std::collections::BTreeMap;
 
 use product_roadmap::ids::{StepId, TreeId};
+use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 
 use crate::drawn::{DrawnRecord, RoadmapScope};
+
+// The name of a record among all that a turn has stamps of.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct StampedRecord(Box<str>);
+
+impl StampedRecord {
+    pub fn new(scope: RoadmapScope, type_name: &str, id: &Json) -> StampedRecord {
+        let id = Canonical::new(id);
+
+        StampedRecord(format!("{} {type_name} {}", scope.name(), id.as_str()).into())
+    }
+}
 
 // When each part of one record was last written, by the stamps of its life and of every field it holds.
 #[derive(Clone, PartialEq)]
@@ -16,6 +29,8 @@ pub struct RecordStamps {
 }
 
 impl RecordStamps {
+    pub const LIFE: &'static str = "life";
+
     pub fn new(scope: RoadmapScope, type_name: &str, id: Json) -> RecordStamps {
         RecordStamps {
             scope,
@@ -56,6 +71,19 @@ impl RecordStamps {
 
     pub fn field(&self, field: &str) -> Option<&str> {
         self.fields.get(field).map(|stamp| &**stamp)
+    }
+
+    // The record itself, by which a later reading of it is told from any other's.
+    pub fn record(&self) -> StampedRecord {
+        StampedRecord::new(self.scope, &self.type_name, &self.id)
+    }
+
+    // Of one part of it, its life among them by that name.
+    pub fn register(&self, register: &str) -> Option<&str> {
+        match register {
+            RecordStamps::LIFE => self.life(),
+            field => self.field(field),
+        }
     }
 
     pub fn is_of(&self, type_name: &str, id: &str) -> bool {

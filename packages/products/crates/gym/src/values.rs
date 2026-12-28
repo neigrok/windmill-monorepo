@@ -319,6 +319,11 @@ impl Name {
         self.0.as_str()
     }
 
+    // Whether a person reads the same name in both, however each composes its letters.
+    pub fn reads_as(&self, other: &Name) -> bool {
+        self.as_str().nfc().eq(other.as_str().nfc())
+    }
+
     pub fn refuse_blank(&self, named: RecordRef) -> Result<(), Refusal> {
         match self.is_blank() {
             true => Err(Refusal::BlankName(named)),

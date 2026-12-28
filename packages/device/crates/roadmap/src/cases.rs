@@ -37,6 +37,9 @@ impl CaseRecord {
         for text in texts.into_iter().flat_map(|texts| texts.values_mut()) {
             text["merged"] = Value::Bool(false);
         }
+        if whole["f"] == json!({}) {
+            whole.as_object_mut().unwrap().remove("f");
+        }
         let json = Json::parse(whole.to_string().as_bytes()).unwrap();
         let time = |member: &str| row[member].as_u64().map(EpochMillis::new);
 

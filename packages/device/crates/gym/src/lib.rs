@@ -2,11 +2,14 @@ pub mod acts;
 #[cfg(test)]
 mod cases;
 pub mod catalogue;
+pub mod coach;
 pub mod errors;
 pub mod gym;
 pub mod history;
 pub mod movement_edit;
+pub mod notes;
 pub mod picture;
+pub mod proposals;
 pub mod records;
 pub mod rest;
 pub mod routine_save;

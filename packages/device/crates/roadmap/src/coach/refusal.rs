@@ -106,22 +106,35 @@ impl From<&Refusal> for RefusalCode {
     }
 }
 
-// A call refused, and what the rule that failed is about: a step, a kind or a roadmap, by the id the model gave.
+// A call refused, and what the rule that failed is about: a step, a kind or a roadmap, by the id the model gave. Of a set of changes, it is the one at a place.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CoachRefusal {
     code: RefusalCode,
     about: Option<Box<str>>,
+    at: Option<usize>,
 }
 
 impl CoachRefusal {
     pub fn new(code: RefusalCode) -> CoachRefusal {
-        CoachRefusal { code, about: None }
+        CoachRefusal {
+            code,
+            about: None,
+            at: None,
+        }
     }
 
     pub fn naming(code: RefusalCode, about: &str) -> CoachRefusal {
         CoachRefusal {
             code,
             about: Some(about.into()),
+            at: None,
+        }
+    }
+
+    pub fn with_place(self, at: usize) -> CoachRefusal {
+        CoachRefusal {
+            at: Some(at),
+            ..self
         }
     }
 
@@ -131,6 +144,10 @@ impl CoachRefusal {
 
     pub fn about(&self) -> Option<&str> {
         self.about.as_deref()
+    }
+
+    pub fn at(&self) -> Option<usize> {
+        self.at
     }
 }
 
