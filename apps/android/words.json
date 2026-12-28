@@ -721,5 +721,325 @@
       "pt-BR": "Mostrar na tela de bloqueio?",
       "ru": "Показать на экране блокировки?"
     }
+  },
+  {
+    "android": "It is deleted from this phone. You can’t undo this.",
+    "iphone": "It is deleted from this phone. You can’t undo this.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Es wird von diesem Smartphone gelöscht. Das lässt sich nicht rückgängig machen."
+    }
+  },
+  {
+    "android": "It is deleted from this device. You can’t undo this.",
+    "iphone": "It is deleted from this phone. You can’t undo this.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এটি এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।",
+      "de": "Es wird von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.",
+      "es": "Se elimina de este dispositivo. No se puede deshacer.",
+      "fr": "Ce contenu est supprimé de cet appareil. C’est irréversible.",
+      "id": "Data itu dihapus dari perangkat ini. Ini tidak bisa diurungkan.",
+      "pt-BR": "Isso é excluído deste dispositivo. Não dá para desfazer.",
+      "ru": "Это будет удалено с этого устройства. Отменить нельзя."
+    }
+  },
+  {
+    "android": "They are deleted from this phone. You can’t undo this.",
+    "iphone": "They are deleted from this phone. You can’t undo this.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Sie werden von diesem Smartphone gelöscht. Das lässt sich nicht rückgängig machen."
+    }
+  },
+  {
+    "android": "They are deleted from this device. You can’t undo this.",
+    "iphone": "They are deleted from this phone. You can’t undo this.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এগুলো এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।",
+      "de": "Sie werden von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.",
+      "es": "Se eliminan de este dispositivo. No se puede deshacer.",
+      "fr": "Ce contenu est supprimé de cet appareil. C’est irréversible.",
+      "id": "Data itu dihapus dari perangkat ini. Ini tidak bisa diurungkan.",
+      "pt-BR": "Tudo é excluído deste dispositivo. Não dá para desfazer.",
+      "ru": "Всё это будет удалено с этого устройства. Отменить нельзя."
+    }
+  },
+  {
+    "android": "%@ are deleted from this phone. You can’t undo this.",
+    "iphone": "%@ are deleted from this phone. You can’t undo this.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Folgendes wird von diesem Smartphone gelöscht: %@. Das lässt sich nicht rückgängig machen."
+    }
+  },
+  {
+    "android": "%@ are deleted from this device. You can’t undo this.",
+    "iphone": "%@ are deleted from this phone. You can’t undo this.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "%@ এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।",
+      "de": "Folgendes wird von diesem Gerät gelöscht: %@. Das lässt sich nicht rückgängig machen.",
+      "es": "Se eliminarán de este dispositivo: %@. No se puede deshacer.",
+      "fr": "Tout cela est supprimé de cet appareil : %@. C’est irréversible.",
+      "id": "%@ dihapus dari perangkat ini. Ini tidak bisa diurungkan.",
+      "pt-BR": "Isto é excluído deste dispositivo: %@. Não dá para desfazer.",
+      "ru": "С этого устройства будет удалено: %@. Это нельзя отменить."
+    }
+  },
+  {
+    "android": "This phone has %1$@ from before you signed in. Your account already has %2$@. Add it, or discard it from this phone.",
+    "iphone": "This phone has %@ from before you signed in. Your account already has %@. Add it, or discard it from this phone.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Auf diesem Smartphone gibt es %1$@ aus der Zeit vor deiner Anmeldung. Dein Konto hat bereits %2$@. Du kannst das hinzufügen oder von diesem Smartphone verwerfen."
+    }
+  },
+  {
+    "android": "This device has %1$@ from before you signed in. Your account already has %2$@. Add it, or discard it from this device.",
+    "iphone": "This phone has %@ from before you signed in. Your account already has %@. Add it, or discard it from this phone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "সাইন ইন করার আগের %1$@ এই ডিভাইসে আছে। আপনার অ্যাকাউন্টে আগে থেকেই %2$@ আছে। এটি যোগ করুন, অথবা এই ডিভাইস থেকে বাদ দিন।",
+      "de": "Auf diesem Gerät gibt es %1$@ aus der Zeit vor deiner Anmeldung. Dein Konto hat bereits %2$@. Du kannst das hinzufügen oder von diesem Gerät verwerfen.",
+      "es": "Este dispositivo tiene %1$@ de antes de que iniciaras sesión. Tu cuenta ya tiene %2$@. Puedes añadirlo o descartarlo de este dispositivo.",
+      "fr": "Cet appareil contient %1$@ d’avant ta connexion. Ton compte contient déjà %2$@. Ajoute ce contenu, ou supprime-le de cet appareil.",
+      "id": "Perangkat ini punya %1$@ dari sebelum kamu masuk. Akunmu sudah punya %2$@. Tambahkan, atau buang dari perangkat ini.",
+      "pt-BR": "Este dispositivo tem %1$@ de antes de você entrar. Sua conta já tem %2$@. Adicione à conta ou descarte deste dispositivo.",
+      "ru": "На этом устройстве есть данные, сохранённые до входа: %1$@. В твоём аккаунте уже есть %2$@. Добавь это в аккаунт или удали с этого устройства."
+    }
+  },
+  {
+    "android": "This phone has %1$@ from before you signed in. Your account already has %2$@. Add them, or discard them from this phone.",
+    "iphone": "This phone has %@ from before you signed in. Your account already has %@. Add them, or discard them from this phone.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Auf diesem Smartphone gibt es %1$@ aus der Zeit vor deiner Anmeldung. Dein Konto hat bereits %2$@. Füge sie hinzu oder verwirf sie von diesem Smartphone."
+    }
+  },
+  {
+    "android": "This device has %1$@ from before you signed in. Your account already has %2$@. Add them, or discard them from this device.",
+    "iphone": "This phone has %@ from before you signed in. Your account already has %@. Add them, or discard them from this phone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "সাইন ইন করার আগের %1$@ এই ডিভাইসে আছে। আপনার অ্যাকাউন্টে আগে থেকেই %2$@ আছে। এগুলো যোগ করুন, অথবা এই ডিভাইস থেকে বাদ দিন।",
+      "de": "Auf diesem Gerät gibt es %1$@ aus der Zeit vor deiner Anmeldung. Dein Konto hat bereits %2$@. Füge sie hinzu oder verwirf sie von diesem Gerät.",
+      "es": "Este dispositivo tiene %1$@ de antes de que iniciaras sesión. Tu cuenta ya tiene %2$@. Puedes añadirlo todo o descartarlo de este dispositivo.",
+      "fr": "Cet appareil contient %1$@ d’avant ta connexion. Ton compte contient déjà %2$@. Ajoute ce contenu, ou supprime-le de cet appareil.",
+      "id": "Perangkat ini punya %1$@ dari sebelum kamu masuk. Akunmu sudah punya %2$@. Tambahkan, atau buang dari perangkat ini.",
+      "pt-BR": "Este dispositivo tem %1$@ de antes de você entrar. Sua conta já tem %2$@. Adicione à conta ou descarte deste dispositivo.",
+      "ru": "На этом устройстве есть данные, сохранённые до входа: %1$@. В твоём аккаунте уже есть %2$@. Добавь их в аккаунт или удали с этого устройства."
+    }
+  },
+  {
+    "android": "It lives only on this phone. Sign in to back it up and open it on the web.",
+    "iphone": "It lives only on this phone. Sign in to back it up and open it on the web.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Es liegt nur auf diesem Smartphone. Melde dich an, um es zu sichern und im Web zu öffnen."
+    }
+  },
+  {
+    "android": "It lives only on this device. Sign in to back it up and open it on the web.",
+    "iphone": "It lives only on this phone. Sign in to back it up and open it on the web.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এটি শুধু এই ডিভাইসেই আছে। ব্যাকআপ রাখতে আর ওয়েবে খুলতে সাইন ইন করুন।",
+      "de": "Es liegt nur auf diesem Gerät. Melde dich an, um es zu sichern und im Web zu öffnen.",
+      "es": "Solo existe en este dispositivo. Inicia sesión para hacer una copia de seguridad y abrirla en la web.",
+      "fr": "Il n’existe que sur cet appareil. Connecte-toi pour le sauvegarder et l’ouvrir sur le web.",
+      "id": "Ini hanya ada di perangkat ini. Masuk untuk mencadangkannya dan membukanya di web.",
+      "pt-BR": "Fica só neste dispositivo. Entre na conta para fazer backup e abrir na web.",
+      "ru": "Это хранится только на этом устройстве. Войди, чтобы сохранить копию и открывать её в браузере."
+    }
+  },
+  {
+    "android": "They live only on this phone. Sign in to back them up and open them on the web.",
+    "iphone": "They live only on this phone. Sign in to back them up and open them on the web.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Sie liegen nur auf diesem Smartphone. Melde dich an, um sie zu sichern und im Web zu öffnen."
+    }
+  },
+  {
+    "android": "They live only on this device. Sign in to back them up and open them on the web.",
+    "iphone": "They live only on this phone. Sign in to back them up and open them on the web.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এগুলো শুধু এই ডিভাইসেই আছে। ব্যাকআপ রাখতে আর ওয়েবে খুলতে সাইন ইন করুন।",
+      "de": "Sie liegen nur auf diesem Gerät. Melde dich an, um sie zu sichern und im Web zu öffnen.",
+      "es": "Solo existen en este dispositivo. Inicia sesión para hacer una copia de seguridad y verlo todo en la web.",
+      "fr": "Elles n’existent que sur cet appareil. Connecte-toi pour les sauvegarder et les ouvrir sur le web.",
+      "id": "Semuanya hanya ada di perangkat ini. Masuk untuk mencadangkannya dan membukanya di web.",
+      "pt-BR": "Ficam só neste dispositivo. Entre na conta para fazer backup e abrir na web.",
+      "ru": "Они хранятся только на этом устройстве. Войди, чтобы сохранить копию и открывать их в браузере."
+    }
+  },
+  {
+    "android": "Your pages and log come back to this phone.",
+    "iphone": "Your pages and log come back to this phone.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Deine Seiten und dein Protokoll kommen zurück auf dieses Smartphone."
+    }
+  },
+  {
+    "android": "Your pages and log come back to this device.",
+    "iphone": "Your pages and log come back to this phone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "আপনার পাতা আর লগ এই ডিভাইসে ফিরে আসে।",
+      "de": "Deine Seiten und dein Protokoll kommen zurück auf dieses Gerät.",
+      "es": "Tus páginas y tu registro vuelven a este dispositivo.",
+      "fr": "Tes pages et ton carnet reviennent sur cet appareil.",
+      "id": "Halaman dan log kamu kembali ke perangkat ini.",
+      "pt-BR": "Suas páginas e seu registro voltam para este dispositivo.",
+      "ru": "Твои страницы и журнал вернутся на это устройство."
+    }
+  },
+  {
+    "android": "Sign-in needs a connection. Your work stays on this phone.",
+    "iphone": "Sign-in needs a connection. Your work stays on this phone.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Zur Anmeldung braucht es eine Verbindung. Deine Arbeit bleibt auf diesem Smartphone."
+    }
+  },
+  {
+    "android": "Sign-in needs a connection. Your work stays on this device.",
+    "iphone": "Sign-in needs a connection. Your work stays on this phone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "সাইন ইন করতে ইন্টারনেট সংযোগ লাগে। আপনার কাজ এই ডিভাইসেই থাকে।",
+      "de": "Zur Anmeldung braucht es eine Verbindung. Deine Arbeit bleibt auf diesem Gerät.",
+      "es": "Para iniciar sesión hace falta conexión. Tu trabajo se queda en este dispositivo.",
+      "fr": "La connexion au compte nécessite Internet. Ton travail reste sur cet appareil.",
+      "id": "Masuk memerlukan koneksi. Pekerjaanmu tetap di perangkat ini.",
+      "pt-BR": "Para entrar, é preciso conexão. O que você fez fica neste dispositivo.",
+      "ru": "Для входа нужна связь. Твои данные остаются на этом устройстве."
+    }
+  },
+  {
+    "android": "Sign-in needs a connection. Your pages are saved on this phone.",
+    "iphone": "Sign-in needs a connection. Your pages are safe on this phone.",
+    "why": "The board says what is so, and promises nothing.",
+    "words": {
+      "bn": "সাইন ইন করতে ইন্টারনেট সংযোগ লাগে। আপনার পাতাগুলো এই ফোনে সেভ করা আছে।",
+      "de": "Zur Anmeldung braucht es eine Verbindung. Deine Seiten sind auf diesem Smartphone gespeichert.",
+      "es": "Para iniciar sesión hace falta conexión. Tus páginas están guardadas en este teléfono.",
+      "fr": "La connexion au compte nécessite Internet. Tes pages sont enregistrées sur ce téléphone.",
+      "id": "Masuk memerlukan koneksi. Halamanmu tersimpan di ponsel ini.",
+      "pt-BR": "Para entrar, é preciso conexão. Suas páginas estão salvas neste celular.",
+      "ru": "Для входа нужна связь. Твои страницы сохранены на этом телефоне."
+    }
+  },
+  {
+    "android": "Sign-in needs a connection. Your pages are saved on this device.",
+    "iphone": "Sign-in needs a connection. Your pages are safe on this phone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "সাইন ইন করতে ইন্টারনেট সংযোগ লাগে। আপনার পাতাগুলো এই ডিভাইসে সেভ করা আছে।",
+      "de": "Zur Anmeldung braucht es eine Verbindung. Deine Seiten sind auf diesem Gerät gespeichert.",
+      "es": "Para iniciar sesión hace falta conexión. Tus páginas están guardadas en este dispositivo.",
+      "fr": "La connexion au compte nécessite Internet. Tes pages sont enregistrées sur cet appareil.",
+      "id": "Masuk memerlukan koneksi. Halamanmu tersimpan di perangkat ini.",
+      "pt-BR": "Para entrar, é preciso conexão. Suas páginas estão salvas neste dispositivo.",
+      "ru": "Для входа нужна связь. Твои страницы сохранены на этом устройстве."
+    }
+  },
+  {
+    "android": "That’s a few codes in a row. Check your spam folder first, or try again in 10 minutes.",
+    "iphone": "Too many requests from this connection. Your draft is kept; try again later.",
+    "why": "The iPhone shows what the server says, which is English alone.",
+    "words": {
+      "bn": "পরপর বেশ কয়েকটা কোড চাওয়া হয়ে গেছে। আগে স্প্যাম ফোল্ডারটা দেখুন, অথবা 10 মিনিট পরে আবার চেষ্টা করুন।",
+      "de": "Das waren schon ein paar Codes hintereinander. Schau zuerst in deinen Spam-Ordner oder versuch es in 10 Minuten noch mal.",
+      "es": "Ya van varios códigos seguidos. Mira primero en la carpeta de spam o inténtalo de nuevo en 10 minutos.",
+      "fr": "Ça fait déjà plusieurs codes d’affilée. Regarde d’abord dans tes spams, ou réessaie dans 10 minutes.",
+      "id": "Sudah beberapa kode berturut-turut. Cek folder spam dulu, atau coba lagi dalam 10 menit.",
+      "pt-BR": "Já foram vários códigos seguidos. Dê uma olhada no spam primeiro ou tente de novo em 10 minutos.",
+      "ru": "Уже несколько кодов подряд. Сначала загляни в спам или попробуй снова через 10 минут."
+    }
+  },
+  {
+    "android": "Couldn't read the account. Your work stays on this phone. Try again.",
+    "iphone": "Couldn't read the account. Your work stays on this phone. Try again.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Das Konto ließ sich nicht lesen. Deine Arbeit bleibt auf diesem Smartphone. Versuch es noch einmal."
+    }
+  },
+  {
+    "android": "Couldn't read the account. Your work stays on this device. Try again.",
+    "iphone": "Couldn't read the account. Your work stays on this phone. Try again.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "অ্যাকাউন্টটি পড়া যায়নি। আপনার কাজ এই ডিভাইসেই থাকে। আবার চেষ্টা করুন।",
+      "de": "Das Konto ließ sich nicht lesen. Deine Arbeit bleibt auf diesem Gerät. Versuch es noch einmal.",
+      "es": "No se pudo leer la cuenta. Tu trabajo se queda en este dispositivo. Vuelve a intentarlo.",
+      "fr": "Impossible de lire le compte. Ton travail reste sur cet appareil. Réessaie.",
+      "id": "Akun tidak bisa dibaca. Pekerjaanmu tetap di perangkat ini. Coba lagi.",
+      "pt-BR": "Não foi possível ler a conta. O que você fez continua neste dispositivo. Tente de novo.",
+      "ru": "Не удалось загрузить аккаунт. Твои данные остаются на этом устройстве. Попробуй ещё раз."
+    }
+  },
+  {
+    "android": "Can't complete sign-in right now. Your writing is still on this phone.",
+    "iphone": "Can't complete sign-in right now. Your writing is still on this phone.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Die Anmeldung lässt sich gerade nicht abschließen. Dein Text ist noch auf diesem Smartphone."
+    }
+  },
+  {
+    "android": "Can't complete sign-in right now. Your writing is still on this device.",
+    "iphone": "Can't complete sign-in right now. Your writing is still on this phone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই মুহূর্তে সাইন ইন শেষ করা যাচ্ছে না। আপনার লেখা এখনো এই ডিভাইসে আছে।",
+      "de": "Die Anmeldung lässt sich gerade nicht abschließen. Dein Text ist noch auf diesem Gerät.",
+      "es": "No se puede completar el inicio de sesión ahora. Lo que escribiste sigue en este dispositivo.",
+      "fr": "Impossible de terminer la connexion pour l’instant. Ton texte est toujours sur cet appareil.",
+      "id": "Tidak bisa menyelesaikan proses masuk sekarang. Tulisanmu masih ada di perangkat ini.",
+      "pt-BR": "Não foi possível concluir o login agora. O que você escreveu continua neste dispositivo.",
+      "ru": "Сейчас не удаётся завершить вход. Твои записи всё ещё на этом устройстве."
+    }
+  },
+  {
+    "android": "Update Windmill to sign in. Your work is saved on this phone.",
+    "iphone": "Update Windmill to sign in. Your work is saved on this phone.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Aktualisiere Windmill, um dich anzumelden. Deine Arbeit ist auf diesem Smartphone gespeichert."
+    }
+  },
+  {
+    "android": "Update Windmill to sign in. Your work is saved on this device.",
+    "iphone": "Update Windmill to sign in. Your work is saved on this phone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "সাইন ইন করতে Windmill আপডেট করুন। আপনার কাজ এই ডিভাইসে সেভ করা আছে।",
+      "de": "Aktualisiere Windmill, um dich anzumelden. Deine Arbeit ist auf diesem Gerät gespeichert.",
+      "es": "Actualiza Windmill para iniciar sesión. Tu trabajo está guardado en este dispositivo.",
+      "fr": "Mets à jour Windmill pour te connecter. Ton travail est enregistré sur cet appareil.",
+      "id": "Perbarui Windmill untuk masuk. Pekerjaanmu tersimpan di perangkat ini.",
+      "pt-BR": "Atualize o Windmill para entrar. O que você fez está salvo neste dispositivo.",
+      "ru": "Обнови Windmill, чтобы войти. Твои данные сохранены на этом устройстве."
+    }
+  },
+  {
+    "android": "That address looks unfinished. Check the ending.",
+    "iphone": "Email address",
+    "why": "The iPhone shows what the server says, which is English alone.",
+    "words": {
+      "bn": "ঠিকানাটা পুরো হয়নি মনে হচ্ছে। শেষটা একবার দেখে নিন।",
+      "de": "Die Adresse sieht unvollständig aus. Schau dir das Ende noch mal an.",
+      "es": "Parece que la dirección está incompleta. Revisa el final.",
+      "fr": "L’adresse a l’air incomplète. Vérifie la fin.",
+      "id": "Alamatnya sepertinya belum lengkap. Cek lagi bagian akhirnya.",
+      "pt-BR": "O endereço parece incompleto. Confira o final.",
+      "ru": "Похоже, адрес не дописан. Проверь, как он заканчивается."
+    }
   }
 ]

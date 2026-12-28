@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_unread">Не удалось загрузить аккаунт. Твои данные остаются на этом устройстве. Попробуй ещё раз.</string>
+    <string name="discards_it">Это будет удалено с этого устройства. Отменить нельзя.</string>
+    <string name="discards_them">Всё это будет удалено с этого устройства. Отменить нельзя.</string>
+    <string name="discards_these">С этого устройства будет удалено: %1$s. Это нельзя отменить.</string>
+    <string name="join_it_question">На этом устройстве есть данные, сохранённые до входа: %1$s. В твоём аккаунте уже есть %2$s. Добавь это в аккаунт или удали с этого устройства.</string>
+    <string name="join_them_question">На этом устройстве есть данные, сохранённые до входа: %1$s. В твоём аккаунте уже есть %2$s. Добавь их в аккаунт или удали с этого устройства.</string>
+    <string name="keep_your_log_words">Это хранится только на этом устройстве. Войди, чтобы сохранить копию и открывать её в браузере.</string>
+    <string name="keep_your_pages_words">Они хранятся только на этом устройстве. Войди, чтобы сохранить копию и открывать их в браузере.</string>
+    <string name="only_on_this_phone">Только на этом устройстве</string>
+    <string name="pick_up_words">Твои страницы и журнал вернутся на это устройство.</string>
+    <string name="sign_in_needs_connection_pages">Для входа нужна связь. Твои страницы сохранены на этом устройстве.</string>
+    <string name="sign_in_needs_connection_work">Для входа нужна связь. Твои данные остаются на этом устройстве.</string>
+    <string name="sign_in_not_now">Сейчас не удаётся завершить вход. Твои записи всё ещё на этом устройстве.</string>
+    <string name="update_to_sign_in">Обнови Windmill, чтобы войти. Твои данные сохранены на этом устройстве.</string>
+</resources>

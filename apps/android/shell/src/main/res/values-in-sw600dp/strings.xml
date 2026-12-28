@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_unread">Akun tidak bisa dibaca. Pekerjaanmu tetap di perangkat ini. Coba lagi.</string>
+    <string name="discards_it">Data itu dihapus dari perangkat ini. Ini tidak bisa diurungkan.</string>
+    <string name="discards_them">Data itu dihapus dari perangkat ini. Ini tidak bisa diurungkan.</string>
+    <string name="discards_these">%1$s dihapus dari perangkat ini. Ini tidak bisa diurungkan.</string>
+    <string name="join_it_question">Perangkat ini punya %1$s dari sebelum kamu masuk. Akunmu sudah punya %2$s. Tambahkan, atau buang dari perangkat ini.</string>
+    <string name="join_them_question">Perangkat ini punya %1$s dari sebelum kamu masuk. Akunmu sudah punya %2$s. Tambahkan, atau buang dari perangkat ini.</string>
+    <string name="keep_your_log_words">Ini hanya ada di perangkat ini. Masuk untuk mencadangkannya dan membukanya di web.</string>
+    <string name="keep_your_pages_words">Semuanya hanya ada di perangkat ini. Masuk untuk mencadangkannya dan membukanya di web.</string>
+    <string name="only_on_this_phone">Hanya di perangkat ini</string>
+    <string name="pick_up_words">Halaman dan log kamu kembali ke perangkat ini.</string>
+    <string name="sign_in_needs_connection_pages">Masuk memerlukan koneksi. Halamanmu tersimpan di perangkat ini.</string>
+    <string name="sign_in_needs_connection_work">Masuk memerlukan koneksi. Pekerjaanmu tetap di perangkat ini.</string>
+    <string name="sign_in_not_now">Tidak bisa menyelesaikan proses masuk sekarang. Tulisanmu masih ada di perangkat ini.</string>
+    <string name="update_to_sign_in">Perbarui Windmill untuk masuk. Pekerjaanmu tersimpan di perangkat ini.</string>
+</resources>

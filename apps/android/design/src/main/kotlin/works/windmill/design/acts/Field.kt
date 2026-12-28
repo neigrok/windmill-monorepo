@@ -22,7 +22,8 @@ import androidx.compose.ui.semantics.semantics
 import works.windmill.design.R
 import works.windmill.design.theme.RESTING
 
-// Where one writes. `error` says what to do about it and stands in the place of `support`, a rule or a count.
+// Where one writes. `error` says what to do about it and stands in the place of `support`, a rule or a count. While what
+// was written is checked, a ring turns at its end.
 @Composable
 fun Field(
     words: TextFieldState,
@@ -33,6 +34,7 @@ fun Field(
     error: String? = null,
     severalLines: Boolean = false,
     enabled: Boolean = true,
+    isWorking: Boolean = false,
     inputTransformation: InputTransformation? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onKeyboardAction: KeyboardActionHandler? = null,
@@ -47,7 +49,11 @@ fun Field(
             .semantics { if (!labelShown) contentDescription = label },
         enabled = enabled,
         label = if (labelShown) ({ Text(label) }) else null,
-        trailingIcon = if (error != null) ({ Icon(painterResource(R.drawable.error), null) }) else null,
+        trailingIcon = when {
+            isWorking -> ({ Progress(ProgressSize.SmallLine, colour = MaterialTheme.colorScheme.primary) })
+            error != null -> ({ Icon(painterResource(R.drawable.error), null) })
+            else -> null
+        },
         supportingText = if (said != null) ({ Text(said) }) else null,
         isError = error != null,
         inputTransformation = inputTransformation,

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_unread">Couldn\'t read the account. Your work stays on this device. Try again.</string>
+    <string name="discards_it">It is deleted from this device. You can’t undo this.</string>
+    <string name="discards_them">They are deleted from this device. You can’t undo this.</string>
+    <string name="discards_these">%1$s are deleted from this device. You can’t undo this.</string>
+    <string name="join_it_question">This device has %1$s from before you signed in. Your account already has %2$s. Add it, or discard it from this device.</string>
+    <string name="join_them_question">This device has %1$s from before you signed in. Your account already has %2$s. Add them, or discard them from this device.</string>
+    <string name="keep_your_log_words">It lives only on this device. Sign in to back it up and open it on the web.</string>
+    <string name="keep_your_pages_words">They live only on this device. Sign in to back them up and open them on the web.</string>
+    <string name="only_on_this_phone">Only on this device</string>
+    <string name="pick_up_words">Your pages and log come back to this device.</string>
+    <string name="sign_in_needs_connection_pages">Sign-in needs a connection. Your pages are saved on this device.</string>
+    <string name="sign_in_needs_connection_work">Sign-in needs a connection. Your work stays on this device.</string>
+    <string name="sign_in_not_now">Can\'t complete sign-in right now. Your writing is still on this device.</string>
+    <string name="update_to_sign_in">Update Windmill to sign in. Your work is saved on this device.</string>
+</resources>

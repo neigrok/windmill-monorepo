@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_unread">Não foi possível ler a conta. O que você fez continua neste dispositivo. Tente de novo.</string>
+    <string name="discards_it">Isso é excluído deste dispositivo. Não dá para desfazer.</string>
+    <string name="discards_them">Tudo é excluído deste dispositivo. Não dá para desfazer.</string>
+    <string name="discards_these">Isto é excluído deste dispositivo: %1$s. Não dá para desfazer.</string>
+    <string name="join_it_question">Este dispositivo tem %1$s de antes de você entrar. Sua conta já tem %2$s. Adicione à conta ou descarte deste dispositivo.</string>
+    <string name="join_them_question">Este dispositivo tem %1$s de antes de você entrar. Sua conta já tem %2$s. Adicione à conta ou descarte deste dispositivo.</string>
+    <string name="keep_your_log_words">Fica só neste dispositivo. Entre na conta para fazer backup e abrir na web.</string>
+    <string name="keep_your_pages_words">Ficam só neste dispositivo. Entre na conta para fazer backup e abrir na web.</string>
+    <string name="only_on_this_phone">Só neste dispositivo</string>
+    <string name="pick_up_words">Suas páginas e seu registro voltam para este dispositivo.</string>
+    <string name="sign_in_needs_connection_pages">Para entrar, é preciso conexão. Suas páginas estão salvas neste dispositivo.</string>
+    <string name="sign_in_needs_connection_work">Para entrar, é preciso conexão. O que você fez fica neste dispositivo.</string>
+    <string name="sign_in_not_now">Não foi possível concluir o login agora. O que você escreveu continua neste dispositivo.</string>
+    <string name="update_to_sign_in">Atualize o Windmill para entrar. O que você fez está salvo neste dispositivo.</string>
+</resources>
