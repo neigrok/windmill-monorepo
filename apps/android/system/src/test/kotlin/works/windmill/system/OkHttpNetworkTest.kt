@@ -153,7 +153,7 @@ class OkHttpNetworkTest {
         delay(500)
         waiting.cancel()
 
-        ended.get(10, TimeUnit.SECONDS)
+        assertEquals(Unit, ended.get(10, TimeUnit.SECONDS))
     }
 
     // A phone that says more than is taken is not read further, and its connection holds the rest.
