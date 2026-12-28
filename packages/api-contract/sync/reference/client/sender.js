@@ -337,8 +337,9 @@ export function applyReceipt(replica, ctx, entry, effects, write) {
 // backoff. A server-requested wait (a 503's or a retry's retryAfterMs) is a floor no push passes. A
 // kick wakes the sender, no earlier than the floor, and resets k, except during the backoff after a
 // clock-skew recovery, which it neither cuts short nor resets. A leave (§7.3) pushes once whatever the
-// backoff, but not before the floor, and leaves the wait as it was. `draw(bound)` answers the random
-// sleep below `bound`.
+// backoff, but not before the floor, and leaves the wait as it was. A 400 or 413 that refused a lone
+// entry is followed by a wait of the sender's own, a floor as if the server had asked for it, which grows
+// with each such refusal until a 200. `draw(bound)` answers the random sleep below `bound`.
 export class SenderWait {
   constructor(limits = CONSTANTS) {
     this.limits = limits;
@@ -346,6 +347,7 @@ export class SenderWait {
     this.until = 0;
     this.floor = 0;
     this.afterSkew = false;
+    this.loneRefusals = 0;
   }
 
   backoff(now, draw, { liveHint = false, afterSkew = false } = {}) {
@@ -367,7 +369,16 @@ export class SenderWait {
     this.until = Math.max(this.until, this.floor);
   }
 
+  // Answers how long the wait is, which a shared store keeps (shared-store.js `keepWait`).
+  refusedAlone(now, draw) {
+    const asked = draw(Math.min(this.limits.BACKOFF_CEILING_MS, this.limits.BACKOFF_BASE_MS * 2 ** this.loneRefusals));
+    this.loneRefusals += 1;
+    this.retry(now, asked);
+    return asked;
+  }
+
   results(codes, now, draw, { liveHint = false } = {}) {
+    this.loneRefusals = 0;
     if (codes.includes('clock-skew')) return this.backoff(now, draw, { liveHint, afterSkew: true });
     if (codes.length) this.k = 0;
     return undefined;
