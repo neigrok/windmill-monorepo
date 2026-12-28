@@ -859,6 +859,13 @@ words centred beneath in balanced lines.
     build's phone foot keeps 14px, so the fork line takes two lines.
   - A subtree's home (*My year › Learn to sail*) is drawn on the open and complete pill and meta line only. A loop, or
     a subtree with no steps, is drawn without it, and the build says none there.
+- **Roadmap · folders · what the web builds otherwise.** Built from *Folders*
+  ([1947:25205](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1947-25205), F.01–F.07), a little lighter by
+  the owner's word (2026-12-28): a folder's head shows no line of its guide, and New folder asks the name alone, so a guide
+  is added from the ⋯. For the designer, the boards still draw both. The rest is the room as it stands today: the main and
+  danger buttons in the palette's inks, sheets with the × every sheet has, and the folder's ⋯ 260px wide, which its longest
+  row needs. Folders list in the order every device gives them, by their letters' codes and not the language's own. The
+  phone's Folder row closes the Roadmap sheet and opens the picker in its place, one sheet at a time, so the toast is seen.
 - **Roadmap · iOS · what the web does differently.** [Roadmap · iOS](ios/roadmap.md) is drawn as one room and
   is ✅ Ready for dev. Where it and the web now disagree, for the web's owner to rule or redraw: the web
   says *tree* where iOS says *roadmap* (*Fork this tree*, *Attach a tree*, *Open tree*); the web's phone has no
