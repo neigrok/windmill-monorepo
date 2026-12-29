@@ -13,6 +13,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import works.windmill.app.Page
 import works.windmill.app.phoneDevice
 import works.windmill.shell.SignInRefusal
@@ -22,16 +24,19 @@ import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
 import works.windmill.system.SessionVault
 
+@RunWith(RobolectricTestRunner::class)
 class SignInKeeperTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    // Answers each request when the test says so.
+    // Answers for a code when the test says so. Nobody answers for anything else.
     private class Server : Network {
         val asked = mutableListOf<String>()
         private val answers = mutableListOf<CompletableDeferred<ServiceAnswer?>>()
 
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
+            if (request.path !in listOf("/v1/auth/magic-link", "/v1/auth/verify-code")) return null
+
             val answer = CompletableDeferred<ServiceAnswer?>()
             asked += Regex("\"code\":\"(\\d+)\"").find(request.body.orEmpty())?.groupValues?.get(1) ?: request.path
             answers += answer

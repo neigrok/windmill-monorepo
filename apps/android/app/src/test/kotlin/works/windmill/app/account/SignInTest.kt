@@ -3,6 +3,7 @@ package works.windmill.app.account
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
@@ -115,9 +116,11 @@ class SignInTest {
     }
 
     // What the stores answer comes to the main thread as a message, and the test's own wait reads none. The phone's clock
-    // goes on beside it, for whatever waits a while.
+    // goes on beside it, for whatever waits a while. What brings a change to the screens ends with the first test's thread,
+    // so it is brought here.
     private fun ComposeUiTest.until(holds: () -> Boolean) = waitUntil(timeoutMillis = 30_000) {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
+        Snapshot.sendApplyNotifications()
         holds()
     }
 
@@ -165,7 +168,8 @@ class SignInTest {
 
     @Test
     fun `a code that is put right while the first is checked is checked next, and nothing is said of the first`() =
-        played(Page.EmailCode("john@example.com")) { app, pages ->
+        played(Page.WhereToStart) { app, pages ->
+            pages.open(Page.EmailCode("john@example.com"))
             waitForIdle()
             val answers = Job()
             app.server.answersAt = answers
@@ -175,7 +179,7 @@ class SignInTest {
             typeCode("123456")
             assertEquals(0, onAllNodes(hasText(WRONG)).fetchSemanticsNodes().size)
             answers.complete()
-            until { pages.all.last() !is Page.EmailCode }
+            until { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
             assertEquals(List(2) { "/v1/auth/verify-code" }, app.server.asked.filter { "verify" in it })
         }
 
