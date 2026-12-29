@@ -6,6 +6,7 @@ mod kills;
 mod pages;
 mod pulling;
 mod pushing;
+mod refusals;
 mod renaming;
 mod reopened;
 mod signing_in;

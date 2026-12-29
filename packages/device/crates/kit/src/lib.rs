@@ -5,6 +5,7 @@ pub mod draft;
 pub mod errors;
 pub mod own_rows;
 pub mod picture_row;
+pub mod refusals;
 pub mod store;
 pub mod syncing;
 pub mod watch;
