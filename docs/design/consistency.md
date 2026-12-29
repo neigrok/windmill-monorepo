@@ -262,8 +262,8 @@ of 2026-09-26 on its lifecycle; the entries below are where an app still differs
     and 1 weigh-in will join your account.* No board draws it (`productQuestions.js` `signInWords`).
 - **7g · Notes opens signed out (owner ruling, 2026-12-22).** Notes is for everyone, with no sign-in door on any surface;
   signed out the notes stay on the phone and join the account at sign-in. iOS builds it (Shell iOS S.10 `896:15385`), and
-  its Coach saves, changes and deletes a note signed out too. The new Android app's Notes open signed out as well, and its
-  Coach follows with step 27. Still to follow: the web's Notes, with Coach's `save_note`, `edit_note` and `delete_note`, which
+  its Coach saves, changes and deletes a note signed out too. The new Android app does
+  the same. Still to follow: the web's Notes, with Coach's `save_note`, `edit_note` and `delete_note`, which
   `../foundation/mobile/gym_coach.md` Appendix C keeps `bound` until it does.
 - **7i · A weight at the bound.** The web refuses 19.996 kg against the 20 kg minimum. Under
   the engine a commit rounds to the quantum (0.01) and admission checks the rounded value (A.2
