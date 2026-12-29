@@ -32,6 +32,14 @@ impl RoadmapScope {
         }
     }
 
+    // The roadmap whose records lie there. None of the person's own list.
+    pub fn named_tree(scope: &ScopeRef) -> Option<TreeId> {
+        let name = scope.to_string();
+        let tree = name.strip_prefix("tree/").or_else(|| name.strip_prefix("self/overlay/"))?;
+
+        TreeId::new(tree).ok()
+    }
+
     pub fn reference(self) -> Result<ScopeRef, FrameFault> {
         ScopeRef::new(&self.name()).map_err(|_| FrameFault::shape("scope", "one of roadmap's"))
     }

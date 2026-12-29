@@ -387,8 +387,8 @@ to: the ring carries the meaning.
 
 | | Screen or state | Signed | iPhone board | iPhone source | On Android | How, where it differs |
 |---|---|---|---|---|---|---|
-| RM-089 | Set Aside, the list | both | [10.5b](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-64431) | `Roadmap/Landing/SetAside.swift` | **Same** |  |
-| RM-090 | A change's menu; Discard? | both | [10.5c](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-64753) | `Roadmap/Landing/SetAside.swift` | **Android's way** | A stock drop-down menu, then a stock dialog. |
+| RM-089 | Set Aside, the list | both | [10.5b](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-64431) | `Roadmap/Landing/SetAside.swift` | **Same** | A page with a cross. |
+| RM-090 | A change's menu; Discard? | both | [10.5c](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-64753) | `Roadmap/Landing/SetAside.swift` | **Android's way** | A stock drop-down menu, then a stock dialog, for one change as for all of them. |
 | RM-091 | Refused before it is written: a roadmap at its limit, a hue in use, a link that would loop | both | [10.6a](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1467-37161), [10.6b](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1467-37236), [10.6c](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1467-37670) | `Roadmap/Step/NewStep.swift`, `Roadmap/Kinds/RoadmapKinds.swift`, `Roadmap/Step/StepDetails.swift` | **Same** |  |
 
 ### 10 · Coach

@@ -25,5 +25,6 @@ pub mod read_plan;
 pub mod reading;
 pub mod roadmap_names;
 pub mod roadmaps;
+pub mod set_aside;
 pub mod step;
 pub mod words;
