@@ -175,7 +175,6 @@
     <string name="interrupted">Interrumpida</string>
     <string name="jump_to_latest">Ir a lo más reciente</string>
     <string name="keep_editing">Seguir editando</string>
-    <string name="keep_it">Conservar</string>
     <string name="kettlebell">Kettlebell</string>
     <string name="kg">kg</string>
     <string name="kg_added">kg de lastre</string>
@@ -480,8 +479,6 @@
     <string name="workout_not_on_account">En este teléfono, aún no en tu cuenta.</string>
     <string name="workout_not_on_account_on_device">En este dispositivo, aún no en tu cuenta.</string>
     <string name="workout_not_read">No se pudo leer tu entrenamiento.</string>
-    <string name="workout_only_on_device">Solo en este dispositivo</string>
-    <string name="workout_only_on_phone">Solo en este teléfono</string>
     <string name="workout_overlaps">Este entrenamiento se superpone con otro.</string>
     <string name="workout_time">Tiempo de entrenamiento</string>
     <string name="workout_unavailable">Entrenamiento no disponible</string>

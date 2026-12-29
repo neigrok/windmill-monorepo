@@ -1437,5 +1437,83 @@
       "pt-BR": "Isso é removido deste dispositivo.",
       "ru": "Оно удалится с этого устройства."
     }
+  },
+  {
+    "android": "Your work stays in your account and leaves this phone.",
+    "iphone": "Your pages and log stay in your account and leave this phone.",
+    "why": "Whoever holds only roadmaps has neither pages nor a log.",
+    "words": {
+      "bn": "আপনার সব কাজ আপনার অ্যাকাউন্টেই থাকবে, শুধু এই ফোন থেকে সরে যাবে।",
+      "de": "Alles bleibt in deinem Konto und verschwindet nur von diesem Smartphone.",
+      "es": "Todo lo tuyo se queda en tu cuenta y solo se quita de este teléfono.",
+      "fr": "Tout reste dans ton compte et s’en va seulement de ce téléphone.",
+      "id": "Semua punyamu tetap ada di akunmu, cuma hilang dari ponsel ini.",
+      "pt-BR": "Tudo o que é seu continua na sua conta e só sai deste celular.",
+      "ru": "Всё твоё останется в аккаунте и исчезнет только с этого телефона."
+    }
+  },
+  {
+    "android": "Your work stays in your account and leaves this device.",
+    "iphone": "Your pages and log stay in your account and leave this phone.",
+    "why": "Whoever holds only roadmaps has neither pages nor a log, and the app runs on tablets and foldables too.",
+    "words": {
+      "bn": "আপনার সব কাজ আপনার অ্যাকাউন্টেই থাকবে, শুধু এই ডিভাইস থেকে সরে যাবে।",
+      "de": "Alles bleibt in deinem Konto und verschwindet nur von diesem Gerät.",
+      "es": "Todo lo tuyo se queda en tu cuenta y solo se quita de este dispositivo.",
+      "fr": "Tout reste dans ton compte et s’en va seulement de cet appareil.",
+      "id": "Semua punyamu tetap ada di akunmu, cuma hilang dari perangkat ini.",
+      "pt-BR": "Tudo o que é seu continua na sua conta e só sai deste dispositivo.",
+      "ru": "Всё твоё останется в аккаунте и исчезнет только с этого устройства."
+    }
+  },
+  {
+    "android": "%lld changes haven’t been confirmed by your account yet. Keep them on this phone until you sign in again, or discard them from this phone.",
+    "iphone": "%lld changes haven’t been confirmed by your account yet. Keep them on this phone until you sign in again, or discard them from this phone.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": {
+        "one": "%lld Änderung wurde von deinem Konto noch nicht bestätigt. Behalte sie auf diesem Smartphone, bis du dich wieder anmeldest, oder verwirf sie von diesem Smartphone.",
+        "other": "%lld Änderungen wurden von deinem Konto noch nicht bestätigt. Behalte sie auf diesem Smartphone, bis du dich wieder anmeldest, oder verwirf sie von diesem Smartphone."
+      }
+    }
+  },
+  {
+    "android": "%lld changes haven’t been confirmed by your account yet. Keep them on this device until you sign in again, or discard them from this device.",
+    "iphone": "%lld changes haven’t been confirmed by your account yet. Keep them on this phone until you sign in again, or discard them from this phone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": {
+        "one": "%lldটি পরিবর্তন এখনো আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। আবার সাইন ইন না করা পর্যন্ত এটি এই ডিভাইসে রাখুন, অথবা এই ডিভাইস থেকে বাদ দিন।",
+        "other": "%lldটি পরিবর্তন এখনো আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। আবার সাইন ইন না করা পর্যন্ত এগুলো এই ডিভাইসে রাখুন, অথবা এই ডিভাইস থেকে বাদ দিন।"
+      },
+      "de": {
+        "one": "%lld Änderung wurde von deinem Konto noch nicht bestätigt. Behalte sie auf diesem Gerät, bis du dich wieder anmeldest, oder verwirf sie von diesem Gerät.",
+        "other": "%lld Änderungen wurden von deinem Konto noch nicht bestätigt. Behalte sie auf diesem Gerät, bis du dich wieder anmeldest, oder verwirf sie von diesem Gerät."
+      },
+      "es": {
+        "one": "Tu cuenta aún no ha confirmado %lld cambio. Consérvalo en este dispositivo hasta que vuelvas a iniciar sesión, o descártalo de este dispositivo.",
+        "many": "Tu cuenta aún no ha confirmado %lld de cambios. Consérvalos en este dispositivo hasta que vuelvas a iniciar sesión, o descártalos de este dispositivo.",
+        "other": "Tu cuenta aún no ha confirmado %lld cambios. Consérvalos en este dispositivo hasta que vuelvas a iniciar sesión, o descártalos de este dispositivo."
+      },
+      "fr": {
+        "one": "%lld modification n’a pas encore été confirmée par ton compte. Garde-la sur cet appareil jusqu’à ta prochaine connexion, ou supprime-la de cet appareil.",
+        "many": "%lld de modifications n’ont pas encore été confirmées par ton compte. Garde-les sur cet appareil jusqu’à ta prochaine connexion, ou supprime-les de cet appareil.",
+        "other": "%lld modifications n’ont pas encore été confirmées par ton compte. Garde-les sur cet appareil jusqu’à ta prochaine connexion, ou supprime-les de cet appareil."
+      },
+      "id": {
+        "other": "%lld perubahan belum dikonfirmasi oleh akunmu. Simpan di perangkat ini sampai kamu masuk lagi, atau buang dari perangkat ini."
+      },
+      "pt-BR": {
+        "one": "%lld alteração ainda não foi confirmada pela sua conta. Mantenha neste dispositivo até entrar de novo, ou descarte deste dispositivo.",
+        "many": "%lld de alterações ainda não foram confirmadas pela sua conta. Mantenha neste dispositivo até entrar de novo, ou descarte deste dispositivo.",
+        "other": "%lld alterações ainda não foram confirmadas pela sua conta. Mantenha neste dispositivo até entrar de novo, ou descarte deste dispositivo."
+      },
+      "ru": {
+        "one": "%lld изменение ещё не подтверждено аккаунтом. Оставь его на этом устройстве до следующего входа или удали с этого устройства.",
+        "few": "%lld изменения ещё не подтверждены аккаунтом. Оставь их на этом устройстве до следующего входа или удали с этого устройства.",
+        "many": "%lld изменений ещё не подтверждены аккаунтом. Оставь их на этом устройстве до следующего входа или удали с этого устройства.",
+        "other": "%lld изменения ещё не подтверждены аккаунтом. Оставь их на этом устройстве до следующего входа или удали с этого устройства."
+      }
+    }
   }
 ]

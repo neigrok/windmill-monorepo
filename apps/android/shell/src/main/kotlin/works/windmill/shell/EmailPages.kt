@@ -64,6 +64,7 @@ enum class SignInRefusal(@StringRes internal val words: Int) {
     NoConnection(R.string.sign_in_needs_connection_work),
     NotNow(R.string.sign_in_not_now),
     NewerAppAlone(R.string.update_to_sign_in),
+    AnotherAccount(R.string.same_account_required),
 
     // The phone could not write down who signed in.
     NotKept(R.string.account_unread),
@@ -71,10 +72,17 @@ enum class SignInRefusal(@StringRes internal val words: Int) {
 
 const val CODE_DIGITS = 6
 
-// Where the code goes. The address is typed once more only where this page is opened anew.
+// Where the code goes. The address is typed once more only where this page is opened anew, and whoever signs in again
+// finds theirs.
 @Composable
-fun AddressPage(isSending: Boolean, refusal: SignInRefusal?, onSend: (String) -> Unit, onBack: () -> Unit) {
-    val address = rememberTextFieldState()
+fun AddressPage(
+    isSending: Boolean,
+    refusal: SignInRefusal?,
+    onSend: (String) -> Unit,
+    onBack: () -> Unit,
+    known: String = "",
+) {
+    val address = rememberTextFieldState(known)
     val typed = address.text.toString().trim()
     val mayBeOne = '@' in typed
     val send = { if (mayBeOne && !isSending) onSend(typed) }

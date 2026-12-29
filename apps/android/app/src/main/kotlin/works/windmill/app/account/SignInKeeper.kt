@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import works.windmill.app.Page
+import works.windmill.core.AccountProgress
 import works.windmill.core.AppEvent
 import works.windmill.shell.CODE_DIGITS
 import works.windmill.shell.SignInOffer
@@ -34,6 +35,7 @@ class SignInKeeper(
     private val scope: CoroutineScope,
 ) {
     private var counting: Job? = null
+    private var onDeclined: () -> Unit = {}
 
     // The page the person is on and how many they came to before it, the code as it stands in its field, and the last one
     // of it that the server was asked about.
@@ -71,13 +73,19 @@ class SignInKeeper(
         if (isThere && refusal == SignInRefusal.NoConnection) checkAgain()
     }
 
-    fun offer(offered: SignInOffer) {
+    fun offer(offered: SignInOffer, onDeclined: () -> Unit = {}) {
         offer = offered
+        this.onDeclined = onDeclined
         isOffering = true
     }
 
     fun lowerOffer() {
         isOffering = false
+    }
+
+    fun declineOffer() {
+        lowerOffer()
+        onDeclined()
     }
 
     // What went wrong on one page is over on the next. A phone that is turned shows the same page, and what went wrong on it.
@@ -121,6 +129,7 @@ class SignInKeeper(
             SignInRefusal.UnfinishedAddress,
             SignInRefusal.NewerAppAlone,
             SignInRefusal.NotKept,
+            SignInRefusal.AnotherAccount,
             null,
             -> return
         }
@@ -184,6 +193,12 @@ class SignInKeeper(
 
     private suspend fun signIn(session: Session): SignInRefusal? {
         if (!account.signIn(session)) return SignInRefusal.NotKept
+
+        // Whoever is paused holds the phone's work, so another account ends here again.
+        if (account.lastRest is AccountProgress.Taken) {
+            account.turnAway()
+            return SignInRefusal.AnotherAccount
+        }
 
         reached = Reached.End
         return null

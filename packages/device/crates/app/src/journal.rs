@@ -92,6 +92,30 @@ impl Device {
         })
     }
 
+    // Whether the journal offers to keep its pages in an account, which whoever has one is not offered. A phone that cannot say whether the offer was sent away does not make it.
+    pub fn offers_keep(&self, room: &Held<Room>) -> (bool, Turn) {
+        let seat = room.binding().filter(|binding| binding.account().is_none());
+        let Some(seat) = seat.filter(|_| room.shown().offers_keep(false)) else {
+            return (false, Turn::default());
+        };
+
+        let call = CallName::new("phone.keep_declined");
+        let (is_declined, asked) =
+            self.phone.ask(call, |phone| phone.is_keep_declined(seat.handle().as_str()));
+
+        (room.shown().offers_keep(is_declined.unwrap_or(true)), asked)
+    }
+
+    // The person sent that offer away. Whoever begins a journal on this phone after them is made it anew.
+    pub fn decline_keep(&self, room: &Held<Room>) -> Turn {
+        let Some(seat) = room.binding() else {
+            return Turn::default();
+        };
+
+        let call = CallName::new("phone.decline_keep");
+        self.phone.ask(call, |phone| phone.decline_keep(seat.handle().as_str())).1
+    }
+
     // A page is saved to the journal its room was read from, and to no other.
     pub fn save_page(&self, room: &Held<Room>, typed: TypedPage<'_>) -> Answer<Violation> {
         let plan = WritePlan::new(room.binding().cloned(), self.clock.now());
@@ -117,6 +141,8 @@ mod tests {
 
     use product_journal::errors::{Breach, Field};
     use product_journal::page::Page;
+    use sync_core::id::AccountId;
+    use sync_replica_sqlite::asked::AskedRequest;
 
     use super::*;
     use crate::device::DeviceStart;
@@ -169,6 +195,66 @@ mod tests {
         let deleted = phone.device.delete_page(&phone.room(), day);
         assert_eq!(deleted, Answer::new(End::Done(()), changed));
         assert_eq!(phone.room().shown().page(day), Page::empty(day));
+    }
+
+    #[test]
+    fn an_account_is_offered_from_the_first_page_on_until_that_is_declined() {
+        let phone = Phone::new("keep");
+        let offered = || phone.device.offers_keep(&phone.room());
+        assert_eq!(offered(), (false, Turn::default()));
+
+        let day = Day::new("2026-10-04").unwrap();
+        phone.device.save_page(&phone.room(), TypedPage::new(day, "Big task", ""));
+        assert_eq!(offered(), (true, Turn::default()));
+
+        assert_eq!(phone.device.decline_keep(&phone.room()), Turn::default());
+        assert_eq!(offered(), (false, Turn::default()));
+    }
+
+    #[test]
+    fn whoever_has_an_account_is_not_offered_one() {
+        let phone = Phone::new("kept");
+        let day = Day::new("2026-10-04").unwrap();
+        phone.device.save_page(&phone.room(), TypedPage::new(day, "Big task", ""));
+
+        let sign_in = || AskedRequest::SignIn {
+            account: AccountId::new("John Doe").unwrap(),
+            holds_records: Default::default(),
+            answers: Default::default(),
+            asks: false,
+        };
+        let journal = Journal::new(
+            &DataPlace::new(&phone.root, &phone.root),
+            Presence::new(true),
+        );
+        journal.unwrap().store().change_account(sign_in).unwrap();
+
+        let room = phone.room();
+        assert_eq!(room.shown().page(day).document().body(), "Big task");
+        assert_eq!(phone.device.offers_keep(&room), (false, Turn::default()));
+    }
+
+    #[test]
+    fn no_account_is_offered_where_the_phone_cannot_say_whether_that_was_declined() {
+        let root = env::temp_dir().join(format!("app_keep_unknown_{}", process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let place = DataPlace::new(&root, &root);
+        fs::write(
+            place.made_store("phone").unwrap(),
+            "Original entity ".repeat(100),
+        )
+        .unwrap();
+        let start = DeviceStart::new(Presence::new(true), "first boot", "1.0.0", &root);
+        let phone = Phone {
+            device: Device::new(&place, &start),
+            root,
+        };
+
+        let day = Day::new("2026-10-04").unwrap();
+        phone.device.save_page(&phone.room(), TypedPage::new(day, "Big task", ""));
+
+        assert!(phone.room().shown().offers_keep(false));
+        assert!(!phone.device.offers_keep(&phone.room()).0);
     }
 
     #[test]

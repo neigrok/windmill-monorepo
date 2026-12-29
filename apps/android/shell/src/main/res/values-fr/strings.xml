@@ -3,11 +3,14 @@
     <string name="a_page_a_night">Une page par soir.</string>
     <string name="a_page_a_night_words">Termine la journée par une ligne ou une page, avec tes propres mots.</string>
     <string name="about_windmill">À propos de Windmill</string>
+    <string name="account">Compte</string>
     <string name="account_unread">Impossible de lire le compte. Ton travail reste sur ce téléphone. Réessaie.</string>
     <string name="add_to_your_account">Ajouter à ton compte ?</string>
     <string name="add_work">Ajouter</string>
     <string name="address_unfinished">L’adresse a l’air incomplète. Vérifie la fin.</string>
+    <string name="all_stays_in_account">Tout reste dans ton compte et s’en va seulement de ce téléphone.</string>
     <string name="appearance">Apparence</string>
+    <string name="backed_up">Sauvegardé</string>
     <string name="broken_pages">Impossible d’ouvrir les pages de ton journal</string>
     <string name="broken_roadmaps">Impossible d’ouvrir tes parcours</string>
     <string name="broken_settings">Impossible d’ouvrir les réglages de l’app</string>
@@ -16,6 +19,7 @@
     <string name="broken_training">Impossible d’ouvrir tes données d’entraînement</string>
     <string name="cancel_discarding">Annuler</string>
     <string name="cancel_sign_in">Annuler la connexion</string>
+    <string name="cancel_signing_out">Annuler</string>
     <string name="change_address">Modifier</string>
     <string name="check_your_email">Consulte tes e-mails</string>
     <string name="code_lasts">Il ne fonctionne qu’une fois et est valable 15 minutes.</string>
@@ -23,6 +27,7 @@
     <string name="code_sent_to">Envoyé à %1$s</string>
     <string name="codes_in_a_row">Ça fait déjà plusieurs codes d’affilée. Regarde d’abord dans tes spams, ou réessaie dans 10 minutes.</string>
     <string name="continue_with_email">Continuer avec l’e-mail</string>
+    <string name="could_not_sign_out">Impossible de se déconnecter. Réessaie.</string>
     <string name="dark">Sombre</string>
     <string name="dawn">Un athlète soulève une barre du sol à l’aube.</string>
     <string name="deep_night">Quelqu’un écrit à une table, à la lueur d’une bougie, sous la lune.</string>
@@ -35,6 +40,7 @@
     <string name="done">OK</string>
     <string name="dusk">Une cueilleuse tend la main vers les fruits mûrs d’un arbre au crépuscule.</string>
     <string name="either_way_joins">Dans tous les cas, ceci ira dans ton compte : %1$s.</string>
+    <string name="email">E-mail</string>
     <string name="email_address">Adresse e-mail</string>
     <string name="finish_signing_in">Terminer la connexion</string>
     <string name="get_started">Commencer</string>
@@ -90,9 +96,11 @@
         <item quantity="many">%1$s de séances</item>
         <item quantity="other">%1$s séances</item>
     </plurals>
+    <string name="how_you_sign_in">Mode de connexion</string>
     <string name="join_it_question">Ce téléphone contient %1$s d’avant ta connexion. Ton compte contient déjà %2$s. Ajoute ce contenu, ou supprime-le de ce téléphone.</string>
     <string name="join_them_question">Ce téléphone contient %1$s d’avant ta connexion. Ton compte contient déjà %2$s. Ajoute ce contenu, ou supprime-le de ce téléphone.</string>
     <string name="journal">Journal</string>
+    <string name="keep_unsent">Garder</string>
     <string name="keep_your_log">Garde ton carnet</string>
     <string name="keep_your_log_words">Il n’existe que sur ce téléphone. Connecte-toi pour le sauvegarder et l’ouvrir sur le web.</string>
     <string name="keep_your_pages">Garde tes pages</string>
@@ -111,6 +119,7 @@
     <string name="map_what_you_learn_words">Plante un objectif sous forme d’arbre d’étapes. Chaque étape terminée ouvre la suivante, et tu le vois grandir.</string>
     <string name="new_here">Première visite ? Cela crée aussi ton compte.</string>
     <string name="next">Suivant</string>
+    <string name="not_backed_up_yet">Pas encore sauvegardé</string>
     <string name="not_signed_in">Pas de compte connecté</string>
     <string name="only_on_this_phone">Uniquement sur ce téléphone</string>
     <string name="page_of_four">Page %1$s sur 4</string>
@@ -119,6 +128,7 @@
     <string name="resend_code">Renvoyer le code</string>
     <string name="resend_code_in">Renvoyer le code dans %1$s</string>
     <string name="roadmap">Parcours</string>
+    <string name="same_account_required">Connecte-toi au même compte pour reprendre la sauvegarde. Tes pages restent avec ce compte.</string>
     <string name="send_code">Envoyer le code</string>
     <string name="set_broken_aside">Mettre de côté</string>
     <string name="sign_in">Se connecter</string>
@@ -128,13 +138,21 @@
     <string name="sign_in_needs_connection_work">La connexion au compte nécessite Internet. Ton travail reste sur ce téléphone.</string>
     <string name="sign_in_not_now">Impossible de terminer la connexion pour l’instant. Ton texte est toujours sur ce téléphone.</string>
     <string name="sign_in_with_email">Se connecter par e-mail</string>
+    <string name="sign_out">Se déconnecter</string>
+    <string name="sign_out_question">Se déconnecter ?</string>
     <string name="signing_in">Connexion…</string>
     <string name="six_digit_code">Code à 6 chiffres</string>
     <string name="skip">Passer</string>
     <string name="store_shut">Impossible d’ouvrir ton travail</string>
+    <string name="syncing_paused">Synchronisation en pause</string>
     <string name="system">Système</string>
     <string name="three_ways">Trois façons de grandir.</string>
     <string name="three_ways_words">Un arbre de compétences, un journal et un carnet d’entraînement sous un même toit. Tu peux commencer sans compte.</string>
+    <plurals name="unsent_at_sign_out">
+        <item quantity="one">%1$s modification n’a pas encore été confirmée par ton compte. Garde-la sur ce téléphone jusqu’à ta prochaine connexion, ou supprime-la de ce téléphone.</item>
+        <item quantity="many">%1$s de modifications n’ont pas encore été confirmées par ton compte. Garde-les sur ce téléphone jusqu’à ta prochaine connexion, ou supprime-les de ce téléphone.</item>
+        <item quantity="other">%1$s modifications n’ont pas encore été confirmées par ton compte. Garde-les sur ce téléphone jusqu’à ta prochaine connexion, ou supprime-les de ce téléphone.</item>
+    </plurals>
     <string name="update_finishes_sign_in">Ta connexion se terminera une fois Windmill mis à jour.</string>
     <string name="update_to_sign_in">Mets à jour Windmill pour te connecter. Ton travail est enregistré sur ce téléphone.</string>
     <string name="we_send_a_code">Nous enverrons un code à six chiffres.</string>

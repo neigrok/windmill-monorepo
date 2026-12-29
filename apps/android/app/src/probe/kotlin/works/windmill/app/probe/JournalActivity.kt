@@ -39,7 +39,7 @@ class JournalActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             WindmillTheme(Palette.Journal) {
-                KeptJournal(held.journal, window) { IconButton(R.drawable.book_2, "Journal", {}) }
+                KeptJournal(held.journal, window, onKeep = {}) { IconButton(R.drawable.book_2, "Journal", {}) }
             }
         }
     }

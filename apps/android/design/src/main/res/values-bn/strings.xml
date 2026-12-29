@@ -4,5 +4,7 @@
     <string name="clear">মুছুন</string>
     <string name="close">বন্ধ করুন</string>
     <string name="dismiss">সরিয়ে দিন</string>
+    <string name="keep_it">রাখুন</string>
+    <string name="only_here">শুধু এই ফোনে</string>
     <string name="try_again">আবার চেষ্টা করুন</string>
 </resources>

@@ -153,7 +153,6 @@
     <string name="interrupted">Terputus</string>
     <string name="jump_to_latest">Lompat ke terbaru</string>
     <string name="keep_editing">Lanjut mengedit</string>
-    <string name="keep_it">Simpan</string>
     <string name="kettlebell">Kettlebell</string>
     <string name="kg">kg</string>
     <string name="kg_added">kg tambahan</string>
@@ -434,8 +433,6 @@
     <string name="workout_not_on_account">Di ponsel ini, belum di akunmu.</string>
     <string name="workout_not_on_account_on_device">Di perangkat ini, belum di akunmu.</string>
     <string name="workout_not_read">Latihanmu tidak bisa dibaca.</string>
-    <string name="workout_only_on_device">Hanya di perangkat ini</string>
-    <string name="workout_only_on_phone">Hanya di ponsel ini</string>
     <string name="workout_overlaps">Latihan ini bertabrakan dengan latihan lain.</string>
     <string name="workout_time">Waktu latihan</string>
     <string name="workout_unavailable">Latihan tidak tersedia</string>

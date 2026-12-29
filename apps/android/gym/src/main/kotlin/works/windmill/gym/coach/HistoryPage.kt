@@ -33,12 +33,12 @@ import works.windmill.design.rows.SwipedRow
 import works.windmill.design.state.LoadingPage
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
+import works.windmill.design.theme.isTablet
 import works.windmill.gym.R
 import works.windmill.gym.log.LogDates
 import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.workout.NotRead
-import works.windmill.gym.workout.isTablet
 
 // Rows are read from the moment so many at a time, as they are scrolled to.
 private const val CHUNK = 32

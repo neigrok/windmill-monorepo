@@ -101,6 +101,12 @@ class PicturesTest {
             earlierNotBackedUp("earlier-day", Phone(412, 839)),
             earlierNotBackedUp("earlier-day-night", Phone(412, 839, night = true)),
 
+            keep("night", Phone(412, 839, night = true)),
+            keep("day", Phone(412, 839)),
+            keep("german", Phone(360, 724, language = "de")),
+            keep("text-200", Phone(412, 839, textScale = 2f)),
+            keep("wide", Phone(840, 852)),
+
             readingBack("up", Phone(412, 839), distance = 0f),
             readingBack("down-again", Phone(412, 839), distance = -300f),
         ),
@@ -148,6 +154,9 @@ class PicturesTest {
     private fun notSaved(name: String, phone: Phone, saved: Saved = Saved.NotWritten) =
         Picture("not-saved", name, phone) { AtRest(tonight, nights, saved = saved, typed = "${tonight.words} All of it.") }
 
+    private fun keep(name: String, phone: Phone) =
+        Picture("keep", name, phone) { AtRest(tonight, emptyList(), onKeep = {}) }
+
     private fun notBackedUp(name: String, phone: Phone) =
         Picture("not-backed-up", name, phone) { AtRest(tonight, nights, refusedDays = setOf(tonight.day)) }
 
@@ -188,6 +197,7 @@ class PicturesTest {
         saved: Saved = Saved.NotWritten,
         typed: String = page.words,
         refusedDays: Set<LocalDate> = emptySet(),
+        onKeep: (() -> Unit)? = null,
     ) {
         val scope = rememberCoroutineScope()
         val writing = remember {
@@ -199,7 +209,7 @@ class PicturesTest {
         val deletion = remember { Deletion(NoPages(), scope) }
 
         WindmillTheme(Palette.Journal) {
-            JournalPage(writing, deletion, Given(earlier), checkNotNull(LocalActivity.current).window, refusedDays) {
+            JournalPage(writing, deletion, Given(earlier), checkNotNull(LocalActivity.current).window, refusedDays, onKeep) {
                 IconButton(R.drawable.book_2, "Journal", {})
             }
         }
@@ -224,11 +234,14 @@ class PicturesTest {
     fun `a page that could not be saved`() = pictures.assertUnchanged("not-saved")
 
     @Test
+    fun `an account is offered under the page`() = pictures.assertUnchanged("keep")
+
+    @Test
     fun `a page that is not backed up`() = pictures.assertUnchanged("not-backed-up")
 
     @Test
     fun `reading back`() = pictures.assertUnchanged("reading-back")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 1_000_000)
+    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 1_100_000)
 }

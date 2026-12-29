@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_unread">Impossible de lire le compte. Ton travail reste sur cet appareil. Réessaie.</string>
+    <string name="all_stays_in_account">Tout reste dans ton compte et s’en va seulement de cet appareil.</string>
     <string name="discards_it">Ce contenu est supprimé de cet appareil. C’est irréversible.</string>
     <string name="discards_them">Ce contenu est supprimé de cet appareil. C’est irréversible.</string>
     <string name="discards_these">Tout cela est supprimé de cet appareil : %1$s. C’est irréversible.</string>
@@ -13,5 +14,10 @@
     <string name="sign_in_needs_connection_pages">La connexion au compte nécessite Internet. Tes pages sont enregistrées sur cet appareil.</string>
     <string name="sign_in_needs_connection_work">La connexion au compte nécessite Internet. Ton travail reste sur cet appareil.</string>
     <string name="sign_in_not_now">Impossible de terminer la connexion pour l’instant. Ton texte est toujours sur cet appareil.</string>
+    <plurals name="unsent_at_sign_out">
+        <item quantity="one">%1$s modification n’a pas encore été confirmée par ton compte. Garde-la sur cet appareil jusqu’à ta prochaine connexion, ou supprime-la de cet appareil.</item>
+        <item quantity="many">%1$s de modifications n’ont pas encore été confirmées par ton compte. Garde-les sur cet appareil jusqu’à ta prochaine connexion, ou supprime-les de cet appareil.</item>
+        <item quantity="other">%1$s modifications n’ont pas encore été confirmées par ton compte. Garde-les sur cet appareil jusqu’à ta prochaine connexion, ou supprime-les de cet appareil.</item>
+    </plurals>
     <string name="update_to_sign_in">Mets à jour Windmill pour te connecter. Ton travail est enregistré sur cet appareil.</string>
 </resources>

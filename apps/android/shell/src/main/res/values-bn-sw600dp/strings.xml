@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_unread">অ্যাকাউন্টটি পড়া যায়নি। আপনার কাজ এই ডিভাইসেই থাকে। আবার চেষ্টা করুন।</string>
+    <string name="all_stays_in_account">আপনার সব কাজ আপনার অ্যাকাউন্টেই থাকবে, শুধু এই ডিভাইস থেকে সরে যাবে।</string>
     <string name="discards_it">এটি এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
     <string name="discards_them">এগুলো এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
     <string name="discards_these">%1$s এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
@@ -13,5 +14,9 @@
     <string name="sign_in_needs_connection_pages">সাইন ইন করতে ইন্টারনেট সংযোগ লাগে। আপনার পাতাগুলো এই ডিভাইসে সেভ করা আছে।</string>
     <string name="sign_in_needs_connection_work">সাইন ইন করতে ইন্টারনেট সংযোগ লাগে। আপনার কাজ এই ডিভাইসেই থাকে।</string>
     <string name="sign_in_not_now">এই মুহূর্তে সাইন ইন শেষ করা যাচ্ছে না। আপনার লেখা এখনো এই ডিভাইসে আছে।</string>
+    <plurals name="unsent_at_sign_out">
+        <item quantity="one">%1$sটি পরিবর্তন এখনো আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। আবার সাইন ইন না করা পর্যন্ত এটি এই ডিভাইসে রাখুন, অথবা এই ডিভাইস থেকে বাদ দিন।</item>
+        <item quantity="other">%1$sটি পরিবর্তন এখনো আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। আবার সাইন ইন না করা পর্যন্ত এগুলো এই ডিভাইসে রাখুন, অথবা এই ডিভাইস থেকে বাদ দিন।</item>
+    </plurals>
     <string name="update_to_sign_in">সাইন ইন করতে Windmill আপডেট করুন। আপনার কাজ এই ডিভাইসে সেভ করা আছে।</string>
 </resources>

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -68,6 +69,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.launch
 import works.windmill.design.acts.IconButton
 import works.windmill.design.acts.IconButtonStyle
+import works.windmill.design.acts.KeepLine
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
@@ -83,7 +85,8 @@ private val UnderTheFirstPage = 136.dp
 
 // Every page of the journal down to tonight's, which is written where it stands. The bar and the foot make way for the
 // keyboard and come back as it goes: it covers the one, and the other slides away as it rises, and as a person reads on.
-// Where a person `asksToWrite` as they come, tonight is written on at once.
+// Where a person `asksToWrite` as they come, tonight is written on at once. `onKeep` is there for as long as an account is
+// offered that would keep the pages.
 @Composable
 fun JournalPage(
     writing: Writing,
@@ -91,6 +94,7 @@ fun JournalPage(
     earlier: EarlierPages,
     window: Window,
     refusedDays: Set<LocalDate> = emptySet(),
+    onKeep: (() -> Unit)? = null,
     asksToWrite: Boolean = false,
     onAsked: () -> Unit = {},
     menu: @Composable () -> Unit,
@@ -203,6 +207,8 @@ fun JournalPage(
                 }
                 val trouble = writing.trouble ?: Writing.Trouble.NotBackedUp.takeIf { writing.given.day in refusedDays }
                 trouble?.let { NotKept(it, comesIntoSight = !field.isWritten, onTryAgain = writing::save) }
+                // Its words, and not the ground they are pressed on, stand in line with the page's.
+                if (onKeep != null && !field.isWritten) KeepLine(onKeep, Modifier.offset(x = -Space.line))
             }
             SnackbarPlace(said)
         }

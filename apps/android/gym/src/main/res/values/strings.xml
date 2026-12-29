@@ -164,7 +164,6 @@
     <string name="interrupted">Interrupted</string>
     <string name="jump_to_latest">Jump to latest</string>
     <string name="keep_editing">Keep editing</string>
-    <string name="keep_it">Keep it</string>
     <string name="kettlebell">Kettlebell</string>
     <string name="kg">kg</string>
     <string name="kg_added">kg added</string>
@@ -457,8 +456,6 @@
     <string name="workout_not_on_account">On this phone, not yet on your account.</string>
     <string name="workout_not_on_account_on_device">On this device, not yet on your account.</string>
     <string name="workout_not_read">Your workout could not be read.</string>
-    <string name="workout_only_on_device">Only on this device</string>
-    <string name="workout_only_on_phone">Only on this phone</string>
     <string name="workout_overlaps">This workout overlaps another workout.</string>
     <string name="workout_time">Workout time</string>
     <string name="workout_unavailable">Workout unavailable</string>

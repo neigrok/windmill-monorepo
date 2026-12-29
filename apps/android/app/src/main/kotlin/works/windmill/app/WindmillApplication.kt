@@ -78,6 +78,9 @@ class WindmillApplication : Application() {
         )
     }
 
+    // Whoever closes this offer is not made it again.
+    fun keepPages() = signIn.offer(SignInOffer.KeepPages, onDeclined = journal::declineKeep)
+
     // Whoever is signed in keeps it already.
     private fun wayToKeep(): (() -> Unit)? = when (account.whose) {
         Whose.Phones, null -> ({ signIn.offer(SignInOffer.KeepLog) })

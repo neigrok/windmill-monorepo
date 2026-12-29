@@ -13,12 +13,29 @@ import works.windmill.shell.StoreShut
 // The journal's page over what is kept. Until that is read the room's bar stands alone, and where it cannot be read the
 // room says so. `asksToWrite` is a person who came from outside the app to write tonight.
 @Composable
-fun KeptJournal(journal: JournalKeeper, window: Window, asksToWrite: Boolean = false, onAsked: () -> Unit = {}, menu: @Composable () -> Unit) {
+fun KeptJournal(
+    journal: JournalKeeper,
+    window: Window,
+    onKeep: () -> Unit,
+    asksToWrite: Boolean = false,
+    onAsked: () -> Unit = {},
+    menu: @Composable () -> Unit,
+) {
     LifecycleEventEffect(Lifecycle.Event.ON_START) { journal.look() }
 
     val open = journal.open
     when {
-        open != null -> JournalPage(open.writing, open.deletion, open.earlier, window, open.refusedDays, asksToWrite, onAsked, menu)
+        open != null -> JournalPage(
+            open.writing,
+            open.deletion,
+            open.earlier,
+            window,
+            open.refusedDays,
+            onKeep.takeIf { journal.offersKeep },
+            asksToWrite,
+            onAsked,
+            menu,
+        )
         journal.isShut -> WindmillTheme(Palette.Shell) { StoreShut(onTryAgain = journal::look, menu) }
         else -> JournalRoom(menu)
     }

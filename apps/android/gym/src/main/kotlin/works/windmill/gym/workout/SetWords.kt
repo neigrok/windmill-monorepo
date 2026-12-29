@@ -1,9 +1,9 @@
 package works.windmill.gym.workout
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import works.windmill.design.R as Design
 import works.windmill.gym.R
 import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.repsWords
@@ -41,17 +41,9 @@ private fun Aim?.spoken(numbers: Numbers): String {
 internal fun LoggedSet.spoken(numbers: Numbers): String {
     val logged = pluralStringResource(R.plurals.set_logged, lift.reps, "$number", numbers.load(lift.loadKg), "${lift.reps}")
 
-    return if (isSent) logged else "$logged, $onlyHere"
+    return if (isSent) logged else "$logged, ${stringResource(Design.string.only_here)}"
 }
-
-// Said of what no other device of the person has yet.
-internal val onlyHere: String
-    @Composable get() = stringResource(if (isTablet) R.string.workout_only_on_device else R.string.workout_only_on_phone)
 
 @Composable
 internal fun SetAhead.spoken(isCurrent: Boolean, numbers: Numbers): String =
     stringResource(if (isCurrent) R.string.set_current else R.string.set_planned, "$number", aim.spoken(numbers))
-
-// A tablet is no phone, and the sentences that name one say so.
-internal val isTablet: Boolean
-    @Composable get() = LocalConfiguration.current.smallestScreenWidthDp >= 600

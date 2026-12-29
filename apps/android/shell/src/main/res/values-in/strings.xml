@@ -3,11 +3,14 @@
     <string name="a_page_a_night">Satu halaman setiap malam.</string>
     <string name="a_page_a_night_words">Akhiri hari dengan satu baris atau satu halaman, dengan kata-katamu sendiri.</string>
     <string name="about_windmill">Tentang Windmill</string>
+    <string name="account">Akun</string>
     <string name="account_unread">Akun tidak bisa dibaca. Pekerjaanmu tetap di ponsel ini. Coba lagi.</string>
     <string name="add_to_your_account">Tambahkan ke akunmu?</string>
     <string name="add_work">Tambah</string>
     <string name="address_unfinished">Alamatnya sepertinya belum lengkap. Cek lagi bagian akhirnya.</string>
+    <string name="all_stays_in_account">Semua punyamu tetap ada di akunmu, cuma hilang dari ponsel ini.</string>
     <string name="appearance">Tampilan</string>
+    <string name="backed_up">Dicadangkan</string>
     <string name="broken_pages">Halaman jurnalmu tidak bisa dibuka</string>
     <string name="broken_roadmaps">Roadmap-mu tidak bisa dibuka</string>
     <string name="broken_settings">Pengaturan aplikasi tidak bisa dibuka</string>
@@ -16,6 +19,7 @@
     <string name="broken_training">Data latihanmu tidak bisa dibuka</string>
     <string name="cancel_discarding">Batal</string>
     <string name="cancel_sign_in">Batalkan masuk</string>
+    <string name="cancel_signing_out">Batal</string>
     <string name="change_address">Ubah</string>
     <string name="check_your_email">Cek emailmu</string>
     <string name="code_lasts">Kode ini hanya berfungsi sekali dan berlaku 15 menit.</string>
@@ -23,6 +27,7 @@
     <string name="code_sent_to">Terkirim ke %1$s</string>
     <string name="codes_in_a_row">Sudah beberapa kode berturut-turut. Cek folder spam dulu, atau coba lagi dalam 10 menit.</string>
     <string name="continue_with_email">Lanjutkan dengan email</string>
+    <string name="could_not_sign_out">Tidak bisa keluar. Coba lagi.</string>
     <string name="dark">Gelap</string>
     <string name="dawn">Seorang atlet mengangkat barbel dari lantai saat fajar.</string>
     <string name="deep_night">Seseorang menulis di meja, diterangi cahaya lilin, di bawah bulan.</string>
@@ -35,6 +40,7 @@
     <string name="done">Selesai</string>
     <string name="dusk">Seorang pemetik meraih buah matang di pohon saat senja.</string>
     <string name="either_way_joins">Apa pun pilihanmu, %1$s tetap masuk ke akunmu.</string>
+    <string name="email">Email</string>
     <string name="email_address">Alamat email</string>
     <string name="finish_signing_in">Selesaikan proses masuk</string>
     <string name="get_started">Mulai</string>
@@ -70,9 +76,11 @@
     <plurals name="held_workouts">
         <item quantity="other">%1$s latihan</item>
     </plurals>
+    <string name="how_you_sign_in">Cara kamu masuk</string>
     <string name="join_it_question">Ponsel ini punya %1$s dari sebelum kamu masuk. Akunmu sudah punya %2$s. Tambahkan, atau buang dari ponsel ini.</string>
     <string name="join_them_question">Ponsel ini punya %1$s dari sebelum kamu masuk. Akunmu sudah punya %2$s. Tambahkan, atau buang dari ponsel ini.</string>
     <string name="journal">Jurnal</string>
+    <string name="keep_unsent">Simpan</string>
     <string name="keep_your_log">Simpan log kamu</string>
     <string name="keep_your_log_words">Ini hanya ada di ponsel ini. Masuk untuk mencadangkannya dan membukanya di web.</string>
     <string name="keep_your_pages">Simpan halamanmu</string>
@@ -91,6 +99,7 @@
     <string name="map_what_you_learn_words">Tanam tujuanmu sebagai pohon langkah. Setiap langkah yang selesai membuka langkah berikutnya, dan kamu melihat pohonmu tumbuh.</string>
     <string name="new_here">Baru di sini? Ini juga akan membuat akunmu.</string>
     <string name="next">Berikutnya</string>
+    <string name="not_backed_up_yet">Belum dicadangkan</string>
     <string name="not_signed_in">Belum masuk</string>
     <string name="only_on_this_phone">Hanya di ponsel ini</string>
     <string name="page_of_four">Halaman %1$s dari 4</string>
@@ -99,6 +108,7 @@
     <string name="resend_code">Kirim ulang kode</string>
     <string name="resend_code_in">Kirim ulang kode dalam %1$s</string>
     <string name="roadmap">Roadmap</string>
+    <string name="same_account_required">Masuk ke akun yang sama untuk melanjutkan pencadangan. Halamanmu tetap bersama akun ini.</string>
     <string name="send_code">Kirim kode</string>
     <string name="set_broken_aside">Sisihkan</string>
     <string name="sign_in">Masuk</string>
@@ -108,13 +118,19 @@
     <string name="sign_in_needs_connection_work">Masuk memerlukan koneksi. Pekerjaanmu tetap di ponsel ini.</string>
     <string name="sign_in_not_now">Tidak bisa menyelesaikan proses masuk sekarang. Tulisanmu masih ada di ponsel ini.</string>
     <string name="sign_in_with_email">Masuk dengan email</string>
+    <string name="sign_out">Keluar</string>
+    <string name="sign_out_question">Keluar?</string>
     <string name="signing_in">Sedang masuk…</string>
     <string name="six_digit_code">Kode 6 digit</string>
     <string name="skip">Lewati</string>
     <string name="store_shut">Pekerjaanmu tidak bisa dibuka</string>
+    <string name="syncing_paused">Sinkronisasi dijeda</string>
     <string name="system">Sistem</string>
     <string name="three_ways">Tiga cara untuk bertumbuh.</string>
     <string name="three_ways_words">Pohon keterampilan, jurnal, dan log latihan di bawah satu atap. Kamu bisa mulai tanpa akun.</string>
+    <plurals name="unsent_at_sign_out">
+        <item quantity="other">%1$s perubahan belum dikonfirmasi oleh akunmu. Simpan di ponsel ini sampai kamu masuk lagi, atau buang dari ponsel ini.</item>
+    </plurals>
     <string name="update_finishes_sign_in">Proses masukmu selesai setelah Windmill diperbarui.</string>
     <string name="update_to_sign_in">Perbarui Windmill untuk masuk. Pekerjaanmu tersimpan di ponsel ini.</string>
     <string name="we_send_a_code">Kami akan mengirim kode enam digit.</string>

@@ -1,11 +1,9 @@
 package works.windmill.gym.workout
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,7 +26,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
@@ -43,10 +40,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
@@ -54,6 +48,7 @@ import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonState
 import works.windmill.design.acts.ButtonStyle
+import works.windmill.design.acts.KeepLine
 import works.windmill.design.acts.OnOff
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.fade
@@ -147,35 +142,6 @@ private fun Head(receipt: Receipt, numbers: Numbers, onKeep: (() -> Unit)?) {
         Text(receipt.facts(numbers), color = quiet, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
 
         if (receipt.isFirst && onKeep != null) KeepLine(onKeep)
-    }
-}
-
-// Where the first workout lies, and the way to an account that keeps it.
-@Composable
-private fun KeepLine(onKeep: () -> Unit) {
-    val here = onlyHere
-    val accent = SpanStyle(MaterialTheme.colorScheme.primary, fontWeight = MaterialTheme.typography.labelLarge.fontWeight)
-    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-    val keep = stringResource(R.string.keep_it)
-
-    Row(
-        Modifier
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(role = Role.Button, onClick = onKeep)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = Space.line),
-        Arrangement.spacedBy(Space.close),
-        Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(if (isTablet) Design.drawable.tablet_android else Design.drawable.smartphone), null, tint = quiet)
-        Text(
-            buildAnnotatedString {
-                append("$here · ")
-                withStyle(accent) { append(keep) }
-            },
-            color = quiet,
-            style = MaterialTheme.typography.bodyMedium,
-        )
     }
 }
 

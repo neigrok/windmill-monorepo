@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
+import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.Whose
 import works.windmill.app.outside.Way
@@ -50,6 +51,16 @@ fun Windmill(
         remembered.entered(room)
     }
 
+    // Whoever left finds the way in, as on a phone that nobody has signed in to.
+    val account = signIn?.account
+    LaunchedEffect(account?.hasLeft) {
+        if (account?.hasLeft != true) return@LaunchedEffect
+
+        remembered.left()
+        pages.replaceAll(Page.WhereToStart)
+        account.followLeaving()
+    }
+
     LaunchedEffect(way) { way?.let { enter(it.room) } }
 
     WindmillTheme(Palette.Shell, appearance.dark) {
@@ -64,7 +75,15 @@ fun Windmill(
                             },
                         )
                         Page.WhereToStart -> WhereToStart(onRoom = ::enter, onSignIn = signIn?.wayBack)
-                        is Page.InRoom -> InRoom(page.room, onRoom = ::enter, onYou = { pages.open(Page.You) }, journal, gym, roadmap)
+                        is Page.InRoom -> InRoom(
+                            page.room,
+                            account,
+                            onRoom = ::enter,
+                            onYou = { pages.open(Page.You) },
+                            journal,
+                            gym,
+                            roadmap,
+                        )
                         Page.You ->
                             if (signIn != null) {
                                 KeptYou(signIn, pages, appearance, remembered::choose)
@@ -77,6 +96,7 @@ fun Windmill(
                                 )
                             }
                         Page.AboutWindmill -> AboutWindmill(onBack = pages::back)
+                        Page.Account -> signIn?.let { KeptAccount(it, pages) }
                         Page.EmailAddress -> signIn?.let { KeptAddressPage(it, pages) }
                         is Page.EmailCode -> signIn?.let { KeptCodePage(page.address, it, pages) }
                     }
@@ -98,7 +118,7 @@ private val SignInKeeper.wayBack: (() -> Unit)?
 private val Page.palette: Palette
     get() = when (this) {
         is Page.InRoom -> room.palette
-        Page.Introduction, Page.WhereToStart, Page.You, Page.AboutWindmill, Page.EmailAddress, is Page.EmailCode -> Palette.Shell
+        Page.Introduction, Page.WhereToStart, Page.You, Page.AboutWindmill, Page.Account, Page.EmailAddress, is Page.EmailCode -> Palette.Shell
     }
 
 // What Android draws itself is as light as the app: the clock and the buttons over a page and, from Android 12 on, the
@@ -129,6 +149,7 @@ private fun AndroidWears(appearance: Appearance) {
 @Composable
 private fun InRoom(
     room: Room,
+    account: AccountKeeper?,
     onRoom: (Room) -> Unit,
     onYou: () -> Unit,
     journal: @Composable (menu: @Composable () -> Unit) -> Unit,
@@ -136,8 +157,11 @@ private fun InRoom(
     roadmap: @Composable (menu: @Composable () -> Unit) -> Unit,
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(menuOpen) { if (menuOpen) account?.look() }
+
+    val isPaused = (account?.whose as? Whose.Persons)?.person?.isPaused == true
     val menu = @Composable {
-        RoomMenu(room, menuOpen, onOpen = { menuOpen = it }, onRoom, onYou)
+        RoomMenu(room, menuOpen, onOpen = { menuOpen = it }, onRoom, onYou, isPaused)
     }
 
     when (room) {

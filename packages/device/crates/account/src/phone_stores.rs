@@ -214,6 +214,18 @@ impl<'s> PhoneStores<'s> {
         }
     }
 
+    // Whether the services have all that was made here. A text that is only typed is no record yet, and is not asked for.
+    pub fn is_backed_up(&self) -> Result<bool, StoreError> {
+        for store in [self.seat].into_iter().chain(self.beside.iter().copied()) {
+            let unsent = self.unsent_work(&StoreName::new(store.product().as_str()))?;
+            if unsent.queued() + unsent.refused() > 0 {
+                return Ok(false);
+            }
+        }
+
+        Ok(true)
+    }
+
     // Whether the account left it: where it did not, the store holds other work than a Discard names. Whoever leaves owes the phone a clean-up, by a name of its own.
     pub fn sign_out(&self, name: &StoreName, choice: &SignOutChoice) -> Result<bool, StoreError> {
         let Some(drawn) = SystemEntropy.draw(16) else {
