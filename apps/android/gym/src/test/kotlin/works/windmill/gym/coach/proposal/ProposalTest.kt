@@ -1,0 +1,342 @@
+package works.windmill.gym.coach.proposal
+
+import android.content.ComponentName
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.AndroidComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import works.windmill.gym.RefusedChange
+import works.windmill.gym.RefusedSet
+import works.windmill.gym.WhyRefused
+import works.windmill.gym.coach.Author
+import works.windmill.gym.coach.Change
+import works.windmill.gym.coach.ChangeKind
+import works.windmill.gym.coach.ChangedValue
+import works.windmill.gym.coach.CoachRig
+import works.windmill.gym.coach.DecisionRefusal
+import works.windmill.gym.coach.Note
+import works.windmill.gym.coach.NoteDraft
+import works.windmill.gym.coach.OutdatedBy
+import works.windmill.gym.coach.Proposal
+import works.windmill.gym.coach.ProposalId
+import works.windmill.gym.coach.ProposalStanding
+import works.windmill.gym.coach.Sides
+import works.windmill.gym.coach.Verdict
+import works.windmill.gym.coach.heavier
+import works.windmill.gym.coach.moment
+import works.windmill.gym.coach.proposal
+import works.windmill.gym.routines.SetTarget
+import works.windmill.gym.workout.Lift
+
+@RunWith(RobolectricTestRunner::class)
+@OptIn(ExperimentalTestApi::class)
+class ProposalTest {
+    private val heavy = proposal("heavy", changes = listOf("back-squat", "leg-curl", "chin-up").map(::heavier), unchanged = 1)
+    private val heavyId = ProposalId.OfRoutine("heavy")
+
+    @Before
+    fun `the empty activity is known`() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
+        RuntimeEnvironment.setQualifiers("en-w412dp-h915dp-mdpi")
+    }
+
+    private fun inRoom(rig: CoachRig, steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit) =
+        runAndroidComposeUiTest<ComponentActivity> {
+            setContent { rig.Room() }
+            waitForIdle()
+            steps()
+        }
+
+    private fun inTalk(rig: CoachRig, steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit) = inRoom(rig) {
+        tap("Coach")
+        onAllNodesWithContentDescription("History").onLast().performClick()
+        waitForIdle()
+        tap("Big talk")
+        steps()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.tap(words: String) {
+        onAllNodesWithText(words).onLast().performClick()
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.assertShows(words: String) =
+        onAllNodesWithText(words).onFirst().assertIsDisplayed()
+
+    private fun AndroidComposeUiTest<ComponentActivity>.assertGone(vararg words: String) =
+        words.forEach { onAllNodesWithText(it).assertCountEquals(0) }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.goBack() {
+        runOnUiThread { activity!!.onBackPressedDispatcher.onBackPressed() }
+        waitForIdle()
+    }
+
+    // What TalkBack says of the last part of the conversation.
+    private fun AndroidComposeUiTest<ComponentActivity>.spokenCard(): List<String> {
+        val card = onAllNodes(hasScrollToIndexAction()).onLast().fetchSemanticsNode().children.last()
+        val nodes = generateSequence(listOf(card)) { level -> level.flatMap { it.children }.ifEmpty { null } }.flatten().toList()
+
+        return nodes.sortedBy { it.boundsInRoot.top }.mapNotNull { node ->
+            val says = node.config.getOrNull(SemanticsProperties.ContentDescription)
+            (says ?: node.config.getOrNull(SemanticsProperties.Text)?.map { it.text })?.joinToString(" ")
+        }
+    }
+
+    @Test
+    fun `a card tells the first changes and offers no way to apply them unseen`() = inTalk(CoachRig(listOf(heavy))) {
+        val expected = listOf(
+            "Legs 3 suggested changes",
+            "Changed, Back Squat", "Sets, 3 to 4", "Reps, 5", "Load, 100 kg to 102.5 kg",
+            "Changed, Leg Curl", "Sets, 3 to 4", "Reps, 5", "Load, 100 kg to 102.5 kg",
+            "1 more change", "Reject", "Review",
+        )
+        assertEquals(expected, spokenCard())
+
+        tap("1 more change")
+        assertShows("No change: 1 movement")
+        assertGone("Apply")
+    }
+
+    @Test
+    fun `a card tells a rest in its shorter words and sets that differ one by one, and during a workout that it is for the next`() {
+        val even = List(2) { SetTarget(5, 100.0) }
+        val uneven = listOf(SetTarget(5, 100.0), SetTarget(5, 110.0))
+        val values = listOf(ChangedValue.Target(Sides.Changed(even, uneven)), ChangedValue.Rest(Sides.Changed(120, 150)))
+        val changed = proposal("changed", changes = listOf(Change(ChangeKind.Retargeted, "back-squat", values)))
+        val rig = CoachRig(listOf(changed), isTraining = true)
+
+        inRoom(rig) {
+            onAllNodesWithContentDescription("Coach").onLast().performClick()
+            waitForIdle()
+            onAllNodesWithContentDescription("History").onLast().performClick()
+            waitForIdle()
+            tap("Big talk")
+
+            val expected = listOf(
+                "Legs 1 suggested change · next time",
+                "Changed, Back Squat", "Target, 2 × 5 at 100 kg to 5 × 100 kg, 5 × 110 kg", "Rest, 2 min to 150 s",
+                "Reject", "Review",
+            )
+            assertEquals(expected, spokenCard())
+        }
+    }
+
+    @Test
+    fun `a proposal is applied from its review alone, and its card says so`() {
+        val rig = CoachRig(listOf(heavy))
+        inTalk(rig) {
+            tap("Review")
+            assertShows("From Coach")
+            assertShows("3 changes")
+            assertEquals(emptyList<Any>(), rig.talks.decisions)
+
+            tap("Apply")
+            assertEquals(listOf(heavyId to Verdict.Apply), rig.talks.decisions)
+            assertGone("From Coach", "Reject", "Review")
+            assertShows("Applied · Legs")
+        }
+    }
+
+    @Test
+    fun `a set that the account did not take is named over a proposal's review, and still once it is decided`() {
+        val lost = RefusedChange("1", WhyRefused.WorkoutFinished, RefusedSet("Back Squat", Lift(102.5, 5)))
+        val rig = CoachRig(listOf(heavy), refused = lost)
+        inTalk(rig) {
+            tap("Review")
+            onNodeWithText("Back Squat 102.5 × 5 not sent. This workout has already finished.").assertIsDisplayed()
+
+            tap("Apply")
+            assertEquals(listOf(heavyId to Verdict.Apply), rig.talks.decisions)
+
+            // What the decision says passes first.
+            mainClock.advanceTimeBy(11_000)
+            onNodeWithText("Back Squat 102.5 × 5 not sent. This workout has already finished.").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `a rejected proposal folds to one line`() {
+        val rig = CoachRig(listOf(heavy))
+        inTalk(rig) {
+            tap("Reject")
+            assertEquals(listOf(heavyId to Verdict.Dismiss), rig.talks.decisions)
+            assertEquals(listOf("Rejected · Legs"), spokenCard())
+        }
+    }
+
+    @Test
+    fun `a decision under way is not taken twice, nor against itself`() {
+        val rig = CoachRig(listOf(heavy))
+        inTalk(rig) {
+            runBlocking { rig.talks.slowly.lock() }
+            tap("Reject")
+            onNodeWithText("Reject").assertIsNotEnabled()
+            onNodeWithText("Review").assertIsNotEnabled()
+
+            rig.asks.decide(heavy, Verdict.Dismiss)
+            rig.asks.keep(NoteDraft.new("big", hint = null).copy(text = "Big goal"))
+            waitForIdle()
+            assertEquals(emptyList<Note>(), rig.talks.notes)
+
+            rig.talks.slowly.unlock()
+            waitForIdle()
+            assertEquals(listOf(heavyId to Verdict.Dismiss), rig.talks.decisions)
+            assertEquals(listOf("Big goal"), rig.talks.notes.map { it.text })
+        }
+    }
+
+    @Test
+    fun `a routine goes only after a question, which one can say no to`() {
+        val rig = CoachRig(emptyList(), tools = listOf(proposal("gone", "Arms", isRemoval = true, author = Author.Agent("Claude"))))
+        inRoom(rig) {
+            tap("Arms · a removal")
+            tap("Remove")
+            assertShows("Remove Arms?")
+            assertShows("Claude suggested this. Your past Arms workouts stay in the log.")
+            tap("Cancel")
+            assertEquals(emptyList<Any>(), rig.talks.decisions)
+
+            tap("Remove")
+            tap("Remove routine")
+            assertEquals(listOf(ProposalId.OfRoutine("gone") to Verdict.Apply), rig.talks.decisions)
+            assertShows("Applied · Arms · routine removed")
+        }
+    }
+
+    @Test
+    fun `a removal says when its routine was last done, where that is known`() {
+        val removal = proposal("gone", "Arms", isRemoval = true, author = Author.Agent("Claude\n Code"))
+        val rig = CoachRig(emptyList(), tools = listOf(removal.copy(lastDoneAt = moment("2030-06-03T18:00:00"))))
+        inRoom(rig) {
+            tap("Arms · a removal")
+            assertShows("From Claude Code")
+            onNodeWithContentDescription("Last done, Jun 3").assertIsDisplayed()
+
+            rig.talks.change(removal)
+            waitForIdle()
+            onNodeWithContentDescription("Movements, 2").assertIsDisplayed()
+            onNodeWithContentDescription("Last done", substring = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun `what is not applied stays in review, with why`() {
+        val rig = CoachRig(listOf(heavy))
+        inTalk(rig) {
+            tap("Review")
+            rig.talks.writes = false
+            tap("Apply")
+            assertShows("Gym could not save this change. Try again.")
+            assertShows("From Coach")
+        }
+
+        val late = CoachRig(listOf(heavy))
+        inTalk(late) {
+            tap("Review")
+            late.talks.refuses = DecisionRefusal.Outdated(OutdatedBy.RoutineChanged)
+            tap("Apply")
+            assertShows("Legs changed after this suggestion. Not applied.")
+
+            late.talks.refuses = DecisionRefusal.Outdated(OutdatedBy.Replaced)
+            tap("Apply")
+            assertShows("A newer suggestion replaced this one. Not applied.")
+        }
+    }
+
+    @Test
+    fun `what goes out of date while it is reviewed can no longer be decided`() {
+        val rig = CoachRig(listOf(heavy))
+        inTalk(rig) {
+            tap("Review")
+            rig.talks.change(heavy.copy(standing = ProposalStanding.Outdated(OutdatedBy.Replaced)))
+            waitForIdle()
+            assertShows("Out of date")
+            assertShows("A newer suggestion replaced this one. Nothing was applied.")
+            assertGone("Apply", "Reject", "Review")
+
+            goBack()
+            assertShows("Legs · Out of date")
+            assertGone("Apply", "Reject", "Review")
+        }
+    }
+
+    @Test
+    fun `a proposal that is gone is said to be only where all of them are here`() {
+        val rig = CoachRig(listOf(heavy))
+        inTalk(rig) {
+            tap("Review")
+            rig.talks.isWhole = false
+            rig.talks.propose(emptyList())
+            waitForIdle()
+            assertShows("Your full training history needs a connection to finish syncing.")
+            assertGone("That proposal is gone")
+
+            rig.talks.isWhole = true
+            waitForIdle()
+            assertShows("That proposal is gone")
+        }
+    }
+
+    @Test
+    fun `over the routines stands what waits, and of the rest only a tool's newest that is out of date`() {
+        val outdated = ProposalStanding.Outdated(OutdatedBy.RoutineChanged)
+        val tool = Author.Agent("Claude")
+        val rig = CoachRig(
+            emptyList(),
+            tools = listOf(
+                proposal("waits", author = tool, madeAt = moment("2030-06-15T18:42:00")),
+                proposal("nameless", author = Author.Agent(" \n"), madeAt = moment("2030-06-12T18:42:00")),
+                proposal("older", author = tool, standing = outdated),
+                proposal("applied", standing = ProposalStanding.Decided(Verdict.Apply)),
+                proposal("late", "Arms", author = tool, standing = outdated),
+                proposal("elsewhere", "Back", author = tool, standing = outdated),
+            ),
+        )
+        inRoom(rig) {
+            val list = onAllNodes(hasScrollToIndexAction()).onLast().fetchSemanticsNode().children
+            val rows = list.mapNotNull { row ->
+                val nodes = generateSequence(listOf(row)) { level -> level.flatMap { it.children }.ifEmpty { null } }.flatten()
+                nodes.firstNotNullOfOrNull { node -> node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text } }
+            }
+
+            assertEquals(
+                listOf(
+                    "Legs · 1 change From Claude · 6:42 PM",
+                    "Legs · 1 change From a connected tool · Jun 12",
+                    "Arms · 1 change Out of date",
+                    "Legs 2 movements",
+                    "Arms 2 movements",
+                ),
+                rows,
+            )
+        }
+    }
+
+    @Test
+    fun `one out of date of Coach's has its card and no row`() {
+        val late: Proposal = proposal("late", standing = ProposalStanding.Outdated(OutdatedBy.RoutineChanged))
+        inRoom(CoachRig(listOf(late))) { assertGone("Legs · 1 change") }
+    }
+}

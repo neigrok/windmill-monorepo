@@ -37,6 +37,8 @@ import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
+import works.windmill.gym.coach.proposal.ProposalActs
+import works.windmill.gym.coach.proposal.ProposalReader
 import works.windmill.gym.log.logDates
 import works.windmill.gym.routines.Equipment
 import works.windmill.gym.routines.Movement
@@ -45,6 +47,7 @@ import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.Routine
 import works.windmill.gym.routines.SetTarget
+import works.windmill.gym.routines.numbers
 import works.windmill.gym.workout.WorkoutFake
 import works.windmill.gym.workout.WorkoutWork
 import works.windmill.gym.workout.Workouts
@@ -281,14 +284,18 @@ class CoachPicturesTest {
     @Composable
     private fun Alone(conversation: Conversation, canSignIn: Boolean, onSignIn: () -> Unit) {
         val items = remember { checkNotNull(Transcript().items(conversation, conversation.count, selecting = null, canSignIn)) }
-        val acts = TranscriptActs({}, {}, {}, {}, {}, {}, onSignIn = onSignIn)
+        val limits = ProgramFake(emptyList()).limits
+        val dates = logDates(LocalDate.parse("2030-06-15"))
+        val reader = ProposalReader(ProgramFake(emptyList()).program, numbers(limits), dates)
+        val proposals = ProposalPlace(reader, isWorkoutOpen = false, ProposalActs(isBusy = false, onReview = {}, onReject = {}))
+        val acts = TranscriptActs({}, {}, {}, {}, {}, {}, proposals, onSignIn = onSignIn)
 
         TranscriptList(
             conversation,
             items,
             selecting = null,
             TalksFake().talks,
-            logDates(LocalDate.parse("2030-06-15")),
+            dates,
             rememberLazyListState(),
             acts,
         )

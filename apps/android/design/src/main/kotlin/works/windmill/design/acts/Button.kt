@@ -24,8 +24,8 @@ import works.windmill.design.theme.RESTING
 import works.windmill.design.theme.Space
 
 // One Filled on a screen. Text stands in bars and dialogs, Quiet is a way past what the page is for, and a Danger
-// destroys.
-enum class ButtonStyle { Filled, Neutral, Text, Quiet, Danger, FilledDanger }
+// destroys: it is Neutral where a question still follows, and Filled where none does.
+enum class ButtonStyle { Filled, Neutral, Text, Quiet, Danger, NeutralDanger, FilledDanger }
 
 // Large at the foot of a page, Small in a card, a bar and a dialog.
 enum class ButtonSize(internal val height: Dp, internal val padding: PaddingValues, internal val ring: ProgressSize) {
@@ -101,7 +101,7 @@ fun DoorButton(words: String, @DrawableRes symbol: Int, onClick: () -> Unit, mod
 private val ButtonStyle.ground: Color
     @Composable get() = when (this) {
         ButtonStyle.Filled -> MaterialTheme.colorScheme.primary
-        ButtonStyle.Neutral -> MaterialTheme.colorScheme.secondaryContainer
+        ButtonStyle.Neutral, ButtonStyle.NeutralDanger -> MaterialTheme.colorScheme.secondaryContainer
         ButtonStyle.Text, ButtonStyle.Quiet, ButtonStyle.Danger -> Color.Transparent
         ButtonStyle.FilledDanger -> MaterialTheme.colorScheme.error
     }
@@ -111,7 +111,7 @@ private val ButtonStyle.ink: Color
         ButtonStyle.Filled -> MaterialTheme.colorScheme.onPrimary
         ButtonStyle.Neutral, ButtonStyle.Quiet -> MaterialTheme.colorScheme.onSurface
         ButtonStyle.Text -> MaterialTheme.colorScheme.primary
-        ButtonStyle.Danger -> MaterialTheme.colorScheme.error
+        ButtonStyle.Danger, ButtonStyle.NeutralDanger -> MaterialTheme.colorScheme.error
         ButtonStyle.FilledDanger -> MaterialTheme.colorScheme.onError
     }
 
