@@ -5,16 +5,20 @@ import android.content.ComponentName
 import android.text.Spannable
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsetsAnimation
 import android.view.inputmethod.BaseInputConnection
 import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -36,6 +40,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
@@ -115,6 +120,25 @@ class JournalPageTest {
     // The handles of a selection stand in windows of their own, so the root is not one.
     private val AndroidComposeUiTest<ComponentActivity>.list get() = onNode(hasScrollToIndexAction())
 
+    private fun keyboard(height: Int) = WindowInsetsCompat.Builder()
+        .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, height))
+        .build()
+
+    private fun AndroidComposeUiTest<ComponentActivity>.keyboardJumps(height: Int) {
+        runOnUiThread { ViewCompat.dispatchApplyWindowInsets(activity!!.window.decorView, keyboard(height)) }
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.keyboardGlides(height: Int) {
+        val window = activity!!.window.decorView
+        val glide = WindowInsetsAnimation(WindowInsetsCompat.Type.ime(), null, 250)
+
+        runOnUiThread { window.dispatchWindowInsetsAnimationPrepare(glide) }
+        keyboardJumps(height)
+        runOnUiThread { window.dispatchWindowInsetsAnimationEnd(glide) }
+        waitForIdle()
+    }
+
     private fun edit(view: View): EditText? = when (view) {
         is EditText -> view
         is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { edit(view.getChildAt(it)) }
@@ -154,6 +178,53 @@ class JournalPageTest {
 
         assertFalse(field.isFocused)
         assertFalse(activity!!.isFinishing)
+    }
+
+    @Test
+    fun `a keyboard Android takes at one stroke leaves the writing alone, and one that a person lowers ends it`() = onPage {
+        val kept = mutableListOf<String>()
+        saved = { words ->
+            kept += words
+            Saved.Made(words)
+        }
+
+        runOnUiThread { field.requestFocus() }
+        keyboardGlides(300)
+        mainClock.advanceTimeBy(2_000)
+        keyboardJumps(0)
+        assertTrue(field.isFocused)
+
+        keyboardGlides(300)
+        runOnUiThread { field.text.append("s") }
+        assertTrue(field.isFocused)
+
+        keyboardGlides(0)
+        assertFalse(field.isFocused)
+        assertEquals(listOf("Big tasks"), kept)
+    }
+
+    @Test
+    fun `a keyboard that leaves for another app does not end the writing`() = runAndroidComposeUiTest<ComponentActivity> {
+        val screen = object : WindowInfo {
+            override var isWindowFocused by mutableStateOf(true)
+        }
+        setContent {
+            CompositionLocalProvider(LocalWindowInfo provides screen) {
+                WindmillTheme(Palette.Journal) { JournalPage(writing, deletion, Given(shown), activity!!.window) {} }
+            }
+        }
+        waitForIdle()
+
+        runOnUiThread { field.requestFocus() }
+        keyboardGlides(300)
+        screen.isWindowFocused = false
+        keyboardGlides(0)
+        assertTrue(field.isFocused)
+
+        screen.isWindowFocused = true
+        keyboardGlides(300)
+        keyboardGlides(0)
+        assertFalse(field.isFocused)
     }
 
     @Test
@@ -254,11 +325,8 @@ class JournalPageTest {
 
     @Test
     fun `what is said stands between the line being written and the keyboard`() = runAndroidComposeUiTest<ComponentActivity> {
-        val keyboard = WindowInsetsCompat.Builder()
-            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 300))
-            .build()
         setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(keyboard)) {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(keyboard(300))) {
                 WindmillTheme(Palette.Journal) {
                     JournalPage(writing, deletion, Given(shown), activity!!.window) {}
                 }

@@ -29,6 +29,14 @@ impl KeepChatDraft {
         }
     }
 
+    // What the chat holds once this is kept.
+    fn kept(&self, was: &ChatRow, is_gone: bool) -> ChatRow {
+        match is_gone {
+            true => ChatRow::default(),
+            false => was.clone().with_typed(Some(&self.draft)),
+        }
+    }
+
     // A picture that leaves the draft goes, unless a message or another chat still names it.
     pub fn decision(
         &self,
@@ -36,10 +44,7 @@ impl KeepChatDraft {
         is_gone: bool,
         named_elsewhere: &BTreeSet<String>,
     ) -> Decision<()> {
-        let kept = match is_gone {
-            true => ChatRow::default(),
-            false => was.clone().with_typed(Some(&self.draft)),
-        };
+        let kept = self.kept(was, is_gone);
         let picture = kept.typed().and_then(ChatDraft::picture);
         let brought = picture.map(PictureRow::key).zip(self.picture.as_ref());
         if kept == *was && brought.is_none() {
@@ -72,7 +77,14 @@ impl CoachAct for KeepChatDraft {
             Some(thread) => reading.thread(thread)?.is_none(),
             None => false,
         };
-        let named_elsewhere = reading.named_pictures(Some(&self.chat))?;
+
+        // Every message is read for the names, and this is asked at each letter: so only where a picture leaves.
+        let kept = self.kept(&was, is_gone);
+        let is_leaving = |held: &str| !kept.pictures().any(|picture| picture == held);
+        let named_elsewhere = match was.pictures().any(is_leaving) {
+            true => reading.named_pictures(Some(&self.chat))?,
+            false => BTreeSet::new(),
+        };
 
         Ok(self.decision(&was, is_gone, &named_elsewhere))
     }
