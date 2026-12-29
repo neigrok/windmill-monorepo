@@ -331,16 +331,17 @@ import XCTest
   // turns. Each case is told as it's done, so a walk that breaks off still counts.
   func testPassagesWithAStandstill() {
     echoes = true; echo = "to-14-45"
-    let holds = (asked["holds"] ?? "none,tapped,commit,sheet,late").split(separator: ",").map(String.init)
-    let sizes = (asked["sizes"] ?? "large-16,medium-16,medium-15,medium-16-below,large-16-below").split(separator: ",").map(String.init), all = [(true, String?.none), (false, nil), (false, "again"), (false, "anew")]
+    let holds = (asked["holds"] ?? "none,tapped,commit,sheet").split(separator: ",").map(String.init)
+    let sizes = (asked["sizes"] ?? "large-1-today,medium-1-today,large-16,medium-16,medium-15,medium-16-below,large-16-below").split(separator: ",").map(String.init), all = [(true, String?.none), (false, nil), (false, "foot"), (false, "anew")]
     for round in 0..<(Int(asked["rounds"] ?? "") ?? 2) {
       for turn in 0..<4 {
         let side = all[(round + turn) % 4]
         cure = side.1; passages = sizes.flatMap { size in holds.map { "\($0)-\(size)" } }.joined(separator: ",")
         opened(asked["days"] ?? "90", film: "none", restores: false, before: side.0)
         follows("\(round + 1)") { line in
-          guard let top = line.split(separator: " ").last.flatMap({ Double($0) }), line.hasPrefix("TAKE swipe") else { return }
-          self.fingers([[(CGPoint(x: 200, y: top + 12), 0.0), (CGPoint(x: 200, y: top + 160), 0.15)]])
+          guard let top = line.split(separator: " ").last.flatMap({ Double($0) }) else { return }
+          if line.hasPrefix("TAKE swipe") { self.fingers([[(CGPoint(x: 200, y: top + 12), 0.0), (CGPoint(x: 200, y: top + 160), 0.15)]]) }
+          if line.hasPrefix("TAKE raise") { self.fingers([[(CGPoint(x: 200, y: top + 12), 0.0), (CGPoint(x: 200, y: top - 280), 1.0), (CGPoint(x: 200, y: top - 282), 1.3)]]) }
         }
         app.terminate()
       }

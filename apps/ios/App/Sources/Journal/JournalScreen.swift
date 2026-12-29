@@ -113,7 +113,7 @@ struct JournalScreen: View {
         }
         .defaultScrollAnchor(model.compactAccountSheet ? .top : .bottom)
         .defaultScrollAnchor(.bottom, for: .alignment)
-        .contentMargins(.bottom, model.compactAccountSheet ? Self.compactSheetClearance : echoesVisible && model.echoes.sheetDay != nil ? echoSheetHeight : 0, for: .scrollContent)
+        .contentMargins(.bottom, model.compactAccountSheet ? Self.compactSheetClearance : echoesVisible && model.echoes.sheetDay != nil ? echoFoot : 0, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .background { JournalPalette.canvas.ignoresSafeArea() }
         .overlay { GeometryReader { geo in inkNotes(origin: geo.frame(in: .global).origin) } }
@@ -256,6 +256,9 @@ struct JournalScreen: View {
       arrived()
     }
   }
+
+  // What the sheet covers of the canvas. Told to sink, it stands lowered from then on, whatever was last measured of it.
+  var echoFoot: CGFloat { YearProbe.foot && echoDetent == JournalEchoSheet.lowered ? min(echoSheetHeight, JournalEchoSheet.loweredHeight) : echoSheetHeight }
 
   func validEchoDestination(_ destination: JournalEchoDestination) -> Bool {
     guard app.account != nil, echoNavigationAccount == app.account else { return false }

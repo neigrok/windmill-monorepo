@@ -384,8 +384,8 @@ nonisolated final class PageHeights: Sendable {
     guard !YearProbe.wrong.contains("wrong=arrives"), let way, let end = end(of: way, in: scroll) else { return false }
     let stands = scroll.contentOffset.y
     Passages.wayIs(end, way.ends, stands, phase)
-    if YearProbe.cured { return arrives(way, at: end, in: scroll) }
-    guard abs(end - stands) >= 1 || !way.glides && rolls && !YearProbe.wrong.contains("wrong=over") else { if !YearProbe.wrong.contains("wrong=goes") { self.way = nil }; return true }
+    if YearProbe.anew { return arrives(way, at: end, in: scroll) }
+    guard abs(end - stands) >= 1 || (way.glides ? YearProbe.foot && phase != .idle : rolls) && !YearProbe.wrong.contains("wrong=over") else { if !YearProbe.wrong.contains("wrong=goes") { self.way = nil }; return true }
 
     if way.ends.last != end { self.way?.ends.append(end) }
     guard !way.glides && !YearProbe.wrong.contains("wrong=cut") || !YearProbe.wrong.contains("wrong=last") && phase == .idle && way.ends.contains(where: { abs($0 - stands) < 1 }) else { return false }
@@ -394,7 +394,7 @@ nonisolated final class PageHeights: Sendable {
     return true
   }
 
-  // As `arrives(in:)`, with a candidate. A glide has arrived once SwiftUI has ended it: one aimed under a larger cover may roll over its place.
+  // As `arrives(in:)`, with the candidate `anew`. A glide has arrived once SwiftUI has ended it: one aimed under a larger cover may roll over its place.
   private func arrives(_ way: Way, at end: CGFloat, in scroll: UIScrollView) -> Bool {
     let stands = scroll.contentOffset.y
     if abs(end - stands) < 1, way.glides ? phase == .idle : !rolls {
@@ -407,7 +407,7 @@ nonisolated final class PageHeights: Sendable {
 
     if way.glides, let aimed = self.end(of: way, in: scroll, over: way.covered), !way.ends.contains(aimed) { self.way?.ends.append(aimed) }
     if way.ends.last != end { self.way?.ends.append(end) }
-    let rests = phase == .idle && way.ends.contains(where: { abs($0 - stands) < 1 }) && (!YearProbe.anew || scroll.adjustedContentInset.bottom == way.covered)
+    let rests = phase == .idle && way.ends.contains(where: { abs($0 - stands) < 1 }) && scroll.adjustedContentInset.bottom == way.covered
     guard !way.glides && !way.hasArrived || rests else { return false }
     YearProbe.cuts(scroll, way.glides)
     scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: end), animated: false)
@@ -435,7 +435,7 @@ nonisolated final class PageHeights: Sendable {
     if way.place == .today { return end(of: scroll) }
     guard let mark = places.mark, mark.place == way.place else { return nil }
 
-    let covered = scroll.adjustedContentInset, shows = YearProbe.cured ? max(0, scroll.bounds.height - covered.top - (foot ?? covered.bottom)) : scroll.bounds.height - covered.top - covered.bottom
+    let covered = scroll.adjustedContentInset, shows = YearProbe.anew ? max(0, scroll.bounds.height - covered.top - (foot ?? covered.bottom)) : scroll.bounds.height - covered.top - covered.bottom
     return reachable(JournalScreen.canvasTop + mark.top - covered.top + way.edge.y * (mark.bottom - mark.top - shows), in: scroll)
   }
 

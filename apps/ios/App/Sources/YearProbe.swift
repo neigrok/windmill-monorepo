@@ -19,7 +19,7 @@ import UIKit
   // Each looked up once, for the canvas asks them page by page.
   nonisolated static let before = value("before") != nil, late = value("late") != nil || wrong.contains("wrong=late"), newest = value("newest") != nil, oldkeys = value("oldkeys") != nil
   nonisolated static let wrong = ProcessInfo.processInfo.environment["WM_PROBE"] ?? ""
-  nonisolated static let filmed = value("film") != nil, anew = value("cure") == "anew" || wrong.contains("cure=anew"), cured = anew || value("cure") == "again" || wrong.contains("cure=again")
+  nonisolated static let filmed = value("film") != nil, anew = value("cure") == "anew" || wrong.contains("cure=anew"), foot = value("cure") == "foot" || wrong.contains("cure=foot")
   // A far place mounts all its pages at once, as before the pages that show came first.
   nonisolated static let allAtOnce = value("allatonce") != nil || wrong.contains("wrong=far")
   // The screen's own road to a place on the canvas.
@@ -131,7 +131,7 @@ import UIKit
       if way.count == 2 { aim = (first.text, "The passage of page \(back).") }
       let match = JournalEchoMatch(day: first.text, text: aim?.text ?? "Earlier page \(back).", isSelf: true, source: "typed", useful: false, occurrenceHint: 0)
       let both = [15, 16, 45].map { JournalEchoMatch(day: today.adding(days: -$0).text, text: "The passage of page \($0).", isSelf: true, source: "typed", useful: false, occurrenceHint: 0) }
-      let response = value("passages") != nil ? JournalEchoResponse(pages: [JournalEchoPage(day: today.adding(days: -14).text, matches: both)], pagesWritten: days, floorWaived: false, firstEchoEver: false) : JournalEchoResponse(pages: [JournalEchoPage(day: today.text, matches: [match])] + (value("echo") == "yes" ? [] : [JournalEchoPage(day: today.adding(days: -(way.first ?? 1)).text, matches: [match])]), pagesWritten: days, floorWaived: false, firstEchoEver: false)
+      let response = value("passages") != nil ? JournalEchoResponse(pages: [JournalEchoPage(day: today.text, matches: [JournalEchoMatch(day: today.adding(days: -1).text, text: "The passage of page 1.", isSelf: true, source: "typed", useful: false, occurrenceHint: 0)]), JournalEchoPage(day: today.adding(days: -14).text, matches: both)], pagesWritten: days, floorWaived: false, firstEchoEver: false) : JournalEchoResponse(pages: [JournalEchoPage(day: today.text, matches: [match])] + (value("echo") == "yes" ? [] : [JournalEchoPage(day: today.adding(days: -(way.first ?? 1)).text, matches: [match])]), pagesWritten: days, floorWaived: false, firstEchoEver: false)
       model.journal.echoes = JournalEchoes(service: JournalEchoFixtureService(response: response), preferences: model.preferences, telemetry: model.telemetry)
       model.refresh()
       say("ECHO \(today.text) \(first.text)")
@@ -889,6 +889,8 @@ nonisolated enum Asked {
     for frame in frames { furthest = max(furthest, way * frame); back = max(back, furthest - way * frame) }
     return Int(back)
   }
+  // The longest way the canvas went from one frame to the next.
+  static func leap() -> Int { Int(zip(frames, frames.dropFirst()).map { abs($1 - $0) }.max() ?? 0) }
   static var run: (maker: String, begins: Int, ends: Int, from: CGFloat, to: CGFloat, steps: Int)?
   static func through() {
     guard let run else { return }
@@ -994,14 +996,14 @@ nonisolated enum Asked {
 
   static func run(_ asked: String) {
     guard let app = YearProbe.app else { return }
-    let side = YearProbe.before ? "1.0" : YearProbe.anew ? "anew" : YearProbe.cured ? "again" : "ours", echoes = app.journal.echoes, trigger = app.journal.today.adding(days: -14).text
+    let side = YearProbe.before ? "1.0" : YearProbe.anew ? "anew" : YearProbe.foot ? "foot" : "ours", echoes = app.journal.echoes, trigger = app.journal.today.adding(days: -14).text, today = app.journal.today.text
     Task {
       for _ in 0..<100 where echoes.pages[trigger] == nil { try? await Task.sleep(for: .milliseconds(100)) }
       watch()
       YearProbe.say("AIM \(side) at the start: \(made()); \(home())")
       let takers = asked.hasPrefix("taker"), named = asked.split(separator: ",").map(String.init)
       let cases = takers ? ["nobody mid", "nobody rest", "finger mid", "finger rest", "clock mid", "clock rest", "tap low", "voice mid", "voice rest"] : named
-      for one in cases { await opens(one, side, echoes, trigger, takers) }
+      for one in cases { await opens(one, side, echoes, one.hasSuffix("today") ? today : trigger, takers) }
       YearProbe.say("AIMS END")
     }
   }
@@ -1013,7 +1015,8 @@ nonisolated enum Asked {
     guard let scroll, let match = echoes.pages[trigger]?.matches.first(where: { $0.text.contains("page \(page).") }) else { return YearProbe.say("AIM \(side) \(one): NO MATCH") }
     let aim = (day: match.day, text: match.text), is14 = LocalDay(trigger)
     from = 0
-    YearProbe.bring?(is14, .center, nil); try? await Task.sleep(for: .milliseconds(1_500))
+    if one.hasSuffix("today") { YearProbe.bring?(nil, .bottom, nil) } else { YearProbe.bring?(is14, .center, nil) }
+    try? await Task.sleep(for: .milliseconds(1_500))
     detent?(.medium); echoes.open(trigger); try? await Task.sleep(for: .milliseconds(1_800))
     if parts[1] == "large" { detent?(.large); try? await Task.sleep(for: .milliseconds(1_500)) }
     // The canvas above the passage, as somebody leaves it who has read on over the sheet: the way leads down.
@@ -1024,7 +1027,7 @@ nonisolated enum Asked {
     note("Open, \(foot), the canvas at \(Int(last)), \(stands(aim))")
     frames = [scroll.contentOffset.y]
     Task { await Ticks.run { frames.append(scroll.contentOffset.y); return from > 0 } }
-    let isLow = parts[1] == "low", late = takers ? isLow ? 0 : 5_000 : parts[0] == "late" ? 700 : 0
+    let isLow = parts[1] == "low", late = takers ? isLow || YearProbe.foot ? 0 : 5_000 : parts[0] == "late" ? 700 : 0
     glide = takers && parts[1] != "rest" ? 3 : 0.35; limit = takers ? 900 : 60
     if echoes.walk(from: trigger, to: match) {
       if late == 0 { detent?(JournalEchoSheet.lowered) }
@@ -1048,12 +1051,24 @@ nonisolated enum Asked {
     }
     try? await Task.sleep(for: .milliseconds(3_000))
     let rest = scroll.contentOffset.y
-    YearProbe.say("AIM \(side) \(one): \(stands(aim)); at rest \(made()); the sheet from \(Int(sheetTop())); turned back \(back()); led from \(Int(frames.first ?? 0)) to \(Int(rest))")
+    YearProbe.say("AIM \(side) \(one): \(stands(aim)); at rest \(made()); the sheet from \(Int(sheetTop())); turned back \(back()), at most \(leap()) in a frame; led from \(Int(frames.first ?? 0)) to \(Int(rest))")
     through(); glide = 0.35; limit = 60
     for event in events { YearProbe.say("AIM| \(side) \(one) | \(event)") }
     from = 0
 
-    if parts[0] == "none", !takers {
+    // A finger draws the lowered sheet up: what the foot does while the sheet's top is on its way.
+    if parts[0] == "none", !takers, page == 15 {
+      let stood = scroll.contentOffset.y, until = YearProbe.now() + 3_500, began = YearProbe.now()
+      var tops: [Int] = [], foots: [String] = [], foot = -1
+      Task { await Ticks.run {
+        let top = Int(sheetTop()), covers = Int(scroll.contentInset.bottom)
+        if tops.last != top { tops.append(top) }
+        if covers != foot { foot = covers; foots.append("\(covers) at \(Int(YearProbe.now() - began)) ms, the top at \(top), the canvas moved \(Int(scroll.contentOffset.y - stood))") }
+        return YearProbe.now() < until
+      } }
+      YearProbe.say("TAKE raise \(Int(sheetTop()))"); try? await Task.sleep(for: .milliseconds(4_000))
+      YearProbe.say("AIM \(side) \(one): RAISED by a finger, the sheet's top at \(tops.count) heights from \(tops.first ?? 0) to \(tops.last ?? 0); the foot \(foots.joined(separator: "; "))")
+    } else if parts[0] == "none", !takers {
       let stood = scroll.contentOffset.y
       YearProbe.say("TAKE swipe \(Int(sheetTop()))"); try? await Task.sleep(for: .milliseconds(4_000))
       YearProbe.say("AIM \(side) \(one): SWIPED away the sheet, \(echoes.sheetDay == nil ? "gone" : "STILL THERE"), the canvas moves \(Int(scroll.contentOffset.y - stood)), then \(stands(aim)); \(made())")
