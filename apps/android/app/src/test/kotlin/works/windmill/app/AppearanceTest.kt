@@ -63,6 +63,7 @@ class AppearanceTest {
     fun `the clock and the next splash are as light as the app, whatever the phone turns to`() =
         runEmptyComposeUiTest {
             phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+            waitUntil { (phone.get().application as WindmillApplication).remembered.firstPage != null }
             assertEquals(listOf(true, false, UiModeManager.MODE_NIGHT_AUTO), aroundTheApp())
 
             tap(Shell.string.skip)

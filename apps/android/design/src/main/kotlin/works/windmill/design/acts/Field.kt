@@ -61,7 +61,7 @@ fun Field(
 
 // The one neutral fill, without a line under it, in every state: a mistake is said by its words and its symbol.
 @Composable
-private fun fieldColours(): TextFieldColors {
+internal fun fieldColours(): TextFieldColors {
     val ground = MaterialTheme.colorScheme.secondaryContainer
     val ink = MaterialTheme.colorScheme.onSurface
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant

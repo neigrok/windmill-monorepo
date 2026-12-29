@@ -1,5 +1,7 @@
+use std::collections::BTreeSet;
+
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{GestureId, ScopeRef};
+use sync_core::id::{GestureId, ProductName, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::receipt::EffectReceipt;
@@ -7,7 +9,7 @@ use sync_core::seq::Seq;
 
 use crate::errors::BodyError;
 use crate::model::outbox_entry::LocalId;
-use crate::model::undo::{JournaledRow, KeptRecord, Target, UndoRecipe};
+use crate::model::undo::{JournaledRow, KeptRecord, Target, UndoRecipe, WrittenRecords};
 use crate::store::body::{Body, Members};
 use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, SearchKey, Table};
@@ -44,6 +46,14 @@ impl Preimage {
 
     pub fn target(&self) -> &Target {
         &self.target
+    }
+
+    // One read before its replica held an epoch belongs to the epoch the replica then took.
+    pub fn bound_to(self, held: Option<&str>) -> Self {
+        Self {
+            epoch: self.epoch.or_else(|| held.map(Box::from)),
+            ..self
+        }
     }
 
     pub fn to_json(&self) -> Json {
@@ -173,6 +183,49 @@ impl ActSource {
         &self.preimages
     }
 
+    // What the server accepted of it, under any epoch.
+    pub fn accepted_effects(&self) -> impl Iterator<Item = &EffectReceipt> {
+        self.attempts.iter().flat_map(|attempt| attempt.accepted_effects.iter().flatten())
+    }
+
+    // The source without the fields of records written since by whoever it did not read: nothing of them can be put back, nor written back.
+    pub fn giving_up(self, written: &WrittenRecords) -> Self {
+        let recipes = self.recipes.into_iter();
+        let mut preimages = self.preimages;
+        let mut written_values = self.written;
+        preimages.retain(|preimage| !written.holds(preimage.target.record()));
+        written_values.retain(|value| !written.holds(value.target.record()));
+
+        Self {
+            recipes: recipes.filter_map(|recipe| recipe.giving_up(written)).collect(),
+            preimages,
+            written: written_values,
+            ..self
+        }
+    }
+
+    pub fn bound_to(self, held: Option<&str>) -> Self {
+        let preimages = self.preimages.into_iter().map(|preimage| preimage.bound_to(held));
+        Self {
+            preimages: preimages.collect(),
+            ..self
+        }
+    }
+
+    // The source under another epoch of its server, which proves nothing of an earlier one's answers. One still queued goes again and earns its own; one that is not has lost its history with them.
+    pub fn in_epoch(self, epoch: &str, queued: bool) -> Self {
+        let mut attempts = self.attempts;
+        let accepted = |attempt: &Attempt| !attempt.refused && *attempt.epoch != *epoch;
+        let lost = !queued && attempts.iter().any(accepted);
+        attempts.retain(|attempt| *attempt.epoch == *epoch);
+
+        Self {
+            attempts,
+            unavailable: self.unavailable || lost,
+            ..self
+        }
+    }
+
     pub fn to_json(&self) -> Json {
         let recipes = self.recipes.iter().map(UndoRecipe::to_json);
         let preimages = self.preimages.iter().map(Preimage::to_json);
@@ -231,6 +284,11 @@ impl ReversibleAct {
         &self.handle
     }
 
+    // The act in another replica's journal, under the id it was made with.
+    pub fn moved_to(self, handle: Handle) -> Self {
+        Self { handle, ..self }
+    }
+
     pub fn act_id(&self) -> &GestureId {
         &self.act_id
     }
@@ -243,6 +301,49 @@ impl ReversibleAct {
     // The device rows the act wrote, each as it read before and as the act left it; none of an act that wrote none.
     pub fn local(&self) -> &[JournaledRow] {
         self.local.as_deref().unwrap_or_default()
+    }
+
+    // The act without what it wrote of a product, once that product's work is discarded; none where no source of it is left.
+    pub fn without_product(self, registry: &Registry, product: &ProductName) -> Option<Self> {
+        let mut sources = self.sources;
+        sources.retain(|source| !registry.owns(product, &source.origin_scope));
+        if sources.is_empty() {
+            return None;
+        }
+
+        let local = self.local.map(|rows| JournaledRow::without_product(rows, product));
+        Some(Self {
+            sources,
+            local,
+            ..self
+        })
+    }
+
+    pub fn giving_up(self, written: &WrittenRecords) -> Self {
+        let sources = self.sources.into_iter().map(|source| source.giving_up(written));
+        Self {
+            sources: sources.collect(),
+            ..self
+        }
+    }
+
+    pub fn bound_to(self, held: Option<&str>) -> Self {
+        let sources = self.sources.into_iter().map(|source| source.bound_to(held));
+        Self {
+            sources: sources.collect(),
+            ..self
+        }
+    }
+
+    pub fn in_epoch(self, epoch: &str, queued: &BTreeSet<String>) -> Self {
+        let sources = self.sources.into_iter().map(|source| {
+            let is_queued = queued.contains(&source.local_id.text());
+            source.in_epoch(epoch, is_queued)
+        });
+        Self {
+            sources: sources.collect(),
+            ..self
+        }
     }
 
     // One source for each segment of the act that left an entry.
@@ -288,8 +389,8 @@ impl Stored for ReversibleAct {
             search_keys.push(SearchKey::preimage(
                 &self.handle,
                 record.scope(),
-                record.type_name(),
-                record.id(),
+                record.name().type_name(),
+                record.name().id(),
             ));
         }
         search_keys.sort();

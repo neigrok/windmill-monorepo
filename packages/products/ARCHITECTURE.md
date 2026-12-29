@@ -91,7 +91,8 @@ Outside its tests it depends only on `sha2`, a pure hash with no I/O.
   else the marks of steps opening no followed roadmap and a complete mark on each step whose roadmap is complete,
   as C++ `EngineReadModels` derives them, beside each loaded subtree's counts), `activity` (`ActivityAsk`, the
   feed's `since` and `limit`, and `ActivityEvent`, a row told by the roadmap as it stands now: a one-deed row in its
-  own sentence, a row of several summed by verb, C++ `ActivityFeed`'s words), `guides`, `legend` (with the hue a roadmap wears most), `search` and
+  own sentence, a row of several summed by verb, C++ `ActivityFeed`'s words), `guides`, `legend` (with the hue a roadmap wears most), `search` (by a `LetterFolding`: the server's folds ASCII
+  letters, Coach's on a device every letter) and
   `diagnostics` (a roadmap's `GraphFaults`, the cycles and broken edges a write can bring in, inside its
   `Diagnostics`, and its pointers'). Their results, caps and orders are those
   roadmap had in C++; each cap is a constant of the type whose rule it bounds. `head`'s
@@ -105,7 +106,11 @@ Outside its tests it depends only on `sha2`, a pure hash with no I/O.
   `TreeRead` is one roadmap as its caller reads it, what each step opens to him decided there; `summaries` lists
   an owner's top-level roadmaps from their dates; `share`'s `SharedRoadmap` is what a roadmap's share page tells
   anyone with its link (its title, present steps, forks and `Lineage`, the source named only as `Source` names it),
-  none where that reader may not read it or it does not stand.
+  none where that reader may not read it or it does not stand. `effects` tells before an act what it would do: whether
+  steps are all that a roadmap starts with, what follows them, what a new step waits for, and where steps brought in land.
+- **Written plans** (`written_plan/`): a copied text or a file read as steps by the grammar every client keeps, which
+  cannot fail: `WrittenPlan` is the reading, `Planting` a roadmap of its own, `Graft` the steps as they go into one that
+  stands, and `Placement` the order they are written in. The device's crates ask it; no service does.
 - **Branches** (`branches.rs`): the owner's tree records, held and read as branches: where a subtree hangs, its
   root, the alive subtrees under a roadmap and under a step (each seat mapped to its live trees), and how deep a
   subtree sits; `with_writes` lands a gesture's tree writes and indexes them again. The account holds one, and the
@@ -207,7 +212,7 @@ Outside its tests it depends only on `sha2`, a pure hash with no I/O.
 ## `product_gym`
 
 Specified in [gym-service.md](../../docs/foundation/gym-service.md) §5. It names no register stamp. Outside its tests it depends only on `unicode-normalization`, by which a name or a note is
-composed before it is kept, as every client composes it.
+composed before it is kept, as every client composes it, and by which names are put in order.
 
 - **Records** (`workout.rs`, `routine.rs`, `movement.rs`, `proposal.rs`, `note.rs`, `body.rs`, `coach.rs`,
   `plan.rs`): each with private fields, getters, and `with_*` methods for what may change. `LoggedWorkout` is a
@@ -219,9 +224,15 @@ composed before it is kept, as every client composes it.
   proposal changes line by line, built from two documents, and the one place its document and change count are read
   back. `Proposal<I>` is what a routine's proposal and a workout's share: its diff, its source, the revision it was
   made over and its state, with the one ladder from pending to applied, dismissed or superseded.
+- **The plan of an open workout** (`plan_edit.rs`): `PlanRevision` takes a lifter's `PlanEdit`s one after another and
+  answers the plan they make, or the first rule one breaks. A line no edit touched stands as it was frozen.
+  `PlanEdit::retargeted` is what leads a line from what it asks to what a form was left asking, its rest included.
 - **Values** (`values.rs`, `ids.rs`, `time.rs`): built only within their bounds, each bound a constant of its type.
   A load is the exception: a record may hold one from before today's bounds, so records carry `HeldLoad`, and only
   `HeldLoad::entered` makes the `Load` a write is judged by. `Held` does the same for a message's calls and receipt.
+- **The order of names** (`collation.rs`): `CollationKey` puts names in the order every client lists them, by their letters,
+  then their accents, then small letters before capitals. A test holds the Unicode version it was checked with.
+- **The ladder of a load** (`ladder.rs`): `LoadLadder` is the four steps beside a load on the rack, two down and two up.
 - **Movements** (`movement.rs`): `Seeds` comes in as a value; `Movements` resolves an id to a `Movement`, a seed or
   the account's own with its override laid over it.
 - **Intent** (`intent.rs`): one intent as the rules read it. `Write<R>` is a record created, changed or ended;
@@ -234,7 +245,7 @@ composed before it is kept, as every client composes it.
   left it. `entered_lines.rs` judges the lines a routine or a plan did not hold before.
 - **Commands** (`commands/`): one file for each. A command takes what it names as `Named` and answers `Changes`;
   a start answers which workout it began or joined as well. Those a tool's write makes (`create_routine`, `save_note`,
-  `propose_routine`, `log_sets` and their like) answer the record to create, or that it stands already.
+  `propose_routine`, `propose_workout`, `log_sets` and their like) answer the record to create, or that it stands already.
 - **Changes** (`changes.rs`): what a rule or a command decided, in order. Outcomes merge in that order, and the
   binding turns each change into the registers its name says.
 - **Refusals** (`errors.rs`): one variant for each decision, worded from the values that made it; `code` is the word
@@ -242,7 +253,11 @@ composed before it is kept, as every client composes it.
 - **Reads** (`reads/`): what a person or an agent is told of the log, each from the workouts it is given: the last
   time, a movement's record and progress, a workout's review, the statistics, the log's rows, the history with its
   totals and facets, and the receipt of what a read covered. `Standing` holds the bests of every movement up to a
-  point in the log and takes the next workout, so a page of the log is one walk whatever its length.
+  point in the log and takes the next workout, so a page of the log is one walk whatever its length. `Prefill` is what the
+  next set of a movement starts from, and `PlanChanges` what a workout changed in its plan and whether its routine may
+  take it; a phone reads both. `Conversation` is what a question carries of what was said before it.
+- **A turn's calls** (`coach_calls.rs`): `TurnCalls` is what Coach did in one turn. It gives a call its place, which its
+  record's id is seeded from, records a call within the room of its message, and makes the receipt of them all.
 
 ## `product_journal`
 
@@ -288,10 +303,12 @@ nobody claims fails.
   `sync/corpus/derive/slug.json` through `Roadmap::derived_step_id`; every case of `roadmap-link-urls.json` through
   `Links::shown_url` and of `roadmap-addresses.json` through `AppOrigin`; and `BornLegend::genesis` against the
   `DEFAULT_KINDS` of `genesis.js`.
+  Beside them, of the devices' files: `effects.json`, and the plans of `api-contract/roadmap/plan` that are read, where
+  each test names what it leaves out.
 - **Journal:** the 42 cases of [values.json](../api-contract/journal/domain/values.json) on a page and the first run. Its
   other 29 are of Talk's mark, a row of a device's store that the engine judges, and the corpus's other files wait by name.
-- **Gym:** the server's cases of [training-reads.json](../api-contract/gym/domain/training-reads.json), and Coach's types
-  against `coach-message.schema.json`. Loads are compared exactly, so a decoder must read a JSON number to the nearest
+- **Gym:** the server's cases of [training-reads.json](../api-contract/gym/domain/training-reads.json), the ladder of
+  [units.json](../api-contract/gym/domain/units.json), and Coach's types against `coach-message.schema.json`. Loads are compared exactly, so a decoder must read a JSON number to the nearest
   `f64`: `serde_json` does so only with its `float_roundtrip` feature. That a door answers the same shape is proven at
   the door.
 

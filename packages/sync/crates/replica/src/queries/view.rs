@@ -1,10 +1,9 @@
 use sync_core::declarations::registry::Registry;
-use sync_core::id::ScopeRef;
 use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
 use crate::model::replica_meta::Replicas;
-use crate::queries::arguments::{ScopeNames, ScopePart, ScopeType};
+use crate::queries::arguments::ScopePart;
 use crate::queries::basis::{Basis, BasisPart};
 use crate::queries::typed_query::TypedQuery;
 use crate::queue::ending::Ending;
@@ -26,6 +25,10 @@ impl ViewQuery {
         Self { of, kind }
     }
 
+    pub fn of(&self) -> &ScopePart {
+        &self.of
+    }
+
     // The arguments of the corpus's step, the scope and whether the held entries are drawn, which ask for every record. With `names`, each a type and an id, the records named are asked for and no other is loaded; with `type`, the records of that type, by the one range their rows are.
     pub fn decode(registry: &Registry, args: &Json) -> Result<Self, FrameFault> {
         let read = ["names", "scope", "type", "withHeld"];
@@ -38,21 +41,7 @@ impl ViewQuery {
             Some(false) => ViewKind::Stored,
             None => return Err(FrameFault::shape("args.withHeld", "true or false")),
         };
-        let of = match (members.get("names"), members.get("type")) {
-            (None, None) => {
-                let scope = members.get("scope").and_then(Json::as_str);
-                let scope = scope.and_then(|scope| ScopeRef::new(scope).ok());
-                ScopePart::Whole(scope.ok_or(FrameFault::shape("args.scope", "a scope"))?)
-            }
-            (None, Some(_)) => ScopePart::OneType(ScopeType::decode(registry, members)?),
-            (Some(_), None) => ScopePart::Named(ScopeNames::decode(members)?),
-            (Some(_), Some(_)) => {
-                return Err(FrameFault::shape(
-                    "args",
-                    "the names of records or one type, and not both",
-                ));
-            }
-        };
+        let of = ScopePart::decode(registry, members)?;
 
         Ok(Self::new(of, kind))
     }

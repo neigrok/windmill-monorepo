@@ -3,6 +3,7 @@ package works.windmill.journal
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -25,7 +26,7 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
         private set
 
     // Why the words are not kept, until a save of them is made.
-    var trouble by mutableStateOf<Trouble?>(null)
+    var trouble by mutableStateOf(fullness(tonight.page.words))
         private set
 
     var words = tonight.page.words
@@ -81,7 +82,10 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
         if (next.isNotBlank()) offersHint = false
         this.composing = composing
 
-        if (!unsaved) stopWaitingToSave()
+        if (!unsaved) {
+            stopWaitingToSave()
+            trouble = fullness(words)
+        }
         if (unsaved && changed) {
             pause?.cancel()
             pause = saveAfter(PAUSE)
@@ -93,6 +97,15 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
     fun arrived(page: DayPage) {
         waiting = page
         takeWaiting()
+    }
+
+    // The store has changed by itself. The day on the page stays, and so does one that waits for it.
+    fun readAgain(read: (LocalDate) -> String) {
+        val awaited = waiting
+        val day = (awaited ?: given).day
+        if (awaited == null && read(day) == over) return
+
+        arrived(DayPage(day, read(day)))
     }
 
     // At once: the keyboard left, the app goes to the back, or a person asked to try again.
@@ -121,8 +134,8 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
                 // Whatever waited for this day was read before the save, and lacks it.
                 if (waiting == null || waiting?.day == sent.day) waiting = DayPage(sent.day, saved.words)
             }
-            Saved.Full -> trouble = Trouble.PageFull
-            Saved.NotWritten -> trouble = Trouble.NotWritten
+            Saved.Full -> trouble = Trouble.PageFull.takeIf { unsaved }
+            Saved.NotWritten -> trouble = Trouble.NotWritten.takeIf { unsaved }
         }
 
         val due = dueAfterSaving
@@ -139,9 +152,13 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
         words = page.words
         over = page.words
         if (page.words.isNotBlank()) offersHint = false
+        trouble = fullness(page.words)
         given = page
         field?.put(page.words)
     }
+
+    // Words that the account refused stay on their page, which can be longer with them than any that is saved.
+    private fun fullness(words: String) = Trouble.PageFull.takeIf { utf8Bytes(words) > pages.maxBytes }
 
     private fun saveAfter(wait: Duration) = scope.launch {
         delay(wait)
@@ -158,7 +175,8 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
     // The note of a journal that nobody has written in, and the room it keeps until the first writing ends.
     enum class FirstOpen { NoteStands, Written, Over }
 
-    enum class Trouble { PageFull, NotWritten }
+    // `NotBackedUp`: they are kept here and the account did not take them, which the journal knows and no save tells.
+    enum class Trouble { PageFull, NotWritten, NotBackedUp }
 
     private companion object {
         val PAUSE = 600.milliseconds

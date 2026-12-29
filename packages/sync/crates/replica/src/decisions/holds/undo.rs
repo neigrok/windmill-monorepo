@@ -10,7 +10,7 @@ use crate::model::device_row::DeviceRow;
 use crate::model::outbox_entry::{EndedEntry, EntryOutcome, IntentEvent, LocalId};
 use crate::model::replica_meta::Replicas;
 use crate::model::reversible_act::ReversibleAct;
-use crate::outcome::{Decided, DecidedAnswer, StoreChange};
+use crate::outcome::{Decided, DecidedAnswer, StoreChange, Telemetry};
 use crate::queue::dependents::Fold;
 use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
@@ -21,7 +21,7 @@ use crate::store::selection::KeySet;
 use crate::store::slice::{Found, SliceReader};
 
 // A gesture is taken back while every entry of it is still held: its entries end, what depends on them is folded silently, and the device rows its act journaled go back.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Undo {
     gesture: GestureId,
 }
@@ -125,15 +125,17 @@ impl Undo {
             change = change.with_record(scope, name);
         }
 
-        // A journaled row goes back to what it read before the act only where it still reads what the act left: a row written since is its writer's.
+        // A journaled row goes back to what it read before the act only where it still reads what the act left: a row written since is its writer's, and one whose bytes are no value reads nothing.
         let mut deleted_rows = BTreeSet::new();
         for (row, found) in journaled.iter().zip(rows) {
             let reads = match found {
-                Found::Body(body) => DeviceRow::read(body, &[], registry)?.value().clone(),
-                Found::Absent => Json::Null,
+                Found::Body(body) => {
+                    DeviceRow::legible(body, registry)?.map(|row| row.value().clone())
+                }
+                Found::Absent => Some(Json::Null),
                 Found::Lacking => unreachable!("a lacking key ended the evaluation above"),
             };
-            if reads != *row.written() {
+            if reads.as_ref() != Some(row.written()) {
                 continue;
             }
 
@@ -155,6 +157,7 @@ impl Undo {
             batch.delete(KeySet::keys(deleted_rows));
         }
 
-        Ok(Decided::new().with_change(change).with_answer(DecidedAnswer::Done(true)))
+        let undone = Decided::new().with_change(change).with_answer(DecidedAnswer::Done(true));
+        Ok(undone.with_telemetry(Telemetry::settled(&ended_slots.settled())))
     }
 }

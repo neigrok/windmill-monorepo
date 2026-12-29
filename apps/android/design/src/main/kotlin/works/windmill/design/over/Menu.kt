@@ -5,11 +5,16 @@ import androidx.annotation.DrawableRes
 import androidx.collection.intListOf
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
@@ -21,12 +26,18 @@ import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -36,6 +47,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import works.windmill.design.R
+import works.windmill.design.theme.RESTING
 import works.windmill.design.theme.Space
 
 // Opens under what stands around it: a title, three dots, a row held. The choices of a row open under its end.
@@ -62,8 +74,10 @@ fun Menu(
             shapes = MenuDefaults.groupShapes(MaterialTheme.shapes.medium, MaterialTheme.shapes.medium),
             containerColor = MaterialTheme.colorScheme.surfaceContainer,
             contentPadding = PaddingValues(vertical = Space.hair),
-            content = items,
-        )
+        ) {
+            // One that is longer than the window scrolls.
+            Column(Modifier.verticalScroll(rememberScrollState()), content = items)
+        }
     }
 }
 
@@ -96,7 +110,7 @@ private object OverTheWholeWindow : PopupPositionProvider {
     ) = IntOffset.Zero
 }
 
-// Something to do. What destroys stands last, after a MenuDivider where the menu is long.
+// Something to do. Its symbol may have a colour of its own, where the choice is a colour. What destroys stands last, after a MenuDivider where the menu is long.
 @Composable
 fun MenuItem(
     words: String,
@@ -104,6 +118,8 @@ fun MenuItem(
     @DrawableRes symbol: Int? = null,
     line: String? = null,
     destroys: Boolean = false,
+    enabled: Boolean = true,
+    tint: Color = Color.Unspecified,
 ) {
     val ink = if (destroys) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
 
@@ -111,14 +127,21 @@ fun MenuItem(
         onClick = onClick,
         text = { Label(words) },
         shape = MaterialTheme.shapes.small,
+        modifier = Modifier.alpha(if (enabled) 1f else RESTING),
+        enabled = enabled,
         leadingIcon = symbol?.let { { Icon(painterResource(it), contentDescription = null) } },
         supportingText = line?.let { { Line(it) } },
-        colors = MenuDefaults.itemColors(textColor = ink, leadingIconColor = ink),
+        colors = MenuDefaults.itemColors(
+            textColor = ink,
+            leadingIconColor = tint.takeOrElse { ink },
+            disabledTextColor = ink,
+            disabledLeadingIconColor = ink,
+        ),
         contentPadding = itemPadding(line),
     )
 }
 
-// One of several, of which one holds. It is lit and ticked, so that colour never says it alone.
+// One of several, of which one holds. It is lit and ticked, so that colour never says it alone, and a long menu opens on it.
 @Composable
 fun MenuChoice(
     words: String,
@@ -126,13 +149,18 @@ fun MenuChoice(
     onClick: () -> Unit,
     @DrawableRes symbol: Int? = null,
     line: String? = null,
+    tint: Color = Color.Unspecified,
 ) {
     val ink = MaterialTheme.colorScheme.onSurface
     val shape = MaterialTheme.shapes.small
+    val place = remember { BringIntoViewRequester() }
+
+    LaunchedEffect(Unit) { if (chosen) place.bringIntoView() }
 
     SelectableDropdownMenuItem(
         selected = chosen,
         onClick = onClick,
+        modifier = Modifier.bringIntoViewRequester(place),
         text = { Label(words) },
         shapes = MenuDefaults.itemShapes(shape, shape),
         leadingIcon = symbol?.let { { Icon(painterResource(it), contentDescription = null) } },
@@ -140,14 +168,25 @@ fun MenuChoice(
         supportingText = line?.let { { Line(it) } },
         colors = MenuDefaults.selectableItemColors(
             textColor = ink,
-            leadingIconColor = ink,
+            leadingIconColor = tint.takeOrElse { ink },
             containerColor = Color.Transparent,
             selectedTextColor = ink,
-            selectedLeadingIconColor = ink,
+            selectedLeadingIconColor = tint.takeOrElse { ink },
             selectedTrailingContentColor = ink,
             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
         ),
         contentPadding = itemPadding(line),
+    )
+}
+
+// What the choices beneath it are about.
+@Composable
+fun MenuHead(words: String) {
+    Text(
+        words,
+        modifier = Modifier.padding(horizontal = Space.side, vertical = Space.line).semantics { heading() },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.labelLarge,
     )
 }
 

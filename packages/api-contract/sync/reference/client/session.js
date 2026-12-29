@@ -48,10 +48,9 @@ export function hearSession(device, ctx, read, since = knownSession(device)) {
 }
 
 // Sign-in for the session `session`, as the account it is of. A store that no longer holds that session binds nothing
-// and answers `superseded`; one bound to the account already is complete. Where the sign-in `asks` nothing more, work that
-// changed since its answers joins the account whole. The browser keeps no `pendingSignIn`: each read of the account asks
-// again.
-export function signInBySession(device, ctx, { session, holdsRecords, decisions, counted, asks = true }) {
+// and answers `superseded`; one bound to the account already is complete. The browser keeps no `pendingSignIn`: each read of
+// the account asks again.
+export function signInBySession(device, ctx, { session, ...given }) {
   if (!holdsSession(device, session)) return { complete: false, superseded: true };
   if (device.meta.signOut) throw new TransitionError('a sign-out is open');
   const { account } = device.meta.session;
@@ -59,8 +58,7 @@ export function signInBySession(device, ctx, { session, holdsRecords, decisions,
   if (state === 'bound' && bound !== account) throw new TransitionError('another account is bound');
   if (state === 'bound') return { complete: true, due: [] };
 
-  const answered = signIn(device, ctx, { account, holdsRecords, decisions, counted });
-  const result = answered.complete || asks ? answered : signIn(device, ctx, { account, holdsRecords: {} });
+  const result = signIn(device, ctx, { account, ...given });
   delete device.meta.pendingSignIn;
   markCleared(device, ctx);
   return result;

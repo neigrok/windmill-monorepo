@@ -136,11 +136,32 @@ export function signInQuestions(device, ctx, holdsRecords) {
   });
 }
 
+// A sign-in as `account` begins, before any service is asked (§7.10 One account change over the iPhone's stores): the store
+// remembers whose it is, so a start resumes it, and nothing else changes. The account signed in already signs in again,
+// which ends its pause (§8.2). Another's signs out first, and none begins while a sign-out is open.
+export function beginSignIn(device, account) {
+  if (device.meta.signOut) throw new TransitionError('a sign-out is open');
+  const { meta } = device.activeReplica;
+  if (meta.state === 'bound' && meta.account !== account) throw new TransitionError('another account is bound');
+
+  if (meta.state === 'bound') meta.authPaused = false;
+  else device.meta.pendingSignIn = { account };
+}
+
+// What a sign-in would ask of a store nobody is signed in to (`signInQuestions`), which binds nothing and remembers
+// nothing: over several stores one question is put for all of them before any binds.
+export function askSignIn(device, ctx, holdsRecords) {
+  if (device.meta.signOut) throw new TransitionError('a sign-out is open');
+  if (device.activeReplica.meta.state === 'bound') throw new TransitionError('an account is bound');
+  return { complete: false, due: signInQuestions(device, ctx, holdsRecords) };
+}
+
 // Sign-in as `account`, after a hello whose holdsRecords is given. `decisions[product]` is 'add' or
 // 'discard', answering the question whose entry ids and device-work bytes `counted[product]` pins.
-// An incomplete sign-in changes nothing past the release of holds; changed work is asked again. No sign-in
-// passes an open sign-out (§2.5 A shared store): it ends first, by its finish or its Cancel.
-export function signIn(device, ctx, { account, holdsRecords, decisions = {}, counted = {} }) {
+// An incomplete sign-in changes nothing past the release of holds; changed work is asked again. One that `asks` nothing
+// more waits for nobody: work its answers do not cover joins the account whole, what was answered Discard with it. No
+// sign-in passes an open sign-out (§2.5 A shared store): it ends first, by its finish or its Cancel.
+export function signIn(device, ctx, { account, holdsRecords, decisions = {}, counted = {}, asks = true }) {
   if (device.meta.signOut) throw new TransitionError('a sign-out is open');
   const { registry } = ctx;
   const previous = device.activeReplica?.id;
@@ -149,6 +170,7 @@ export function signIn(device, ctx, { account, holdsRecords, decisions = {}, cou
   const answered = (decision) => (decisions[decision.product] === 'add' || decisions[decision.product] === 'discard')
     && sameCounted(counted[decision.product], decision.counted);
   if (!due.every(answered)) {
+    if (!asks) return signIn(device, ctx, { account, holdsRecords: {} });
     device.meta.pendingSignIn = { account };
     return { complete: false, due };
   }

@@ -5,12 +5,12 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 
 | Module | What it holds |
 |---|---|
-| `core` | the Rust library for a phone and the Kotlin it is called through, both made by the build; nothing is written by hand |
+| `core` | the Rust library for a phone and the Kotlin it is called through, both made by the build. By hand only `Library`, through which whoever may call first brings it in: two threads that begin with JNA at once can wait for each other without end |
 | `design` | the look: colours, type, corners, spaces, every symbol (Google's Material Symbols, rounded), the parts a screen is made of, and the stack that pages lie in |
 | `gallery` | every part of `design` on one page, with sample words, and a picture of each |
 | `shell` | the way in, the menu of the rooms, and the pages that belong to no room |
-| `journal`, `gym`, `roadmap` | a room each; so far its bar on its ground, and the gym's three places |
-| `app` | the one activity, the pages that can stand on it and the ways between them, and what fails told to Sentry |
+| `journal`, `gym`, `roadmap` | a room each; so far the journal's page, the gym's routines and its workout, and the roadmap's Board and its Graph, a step's page and a roadmap's details, with the list of all roadmaps |
+| `app` | the one activity, the pages that can stand on it and the ways between them, what stands outside the app (`outside`: the workout's notification and its receiver, the tile, the shortcuts and the ways they lead in by), and what fails told to Sentry |
 | `pictures` | takes a picture of what a module draws and holds it to the one kept; for tests alone |
 
 `check-modules.sh` says which of them may name which. What their build files have in common is in `conventions/`: a
@@ -36,13 +36,19 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `./gradlew :design:testDebugUnitTest` | the theme against what Figma says, and what may stand on each colour |
 | `./gradlew :gallery:testDebugUnitTest` | every part against its picture |
 | `./gradlew :journal:testDebugUnitTest` | the journal's page against its pictures, where a tap writes, when what is typed is saved, and how a page is deleted |
+| `./gradlew :roadmap:testDebugUnitTest` | the Board and a step's page against their pictures, how steps are ticked off, found, chosen, made and deleted, what is typed on a page and kept, how a roadmap is named, guided, ordered and exported and its kinds changed, how a step opens another roadmap and Back leads out of it, and how much of 5,000 steps is read; the Graph, its gestures and what TalkBack finds on it |
 | `./gradlew :shell:testDebugUnitTest` | the way in against its pictures, and how large its own may be |
-| `./gradlew :app:testProbeUnitTest` | the app's own tests on the Mac: Back, the pages after Android has ended the app, the frame against its pictures, and what a report of a failure holds |
+| `./gradlew :system:testDebugUnitTest` | what a request to a service of ours says, over a socket of this machine: whose it is, what counts as an answer, that no redirect is followed and that nothing leaves without TLS |
+| `./gradlew :app:testProbeUnitTest` | the app's own tests on the Mac: Back, the pages after Android has ended the app, the frame against its pictures, what a report of a failure holds, and two phones that send what was written to the services' own rules, which Cargo builds and the test runs on a port of this machine |
 | `node words.mjs` | writes the seven languages beside English; with `--check` it says where they are not the iPhone's |
 | `./gradlew :app:assembleRelease` | the app that ships, unsigned |
 | `./gradlew :app:assembleProbe` | the same with the probe in it, signed with a key of this machine's |
-| `node drive/journal.mjs` | the journal's page opened for the first time, written on, read back and rid of a page at a phone on the cable, over a journal held in memory |
-| `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, and that neither the probe nor the gallery is in it |
+| `node drive/journal.mjs` | the journal's page opened for the first time, written on, read back and rid of a page at a phone on the cable, over a store of its own |
+| `node drive/roadmap.mjs` | a roadmap made on a phone on the cable, with a step that is looked at on the Graph, whose unsaved note outlives the end of the app, and which is ticked off and there after another; and a second one whose step opens it, with the way back after Android has ended the app inside. It clears what the app has kept |
+| `node drive/workout.mjs` | a routine made on a phone on the cable and trained: two sets, the end of the app, one set more and the receipt; then the workout in the log and a weigh-in beside it, both there after the end of the app. It clears what the app has kept |
+| `node drive/outside.mjs` | a workout trained from outside the app at a phone on the cable: *Log set* in the shade with the process dead, the notification swiped away and had again, a locked phone, the tile and the launcher's menu. It clears what the app has kept, and sets a PIN that it takes away again |
+| `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, that it speaks to the real services, and that neither the probe nor the gallery is in it |
+| `./check-address.sh release debug` | whom each of the named builds speaks to: the release to `https://windmill.works`, and every other build to this machine alone. Until somebody can sign in the small builds speak to nobody, and it says so |
 | `node drive/app.mjs` | builds the probe, waits for a phone on the cable, and goes through the app on it as a person does |
 | `node drive/probe.mjs` | the same with the probe's own page, and says what the library does and costs on that phone |
 
@@ -58,18 +64,27 @@ says so.
 
 `gallery/pictures` holds each part by day, by night and at the largest text, and those that take another form at large
 text also as they start to. `app/pictures` holds the frame around the rooms and You, at half that scale: by day, by
-night, at the largest text, in German and in Bengali on a phone 360 dp wide, and in a wide window. `shell/pictures`
+night, at the largest text, in German and in Bengali on a phone 360 dp wide, and in a wide window; and the roadmap's Graph, drawn from the library's own seats and names, which
+in `roadmap/pictures` a test makes up. `shell/pictures`
 holds the way in likewise, with French in the place of German, since its name for the gym is the longest; the same pages
 as About Windmill shows them; and You with work of its own, which no room keeps so far. The stained glass is heavy, so
 three pictures have it, and stripes stand for it in the others.
 
+`gym/pictures` holds the routines, one of them, its editor, the movements to choose from and a movement's form; and of a
+workout the rack, the sets it plans, its two sheets, the movement that comes next, the receipt, and what the room shows
+of it while it is hidden; and of Coach a conversation in each of its states, what lies over it, and every conversation.
+`roadmap/pictures` holds the Board, the Graph, several steps chosen, a search, all roadmaps, a new roadmap, a new step, copied steps,
+a step's page, one that opens a roadmap, the roadmaps it may open, its details and the questions before a deletion, and a roadmap's details, its guide, its kinds and one of
+them: by day, by night, at the largest text, on a phone 320 dp wide, on its side and in German. The menus stand in a
+folder of their own.
+
 A picture is held to the last step of a colour, since every machine draws the same one. A few may not come out quite the
-same on another processor: the menus, the dialogs, the fade, the snackbar, and the round edges of the way in. They are
-marked, and one pixel in a thousand may be a step off there, but none by two. To change a picture, take them all anew,
-and look at each that changed before it is committed:
+same on another processor: the menus, the dialogs, the sheets and the shade under them, the fade, the snackbar, and the
+round edges of the way in. They are marked, and there any pixel may be a step off, but none by two. To change a picture,
+take them all anew, and look at each that changed before it is committed:
 
 ```sh
-./gradlew :gallery:testDebugUnitTest :journal:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest -Pwindmill.pictures=record
+./gradlew :gallery:testDebugUnitTest :gym:testDebugUnitTest :journal:testDebugUnitTest :roadmap:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest -Pwindmill.pictures=record
 ```
 
 Where a test fails, `build/outputs/roborazzi` of the module shows the picture, what is drawn now and what lies between.
@@ -90,8 +105,11 @@ of the iPhone's catalog. So a sentence is the iPhone's to the letter. One that d
 |---|---|
 | `android` | the sentence as the app says it in English |
 | `iphone` | the sentence it stands for, by its key in the iPhone's catalog |
+| `name` | the name of the one sentence it is about, where English says two things alike: *Delete …?* of a page and of a routine |
 | `why` | the reason |
 | `words` | its words by language, as the catalog names them: all seven where the English differs, and otherwise those that the iPhone's do not serve, as where German names the iPhone |
+
+A sentence that counts stands in `<plurals>` with the two forms of English, and each language brings those it has.
 
 It stops at whatever would leave a language empty, wrong or naming an iPhone, a sentence or an entry that the catalog no
 longer has among them. A change of the iPhone's words does not run Android's checks: the next change here says that they

@@ -1,3 +1,6 @@
+import com.android.build.api.variant.BuildConfigField
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -57,6 +60,18 @@ android {
     testBuildType = "probe"
 }
 
+androidComponents {
+    // Said of each finished build, since the probe takes over whatever the release declares. Only the release speaks to
+    // the real services; every other build speaks to the machine it runs on.
+    onVariants { variant ->
+        val services = if (variant.buildType == "release") "https://windmill.works" else "http://127.0.0.1:8972"
+        variant.buildConfigFields?.put("SERVICES", BuildConfigField("String", "\"$services\"", null))
+    }
+}
+
+val hostLibrary = configurations.dependencyScope("hostLibrary")
+val hostLibraryFolder = configurations.resolvable("hostLibraryFolder") { extendsFrom(hostLibrary.get()) }
+
 dependencies {
     implementation(project(":core"))
     implementation(project(":design"))
@@ -64,6 +79,7 @@ dependencies {
     implementation(project(":journal"))
     implementation(project(":roadmap"))
     implementation(project(":shell"))
+    implementation(project(":system"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.kotlinx.coroutines.android)
@@ -72,5 +88,42 @@ dependencies {
     implementation(libs.sentry.android.ndk)
     "probeImplementation"(project(":gallery"))
 
+    // The app opens its stores in a test as on a phone, through the library for this machine.
+    hostLibrary(project(":core", "hostLibrary"))
+    testImplementation(libs.jna)
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+}
+
+// The products' services by their own rules, which the driver's test speaks with on a port of this machine.
+val cargoTarget = providers.environmentVariable("CARGO_TARGET_DIR")
+    .orElse(rootProject.file("../../packages/device/target").path)
+val buildServices = tasks.register<Exec>("buildServicesOnLoopback") {
+    workingDir = rootProject.file("../../packages/device")
+    commandLine(
+        "cargo", "build", "--locked", "--package", "device_testing", "--example", "services_on_loopback",
+        "--target-dir", cargoTarget.get(),
+    )
+}
+
+abstract class HostLibrary : CommandLineArgumentProvider {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val folder: ConfigurableFileCollection
+
+    override fun asArguments(): List<String> = listOf("-Djna.library.path=${folder.singleFile.path}")
+}
+
+tasks.withType<Test>().configureEach {
+    // On GitHub the log is all that is left of a failure.
+    testLogging.exceptionFormat = TestExceptionFormat.FULL
+
+    val library = objects.newInstance<HostLibrary>()
+    library.folder.from(hostLibraryFolder)
+    jvmArgumentProviders.add(library)
+    dependsOn(buildServices)
+    systemProperty("windmill.services", "${cargoTarget.get()}/debug/examples/services_on_loopback")
+    inputs.dir(rootProject.file("../../packages/api-contract/roadmap/layout")).withPathSensitivity(PathSensitivity.RELATIVE)
+    // Android's cleaner, which frees what the library handed out, stands on one of Java's own that is closed to others.
+    jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")
 }

@@ -178,6 +178,21 @@ dismissed. A notice the active replica does not hold (another replica's, once th
 changed, or an id no notice has) is left alone: its dismissal answers false, as a release does for an
 entry no longer held, changes nothing and is no failure, neither throwing nor reporting. A notice that
 an outbox entry's `orphanOf` names is never deleted.
+A person who discards what they were shown has read the notice some time before. A client MAY dismiss it as it was
+read, by its id and the number of `dependents` it held then, and tell what folded in since alone. A dismissal by
+the id takes all that the notice holds by then, words nobody was shown among them.
+A text in a notice SHOULD be based on the text it was edited from (`{text}`, from the entry's `baseTexts`) and not on
+its revision: the entry that kept the text is gone, and the revision may be too. A product that joins the refused text
+to a record that has changed since would otherwise say twice what both hold.
+
+A product that carries a notice's content on in a new gesture SHOULD let go of the notice in that gesture's
+own commit (`letGo`, §7.1), where its client offers it. It names the notice as it read it, by its id and the
+number of `dependents` it held then: content MAY fold in between that reading and the commit, the person was
+told nothing of it, and it is told after the commit as after any dismissal. In two commits, the save and then
+the dismissal, an app that dies between them holds the content twice, in the queue and in a notice still told,
+and its next save says it twice; in the other order it loses it. The iPhone's journal dismisses in a second
+step and has that gap. Letting go happens on the device alone: nothing of it goes over the wire, and a client
+without it is lawful.
 
 **D-18 Seq, epoch, cursor.**
 - `seq`: a per-scope counter, incremented once per committed intent that changes the scope.
@@ -580,6 +595,9 @@ type VersionReference = { kind: 'accepted', epoch: string | null, version: E7Ver
   (D-17).
 - A replica's notices keep the order they were written in. A store keeps a position for it beside each
   notice, which is no part of the `Notice` and which the canonical form of a device (§11.1) leaves out.
+  Beside it a store MAY keep how many of its `dependents` the last dismissal of a notice had met, once
+  content folds into it again. The notice is shown whole, as D-17 has it, and a product that carried on or
+  gave up what it held before can tell what came since from what it has met.
 - `OutboxEntry.stamp`: the gesture's stamp (§7.1 step 3), which only `clock-skew` recovery moves
   (§7.7). `localId` is `<gestureId>/<k>`, the gesture's k-th intent from 0; gesture ids, and so local
   ids, are unique on the device.
@@ -1814,7 +1832,7 @@ entries and predictions never enter it.
 
 ### §7.1 `commit(scope, changes, opts) → {localIds, retired, superseded?, stamp} | Refused | none`
 
-`opts = {atomic, hold, guard, retire, supersede, cmd, predict, scopedPredict, local, gestureId}`. `commit` is a synchronous
+`opts = {atomic, hold, guard, retire, supersede, cmd, predict, scopedPredict, local, gestureId, letGo?}`. `commit` is a synchronous
 call on the local store. It MUST NOT be launched from a cancellable UI scope, and never awaits the
 network. It throws only before its local transaction commits, and every client API declares exactly
 three failures, told apart by where they arise (every engine's `commit` and `commitAct` add
@@ -1980,6 +1998,18 @@ One local transaction:
 10. **Device rows.** Write `opts.local` rows into `device/<product>`. A commit with only local rows
     is legal. A key that matches no device row of the product's registry (`keyPattern`) throws.
 11. **Clock.** Write `meta.hlc` back, and `hlcHigh := s`.
+
+**Notices let go of.** A client MAY take `letGo`, a list of `{id, dependents}`, notices as they were read,
+each once: another list throws, an id alone among them, and so does one in a gesture or an act that is held,
+since an Undo would take back what it carried on. The transaction that commits the gesture dismisses each
+(D-17). Where a notice holds more dependents than it was read with, only those read count as met: it stays,
+and its product is told the rest alone. One the active replica does not hold, or that is dismissed or does not
+decode, is passed over and the gesture commits all the same, as a dismissal passes over it. A gesture that
+step 8 keeps in a notice of its own lets go of them too, since its content is told there. Any other refusal,
+any throw, and an act that rolls back let go of nothing. A value that `drawn` holds already is written by no
+delta (step 4), so a product names a notice only where the gesture itself writes what the notice held. If the
+server refuses the gesture later, its notice holds everything the gesture carried, and the old ones stay
+dismissed.
 
 After the commit: notify tabs (§7.8), kick the sender, and schedule release timers.
 
@@ -2313,7 +2343,8 @@ loop while state = bound ∧ ¬authPaused ∧ online:
   400 or 413, one intent        → nextN := its n, every later sent entry returns to ready, and the
                                   entry is refused by §7.7 (400: invalid, 413: too-large) with its
                                   notice; an orphan ends without its own (its content rides its
-                                  origin's notice, while that decodes), and dependents fold transitively
+                                  origin's notice, while that decodes), and dependents fold transitively;
+                                  then the wait after a lone refusal (below)
   every 400                     → also emit the telemetry event sync-push-malformed, with no intent
                                   content
   authenticated 200, or 409 replica-forked | replica-foreign | gap:
@@ -2335,6 +2366,9 @@ backoff: sleep random(0, min(ceiling, 1 s · 2^k)), then k += 1; ceiling = liveH
 kick (wake now, k := 0): commit, release, undo, connectivity change, foreground, auth refresh, a
          pull's epoch the replica did not hold (§7.5 step 1); a kick
          never cuts short, or resets k during, the backoff after a clock-skew recovery
+wait after a lone refusal: as if the server had asked for random(0, min(300 s, 1 s · 2^r)), r the lone
+         refusals by a 400 or 413 since the last authenticated 200; then r += 1. Nothing else resets r,
+         and halving waits for nothing
 server-requested wait: a 503's or a retry's retryAfterMs, from the response's receipt; no push
          starts before it ends: a kick wakes the sender no earlier, and a leave (§7.3) attempts no
          push during it
@@ -2349,6 +2383,19 @@ the device clock plus its `retryAfterMs`, or the instant already stored where th
 answer, for a `503` and for an authenticated `200` that carries `retry`, and only for a wait above zero; an answer
 served as another principal applies nothing (§9.1) and so writes none. No instance numbers an entry of the replica
 before that instant, an engine start included. Nothing clears it: an instant that has passed holds nothing.
+
+**The wait after a lone refusal.** A `400` or `413` to a push of one intent ends that entry, and says nothing of
+whose fault it is. A release of the server that calls every push malformed, or a proxy before it with too small a
+limit on a body, would so empty a whole queue into notices as fast as the network answers: seven requests for each
+entry of a full push, 42,000 for 6,000 entries, and none of what the person made is on their screens any more. So each
+such refusal is followed by a wait of the sender's own, which grows with every one in a row. It is a
+server-requested wait in all else: no kick cuts it short, since every commit kicks and a person who goes on writing
+would drain their own queue; a leave makes no push during it; and a shared store keeps it in `pushRetryAt`, written
+with the refusal, so an engine started anew waits it out. The count r is memory, and begins at zero with the engine. The ceiling is 300 s with a live
+channel too, which tells that a server is there and not that its fault is mended. What is refused, and what its
+notice holds, is as it was. One entry that is truly malformed costs the entries behind it one wait, below a second:
+the push that takes them starts r anew. An entry refused as too large before it is numbered met no server, and is
+followed by no wait.
 
 **What holds work back.** The Swift engine publishes it as `SyncStatus`: `online`,
 `authPaused`, `upgradeRequired`, `registryStop` (§2.4 One registry a product) and `failedPushes`, the
@@ -3354,7 +3401,9 @@ under, and the answer only under the replica id it was sent under as well; a fra
 binding its live socket opened under, and a change of binding, another tab's included, closes that
 socket and ends every doubt (§7.9), so the socket opens again under the new one. An answer or frame
 these rules turn away applies nothing and pauses nothing, and the puller does not back off for it: it
-pulls the answer's scopes again for the replica now active.
+pulls the answer's scopes again for the replica now active. On every platform an answer to a hello that lands under
+another binding than the hello was asked under pauses nothing (§9.1): it says who asked, not who is signed in now. An
+engine MAY still take from it what the server says of itself, its registry and the version a build must have (§9.2).
 
 A sign-in, a sign-out or a re-identify of the active replica runs the puller (§7.5) and ends every
 doubt (§7.9), whether or not its id changed.
@@ -4085,7 +4134,9 @@ subtree's record), `turn-final` (a write of a Coach message the writer has ended
 **Scope:** `self/gym`. **Device scope** `device/gym`, with rows keyed per session:
 `movementOrder:<session>` (the live movement order, exercise ids), `movement:<session>` (the chosen
 movement), `offer:<session>` (a pre-minted offer id) and `rack:<session>` (rack state); and the gym
-Coach's `runningTurn` (the id of the Coach message whose turn this device is running, gym Coach §4.5),
+Coach's `chatDrafts:<threadId>` and `chatDrafts:new` (`localOnly`: the words and the photo a person has not sent in one
+conversation, or in the one not begun; the Android app keeps it), `runningTurn` (the id of the Coach message whose turn this
+device is running, gym Coach §4.5),
 `runningRound` (`{message, callId, bytesBefore}`: that turn's round in flight and the UTF-8 bytes of its
 text before the round, Coach engine D-6) and `picture:<id>` (a `localOnly` picture held on this phone, gym Coach §9.3).
 **Surfaces:** web, iOS, Android. Coach writes through its device's replica on each. MCP writes as the server

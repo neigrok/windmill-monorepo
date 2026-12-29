@@ -1,0 +1,20 @@
+[package]
+name = "device_gym"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+device_ai = { path = "../ai" }
+device_coach = { path = "../coach" }
+device_kit = { path = "../kit" }
+product_gym = { path = "../../../products/crates/gym" }
+sync_core = { path = "../../../sync/crates/core" }
+sync_replica = { path = "../../../sync/crates/replica" }
+sync_replica_sqlite = { path = "../../../sync/crates/replica_sqlite" }
+
+[dev-dependencies]
+serde_json = "1.0.157"
+
+[lints]
+workspace = true

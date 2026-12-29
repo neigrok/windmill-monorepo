@@ -1,37 +1,72 @@
 use std::collections::{BTreeSet, VecDeque};
+use std::sync::Arc;
 
-use sync_core::id::{GestureId, ReplicaId, ScopeRef};
+use sync_core::id::{GestureId, RecordId, ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::limits::ByteCount;
 use sync_core::number::Number;
 use sync_core::stamp::Actor;
 use sync_replica::clock::ClockReading;
-use sync_replica::decisions::commit::{Commit, CommitLimits};
+use sync_replica::decisions::commit::Commit;
+use sync_replica::decisions::commit_act::CommitAct;
 use sync_replica::decisions::dismiss::Dismiss;
 use sync_replica::decisions::holds::release::Release;
 use sync_replica::decisions::holds::release_all::ReleaseAll;
 use sync_replica::decisions::holds::release_due::ReleaseDue;
 use sync_replica::decisions::holds::undo::Undo;
+use sync_replica::decisions::lifecycle::ask_sign_in::AskSignIn;
+use sync_replica::decisions::lifecycle::begin_sign_in::BeginSignIn;
+use sync_replica::decisions::lifecycle::begin_sign_out::BeginSignOut;
+use sync_replica::decisions::lifecycle::cancel_sign_in::CancelSignIn;
+use sync_replica::decisions::lifecycle::cancel_sign_out::CancelSignOut;
+use sync_replica::decisions::lifecycle::clear_cleanup::ClearCleanup;
+use sync_replica::decisions::lifecycle::discard_unsent::DiscardUnsent;
+use sync_replica::decisions::lifecycle::end_session::EndSession;
 use sync_replica::decisions::lifecycle::engine_start::EngineStart;
+use sync_replica::decisions::lifecycle::epoch_change::EpochChange;
+use sync_replica::decisions::lifecycle::flush_sign_out::FlushSignOut;
+use sync_replica::decisions::lifecycle::hear_session::HearSession;
+use sync_replica::decisions::lifecycle::reidentify::Reidentify;
+use sync_replica::decisions::lifecycle::sign_in::SignIn;
+use sync_replica::decisions::lifecycle::sign_out::SignOut;
+use sync_replica::decisions::puller::forget::Forget;
+use sync_replica::decisions::puller::frame::Frame;
+use sync_replica::decisions::puller::pull::Pull;
+use sync_replica::decisions::puller::pull_response::PullResponse;
+use sync_replica::decisions::puller::reconcile::Reconcile;
 use sync_replica::decisions::seed_device::SeedDevice;
+use sync_replica::decisions::sender::hello::Hello;
+use sync_replica::decisions::sender::push::Push;
+use sync_replica::decisions::sender::push_response::PushResponse;
 use sync_replica::decisions::subscribe::Subscribe;
+use sync_replica::errors::Refusal;
+use sync_replica::hooks::questions::ProductHooks;
 use sync_replica::identity::IdKind;
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::open::OpenScope;
+use sync_replica::instance::request_wait::RequestWait;
+use sync_replica::limits::Limits;
 use sync_replica::model::device_meta::ForkGuard;
+use sync_replica::model::notice::ReadNotice;
+use sync_replica::queries::anchor_place::AnchorPlaceQuery;
+use sync_replica::queries::anon_count::AnonCountQuery;
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device::DeviceQuery;
 use sync_replica::queries::device_rows::DeviceRowsQuery;
+use sync_replica::queries::due::DueQuery;
+use sync_replica::queries::freshness::FreshnessQuery;
 use sync_replica::queries::head::HeadQuery;
 use sync_replica::queries::last_place::LastPlaceQuery;
 use sync_replica::queries::notices::NoticesQuery;
+use sync_replica::queries::pulled::PulledQuery;
 use sync_replica::queries::queued_commands::QueuedCommandsQuery;
 use sync_replica::queries::record_id::RecordIdQuery;
 use sync_replica::queries::records::RecordsQuery;
 use sync_replica::queries::referring::ReferringQuery;
 use sync_replica::queries::room::RoomQuery;
 use sync_replica::queries::spent::SpentQuery;
+use sync_replica::queries::standing::StandingQuery;
 use sync_replica::queries::subscriptions::SubscriptionsQuery;
 use sync_replica::queries::undo_offers::UndoOffersQuery;
 use sync_replica::queries::unsent_writes::UnsentWritesQuery;
@@ -42,9 +77,12 @@ use crate::corpus::{CorpusFile, Vector};
 use crate::errors::{CorpusError, HostError};
 use crate::names::EntryName;
 use crate::probe::load_probe_registry;
+use crate::replica::probe_hooks::ProbeHooks;
 use crate::replica::shown::Shown;
+use crate::replica::tabled_hooks::TabledHooks;
 
 // The runner's table: one call by the name the replica knows it by, with the arguments of the corpus's step of that name, and what its host hands it beside them. A host hands exactly that, so a call the table gives too little or too much is found by the call. Each call is written here once, for every host.
+#[derive(Clone, Debug)]
 pub struct StepCall {
     name: &'static str,
     args: Json,
@@ -56,6 +94,11 @@ pub struct StepCall {
     replica_ids: Option<Vec<ReplicaId>>,
     actors: Option<Vec<EngineActor>>,
     fork_guards: Option<Vec<ForkGuard>>,
+    body: Option<Vec<u8>>,
+    // The act a query is read through, as its host would commit it so far.
+    act: Option<Box<StepCall>>,
+    // How many turns the call has before its process dies; as many as it asks for where it does not.
+    turns: Option<usize>,
 }
 
 impl StepCall {
@@ -68,6 +111,30 @@ impl StepCall {
     // The query for the device the store holds, in the corpus's canonical form, read from its bodies and from nothing else.
     pub fn device() -> Self {
         Self::new(DeviceQuery::NAME, ObjectBuilder::new().object())
+    }
+
+    // The same query, ended at a body that does not decode: how an engine meets each that loads its store whole.
+    pub fn decoded_device() -> Self {
+        let args = ObjectBuilder::new().bool("decoded", true);
+        Self::new(DeviceQuery::NAME, args.object())
+    }
+
+    // Whether the server tells of a scope as it changes. No step of the corpus asks it.
+    pub fn freshness(scope: &ScopeRef, tab: EngineActor, moment: ClockReading) -> Self {
+        let args = ObjectBuilder::new().str("scope", &scope.to_string());
+        Self {
+            moment: Some(moment),
+            ..Self::new(FreshnessQuery::NAME, args.object()).with_tab(tab)
+        }
+    }
+
+    // The request that forgets the scopes a call before it met, by the arguments that call's outcome named.
+    pub fn forget(unread: &Canonical, tab: EngineActor, moment: ClockReading) -> Self {
+        let args = Json::parse(unread.as_str().as_bytes()).unwrap_or(Json::Null);
+        Self {
+            moment: Some(moment),
+            ..Self::new(Forget::NAME, args).with_tab(tab)
+        }
     }
 
     // The query for a scope's records in the active replica, with the names of those the view shows. Its arguments are the step's: the scope, and whether the held entries are drawn.
@@ -115,6 +182,17 @@ impl StepCall {
         let args = ObjectBuilder::new()
             .str("scope", &scope.to_string())
             .json("names", Json::Array(names.into()));
+
+        Self::new(RecordsQuery::NAME, args.object())
+    }
+
+    // The same query for every record of the scope, or for those of one type: what a product reads of a scope where it asks when the server received each record.
+    pub fn records_of(scope: &ScopeRef, type_name: Option<&str>) -> Self {
+        let args = ObjectBuilder::new().str("scope", &scope.to_string());
+        let args = match type_name {
+            Some(type_name) => args.str("type", type_name),
+            None => args,
+        };
 
         Self::new(RecordsQuery::NAME, args.object())
     }
@@ -214,6 +292,31 @@ impl StepCall {
         Self::new(LastPlaceQuery::NAME, args.object())
     }
 
+    // The query for the key a record dropped into a list would have, below the member named or at the top.
+    pub fn anchor_place(
+        scope: &ScopeRef,
+        type_name: &str,
+        field: &str,
+        dropped: &RecordId,
+        below: Option<&RecordId>,
+    ) -> Self {
+        let args = ObjectBuilder::new()
+            .str("scope", &scope.to_string())
+            .str("type", type_name)
+            .str("field", field)
+            .json("id", dropped.to_json())
+            .json("below", below.map_or(Json::Null, RecordId::to_json));
+
+        Self::new(AnchorPlaceQuery::NAME, args.object())
+    }
+
+    // The query for how much of a scope a tab's replica received.
+    pub fn pulled(scope: &ScopeRef, tab: EngineActor) -> Self {
+        let args = ObjectBuilder::new().str("scope", &scope.to_string());
+
+        Self::new(PulledQuery::NAME, args.object()).with_tab(tab)
+    }
+
     // The query of the corpus's `notices` step: the notices of the active replica a product is shown, with how many that replica holds that do not decode.
     pub fn notices(product: &str) -> Self {
         let args = ObjectBuilder::new().str("product", product);
@@ -223,7 +326,13 @@ impl StepCall {
 
     // The request by which a product dismisses notices, by their ids. It answers for each whether the active replica holds it; the corpus's `dismiss` step names one.
     pub fn dismiss(notices: &[&str]) -> Self {
-        let notices = notices.iter().map(|id| Json::String((*id).into()));
+        let notices: Vec<ReadNotice> = notices.iter().map(|id| ReadNotice::whole(id)).collect();
+        Self::dismiss_as_read(&notices)
+    }
+
+    // The same, where a person has read so much of each notice and no more.
+    pub fn dismiss_as_read(notices: &[ReadNotice]) -> Self {
+        let notices = notices.iter().map(ReadNotice::to_json);
         let args = ObjectBuilder::new().json("notices", Json::Array(notices.collect()));
 
         Self::new(Dismiss::NAME, args.object())
@@ -333,6 +442,155 @@ impl StepCall {
         Self::new(Undo::NAME, args.object())
     }
 
+    // The corpus's `commitAct` step as a tab asks it: its segments, each the scope, the changes and the opts of a commit, held whole where one of them holds, under the id its opts give, with what a commit is handed.
+    pub fn commit_act(
+        step: &Json,
+        binding: &Json,
+        tab: EngineActor,
+        moment: ClockReading,
+        minted: &[GestureId],
+        drawn: &[u8],
+    ) -> Self {
+        let segments = step.get("segments").and_then(Json::as_array).unwrap_or_default();
+        let holds = |segment: &Json| {
+            let hold = segment.get("opts").and_then(|opts| opts.get("hold"));
+            hold.and_then(Json::as_bool) == Some(true)
+        };
+        let args = ObjectBuilder::new()
+            .json("binding", binding.clone())
+            .json("gestures", Json::Array(segments.into()))
+            .bool("hold", segments.iter().any(holds));
+        let args = match step.get("given") {
+            Some(given) => args.json("given", given.clone()),
+            None => args,
+        };
+        let args = match step.get("opts").and_then(|opts| opts.get("gestureId")) {
+            Some(gesture_id) => args.json("gestureId", gesture_id.clone()),
+            None => args,
+        };
+
+        Self {
+            tab: Some(tab),
+            moment: Some(moment),
+            gesture_ids: Some(minted.to_vec()),
+            draws: Some(drawn.to_vec()),
+            ..Self::new(CommitAct::NAME, args.object())
+        }
+    }
+
+    // The corpus's `signIn` step: every member of the step but the runner's own, with the replica ids minted for it so far.
+    pub fn sign_in(step: &Json, replica_ids: &[ReplicaId]) -> Self {
+        Self {
+            replica_ids: Some(replica_ids.to_vec()),
+            ..Self::new(SignIn::NAME, Self::said(step))
+        }
+    }
+
+    // The corpus's `signOut` step, as a sign-in's is made.
+    pub fn sign_out(step: &Json, replica_ids: &[ReplicaId]) -> Self {
+        Self {
+            replica_ids: Some(replica_ids.to_vec()),
+            ..Self::new(SignOut::NAME, Self::said(step))
+        }
+    }
+
+    // The corpus's `discardUnsent` step: what an account that signed out left is given up, by its replica's id.
+    pub fn discard_unsent(step: &Json) -> Self {
+        Self::new(DiscardUnsent::NAME, Self::said(step))
+    }
+
+    // The `beginSignIn` step: a sign-in as an account is remembered, or the account signed in signs in again.
+    pub fn begin_sign_in(step: &Json) -> Self {
+        Self::new(BeginSignIn::NAME, Self::said(step))
+    }
+
+    // The `askSignIn` step: what a sign-in would ask of the store.
+    pub fn ask_sign_in(step: &Json) -> Self {
+        Self::new(AskSignIn::NAME, Self::said(step))
+    }
+
+    // The query for where the store stands in an account change.
+    pub fn standing() -> Self {
+        Self::new(StandingQuery::NAME, ObjectBuilder::new().object())
+    }
+
+    // The query for when the first hold ends, and for whom a version of the app asks its server and what it owes.
+    pub fn due(app_version: &str) -> Self {
+        Self::new(
+            DueQuery::NAME,
+            ObjectBuilder::new().str("appVersion", app_version).object(),
+        )
+    }
+
+    // The corpus's `cancelSignIn` step: the sign-in that waits as an account, or by a session, is turned away from.
+    pub fn cancel_sign_in(step: &Json) -> Self {
+        Self::new(CancelSignIn::NAME, Self::said(step))
+    }
+
+    // The corpus's `beginSignOut` step, at the clocks' one reading.
+    pub fn begin_sign_out(step: &Json, moment: ClockReading) -> Self {
+        Self {
+            moment: Some(moment),
+            ..Self::new(BeginSignOut::NAME, Self::said(step))
+        }
+    }
+
+    // The corpus's `flushSignOut` step, which says how far the open sign-out has come.
+    pub fn flush_sign_out(moment: ClockReading) -> Self {
+        Self {
+            moment: Some(moment),
+            ..Self::new(FlushSignOut::NAME, ObjectBuilder::new().object())
+        }
+    }
+
+    // The corpus's `cancelSignOut` step: the open sign-out ends, or that of the holder it names.
+    pub fn cancel_sign_out(step: &Json) -> Self {
+        Self::new(CancelSignOut::NAME, Self::said(step))
+    }
+
+    // The corpus's `clearCleanup` step: the host did what a finished sign-out left it.
+    pub fn clear_cleanup(step: &Json) -> Self {
+        Self::new(ClearCleanup::NAME, Self::said(step))
+    }
+
+    // The corpus's `hearSession` step: what a browser's page read of the account.
+    pub fn hear_session(step: &Json) -> Self {
+        Self::new(HearSession::NAME, Self::said(step))
+    }
+
+    // The corpus's `endSession` step: the server answered the end of a session.
+    pub fn end_session(step: &Json) -> Self {
+        Self::new(EndSession::NAME, Self::said(step))
+    }
+
+    // The corpus's `reidentify` step, asked by a tab, with the replica id and the actor minted for it so far.
+    pub fn reidentify(tab: EngineActor, replica_ids: &[ReplicaId], actors: &[EngineActor]) -> Self {
+        Self {
+            replica_ids: Some(replica_ids.to_vec()),
+            actors: Some(actors.to_vec()),
+            ..Self::new(Reidentify::NAME, ObjectBuilder::new().object()).with_tab(tab)
+        }
+    }
+
+    // The corpus's `epochChange` step, as a re-identify's is made.
+    pub fn epoch_change(
+        step: &Json,
+        tab: EngineActor,
+        replica_ids: &[ReplicaId],
+        actors: &[EngineActor],
+    ) -> Self {
+        Self {
+            replica_ids: Some(replica_ids.to_vec()),
+            actors: Some(actors.to_vec()),
+            ..Self::new(EpochChange::NAME, Self::said(step)).with_tab(tab)
+        }
+    }
+
+    // The corpus's `anonCount` step: how many records a replica's queue creates or changes in a product.
+    pub fn anon_count(step: &Json) -> Self {
+        Self::new(AnonCountQuery::NAME, Self::said(step))
+    }
+
     // The query for the gestures a scope of the active replica can still take back. No step of the corpus asks it: it is what an Undo banner reads.
     pub fn undo_offers(scope: &ScopeRef) -> Self {
         let args = ObjectBuilder::new().str("scope", &scope.to_string());
@@ -341,6 +599,16 @@ impl StepCall {
 
     // The members of a step that the runner reads for itself: which step it is, the device's clock and the tab that asks.
     const RUNNERS: [&'static str; 3] = ["actor", "deviceNow", "op"];
+
+    // What a step says of its request: every member of it but the runner's own.
+    fn said(step: &Json) -> Json {
+        let members = step.as_object().map(Object::members).unwrap_or_default().iter();
+        let said = members.filter(|(name, _)| !Self::RUNNERS.contains(&&**name));
+        let args = said.fold(ObjectBuilder::new(), |args, (name, value)| {
+            args.json(name, value.clone())
+        });
+        args.object()
+    }
 
     // A call that is handed nothing beside its arguments.
     fn new(name: &'static str, args: Json) -> Self {
@@ -354,7 +622,159 @@ impl StepCall {
             replica_ids: None,
             actors: None,
             fork_guards: None,
+            body: None,
+            act: None,
+            turns: None,
         }
+    }
+
+    // The same query over what an act so far would leave, which is its `commitAct` as a tab asks it. No step of the corpus asks one: it is what an act's product reads before its next gesture.
+    pub fn through(self, act: StepCall) -> Self {
+        Self {
+            act: Some(Box::new(act)),
+            ..self
+        }
+    }
+
+    // The corpus's `push` step: what the device has to send now, asked by a tab of a build at the clocks' one reading.
+    pub fn push(step: &Json, tab: EngineActor, moment: ClockReading) -> Self {
+        let args = ObjectBuilder::new().str("appVersion", Self::app_version(step));
+        let args = match step.get("limit") {
+            Some(limit) => args.json("limit", limit.clone()),
+            None => args,
+        };
+
+        Self {
+            moment: Some(moment),
+            ..Self::new(Push::NAME, args.object()).with_tab(tab)
+        }
+    }
+
+    // The corpus's `pushResponse` step: the server's answer to the last push, with the ids minted and the random bytes drawn for it so far.
+    pub fn push_response(
+        step: &Json,
+        tab: EngineActor,
+        moment: ClockReading,
+        replica_ids: &[ReplicaId],
+        actors: &[EngineActor],
+        drawn: &[u8],
+    ) -> Self {
+        // A process that dies after so many results had one turn before them, which checked the answer.
+        let died = step.get("dieAfter").and_then(Json::as_number).and_then(Number::safe_count);
+        let turns = died.and_then(|results| usize::try_from(results + 1).ok());
+        let answered = Self::answered(PushResponse::NAME, step, tab, &moment, drawn);
+
+        Self {
+            moment: Some(moment),
+            replica_ids: Some(replica_ids.to_vec()),
+            actors: Some(actors.to_vec()),
+            turns,
+            ..answered
+        }
+    }
+
+    // The corpus's `pull` step: of the scopes it names, or of the whole subscription set.
+    pub fn pull(step: &Json, tab: EngineActor, moment: ClockReading) -> Self {
+        let args = ObjectBuilder::new().str("appVersion", Self::app_version(step));
+        let args = match step.get("scopes") {
+            Some(scopes) => args.json("scopes", scopes.clone()),
+            None => args.bool("every", true),
+        };
+
+        Self {
+            moment: Some(moment),
+            ..Self::new(Pull::NAME, args.object()).with_tab(tab)
+        }
+    }
+
+    // The corpus's `pullResponse` step: the server's answer to the last pull, with the ids minted and the random bytes drawn for it so far.
+    pub fn pull_response(
+        step: &Json,
+        tab: EngineActor,
+        moment: ClockReading,
+        replica_ids: &[ReplicaId],
+        actors: &[EngineActor],
+        drawn: &[u8],
+    ) -> Self {
+        // The one turn before the first page's says nothing of a page, and the law counts it not.
+        let died = step.get("dieAfter").and_then(Json::as_number).and_then(Number::safe_count);
+        let turns = died.and_then(|written| usize::try_from(written + 1).ok());
+        let answered = Self::answered(PullResponse::NAME, step, tab, &moment, drawn);
+
+        Self {
+            moment: Some(moment),
+            replica_ids: Some(replica_ids.to_vec()),
+            actors: Some(actors.to_vec()),
+            turns,
+            ..answered
+        }
+    }
+
+    // The corpus's `reconcile` step: of the scopes it names, or of the subscription set as the store has it.
+    pub fn reconcile(step: &Json, tab: EngineActor) -> Self {
+        let args = match step.get("scopes") {
+            Some(scopes) => ObjectBuilder::new().json("scopes", scopes.clone()),
+            None => ObjectBuilder::new(),
+        };
+        Self::new(Reconcile::NAME, args.object()).with_tab(tab)
+    }
+
+    pub fn unsubscribe(scope: &OpenScope, tab: EngineActor) -> Self {
+        let args = ObjectBuilder::new().str("scope", &scope.scope().to_string());
+        Self::new(Reconcile::UNSUBSCRIBE, args.object()).with_tab(tab)
+    }
+
+    // The corpus's `frame` step: a message of the live socket, as the bytes of its canonical form. The corpus opens no socket, so it says no binding.
+    pub fn frame(step: &Json, tab: EngineActor, moment: ClockReading, drawn: &[u8]) -> Self {
+        let args = ObjectBuilder::new().str("appVersion", Self::app_version(step));
+        let frame = Canonical::new(step.get("frame").unwrap_or(&Json::Null));
+        Self {
+            moment: Some(moment),
+            draws: Some(drawn.to_vec()),
+            body: Some(frame.into_string().into_bytes()),
+            ..Self::new(Frame::NAME, args.object()).with_tab(tab)
+        }
+    }
+
+    // The corpus's `hello` step: the server's answer to a hello.
+    pub fn hello(step: &Json, tab: EngineActor, moment: &ClockReading, drawn: &[u8]) -> Self {
+        Self::answered(Hello::NAME, step, tab, moment, drawn)
+    }
+
+    // An answer of the server's as a step gives it: its body as the bytes of its canonical form, and the clocks read around the request, which the step gives whole, or as two instants of a steady clock, or not at all.
+    fn answered(
+        name: &'static str,
+        step: &Json,
+        tab: EngineActor,
+        moment: &ClockReading,
+        drawn: &[u8],
+    ) -> Self {
+        let reading = |whole: &str, instant: &str| {
+            let at = step.get(instant).and_then(Json::as_number).and_then(Number::safe_count);
+            let steady = at.map(|at| ClockReading::new(at, at, "boot-1").to_json());
+            step.get(whole).cloned().or(steady).unwrap_or_else(|| moment.to_json())
+        };
+        let response = step.get("response");
+        let status = response.and_then(|response| response.get("status")).cloned();
+        let body = response.and_then(|response| response.get("body"));
+        let body = body.map(|body| Canonical::new(body).into_string().into_bytes());
+
+        let args = ObjectBuilder::new()
+            .str("appVersion", Self::app_version(step))
+            .bool("live", false)
+            .json("recv", reading("recv", "tRecv"))
+            .json("send", reading("send", "tSend"))
+            .json("status", status.unwrap_or(Json::Null));
+        Self {
+            draws: Some(drawn.to_vec()),
+            body: Some(body.unwrap_or_default()),
+            ..Self::new(name, args.object()).with_tab(tab)
+        }
+    }
+
+    // The version of the app a step names, or the one the corpus's runner has where it names none.
+    fn app_version(step: &Json) -> &str {
+        step.get("appVersion").and_then(Json::as_str).unwrap_or("1")
     }
 
     // The same call as another tab asks it: the one an engine start made, once a vector ran one.
@@ -403,6 +823,29 @@ impl StepCall {
         self.actors.as_deref()
     }
 
+    // The body of the server's answer the call is handed; none where it takes none in.
+    pub fn act(&self) -> Option<&StepCall> {
+        self.act.as_deref()
+    }
+
+    pub fn body(&self) -> Option<&[u8]> {
+        self.body.as_deref()
+    }
+
+    // The call as its next turn makes it: an instance that took a new actor is held by the tab of that one from there on.
+    pub fn next_turn(&self) -> Self {
+        let renewed = self.actors.as_ref().and_then(|actors| actors.first().copied());
+        Self {
+            tab: renewed.or(self.tab),
+            ..self.clone()
+        }
+    }
+
+    // Whether the call is made again after so many turns of it, where the last one asked for another.
+    pub fn goes_on_after(&self, turns: usize) -> bool {
+        self.turns.is_none_or(|most| turns < most)
+    }
+
     // The fork guards the call is handed; none where it gives the store none.
     pub fn fork_guards(&self) -> Option<&[ForkGuard]> {
         self.fork_guards.as_deref()
@@ -428,16 +871,40 @@ pub trait StepHost {
     // What the requests it decided told whoever observes the engine, in order, each as the corpus names it.
     fn events(&self) -> &[Canonical];
 
+    // What the requests it decided reported to whoever runs the service, in order, each word as the library names it.
+    fn telemetry(&self) -> &[Canonical];
+
     // What the requests it decided moved in what the active replica's views show, in order: one change for each that moved anything.
     fn changes(&self) -> &[Canonical];
+}
+
+// What a vector runs under that the others do not: the bounds it shrinks, and the hooks its tables answer for.
+#[derive(Clone)]
+pub struct VectorTerms {
+    limits: Limits,
+    products: Arc<dyn ProductHooks>,
+}
+
+impl VectorTerms {
+    pub fn new(limits: Limits, products: Arc<dyn ProductHooks>) -> Self {
+        Self { limits, products }
+    }
+
+    pub fn limits(&self) -> Limits {
+        self.limits
+    }
+
+    pub fn products(&self) -> &Arc<dyn ProductHooks> {
+        &self.products
+    }
 }
 
 // Where the runner gets its hosts: a new one for each vector, whose store holds nothing.
 pub trait StepHosts {
     fn open(&self) -> Box<dyn StepHost + '_>;
 
-    // The same hosts under the bounds a vector shrinks for itself.
-    fn shrunk(&self, limits: CommitLimits) -> Box<dyn StepHosts>;
+    // The same hosts under what a vector says of its own.
+    fn under(&self, terms: VectorTerms) -> Box<dyn StepHosts>;
 }
 
 // What one vector's steps came to: the corpus's expectation of it as the runner answers it, and why each step that threw did.
@@ -463,7 +930,7 @@ impl Stepped {
     }
 }
 
-// The client-step runner, as far as it is built: it gives each vector a host of its own, seeds its device, and runs the steps that commit a gesture, open a scope, start the engine, end a hold, take a held gesture back, read a view, read a product's notices and dismiss one. It holds each step's change to what the step moved in what the active replica shows.
+// The client-step runner, as far as it is built: it gives each vector a host of its own, seeds its device, and runs the steps that commit a gesture, open a scope, start the engine, end a hold, take a held gesture back, sign an account in or out by its phases, begin a sign-in or ask what it would, say where a store stands in one, hear of a browser's session, give up what one left, read the binding, read a view, read a product's notices and dismiss one. It holds each step's change to what the step moved in what the active replica shows.
 pub struct StepRunner<'h> {
     hosts: &'h dyn StepHosts,
 }
@@ -538,26 +1005,54 @@ impl<'h> StepRunner<'h> {
             return Err(file.malformed(vector, "holds no device to start from"));
         };
 
-        // A vector may shrink a bound for itself, and runs in hosts under it. The runner shrinks the one a commit holds a gesture to; a vector that names another fails: nothing is passed over.
+        // A vector may shrink a bound for itself, and runs in hosts under it. The runner shrinks the two a commit holds a gesture to; a vector that names another fails: nothing is passed over.
         let shrunk = match vector.input().get("limits") {
             Some(limits) => {
-                let only_push = ["PUSH_MAX_BYTES"];
-                let limits = limits.as_object().filter(|limits| limits.holds_only(&only_push));
-                let bytes = limits.and_then(|limits| limits.get("PUSH_MAX_BYTES"));
-                let bytes = bytes.and_then(Json::as_number).and_then(Number::safe_count);
-                let Some(bytes) = bytes.and_then(|bytes| usize::try_from(bytes).ok()) else {
-                    let other =
-                        "names limits that are not PUSH_MAX_BYTES alone, as a count of bytes";
-                    return Err(file.malformed(vector, other));
-                };
+                let known = ["EFFECT_MAX_BYTES", "PUSH_MAX_BYTES"];
+                let limits = limits.as_object().filter(|limits| limits.holds_only(&known));
+                let other = "names limits other than PUSH_MAX_BYTES and EFFECT_MAX_BYTES, or one that is no count of bytes";
+                let named = limits.ok_or_else(|| file.malformed(vector, other))?;
 
-                let limits = CommitLimits::new().with_push_max_bytes(ByteCount::new(bytes));
-                Some(self.hosts.shrunk(limits))
+                let mut shrunk = Limits::new();
+                for (name, bytes) in named.members() {
+                    let bytes = bytes.as_number().and_then(Number::safe_count);
+                    let bytes = bytes.and_then(|bytes| usize::try_from(bytes).ok());
+                    let bytes = bytes.ok_or_else(|| file.malformed(vector, other))?;
+                    shrunk = match &**name {
+                        "EFFECT_MAX_BYTES" => shrunk.with_effect_max_bytes(ByteCount::new(bytes)),
+                        _ => shrunk.with_push_max_bytes(ByteCount::new(bytes)),
+                    };
+                }
+                Some(shrunk)
             }
             None => None,
         };
-        let hosts: &dyn StepHosts = match &shrunk {
-            Some(shrunk) => shrunk.as_ref(),
+        // A step whose process dies counts the results it had taken, and so does one whose hook fails, so each has a turn of its own.
+        let tabled = TabledHooks::new(vector.input());
+        let dies = steps.iter().any(|step| step.get("dieAfter").is_some());
+        let shrunk = match dies || tabled.is_some() {
+            true => Some(shrunk.unwrap_or_default().with_results_per_turn(1)),
+            false => shrunk,
+        };
+        // A step may say how many rows of a page one transaction takes, and how many entries it settles. No vector says two things of either.
+        let shrunk = ["chunk", "settle"].into_iter().fold(shrunk, |shrunk, bound| {
+            let said = steps.iter().find_map(|step| step.get(bound)?.as_number()?.safe_count());
+            let Some(most) = said.and_then(|most| usize::try_from(most).ok()) else {
+                return shrunk;
+            };
+            let limits = shrunk.unwrap_or_default();
+            Some(match bound {
+                "chunk" => limits.with_rows_per_turn(most),
+                _ => limits.with_settled_per_turn(most),
+            })
+        });
+        let products: Arc<dyn ProductHooks> = match tabled {
+            Some(tabled) => Arc::new(tabled),
+            None => Arc::new(ProbeHooks),
+        };
+        let under = shrunk.map(|limits| self.hosts.under(VectorTerms::new(limits, products)));
+        let hosts: &dyn StepHosts = match &under {
+            Some(under) => under.as_ref(),
             None => self.hosts,
         };
 
@@ -611,16 +1106,63 @@ impl<'h> StepRunner<'h> {
         // What the active replica shows whoever observes it, as its queries answer: the device, and the drawn view of each scope it may draw a record in. A seed names no change, so the first reading is the one after it.
         let shown = |host: &dyn StepHost| -> Result<Shown, CorpusError> {
             let device = parsed(host.query(&StepCall::device()).map_err(failed)?)?;
+            let binding = parsed(host.query(&StepCall::binding()).map_err(failed)?)?;
             let mut views = Vec::new();
             for scope in Shown::scopes(&device) {
                 let view = host.query(&StepCall::view(&scope, ViewKind::Drawn)).map_err(failed)?;
                 views.push((scope, parsed(view)?));
             }
 
-            Ok(Shown::new(&device, &views))
+            Ok(Shown::new(&device, &binding, &views))
         };
+
+        // The corpus's engine loads its store whole, and so meets what does not decode before its first step: a scope it is in is forgotten, and a body nothing else holds stops every call.
+        let mut stopped = None;
+        while let Err(error) = host.query(&StepCall::decoded_device()) {
+            match error {
+                HostError::Forgets(unread) => {
+                    let moment = ClockReading::new(0, 0, "boot-1");
+                    let forget = StepCall::forget(&unread, first_tab, moment);
+                    host.request(&forget).map_err(failed)?;
+                }
+                HostError::Corrupt(error) => {
+                    stopped = Some(error.table().name().to_owned());
+                    break;
+                }
+                HostError::DoorCorrupt { table } => {
+                    stopped = Some(table);
+                    break;
+                }
+                error @ (HostError::Refused(_)
+                | HostError::NothingNew(_)
+                | HostError::LacksIds { .. }
+                | HostError::LacksDraws { .. }
+                | HostError::ActRefused(_)
+                | HostError::Answer(_)
+                | HostError::Arguments(_)
+                | HostError::DoorRefused { .. }
+                | HostError::DoorUnreadable { .. }
+                | HostError::OutcomeUnread { .. }) => return Err(failed(error)),
+            }
+        }
+        if let Some(table) = stopped {
+            let corrupt = ObjectBuilder::new().str("corrupt", &table).object();
+            let returns = steps.iter().map(|_| corrupt.clone()).collect();
+            let device = parsed(host.query(&StepCall::device()).map_err(failed)?)?;
+            let answer = ObjectBuilder::new()
+                .json("returns", Json::Array(returns))
+                .json("device", device)
+                .json("ended", Json::Array(Box::default()));
+            return Ok(Stepped {
+                vector: vector.name().clone(),
+                answer: answer.object(),
+                thrown: Vec::new(),
+            });
+        }
+
         let mut shown_before = shown(host.as_ref())?;
         let mut changes: Vec<Json> = Vec::new();
+        let mut events_told = 0;
 
         // The corpus's gesture ids are `g1`, `g2` and so on, one for each commit that takes one, but an id the device carries: a gesture id names one gesture of the device. What a device carries is read off it as the reference's runner reads its own: an entry's gesture, a notice's by its id, and an Undo record's.
         let carried_gestures = |device: &Json| -> BTreeSet<String> {
@@ -702,7 +1244,9 @@ impl<'h> StepRunner<'h> {
                                 | HostError::Arguments(_)
                                 | HostError::DoorRefused { .. }
                                 | HostError::DoorUnreadable { .. }
+                                | HostError::Forgets(_)
                                 | HostError::Corrupt(_)
+                                | HostError::ActRefused(_)
                                 | HostError::NothingNew(_)
                                 | HostError::LacksDraws { .. }
                                 | HostError::Answer(_)
@@ -756,11 +1300,13 @@ impl<'h> StepRunner<'h> {
                     let held = held.as_array().and_then(|held| held.first());
                     held.cloned().unwrap_or(Json::Null)
                 }
-                Some("commit") => {
+                Some(op @ ("commit" | "commitAct")) => {
                     let binding = parsed(host.query(&StepCall::binding()).map_err(failed)?)?;
 
                     // A product's function that decides no gesture passed the gate and read its views, and nothing more.
-                    let commits = step.get("changes").is_some_and(|changes| *changes != Json::Null);
+                    let is_act = op == CommitAct::NAME;
+                    let commits =
+                        is_act || step.get("changes").is_some_and(|changes| *changes != Json::Null);
                     let mut minted = Vec::new();
                     let mut passed = gestures;
                     let mut drawn: Vec<u8> = Vec::new();
@@ -768,9 +1314,11 @@ impl<'h> StepRunner<'h> {
                         let ended = match commits {
                             true => {
                                 let moment = moment.clone();
-                                host.request(&StepCall::commit(
-                                    step, &binding, tab, moment, &minted, &drawn,
-                                ))
+                                let asked = match is_act {
+                                    true => StepCall::commit_act,
+                                    false => StepCall::commit,
+                                };
+                                host.request(&asked(step, &binding, tab, moment, &minted, &drawn))
                             }
                             false => host
                                 .query(&StepCall::head(&binding, tab, moment.clone()))
@@ -805,10 +1353,13 @@ impl<'h> StepRunner<'h> {
                     };
 
                     match ended {
-                        // The ids the commit passed are spent, the one it took among them.
+                        // The ids the commit passed are spent, the one it took among them. An act that wrote nothing gives its id back.
                         Ok(answer) => {
-                            gestures = passed;
-                            parsed(answer)?
+                            let answer = parsed(answer)?;
+                            if !is_act || answer.get("gestureId").is_some() {
+                                gestures = passed;
+                            }
+                            answer
                         }
                         // A throw of the corpus is a request the replica refuses or a call it cannot read; it takes no gesture id.
                         Err(
@@ -821,7 +1372,9 @@ impl<'h> StepRunner<'h> {
                             throws
                         }
                         Err(
-                            error @ (HostError::Corrupt(_)
+                            error @ (HostError::Forgets(_)
+                            | HostError::Corrupt(_)
+                            | HostError::ActRefused(_)
                             | HostError::NothingNew(_)
                             | HostError::LacksIds { .. }
                             | HostError::LacksDraws { .. }
@@ -850,6 +1403,206 @@ impl<'h> StepRunner<'h> {
                     };
 
                     parsed(host.request(&StepCall::undo(gesture_id)).map_err(failed)?)?
+                }
+                Some("binding") => {
+                    let binding = parsed(host.query(&StepCall::binding()).map_err(failed)?)?;
+
+                    // The corpus says of nobody's replica that its account is null, where the binding a host hands back says nothing.
+                    let handle = binding.get("handle").cloned().unwrap_or(Json::Null);
+                    let account = binding.get("account").cloned().unwrap_or(Json::Null);
+                    let binding = ObjectBuilder::new().json("handle", handle);
+                    binding.json("account", account).object()
+                }
+                Some("standing") => parsed(host.query(&StepCall::standing()).map_err(failed)?)?,
+                Some("anonCount") => {
+                    parsed(host.query(&StepCall::anon_count(step)).map_err(failed)?)?
+                }
+                Some(
+                    op @ ("beginSignIn" | "askSignIn" | "signIn" | "signOut" | "beginSignOut"
+                    | "flushSignOut" | "cancelSignOut" | "clearCleanup" | "cancelSignIn"
+                    | "hearSession" | "endSession" | "discardUnsent" | "reidentify"
+                    | "epochChange"),
+                ) => {
+                    let mut given_ids: Vec<ReplicaId> = Vec::new();
+                    let mut given_actors: Vec<EngineActor> = Vec::new();
+                    let ended = loop {
+                        let ended = host.request(&match op {
+                            "beginSignIn" => StepCall::begin_sign_in(step),
+                            "askSignIn" => StepCall::ask_sign_in(step),
+                            "signIn" => StepCall::sign_in(step, &given_ids),
+                            "signOut" => StepCall::sign_out(step, &given_ids),
+                            "cancelSignIn" => StepCall::cancel_sign_in(step),
+                            "beginSignOut" => StepCall::begin_sign_out(step, moment.clone()),
+                            "flushSignOut" => StepCall::flush_sign_out(moment.clone()),
+                            "cancelSignOut" => StepCall::cancel_sign_out(step),
+                            "clearCleanup" => StepCall::clear_cleanup(step),
+                            "hearSession" => StepCall::hear_session(step),
+                            "endSession" => StepCall::end_session(step),
+                            "reidentify" => StepCall::reidentify(tab, &given_ids, &given_actors),
+                            "epochChange" => {
+                                StepCall::epoch_change(step, tab, &given_ids, &given_actors)
+                            }
+                            _ => StepCall::discard_unsent(step),
+                        });
+
+                        // The replica it makes or names anew takes the vector's next id, and the instance its next actor, asked for once all its rows are in, and the same call comes again.
+                        let Err(HostError::LacksIds { kinds, .. }) = &ended else {
+                            break ended;
+                        };
+                        for kind in kinds {
+                            let handed = match IdKind::named(kind) {
+                                Some(IdKind::Replica) => {
+                                    replica_ids.pop_front().map(|id| given_ids.push(id))
+                                }
+                                Some(IdKind::Actor) => {
+                                    actors.pop_front().map(|actor| given_actors.push(actor))
+                                }
+                                Some(IdKind::ForkGuard | IdKind::Gesture) | None => None,
+                            };
+                            if handed.is_none() {
+                                let too_few = "gives an account change fewer ids than it takes";
+                                return Err(file.malformed(vector, too_few));
+                            }
+                        }
+                    };
+
+                    // The tab whose actor is another from here on is the host's first.
+                    if let [renewed] = given_actors.as_slice() {
+                        first_tab = *renewed;
+                    }
+                    match ended {
+                        Ok(answer) => parsed(answer)?,
+                        // A throw of the corpus is an account change the store's state refuses.
+                        Err(error @ (HostError::Refused(_) | HostError::DoorRefused { .. })) => {
+                            thrown.push(error);
+                            throws
+                        }
+                        Err(
+                            error @ (HostError::Arguments(_)
+                            | HostError::DoorUnreadable { .. }
+                            | HostError::Forgets(_)
+                            | HostError::Corrupt(_)
+                            | HostError::ActRefused(_)
+                            | HostError::NothingNew(_)
+                            | HostError::LacksIds { .. }
+                            | HostError::LacksDraws { .. }
+                            | HostError::Answer(_)
+                            | HostError::DoorCorrupt { .. }
+                            | HostError::OutcomeUnread { .. }),
+                        ) => return Err(failed(error)),
+                    }
+                }
+                Some("push") => {
+                    parsed(host.request(&StepCall::push(step, tab, moment)).map_err(failed)?)?
+                }
+                Some("pull") => {
+                    parsed(host.request(&StepCall::pull(step, tab, moment)).map_err(failed)?)?
+                }
+                Some("reconcile") => {
+                    parsed(host.request(&StepCall::reconcile(step, tab)).map_err(failed)?)?
+                }
+                Some("unsubscribe") => {
+                    let scope = step.get("scope").and_then(Json::as_str);
+                    let scope = scope.and_then(|scope| ScopeRef::new(scope).ok());
+                    let Some(scope) = scope.as_ref().and_then(OpenScope::new) else {
+                        let none = "an unsubscribe names no tree or overlay";
+                        return Err(file.malformed(vector, none));
+                    };
+                    parsed(host.request(&StepCall::unsubscribe(&scope, tab)).map_err(failed)?)?
+                }
+                Some("subscriptions") => {
+                    let set = StepCall::subscriptions().with_tab(tab);
+                    parsed(host.query(&set).map_err(failed)?)?
+                }
+                Some(op @ ("pushResponse" | "pullResponse" | "hello" | "frame")) => {
+                    let mut given_ids: Vec<ReplicaId> = Vec::new();
+                    let mut given_actors: Vec<EngineActor> = Vec::new();
+                    // An answer to a pull takes many turns. It is given its bytes with the first, since asked again halfway it would go on under an actor its first turn may have renewed.
+                    let mut drawn: Vec<u8> = match op {
+                        "pullResponse" => vec![0; RequestWait::DRAWS],
+                        _ => Vec::new(),
+                    };
+                    let ended = loop {
+                        let ended = host.request(&match op {
+                            "hello" => StepCall::hello(step, tab, &moment, &drawn),
+                            "frame" => StepCall::frame(step, tab, moment.clone(), &drawn),
+                            "pullResponse" => StepCall::pull_response(
+                                step,
+                                tab,
+                                moment.clone(),
+                                &given_ids,
+                                &given_actors,
+                                &drawn,
+                            ),
+                            _ => StepCall::push_response(
+                                step,
+                                tab,
+                                moment.clone(),
+                                &given_ids,
+                                &given_actors,
+                                &drawn,
+                            ),
+                        });
+
+                        // How long the sender sleeps is no part of a vector, so its bytes are any.
+                        if let Err(HostError::LacksDraws { draws: asked, .. }) = &ended
+                            && *asked > drawn.len()
+                        {
+                            drawn.resize(*asked, 0);
+                            continue;
+                        }
+
+                        let Err(HostError::LacksIds { kinds, .. }) = &ended else {
+                            break ended;
+                        };
+                        for kind in kinds {
+                            let handed = match IdKind::named(kind) {
+                                Some(IdKind::Replica) => {
+                                    replica_ids.pop_front().map(|id| given_ids.push(id))
+                                }
+                                Some(IdKind::Actor) => {
+                                    actors.pop_front().map(|actor| given_actors.push(actor))
+                                }
+                                Some(IdKind::ForkGuard | IdKind::Gesture) | None => None,
+                            };
+                            if handed.is_none() {
+                                let too_few = "gives an answer fewer ids than it takes";
+                                return Err(file.malformed(vector, too_few));
+                            }
+                        }
+                    };
+
+                    if let [renewed] = given_actors.as_slice() {
+                        first_tab = *renewed;
+                    }
+                    match ended {
+                        Ok(answer) => parsed(answer)?,
+                        // A hook whose answer cannot be applied fails its turn, and the corpus says so in a word of its own.
+                        Err(HostError::Refused(Refusal::Misanswered(_))) => {
+                            ObjectBuilder::new().str("failed", "hook").object()
+                        }
+                        Err(HostError::DoorRefused { code, .. }) if &*code == "misanswered" => {
+                            ObjectBuilder::new().str("failed", "hook").object()
+                        }
+                        // A throw of the corpus is an answer that is none of the law's.
+                        Err(error @ (HostError::Refused(_) | HostError::DoorRefused { .. })) => {
+                            thrown.push(error);
+                            throws
+                        }
+                        Err(
+                            error @ (HostError::Arguments(_)
+                            | HostError::DoorUnreadable { .. }
+                            | HostError::Forgets(_)
+                            | HostError::Corrupt(_)
+                            | HostError::ActRefused(_)
+                            | HostError::NothingNew(_)
+                            | HostError::LacksIds { .. }
+                            | HostError::LacksDraws { .. }
+                            | HostError::Answer(_)
+                            | HostError::DoorCorrupt { .. }
+                            | HostError::OutcomeUnread { .. }),
+                        ) => return Err(failed(error)),
+                    }
                 }
                 Some("view") => {
                     let scope = step.get("scope").and_then(Json::as_str);
@@ -896,7 +1649,9 @@ impl<'h> StepRunner<'h> {
             let shown_after = shown(host.as_ref())?;
             let told = host.changes()[changes.len()..].iter().cloned().map(parsed);
             let told = told.collect::<Result<Vec<Json>, CorpusError>>()?;
-            let moved = shown_before.unnamed(&shown_after, &told);
+            let events = host.events()[events_told..].iter().cloned().map(parsed);
+            let events = events.collect::<Result<Vec<Json>, CorpusError>>()?;
+            let moved = shown_before.unnamed(&shown_after, &told, &events);
             if !moved.is_empty() {
                 return Err(CorpusError::ChangeUnnamed {
                     path: file.path().clone(),
@@ -908,6 +1663,7 @@ impl<'h> StepRunner<'h> {
 
             shown_before = shown_after;
             changes.extend(told);
+            events_told += events.len();
         }
 
         // The entries the steps ended are those their changes named ended, in order. The events are named only where a step emitted one, as the corpus names them.
@@ -925,6 +1681,14 @@ impl<'h> StepRunner<'h> {
         let answer = match events.as_slice() {
             [] => answer,
             [_, ..] => answer.json("events", Json::Array(events.into())),
+        };
+
+        // What they reported is named the same way.
+        let telemetry = host.telemetry().iter().cloned().map(parsed);
+        let telemetry = telemetry.collect::<Result<Vec<Json>, CorpusError>>()?;
+        let answer = match telemetry.as_slice() {
+            [] => answer,
+            [_, ..] => answer.json("telemetry", Json::Array(telemetry.into())),
         };
 
         Ok(Stepped {

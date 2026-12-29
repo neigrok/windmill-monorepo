@@ -227,6 +227,13 @@ impl Span {
         self.finished_at
     }
 
+    // As a person is told it: the shortest workout took one.
+    pub fn whole_minutes(&self) -> u32 {
+        let minutes = self.finished_at.since(self.started_at).as_secs() / 60;
+
+        u32::try_from(minutes).unwrap_or(u32::MAX).max(1)
+    }
+
     // A workout of no length still takes up its first millisecond.
     pub fn crosses(&self, other: &Span) -> bool {
         let end = self.finished_at.max(self.started_at.after(Span::SHORTEST));
@@ -485,6 +492,14 @@ impl LoggedWorkout {
     // The instant of its last set, or of its start while it holds none.
     pub fn last_activity(&self) -> EpochMillis {
         self.sets.last().map_or(self.workout.started_at, LoggedSet::completed_at)
+    }
+
+    // When a set logged now is done: after every one before it, though the clock has not moved past them.
+    pub fn next_instant(&self, now: EpochMillis) -> EpochMillis {
+        match self.sets.last() {
+            Some(last) => now.max(last.completed_at.after(Duration::from_millis(1))),
+            None => now,
+        }
     }
 
     pub fn is_stale(&self, now: EpochMillis) -> bool {

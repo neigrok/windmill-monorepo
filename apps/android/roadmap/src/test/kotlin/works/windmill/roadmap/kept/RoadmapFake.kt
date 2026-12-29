@@ -1,0 +1,516 @@
+package works.windmill.roadmap.kept
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+
+// A step that waits for those of `after`.
+data class FakeStep(
+    val id: String,
+    val title: String? = id,
+    val description: String = "",
+    val hue: Hue = Hue.Terracotta,
+    val after: Set<String> = emptySet(),
+    val doneAt: Instant? = null,
+    val opens: OpenedRoadmap? = null,
+    val addedAt: Instant? = null,
+    val links: List<StepLink> = emptyList(),
+    val beside: Beside = Beside(),
+    // How many steps its own Done mark would unlock, which the roadmap that it opens sets aside.
+    val setAside: Int? = null,
+    // Where it stands on the Graph, across and down, and where its name does.
+    val seat: Pair<Float, Float>? = null,
+    val nameAt: NameSide = NameSide.Below,
+)
+
+data class FakeRoadmap(
+    val id: String,
+    val title: String?,
+    val steps: List<FakeStep>,
+    val isRead: Boolean = true,
+    // What it waits for, where it is still on its way.
+    val awaits: Awaits? = null,
+    val about: RoadmapAbout = RoadmapAbout(),
+    // The roadmap that it stands in, which stands before it among all of them.
+    val under: String? = null,
+)
+
+data class FakePlan(
+    override val title: String?,
+    val planned: List<PlannedStep>,
+    override val branches: Int = 0,
+    override val done: Int = 0,
+    override val notes: Int = 0,
+) : Plan {
+    override val steps = Listed(planned)
+
+    override fun named(title: String) = this
+}
+
+class Listed<T>(private val items: List<T>, private val onAsked: () -> Unit = {}) : Rows<T> {
+    override val count get() = items.size
+
+    override fun window(first: Int, size: Int): List<T> {
+        onAsked()
+        return items.drop(first).take(size)
+    }
+}
+
+// Roadmaps in memory. Whatever changes them gives the room a new moment, as the store on a phone does.
+class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = emptyList(), awaits: Awaits? = null) : RoadmapStore {
+    var moment by mutableStateOf(Moment(roadmaps, setAside, awaits))
+        private set
+
+    // How many windows of rows the room has asked for.
+    var windows = 0
+
+    // What the next acts come to, where it is not that they are done.
+    var refusal: Refusal? = null
+    var writes = true
+
+    // An act waits for this, so that a test can look at the room meanwhile.
+    var held: CompletableDeferred<Unit>? = null
+
+    val remembered = mutableListOf<String>()
+    var refreshes = 0
+    val plans = mutableMapOf<String, FakePlan>()
+    val deletions = mutableMapOf<String, Deletion>()
+
+    // What is kept of the pages of steps, as a device keeps it whether the app lives or not.
+    val drafts = mutableMapOf<String, StepWords>()
+
+    private var made = 0
+    private val now = Instant.parse("2030-01-31T12:00:00Z")
+
+    override val limits = Limits(stepTitle = 60, description = 200, roadmapTitle = 40, note = 300, subtask = 60, linkTitle = 60, guide = 1_000, kindName = 24, kindDescription = 80)
+
+    override suspend fun newRoadmapId() = "roadmap ${++made}"
+
+    override suspend fun newStepId(roadmap: String) = "step ${++made}"
+
+    override suspend fun remember(roadmap: String) {
+        remembered += roadmap
+    }
+
+    // Its list is never behind.
+    override suspend fun refreshList() {
+        refreshes++
+    }
+
+    // What another device has done, which a sync brings.
+    fun change(roadmap: String, change: (List<FakeStep>) -> List<FakeStep>) {
+        moment = Moment(moment.roadmaps.map { if (it.id == roadmap) it.copy(steps = change(it.steps)) else it }, moment.setAside, moment.awaits)
+    }
+
+    fun change(change: (List<FakeRoadmap>) -> List<FakeRoadmap>) {
+        moment = Moment(change(moment.roadmaps), moment.setAside, moment.awaits)
+    }
+
+    // What the rest of the list waits for now.
+    fun wait(awaits: Awaits?) {
+        moment = Moment(moment.roadmaps, moment.setAside, awaits)
+    }
+
+    // What a sync has set aside since.
+    fun setAside(groups: List<AsideGroup>) {
+        moment = Moment(moment.roadmaps, groups, moment.awaits)
+    }
+
+    // What was discarded, by the changes that the list it was discarded from showed.
+    val discarded = mutableListOf<AsideChange>()
+
+    override suspend fun discard(from: Roadmaps, changes: Set<String>) = act {
+        discarded += from.setAside.flatMap { it.changes }.filter { it.id in changes }
+        val left = moment.setAside.map { group -> group.copy(changes = group.changes.filter { it !in discarded }) }
+        setAside(left.filter { it.changes.isNotEmpty() })
+    }
+
+    fun steps(roadmap: String) = moment.roadmaps.single { it.id == roadmap }.steps
+
+    private suspend fun <T> act(write: () -> T): Ended<T> {
+        held?.await()
+        refusal?.let { return Ended.Refused(it) }
+        return if (writes) Ended.Made(write()) else Ended.NotWritten
+    }
+
+    override suspend fun mark(roadmap: String, step: String, isDone: Boolean) = act {
+        val before = open(roadmap).locked.map { it.id }
+        change(roadmap) { steps -> steps.map { if (it.id == step) it.copy(doneAt = now.takeIf { isDone }) else it } }
+        before.toSet() - open(roadmap).locked.map { it.id }.toSet()
+    }
+
+    override suspend fun create(step: NewStep) = act {
+        change(step.roadmap) { steps ->
+            if (steps.any { it.id == step.id }) return@change steps
+            steps + FakeStep(step.id, step.title, step.description, after = setOfNotNull(step.after))
+        }
+    }
+
+    override suspend fun recolour(roadmap: String, chosen: Chosen, hue: Hue) = act {
+        val steps = (chosen as FakeChosen).steps.map { it.id }
+        change(roadmap) { all -> all.map { if (it.id in steps) it.copy(hue = hue) else it } }
+    }
+
+    override suspend fun keep(roadmap: String, step: String, words: StepWords): Ended<Unit> {
+        if (words.isEmpty) drafts -= step else drafts[step] = words
+        return Ended.Made(Unit)
+    }
+
+    override suspend fun save(roadmap: String, step: String, saved: StepWords, left: StepWords): Ended<StepPage?> = act {
+        change(roadmap) { steps -> steps.map { if (it.id == step) it.saved(saved) else it } }
+        if (left.isEmpty) drafts -= step else drafts[step] = left
+        open(roadmap).shown(step)
+    }
+
+    private fun FakeStep.saved(words: StepWords): FakeStep {
+        val line = words.line
+        val said = line?.words?.text.orEmpty()
+        val written = when (val target = line?.target) {
+            LineTarget.NewSubtask -> beside.copy(subtasks = beside.subtasks + Subtask("subtask ${++made}", said, isDone = false))
+            LineTarget.NewLink -> beside.copy(links = beside.links + OwnLink("link ${++made}", link(said)))
+            is LineTarget.OfSubtask ->
+                beside.copy(subtasks = beside.subtasks.map { if (it.id == target.id) it.copy(label = said) else it })
+            is LineTarget.OfOwnLink ->
+                beside.copy(links = beside.links.map { if (it.id == target.id) it.copy(link = it.link.copy(title = said)) else it })
+            null -> beside
+        }
+
+        return copy(
+            title = words.name?.text ?: title,
+            description = words.description?.text ?: description,
+            beside = words.note?.text?.let { written.noting(it) } ?: written,
+        )
+    }
+
+    private fun Beside.noting(note: String) = copy(
+        note = note,
+        noteBlocks = if (note.isEmpty()) emptyList() else listOf(NoteBlock(isList = false, listOf(listOf(NoteRun(note))))),
+    )
+
+    private fun link(address: String, title: String = "") =
+        StepLink(address, title, address.substringAfter("://").substringBefore("/"), opens = address)
+
+    override suspend fun change(roadmap: String, step: String, change: StepChange) = act {
+        change(roadmap) { steps -> steps.map { it.changed(step, change) } }
+    }
+
+    private fun FakeStep.changed(step: String, change: StepChange): FakeStep {
+        if (change is StepChange.Open && id == change.step) return copy(after = if (change.isLinked) after + step else after - step)
+        if (id != step) return this
+
+        return when (change) {
+            is StepChange.Rename -> copy(title = change.title)
+            is StepChange.Recolour -> copy(hue = change.hue)
+            StepChange.DeleteNote -> copy(beside = beside.noting(""))
+            is StepChange.TickSubtask -> {
+                val ticked = beside.subtasks.map { if (it.id == change.id) it.copy(isDone = change.isDone) else it }
+                copy(beside = beside.copy(subtasks = ticked))
+            }
+            is StepChange.DeleteSubtask -> copy(beside = beside.copy(subtasks = beside.subtasks.filter { it.id != change.id }))
+            is StepChange.DeleteOwnLink -> copy(beside = beside.copy(links = beside.links.filter { it.id != change.id }))
+            is StepChange.AddLink -> copy(links = links + link(change.address, change.title))
+            is StepChange.RetitleLink -> copy(links = links.map { if (it == change.link) it.copy(title = change.title) else it })
+            is StepChange.DeleteLink -> copy(links = links - change.link)
+            is StepChange.Require -> copy(after = if (change.isLinked) after + change.step else after - change.step)
+            is StepChange.Open -> this
+            is StepChange.OpenRoadmap -> copy(opens = change.roadmap?.let(::opened))
+        }
+    }
+
+    private fun opened(roadmap: String): OpenedRoadmap {
+        val listing = moment.listed.single { it.id == roadmap }
+        return OpenedRoadmap(roadmap, listing.title, listing.counts)
+    }
+
+    // Only what begins as an address does is one.
+    override suspend fun address(typed: String): TypedAddress? {
+        val word = typed.trim()
+        return if (word.startsWith("https://") && ' ' !in word) TypedAddress(word, isWhole = true) else null
+    }
+
+    override suspend fun deletionOfStep(roadmap: String, step: String) = act<Deletion> {
+        deletions[step] ?: Deletion.OfStep(roadmap, step, open(roadmap).step(step).title, Belongings(), openers = null, losesWords = false)
+    }
+
+    override suspend fun deletionOfSteps(roadmap: String, chosen: Chosen) = act<Deletion> {
+        Deletion.OfSteps(roadmap, chosen, roadmaps = 0, owned = null, losesWords = false)
+    }
+
+    override suspend fun deletionOfRoadmap(roadmap: String) = act {
+        Deletion.OfRoadmap(roadmap, moment.roadmaps.single { it.id == roadmap }.title, openers = null, losesWords = false)
+    }
+
+    override suspend fun delete(deletion: Deletion) = act {
+        when (deletion) {
+            is Deletion.OfStep -> change(deletion.roadmap) { steps -> steps.filter { it.id != deletion.step } }
+            is Deletion.OfSteps -> {
+                val gone = (deletion.chosen as FakeChosen).steps.map { it.id }.toSet()
+                change(deletion.roadmap) { steps -> steps.filter { it.id !in gone } }
+            }
+            is Deletion.OfRoadmap -> change { roadmaps -> roadmaps.filter { it.id != deletion.roadmap } }
+        }
+    }
+
+    override suspend fun create(roadmap: NewRoadmap) = act {
+        val planned = (roadmap.plan as FakePlan?)?.planned
+        val steps = planned?.mapIndexed { at, step -> FakeStep("${roadmap.id}, $at", step.title, hue = step.hue) }
+
+        change { roadmaps ->
+            listOf(FakeRoadmap(roadmap.id, roadmap.title, steps ?: listOf(FakeStep("${roadmap.id}, 0", roadmap.title)))) + roadmaps
+        }
+    }
+
+    override suspend fun change(roadmap: String, change: RoadmapChange) = act {
+        change { roadmaps -> roadmaps.map { if (it.id == roadmap) it.changed(change) else it } }
+    }
+
+    private fun FakeRoadmap.changed(change: RoadmapChange): FakeRoadmap = when (change) {
+        is RoadmapChange.Rename -> copy(title = change.title)
+        is RoadmapChange.WriteGuide -> copy(about = about.copy(guide = change.words.text))
+        is RoadmapChange.MakeKind -> copy(about = about.of(about.kinds + LegendKind("kind ${++made}", Kind(change.hue, null), isRemovable = true)))
+        is RoadmapChange.NameKind -> changed(change.kind) { it.copy(kind = it.kind.copy(name = change.name.ifBlank { null })) }
+        is RoadmapChange.DescribeKind -> changed(change.kind) { it.copy(description = change.description) }
+        is RoadmapChange.RecolourKind -> changed(change.kind) { it.copy(kind = it.kind.copy(hue = change.hue)) }
+        is RoadmapChange.DeleteKind -> copy(about = about.of(about.kinds.filter { it.id != change.id }))
+    }
+
+    private fun FakeRoadmap.changed(key: KindKey, change: (LegendKind) -> LegendKind) =
+        copy(about = about.of(about.kinds.map { if (it == about.kind(key)) change(it) else it }))
+
+    private fun RoadmapAbout.of(kinds: List<LegendKind>) =
+        copy(kinds = kinds, nextHue = Hue.entries.firstOrNull { hue -> kinds.none { it.kind.hue == hue } })
+
+    override suspend fun readPlan(text: String, into: String?): Plan? = plans[text]
+
+    override suspend fun add(plan: Plan, roadmap: String) = act {
+        val added = (plan as FakePlan).planned.mapIndexed { at, step -> FakeStep("added $at", step.title, hue = step.hue) }
+        change(roadmap) { it + added }
+        added.map { it.id }
+    }
+
+    private fun open(roadmap: String) = Opened(moment.roadmaps.single { it.id == roadmap })
+
+    inner class Moment(val roadmaps: List<FakeRoadmap>, override val setAside: List<AsideGroup>, override val awaits: Awaits?) : Roadmaps {
+        override val listed = roadmaps.map { roadmap ->
+            val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
+            val isOnItsWay = roadmap.awaits != null
+            Listing(roadmap.id, roadmap.title, counts.takeIf { roadmap.isRead && !isOnItsWay }, isOnItsWay)
+        }
+        override val first = roadmaps.firstOrNull()?.id
+
+        override fun find(words: String) = listed.filter { it.title.orEmpty().contains(words, ignoreCase = true) }
+
+        override suspend fun open(roadmap: String): Opening {
+            val kept = roadmaps.find { it.id == roadmap } ?: return Opening.Gone
+            return when {
+                kept.awaits != null -> Opening.OnItsWay(kept.awaits)
+                kept.isRead -> Opening.Read(Opened(kept))
+                else -> Opening.Unread
+            }
+        }
+    }
+
+    inner class Opened(private val roadmap: FakeRoadmap) : OpenRoadmap {
+        private val names = mapOf(Hue.Olive to "Learn", Hue.Terracotta to "Build", Hue.Gold to "Milestone")
+        private val byId = roadmap.steps.associateBy { it.id }
+        private val followers = roadmap.steps.flatMap { step -> step.after.map { it to step } }.groupBy({ it.first }, { it.second })
+
+        // How many steps in a row are to be done before each.
+        private val toGo = mutableMapOf<String, Int>().apply { roadmap.steps.forEach { count(it) } }
+
+        private fun MutableMap<String, Int>.count(step: FakeStep): Int = this[step.id]
+            ?: (step.after.mapNotNull(byId::get).filter { it.doneAt == null }.maxOfOrNull { count(it) + 1 } ?: 0)
+                .also { this[step.id] = it }
+
+        val locked = roadmap.steps.filter { it.doneAt == null && toGo.getValue(it.id) > 0 }.sortedBy { toGo.getValue(it.id) }
+
+        override val id = roadmap.id
+        override val title = roadmap.title
+        override val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
+        override val kinds = Hue.entries.map(::kind)
+        override val kindsInUse = kinds.filter { kind -> roadmap.steps.any { it.hue == kind.hue } }
+        override val takesSteps = roadmap.steps.size < 5_000
+
+        fun step(id: String) = byId.getValue(id)
+
+        private fun kind(hue: Hue) = Kind(hue, names[hue])
+
+        private fun row(step: FakeStep, words: String): StepRow {
+            val at = step.description.indexOf(words, ignoreCase = true)
+            val isNamed = step.title.orEmpty().contains(words, ignoreCase = true)
+            val unlocks = followers[step.id].orEmpty().filter { it.doneAt == null }
+
+            return StepRow(
+                step.id,
+                step.title,
+                kind(step.hue),
+                found = if (isNamed || at < 0) null else Excerpt(step.description, at until at + words.length),
+                unlocks = if (unlocks.isEmpty()) null else Unlocks(unlocks.first().title, unlocks.size - 1),
+                opens = step.opens,
+                toGo = toGo.getValue(step.id).takeIf { it > 0 },
+                doneAt = step.doneAt,
+                canBeDeleted = roadmap.steps.size > 1,
+            )
+        }
+
+        override suspend fun board(query: BoardQuery): Board {
+            val found = roadmap.steps.filter { step ->
+                val said = step.title.orEmpty() + "\n" + step.description
+                (query.kinds.isEmpty() || step.hue in query.kinds) && said.contains(query.words, ignoreCase = true)
+            }.map { it.id }.toSet()
+
+            fun group(steps: List<FakeStep>) = Group(steps.filter { it.id in found }, query.words)
+            return FakeBoard(
+                group(roadmap.steps.filter { it.doneAt == null && toGo.getValue(it.id) == 0 }),
+                group(locked),
+                group(roadmap.steps.filter { it.doneAt != null }.sortedByDescending { it.doneAt }),
+                hidesRevealed = query.revealed != null && query.revealed in byId && query.revealed !in found,
+            )
+        }
+
+        override suspend fun page(step: String) = if (step in byId) shown(step) else null
+
+        fun shown(id: String): StepPage {
+            val step = step(id)
+            val requires = step.after.mapNotNull(byId::get).map(::placed)
+
+            return StepPage(
+                placed(step),
+                step.description,
+                step.addedAt,
+                step.links,
+                requires = requires.sortedBy { it.state == StepState.Done },
+                opens = followers[id].orEmpty().map(::placed),
+                relocks = if (step.doneAt == null) 0 else followers[id].orEmpty().count { it.doneAt == null && toGo.getValue(it.id) == 0 },
+                setAside = step.setAside,
+                beside = step.beside,
+                unsaved = drafts[id] ?: StepWords(),
+            )
+        }
+
+        private fun placed(step: FakeStep): PlacedStep {
+            val state = when {
+                step.doneAt != null -> StepState.Done
+                toGo.getValue(step.id) > 0 -> StepState.Locked
+                else -> StepState.UpNext
+            }
+            return PlacedStep(row(step, ""), state)
+        }
+
+        override suspend fun about() = roadmap.about
+
+        override suspend fun exported(shownName: String) = RoadmapFile("$shownName.md", "# $shownName")
+
+        override suspend fun choices(step: String, side: LinkedSide, words: String, leading: List<String>): StepChoices? {
+            val page = page(step) ?: return null
+            val linked = when (side) {
+                LinkedSide.Requires -> page.requires
+                LinkedSide.Opens -> page.opens
+            }.map { it.row.id }
+            val loops = when (side) {
+                LinkedSide.Requires -> reached(step) { followers[it].orEmpty().map(FakeStep::id) }
+                LinkedSide.Opens -> reached(step) { byId.getValue(it).after }
+            }
+
+            val found = roadmap.steps.filter { it.id != step && it.title.orEmpty().contains(words, ignoreCase = true) }
+            val (looping, offered) = found.partition { it.id in loops && it.id !in linked }
+            return FakeChoices(
+                Listed(offered.sortedBy { it.id !in leading }.map { ChoiceStep(placed(it), it.id in linked) }),
+                Listed(looping.map(::placed)),
+            )
+        }
+
+        private fun reached(step: String, next: (String) -> Collection<String>): Set<String> =
+            next(step).flatMap { reached(it, next) + it }.toSet()
+
+        // A step stands under those it waits for, beside the others that do.
+        override suspend fun graph(earlier: Graph?): Graph {
+            val rows = roadmap.steps.map { row(it, words = "") }
+            val states = roadmap.steps.map { step ->
+                when {
+                    step.doneAt != null -> StepState.Done
+                    toGo.getValue(step.id) > 0 -> StepState.Locked
+                    else -> StepState.UpNext
+                }
+            }
+            val last = earlier as FakeGraph?
+            val shape = roadmap.steps.map { it.id to it.after }
+            val sides = roadmap.steps.map { it.nameAt }
+
+            return FakeGraph(shape, rows, states, sides, if (last?.shape == shape) last.seats else fakeSeats(roadmap.steps))
+        }
+
+        override suspend fun openable(): Openable = FakeOpenable(moment.roadmaps, roadmap.id)
+
+        override suspend fun landing(after: String?): Landing {
+            val step = after?.let(byId::get) ?: return Landing(StepState.UpNext, Hue.Terracotta)
+            if (step.doneAt != null) return Landing(StepState.UpNext, step.hue)
+            return Landing(StepState.Locked, step.hue, waitsFor = 1, needs = step.title)
+        }
+
+        private inner class Group(val steps: List<FakeStep>, private val words: String) : Steps {
+            override val count = steps.size
+
+            override fun window(first: Int, size: Int): List<StepRow> {
+                windows++
+                return steps.drop(first).take(size).map { row(it, words) }
+            }
+
+            override fun place(step: String) = steps.indexOfFirst { it.id == step }.takeIf { it >= 0 }
+        }
+
+        private inner class FakeBoard(
+            override val upNext: Group,
+            override val locked: Group,
+            override val done: Group,
+            override val hidesRevealed: Boolean,
+        ) : Board {
+            override fun chosen(choice: Choice): Chosen {
+                val all = upNext.steps + locked.steps + done.steps
+                val steps = all.filter { choice.holds(it.id) }
+                return FakeChosen(steps, isEverything = steps.size == all.size, steps.map { it.hue }.distinct().map(::kind))
+            }
+        }
+    }
+}
+
+private class FakeOpenable(private val roadmaps: List<FakeRoadmap>, private val from: String) : Openable {
+    private val byId = roadmaps.associateBy { it.id }
+
+    override suspend fun above(roadmap: String): List<String> {
+        val under = byId[roadmap]?.under ?: return emptyList()
+        return above(under) + under
+    }
+
+    override suspend fun rows(words: String, unfolded: Set<String>): List<OpenableRow> {
+        val named = roadmaps.filter { it.title.orEmpty().contains(words, ignoreCase = true) }.map { it.id }
+        val found = named.flatMap { above(it) + it }.toSet()
+        val shown = if (words.isEmpty()) roadmaps.filter { unfolded.containsAll(above(it.id)) } else roadmaps.filter { it.id in found }
+
+        return shown.map { roadmap ->
+            val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
+            val leadsBack = when {
+                roadmap.id == from -> LeadsBack.This
+                roadmap.id in above(from) -> LeadsBack.Holds
+                from in reached(roadmap.id, emptySet()) -> LeadsBack.Opens
+                else -> null
+            }
+            OpenableRow(roadmap.id, roadmap.title, counts, above(roadmap.id).size, roadmaps.any { it.under == roadmap.id }, leadsBack)
+        }
+    }
+
+    private fun reached(roadmap: String, before: Set<String>): Set<String> {
+        if (roadmap in before) return before
+        return byId[roadmap]?.steps.orEmpty().mapNotNull { it.opens?.id }.fold(before + roadmap) { all, next -> reached(next, all) }
+    }
+}
+
+private class FakeChoices(override val offered: Rows<ChoiceStep>, override val looping: Rows<PlacedStep>) : StepChoices
+
+class FakeChosen(val steps: List<FakeStep>, override val isEverything: Boolean, worn: List<Kind>) : Chosen {
+    override val count = steps.size
+    override val kind = worn.singleOrNull()
+    override val kinds = worn.size
+}

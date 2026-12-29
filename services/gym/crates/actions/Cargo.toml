@@ -5,7 +5,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-binding = { path = "../binding" }
+binding = { package = "gym_binding", path = "../binding" }
 product_gym = { path = "../../../../packages/products/crates/gym" }
 sync_server = { path = "../../../../packages/sync/crates/server" }
 

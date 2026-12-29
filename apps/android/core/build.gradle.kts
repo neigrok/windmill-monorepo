@@ -185,6 +185,9 @@ tasks.withType<CargoTask>().configureEach {
     )
 }
 
+// The library for this machine, for the tests of a module that stands on this one.
+val hostLibrary = configurations.consumable("hostLibrary")
+
 androidComponents {
     onVariants { variant ->
         val title = variant.name.replaceFirstChar(Char::uppercase)
@@ -205,6 +208,9 @@ androidComponents {
             hostLibraries = layout.buildDirectory.dir("host-library/${variant.name}")
         }
         variant.sources.kotlin?.addGeneratedSourceDirectory(bindings, GenerateBindings::kotlin)
+        if (variant.buildType == "probe") {
+            artifacts.add(hostLibrary.name, bindings.flatMap { it.hostLibraries })
+        }
     }
 }
 

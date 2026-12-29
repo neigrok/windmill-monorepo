@@ -1,0 +1,249 @@
+package works.windmill.gym
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.AccessibilityAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import works.windmill.design.R as Design
+import works.windmill.design.acts.IconButton
+import works.windmill.design.theme.Palette
+import works.windmill.design.theme.WindmillTheme
+import works.windmill.gym.coach.CoachPicturesTest
+import works.windmill.gym.coach.notes.NotesPicturesTest
+import works.windmill.gym.coach.proposal.ProposalPicturesTest
+import works.windmill.gym.log.LogPicturesTest
+import works.windmill.gym.routines.LastTrained
+import works.windmill.gym.routines.PlanLine
+import works.windmill.gym.routines.ProgramFake
+import works.windmill.gym.routines.ProgramWork
+import works.windmill.gym.routines.Routine
+import works.windmill.gym.routines.SetTarget
+import works.windmill.gym.workout.Lift
+import works.windmill.gym.workout.WorkoutPicturesTest
+import works.windmill.pictures.Phone
+import works.windmill.pictures.Picture
+import works.windmill.pictures.Pictures
+
+@RunWith(RobolectricTestRunner::class)
+@OptIn(ExperimentalTestApi::class)
+class PicturesTest {
+    private val legs = Routine(
+        "legs",
+        "Legs",
+        listOf(
+            PlanLine("back-squat", List(4) { SetTarget(5, 100.0) }, restSeconds = 120),
+            PlanLine("dumbbell-press", listOf(SetTarget(10, 16.0), SetTarget(8, 18.0), SetTarget(6, 20.0)), restSeconds = 90),
+            PlanLine("chin-up", List(3) { SetTarget(loadKg = -10.0) }),
+            PlanLine("leg-curl"),
+        ),
+    )
+    private val routines = listOf(
+        legs,
+        legs.copy(id = "arms", name = "Arms", lines = legs.lines.take(1)),
+        legs.copy(id = "long", name = "Everything I can do at home without a rack", lines = legs.lines.take(3)),
+    )
+
+    private val lastTrained = mapOf(
+        "legs" to LastTrained.DaysAgo(1),
+        "arms" to LastTrained.DaysAgo(3),
+        "long" to LastTrained.Never,
+    )
+
+    private val lostSet = RefusedChange("2", WhyRefused.WorkoutFinished, RefusedSet("Back Squat", Lift(102.5, 5)))
+
+    private val night = Phone(412, 839, night = true)
+    private val day = Phone(412, 839)
+    private val german = Phone(360, 724, language = "de")
+    private val bengali = Phone(360, 724, language = "bn", night = true)
+    private val largeText = Phone(412, 839, textScale = 2f)
+    private val wide = Phone(840, 852)
+
+    private val squat = startsWith("Back Squat")
+
+    private val all = listOf(
+        list("night", night),
+        list("day", day),
+        list("german", german),
+        list("bengali", bengali),
+        list("text-200", largeText),
+        list("wide", wide),
+        Picture("list", "none", day) { Room(emptyList()) },
+        refused("night", night),
+        refused("bengali", bengali),
+        refused("day", day, lostSet),
+        refused("german-text-200", Phone(360, 724, language = "de", textScale = 2f), lostSet),
+        list("menu", day, sameEverywhere = false) { act(hasText("Arms"), SemanticsActions.OnLongClick) },
+        list("question", night, sameEverywhere = false) { askToDelete() },
+        list("question-german", german, sameEverywhere = false) { askToDelete() },
+
+        routine("night", night),
+        routine("day", day),
+        routine("german", german),
+        routine("bengali", bengali),
+        routine("text-200", largeText),
+        routine("wide", wide),
+
+        editor("night", night),
+        editor("day", day),
+        editor("german", german),
+        editor("text-200", largeText),
+        editor("menu", day, sameEverywhere = false) { act(squat, SemanticsActions.OnLongClick) },
+        editor("dragged", day, sameEverywhere = false) {
+            onNode(squat).performTouchInput {
+                down(Offset(right - 20f, centerY))
+                repeat(10) { moveBy(Offset(0f, 5f)) }
+            }
+        },
+        editor("name-missing", day) { type("") },
+        Picture("editor", "new", day, lead = { newRoutine() }) { Room(routines) },
+
+        picker("night", night),
+        picker("day", day),
+        picker("german", german),
+        picker("text-200", largeText),
+        picker("matches", day) { type("Press up") },
+        picker("older-name", day) { type("underhand") },
+
+        form("night", night, squat),
+        form("day", day, squat),
+        form("german", german, squat),
+        form("bengali", bengali, squat),
+        form("text-200", largeText, squat),
+        form("wrong", day, squat) { typeAt(3, "5000") },
+        form("open-plan", day, startsWith("Leg Curl"), sameEverywhere = false),
+        form("bodyweight", day, startsWith("Chin-up"), sameEverywhere = false),
+        form("varied", night, startsWith("Dumbbell Press")) { act(hasText("16 × 10"), SemanticsActions.OnClick) },
+        form("varied-german", german, startsWith("Dumbbell Press")) { act(hasText("16 × 10"), SemanticsActions.OnClick) },
+        form("varied-text-200", largeText, startsWith("Dumbbell Press")) {
+            act(hasText("16 × 10"), SemanticsActions.OnClick)
+            onAllNodes(isRoot()).onFirst().performTouchInput { swipeUp() }
+        },
+    )
+    private val pictures = Pictures(all)
+
+    private fun list(name: String, phone: Phone, sameEverywhere: Boolean = true, lead: ComposeUiTest.() -> Unit = {}) =
+        Picture("list", name, phone, sameEverywhere = sameEverywhere, lead = lead) { Room(routines) }
+
+    private fun refused(name: String, phone: Phone, change: RefusedChange = RefusedChange("1", WhyRefused.WorkoutChanged)) =
+        Picture("refused", name, phone, sameEverywhere = false) { Room(routines, change) }
+
+    private fun routine(name: String, phone: Phone) =
+        Picture("routine", name, phone, lead = { openLegs() }) { Room(routines) }
+
+    private fun editor(name: String, phone: Phone, sameEverywhere: Boolean = true, lead: ComposeUiTest.() -> Unit = {}) =
+        Picture("editor", name, phone, sameEverywhere = sameEverywhere, lead = { editLegs(); lead() }) { Room(routines) }
+
+    private fun picker(name: String, phone: Phone, lead: ComposeUiTest.() -> Unit = {}) = Picture(
+        "picker",
+        name,
+        phone,
+        lead = {
+            editLegs()
+            act(hasAddMovement, SemanticsActions.OnClick)
+            lead()
+        },
+    ) { Room(routines.map { it.copy(lines = it.lines.take(3)) }) }
+
+    private fun form(
+        name: String,
+        phone: Phone,
+        line: SemanticsMatcher,
+        sameEverywhere: Boolean = true,
+        lead: ComposeUiTest.() -> Unit = {},
+    ) = Picture(
+        "form",
+        name,
+        phone,
+        sameEverywhere = sameEverywhere,
+        lead = { editLegs(); act(line, SemanticsActions.OnClick); lead() },
+    ) { Room(routines) }
+
+    private val hasAddMovement = hasText("Add movement") or hasText("Übung hinzufügen")
+
+    private fun startsWith(words: String) = SemanticsMatcher("says $words…") { node ->
+        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith(words) }
+    }
+
+    private fun ComposeUiTest.act(on: SemanticsMatcher, what: SemanticsPropertyKey<AccessibilityAction<() -> Boolean>>) {
+        onAllNodes(on).onFirst().performSemanticsAction(what)
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.openLegs() = act(hasText("Legs"), SemanticsActions.OnClick)
+
+    private fun ComposeUiTest.editLegs() {
+        openLegs()
+        val pencil = listOf("Edit", "Bearbeiten", "এডিট করুন").map { hasContentDescription(it) }.reduce(SemanticsMatcher::or)
+        act(pencil, SemanticsActions.OnClick)
+    }
+
+    private fun ComposeUiTest.newRoutine() = act(hasContentDescription("New routine"), SemanticsActions.OnClick)
+
+    private fun ComposeUiTest.askToDelete() {
+        act(hasText("Legs"), SemanticsActions.OnLongClick)
+        act(hasText("Delete routine") or hasText("Routine löschen"), SemanticsActions.OnClick)
+    }
+
+    private fun ComposeUiTest.type(words: String) = typeAt(0, words)
+
+    private fun ComposeUiTest.typeAt(field: Int, words: String) {
+        onAllNodes(hasSetTextAction())[field].performTextReplacement(words)
+        waitForIdle()
+    }
+
+    @Composable
+    private fun Room(routines: List<Routine>, refused: RefusedChange? = null) {
+        val scope = rememberCoroutineScope()
+        val store = remember { ProgramFake(routines, foremost = listOf("back-squat", "chin-up"), lastTrained = lastTrained) }
+        val work = remember { ProgramWork(store, scope) }
+
+        WindmillTheme(Palette.Gym) {
+            GymRoom(menu = { IconButton(Design.drawable.exercise, "Gym", {}) }, Gym(store.program, work, refused = refused))
+        }
+    }
+
+    @Test
+    fun `the routines`() = pictures.assertUnchanged("list")
+
+    @Test
+    fun `what the account did not take`() = pictures.assertUnchanged("refused")
+
+    @Test
+    fun `a routine`() = pictures.assertUnchanged("routine")
+
+    @Test
+    fun `the editor`() = pictures.assertUnchanged("editor")
+
+    @Test
+    fun `the movements to choose from`() = pictures.assertUnchanged("picker")
+
+    @Test
+    fun `a movement's form`() = pictures.assertUnchanged("form")
+
+    @Test
+    fun `every picture of the gym is taken and none is left over`() {
+        val ofCoach = CoachPicturesTest().all + ProposalPicturesTest().all + NotesPicturesTest().all
+
+        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + ofCoach).assertComplete(heaviest = 7_000_000)
+    }
+}

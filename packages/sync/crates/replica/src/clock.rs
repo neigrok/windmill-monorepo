@@ -1,5 +1,5 @@
 use sync_core::json::{Json, ObjectBuilder};
-use sync_core::limits::{CLOCK_JUMP, OFFSET_SAMPLES};
+use sync_core::limits::{CLOCK_JUMP, HOLD, OFFSET_SAMPLES};
 use sync_core::number::Number;
 
 // The device's clocks at one instant: wall ms, monotonic ms and the boot they were read in.
@@ -21,6 +21,20 @@ impl ClockReading {
 
     pub fn wall(&self) -> u64 {
         self.wall
+    }
+
+    pub fn mono(&self) -> u64 {
+        self.mono
+    }
+
+    pub fn boot(&self) -> &str {
+        &self.boot
+    }
+
+    // When a hold that begins at this reading ends, by the wall clock, which its timer reads.
+    pub fn hold_ends(&self) -> u64 {
+        let hold = u64::try_from(HOLD.as_millis()).unwrap_or(u64::MAX);
+        self.wall.saturating_add(hold).min(Number::MAX_SAFE_COUNT)
     }
 
     // A stored reading, a member it does not name ignored: an older build reads what a newer one wrote.
@@ -108,6 +122,11 @@ impl ServerOffset {
 
     pub fn clock_reading(&self) -> Option<&ClockReading> {
         self.clock_reading.as_ref()
+    }
+
+    // Whether the offset tells the server's time at a later reading: the device's clock has not jumped since the last sample, beside which alone a reading is kept.
+    pub fn holds_at(&self, now: &ClockReading) -> bool {
+        self.clock_reading.as_ref().is_some_and(|sampled| !sampled.jumped(now))
     }
 
     // The offset after one response: readings that straddle a jump give no sample, and no sample outlives one.

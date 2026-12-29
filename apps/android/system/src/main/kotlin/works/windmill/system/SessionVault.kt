@@ -1,0 +1,163 @@
+package works.windmill.system
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.GeneralSecurityException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+// An account whose credential this phone keeps, with the name and the address it is shown by.
+class Session(val account: String, val credential: Credential, val name: String, val email: String)
+
+// Whether the phone keeps the credential of an account.
+sealed interface Holding {
+    class Kept(val credential: Credential) : Holding
+
+    data object Nothing : Holding
+
+    // The phone cannot open what it keeps just now, so nobody can say.
+    data object Unknown : Holding
+}
+
+// What went wrong with the file, by our own word for it.
+enum class VaultFault(val word: String) {
+    // Its key is gone, or it is no such file: everybody signs in again.
+    Lost("vault.lost"),
+    Shut("vault.shut"),
+    NotWritten("vault.not_written"),
+}
+
+// The credentials of this phone, in one file that no backup holds, closed by a key of its own. A credential whose account has left stays in it until the server ended its session.
+class SessionVault(whereItLies: () -> File, private val seal: Seal, private val tell: (VaultFault) -> Unit) {
+    // Asked for at the first use: an app has no folders before Android has started it.
+    private val file by lazy(whereItLies)
+    private class Contents(val sessions: List<Session>, val ended: List<Credential>)
+
+    private val using = Mutex()
+    private var contents: Contents? = null
+
+    // None where the phone cannot open the file just now.
+    suspend fun sessions(): List<Session>? = use { read()?.sessions }
+
+    suspend fun holding(account: String): Holding {
+        val sessions = sessions() ?: return Holding.Unknown
+        val session = sessions.find { it.account == account } ?: return Holding.Nothing
+
+        return Holding.Kept(session.credential)
+    }
+
+    // The sessions that the server is still to end.
+    suspend fun ended(): List<Credential> = use { read()?.ended.orEmpty() }
+
+    // Whether it is on the disk now. One that the account had before is over.
+    suspend fun keep(session: Session): Boolean = change { held ->
+        val (before, others) = held.sessions.partition { it.account == session.account }
+        val replaced = before.map(Session::credential).filter { it.token != session.credential.token }
+        Contents(others + session, held.ended + replaced)
+    }
+
+    // The account has left this phone.
+    suspend fun end(account: String): Boolean = change { held ->
+        val (left, others) = held.sessions.partition { it.account == account }
+        Contents(others, held.ended + left.map(Session::credential))
+    }
+
+    // The server has ended it.
+    suspend fun strikeOff(ended: Credential): Boolean = change { held ->
+        Contents(held.sessions, held.ended.filter { it.token != ended.token })
+    }
+
+    private suspend fun <Answer> use(call: () -> Answer): Answer = using.withLock { withContext(Dispatchers.IO) { call() } }
+
+    private suspend fun change(changed: (Contents) -> Contents): Boolean = use {
+        val held = read() ?: return@use false
+        val next = changed(held)
+
+        try {
+            write(seal.close(encoded(next)))
+            contents = next
+            true
+        } catch (_: IOException) {
+            failed(VaultFault.NotWritten)
+        } catch (_: GeneralSecurityException) {
+            failed(VaultFault.NotWritten)
+        }
+    }
+
+    private fun failed(fault: VaultFault): Boolean {
+        tell(fault)
+        return false
+    }
+
+    private fun read(): Contents? {
+        contents?.let { return it }
+
+        try {
+            val opened = if (file.exists()) seal.open(file.readBytes())?.let(::decoded) ?: lost() else NOTHING
+            contents = opened
+        } catch (_: IOException) {
+            tell(VaultFault.Shut)
+        } catch (_: GeneralSecurityException) {
+            tell(VaultFault.Shut)
+        }
+        return contents
+    }
+
+    private fun lost(): Contents {
+        tell(VaultFault.Lost)
+        return NOTHING
+    }
+
+    // Whoever dies on the way leaves the old file whole.
+    private fun write(closed: ByteArray) {
+        val next = File(file.path + ".next")
+        FileOutputStream(next).use {
+            it.write(closed)
+            it.fd.sync()
+        }
+
+        Files.move(next.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }
+
+    private fun encoded(held: Contents): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out ->
+            out.writeByte(FORM)
+            out.writeInt(held.sessions.size)
+            for (session in held.sessions) {
+                for (text in listOf(session.account, session.credential.token, session.name, session.email)) out.writeUTF(text)
+            }
+            out.writeInt(held.ended.size)
+            for (credential in held.ended) out.writeUTF(credential.token)
+        }
+        return bytes.toByteArray()
+    }
+
+    // None where another build wrote it in a form of its own.
+    private fun decoded(bytes: ByteArray): Contents? = try {
+        DataInputStream(ByteArrayInputStream(bytes)).use { from ->
+            if (from.readByte().toInt() != FORM) return null
+
+            val sessions = List(from.readInt()) {
+                Session(from.readUTF(), Credential(from.readUTF()), name = from.readUTF(), email = from.readUTF())
+            }
+            Contents(sessions, List(from.readInt()) { Credential(from.readUTF()) })
+        }
+    } catch (_: IOException) {
+        null
+    }
+
+    private companion object {
+        const val FORM = 1
+        val NOTHING = Contents(emptyList(), emptyList())
+    }
+}

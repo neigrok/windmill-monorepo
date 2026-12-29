@@ -83,12 +83,16 @@ private val UnderTheFirstPage = 136.dp
 
 // Every page of the journal down to tonight's, which is written where it stands. The bar and the foot make way for the
 // keyboard and come back as it goes: it covers the one, and the other slides away as it rises, and as a person reads on.
+// Where a person `asksToWrite` as they come, tonight is written on at once.
 @Composable
 fun JournalPage(
     writing: Writing,
     deletion: Deletion,
     earlier: EarlierPages,
     window: Window,
+    refusedDays: Set<LocalDate> = emptySet(),
+    asksToWrite: Boolean = false,
+    onAsked: () -> Unit = {},
     menu: @Composable () -> Unit,
 ) {
     val field = rememberSaveable(saver = PageField.Saver) { PageField() }
@@ -112,6 +116,13 @@ fun JournalPage(
     // The place that the list kept is of another height, and tonight may lie below it.
     LaunchedEffect(field, list) {
         if (field.goesOn) list.scrollToItem(earlier.count, TO_THE_FOOT)
+    }
+    LaunchedEffect(asksToWrite) {
+        if (asksToWrite) {
+            list.scrollToItem(earlier.count, TO_THE_FOOT)
+            field.writeOnceThere(window)
+            onAsked()
+        }
     }
     // It stays until the person closes it, or asks for a page again.
     LaunchedEffect(deletion.hasFailed) {
@@ -166,6 +177,7 @@ fun JournalPage(
                 list,
                 field,
                 earlier,
+                refusedDays,
                 onWrite = { field.write(window) },
                 onDelete = deletion::ask,
                 room = PaddingValues(top = bar + Space.side, bottom = underTonight),
@@ -189,6 +201,8 @@ fun JournalPage(
                     )
                     if (noteStands) InkNote(caret = PageField.lineHeight() / 2, bar = statusBar + bar)
                 }
+                val trouble = writing.trouble ?: Writing.Trouble.NotBackedUp.takeIf { writing.given.day in refusedDays }
+                trouble?.let { NotKept(it, comesIntoSight = !field.isWritten, onTryAgain = writing::save) }
             }
             SnackbarPlace(said)
         }
@@ -225,6 +239,7 @@ private fun Pages(
     list: LazyListState,
     field: PageField,
     earlier: EarlierPages,
+    refusedDays: Set<LocalDate>,
     onWrite: () -> Unit,
     onDelete: (LocalDate) -> Unit,
     room: PaddingValues,
@@ -262,7 +277,7 @@ private fun Pages(
             items(earlier.count, key = { earlier.page(it).day.toString() }) { at ->
                 val page = earlier.page(at)
 
-                Day(closingUp(closesUp)) { EarlierPage(page, onDelete = { onDelete(page.day) }) }
+                Day(closingUp(closesUp)) { EarlierPage(page, isBackedUp = page.day !in refusedDays, onDelete = { onDelete(page.day) }) }
             }
 
             item(TONIGHT) {

@@ -1,5 +1,5 @@
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::errors::JsonError;
 use crate::limits::JSON_MAX_DEPTH;
@@ -169,6 +169,18 @@ impl Object {
         self.0.get(found).map(|(_, value)| value)
     }
 
+    // The object with a member of that name: in place of the one it holds, or beside the others.
+    pub fn with_member(&self, name: &str, value: Json) -> Self {
+        let found = self.0.binary_search_by(|(probe, _)| Self::compare_keys(probe, name));
+        let mut members = self.0.to_vec();
+        match found {
+            Ok(place) => members[place].1 = value,
+            Err(place) => members.insert(place, (name.into(), value)),
+        }
+
+        Self(members.into_boxed_slice())
+    }
+
     // Whether it holds no member but these: what a strict reader asks before it reads one.
     pub fn holds_only(&self, names: &[&str]) -> bool {
         self.0.iter().all(|(name, _)| names.contains(&&**name))
@@ -216,6 +228,131 @@ impl ObjectBuilder {
 
     pub fn object(self) -> Json {
         Json::Object(Object::new(self.members))
+    }
+}
+
+// A text of JSON read one value at a time, for one too long to hold as a tree: its reader opens the objects and lists it knows, takes each member or item in turn, and lets go of each value before it reads the next.
+pub struct JsonWalk<'a> {
+    reader: Reader<'a>,
+    open: Vec<Walked>,
+}
+
+// An object or a list a walk is within: the keys met so far, or whether an item was.
+enum Walked {
+    Object(BTreeSet<Box<str>>),
+    Array { begun: bool },
+}
+
+impl<'a> JsonWalk<'a> {
+    pub fn new(bytes: &'a [u8]) -> Result<Self, JsonError> {
+        let text = std::str::from_utf8(bytes).map_err(|error| JsonError::NotUtf8 {
+            at: error.valid_up_to(),
+        })?;
+
+        Ok(Self {
+            reader: Reader::new(text),
+            open: Vec::new(),
+        })
+    }
+
+    pub fn open_object(&mut self) -> Result<(), JsonError> {
+        self.open(b'{', "an object", Walked::Object(BTreeSet::new()))
+    }
+
+    pub fn open_array(&mut self) -> Result<(), JsonError> {
+        self.open(b'[', "a list", Walked::Array { begun: false })
+    }
+
+    fn open(&mut self, begins: u8, what: &'static str, within: Walked) -> Result<(), JsonError> {
+        self.reader.skip_whitespace();
+        let at = self.reader.at;
+        if self.reader.peek() != Some(begins) {
+            return Err(JsonError::Expected { at, what });
+        }
+        if self.open.len() == JSON_MAX_DEPTH {
+            return Err(JsonError::TooDeep { at });
+        }
+
+        self.reader.at += 1;
+        self.open.push(within);
+        Ok(())
+    }
+
+    // The key of the next member of the object the walk is within, whose value stands next; none once the object closed.
+    pub fn next_key(&mut self) -> Result<Option<Box<str>>, JsonError> {
+        self.reader.skip_whitespace();
+        let at = self.reader.at;
+        let Some(Walked::Object(met)) = self.open.last_mut() else {
+            return Err(JsonError::Expected { at, what: "a key" });
+        };
+
+        match (self.reader.peek(), met.is_empty()) {
+            (Some(b'}'), _) => {
+                self.reader.at += 1;
+                self.open.pop();
+                return Ok(None);
+            }
+            (Some(b','), false) => self.reader.at += 1,
+            (Some(_) | None, true) => {}
+            (Some(_) | None, false) => {
+                let what = "',' or '}'";
+                return Err(JsonError::Expected { at, what });
+            }
+        }
+
+        let key = self.reader.key(&BTreeMap::new())?;
+        if !met.insert(key.clone()) {
+            return Err(JsonError::RepeatedKey { at });
+        }
+        Ok(Some(key))
+    }
+
+    // Whether the list the walk is within has another item, which stands next; it closed where it has none.
+    pub fn next_item(&mut self) -> Result<bool, JsonError> {
+        self.reader.skip_whitespace();
+        let at = self.reader.at;
+        let Some(Walked::Array { begun }) = self.open.last_mut() else {
+            return Err(JsonError::Expected {
+                at,
+                what: "an item",
+            });
+        };
+
+        match (self.reader.peek(), *begun) {
+            (Some(b']'), _) => {
+                self.reader.at += 1;
+                self.open.pop();
+                return Ok(false);
+            }
+            (Some(b','), true) => self.reader.at += 1,
+            (Some(_) | None, false) => *begun = true,
+            (Some(_) | None, true) => {
+                let what = "',' or ']'";
+                return Err(JsonError::Expected { at, what });
+            }
+        }
+        Ok(true)
+    }
+
+    // The value that stands next, whole, and the bytes of the text it is.
+    pub fn value(&mut self) -> Result<(Json, std::ops::Range<usize>), JsonError> {
+        self.reader.skip_whitespace();
+        let from = self.reader.at;
+        let value = self.reader.value()?;
+        if self.open.len() + value.depth() > JSON_MAX_DEPTH {
+            return Err(JsonError::TooDeep { at: from });
+        }
+
+        Ok((value, from..self.reader.at))
+    }
+
+    // Nothing follows the value the walk read.
+    pub fn end(mut self) -> Result<(), JsonError> {
+        self.reader.skip_whitespace();
+        match self.reader.at < self.reader.text.len() || !self.open.is_empty() {
+            true => Err(JsonError::TrailingText { at: self.reader.at }),
+            false => Ok(()),
+        }
     }
 }
 
@@ -521,6 +658,53 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A walk takes the texts a whole reading takes and no other: each is walked as an object of lists, whose items are values.
+    #[test]
+    fn a_walk_reads_what_a_whole_reading_does_and_says_where_each_value_stands() {
+        let walked = |text: &str| -> Result<Vec<String>, JsonError> {
+            let mut walk = JsonWalk::new(text.as_bytes())?;
+            let mut values = Vec::new();
+            walk.open_object()?;
+            while let Some(key) = walk.next_key()? {
+                walk.open_array()?;
+                while walk.next_item()? {
+                    let (value, stands) = walk.value()?;
+                    values.push(format!("{key} {} {}", value.kind(), &text[stands]));
+                }
+            }
+            walk.end()?;
+            Ok(values)
+        };
+
+        assert_eq!(
+            walked(r#" {"small" : [ 1 , "two" ] , "none":[], "big":[{"a":[3]}]} "#).unwrap(),
+            [
+                "small a number 1",
+                r#"small a string "two""#,
+                r#"big an object {"a":[3]}"#
+            ]
+        );
+        assert_eq!(walked("{}").unwrap(), [] as [&str; 0]);
+
+        let faulty = [
+            r#"{"a":[1 2]}"#,
+            r#"{"a":[1,]}"#,
+            r#"{"a":[,1]}"#,
+            r#"{"a":[1]"#,
+            r#"{"a":[1"#,
+            r#"{"a":[1]"b":[]}"#,
+            r#"{"a":[1],}"#,
+            r#"{,"a":[1]}"#,
+            r#"{"a":[],"a":[]}"#,
+            r#"{"a" []}"#,
+            r#"{"a":[]} {}"#,
+        ];
+        for text in faulty {
+            assert!(Json::parse(text.as_bytes()).is_err(), "{text}");
+            assert!(walked(text).is_err(), "{text}");
+        }
+    }
     use crate::errors::LiteralError;
 
     #[test]

@@ -1,4 +1,17 @@
+pub mod account;
 pub mod device;
+mod door;
 pub mod entry;
+pub mod events;
+pub mod gym;
+pub mod gym_coach;
+pub mod history;
+pub mod journal;
+pub mod notes;
 pub mod report;
+pub mod roadmap;
+pub mod roadmap_details;
+mod roadmap_step;
+pub mod shell;
 pub mod turn;
+pub mod workout;

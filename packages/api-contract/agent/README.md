@@ -3,7 +3,9 @@
 Each `turns/*.json` is one `coach-turn/v1` story. `generate.py` authors the corpus declaratively;
 it imports no engine or client, runs no policy, and never records implementation output.
 Run `python3 packages/api-contract/agent/check.py` to validate AI events and complete text requests
-with the AI wire checker. Tests compare every expected field by deep equality.
+with the AI wire checker. Tests compare every expected field by deep equality. The web, the iPhone
+(`TurnStoriesTests`) and Android (`packages/device/crates/coach/tests/turns`) each replay every story;
+Android's runner names them, so a story added here is added there.
 
 `profile` and `input` are the public engine data. `runtime` supplies a zero-based millisecond
 clock, deterministic 22-character call IDs, browser-lock availability and `connected`: whether the

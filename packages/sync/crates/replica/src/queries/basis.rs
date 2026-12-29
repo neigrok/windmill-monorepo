@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use sync_core::id::ScopeRef;
 
 use crate::model::references::RecordName;
-use crate::outcome::{Decided, Event};
+use crate::outcome::Decided;
 
 // One part of what a replica shows, as a decision's change names what moved.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,11 +41,7 @@ impl Basis {
 
     // Whether an answer made from it before a decision may differ after it.
     pub fn is_touched_by(&self, decided: &Decided) -> bool {
-        // Another replica shows other records under every name.
-        let replaced = decided.events().iter().any(|event| match event {
-            Event::ActiveReplicaChanged { .. } => true,
-        });
-        if replaced {
+        if decided.replaces_active_replica() {
             return !self.parts.is_empty();
         }
 
@@ -56,9 +52,15 @@ impl Basis {
             let records = change.records().iter().find(|(moved, _)| moved == scope);
             records.map(|(_, records)| records)
         };
+        let replaced = |scope: &ScopeRef| change.scopes().contains(scope);
 
         self.parts.iter().any(|part| match part {
             BasisPart::Store => true,
+            BasisPart::Scope(scope) | BasisPart::Type(scope, _) | BasisPart::Records(scope, _)
+                if replaced(scope) =>
+            {
+                true
+            }
             BasisPart::Scope(scope) => moved(scope).is_some(),
             BasisPart::Type(scope, type_name) => moved(scope)
                 .is_some_and(|records| records.iter().any(|name| name.type_name() == &**type_name)),
@@ -80,7 +82,7 @@ mod tests {
     use sync_core::id::{RecordId, ReplicaId};
 
     use super::*;
-    use crate::outcome::StoreChange;
+    use crate::outcome::{Event, StoreChange};
 
     #[test]
     fn an_answer_is_touched_by_what_it_was_made_from_and_by_no_neighbour_of_it() {

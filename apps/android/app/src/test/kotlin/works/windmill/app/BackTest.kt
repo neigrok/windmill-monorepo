@@ -39,8 +39,16 @@ class BackTest {
 
     private fun words(@StringRes id: Int): String = RuntimeEnvironment.getApplication().getString(id)
 
+    // Its first page comes once the phone's file is read.
+    private fun ComposeUiTest.begin(kept: Bundle? = null) {
+        val start = Robolectric.buildActivity(MainActivity::class.java)
+        phone = if (kept == null) start.setup() else start.setup(kept)
+        waitUntil { (phone.get().application as WindmillApplication).remembered.firstPage != null }
+        waitForIdle()
+    }
+
     private fun opened(uses: ComposeUiTest.() -> Unit) = runEmptyComposeUiTest {
-        phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        begin()
         uses()
         phone.close()
     }
@@ -58,7 +66,6 @@ class BackTest {
             Shell.string.about_windmill,
             Gym.string.routines,
             Gym.string.the_log,
-            Gym.string.coach,
         ).map(::words)
 
         return rooms.filter { exists(hasContentDescription(it)) } +
@@ -109,8 +116,7 @@ class BackTest {
     private fun ComposeUiTest.endAndOpenAgain() {
         val kept = Bundle()
         phone.pause().stop().saveInstanceState(kept).destroy()
-        phone = Robolectric.buildActivity(MainActivity::class.java).setup(kept.throughTheSystem())
-        waitForIdle()
+        begin(kept.throughTheSystem())
     }
 
     @Test
@@ -230,7 +236,7 @@ class BackTest {
         assertEquals(listOf("A page a night."), shown())
 
         enter(Shell.string.gym)
-        tap(Gym.string.coach)
+        tap(Gym.string.the_log)
         openMenu(Shell.string.gym)
         tap(Shell.string.you)
 
@@ -238,8 +244,17 @@ class BackTest {
         assertEquals(listOf("You"), shown())
 
         pressBack()
-        assertEquals(listOf("Gym", "Coach"), shown())
+        assertEquals(listOf("Gym", "The log"), shown())
         assertFalse(menuStandsOpen())
+    }
+
+    @Test
+    fun `opened anew without having been ended the app begins in the room it was left in`() = opened {
+        enter(Shell.string.gym)
+        phone.close()
+
+        begin()
+        assertEquals(listOf("Gym", "Routines"), shown())
     }
 
     // Android keeps bytes and no objects, so what cannot be written down is lost here as it is on a phone.

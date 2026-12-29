@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
 use crate::errors::Refusal;
@@ -274,6 +274,11 @@ impl Diff {
             .count();
 
         (changed + moved) as u32
+    }
+
+    // Where in the base each line stood that the document moved, by its place among these lines, both counted from none.
+    pub fn moves(&self, base: &[PlanEntry]) -> BTreeMap<usize, usize> {
+        self.moved(base).into_iter().map(|place| (place.to, place.from)).collect()
     }
 
     // The lines the document moved: the ones that cross a line at its old place, and the rest outside their longest run.
@@ -656,14 +661,17 @@ impl RoutineProposal {
 
     // What it is made over as it lands, a rename counted among its changes; nothing where the routine has no revision.
     pub fn base(&self, routine: &Routine) -> Option<ProposalBase> {
+        let revision = routine.revision()?;
+
+        Some(ProposalBase::new(revision, self.change_count_over(routine)))
+    }
+
+    // Every change it asks of a routine, a rename among them.
+    pub fn change_count_over(&self, routine: &Routine) -> u32 {
         let line_change_count = self.proposal.changes().change_count(routine.entries());
         let name_change_count = u32::from(*routine.name() != self.name);
 
-        let revision = routine.revision()?;
-        Some(ProposalBase::new(
-            revision,
-            line_change_count + name_change_count,
-        ))
+        line_change_count + name_change_count
     }
 
     pub fn with_base(self, base: &ProposalBase, base_name: Name) -> RoutineProposal {

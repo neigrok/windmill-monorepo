@@ -2,12 +2,14 @@ use std::collections::BTreeSet;
 use std::slice;
 
 use sync_core::declarations::registry::Registry;
+use sync_core::id::ScopeRef;
 
-use crate::errors::BodyError;
+use crate::errors::{BodyError, KeyError};
 use crate::model::outbox_entry::OutboxEntry;
 use crate::queue::ending::Ending;
+use crate::store::body::Body;
 use crate::store::entity::Entity;
-use crate::store::key::Key;
+use crate::store::key::{Handle, Key, SearchKey};
 use crate::store::selection::{KeySet, Selection};
 use crate::store::slice::{Found, SliceReader};
 
@@ -35,15 +37,41 @@ impl Queue {
         ending: &Ending,
     ) -> Result<Option<Self>, BodyError> {
         let named: Vec<Selection> = named.iter().cloned().map(Selection::new).collect();
-        let Some(met) = reader.select_all(&named) else {
+        Self::select(reader, registry, &named, ending)
+    }
+
+    // Each scope a replica's queue writes, once, off the search keys of the queue's index: however long the queue is, no entry of it is decoded, though a store hands the bodies over with the keys. None where the walk is still to be loaded.
+    pub(crate) fn read_written(
+        reader: &mut SliceReader<'_>,
+        handle: &Handle,
+    ) -> Result<Option<Vec<ScopeRef>>, BodyError> {
+        let written = Selection::new(KeySet::writing(handle));
+        let Some(met_at) = reader.met_at(&written) else {
+            return Ok(None);
+        };
+
+        // The walk meets a scope at one search key for all the entries that write it, one after another.
+        let mut met_at: Vec<&SearchKey> = met_at.iter().collect();
+        met_at.dedup();
+        let scopes = met_at.into_iter().map(OutboxEntry::met_writing);
+        scopes.collect::<Result<Vec<ScopeRef>, BodyError>>().map(Some)
+    }
+
+    // The same entries by selections of the queue's table, some of which may stop at a limit.
+    pub(crate) fn select(
+        reader: &mut SliceReader<'_>,
+        registry: &Registry,
+        named: &[Selection],
+        ending: &Ending,
+    ) -> Result<Option<Self>, BodyError> {
+        let Some(met) = reader.select_all(named) else {
             return Ok(None);
         };
 
         // An entry is two bodies under one handle and local id, and several key sets may meet one entry. Both halves of every entry are asked before any is read, so one load brings all that the key sets did not meet.
-        let mut pairs: BTreeSet<[Key; 2]> = BTreeSet::new();
-        for body in met.into_iter().flatten() {
-            pairs.insert(OutboxEntry::pair(body.key())?);
-        }
+        let met: BTreeSet<&Key> = met.into_iter().flatten().map(Body::key).collect();
+        let pairs = met.into_iter().map(OutboxEntry::pair);
+        let pairs = pairs.collect::<Result<BTreeSet<[Key; 2]>, KeyError>>()?;
         let halves: Vec<[Found<'_>; 2]> =
             pairs.iter().map(|pair| pair.each_ref().map(|half| reader.find(half))).collect();
 

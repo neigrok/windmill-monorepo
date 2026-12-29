@@ -1,3 +1,4 @@
+pub mod account_change;
 pub mod admit;
 pub mod constants;
 pub mod corpus_engine;
@@ -16,6 +17,7 @@ pub mod machine;
 pub mod probe_server;
 pub mod protocol;
 pub mod pull;
+pub mod pull_faults;
 pub mod push;
 pub mod references;
 pub mod registry;

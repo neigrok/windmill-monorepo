@@ -10,7 +10,7 @@ name = "journal-copy"
 path = "src/main.rs"
 
 [dependencies]
-binding = { path = "../../crates/binding" }
+binding = { package = "journal_binding", path = "../../crates/binding" }
 echoes = { path = "../../crates/echoes" }
 product_journal = { path = "../../../../packages/products/crates/journal" }
 storage = { path = "../../crates/storage" }

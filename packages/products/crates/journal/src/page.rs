@@ -53,13 +53,7 @@ impl Page {
         if body.contains('\0') {
             return Err(Violation::new(Field::Body, Breach::Nul));
         }
-        if body.len() > Page::MAX_BODY_BYTES {
-            let breach = Breach::TooLong {
-                max: Page::MAX_BODY_BYTES,
-                measured: body.len(),
-            };
-            return Err(Violation::new(Field::Body, breach));
-        }
+        Page::check_length(&body)?;
 
         let mood = written.mood.map(|mood| Answer::new(Field::Mood, mood)).transpose()?;
         let energy = written.energy.map(|energy| Answer::new(Field::Energy, energy)).transpose()?;
@@ -78,6 +72,58 @@ impl Page {
             mood,
             energy,
         })
+    }
+
+    fn check_length(body: &str) -> Result<(), Violation> {
+        if body.len() > Page::MAX_BODY_BYTES {
+            let breach = Breach::TooLong {
+                max: Page::MAX_BODY_BYTES,
+                measured: body.len(),
+            };
+            return Err(Violation::new(Field::Body, breach));
+        }
+
+        Ok(())
+    }
+
+    // Whether it may be saved. Two texts joined in one page can be longer than that together.
+    pub fn check(&self) -> Result<(), Violation> {
+        Page::check_length(self.document.body())
+    }
+
+    // The same page with other words in it.
+    pub fn with_body(&self, body: String) -> Result<Page, Violation> {
+        let written = WrittenPage {
+            body: Some(body),
+            mood: self.mood.map(|mood| i64::from(mood.number())),
+            energy: self.energy.map(|energy| i64::from(energy.number())),
+            source: Some(self.document.source().name().to_owned()),
+        };
+
+        Page::new(self.day, written)
+    }
+
+    // The same page with words in it that were saved already, by a person here and by one elsewhere. They are shown whatever their length, so that whoever wrote them can shorten the page.
+    pub fn with_joined_body(&self, body: String) -> Page {
+        Page {
+            document: Document::new(body, self.document.source()),
+            ..self.clone()
+        }
+    }
+
+    pub fn with_mood(self, mood: Option<Answer>) -> Page {
+        Page { mood, ..self }
+    }
+
+    pub fn with_energy(self, energy: Option<Answer>) -> Page {
+        Page { energy, ..self }
+    }
+
+    pub fn with_source(self, source: Source) -> Page {
+        Page {
+            document: Document::new(self.document.body().to_owned(), source),
+            ..self
+        }
     }
 
     // The page of a day on which nothing was written.

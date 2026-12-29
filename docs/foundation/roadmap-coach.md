@@ -38,6 +38,10 @@ review drawing the changes on the Graph and listing them, and Apply as one act (
 with no Undo there of a write or of an Apply ([Roadmap on iOS](roadmap-ios.md) R-17).
 The check of `draft_step` (§6.2) is built on both domains, which claim its vectors; no surface offers it, since neither's
 New step form has a composer (§8).
+On Android (`packages/device/crates/roadmap/src/coach/`) the abilities, the turn's records, the
+chat's drafts, proposals with their review and their Apply, History and the engine's profile stand in the library over the
+phone's store, and claim the same vectors. No screen asks a turn or shows a proposal yet. As on the iPhone, there is no Undo there of a write or of an Apply; a receipt
+whose write was undone on the web is to read *Undone* there too (§6).
 On the web a turn runs for everyone, signed in and signed out: the page's Coach (`web/src/products/roadmap/coach/roadmapCoach.js`)
 runs it on the Coach engine with roadmap's profile and host over the room's standing roadmap,
 each direct write through the room's doors with its receipt and its Undo's fate, each proposal minted, a turn a closed tab
@@ -464,6 +468,19 @@ The ability and the host check first:
    still stands (§5). So Coach cannot add a link or a line and lose what the step had, nor what the person wrote since it
    read. What the turn wrote itself counts as read.
 
+**A write in two commits, on Android.** Its store takes the records of one scope at a time, and a step's words lie in the
+roadmap's scope while its subtasks lie in the person's. So an `update_node` that sends both is written in two commits. The
+first writes the words, the run's ids and what is left; the second adds the subtasks, only over the step and the checklist
+as the first left them. The model is answered once both stand. After a kill the next start writes what is left by the same
+rule: where the person changed or deleted the step or its subtasks since, or the store refuses the second part, nothing more
+is written. The answer then says what stands: `{"stands": ["description"], "missing": ["subtasks"], "code":
+"roadmap-changed"}`, with field names alone in both lists, a code of §6.1 and no word of the person's or the model's. The
+engine counts it as a call that was carried out, so it is not run again, and the receipt holds `missing: ["subtasks"]`,
+which a surface that does not know it passes over. No end takes an unfinished part with it: an end, a Stop, a refused
+withdrawal, a recovery and a turn that another device ended each write it first or leave the mark for the next start. The
+web and the iPhone never answer so, since both parts are one act there. It ends on Android too once its store commits
+several scopes at once.
+
 The check and the write run in one synchronous task, so nothing arriving from the server or from the
 person's hand comes between them. A door that answers that it wrote nothing is `roadmap-not-ready`
 or `no-change`, never success, and the write leaves nothing on the room's Undo stack, so the
@@ -721,6 +738,14 @@ A proposal is a record (§9): `{id, treeId, threadId, messageId, base, changes[]
   as any two edits do, and nothing about a later sync returns it to the person for a second look.
 - A row found `applying`, after a crash or written in another tab, is settled by its act, which landed
   with it: the record becomes `applied`, and the row is removed.
+- **On Android an Apply is written in several commits**, for its store takes the records of one scope at a time: each
+  recolour, the structure, the held deaths and the marks, in that order. The first commit holds the `applying` row, the
+  replaced words (§9) and a note of every part that is left, so the proposal is applied from then on. The app writes the
+  rest at once, or after a kill at its next start, before anything is read. `SettleApplying` leaves the row until no part of
+  that roadmap is left. A part the store does not take stays in the note and is told of; the review says that the Apply is
+  not finished. Until it is, that roadmap's next proposal and the next Apply are refused `roadmap-not-ready`. So that no
+  later part is refused by a cap, an Apply is refused, and nothing is written, where what is new has no place beside what
+  goes.
 - Two devices that both apply one proposal before they sync write the same changes with the same
   ids. Its links and marks merge as one. The later device's creation of each new step and kind is
   refused `id-taken`, since its twin was born at the other device's stamp ([sync engine](engine.md)
@@ -780,6 +805,12 @@ stays in History under its tag and opens as any other, and an answer of its that
 
 - The mark is the device row `runningTurn:<turnId>`, which holds the round in flight as the engine's
   mark does.
+- On Android the mark also holds `runs`, a key of that device's own: each direct write that stands, by the call it was asked
+  in and the ability's own id, with its facts, its receipt and what is left of it (§6), and each proposal made, with its
+  roadmap and what the model was answered. It is written in the write's own
+  commit, so a run whose round was not kept is known after a kill and is not made twice, and a recovered turn's end has its
+  receipts. A key or a run that a build does not know is passed over. A mark that names no round is let go of, and the
+  answer it left running is ended `interrupted`; the question stays in the conversation.
 - A running turn's text is written to its message at most once a second, so another tab or device
   sees the answer grow.
 - A turn never stays `running` because a write of its own records was refused. An end the record
@@ -788,6 +819,10 @@ stays in History under its tag and opens as any other, and an answer of its that
   or code, so its direct writes stand with no receipt. A withdrawal the record refuses ends the turn
   the same way, its question kept in the conversation. Where the record refuses that too, the host
   clears the mark and lets go of the turn, for another device's sweep to end.
+- On Android a turn that made too many calls to fit its message ends with less told of the first ones: the ids a call named
+  go first, and of a receipt its items and then its prerequisites. The answer's words are never what gives way.
+- On Android a picture that is gone from the device or cannot be read is not sent. The question's words are, and the app
+  tells us by a code alone.
 - A turn withdrawn before its answer began is a held delete, held for the 9 s of any roadmap
   delete. An Undo in that time brings back its messages without the turn's mark, which recovery
   follows, so the Coach message reads as `running` until it has stood `TURN_STALE` with no write and
@@ -812,6 +847,10 @@ didn’t answer. Try again in a moment.*, then the web's sentence once that noti
 for at most 2,000 output tokens and at least 1,024. A message, a question and a picture keep gym's
 bounds.
 
+The prompt states the 12 and the 20, and no other shared file holds these numbers, nor the profile's model and effort. Each
+client states them, and a change is made in all three: `web/src/products/roadmap/coach/profile.js` with `CoachTurnBounds` in `domain/conversation.js`,
+`apps/ios/App/Sources/Roadmap/Coach/CoachProfile.swift`, and `packages/device/crates/roadmap/src/coach/profile.rs`.
+
 **The words.** The prompt, the words of the first content and the sentence the model reads beside
 each refusal code are files under `packages/api-contract/roadmap/coach/`, written with the owner and
 shipped in each app, as gym's are. A person can read them there; they hold no secret.
@@ -831,7 +870,7 @@ composition. (R-4) They join the registry that holds a roadmap's structure
 | `coachProposal` | §7 |
 | `coachWriteFate` | What became of one receipt's write after its turn ended: undone, or refused by the server |
 
-A device also keeps rows of its own, which do not sync: the mark (§8), `applying` (§7), on the iPhone the words an Apply
+A device also keeps rows of its own, which do not sync: the mark (§8), `applying` (§7), on the iPhone and on Android the words an Apply
 replaced and those typed to Coach and not sent ([Roadmap on iOS](roadmap-ios.md) §8), and a
 picture's original and the copy the model reads, as gym keeps one, written by the turn's opening with its records and
 forgotten by its withdrawal, by the conversation's delete and by its roadmap's, at once though the delete is held, so an
@@ -839,7 +878,8 @@ Undo brings back the conversation and not the photo; and, as Coach starts, every
 any more,
 as a conversation deleted on another device leaves (`SweepPictures`), on a copy caught up with its log: the device's own
 signed out, or one whose first pull has ended and whose log stands clean. A copy behind its log forgets no photo, since a
-message naming one may not have arrived yet.
+message naming one may not have arrived yet. On Android the words an Apply replaced go with their conversation, and, by the
+same rule of a copy caught up, once nothing draws their proposal any more (`ForgetReplacedWords`).
 
 A Coach message's `calls` and `receipts` are facts, written once with the turn's end, none where the record refused that end
 (§8), never a sentence and never a word of what a call answered (INV-5):
@@ -857,7 +897,9 @@ A Coach message's `calls` and `receipts` are facts, written once with the turn's
   fields?, items?, prerequisites?}`, `label` the step's label after the write, the person's own roadmap data in their own
   records, and `change` one of `completed`, `reset`, `changed` (with the `fields` changed, of `label`, `description` and
   `links`, and the `items` added to its checklist), `created` (with the labels of the steps it follows) and `linked` (with the
-  label of the step now followed). A turn asked from the New step form records its fills as one receipt, `drafted`, its
+  label of the step now followed). `items` names only subtasks that stand. `missing` lists by their field names the parts of
+  a `changed` write that were asked for and do not stand (§6, Android): a surface that does not know the key passes over it,
+  and so says too little of the write and never something untrue. A turn asked from the New step form records its fills as one receipt, `drafted`, its
   `nodeId` the draft's step, its `label` empty, since the draft is no record, and its `fields` the fields its `draft_step`
   calls changed, in the form's order (§6.2); its line names them by the form's rows. A receipt's line is made from these and the app's words, never from the model's text, as
   `packages/api-contract/roadmap/coach/receipts.json` holds it on every surface: at most eight words, a name cut a word at a
@@ -1039,6 +1081,13 @@ states them. This document's own:
 | R-16 | Coach adds subtasks | Through `update_node`, appending to a step's private checklist, never editing, checking or removing an item. (owner, 2026-11-24) |
 | R-17 | When a proposal is found out of date | When Apply is pressed, and when its review opens over changes that no longer fold, which marks it `stale` at once so no card says Rejected of a suggestion that can no longer apply (§7). (owner, 2026-11-28) |
 | R-18 | What a turn is told before Coach reads | Nothing of a roadmap: the earlier conversation, one line of setting and the question. Coach is an agent in a loop, which reads what the question needs (D-8, §5). (owner, 2026-12-24) |
+
+### §15.1 Open
+
+- **What a held delete takes at once.** The engine holds a delete for nine seconds before it sends it, yet a conversation's
+  photos (§9) and a roadmap's or a step's unsaved step drafts ([Roadmap on iOS](roadmap-ios.md) §3) go from the device at
+  once. Only the web can take a delete back, so only there can a photo be lost that way. It has to be settled, for all
+  clients together, before a phone shows an Undo of a delete.
 
 The four states the design's first boards did not draw are each drawn and ✅ Ready for dev (owner, 2026-11-24): on
 the Roadmap Coach page, section 10 (10.1 a reader's Coach on the web, 10.2 a card applied and then undone, 10.3 a

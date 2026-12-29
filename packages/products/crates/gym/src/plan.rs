@@ -50,6 +50,47 @@ impl Targets {
     pub fn loads(&self) -> impl Iterator<Item = HeldLoad> {
         self.sets.iter().flatten().filter_map(SetTarget::load)
     }
+
+    // Whether every set is asked the same, its load to the cent. A line that asks nothing of its sets is straight too.
+    pub fn is_straight(&self) -> bool {
+        let asked = |target: &SetTarget| (target.reps, target.load.map(HeldLoad::in_cents));
+        let mut sets = self.sets.iter().flatten().map(asked);
+
+        match sets.next() {
+            Some(first) => sets.all(|other| other == first),
+            None => true,
+        }
+    }
+
+    pub fn with_sets(self, sets: Option<Vec<SetTarget>>) -> Targets {
+        Targets { sets, ..self }
+    }
+
+    pub fn with_rest(self, rest: Option<RestSeconds>) -> Targets {
+        Targets { rest, ..self }
+    }
+
+    // What another movement takes over where its loads are read otherwise: the reps and the rest.
+    pub fn without_loads(self) -> Targets {
+        let sets = self.sets.map(|sets| {
+            let opened = sets.into_iter().map(|target| SetTarget::new(target.reps, None));
+            opened.collect()
+        });
+
+        Targets { sets, ..self }
+    }
+
+    pub fn in_cents(self) -> Targets {
+        let sets = self.sets.map(|sets| {
+            let rounded = sets.into_iter().map(|target| {
+                let load = target.load.map(HeldLoad::in_cents);
+                SetTarget::new(target.reps, load)
+            });
+            rounded.collect()
+        });
+
+        Targets { sets, ..self }
+    }
 }
 
 // A line of a routine, of a workout's frozen plan or of a document a proposal asks for.
@@ -70,6 +111,13 @@ impl PlanEntry {
 
     pub fn targets(&self) -> &Targets {
         &self.targets
+    }
+
+    // Whether one of these lines asked the same sets of the same movement already.
+    pub fn is_held_in(&self, lines: &[PlanEntry]) -> bool {
+        lines.iter().any(|line| {
+            line.movement == self.movement && line.targets.sets() == self.targets.sets()
+        })
     }
 }
 

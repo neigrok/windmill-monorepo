@@ -142,7 +142,7 @@ Rust    android -> app -> account, roadmap, gym, journal
         account, roadmap, gym, journal -> kit -> sync_replica_sqlite -> sync_replica -> sync_core
         roadmap, gym, journal -> their own crate of packages/products
 Kotlin  app -> every other module; only its probe -> gallery
-        roadmap, gym -> coach      shell, coach, roadmap, gym, journal -> design, core      system -> core
+        roadmap, gym -> coach      shell, coach, roadmap, gym, journal -> design, core      system -> nothing
         gallery -> design          the tests of a module that draws -> pictures
 ```
 
@@ -219,8 +219,9 @@ purchase sheet, or ask what it holds. Every condition ("only in the front", "not
 before the order is made (sync-client.md C-10).
 
 - **D-7 A credential is named, not carried.** An order says *as the account*, *as this installation* or *with this
-  pass*, and the driver adds the header from its vault. Rust sees a session's token once, in the answer that brings
-  it, as a type that has no text form, and hands it straight to the vault.
+  pass*, and the driver adds the header from its vault. Rust never sees a session's token: Kotlin asks the server's
+  own doors for it and hands it straight to the vault, as a type that has no text form. An account whose credential
+  the vault does not hold hears a `401` at once, as its service would answer.
 - **D-8 A list crosses as a frozen picture read in windows.** The Board of 5,000 steps, the log and a transcript are
   objects that never change: the list asks one for its count, for the keys and rows of the window it draws, and for
   the place of a row. A change makes a new object, and the old one is let go. So what crosses is what a screen shows,
@@ -252,10 +253,11 @@ readers, and says what changed.
 
 ### §5.1 The store
 
-- **D-10 One SQLite file for each product**, `roadmap.db`, `journal.db` and `gym.db`, as engine.md §2.4 has one
-  registry and one store for each. A fourth, `phone.db`, holds what belongs to the phone and to no product: whether
-  the introduction was seen, the appearance, the last room, the signed-out answers about AI, events not yet sent, a
-  purchase not yet handed over. It is a plain keyed table that `sync_replica_sqlite` opens and `account` owns.
+- **D-10 One SQLite file for each product**, `roadmap.db`, `journal.db` and `gym.db`, as engine.md §2.4 has one registry
+  and one store for each. A fourth, `phone.db`, holds what belongs to the phone and to no product: whether the
+  introduction was seen, the appearance, the last room, the signed-out answers about AI, a sign-out that was answered
+  and has not ended, events not yet sent, a purchase not yet handed over. It is a plain keyed table that
+  `sync_replica_sqlite` opens and `account` owns.
 - **The library brings its own SQLite** (`rusqlite` with SQLite compiled in). The system's differs from one Android to
   the next, 3.28 to 3.50 across the versions this app runs on [S4], and one of ours is the same in a test on the Mac.
   Its flags stand once, in `sqlite.toml` beside the crate, which the cargo configuration of `packages/sync` and of
@@ -304,10 +306,17 @@ CREATE INDEX search_by_body ON search (body);
 
 - **D-11 One call is one transaction, and the main thread never waits for one.**
 - Each store has one writer connection behind a lock, which is what makes the loop right whatever Kotlin does. In
-  Kotlin each store has one *lane*, a dispatcher that runs one call at a time. It takes what the system said first,
-  then what a person did, in order, then the store's own steps (a page's chunks, a batch of answers), as
-  sync-client.md §4 asks of a host's queue. `Turn.more` names the lane that has a step to run, and the driver calls
-  `step` once for each, so a tap waits for one step and never for a pull.
+  Kotlin each store has one *lane*, a dispatcher that runs one call at a time, first come, first served.
+  `Turn.more` names the lane that has a step to run, and the driver puts one `step` at the end of that lane for each:
+  a step does one turn of the engine that writes at most, so a tap waits for the one before it and never for a pull,
+  which is what sync-client.md §4 asks of a host's queue. An answer is read beside the lane, before it is said to it.
+- **What is shown is read again after a store's own step** as after a person's write, by whoever keeps that room, and a
+  room nobody has come to yet is not read. During a long first reading that is twice a second at most, and the last
+  change is always shown.
+- **What is not all here is told from what is empty, gone or unreadable** in the domain, from what the replica has
+  pulled, and never by a screen. Each such read says why the rest is not here: it is asked for, there is no network,
+  the person is not signed in any more, or the service has no more answers for this version of the app. When the reason
+  changes, what is shown is read again, though no record has changed.
 - The receiver, the tile and the job run in the app's own process, so there is one instance of the engine and nothing
   to lead.
 - Reads run beside the writer on the read connections, off the main thread.
@@ -318,8 +327,9 @@ CREATE INDEX search_by_body ON search (body);
   gives what only Android's own interfaces know: the folders, the machine's boot count, the zone and each change of
   it. A local day is reckoned in Rust from the phone's own zone tables, which the `jiff` library can read on Android
   [S33]; *assumed* until step 8 does it.
-- The first call builds the device off the main thread while the system's splash stands. A store that does not open
-  shows SH-02 and is never deleted by itself.
+- The first call builds the device off the main thread while the system's splash stands, and **each store is opened by
+  the first call that needs it**. One that does not open shows SH-02 in its own room, keeps no other shut and is never
+  deleted by itself; the next call for it tries again.
 - **A store is opened by one request, `engineStart`** (sync-client.md §3.7). The host says whether anybody is present
   and hands it the fork guard's file: its text, or null where the file is missing, and never nothing, since a phone
   always keeps one. It hands no instance: the start answers the first, and the host keeps that one until the process
@@ -351,9 +361,19 @@ What Android does, and what the design makes of it:
 | The process is killed, at any instant | Whatever a call had answered is on the disk; whatever it had not is not. | The next start runs the engine's start (§5.2), which releases what was held, in every replica of the store, and takes a fresh actor. Requests in flight are lost and sent again under the same ids. A Coach turn or a take of Talk is found again by its mark (coach-engine.md D-6, journal-talk.md §5.6). |
 | The app comes back after hours | Timers did not run while it was frozen. | Every timer is compared again with the clock that counts sleep (RC-6), the live connection opens anew, and what changed elsewhere is pulled. |
 
+- **OkHttp stays inside `system`.** The driver speaks to `Network`, an interface of ours, and gives it the path, the
+  headers, the credential and how long an answer may be. TLS alone is spoken; a redirect is not followed, since it
+  would carry a credential to where nobody sent it; nothing is logged and nothing kept, neither a cookie nor an answer.
+  It sets no time for an answer: the store that asked says when nobody waits any more, by the clock that counts sleep.
+- **The app is in front** from its first activity on the screen until its last is left. The driver says so to every
+  store, which opens all three; while it is in front it also says when a network is there again, and when there is none.
 - **The live connection** is one socket for each product, open only while the app is in front, carried by OkHttp like
-  every other request. When it opens, closes and is tried again is decided in `sync_replica_sqlite`, since
-  sync-client.md leaves that to the host and the driver decides nothing.
+  every other request. When it opens, closes and is tried again is decided in `device_kit`'s `syncing`, since
+  sync-client.md leaves that to the host and the driver decides nothing. A phone behind has none: what was held is
+  released and pushed as the app is left, and the socket closes then. One that breaks is told to nobody, since phones do
+  that all day; a message that cannot be read is told of by a word alone. What comes faster than a store takes it in
+  waits in OkHttp's own thread, and with it the service; past 256 messages or a megabyte the socket is closed and the
+  scopes are pulled. OkHttp itself bounds no message's length, so one that is too long is refused after it was read.
 - **What a person typed and did not save outlives the process.** A form's words are kept in the activity's saved state
   while they are small. A form that can hold much (a step's text, a chat's draft, a pasted plan, a photo) keeps them
   as the product's own device row, as `stepDrafts` and `chatDrafts` already are in roadmap's registry. The stack of
@@ -396,7 +416,8 @@ What Android does, and what the design makes of it:
   Back, which would then find no menu and take the page. The stack, and what a page keeps for itself, go into the state
   that Android holds for an app it has ended, so a person comes back to the same page with the same ones beneath. An
   update may no longer know a page it finds there; then the app opens as if nothing were kept. What must outlive a swipe
-  out of the list of apps waits for `phone.db`.
+  out of the list of apps lies in `phone.db`: that the introduction was seen, the appearance and the last room. The splash
+  stands until that is read, so the first page is the right one and as light as it should be.
 - **Light, dark, or as the phone is.** A person's choice is told to the outermost theme, and every theme within follows
   it. Android is told too, for what it draws itself: the clock and the buttons over a page and, from Android 12 on, the
   splash of the next start. A change of it, or the phone's own at dusk, starts no page anew. The ground of the page goes
@@ -438,7 +459,9 @@ What Android does, and what the design makes of it:
   below.
 - What a sign-in does to work already on the phone is engine.md §7.10, with its two questions (SH-22, SH-23).
 - The session's token and the AI installation's credential lie in one file under a key of the Android Keystore,
-  outside every backup. A key the system lost means signing in again, never a crash.
+  outside every backup. A key the system lost means signing in again, never a crash; one that is out of reach for a
+  moment changes nothing. The token of an account that left stays in the file, owed, until the server has ended its
+  session, so a sign-out without a network is made good later.
 
 **The walk to Apple and back.**
 
@@ -573,7 +596,14 @@ starts no second deletion.
     first question, has a default limit of 10,000 requests a day, and its memory of a device across a reinstall is a
     beta [S18]. It is not used. It is added at one door, where an installation is issued, if the ceiling for
     signed-out people is ever reached by installations that ask nothing else.
-  - Nothing goes to a model before the person has turned that feature on (SH-53 to SH-59).
+  - Nothing goes to a model before the person has turned that feature on (SH-53 to SH-59). Where no answer can be read,
+    since none was given, or the file it is kept in was lost or does not open, the feature is off, and the person is
+    asked before the first word is sent.
+  - **A door that is shut is not knocked at all day.** A signed-out phone that is answered `503
+    anonymous_ai_unavailable`, where an installation is issued or a pass is signed, keeps the day of UTC and the
+    build of the app in `phone.db`. While both are the same it asks neither door and gives that refusal itself, so the
+    question goes back to its field. Any other day opens it, an earlier one too, so a clock set wrong and then right
+    costs one question at each change and never a wait. An account's phone does not read the note.
   - **An answer can be reported in the app** (RM-114, GY-89). Google Play requires it of every app that makes content
     with AI, without leaving the app, and expects the reports to be used [S19]. The report goes to `POST /v1/feedback`
     and carries the question, the whole answer and what the person adds, which is what the dialog says it sends. That
@@ -700,9 +730,10 @@ its name and its certificates, which stay.
 ### §11.2 What is checked of every bundle
 
 Its size against the budget; that it holds nothing of the probe, neither its page nor its calls nor a byte of the shared
-cases; 16 KB alignment; the list of permissions, exactly (network, notifications and their promoted form, microphone,
-billing, and what WorkManager adds); no cleartext traffic; all eight languages; symbols kept; and that the library
-names no folder of the machine that built it. What the app cannot hold yet is checked from the step of §12 that brings
+cases; 16 KB alignment; the list of permissions, exactly (the network; its state, by which the driver
+hears that there is one again and sends at once what waited; notifications and their promoted form; microphone;
+billing); no cleartext traffic; that it speaks to the real services, which no other build may name (`check-address.sh`);
+all eight languages; symbols kept; and that the library names no folder of the machine that built it. What the app cannot hold yet is checked from the step of §12 that brings
 it, whose row says so.
 
 - **A panic's words never leave, whatever they say.** No search through the library and no rule of wording can promise
@@ -757,13 +788,37 @@ of §11.3, on the release build.
 
 | What | Aim | First measured |
 |---|---|---|
-| The library for one processor, stripped | 7 MB; passing it stops the work for a look | step 3 |
+| The library for one processor, stripped, in the release | 7.4 MB; passing it stops the work for a look. 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
 | From a tap on the icon to the last room drawn | 1 s | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
 | The Board of 5,000 steps: first drawn, and after a mark | 300 ms, 50 ms | step 14 |
+| The Graph of 5,000 steps: first seated, once each time it is opened | none yet; 73 ms on an M-series Mac, and 78 to 83 ms since the library is built small | step 20 |
+| A call of Coach's over 5,000 steps: its list of roadmaps, and 100 changes proposed, reviewed or applied | 1 s each; 0.15 s and 0.2 s on an M-series Mac | step 28 |
 | Frames late while scrolling the Board, the log or an answer that arrives | 1 in 100 | steps 13, 14, 27 |
 | Memory after an hour of use | no growth between the second and the tenth pass through the rooms | step 20 |
+
+The library is built small, and what a person waits for over 5,000 steps is built fast: `device_roadmap`,
+`product_roadmap` and `sync_core`, each named in `packages/device/Cargo.toml` with the figure it holds. The slow phone
+has to confirm two figures of that build first: the Board after a mark, and the Graph as it is first seated. Where the
+library passes its budget again, there is a reserve, at a price: all of it at `z` but for those three, and SQLite and the
+Graph at `s`, takes 0.58 MB less and 18 to 31 % more of the processor's cycles on the Board, the Graph, a page typed and
+a year of the gym; a push and a pull were not measured. The sorts look larger than they are to be had: some 0.7 MB, but
+one copy for each of 121 types that is sorted or collected into an ordered map, and only 0.1 MB of it a second copy.
+
+SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
+push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
+worst by the fewest cycles of a run.
+
+The budget was 7 MB until step 18, whose driver brings the whole of the sync client into the app:
+
+| The library with the driver, for one processor, stripped | Raw | gzip |
+|---|---|---|
+| All of it built fast, as before | 7.99 MB | 4.06 MB |
+| Built small but for the three above and SQLite | 6.96 MB | 3.57 MB |
+| The same with pulling, the live connection and forgetting, *estimated* from what they add to the web's module | 7.3 MB | 3.7 MB |
+
+So 7.4 MB leaves step 18 a tenth of a megabyte beyond the estimate and no more.
 
 ## §12 The build order
 
@@ -804,14 +859,14 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 14 | **Roadmap: the Board.** Titles, lists, marks, swipes, several at once, New Step, a pasted plan, Set Aside. | The largest list there is, at 5,000 steps, against its budget. | 6, 8, client 5 | RM-001 to RM-014, RM-016, RM-025 to RM-029, RM-031 to RM-034, RM-053 to RM-056, RM-089 to RM-091 |
 | 15 | **Roadmap: the step, kinds, the guide, Details, export.** | Editing text, notes, subtasks, links, requirements; the words of an unsaved step after a kill. | 14 | RM-039 to RM-043, RM-045 to RM-052, RM-058 to RM-062, RM-081 |
 | 16 | **Roadmap: the Graph.** | The layout's vectors bit for bit in Rust; drawing 5,000 steps under a finger. | 14 | RM-020 to RM-024 |
-| 17 | **Roadmap: roadmaps inside roadmaps.** | Openings, outlines, ways back, steps completed elsewhere. | 15 | RM-063, RM-064, RM-066, RM-067, RM-070 to RM-074, RM-076 |
+| 17 | **Roadmap: roadmaps inside roadmaps.** | Openings, outlines, ways back, steps completed elsewhere. A roadmap is attached to a step and detached again. Making one under a step is left out, as on the iPhone (docs/design/ios/roadmap.md): no board has a door to it. A device could make one only once a `Draft` of the kit can call and predict in more than one scope; the client reads such commands already. | 15 | RM-063, RM-064, RM-066, RM-067, RM-070 to RM-074, RM-076 |
 
 **The account.** Needs the whole client.
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
 | 18 | **The driver and the network.** Push, pull, the live connection, leaving, the job behind, against the local stack with a session given by the test. `android` joins the surfaces of roadmap's and journal's registries. The driver relies on the live cookie coming first in an answer, or that rule and its test go (Appendix A). | Two phones in one test; a kill between every order and its answer; no network, bad network, a frozen process. | client 8; one room of 9, 11, 14 | JO-10, RM-017, RM-018, RM-030 |
-| 19a | **Signing in and out, by email.** The two questions, You and Account signed in, syncing paused, the update asked for. | The lineage rules over three stores, and every cut-short sign-in taken up again. | 18 | SH-13 to SH-15, SH-18 to SH-25, SH-28 to SH-30, SH-32 to SH-37, SH-40 to SH-42, SH-44, SH-45, GY-14 |
+| 19a | **Signing in and out, by email.** The two questions, You and Account signed in, syncing paused, the update asked for. The probe and the debug builds, and so the emulators of CI, already have an address of their own for the services, and `check-address.sh` holds every built app to it. | The lineage rules over three stores, and every cut-short sign-in taken up again. That no build but the release names production. | 18 | SH-13 to SH-15, SH-18 to SH-25, SH-28 to SH-30, SH-32 to SH-37, SH-40 to SH-42, SH-44, SH-45, GY-14 |
 | 19b | **The door with Google**, with its two doors on the backend. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
@@ -824,10 +879,10 @@ until a store holds a replica every gesture is answered `not-writable`.
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
-| 25 | **The AI service from this phone.** The ask, AI services, the installation, the pass, one call. | The wire's fixtures; no word leaves before *Turn on*. | 19a | SH-53 to SH-59 |
-| 26 | **A Coach turn**, for no product. A door that answered `503 anonymous_ai_unavailable` is asked again on the next UTC day or by the next version of the app, and not before. | Every turn story: the gate, a lost connection, a refused pass, a kill in each round. | 3 to begin, 8 to end | — |
-| 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. It uses `contextLeads`, or removes them (Appendix A). A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
-| 28 | **Coach in Roadmap**, with its review. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
+| 25 | **The AI service from this phone.** The ask, AI services, the installation, the pass, one call. | The wire's fixtures; no word leaves before *Turn on*, nor once the file with the answer is lost or does not open. | 19a | SH-53 to SH-59 |
+| 26 | **A Coach turn**, for no product. A door that answered `503 anonymous_ai_unavailable` is asked again on the next UTC day or by the next version of the app, and not before (D-21): the note is this step's, and step 25 asks it. | Every turn story: the gate, a lost connection, a refused pass, a kill in each round. | 3 to begin, 8 to end | — |
+| 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). A withdrawn question goes back to the chat's draft in the withdrawal's own commit (coach-engine.md §5): the `localOnly` device row `chatDrafts` of gym's registry (engine.md A.2), which moves no version of it. Until step 25 Coach is not offered `share_session` and `revoke_share`, since only the account makes and ends a link; that step adds the two. The import of a setup's drafts is not built: only the iPhone's kept answers call it, and in the service Coach makes a routine by `create_routine`, so the 23 cases of `ImportCoachRoutineBatch` in `coach-onboarding-actions.json` are of a retired route. Owed as soon as `rust-client` is joined: the signed-in side of the proposals over a synced store, by a test of that name: an Apply the account refuses leaves the routine as the account has it, and the card says why. What its screens still need from Rust is listed by board below the tables. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
+| 28 | **Coach in Roadmap**, with its review. A kind that an applied proposal recolours is written by plain writes behind one seam, which moves to `roadmap.recolourKind` once `rust-client` is joined into `android-app`. As on the iPhone, there is no Undo of what Coach wrote; what was undone on the web reads *Undone*. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
 | 29 | **Echoes.** | An echo opened on its day and back. | 9, 25 | JO-15 to JO-18 |
 | 30 | **Talk.** | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
 
@@ -851,6 +906,60 @@ until a store holds a replica every gesture is answered `not-writable`.
   (36), and a D-U-N-S number, if an organization is to sell (33). Each takes as long as others take.
 - **Two strings a second pair of hands can take at any time:** the Graph (16), and the server's halves (Google's doors
   of 19b, Apple's of 19c, the restore key's of 21, the adapter and the claim of 32).
+
+### Step 27: its screens
+
+They come in three pull requests: a conversation read, with its photos, what it rests on and History; the proposals and
+the notes; and the field, with its photo and the first chat. They stand in `gym/coach`, and Coach's words are read into
+blocks in `gym/coach/answer`, by the app's own reader of Markdown, which the iPhone's cases hold.
+
+**Nothing in the app leads to them until step 25.** One value in `GymRoom.kt`, `COACH_IS_OPEN`, is off, and with it Coach's
+tab, its button on the rack and its pages are absent. Whoever turns it gives the screens the acts they have as values
+already: to send, to stop, to sign in and to report. One that is none has no button.
+
+**Apply stands in one place.** A card offers Review and Reject, also where the boards draw Apply on it (GY-72, GY-85), and the
+review has Apply under all the changes. A removal is asked about there too.
+
+### Step 27: what its screens still need from Rust
+
+The part of step 27 below the screens stands in `device_gym` (`packages/device/ARCHITECTURE.md`): the abilities, the turn
+and its records, the proposals and the notes. Its calls stand in `device_app` and `device_android`, and in Kotlin behind
+`CoachStore`, but for whatever starts or ends a turn, which is step 25's. *There* is written and tested; *to build* is not.
+
+| Boards | There | To build |
+|---|---|---|
+| GY-01, the greeting | `KeepChatDraft` for what is typed or chosen; `Chat::New` for a conversation not begun; `Gym::setup`, whose `offers_setup` is the iPhone's `CoachSetupEligibility`; `PhoneFile::{is_coach_setup_answered, keep_coach_setup_answered}`, one row of `phone.db` for each seat, by the handle of its replica | Nothing. The shell adds that nothing else is open |
+| GY-02, a photo | `KeepChatDraft` takes the picture as `ChosenPicture`, under an id of 22 to 64 letters that Kotlin makes (a random UUID), and lets go of the one it replaces; one picture a question; `Gym::typed` gives it back with its bytes, and `Gym::sent_picture` that of a message | Nothing in Rust. The picker, the two sizes and the id are Kotlin's |
+| A question while the log is still arriving | `OpenTurn` refuses it with `log-arriving`, before anything is written or sent, and it stays in its field; `is_whole` of a conversation, of the list, of the proposals and of the notes, without which no screen says that there is none | The sentence, from the turn's end, with step 25 |
+| GY-03, GY-70, GY-71, GY-75, a conversation | `Gym::conversation` (`RoomConversation`): the messages in order and in windows, each answer with its `AnswerStanding`, what its calls made that still stands, its line, and whether a call needs an account | Nothing. The step's name is a code that Kotlin words |
+| GY-05, GY-06, routines saved | `RoomAnswer::made`; `GymAct::StartWorkout` | Nothing. GY-04 is not built (its row says why) |
+| GY-07, GY-08, GY-76, GY-78, refused or used up | `EndCode` and `Access` of `device_coach`; `CallRefusal` of `device_ai`; a refused question is back in its field (`WithdrawTurn`) | The last refusal as a typed value for the notice, with the time it ends. All but the drawing waits for steps 19a and 25 |
+| GY-09, GY-22, GY-72 to GY-74, proposals | `Gym::proposals` (`ProposalBoard`, `ProposalCard`, `ChangeBlock`, `ProposalStanding`), `waiting_on` for a routine's row, `GymAct::DecideProposal` | With an account: a decision that waits for its answer, one that no connection holds up, and one the account refused, with why. It comes with the test the row of step 27 owes |
+| GY-05, a movement made (board 2510:82039) | `Made::OfMovement` with its name, its equipment and whether it is one of a pair | The step of its load. A movement on the phone holds none, so the card leaves out the board's third line |
+| GY-38, Coach over the workout | The turn tells the model which workout is open; `StandingWorkoutProposal` | Nothing of its own: the same reads |
+| GY-69, a new chat | `Chat::New`, `Chat::In`, `Gym::typed` | Nothing |
+| GY-77, ended early | `MessageState`, `RecoverTurn` for the turn a process left, `InterruptStaleTurn` for another device's | No act and no read: an answer that broke goes on from where it broke, which is `Turn`'s and step 25's client's. The first reading of a process runs `RecoverTurn` by itself |
+| GY-79, history | `DeleteConversation`; `Gym::conversations` (`ConversationList`): the newest first, in windows, each with the time it was last asked and what it came to (`ComesTo`), and what is typed for one not begun | Nothing |
+| GY-80, what Coach read | `RoomConversation::steps`: for each call that ran its ability, and how many workouts over which weeks and days, or the names the records hold now | Nothing |
+| GY-81, copying | `Message::text` | Nothing |
+| GY-83, notes | `Gym::notes` (`Notes::has_room`), `Gym::mint_note_id`, `GymAct::{SaveNote, MoveNote, DeleteNote}`, with a delete taken back as every other; `NoteText` takes the one text apart as the iPhone does, `Note::text` gives it back, and `note_length` measures what is typed as a save will | Nothing |
+| GY-89, a report | The question and the answer, both in `CoachMessage` | The call to `POST /v1/feedback` with the larger bound of D-21, which the server lacks; step 19a brings the network |
+
+Who runs a turn is open too: `GymTurn` and `device_coach`'s `Turn` do no I/O and own no thread, so step 25's client drives
+them, and `device_app` keeps the one that runs. The room hears of each write as it does of any other. A person's stop, a
+change of seat and a lost connection go to `Turn` as they happen, whichever screen is open. `SweepPictures` is called at a
+quiet moment and lets go of the pictures nothing names. `share_session` and `revoke_share` come with step 25.
+
+### Step 35: what our pages should say of a failure report
+
+The live privacy page says more of Android than a report holds. Its sentences change with step 35, and the owner approves
+them. By `SentReport` a report holds:
+
+- **no id of the installation.** The page says that Sentry makes one and that a report carries it;
+- **no language, no start time and no memory.** The page names all three for Android and iOS together.
+
+**Open: the connection's address.** The page says that an iPhone's report asks Sentry not to take one from the
+connection. Android's asks nothing of the kind, and what Sentry then keeps is to be looked up in its documentation.
 
 ## §13 What can go wrong
 
@@ -999,8 +1108,6 @@ that makes a new line true.
 - *Step 18.* The live cookie written first in an answer (engine.md §9.1): only the first app read an answer so. A test
   of the backend pins the order.
 - *Step 22.* Recoverable deletion of an account (`backend/AUTH.md`): the web and the iPhone send the plain request.
-- *Step 27.* `contextLeads` in `packages/api-contract/gym/coach/first-content.json`: the words before what the first app
-  read for the model as a turn opened. No app does so today.
 
 **Still to go.** Gym's page (`gym.landing.runs.paragraph` and `gym.landing.runs.androidText`) and the front page
 (`shell.brandLanding.runs`) speak in eight languages of phone apps in beta, Android's among them. The change that says

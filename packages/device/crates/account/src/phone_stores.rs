@@ -1,0 +1,250 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use device_kit::errors::StoreError;
+use device_kit::store::ProductStore;
+use sync_core::id::{AccountId, ProductName};
+use sync_replica::account_change::standing::StoreStanding;
+use sync_replica::account_change::stores::{AccountStores, RememberedBy, StandingStore, StoreName};
+use sync_replica::decisions::lifecycle::sign_in::SignInAnswer;
+use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
+use sync_replica::lineage::signed_out_work::SignedOutWork;
+use sync_replica::lineage::unsent_work::UnsentWork;
+use sync_replica::model::device_meta::CleanupToken;
+use sync_replica::outcome::DecidedAnswer;
+use sync_replica::queries::standing::StandingQuery;
+use sync_replica_sqlite::asked::AskedRequest;
+use sync_replica_sqlite::entropy::{Entropy, SystemEntropy};
+use sync_replica_sqlite::errors::{CallError, TurnError};
+use sync_replica_sqlite::function::{LentStore, ReadingFunction};
+
+use crate::phone_file::PhoneFile;
+
+#[derive(Clone)]
+struct ReadStanding;
+
+impl ReadingFunction for ReadStanding {
+    type Answer = StoreStanding;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<StoreStanding, TurnError> {
+        store.read(&StandingQuery)
+    }
+}
+
+// How one store binds to an account.
+pub struct Joining {
+    account: AccountId,
+    is_known: bool,
+    answers: BTreeMap<ProductName, SignInAnswer>,
+    asks: bool,
+}
+
+impl Joining {
+    // `is_known` says that the account holds records of the store's product, and `asks` that work the answers do not cover is asked about.
+    pub fn new(
+        account: AccountId,
+        is_known: bool,
+        answers: BTreeMap<ProductName, SignInAnswer>,
+        asks: bool,
+    ) -> Joining {
+        Joining {
+            account,
+            is_known,
+            answers,
+            asks,
+        }
+    }
+}
+
+// Who is signed in on a phone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SignedIn {
+    Nobody,
+    Account(AccountId),
+    // The account signs in again before its stores send or take anything.
+    Paused(AccountId),
+}
+
+impl SignedIn {
+    pub fn account(&self) -> Option<&AccountId> {
+        match self {
+            SignedIn::Nobody => None,
+            SignedIn::Account(account) | SignedIn::Paused(account) => Some(account),
+        }
+    }
+}
+
+// The stores of a phone that one account holds together, by the names of their products, the seat first: it alone remembers a sign-in under way. The phone's own file, beside them, holds an answered sign-out until it ends.
+pub struct PhoneStores<'s> {
+    app_version: &'s str,
+    phone: &'s PhoneFile,
+    seat: &'s ProductStore,
+    beside: Vec<&'s ProductStore>,
+}
+
+impl<'s> PhoneStores<'s> {
+    pub fn new(
+        app_version: &'s str,
+        phone: &'s PhoneFile,
+        seat: &'s ProductStore,
+        beside: Vec<&'s ProductStore>,
+    ) -> PhoneStores<'s> {
+        PhoneStores {
+            app_version,
+            phone,
+            seat,
+            beside,
+        }
+    }
+
+    pub fn phone(&self) -> &'s PhoneFile {
+        self.phone
+    }
+
+    // How they stand now, with the accounts whose credential the phone keeps.
+    pub fn standing(&self, credentials: &[AccountId]) -> Result<AccountStores, StoreError> {
+        let standing = |store: &ProductStore| -> Result<StandingStore, StoreError> {
+            let name = StoreName::new(store.product().as_str());
+            let standing = store.read(ReadStanding)?.into_parts().0;
+            Ok(StandingStore::new(name, standing))
+        };
+        let seat = standing(self.seat)?;
+        let beside = self.beside.iter().map(|store| standing(store));
+
+        Ok(AccountStores::new(
+            RememberedBy::TheSeat,
+            seat,
+            beside.collect::<Result<Vec<StandingStore>, StoreError>>()?,
+            credentials.to_vec(),
+        ))
+    }
+
+    // Who the phone is signed in as. One store whose service takes the credential no more is enough to be paused.
+    pub fn signed_in(&self) -> Result<SignedIn, StoreError> {
+        let seat = self.seat.read(ReadStanding)?.into_parts().0;
+        let Some(account) = seat.account().cloned() else {
+            return Ok(SignedIn::Nobody);
+        };
+
+        let mut is_paused = seat.is_paused();
+        for store in &self.beside {
+            is_paused |= store.read(ReadStanding)?.into_parts().0.is_paused();
+        }
+        Ok(match is_paused {
+            true => SignedIn::Paused(account),
+            false => SignedIn::Account(account),
+        })
+    }
+
+    pub fn store(&self, name: &StoreName) -> &'s ProductStore {
+        let mut stores = [self.seat].into_iter().chain(self.beside.iter().copied());
+
+        match stores.find(|store| store.product().as_str() == name.as_str()) {
+            Some(store) => store,
+            None => unreachable!("a step names a store that was read"),
+        }
+    }
+
+    // All that was made in a store while nobody was signed in, whether the account knows records of its product or not; none where nothing was.
+    pub fn signed_out_work(&self, name: &StoreName) -> Result<Option<SignedOutWork>, StoreError> {
+        let store = self.store(name);
+        let ask = || AskedRequest::AskSignIn {
+            holds_records: BTreeSet::from([store.product().clone()]),
+        };
+
+        let asked = store.change_account(ask)?;
+        let Some(DecidedAnswer::SignedIn(asked)) = asked.decided().answer() else {
+            unreachable!("a store that is asked of a sign-in answers so");
+        };
+        Ok(asked.due().first().cloned())
+    }
+
+    pub fn begin_sign_in(&self, name: &StoreName, account: &AccountId) -> Result<(), StoreError> {
+        let begin = || AskedRequest::BeginSignIn(account.clone());
+
+        self.store(name).change_account(begin).map(|_| ())
+    }
+
+    pub fn cancel_sign_in(&self, name: &StoreName, account: &AccountId) -> Result<(), StoreError> {
+        let cancel = || AskedRequest::CancelSignIn(account.clone());
+
+        self.store(name).change_account(cancel).map(|_| ())
+    }
+
+    // Whether it bound: where it did not, work came that nobody was asked about.
+    pub fn sign_in(&self, name: &StoreName, joining: &Joining) -> Result<bool, StoreError> {
+        let store = self.store(name);
+        let known = joining.is_known.then(|| store.product().clone());
+        let sign_in = || AskedRequest::SignIn {
+            account: joining.account.clone(),
+            holds_records: known.clone().into_iter().collect(),
+            answers: joining.answers.clone(),
+            asks: joining.asks,
+        };
+
+        let joined = store.change_account(sign_in)?;
+        match joined.decided().answer() {
+            Some(DecidedAnswer::SignedIn(joined)) => Ok(joined.is_complete()),
+            Some(_) | None => unreachable!("a store that is joined to an account answers so"),
+        }
+    }
+
+    // Whether any service may be asked for whoever the stores are of.
+    pub fn let_ask(&self, may_ask: bool) {
+        for store in [self.seat].into_iter().chain(self.beside.iter().copied()) {
+            store.let_ask(may_ask);
+        }
+    }
+
+    // Whether its service is still asked to take what it holds.
+    pub fn owes(&self, name: &StoreName) -> Result<bool, StoreError> {
+        self.store(name).owes(self.app_version)
+    }
+
+    // What the store holds of its account's that the service may not have.
+    pub fn unsent_work(&self, name: &StoreName) -> Result<UnsentWork, StoreError> {
+        let count = || AskedRequest::SignOut {
+            choice: None,
+            cleanup: None,
+        };
+
+        let counted = self.store(name).ask_account(count)?;
+        match counted.decided().answer() {
+            Some(DecidedAnswer::SignedOut(counted)) => Ok(counted.work().clone()),
+            Some(_) | None => unreachable!("a store that is asked of a sign-out answers so"),
+        }
+    }
+
+    // Whether the account left it: where it did not, the store holds other work than a Discard names. Whoever leaves owes the phone a clean-up, by a name of its own.
+    pub fn sign_out(&self, name: &StoreName, choice: &SignOutChoice) -> Result<bool, StoreError> {
+        let Some(drawn) = SystemEntropy.draw(16) else {
+            let lacking = TurnError::LacksDraws {
+                call: "signOut",
+                draws: 16,
+            };
+            return Err(StoreError::Call(CallError::Failed(lacking)));
+        };
+        let token: String = drawn.iter().map(|byte| format!("{byte:02x}")).collect();
+        let sign_out = || AskedRequest::SignOut {
+            choice: Some(choice.clone()),
+            cleanup: Some(CleanupToken::new(&token)),
+        };
+
+        let left = self.store(name).change_account(sign_out)?;
+        match left.decided().answer() {
+            Some(DecidedAnswer::SignedOut(left)) => Ok(left.is_complete()),
+            Some(_) | None => unreachable!("a store whose account leaves answers so"),
+        }
+    }
+
+    // Nothing of who left stays in the store's log, nor, once the seat is clean, in the phone's own file.
+    pub fn clear(&self, name: &StoreName, token: &CleanupToken) -> Result<(), StoreError> {
+        let store = self.store(name);
+        store.empty_log()?;
+        if store.product() == self.seat.product() {
+            self.phone.forget_person()?;
+        }
+
+        let cleared = || AskedRequest::ClearCleanup(token.clone());
+        store.ask_account(cleared).map(|_| ())
+    }
+}

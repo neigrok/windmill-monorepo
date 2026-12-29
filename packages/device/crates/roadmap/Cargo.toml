@@ -1,0 +1,22 @@
+[package]
+name = "device_roadmap"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+device_ai = { path = "../ai" }
+device_coach = { path = "../coach" }
+device_graph = { path = "../graph" }
+device_kit = { path = "../kit" }
+product_roadmap = { path = "../../../products/crates/roadmap" }
+sync_core = { path = "../../../sync/crates/core" }
+sync_replica = { path = "../../../sync/crates/replica" }
+sync_replica_sqlite = { path = "../../../sync/crates/replica_sqlite" }
+
+[dev-dependencies]
+product_vectors = { path = "../../../products/crates/vectors" }
+serde_json = "1.0.154"
+
+[lints]
+workspace = true

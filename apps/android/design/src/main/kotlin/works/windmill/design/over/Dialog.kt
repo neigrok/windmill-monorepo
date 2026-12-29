@@ -31,7 +31,7 @@ private val DialogWidth = 312.dp
 class Answer(val words: String, val destroys: Boolean = false, val act: () -> Unit)
 
 // A question that has to be answered first. Its title asks in full and its text says what cannot be undone. A tap
-// beside it and the system's Back say no.
+// beside it and the system's Back say no. What is asked for in words has a `field`.
 @Composable
 fun Dialog(
     title: String,
@@ -41,6 +41,7 @@ fun Dialog(
     text: String? = null,
     no: String? = null,
     other: Answer? = null,
+    field: (@Composable () -> Unit)? = null,
 ) {
     BasicAlertDialog(onNo, modifier.width(DialogWidth)) {
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -65,6 +66,7 @@ fun Dialog(
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
+                    field?.invoke()
                 }
 
                 Answers(listOfNotNull(yes, other, no?.let { Answer(it, act = onNo) }))

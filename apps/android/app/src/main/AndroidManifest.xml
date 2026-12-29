@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Says when there is a network again, so that what waits is sent then and not at the end of its wait. The system grants it without a question. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Lets a workout under way be a Live Update from Android 16 on. The system grants it without a question. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <application
         android:name=".WindmillApplication"
@@ -20,11 +25,39 @@
             android:name=".MainActivity"
             android:configChanges="uiMode"
             android:exported="true"
+            android:launchMode="singleTask"
             android:theme="@style/Theme.Windmill.Opening">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- The same activity as the notification, the tile and the shortcuts open it. No other app can. -->
+        <activity-alias
+            android:name=".FromOutside"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+
+        <receiver
+            android:name=".outside.OutsideReceiver"
+            android:exported="false" />
+
+        <service
+            android:name=".outside.WorkoutTile"
+            android:exported="true"
+            android:icon="@drawable/exercise"
+            android:label="@string/workout"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
     </application>
 </manifest>

@@ -1,12 +1,16 @@
+use std::iter;
+
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{GestureId, ScopeRef};
+use sync_core::id::{GestureId, ProductName, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
+use sync_core::versions::Slot;
 
 use crate::errors::BodyError;
-use crate::model::outbox_entry::LocalId;
+use crate::model::outbox_entry::{LocalId, OutboxEntry};
 use crate::model::undo::{
     EvidenceSelection, KeptRecord, RecordAbsent, RecordAddress, Target, Values, VersionReference,
+    WrittenRecords,
 };
 use crate::store::body::{Body, Members};
 use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
@@ -101,6 +105,88 @@ impl RestoreOperation {
                 table,
                 "field, createdRecord or createRecord",
             )),
+        }
+    }
+
+    pub fn record(&self) -> &RecordAddress {
+        match self {
+            Self::Field { target, .. } => target.record(),
+            Self::CreatedRecord { record } | Self::CreateRecord { record, .. } => record,
+        }
+    }
+
+    // Whether it puts back a field its act read before whoever wrote these records did. One that names what it expects there says itself what it may be put over.
+    pub fn is_given_up(&self, written: &WrittenRecords) -> bool {
+        match self {
+            Self::Field {
+                target,
+                reference: None,
+                ..
+            } => written.holds(target.record()),
+            Self::Field {
+                reference: Some(_), ..
+            }
+            | Self::CreatedRecord { .. }
+            | Self::CreateRecord { .. } => false,
+        }
+    }
+
+    // An entry that draws what these operations of its restore put back, and nothing else its predictions held: of each record the slots they name, with the record itself where one brings it back, and all of one they create again.
+    pub fn projected(registry: &Registry, operations: &[Self], entry: OutboxEntry) -> OutboxEntry {
+        let predictions = entry.predictions().iter().map(|prediction| {
+            let drawn = prediction.deltas().iter().filter_map(|delta| {
+                let of_record: Vec<&Self> = operations
+                    .iter()
+                    .filter(|operation| operation.record().names(prediction.scope(), delta.name()))
+                    .collect();
+
+                let mut slots: Vec<&Slot> = Vec::new();
+                let mut whole = false;
+                for operation in &of_record {
+                    match operation {
+                        Self::CreateRecord { .. } => return Some(delta.clone()),
+                        Self::CreatedRecord { .. } => slots.push(&Slot::Life),
+                        Self::Field { target, record, .. } => {
+                            slots.push(target.slot());
+                            whole = whole || record.is_some();
+                        }
+                    }
+                }
+
+                let is_drawn = !of_record.is_empty();
+                is_drawn.then(|| delta.only(registry, prediction.scope(), &slots, whole))
+            });
+            prediction.clone().with_deltas(drawn.collect())
+        });
+
+        let predictions = predictions.collect();
+        entry.with_predictions(predictions)
+    }
+
+    // One planned before its replica held an epoch belongs to the epoch the replica then took.
+    pub fn bound_to(self, held: Option<&str>) -> Self {
+        match self {
+            Self::Field {
+                target,
+                before,
+                reference,
+                record,
+            } => Self::Field {
+                target,
+                before,
+                reference: reference.map(|reference| reference.bound_to(held)),
+                record,
+            },
+            Self::CreateRecord {
+                record,
+                values,
+                reference,
+            } => Self::CreateRecord {
+                record,
+                values,
+                reference: reference.bound_to(held),
+            },
+            operation @ Self::CreatedRecord { .. } => operation,
         }
     }
 
@@ -333,6 +419,60 @@ impl InverseSlot {
         }
     }
 
+    // The operations a waiting slot keeps once it gives up what its act did not read; none where it gives up nothing.
+    pub fn kept_of(&self, written: &WrittenRecords) -> Option<Vec<RestoreOperation>> {
+        let SlotRecipe::Restore { operations, .. } = &self.recipe else {
+            return None;
+        };
+        let kept = operations.iter().filter(|operation| !operation.is_given_up(written));
+        let kept: Vec<RestoreOperation> = kept.cloned().collect();
+
+        let gives_up = self.state == InverseState::Waiting && kept.len() < operations.len();
+        gives_up.then_some(kept)
+    }
+
+    // The slot without what it gives up, each such operation counted among those it skipped before sending.
+    pub fn giving_up(self, written: &WrittenRecords) -> Self {
+        let Some(kept) = self.kept_of(written) else {
+            return self;
+        };
+        let SlotRecipe::Restore {
+            command,
+            operations,
+        } = self.recipe
+        else {
+            unreachable!("only a restore gives an operation up");
+        };
+
+        let given_up = iter::repeat_n("history-changed".into(), operations.len() - kept.len());
+        let skipped = self.skipped.unwrap_or_default().into_iter().chain(given_up);
+        Self {
+            recipe: SlotRecipe::Restore {
+                command,
+                operations: kept,
+            },
+            skipped: Some(skipped.collect()),
+            ..self
+        }
+    }
+
+    pub fn bound_to(self, held: Option<&str>) -> Self {
+        let recipe = match self.recipe {
+            SlotRecipe::Restore {
+                command,
+                operations,
+            } => {
+                let operations = operations.into_iter();
+                SlotRecipe::Restore {
+                    command,
+                    operations: operations.map(|operation| operation.bound_to(held)).collect(),
+                }
+            }
+            recipe @ (SlotRecipe::Command { .. } | SlotRecipe::Withdrawn { .. }) => recipe,
+        };
+        Self { recipe, ..self }
+    }
+
     pub fn to_json(&self) -> Json {
         let mut slot = ObjectBuilder::new()
             .str("localId", &self.local_id.text())
@@ -535,6 +675,11 @@ impl InverseRequest {
         &self.handle
     }
 
+    // The request in another replica's journal, under the id it was made with.
+    pub fn moved_to(self, handle: Handle) -> Self {
+        Self { handle, ..self }
+    }
+
     pub fn request_id(&self) -> &GestureId {
         &self.request_id
     }
@@ -542,6 +687,64 @@ impl InverseRequest {
     // The act it inverts, which a journal keeps until the request has settled.
     pub fn source_act_id(&self) -> &GestureId {
         &self.source_act_id
+    }
+
+    pub fn inverse_act_id(&self) -> &GestureId {
+        &self.inverse_act_id
+    }
+
+    // Whether every slot of it wrote in a product, and it has some. One without a slot redoes a cancellation, and is told by that.
+    pub fn is_whole_of(&self, registry: &Registry, product: &ProductName) -> bool {
+        let mut slots = self.slots.iter();
+        !self.slots.is_empty() && slots.all(|slot| registry.owns(product, &slot.origin_scope))
+    }
+
+    pub fn has_slots(&self) -> bool {
+        !self.slots.is_empty()
+    }
+
+    // What an entry of it draws once its slot gives up what its act did not read; none where the entry is no slot's that gives up something.
+    pub fn projection(
+        &self,
+        entry: &LocalId,
+        written: &WrittenRecords,
+    ) -> Option<Vec<RestoreOperation>> {
+        let slot = self.slots.iter().find(|slot| slot.local_id == *entry)?;
+        slot.kept_of(written).filter(|_| self.state == InverseState::Waiting)
+    }
+
+    pub fn giving_up(self, written: &WrittenRecords) -> Self {
+        if self.state != InverseState::Waiting {
+            return self;
+        }
+
+        let slots = self.slots.into_iter().map(|slot| slot.giving_up(written));
+        Self {
+            slots: slots.collect(),
+            ..self
+        }
+    }
+
+    pub fn bound_to(self, held: Option<&str>) -> Self {
+        let slots = self.slots.into_iter().map(|slot| slot.bound_to(held));
+        Self {
+            slots: slots.collect(),
+            ..self
+        }
+    }
+
+    // How many operations a settled request applied and how many it skipped; none before.
+    pub fn settled_counts(&self) -> Option<(u64, u64)> {
+        match self.result.as_ref()? {
+            InverseResult::Settled {
+                applied_count,
+                skipped_count,
+                ..
+            } => Some((*applied_count, *skipped_count)),
+            InverseResult::Cancelled { .. }
+            | InverseResult::Pending { .. }
+            | InverseResult::Unavailable { .. } => None,
+        }
     }
 
     pub fn is_settled(&self) -> bool {

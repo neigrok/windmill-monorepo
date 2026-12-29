@@ -53,5 +53,12 @@ val wideWindow: Boolean
         return window.width >= 600.dp && window.height >= 480.dp
     }
 
+// Whether a phone lies on its side: wide enough for two panes, and too low for one over the other.
+val onItsSide: Boolean
+    @Composable @ReadOnlyComposable get() {
+        val window = LocalWindowInfo.current.containerDpSize
+        return window.width >= 600.dp && window.height < 480.dp
+    }
+
 // What a control rests at while it cannot be used, its ground and its words alike.
-internal const val RESTING = 0.38f
+const val RESTING = 0.38f

@@ -8,9 +8,14 @@
     <string name="delete_page_question">Удалить страницу за %1$s?</string>
     <string name="just_start_typing">Просто начни печатать</string>
     <string name="just_start_typing_on_two_lines">Просто начни\nпечатать</string>
+    <string name="page_full">Эта страница заполнена. Сократи её, чтобы сохранить написанное.</string>
+    <string name="page_not_backed_up">Твой текст всё ещё на этом телефоне. Эта страница не сохранена в резервной копии.</string>
+    <string name="page_not_backed_up_on_device">Твой текст всё ещё на этом устройстве. Эта страница не сохранена в резервной копии.</string>
     <string name="page_not_deleted">Не удалось удалить страницу. Попробуй ещё раз.</string>
+    <string name="page_not_saved">Не удалось сохранить страницу. Текст остаётся в редакторе.</string>
     <string name="read_only">%1$s, только чтение</string>
     <string name="start_anywhere">Начни с чего угодно.</string>
     <string name="too_long_for_a_page">Это слишком длинно для одной страницы, поэтому ничего не добавилось.</string>
     <string name="write">Писать</string>
+    <string name="write_tonight">Написать сегодня</string>
 </resources>

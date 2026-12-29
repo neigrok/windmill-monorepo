@@ -18,9 +18,18 @@ export const OPTIONS = {
   built: { type: 'boolean', default: false },
 };
 
+// No answer takes a phone this long, the putting on of an app included. One that never comes would hold a drive for good.
+const ANSWER_MS = 120_000;
+
 // A phone's log is longer than the megabyte Node keeps of an answer by itself.
-const wire = (command, encoding) =>
-  execFileSync(join(sdk, 'platform-tools/adb'), command, { encoding, maxBuffer: 256 * 1024 * 1024 });
+function wire(command, encoding, timeout = ANSWER_MS) {
+  try {
+    return execFileSync(join(sdk, 'platform-tools/adb'), command, { encoding, timeout, maxBuffer: 256 * 1024 * 1024 });
+  } catch (error) {
+    if (error.code !== 'ETIMEDOUT') throw error;
+    throw new Error(`the phone has not answered in ${timeout / 1000} seconds: ${command.join(' ')}`, { cause: error });
+  }
+}
 export const adb = (...command) => wire(command, 'utf8');
 export const phone = (command) => adb('shell', command).trim();
 export const picture = () => wire(['exec-out', 'screencap', '-p'], 'buffer');
@@ -33,6 +42,56 @@ export async function within(waitMs, look) {
   return null;
 }
 
+const isInFront = (page) =>
+  phone('dumpsys activity activities')
+    .split('\n')
+    .some((line) => line.includes('ResumedActivity') && line.includes(` ${page} `));
+
+// Starts a page of the app and waits until it is in front. Android may still be ending the app that was there before a
+// clearing, and then takes the new one with it, or puts the old page back: so this one is started once more, and that is said.
+// Android never answers for a page it has taken away, so its answer is not waited for without an end.
+export async function open(page, extras = '') {
+  const start = () => phone(`timeout 30 am start -W -n ${page} ${extras} || true`);
+
+  start();
+  if (await within(5_000, () => isInFront(page))) return;
+
+  console.log('         the app was not in front once it had started, so it is started again');
+  start();
+  await within(5_000, () => isInFront(page));
+}
+
+// What Android said last where it did not write down the screen.
+let refusal = '';
+
+// What stands on the screen, as TalkBack would find it: its words, and where each is.
+export function screen() {
+  for (const end = Date.now() + 60_000; Date.now() < end; ) {
+    const parts = screenAtRest();
+    if (parts !== null) return parts;
+  }
+  throw new Error(`the screen has not come to rest: ${refusal}`);
+}
+
+// The same by one look, or nothing where the screen moved for as long as Android waits.
+export function screenAtRest() {
+  const file = '/sdcard/windmill.xml';
+  const attribute = (node, name) => new RegExp(`${name}="([^"]*)"`).exec(node)[1];
+
+  // While something on the screen still moves Android writes nothing, and what it wrote before is of another screen.
+  const written = phone(`rm -f ${file}; uiautomator dump ${file} 2>&1; cat ${file} 2>/dev/null || true`);
+  if (!written.includes('<hierarchy')) {
+    refusal = written;
+    return null;
+  }
+
+  return [...written.matchAll(/<node [^>]*>/g)].flatMap(([node]) => {
+    const [left, top, right, bottom] = attribute(node, 'bounds').match(/\d+/g).map(Number);
+    const said = attribute(node, 'text') || attribute(node, 'content-desc');
+    return said ? [{ said, x: (left + right) / 2, y: (top + bottom) / 2 }] : [];
+  });
+}
+
 // Waits for a phone and puts the probe on it, which is the release with the probe's own page beside it.
 export function installProbe({ abi, built }) {
   if (!built) {
@@ -43,7 +102,8 @@ export function installProbe({ abi, built }) {
   }
 
   console.log('Waiting for a phone on the cable, with debugging allowed on it.');
-  adb('wait-for-device');
+  // A person may still be looking for the cable, so this alone is waited for without an end.
+  wire(['wait-for-device'], 'utf8', 0);
   console.log(
     `${phone('getprop ro.product.manufacturer')} ${phone('getprop ro.product.model')}, ` +
       `Android ${phone('getprop ro.build.version.release')}, pages of ${phone('getconf PAGE_SIZE')} bytes`,
@@ -54,6 +114,10 @@ export function installProbe({ abi, built }) {
     console.error(`This phone does not run ${abi}. Name one of its own with --abi: ${processors}`);
     process.exit(1);
   }
+
+  // Android opens an app again that it renews in front of a person, and ends that one a moment later, with the one the drive
+  // has started by then. So none stands open.
+  phone(`am force-stop ${APP}`);
   adb('install', '-r', join(outputs, 'apk/probe/app-probe.apk'));
 }
 

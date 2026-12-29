@@ -17,7 +17,7 @@ use sync_replica::decisions::dismiss::Dismiss;
 use sync_replica::door::Door;
 use sync_replica::errors::FrameFault;
 use sync_replica::model::device::Device;
-use sync_replica::model::notice::Notice;
+use sync_replica::model::notice::{Notice, ReadNotice};
 use sync_replica::model::replica_meta::ReplicaMeta;
 use sync_replica::model::unread::Unread;
 use sync_replica::outcome::{DecidedAnswer, Reading};
@@ -280,6 +280,8 @@ fn a_product_is_shown_its_replicas_notices_as_they_were_written_in_two_rounds_an
             Reading::Answered(_) => break,
             Reading::Lacks(lacks) => lacks,
             Reading::Refused(refusal) => panic!("{refusal}"),
+            Reading::ActRefused(refusal) => panic!("{refusal:?}"),
+            Reading::Forgets(unread) => panic!("{}", unread.canonical().as_str()),
             Reading::Corrupt(error) => panic!("{error}"),
         };
         let asked = lacks.rows().iter().map(|selection| match selection.key_set() {
@@ -375,7 +377,7 @@ fn a_dismissal_of_three_answers_for_each_and_writes_and_names_the_one_its_replic
 
     // By the calls, where a decision's writes are in hand.
     let dismissal = |notices: &[&str]| {
-        let notices = notices.iter().map(|id| (*id).into()).collect();
+        let notices = notices.iter().map(|id| ReadNotice::whole(id)).collect();
         Call::new(Request::Dismiss(Dismiss::new(notices).unwrap()))
     };
     let written = |writes: &[StoreWrite]| -> Vec<Key> {
@@ -448,7 +450,10 @@ fn a_product_its_registry_does_not_declare_and_a_notice_named_twice_are_faults_o
     let mut through_the_door = DoorHost::new(&door);
     let twice = ["notice:g_first/0", "notice:g_first/0"];
     let no_product = FrameFault::shape("args.product", "a product its registry declares");
-    let no_ids = FrameFault::shape("args.notices", "the ids of notices, each once");
+    let no_ids = FrameFault::shape(
+        "args.notices",
+        "the ids of notices or notices as they were read, each once",
+    );
     let unreadable = |place: &str| HostError::DoorUnreadable {
         frame: 0,
         fault: "shape".into(),
@@ -465,7 +470,7 @@ fn a_product_its_registry_does_not_declare_and_a_notice_named_twice_are_faults_o
     ];
     let made = (
         NoticesQuery::new(replica.registry(), "other").err(),
-        Dismiss::new(twice.map(Box::<str>::from).to_vec()).err(),
+        Dismiss::new(twice.map(ReadNotice::whole).to_vec()).err(),
     );
 
     assert_eq!(

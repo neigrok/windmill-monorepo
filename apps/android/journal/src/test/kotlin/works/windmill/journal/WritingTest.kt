@@ -113,6 +113,46 @@ class WritingTest {
     }
 
     @Test
+    fun `words that failed to save stay as they are, whatever comes from outside, until another try keeps them`() = runTest {
+        val writing = writing()
+        writing.typed("Big task", composing = false)
+        writing.save()
+        runCurrent()
+        answer(Saved.NotWritten)
+
+        writing.arrived(DayPage(tonight, "Small task"))
+        writing.arrived(DayPage(tomorrow, ""))
+        assertEquals("Big task", writing.words)
+        assertEquals(tonight, writing.given.day)
+
+        writing.save()
+        runCurrent()
+        answer(Saved.Made("Big task"))
+        assertEquals(listOf("4:  -> Big task", "4:  -> Big task"), pages.texts)
+        assertNull(writing.trouble)
+    }
+
+    @Test
+    fun `nothing is in trouble once the words that could not be saved are taken back`() = runTest {
+        val writing = writing("Big")
+        writing.typed("Big task", composing = false)
+        writing.save()
+        runCurrent()
+        answer(Saved.Full)
+        assertEquals(Writing.Trouble.PageFull, writing.trouble)
+
+        writing.typed("Big", composing = false)
+        assertNull(writing.trouble)
+
+        writing.typed("Big task", composing = false)
+        writing.save()
+        runCurrent()
+        writing.typed("Big", composing = false)
+        answer(Saved.NotWritten)
+        assertNull(writing.trouble)
+    }
+
+    @Test
     fun `words from another phone wait until a person's own are saved, and the ones read before the save are dropped`() = runTest {
         val writing = writing("Big")
         writing.typed("Big task", composing = false)
@@ -124,6 +164,51 @@ class WritingTest {
         answer(Saved.Made("Big task and a small one"))
         assertEquals(DayPage(tonight, "Big task and a small one"), writing.given)
         assertEquals("Big task and a small one", writing.words)
+    }
+
+    @Test
+    fun `a field whose page is as it was in the store is left alone`() = runTest {
+        val writing = writing("Big task")
+        val put = mutableListOf<String>()
+        val field = object : Writing.Field {
+            override fun put(words: String) {
+                put.add(words)
+            }
+        }
+        writing.shownIn(field)
+
+        writing.readAgain { "Big task" }
+        assertEquals(emptyList<String>(), put)
+
+        writing.readAgain { "Small task" }
+        assertEquals(listOf("Small task"), put)
+    }
+
+    @Test
+    fun `the next day waits for the words being written, however often the store changes meanwhile`() = runTest {
+        val writing = writing()
+        writing.typed("Big task", composing = false)
+        writing.arrived(DayPage(tomorrow, ""))
+        writing.readAgain { day -> if (day == tomorrow) "Small task" else "" }
+        assertEquals("Big task", writing.words)
+
+        writing.save()
+        runCurrent()
+        answer(Saved.Made("Big task"))
+        assertEquals(listOf("4:  -> Big task"), pages.texts)
+        assertEquals(DayPage(tomorrow, "Small task"), writing.given)
+    }
+
+    @Test
+    fun `a change from outside that was taken back before the field could take it is not shown`() = runTest {
+        val writing = writing("Big task")
+        writing.typed("Big task and mine", composing = false)
+        writing.readAgain { "Small task" }
+        writing.readAgain { "Big task" }
+
+        writing.typed("Big task", composing = false)
+        assertEquals("Big task", writing.words)
+        assertEquals(DayPage(tonight, "Big task"), writing.given)
     }
 
     @Test
@@ -202,6 +287,26 @@ class WritingTest {
         assertTrue(tooLong.admits("é".repeat(11)))
         assertTrue(tooLong.admits("a" + "é".repeat(11)))
         assertFalse(tooLong.admits("é".repeat(12) + "a"))
+    }
+
+    @Test
+    fun `a page that is too long with refused words says that it is full until it was made shorter`() = runTest {
+        val writing = writing("Big task")
+        val both = "Big task and small task"
+        writing.arrived(DayPage(tonight, both))
+        assertEquals(Writing.Trouble.PageFull, writing.trouble)
+        assertEquals(Writing.Trouble.PageFull, writing(both).trouble)
+
+        writing.typed("Big task and small", composing = false)
+        writing.typed(both, composing = false)
+        assertEquals(Writing.Trouble.PageFull, writing.trouble)
+
+        writing.typed("Big task, small task", composing = false)
+        writing.save()
+        runCurrent()
+        assertEquals(listOf("4: $both -> Big task, small task"), pages.texts)
+        answer(Saved.Made("Big task, small task"))
+        assertNull(writing.trouble)
     }
 
     @Test

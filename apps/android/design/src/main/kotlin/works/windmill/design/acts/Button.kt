@@ -1,17 +1,21 @@
 package works.windmill.design.acts
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -20,8 +24,8 @@ import works.windmill.design.theme.RESTING
 import works.windmill.design.theme.Space
 
 // One Filled on a screen. Text stands in bars and dialogs, Quiet is a way past what the page is for, and a Danger
-// destroys.
-enum class ButtonStyle { Filled, Neutral, Text, Quiet, Danger, FilledDanger }
+// destroys: it is Neutral where a question still follows, and Filled where none does.
+enum class ButtonStyle { Filled, Neutral, Text, Quiet, Danger, NeutralDanger, FilledDanger }
 
 // Large at the foot of a page, Small in a card, a bar and a dialog.
 enum class ButtonSize(internal val height: Dp, internal val padding: PaddingValues, internal val ring: ProgressSize) {
@@ -41,6 +45,7 @@ fun Button(
     size: ButtonSize = ButtonSize.Large,
     state: ButtonState = ButtonState.Enabled,
     textAlign: TextAlign = TextAlign.Center,
+    @DrawableRes symbol: Int? = null,
 ) {
     val ground = style.ground
     val ink = style.ink
@@ -64,16 +69,39 @@ fun Button(
         if (state == ButtonState.Working) {
             Progress(size.ring, colour = ink)
             Spacer(Modifier.width(Space.close))
+        } else if (symbol != null) {
+            Icon(painterResource(symbol), contentDescription = null)
+            Spacer(Modifier.width(Space.close))
         }
 
         Text(words, textAlign = textAlign, style = size.type)
     }
 }
 
+// The wide way at the foot into something larger, a chat or a search. It invites, so its words are quiet and stand at the
+// start, as those of an empty field do.
+@Composable
+fun DoorButton(words: String, @DrawableRes symbol: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+
+    androidx.compose.material3.Button(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapesFor(ButtonSize.Large.height),
+        modifier = modifier.heightIn(min = ButtonSize.Large.height),
+        colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.secondaryContainer, quiet),
+        elevation = null,
+        contentPadding = PaddingValues(horizontal = Space.group, vertical = 16.dp),
+    ) {
+        Icon(painterResource(symbol), contentDescription = null)
+        Spacer(Modifier.width(Space.close))
+        Text(words, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
 private val ButtonStyle.ground: Color
     @Composable get() = when (this) {
         ButtonStyle.Filled -> MaterialTheme.colorScheme.primary
-        ButtonStyle.Neutral -> MaterialTheme.colorScheme.secondaryContainer
+        ButtonStyle.Neutral, ButtonStyle.NeutralDanger -> MaterialTheme.colorScheme.secondaryContainer
         ButtonStyle.Text, ButtonStyle.Quiet, ButtonStyle.Danger -> Color.Transparent
         ButtonStyle.FilledDanger -> MaterialTheme.colorScheme.error
     }
@@ -83,7 +111,7 @@ private val ButtonStyle.ink: Color
         ButtonStyle.Filled -> MaterialTheme.colorScheme.onPrimary
         ButtonStyle.Neutral, ButtonStyle.Quiet -> MaterialTheme.colorScheme.onSurface
         ButtonStyle.Text -> MaterialTheme.colorScheme.primary
-        ButtonStyle.Danger -> MaterialTheme.colorScheme.error
+        ButtonStyle.Danger, ButtonStyle.NeutralDanger -> MaterialTheme.colorScheme.error
         ButtonStyle.FilledDanger -> MaterialTheme.colorScheme.onError
     }
 

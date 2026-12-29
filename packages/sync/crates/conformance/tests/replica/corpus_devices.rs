@@ -40,14 +40,6 @@ impl CorpusDevice {
         &self.device
     }
 
-    // The device as it reads back where no state names an active replica: the corpus's form without its `active`.
-    pub fn naming_none(&self) -> Canonical {
-        let stated = Json::parse(self.canonical().as_str().as_bytes()).unwrap();
-        let members = stated.as_object().unwrap().members().iter().cloned();
-        let naming_none = members.filter(|(name, _)| &**name != "active").collect();
-        Canonical::new(&Json::Object(Object::new(naming_none)))
-    }
-
     // The device as the corpus's README orders and trims it: replicas by id, records by type and id, Undo records by theirs, no empty part.
     pub fn canonical(&self) -> Canonical {
         let object = |members: BTreeMap<Box<str>, Json>| Json::Object(Object::new(members));

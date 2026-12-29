@@ -17,6 +17,8 @@ use crate::store::slice::{Found, SliceReader};
 #[derive(Debug)]
 pub struct EndedSlots {
     requests: Vec<InverseRequest>,
+    // Those of them that settled by it.
+    settled: Vec<InverseRequest>,
     collected: BTreeSet<Key>,
 }
 
@@ -56,18 +58,25 @@ impl EndedSlots {
         if settled.is_empty() {
             return Ok(Some(Self {
                 requests,
+                settled,
                 collected: BTreeSet::new(),
             }));
         }
         let Some(journal) = Journal::read(reader, registry, handle)? else {
             return Ok(None);
         };
-        let journal = settled.into_iter().fold(journal, Journal::with_request);
+        let journal = settled.iter().cloned().fold(journal, Journal::with_request);
 
         Ok(Some(Self {
             requests,
+            settled,
             collected: journal.collected(),
         }))
+    }
+
+    // The requests that waited and wait no longer, each of which its decision tells of once.
+    pub fn settled(&self) -> Vec<&InverseRequest> {
+        self.settled.iter().collect()
     }
 
     pub(crate) fn offload(&self, batch: &mut Batch) {

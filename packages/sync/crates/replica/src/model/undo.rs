@@ -1,4 +1,6 @@
-use sync_core::id::{RecordId, ScopeRef};
+use std::collections::{BTreeSet, HashMap};
+
+use sync_core::id::{ProductName, ScopeRef};
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::record::Register;
 use sync_core::stamp::Stamp;
@@ -6,6 +8,7 @@ use sync_core::versions::{Slot, Version};
 
 use crate::errors::BodyError;
 use crate::model::outbox_entry::LocalId;
+use crate::model::references::RecordName;
 use crate::store::body::Members;
 use crate::store::key::Table;
 
@@ -13,8 +16,7 @@ use crate::store::key::Table;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordAddress {
     scope: ScopeRef,
-    type_name: Box<str>,
-    id: RecordId,
+    name: RecordName,
 }
 
 impl RecordAddress {
@@ -28,8 +30,7 @@ impl RecordAddress {
     pub fn named(members: &Members<'_>) -> Result<Self, BodyError> {
         Ok(Self {
             scope: members.scope("scope")?,
-            type_name: members.text("t")?.into(),
-            id: members.id("id")?,
+            name: RecordName::new(members.text("t")?, members.id("id")?),
         })
     }
 
@@ -37,24 +38,39 @@ impl RecordAddress {
         &self.scope
     }
 
-    pub fn type_name(&self) -> &str {
-        &self.type_name
+    pub fn name(&self) -> &RecordName {
+        &self.name
     }
 
-    pub fn id(&self) -> &RecordId {
-        &self.id
+    pub fn names(&self, scope: &ScopeRef, name: &RecordName) -> bool {
+        self.scope == *scope && self.name == *name
     }
 
     // The members that name the record, to which a target adds its slot.
     pub fn members(&self) -> ObjectBuilder {
         ObjectBuilder::new()
             .str("scope", &self.scope.to_string())
-            .str("t", &self.type_name)
-            .json("id", self.id.to_json())
+            .str("t", self.name.type_name())
+            .json("id", self.name.id().to_json())
     }
 
     pub fn to_json(&self) -> Json {
         self.members().object()
+    }
+}
+
+// The records of each scope that a replica's own writes reach the server before: what an act of another replica never read.
+#[derive(Debug, Default)]
+pub struct WrittenRecords(HashMap<ScopeRef, BTreeSet<RecordName>>);
+
+impl WrittenRecords {
+    pub fn with_record(mut self, scope: &ScopeRef, name: RecordName) -> Self {
+        self.0.entry(scope.clone()).or_default().insert(name);
+        self
+    }
+
+    pub fn holds(&self, record: &RecordAddress) -> bool {
+        self.0.get(&record.scope).is_some_and(|names| names.contains(&record.name))
     }
 }
 
@@ -78,6 +94,10 @@ impl Target {
 
     pub fn record(&self) -> &RecordAddress {
         &self.record
+    }
+
+    pub fn slot(&self) -> &Slot {
+        &self.slot
     }
 
     pub fn to_json(&self) -> Json {
@@ -191,6 +211,24 @@ pub enum VersionReference {
 }
 
 impl VersionReference {
+    // The reference once the epoch its replica held is told: one taken before any belongs to that one.
+    pub fn bound_to(self, held: Option<&str>) -> Self {
+        match self {
+            Self::Accepted { epoch, version } => Self::Accepted {
+                epoch: epoch.or_else(|| held.map(Box::from)),
+                version,
+            },
+            Self::FieldAbsent {
+                epoch,
+                record_birth,
+            } => Self::FieldAbsent {
+                epoch: epoch.or_else(|| held.map(Box::from)),
+                record_birth: record_birth.map(|birth| Box::new(birth.bound_to(held))),
+            },
+            reference @ (Self::Pending { .. } | Self::Unbound) => reference,
+        }
+    }
+
     // The entry it waits on: its own where it is pending, and where it is a field's absence, the one its record's birth is pending on. A journal keeps the act such an entry is a source of.
     pub fn pending(&self) -> Option<&LocalId> {
         match self {
@@ -294,6 +332,10 @@ impl RecordAbsent {
         }
 
         Ok(Self(members.nullable_text("epoch")?.map(Box::from)))
+    }
+
+    pub fn bound_to(self, held: Option<&str>) -> Self {
+        Self(self.0.or_else(|| held.map(Box::from)))
     }
 
     pub fn to_json(&self) -> Json {
@@ -434,6 +476,24 @@ impl UndoRecipe {
         }
     }
 
+    // The recipe without the fields of records written since by whoever its act did not read; none where that leaves it nothing. A created record and a product's command stand on the act's own receipts alone.
+    pub fn giving_up(self, written: &WrittenRecords) -> Option<Self> {
+        match self {
+            Self::Fields {
+                restore_command,
+                mut targets,
+            } => {
+                targets.retain(|recipe| !written.holds(recipe.target.record()));
+
+                (!targets.is_empty()).then_some(Self::Fields {
+                    restore_command,
+                    targets,
+                })
+            }
+            recipe @ (Self::CreatedRecord { .. } | Self::Command { .. }) => Some(recipe),
+        }
+    }
+
     pub fn to_json(&self) -> Json {
         match self {
             Self::Fields {
@@ -495,6 +555,12 @@ impl JournaledRow {
             })
         });
         rows.collect::<Result<Vec<Self>, BodyError>>().map(Some)
+    }
+
+    // The rows that are not a product's own.
+    pub fn without_product(mut rows: Vec<Self>, product: &ProductName) -> Vec<Self> {
+        rows.retain(|row| &*row.product != product.as_str());
+        rows
     }
 
     pub fn product(&self) -> &str {

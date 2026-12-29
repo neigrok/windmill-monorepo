@@ -5,17 +5,18 @@ use sync_core::declarations::fields::{FieldKind, Writer};
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::delta::{TextBase, TextWrite};
-use sync_core::id::GestureId;
+use sync_core::id::{GestureId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
-use sync_core::limits::STORED_MAX_DEPTH;
+use sync_core::limits::{ByteCount, STORED_MAX_DEPTH};
 use sync_core::number::Number;
 use sync_core::record::{Born, Life, LifeState, Record, Register, Text};
 use sync_core::stamp::Stamp;
 
 use crate::errors::{Malformed, MalformedReason};
+use crate::gestures::command::Command;
 use crate::gestures::gesture::{Change, ChangeKind, Gesture};
-use crate::model::intent::{Guard, Intent, RecordDelta};
+use crate::model::intent::{Cmd, Guard, Intent, RecordDelta, ScopedPrediction};
 use crate::model::notice::NoticeContent;
 use crate::model::references::RecordName;
 use crate::model::scope_records::SpentId;
@@ -33,20 +34,24 @@ struct Written<'g> {
     texts: Vec<(&'g str, TextWrite)>,
 }
 
-// What a gesture writes at its stamp: one delta for each record it changes, in the order of its changes and each beside the place of its change, the guards it is held to, and the text each text it edits was edited from, by its record and then by its field, so that an intent finds its own without reading the others.
+// What a gesture writes at its stamp: one delta for each record it changes, in the order of its changes and each beside the place of its change, the command it calls with a delta for each record that predicts, in the gesture's scope or scope by scope, the guards it is held to, and the text each text it edits was edited from, by its record and then by its field, so that an intent finds its own without reading the others.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Diff {
     deltas: Vec<(usize, RecordDelta)>,
+    cmd: Option<Cmd>,
+    predicted: Vec<RecordDelta>,
+    projected: Option<Vec<ScopedPrediction>>,
     guards: Vec<Guard>,
     edited_from: BTreeMap<RecordName, BTreeMap<Box<str>, Box<str>>>,
 }
 
 impl Diff {
-    // The law's diff of a gesture against the records it names, as they are drawn. Each register it lists is guarded at the stamp it bears in what is stored, and each text it edits is based on what is confirmed. A change that would write nothing gives no delta. What only the store can refuse is refused here: a change of a record that is not drawn, a revive of an id whose birth nothing remembers, and two changes that write one record.
+    // The law's diff of a gesture against the records it names, as they are drawn, in its own scope and in each other its command predicts in. Each register it lists is guarded at the stamp it bears in what is stored, and each text it edits is based on what is confirmed. A change that would write nothing gives no delta. What only the store can refuse is refused here: a change of a record that is not drawn, a revive of an id whose birth nothing remembers, and two changes that write one record.
     pub fn new(
         registry: &Registry,
         gesture: &Gesture<Change>,
         records: &Records,
+        elsewhere: &BTreeMap<ScopeRef, Records>,
         spent: &[SpentId],
         stamp: Stamp,
         now: u64,
@@ -85,7 +90,7 @@ impl Diff {
                 });
                 named.collect()
             };
-            // The texts the change edits over a record: each it names that is not the text drawn there. One edited from the confirmed head's text is based on that head's rev, and any other on the text it was edited from, which is the one drawn where the change names none.
+            // The texts the change edits over a record: each it names that is not the text drawn there.
             let edited_over = |over: Option<&Record>| -> Vec<(&str, TextWrite)> {
                 let named = change.texts().iter().filter_map(|(field, edit)| {
                     let Some(declared) = type_decl.field(field) else {
@@ -93,17 +98,8 @@ impl Diff {
                     };
                     let shown =
                         over.and_then(|record| record.text(declared)).map_or("", Text::text);
-                    if edit.text() == shown {
-                        return None;
-                    }
-
-                    let from = edit.edited_from().unwrap_or(shown);
                     let head = confirmed.and_then(|record| record.text(declared));
-                    let base = match head.filter(|head| head.text() == from) {
-                        Some(head) => TextBase::Rev(head.rev()),
-                        None => TextBase::Text(from.into()),
-                    };
-                    Some((&**field, TextWrite::new(edit.text(), base)))
+                    Some((&**field, edit.write(shown, head)?))
                 });
                 named.collect()
             };
@@ -256,6 +252,21 @@ impl Diff {
         });
         let deltas: Vec<(usize, RecordDelta)> = deltas.collect();
 
+        let predictions = gesture.command().into_iter().flat_map(Command::predictions);
+        let predicted =
+            predictions.map(|predicted| predicted.delta(registry, scope, records, stamp));
+        let predicted = predicted.collect::<Result<Vec<RecordDelta>, Malformed>>()?;
+
+        let projections = gesture.command().and_then(Command::projections);
+        let projected = projections.map(|projections| {
+            let drawn = projections.iter().map(|projection| {
+                let records = elsewhere.get(projection.scope()).unwrap_or(records);
+                projection.drawn(registry, records, stamp)
+            });
+            drawn.collect::<Result<Vec<ScopedPrediction>, Malformed>>()
+        });
+        let projected = projected.transpose()?;
+
         let guards = gesture.guarded().iter().map(|(name, field)| {
             let stands = records.stored(name).and_then(|record| {
                 let declared = record.type_decl().field(field)?;
@@ -272,34 +283,76 @@ impl Diff {
 
         Ok(Self {
             deltas,
+            cmd: gesture.command().map(Command::cmd).cloned(),
+            predicted,
+            projected,
             guards: guards.collect(),
             edited_from,
         })
     }
 
-    // Every delta of the gesture, in the order of its changes: what a notice of a gesture refused whole holds.
-    pub fn deltas(&self) -> Vec<RecordDelta> {
-        self.deltas.iter().map(|(_, delta)| delta.clone()).collect()
+    // Every delta of the gesture, in the order of its changes and each text with the one it was edited from: what a notice of a gesture refused whole holds.
+    pub fn refused_deltas(&self) -> Vec<RecordDelta> {
+        let deltas = self.deltas.iter().map(|(_, delta)| {
+            let edited_from = self.edited_from.get(delta.name()).into_iter().flatten();
+            let edited_from =
+                edited_from.map(|(field, from)| (field.clone(), Json::String(from.clone())));
+            delta.clone().with_text_bases(&edited_from.collect())
+        });
+        deltas.collect()
     }
 
-    // Why no string of it may be stored: a delta or a guard that holds U+0000, the delta's by the place of its change.
+    // The command it calls, as the server hears it.
+    pub fn cmd(&self) -> Option<&Cmd> {
+        self.cmd.as_ref()
+    }
+
+    // What its command predicts, one delta for each prediction in their order. They are drawn on the device and leave it with no intent.
+    pub fn predicted(&self) -> &[RecordDelta] {
+        &self.predicted
+    }
+
+    // What its command predicts scope by scope, where it writes in several.
+    pub fn projected(&self) -> Option<&[ScopedPrediction]> {
+        self.projected.as_deref()
+    }
+
+    // The bytes of what its command predicts scope by scope, as the law measures them.
+    pub fn projected_bytes(&self) -> ByteCount {
+        let projected = self.projected.iter().flatten();
+        let written = projected.map(|prediction| prediction.written().object()).collect();
+        ByteCount::new(Canonical::new(&Json::Array(written)).as_str().len())
+    }
+
+    // Why no string of it may be stored: a delta, a command, what that predicts or a guard that holds U+0000, the delta's by the place of its change.
     pub fn nul(&self) -> Option<Malformed> {
         let mut deltas = self.deltas.iter();
         if let Some((place, _)) = deltas.find(|(_, delta)| delta.holds_nul()) {
             return Some(Malformed::at(MalformedReason::Nul, *place));
         }
 
+        let called = self.cmd.iter().any(|cmd| cmd.to_json().holds_nul());
+        let mut projected = self.projected.iter().flatten().flat_map(ScopedPrediction::deltas);
+        let predicted = self.predicted.iter().any(RecordDelta::holds_nul)
+            || projected.any(RecordDelta::holds_nul);
         let guarded = self.guards.iter().any(|guard| guard.to_json().holds_nul());
-        guarded.then(|| Malformed::new(MalformedReason::Nul))
+        (called || predicted || guarded).then(|| Malformed::new(MalformedReason::Nul))
     }
 
-    // Why its deltas cannot all be stored: one nests past what the deepest form that can come to hold a written delta leaves it, by the place of its change. That form is a notice's, where the delta is a dependent's, so the bound holds a written delta wherever a refusal later folds it.
+    // Why its deltas cannot all be stored: one nests past what the deepest form that can come to hold a written delta leaves it, by the place of its change. That form is a notice's, where the delta is a dependent's, so the bound holds a written delta wherever a refusal later folds it, and a command and what it predicts, which a notice holds no deeper. What a command predicts in a scope of its own lies there whole where a delta would.
     pub fn too_deep(&self) -> Option<Malformed> {
         let bound = STORED_MAX_DEPTH - NoticeContent::CONTAINERS_OVER_A_DELTA;
         let mut deltas = self.deltas.iter();
-        let (place, _) = deltas.find(|(_, delta)| delta.to_json().depth() > bound)?;
+        if let Some((place, _)) = deltas.find(|(_, delta)| delta.to_json().depth() > bound) {
+            return Some(Malformed::at(MalformedReason::TooDeep, *place));
+        }
 
-        Some(Malformed::at(MalformedReason::TooDeep, *place))
+        let called = self.cmd.iter().any(|cmd| cmd.to_json().depth() > bound);
+        let predicted = self.predicted.iter().any(|delta| delta.to_json().depth() > bound);
+        let mut projected = self.projected.iter().flatten();
+        let predicted =
+            predicted || projected.any(|prediction| prediction.written().object().depth() > bound);
+        (called || predicted).then(|| Malformed::new(MalformedReason::TooDeep))
     }
 
     // Each capped type of which what is stored would show more records once the deltas are stored too, with how many more, in the order the gesture first writes one of the type: what a cap is held against. A held delete is no part of what is stored, so its record still shows and still counts.
@@ -332,11 +385,11 @@ impl Diff {
         grown.map(|(type_decl, shown, hidden)| (Arc::clone(type_decl), shown - hidden)).collect()
     }
 
-    // The law's grouping under a gesture id: one intent of every delta, or one for each record with that record's guards, a guard on a record no delta writes going with the first. A gesture that writes nothing has no intent, and its guards go with none.
+    // The law's grouping under a gesture id: one intent of every delta, or one for each record with that record's guards, a guard on a record no delta writes going with the first. A gesture that writes nothing and calls nothing has no intent, and its guards go with none.
     pub fn intents(&self, gesture: &Gesture<Change>, gesture_id: &GestureId) -> Vec<Intent> {
         let scope = gesture.scope();
-        let deltas = self.deltas();
-        if deltas.is_empty() {
+        let deltas: Vec<RecordDelta> = self.deltas.iter().map(|(_, delta)| delta.clone()).collect();
+        if deltas.is_empty() && self.cmd.is_none() {
             return Vec::new();
         }
         if gesture.is_one_intent() {
@@ -345,6 +398,7 @@ impl Diff {
                 gesture_id.clone(),
                 deltas,
                 self.guards.clone(),
+                self.cmd.clone(),
             )];
         }
 
@@ -369,6 +423,7 @@ impl Diff {
                 gesture_id.clone(),
                 vec![delta],
                 guards,
+                None,
             ));
         }
         intents

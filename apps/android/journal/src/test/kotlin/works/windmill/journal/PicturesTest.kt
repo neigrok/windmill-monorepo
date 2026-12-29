@@ -85,6 +85,22 @@ class PicturesTest {
             notDeleted("german", Phone(360, 724, language = "de")),
             notDeleted("text-200", Phone(412, 839, textScale = 2f)),
 
+            notSaved("night", Phone(412, 839, night = true)),
+            notSaved("day", Phone(412, 839)),
+            notSaved("german", Phone(360, 724, language = "de")),
+            notSaved("bengali", Phone(360, 724, language = "bn", night = true)),
+            notSaved("text-200", Phone(412, 839, textScale = 2f)),
+            notSaved("full", Phone(412, 839), Saved.Full),
+
+            notBackedUp("night", Phone(412, 839, night = true)),
+            notBackedUp("day", Phone(412, 839)),
+            notBackedUp("german", Phone(360, 724, language = "de")),
+            notBackedUp("bengali", Phone(360, 724, language = "bn", night = true)),
+            notBackedUp("text-200", Phone(412, 839, textScale = 2f)),
+            notBackedUp("wide", Phone(840, 852)),
+            earlierNotBackedUp("earlier-day", Phone(412, 839)),
+            earlierNotBackedUp("earlier-day-night", Phone(412, 839, night = true)),
+
             readingBack("up", Phone(412, 839), distance = 0f),
             readingBack("down-again", Phone(412, 839), distance = -300f),
         ),
@@ -96,10 +112,10 @@ class PicturesTest {
         override fun page(at: Int) = pages[at]
     }
 
-    private class NoPages : Pages {
+    private class NoPages(private val saved: Saved = Saved.NotWritten) : Pages {
         override val maxBytes = 131_072
 
-        override suspend fun save(day: LocalDate, words: String, over: String) = Saved.NotWritten
+        override suspend fun save(day: LocalDate, words: String, over: String) = saved
 
         override suspend fun delete(day: LocalDate) = false
     }
@@ -129,6 +145,15 @@ class PicturesTest {
         },
     ) { AtRest(tonight, nights) }
 
+    private fun notSaved(name: String, phone: Phone, saved: Saved = Saved.NotWritten) =
+        Picture("not-saved", name, phone) { AtRest(tonight, nights, saved = saved, typed = "${tonight.words} All of it.") }
+
+    private fun notBackedUp(name: String, phone: Phone) =
+        Picture("not-backed-up", name, phone) { AtRest(tonight, nights, refusedDays = setOf(tonight.day)) }
+
+    private fun earlierNotBackedUp(name: String, phone: Phone) =
+        Picture("not-backed-up", name, phone) { AtRest(tonight, nights, refusedDays = setOf(nights.last().day)) }
+
     // Up among the earlier pages, and from there down again.
     private fun readingBack(name: String, phone: Phone, distance: Float) = Picture(
         "reading-back",
@@ -156,13 +181,25 @@ class PicturesTest {
     private fun hasRole(role: Role) = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
 
     @Composable
-    private fun AtRest(page: DayPage, earlier: List<DayPage>, isFirstOpen: Boolean = false) {
+    private fun AtRest(
+        page: DayPage,
+        earlier: List<DayPage>,
+        isFirstOpen: Boolean = false,
+        saved: Saved = Saved.NotWritten,
+        typed: String = page.words,
+        refusedDays: Set<LocalDate> = emptySet(),
+    ) {
         val scope = rememberCoroutineScope()
-        val writing = remember { Writing(Tonight(page, offersHint = true, isFirstOpen), NoPages(), scope) }
+        val writing = remember {
+            Writing(Tonight(page, offersHint = true, isFirstOpen), NoPages(saved), scope).apply {
+                typed(typed, composing = false)
+                save()
+            }
+        }
         val deletion = remember { Deletion(NoPages(), scope) }
 
         WindmillTheme(Palette.Journal) {
-            JournalPage(writing, deletion, Given(earlier), checkNotNull(LocalActivity.current).window) {
+            JournalPage(writing, deletion, Given(earlier), checkNotNull(LocalActivity.current).window, refusedDays) {
                 IconButton(R.drawable.book_2, "Journal", {})
             }
         }
@@ -182,6 +219,12 @@ class PicturesTest {
 
     @Test
     fun `a page that could not be deleted`() = pictures.assertUnchanged("not-deleted")
+
+    @Test
+    fun `a page that could not be saved`() = pictures.assertUnchanged("not-saved")
+
+    @Test
+    fun `a page that is not backed up`() = pictures.assertUnchanged("not-backed-up")
 
     @Test
     fun `reading back`() = pictures.assertUnchanged("reading-back")

@@ -1,0 +1,230 @@
+use device_journal::acts::PageAct;
+use device_journal::edit::PageEdit;
+use device_journal::journal::Journal;
+use device_journal::room::Room;
+use device_kit::acts::{Acted, Held};
+use device_kit::errors::StoreError;
+use device_kit::store::{DataPlace, ProductStore};
+use product_journal::day::Day;
+use product_journal::errors::Violation;
+use sync_replica::instance::presence::Presence;
+use sync_replica_sqlite::function::WritePlan;
+
+use crate::device::Device;
+use crate::door::{Opened, Performs, Product, Synced};
+use crate::report::CallName;
+use crate::turn::{Answer, Lane, Turn};
+
+impl Opened for Journal {
+    const OPENING: CallName = CallName::new("journal.open");
+
+    fn open(place: &DataPlace, presence: Presence) -> Result<Journal, StoreError> {
+        Journal::new(place, presence)
+    }
+}
+
+impl Product for Journal {
+    type Unreadable = Violation;
+
+    const LANE: Lane = Lane::Journal;
+    const UNREADABLE: &'static str = "journal.unreadable";
+
+    fn has_forgotten(&self) -> bool {
+        self.store().has_forgotten()
+    }
+}
+
+impl Synced for Journal {
+    const SYNCING: CallName = CallName::new("journal.sync");
+
+    fn store(&self) -> &ProductStore {
+        self.store()
+    }
+}
+
+impl Performs<PageAct> for Journal {
+    type Made = ();
+    type Refused = Violation;
+
+    fn perform(
+        &self,
+        plan: WritePlan,
+        act: PageAct,
+    ) -> Result<Acted<Violation, Violation>, StoreError> {
+        self.act(plan, act)
+    }
+}
+
+// A page as a person left it: its words, and those they were typed over.
+#[derive(Clone, Copy, Debug)]
+pub struct TypedPage<'w> {
+    day: Day,
+    words: &'w str,
+    typed_over: &'w str,
+}
+
+impl<'w> TypedPage<'w> {
+    pub fn new(day: Day, words: &'w str, typed_over: &'w str) -> TypedPage<'w> {
+        TypedPage {
+            day,
+            words,
+            typed_over,
+        }
+    }
+
+    // What the room shows of the day beside its words, its answers, is no part of what was typed.
+    fn edit(&self, room: &Room) -> Result<PageEdit, Violation> {
+        let shown = room.page(self.day);
+        let typed = shown.with_body(self.words.to_owned())?;
+        let typed_over = shown.with_joined_body(self.typed_over.to_owned());
+
+        Ok(PageEdit::new(typed, typed_over))
+    }
+}
+
+impl Device {
+    // The journal as it stands, or none where it could not be read.
+    pub fn journal_room(&self) -> (Option<Held<Room>>, Turn) {
+        self.journal.read(CallName::new("journal.room"), |journal| {
+            Ok(journal.room()?.into_parts().0.ok())
+        })
+    }
+
+    // A page is saved to the journal its room was read from, and to no other.
+    pub fn save_page(&self, room: &Held<Room>, typed: TypedPage<'_>) -> Answer<Violation> {
+        let plan = WritePlan::new(room.binding().cloned(), self.clock.now());
+
+        self.journal.act(CallName::new("journal.save_page"), plan, || {
+            typed.edit(room.shown()).map(PageAct::Save)
+        })
+    }
+
+    pub fn delete_page(&self, room: &Held<Room>, day: Day) -> Answer<Violation> {
+        let plan = WritePlan::new(room.binding().cloned(), self.clock.now());
+
+        self.journal.act(CallName::new("journal.delete_page"), plan, || {
+            Ok(PageAct::Delete(day))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+    use std::{env, fs, process};
+
+    use product_journal::errors::{Breach, Field};
+    use product_journal::page::Page;
+
+    use super::*;
+    use crate::device::DeviceStart;
+    use crate::report::{Cause, Report};
+    use crate::turn::End;
+
+    struct Phone {
+        root: PathBuf,
+        device: Device,
+    }
+
+    impl Phone {
+        fn new(test: &str) -> Phone {
+            let root = env::temp_dir().join(format!("app_{test}_{}", process::id()));
+            fs::create_dir_all(&root).unwrap();
+
+            let tables = Path::new("/usr/share/zoneinfo");
+            let start = DeviceStart::new(Presence::new(true), "first boot", "1.0.0", tables);
+            let device = Device::new(&DataPlace::new(&root, &root), &start);
+            Phone { root, device }
+        }
+
+        fn room(&self) -> Held<Room> {
+            let (room, turn) = self.device.journal_room();
+            assert_eq!(turn, Turn::default());
+            room.unwrap()
+        }
+    }
+
+    impl Drop for Phone {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn a_save_that_wrote_says_what_changed_and_one_that_did_not_says_nothing() {
+        let phone = Phone::new("changed");
+        let day = Day::new("2026-10-04").unwrap();
+        let typed = TypedPage::new(day, "Big task", "");
+        let changed = Turn::written(Lane::Journal);
+
+        let saved = phone.device.save_page(&phone.room(), typed);
+        assert_eq!(saved, Answer::new(End::Done(()), changed.clone()));
+        assert_eq!(phone.room().shown().page(day).document().body(), "Big task");
+
+        let again = phone.device.save_page(&phone.room(), typed);
+        assert_eq!(again, Answer::new(End::Done(()), Turn::default()));
+
+        let deleted = phone.device.delete_page(&phone.room(), day);
+        assert_eq!(deleted, Answer::new(End::Done(()), changed));
+        assert_eq!(phone.room().shown().page(day), Page::empty(day));
+    }
+
+    #[test]
+    fn a_page_too_long_is_refused_and_the_one_before_it_stands() {
+        let phone = Phone::new("too_long");
+        let day = Day::new("2026-10-04").unwrap();
+        phone.device.save_page(&phone.room(), TypedPage::new(day, "Big task", ""));
+
+        let long = "a".repeat(Page::MAX_BODY_BYTES + 1);
+        let refused = phone.device.save_page(&phone.room(), TypedPage::new(day, &long, "Big task"));
+        let breach = Breach::TooLong {
+            max: Page::MAX_BODY_BYTES,
+            measured: Page::MAX_BODY_BYTES + 1,
+        };
+        let end = End::Refused(Violation::new(Field::Body, breach));
+        assert_eq!(refused, Answer::new(end, Turn::default()));
+        assert_eq!(phone.room().shown().page(day).document().body(), "Big task");
+    }
+
+    #[test]
+    fn a_page_for_a_journal_that_does_not_open_is_not_written_and_is_saved_once_it_opens() {
+        let phone = Phone::new("shut");
+        let other = Phone::new("shut_other");
+        let day = Day::new("2026-10-04").unwrap();
+        let typed = TypedPage::new(day, "Big task", "");
+        let room = other.room();
+        let file = DataPlace::new(&phone.root, &phone.root).store("journal");
+        fs::write(&file, "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
+
+        let shut = phone.device.save_page(&room, typed);
+        let cause = Cause::Failure {
+            word: "store.damaged",
+            code: Some(26),
+        };
+        let report = Report::new(CallName::new("journal.open"), cause);
+        let turn = Turn::default().with_report(report);
+        assert_eq!(shut, Answer::new(End::NotWritten, turn));
+
+        fs::remove_file(&file).unwrap();
+        let saved = phone.device.save_page(&phone.room(), typed);
+        assert_eq!(saved.end(), &End::Done(()));
+        assert_eq!(phone.room().shown().page(day).document().body(), "Big task");
+    }
+
+    #[test]
+    fn words_from_a_room_of_somebody_else_s_are_not_written_and_that_is_told() {
+        let phone = Phone::new("whose");
+        let other = Phone::new("whose_other");
+        let day = Day::new("2026-10-04").unwrap();
+
+        let answer = phone.device.save_page(&other.room(), TypedPage::new(day, "Big task", ""));
+        let cause = Cause::Failure {
+            word: "store.refused",
+            code: None,
+        };
+        let report = Report::new(CallName::new("journal.save_page"), cause);
+        let turn = Turn::default().with_report(report);
+        assert_eq!(answer, Answer::new(End::NotWritten, turn));
+        assert_eq!(phone.room().shown().page(day), Page::empty(day));
+    }
+}

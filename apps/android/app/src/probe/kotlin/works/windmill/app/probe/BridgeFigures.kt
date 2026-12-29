@@ -7,8 +7,9 @@ import android.os.SystemClock
 import java.util.zip.ZipFile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import works.windmill.app.PhoneDevice
 import works.windmill.core.Device
-import works.windmill.core.uniffiEnsureInitialized
+import works.windmill.core.Library
 
 // What the library weighs and costs on this phone.
 data class BridgeFigures(
@@ -19,8 +20,9 @@ data class BridgeFigures(
 ) {
     companion object {
         fun measure(context: Context): BridgeFigures {
-            val loading = timed(::uniffiEnsureInitialized)
-            val device = Device(context.filesDir.path, context.noBackupFilesDir.path, isPresent = true)
+            val loading = timed(Library::load)
+            val device = Device(PhoneDevice.start(context, context.filesDir, context.noBackupFilesDir))
+            device.journal()
             val firstAnswer = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
 
             return device.use {
@@ -28,7 +30,7 @@ data class BridgeFigures(
                     libraryBytes = libraryBytes(context.applicationInfo),
                     loading = loading,
                     firstAnswer = firstAnswer.milliseconds,
-                    emptyCall = CallCost.measure { device.step() },
+                    emptyCall = CallCost.measure { device.nowMs() },
                 )
             }
         }

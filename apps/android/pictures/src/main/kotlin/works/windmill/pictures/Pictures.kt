@@ -17,9 +17,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
-import com.dropbox.differ.Image
-import com.dropbox.differ.ImageComparator
-import com.dropbox.differ.Mask
 import com.dropbox.differ.SimpleImageComparator
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -48,7 +45,8 @@ class Phone(
 }
 
 // One picture in the repository. It shows the whole screen, or a part that is as high as it needs to be, once what leads
-// there is done. Every machine draws it alike, unless it is marked: then a pixel here and there is a step off.
+// there is done. Every machine draws it alike, unless it is marked: then any of its pixels may be a step off, and none two.
+// A picture of something that is loaded beside the drawing, like a photo, names it, and is not taken before it is there.
 @OptIn(ExperimentalTestApi::class)
 class Picture(
     val folder: String,
@@ -56,6 +54,7 @@ class Picture(
     val phone: Phone,
     val wholeScreen: Boolean = true,
     val sameEverywhere: Boolean = true,
+    val loaded: SemanticsMatcher? = null,
     val lead: ComposeUiTest.() -> Unit = {},
     val content: @Composable () -> Unit,
 ) {
@@ -66,6 +65,13 @@ class Picture(
 @OptIn(ExperimentalTestApi::class)
 fun ComposeUiTest.press(what: SemanticsMatcher) {
     onNode(what and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+}
+
+// Waits for what another thread brings, a photo or a copied text. Neither the clock of a test nor an idle screen knows of it.
+@OptIn(ExperimentalTestApi::class)
+fun ComposeUiTest.waitFor(what: SemanticsMatcher) {
+    waitUntil("${what.description} is on the screen", timeoutMillis = 10_000) { onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
+    waitForIdle()
 }
 
 // Holds what a module draws to its pictures, to the last step of a colour, except for those that are marked. A picture
@@ -96,8 +102,8 @@ class Pictures(private val all: List<Picture>) {
         val options = RoborazziOptions(
             compareOptions = RoborazziOptions.CompareOptions(
                 outputDirectoryPath = "build/outputs/roborazzi/${picture.folder}",
-                changeThreshold = if (picture.sameEverywhere) 0f else 0.001f,
-                imageComparator = OneStepAtMost,
+                changeThreshold = 0f,
+                imageComparator = SimpleImageComparator(maxDistance = if (picture.sameEverywhere) 0f else ONE_STEP),
             ),
         )
 
@@ -117,6 +123,7 @@ class Pictures(private val all: List<Picture>) {
             mainClock.autoAdvance = true
             picture.lead(this)
             waitForIdle()
+            picture.loaded?.let { waitFor(it) }
 
             // Some pages stay blank until their window is asked to draw once more.
             runOnUiThread { activity!!.window.decorView.invalidate() }
@@ -134,17 +141,8 @@ class Pictures(private val all: List<Picture>) {
         override val scaleFactor = 0f
     }
 
-    // Counts the pixels that differ. One that differs by more than a step of a colour makes the whole picture another.
-    // A step in all three channels is 0.0068 of a distance, and two steps in one of them are 0.0078.
-    private object OneStepAtMost : ImageComparator {
-        private val anyStep = SimpleImageComparator(maxDistance = 0f)
-        private val moreThanOne = SimpleImageComparator(maxDistance = 0.007f)
-
-        override fun compare(left: Image, right: Image, diff: Mask?): ImageComparator.ComparisonResult {
-            val stepped = anyStep.compare(left, right, diff)
-            val further = moreThanOne.compare(left, right, diff)
-
-            return if (further.pixelDifferences == 0) stepped else stepped.copy(pixelDifferences = stepped.pixelCount)
-        }
+    private companion object {
+        // A step of a colour in all three channels is 0.0068 of a distance, and two steps in one of them are 0.0078.
+        const val ONE_STEP = 0.007f
     }
 }

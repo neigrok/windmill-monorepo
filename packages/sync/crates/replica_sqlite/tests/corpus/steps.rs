@@ -1,9 +1,12 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use sync_conformance::corpus::{Corpus, GOLDEN_CORPUS};
+use sync_conformance::corpus::{ACCOUNT_CHANGES, Corpus, GOLDEN_CORPUS};
 use sync_conformance::ledger::LEDGER;
+use sync_conformance::names::CorpusPath;
 use sync_conformance::probe::load_probe_registry;
 use sync_conformance::replica::client_steps::StepRunner;
+use sync_conformance::runner::{Answer, Run};
 use sync_conformance::scratch_folder::ScratchFolder;
 use sync_replica::replica::Replica;
 
@@ -20,6 +23,23 @@ fn every_claimed_vector_of_client_steps_passes_over_a_store_in_a_file() {
 
     assert_eq!(service.findings(), []);
     assert_eq!(service.answered(), LEDGER.claimed_steps(&corpus).unwrap());
+}
+
+#[test]
+fn each_step_a_store_takes_in_a_change_over_several_passes_over_a_store_in_a_file() {
+    let vectors = Corpus::new(PathBuf::from(ACCOUNT_CHANGES));
+    let steps = vectors.read(&CorpusPath::new("steps.json")).unwrap();
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let hosts = SqliteHosts::new(replica, ScratchFolder::new("account_steps").unwrap());
+
+    let stepped = StepRunner::new(&hosts).stepped(&steps, &BTreeSet::new()).unwrap();
+
+    let answers = stepped
+        .iter()
+        .map(|stepped| Answer::new(stepped.vector().clone(), stepped.answer().clone()));
+    let run = Run::new(answers.collect());
+    assert_eq!(run.findings(&steps).unwrap(), []);
+    assert_eq!(run.entries().len(), 14);
 }
 
 // The corpus answers every throw alike, so why a step threw is held to the host in memory, whose reasons the proof of the calls names.

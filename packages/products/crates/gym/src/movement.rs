@@ -116,6 +116,78 @@ impl LoadCount {
     }
 }
 
+// What a movement is loaded with, and by how many where that is dumbbells: nothing else is counted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Loading {
+    equipment: Equipment,
+    dumbbells: Option<LoadCount>,
+}
+
+impl Loading {
+    // A count said beside any other equipment says nothing.
+    pub fn new(equipment: Equipment, load_count: i64) -> Result<Loading, ValueError> {
+        let dumbbells = match equipment {
+            Equipment::Dumbbell => Some(LoadCount::new(load_count)?),
+            Equipment::Barbell
+            | Equipment::Machine
+            | Equipment::Cable
+            | Equipment::Bodyweight
+            | Equipment::Kettlebell
+            | Equipment::Other => None,
+        };
+
+        Ok(Loading {
+            equipment,
+            dumbbells,
+        })
+    }
+
+    pub fn equipment(self) -> Equipment {
+        self.equipment
+    }
+
+    pub fn dumbbells(self) -> Option<LoadCount> {
+        self.dumbbells
+    }
+
+    // What the number of a load says of what is lifted.
+    pub fn unit(self) -> LoadUnit {
+        match self.equipment {
+            Equipment::Barbell => LoadUnit::Total,
+            Equipment::Dumbbell => match self.dumbbells {
+                Some(LoadCount::Pair) => LoadUnit::Each,
+                Some(LoadCount::One) | None => LoadUnit::Plain,
+            },
+            Equipment::Bodyweight => LoadUnit::Added,
+            Equipment::Machine | Equipment::Cable | Equipment::Kettlebell | Equipment::Other => {
+                LoadUnit::Plain
+            }
+        }
+    }
+
+    // A bar or a pair of dumbbells carries nothing below zero; one dumbbell and every other loading may assist.
+    pub fn takes_assistance(self) -> bool {
+        match self.equipment {
+            Equipment::Barbell => false,
+            Equipment::Dumbbell => self.dumbbells == Some(LoadCount::One),
+            Equipment::Machine
+            | Equipment::Cable
+            | Equipment::Bodyweight
+            | Equipment::Kettlebell
+            | Equipment::Other => true,
+        }
+    }
+}
+
+// How a load is read: of each dumbbell, of the bar with its plates, over the body's own weight, or as it stands. A load means the same on two movements only where they read it alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoadUnit {
+    Each,
+    Total,
+    Added,
+    Plain,
+}
+
 // The smallest change of load a movement takes, in kilograms.
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
 pub struct Step(Kg);
@@ -385,6 +457,22 @@ impl Movement {
         }
     }
 
+    // Found by these names too, which it went by before those it holds.
+    pub fn with_former_names(self, former: &Aliases) -> Movement {
+        let mut names: Vec<Name> = Vec::new();
+        for name in former.0.iter().chain(&self.aliases.0) {
+            if *name != self.name && !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+        names.truncate(Aliases::MAX_COUNT);
+
+        Movement {
+            aliases: Aliases(names),
+            ..self
+        }
+    }
+
     pub fn id(&self) -> &MovementId {
         &self.id
     }
@@ -413,30 +501,21 @@ impl Movement {
         self.is_own
     }
 
-    // The dumbbells a lift counts, which no other equipment has.
-    pub fn dumbbells(&self) -> Option<LoadCount> {
-        match self.equipment {
-            Equipment::Dumbbell => Some(self.load_count),
-            Equipment::Barbell
-            | Equipment::Machine
-            | Equipment::Cable
-            | Equipment::Bodyweight
-            | Equipment::Kettlebell
-            | Equipment::Other => None,
+    pub fn loading(&self) -> Loading {
+        let is_dumbbell = self.equipment == Equipment::Dumbbell;
+        Loading {
+            equipment: self.equipment,
+            dumbbells: is_dumbbell.then_some(self.load_count),
         }
     }
 
-    // A bar or a pair of dumbbells carries nothing below zero; one dumbbell and every other loading may assist.
+    // The dumbbells a lift counts, which no other equipment has.
+    pub fn dumbbells(&self) -> Option<LoadCount> {
+        self.loading().dumbbells()
+    }
+
     pub fn takes_assistance(&self) -> bool {
-        match self.equipment {
-            Equipment::Barbell => false,
-            Equipment::Dumbbell => self.load_count == LoadCount::One,
-            Equipment::Machine
-            | Equipment::Cable
-            | Equipment::Bodyweight
-            | Equipment::Kettlebell
-            | Equipment::Other => true,
-        }
+        self.loading().takes_assistance()
     }
 }
 
@@ -592,6 +671,27 @@ mod tests {
         assert_eq!(
             renamed_again,
             names(&["Third", "Sixth", "Fifth", "Fourth", "Second"])
+        );
+    }
+
+    #[test]
+    fn former_names_lead_the_held_ones_each_once_and_never_the_movement_s_own() {
+        let names =
+            |texts: &[&str]| Aliases::new(texts.iter().map(|text| Name::new(text)).collect());
+        let own = OwnMovement::new(
+            MovementId::new("bigpress").unwrap(),
+            Name::new("Big press"),
+            Pattern::Press,
+            Equipment::Barbell,
+            Equipment::Barbell.step(),
+            names(&["Second", "Third", "Fourth", "Fifth", "Sixth"]),
+        );
+
+        let former = names(&["First", "Big press", "Second"]);
+        let movement = Movement::own(&own, None).with_former_names(&former);
+        assert_eq!(
+            movement.aliases(),
+            &names(&["First", "Second", "Third", "Fourth", "Fifth"])
         );
     }
 }

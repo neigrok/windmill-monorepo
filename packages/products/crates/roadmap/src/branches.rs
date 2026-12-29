@@ -5,7 +5,7 @@ use crate::ids::TreeId;
 use crate::intent::RecordWrites;
 use crate::records::{Life, Parent, Tree};
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Branches {
     trees: BTreeMap<TreeId, Tree>,
     alive_children: BTreeMap<TreeId, Vec<TreeId>>,

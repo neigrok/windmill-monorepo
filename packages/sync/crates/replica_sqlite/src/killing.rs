@@ -11,6 +11,8 @@ use sync_conformance::scratch_folder::ScratchFolder;
 // Writes that are killed: each is made once in full, to learn its statements, and then by one process for each of them, which is killed as that statement is about to run, and by one more that is killed after the last.
 pub struct KilledWrites {
     statements: Vec<String>,
+    // How many statements each process ran.
+    places: Vec<usize>,
     // The file each process left, before anything else opens it, and the bytes of the log beside it.
     stores: Vec<(PathBuf, u64)>,
 }
@@ -24,8 +26,31 @@ impl KilledWrites {
         folder: &ScratchFolder,
     ) -> Self {
         let statements: Vec<String> = statements.iter().collect();
+        let everywhere: Vec<usize> = (0..=statements.len()).collect();
+        Self::killed(statements, &everywhere, waiting, seeded, folder)
+    }
 
-        let killed = (1..=statements.len() + 1).map(|killed_at| {
+    // The same of a write of many turns, whose processes are killed only as a turn is about to commit and once it has.
+    pub fn around_commits(
+        statements: Receiver<String>,
+        waiting: &str,
+        seeded: &Path,
+        folder: &ScratchFolder,
+    ) -> Self {
+        let statements: Vec<String> = statements.iter().collect();
+        let commits = statements.iter().enumerate().filter(|(_, ran)| *ran == "COMMIT");
+        let places: Vec<usize> = commits.flat_map(|(place, _)| [place, place + 1]).collect();
+        Self::killed(statements, &places, waiting, seeded, folder)
+    }
+
+    fn killed(
+        statements: Vec<String>,
+        places: &[usize],
+        waiting: &str,
+        seeded: &Path,
+        folder: &ScratchFolder,
+    ) -> Self {
+        let killed = places.iter().map(|ran| {
             let store = folder.new_store();
             fs::copy(seeded, &store).unwrap();
 
@@ -33,7 +58,7 @@ impl KilledWrites {
             write
                 .args(["--exact", waiting, "--ignored", "--nocapture"])
                 .env("SYNC_KILLED_STORE", &store)
-                .env("SYNC_KILLED_AT", killed_at.to_string());
+                .env("SYNC_KILLED_AT", (ran + 1).to_string());
             DoomedWrite::kill(&mut write);
 
             let log = fs::metadata(store.with_extension("db-wal")).unwrap().len();
@@ -41,7 +66,11 @@ impl KilledWrites {
         });
         let stores = killed.collect();
 
-        Self { statements, stores }
+        Self {
+            statements,
+            places: places.to_vec(),
+            stores,
+        }
     }
 
     // Every statement a connection runs from now on, until it is closed.
@@ -58,6 +87,12 @@ impl KilledWrites {
 
     pub fn statements(&self) -> &[String] {
         &self.statements
+    }
+
+    // How many turns the process of a place had committed.
+    pub fn commits(&self, place: usize) -> usize {
+        let ran = self.statements[..self.places[place]].iter();
+        ran.filter(|statement| *statement == "COMMIT").count()
     }
 
     pub fn stores(&self) -> &[(PathBuf, u64)] {

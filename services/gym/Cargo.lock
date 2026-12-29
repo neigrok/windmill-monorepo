@@ -6,7 +6,7 @@ version = 4
 name = "actions"
 version = "0.0.0"
 dependencies = [
- "binding",
+ "gym_binding",
  "product_gym",
  "sqlx",
  "storage",
@@ -178,15 +178,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
-name = "binding"
-version = "0.0.0"
-dependencies = [
- "product_gym",
- "sync_core",
- "sync_server",
-]
-
-[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -292,7 +283,7 @@ name = "copy"
 version = "0.0.0"
 dependencies = [
  "actions",
- "binding",
+ "gym_binding",
  "product_gym",
  "sqlx",
  "storage",
@@ -664,6 +655,15 @@ name = "gimli"
 version = "0.34.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b83c778dfa203a4d6e56e6669997027f9ff599f84068cb77b1384f4f2a6628b"
+
+[[package]]
+name = "gym_binding"
+version = "0.0.0"
+dependencies = [
+ "product_gym",
+ "sync_core",
+ "sync_server",
+]
 
 [[package]]
 name = "hashbrown"
@@ -1142,7 +1142,7 @@ name = "mcp"
 version = "0.0.0"
 dependencies = [
  "actions",
- "binding",
+ "gym_binding",
  "product_gym",
  "serde",
  "serde_json",
@@ -2087,8 +2087,8 @@ version = "0.0.0"
 dependencies = [
  "actions",
  "axum",
- "binding",
  "futures-util",
+ "gym_binding",
  "jiff",
  "mcp",
  "product_gym",
@@ -2375,8 +2375,8 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 name = "storage"
 version = "0.0.0"
 dependencies = [
- "binding",
  "futures-util",
+ "gym_binding",
  "product_gym",
  "serde",
  "serde_json",

@@ -12,9 +12,9 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::limits::ByteCount;
 use sync_replica::clock::ClockReading;
-use sync_replica::decisions::commit::CommitLimits;
 use sync_replica::door::Door;
 use sync_replica::errors::{Malformed, MalformedReason, Refusal};
+use sync_replica::limits::Limits;
 use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::Tally;
 use sync_replica::model::notice::Notice;
@@ -209,7 +209,7 @@ fn a_text_is_based_on_the_confirmed_rev_where_it_was_edited_from_that_text_throu
 // The law keeps a replica's notices in the order they were written, by a position a store holds beside each. A notice its product dismissed keeps its place, and a replica's positions are its own.
 #[test]
 fn a_notice_follows_the_last_of_its_replica_dismissed_or_not_and_counts_no_other_replicas() {
-    let limits = CommitLimits::new().with_push_max_bytes(ByteCount::new(150));
+    let limits = Limits::new().with_push_max_bytes(ByteCount::new(150));
     let replica = Replica::new(load_probe_registry().unwrap()).with_limits(limits);
     let door = Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap().with_limits(limits);
 
@@ -289,7 +289,7 @@ fn a_notice_follows_the_last_of_its_replica_dismissed_or_not_and_counts_no_other
 // A notice whose body no build reads hides itself alone. So the place after it is read of the index, where its position stands, and never of its body: after each of three notices no entity wrote, the next one of their replica follows.
 #[test]
 fn a_gesture_too_large_is_noticed_after_a_last_notice_whose_body_does_not_decode() {
-    let limits = CommitLimits::new().with_push_max_bytes(ByteCount::new(150));
+    let limits = Limits::new().with_push_max_bytes(ByteCount::new(150));
     let door = Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap().with_limits(limits);
     let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
     let created = r#"{"op":"commit","scope":"self/probe",
@@ -336,7 +336,7 @@ fn a_gesture_too_large_is_noticed_after_a_last_notice_whose_body_does_not_decode
 #[test]
 fn a_gesture_too_large_at_the_bound_of_depth_is_kept_in_its_notice_and_past_it_is_too_deep() {
     let replica = Replica::new(load_probe_registry().unwrap());
-    let bounded = replica.with_limits(CommitLimits::new().with_push_max_bytes(ByteCount::new(150)));
+    let bounded = replica.with_limits(Limits::new().with_push_max_bytes(ByteCount::new(150)));
     let mut too_large = MemoryHost::new(&bounded);
     too_large.request(&StepCall::seed_device(&device(""))).unwrap();
     let created = |levels: usize| {
@@ -364,7 +364,7 @@ fn a_gesture_too_large_at_the_bound_of_depth_is_kept_in_its_notice_and_past_it_i
 #[test]
 fn a_gesture_too_large_writes_its_notice_alone_and_reads_its_replicas_last_notice_in_a_load_of_its_own()
  {
-    let limits = CommitLimits::new().with_push_max_bytes(ByteCount::new(150));
+    let limits = Limits::new().with_push_max_bytes(ByteCount::new(150));
     let fitting_replica = Replica::new(load_probe_registry().unwrap());
     let fitting_door = Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap();
     let bounded_replica = fitting_replica.with_limits(limits);
@@ -434,7 +434,7 @@ fn a_gesture_too_large_writes_its_notice_alone_and_reads_its_replicas_last_notic
 #[test]
 fn a_gesture_of_several_intents_is_too_large_where_one_of_them_would_not_fit_a_push_alone() {
     // A thousand bytes hold the push of a card's title and not that of a body of a thousand letters.
-    let limits = CommitLimits::new().with_push_max_bytes(ByteCount::new(1000));
+    let limits = Limits::new().with_push_max_bytes(ByteCount::new(1000));
     let replica = Replica::new(load_probe_registry().unwrap()).with_limits(limits);
     let door = Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap().with_limits(limits);
 
@@ -507,7 +507,7 @@ fn an_intent_is_measured_under_its_replicas_account_and_under_the_longest_where_
     let created = r#"{"op":"commit","scope":"self/probe",
                       "changes":[{"op":"create","t":"card","id":"card0001","f":{"title":"Big task"}}]}"#;
     let answered = |device: &Json, bytes: usize| {
-        let limits = CommitLimits::new().with_push_max_bytes(ByteCount::new(bytes));
+        let limits = Limits::new().with_push_max_bytes(ByteCount::new(bytes));
         let replica = Replica::new(load_probe_registry().unwrap()).with_limits(limits);
         let mut host = MemoryHost::new(&replica);
         host.request(&StepCall::seed_device(device)).unwrap();
@@ -632,7 +632,7 @@ fn a_commit_tells_what_it_wrote_by_name_and_a_gesture_too_large_the_scope_of_its
     let created = r#"{"op":"commit","scope":"self/probe",
         "changes":[{"op":"create","t":"card","id":"card0001","f":{"title":"Big task"}}]}"#;
 
-    let limits = CommitLimits::new().with_push_max_bytes(ByteCount::new(150));
+    let limits = Limits::new().with_push_max_bytes(ByteCount::new(150));
     let bounded_replica = Replica::new(load_probe_registry().unwrap()).with_limits(limits);
     let bounded_door = Door::new(&fs::read(PROBE_REGISTRY).unwrap()).unwrap().with_limits(limits);
     let mut by_calls = MemoryHost::new(&bounded_replica);

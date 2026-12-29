@@ -24,10 +24,13 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -56,10 +59,12 @@ class JournalPageTest {
     private val tonight = LocalDate.of(2026, 10, 4)
 
     private var keepsPages = false
+    private var refusedDays by mutableStateOf(emptySet<LocalDate>())
+    private var saved: (String) -> Saved = Saved::Made
     private val pages = object : Pages {
         override val maxBytes = 20
 
-        override suspend fun save(day: LocalDate, words: String, over: String) = Saved.Made(words)
+        override suspend fun save(day: LocalDate, words: String, over: String) = saved(words)
 
         override suspend fun delete(day: LocalDate): Boolean {
             if (keepsPages) return false
@@ -96,7 +101,7 @@ class JournalPageTest {
     ) = runAndroidComposeUiTest<ComponentActivity> {
         shown = earlier
         setContent {
-            WindmillTheme(Palette.Journal) { JournalPage(writing, deletion, Given(shown), activity!!.window) {} }
+            WindmillTheme(Palette.Journal) { JournalPage(writing, deletion, Given(shown), activity!!.window, refusedDays) {} }
         }
         waitForIdle()
         steps()
@@ -367,6 +372,111 @@ class JournalPageTest {
             waitForIdle()
             assertTrue(field.isFocused)
             assertEquals(Writing.FirstOpen.Written, first.firstOpen)
+        }
+    }
+
+    @Test
+    fun `a page that could not be saved says so under its words until another try keeps them`() = onPage {
+        val sentence = "This page couldn't be saved. Your writing stays in the editor."
+        saved = { Saved.NotWritten }
+        runOnUiThread {
+            field.append(", done")
+            writing.save()
+        }
+        waitForIdle()
+        onNodeWithText(sentence).assertIsDisplayed()
+
+        onNodeWithText("Try again").performClick()
+        waitForIdle()
+        onNodeWithText(sentence).assertIsDisplayed()
+        assertEquals("Big task, done", field.text.toString())
+
+        saved = Saved::Made
+        onNodeWithText("Try again").performClick()
+        waitForIdle()
+        onNodeWithText(sentence).assertDoesNotExist()
+        assertEquals("Big task, done", field.text.toString())
+    }
+
+    @Test
+    fun `a page that is full asks to be shortened, and offers no try that would change nothing`() = onPage {
+        saved = { Saved.Full }
+        runOnUiThread {
+            field.append(", done")
+            writing.save()
+        }
+        waitForIdle()
+
+        onNodeWithText("This page is full. Shorten it to save what you typed.").assertIsDisplayed()
+        onNodeWithText("Try again").assertDoesNotExist()
+        assertEquals("Big task, done", field.text.toString())
+    }
+
+    @Test
+    fun `words that the account refused are said to be on this phone, unless the page itself could not be saved`() = onPage {
+        val sentence = "Your writing is still on this phone. This page hasn't been backed up."
+        onNodeWithText(sentence).assertDoesNotExist()
+        refusedDays = setOf(tonight)
+        waitForIdle()
+        onNodeWithText(sentence).assertIsDisplayed()
+        onNodeWithText("Try again").assertDoesNotExist()
+
+        saved = { Saved.NotWritten }
+        runOnUiThread {
+            field.append(", done")
+            writing.save()
+        }
+        waitForIdle()
+        onNodeWithText(sentence).assertDoesNotExist()
+        onNodeWithText("This page couldn't be saved. Your writing stays in the editor.").assertIsDisplayed()
+
+        saved = Saved::Made
+        refusedDays = emptySet()
+        onNodeWithText("Try again").performClick()
+        waitForIdle()
+        onNodeWithText(sentence).assertDoesNotExist()
+    }
+
+    @Test
+    fun `an earlier day whose words the account refused says so under its own words`() = onPage(
+        earlier = listOf(DayPage(yesterday.minusDays(1), "Original task"), DayPage(yesterday, "Small task")),
+    ) {
+        val sentence = "Your writing is still on this phone. This page hasn't been backed up."
+        refusedDays = setOf(yesterday.minusDays(1))
+        waitForIdle()
+
+        val tops = listOf("Original task", sentence, "Small task").map { onNodeWithText(it).getUnclippedBoundsInRoot().top }
+        assertEquals(tops.sorted(), tops)
+        onNodeWithText("Try again").assertDoesNotExist()
+    }
+
+    @Test
+    fun `whoever reads an earlier day is not moved to what is said under it`() = onPage(
+        earlier = listOf(DayPage(yesterday, "Original task\n" + List(80) { "Small task" }.joinToString("\n"))),
+    ) {
+        list.performScrollToIndex(0)
+        val before = onNodeWithText("Original task", substring = true).getUnclippedBoundsInRoot()
+
+        refusedDays = setOf(yesterday)
+        waitForIdle()
+        onNodeWithText("Your writing is still on this phone. This page hasn't been backed up.").assertIsNotDisplayed()
+        assertEquals(before.top, onNodeWithText("Original task", substring = true).getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    fun `under a long page the failure comes into sight by itself`() {
+        val writing = writing(List(80) { "Big task" }.joinToString("\n"))
+        saved = { Saved.NotWritten }
+
+        onPage(writing = writing) {
+            list.performScrollToIndex(1)
+            runOnUiThread {
+                field.text.delete(0, 4)
+                writing.save()
+            }
+            waitForIdle()
+
+            onNodeWithText("Try again").assertIsDisplayed()
         }
     }
 }

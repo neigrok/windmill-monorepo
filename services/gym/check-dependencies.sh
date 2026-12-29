@@ -21,23 +21,23 @@ sync_conformance'
 
 # Every edge allowed between the governed crates, normal and build dependencies alike: the crate table
 # of gym-service.md. Crates still to come are named, so each later landing only adds its crate.
-ALLOWED_EDGES='binding -> product_gym
-binding -> sync_core
-binding -> sync_server
+ALLOWED_EDGES='gym_binding -> product_gym
+gym_binding -> sync_core
+gym_binding -> sync_server
 storage -> product_gym
-storage -> binding
+storage -> gym_binding
 storage -> sync_core
 storage -> sync_server
 storage -> sync_postgres
 actions -> product_gym
-actions -> binding
+actions -> gym_binding
 actions -> sync_server
 mcp -> product_gym
 mcp -> actions
 mcp -> service_mcp
 rest -> product_gym
 server -> product_gym
-server -> binding
+server -> gym_binding
 server -> storage
 server -> actions
 server -> mcp
@@ -49,7 +49,7 @@ server -> sync_server
 server -> sync_postgres
 server -> sync_http
 copy -> product_gym
-copy -> binding
+copy -> gym_binding
 copy -> storage
 copy -> sync_core
 copy -> sync_server
@@ -69,8 +69,8 @@ COMMENT_RULES='../../packages/sync/check-comments.awk'
 cd "$(dirname "${BASH_SOURCE[0]}")"
 metadata="$(cargo metadata --format-version 1 --no-deps)"
 
-if ! jq -e 'any(.packages[]; .name == "binding")' <<<"$metadata" >/dev/null; then
-  echo "check-dependencies.sh: the workspace has no crate named binding, so the rule checks nothing" >&2
+if ! jq -e 'any(.packages[]; .name == "gym_binding")' <<<"$metadata" >/dev/null; then
+  echo "check-dependencies.sh: the workspace has no crate named gym_binding, so the rule checks nothing" >&2
   exit 1
 fi
 

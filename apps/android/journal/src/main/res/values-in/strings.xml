@@ -8,9 +8,14 @@
     <string name="delete_page_question">Hapus halaman %1$s?</string>
     <string name="just_start_typing">Langsung mulai mengetik</string>
     <string name="just_start_typing_on_two_lines">Langsung\nmulai mengetik</string>
+    <string name="page_full">Halaman ini penuh. Persingkat untuk menyimpan yang kamu ketik.</string>
+    <string name="page_not_backed_up">Tulisanmu masih ada di ponsel ini. Halaman ini belum dicadangkan.</string>
+    <string name="page_not_backed_up_on_device">Tulisanmu masih ada di perangkat ini. Halaman ini belum dicadangkan.</string>
     <string name="page_not_deleted">Halaman tidak bisa dihapus. Coba lagi.</string>
+    <string name="page_not_saved">Halaman ini tidak bisa disimpan. Tulisanmu tetap di editor.</string>
     <string name="read_only">%1$s, hanya baca</string>
     <string name="start_anywhere">Mulai dari mana saja.</string>
     <string name="too_long_for_a_page">Ini terlalu panjang untuk satu halaman, jadi tidak ada yang ditambahkan.</string>
     <string name="write">Tulis</string>
+    <string name="write_tonight">Tulis malam ini</string>
 </resources>

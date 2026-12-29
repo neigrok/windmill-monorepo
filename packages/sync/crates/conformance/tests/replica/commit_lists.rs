@@ -20,6 +20,7 @@ use sync_replica::model::confirmed_row::ConfirmedRow;
 use sync_replica::model::cursor_rec::Tally;
 use sync_replica::outcome::Decision;
 use sync_replica::replica::Replica;
+use sync_replica::store::body::Body;
 use sync_replica::store::key::{Handle, KeyPart, RowSet, Table};
 use sync_replica::store::slice::Slice;
 
@@ -147,7 +148,7 @@ fn a_create_by_label_loads_the_rows_and_the_spent_ids_that_begin_as_its_label_do
                 loaded = read.with(answered);
             }
             Decision::Decided(_) => break,
-            Decision::Refused(_) | Decision::Corrupt(_) => {
+            Decision::Refused(_) | Decision::Forgets(_) | Decision::Corrupt(_) => {
                 panic!("the gesture is one its store takes")
             }
         }
@@ -259,7 +260,7 @@ fn labels_that_share_a_beginning_read_its_rows_and_its_spent_ids_once() {
                 loaded = read.with(answered);
             }
             Decision::Decided(_) => break,
-            Decision::Refused(_) | Decision::Corrupt(_) => {
+            Decision::Refused(_) | Decision::Forgets(_) | Decision::Corrupt(_) => {
                 panic!("the gesture is one its store takes")
             }
         }
@@ -651,6 +652,54 @@ fn a_cap_is_held_against_the_cursors_count_set_right_by_what_is_queued() {
             ]
         );
     }
+}
+
+// Far under a cap the queue's index says enough: beside forty cards that are queued one more is a card of a hundred at most, and of the forty entries none is read whole. The one standing handed is the last, whose order the gesture's follows.
+#[test]
+fn a_commit_far_under_its_cap_reads_no_entry_that_is_queued() {
+    let probe = fs::read_to_string(PROBE_REGISTRY).unwrap();
+    let a_hundred = probe.replacen(r#""cap": 3,"#, r#""cap": 100,"#, 1);
+    let registry = Registry::load(&Json::parse(a_hundred.as_bytes()).unwrap()).unwrap();
+    let parts = confirmed(&registry, "self/probe", &[]);
+    let replica = Replica::new(registry);
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&device(&parts))).unwrap();
+
+    let created = |n: usize| {
+        format!(
+            r#"{{"op":"commit","scope":"self/probe","changes":[{{"op":"create","t":"card","id":"card{n:04}"}}]}}"#
+        )
+    };
+    for n in 1..=40 {
+        host.request(&asked(&host, &created(n), &[&format!("g_{n}")], &[])).unwrap();
+    }
+
+    let one_more = asked(&host, &created(41), &["g_41"], &[]);
+    let given = Given::new(
+        Some(host.tab(starting_actor())),
+        one_more.moment().cloned(),
+        one_more.gesture_ids().map(<[GestureId]>::to_vec),
+        one_more.draws().map(<[u8]>::to_vec),
+    );
+    let request = Request::decode(replica.registry(), one_more.name(), one_more.args(), given);
+    let call = Call::new(request.unwrap());
+
+    let mut standings = Vec::new();
+    let mut loaded = Slice::default();
+    while let Decision::Lacks(lacks, read) = replica.decide(&call, loaded) {
+        let answered: Vec<_> =
+            lacks.rows().iter().map(|row| host.store().load(row).unwrap()).collect();
+        let handed = answered.iter().flat_map(|answered| answered.bodies()).map(Body::key);
+        let halves = handed.filter(|key| key.table() == Table::OutboxEntry);
+        standings.extend(
+            halves
+                .filter(|key| key.parts().last() == Some(&KeyPart::text("standing")))
+                .map(|key| key.text(1, "a local id").unwrap().to_owned()),
+        );
+        loaded = read.with(answered);
+    }
+
+    assert_eq!(standings, ["g_40/0"]);
 }
 
 // The corpus grows a capped type by a create alone. A put that leaves a record present, a revive and a write of a record without a life bring a record to show as well, and each is held to its type's cap. Here a day, a tag and a mark are capped too, at one.

@@ -13,13 +13,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
+import works.windmill.app.outside.Way
 import works.windmill.design.bars.underButtons
 import works.windmill.design.pages.PageStack
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
-import works.windmill.gym.GymRoom
-import works.windmill.journal.JournalRoom
-import works.windmill.roadmap.RoadmapRoom
 import works.windmill.shell.AboutWindmill
 import works.windmill.shell.Appearance
 import works.windmill.shell.Introduction
@@ -29,23 +27,42 @@ import works.windmill.shell.WhereToStart
 import works.windmill.shell.YouPage
 
 // The whole app on the screen: each page in its own colours, as light as a person wants them, and the ways from one to
-// another.
+// another. A `way` from outside the app leads into its room, and the room follows it to its end.
 @Composable
-fun Windmill(pages: Pages) {
-    var appearance by rememberSaveable { mutableStateOf(Appearance.System) }
+fun Windmill(
+    pages: Pages,
+    remembered: Remembered,
+    journal: @Composable (menu: @Composable () -> Unit) -> Unit,
+    gym: @Composable (menu: @Composable () -> Unit) -> Unit,
+    roadmap: @Composable (menu: @Composable () -> Unit) -> Unit,
+    way: Way? = null,
+) {
+    val appearance = remembered.appearance
     AndroidWears(appearance)
+
+    fun enter(room: Room) {
+        pages.replaceAll(Page.InRoom(room))
+        remembered.entered(room)
+    }
+
+    LaunchedEffect(way) { way?.let { enter(it.room) } }
 
     WindmillTheme(Palette.Shell, appearance.dark) {
         PageStack(pages.all, onBack = pages::back) { page ->
             WindmillTheme(page.palette) {
                 Box(Modifier.fillMaxSize().underButtons()) {
                     when (page) {
-                        Page.Introduction -> Introduction(onDone = { pages.replaceAll(Page.WhereToStart) })
-                        Page.WhereToStart -> WhereToStart(onRoom = { pages.replaceAll(Page.InRoom(it)) })
-                        is Page.InRoom -> InRoom(page.room, pages)
+                        Page.Introduction -> Introduction(
+                            onDone = {
+                                pages.replaceAll(Page.WhereToStart)
+                                remembered.introductionSeen()
+                            },
+                        )
+                        Page.WhereToStart -> WhereToStart(onRoom = ::enter)
+                        is Page.InRoom -> InRoom(page.room, onRoom = ::enter, onYou = { pages.open(Page.You) }, journal, gym, roadmap)
                         Page.You -> YouPage(
                             appearance,
-                            onAppearance = { appearance = it },
+                            onAppearance = remembered::choose,
                             onAbout = { pages.open(Page.AboutWindmill) },
                             onBack = pages::back,
                         )
@@ -89,14 +106,22 @@ private fun AndroidWears(appearance: Appearance) {
 }
 
 @Composable
-private fun InRoom(room: Room, pages: Pages) {
+private fun InRoom(
+    room: Room,
+    onRoom: (Room) -> Unit,
+    onYou: () -> Unit,
+    journal: @Composable (menu: @Composable () -> Unit) -> Unit,
+    gym: @Composable (menu: @Composable () -> Unit) -> Unit,
+    roadmap: @Composable (menu: @Composable () -> Unit) -> Unit,
+) {
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
     val menu = @Composable {
-        RoomMenu(room, onRoom = { pages.replaceAll(Page.InRoom(it)) }, onYou = { pages.open(Page.You) })
+        RoomMenu(room, menuOpen, onOpen = { menuOpen = it }, onRoom, onYou)
     }
 
     when (room) {
-        Room.Journal -> JournalRoom(menu)
-        Room.Gym -> GymRoom(menu)
-        Room.Roadmap -> RoadmapRoom(menu)
+        Room.Journal -> journal(menu)
+        Room.Gym -> gym(menu)
+        Room.Roadmap -> roadmap(menu)
     }
 }

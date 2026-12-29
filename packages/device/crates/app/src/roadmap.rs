@@ -1,0 +1,641 @@
+use device_account::phone_file::PhoneFile;
+use device_graph::layout::engine::LayoutName;
+use device_kit::acts::{Acted, Held};
+use device_kit::errors::StoreError;
+use device_kit::store::{DataPlace, ProductStore};
+use device_roadmap::acts::act::RoadmapAct;
+use device_roadmap::acts::create_roadmap::CreateRoadmap;
+use device_roadmap::acts::create_step::CreateStep;
+use device_roadmap::acts::delete_roadmap::DeleteRoadmap;
+use device_roadmap::acts::delete_steps::DeleteSteps;
+use device_roadmap::acts::discard_set_aside::DiscardSetAside;
+use device_roadmap::acts::import_steps::ImportSteps;
+use device_roadmap::acts::mark_step::{MarkStep, StepMark};
+use device_roadmap::acts::mint_id::{MintRoadmapId, MintStepId};
+use device_roadmap::acts::move_step::MoveStep;
+use device_roadmap::acts::recolor_steps::RecolorSteps;
+use device_roadmap::acts::rename_roadmap::RenameRoadmap;
+use device_roadmap::errors::{Refusal, Unreadable, WordsError};
+use device_roadmap::graph::{RoadmapGraph, Unseated};
+use device_roadmap::list::RoadmapList;
+use device_roadmap::losses::{RoadmapLosses, StepLosses};
+use device_roadmap::open::{Asked, OpenRoadmap};
+use device_roadmap::openable::OpenableRoadmaps;
+use device_roadmap::read_plan::{PastedSteps, ReadPlan};
+use device_roadmap::roadmaps::Roadmaps;
+use device_roadmap::words::StepWords;
+use product_roadmap::errors::TextError;
+use product_roadmap::ids::{StepId, TreeId};
+use product_roadmap::records::Hue;
+use product_roadmap::values::TreeTitle;
+use sync_replica::instance::presence::Presence;
+use sync_replica_sqlite::function::WritePlan;
+
+use crate::device::Device;
+use crate::door::{Opened, Performs, Product, Synced};
+use crate::report::{CallName, Cause, Report};
+use crate::turn::{Answer, Lane, Turn};
+
+impl Opened for Roadmaps {
+    const OPENING: CallName = CallName::new("roadmap.open");
+
+    fn open(place: &DataPlace, presence: Presence) -> Result<Roadmaps, StoreError> {
+        Roadmaps::new(place, presence)
+    }
+}
+
+impl Product for Roadmaps {
+    type Unreadable = Unreadable;
+
+    const LANE: Lane = Lane::Roadmap;
+    const UNREADABLE: &'static str = "roadmap.unreadable";
+
+    fn has_forgotten(&self) -> bool {
+        self.store().has_forgotten()
+    }
+}
+
+impl Synced for Roadmaps {
+    const SYNCING: CallName = CallName::new("roadmap.sync");
+
+    fn store(&self) -> &ProductStore {
+        self.store()
+    }
+}
+
+impl<A: RoadmapAct> Performs<A> for Roadmaps
+where
+    A::Made: Clone,
+{
+    type Made = A::Made;
+    type Refused = Refusal;
+
+    fn perform(
+        &self,
+        plan: WritePlan,
+        act: A,
+    ) -> Result<Acted<Refusal, Unreadable, A::Made>, StoreError> {
+        self.act(plan, act)
+    }
+}
+
+// A step as a person left its form.
+#[derive(Clone, Debug)]
+pub struct TypedStep {
+    id: StepId,
+    name: String,
+    description: String,
+    hue: Hue,
+    follows: Vec<StepId>,
+}
+
+impl TypedStep {
+    pub fn new(
+        id: StepId,
+        name: String,
+        description: String,
+        hue: Hue,
+        follows: Vec<StepId>,
+    ) -> TypedStep {
+        TypedStep {
+            id,
+            name,
+            description,
+            hue,
+            follows,
+        }
+    }
+
+    fn creation(self, tree: TreeId) -> Result<CreateStep, Refusal> {
+        let refused = |error| Refusal::Step { place: 0, error };
+        let name = self.name.trim();
+        if name.is_empty() {
+            return Err(refused(WordsError::Label(TextError::Blank)));
+        }
+
+        let words = StepWords::default().with_color(self.hue).with_label(name).map_err(refused)?;
+        let words = words.with_description(&self.description).map_err(refused)?;
+        Ok(CreateStep::new(tree, words, self.follows).with_id(self.id))
+    }
+}
+
+// Each act is done on the roadmaps it was asked from, and goes to nobody else's. What an act leaves to write is written before a next reading, which so finds all of it.
+impl Device {
+    // The person's roadmaps, or none where they could not be read.
+    pub fn roadmaps(&self) -> (Option<Held<RoadmapList>>, Turn) {
+        let finished = self.finish_roadmaps();
+        let call = CallName::new("roadmap.list");
+        let (list, turn) = self.roadmap.read(call, |roadmaps| {
+            let list = roadmaps.list(&self.app_version)?.into_parts().0.ok();
+            let is_met =
+                list.as_ref().is_some_and(|list| roadmaps.first_met_unexpected(list.shown()));
+            Ok(list.map(|list| (list, is_met)))
+        });
+        let Some((list, is_met)) = list else {
+            return (None, finished.followed_by(turn));
+        };
+
+        let turn = match is_met {
+            true => turn.with_report(Report::new(call, Cause::word("roadmap.unexpected_refusal"))),
+            false => turn,
+        };
+        (Some(list), finished.followed_by(turn))
+    }
+
+    // The one of them that is shown before a person chooses. Where the phone cannot say which was open last, it is the last changed.
+    pub fn first_roadmap(&self, list: &Held<RoadmapList>) -> (Option<TreeId>, Turn) {
+        let (kept, turn) =
+            self.phone.ask(CallName::new("phone.last_roadmap"), PhoneFile::last_roadmap);
+        let last_open = kept.flatten().and_then(|id| TreeId::new(&id).ok());
+
+        (list.shown().first(last_open), turn)
+    }
+
+    pub fn keep_last_roadmap(&self, tree: TreeId) -> Turn {
+        let call = CallName::new("phone.keep_last_roadmap");
+        self.phone.ask(call, |phone| phone.keep_last_roadmap(&tree.text())).1
+    }
+
+    pub fn open_roadmap(&self, tree: TreeId) -> (Option<Asked>, Turn) {
+        let finished = self.finish_roadmaps();
+        let (asked, turn) = self.roadmap.read(CallName::new("roadmap.board"), |roadmaps| {
+            Ok(roadmaps.open(tree, &self.app_version)?.into_parts().0.ok())
+        });
+
+        (asked, finished.followed_by(turn))
+    }
+
+    // The Graph of an open roadmap, or none where its steps cannot be seated. That is told, and so is a layout that had to be fallen back from, once for each seating.
+    pub fn roadmap_graph(
+        &self,
+        open: &Held<OpenRoadmap>,
+        earlier: Option<&RoadmapGraph>,
+    ) -> (Option<RoadmapGraph>, Turn) {
+        let call = CallName::new("roadmap.graph");
+        let failed = |word| Turn::default().with_report(Report::new(call, Cause::word(word)));
+
+        let graph = match self.entry.run(call, || open.shown().graph(earlier)) {
+            Ok(Ok(graph)) => graph,
+            Ok(Err(Unseated::Circle)) => return (None, failed("graph.circle")),
+            Ok(Err(Unseated::Unfit)) => return (None, failed("graph.unfit")),
+            Err(report) => return (None, Turn::default().with_report(report)),
+        };
+
+        let keeps_seats =
+            earlier.is_some_and(|earlier| graph.picture().is_seated_as(earlier.picture()));
+        let turn = match graph.picture().layout() {
+            LayoutName::Radial if !keeps_seats => failed("graph.fallback"),
+            LayoutName::Radial | LayoutName::Bubble => Turn::default(),
+        };
+        (Some(graph), turn)
+    }
+
+    // What goes with some steps, to be told before their delete is asked.
+    pub fn step_losses(
+        &self,
+        open: &Held<OpenRoadmap>,
+        steps: Vec<StepId>,
+    ) -> (Option<StepLosses>, Turn) {
+        let tree = open.shown().tree();
+
+        self.roadmap.read(CallName::new("roadmap.step_losses"), |roadmaps| {
+            Ok(roadmaps.step_losses(tree, steps)?.into_parts().0.ok())
+        })
+    }
+
+    // The roadmaps that a step of this one may open, and why it may not open the others.
+    pub fn openable_roadmaps(&self, open: &Held<OpenRoadmap>) -> (Option<OpenableRoadmaps>, Turn) {
+        let tree = open.shown().tree();
+
+        self.roadmap.read(CallName::new("roadmap.openable"), |roadmaps| {
+            Ok(roadmaps.openable(tree)?.into_parts().0.ok())
+        })
+    }
+
+    // What goes with a roadmap beside its own steps.
+    pub fn roadmap_losses(&self, tree: TreeId) -> (Option<RoadmapLosses>, Turn) {
+        self.roadmap.read(CallName::new("roadmap.losses"), |roadmaps| {
+            Ok(roadmaps.roadmap_losses(tree)?.into_parts().0.ok())
+        })
+    }
+
+    // Ids for what a person begins to make. An act that is asked for once more under one finds it taken, and makes nothing twice.
+    pub fn mint_roadmap_id(&self, list: &Held<RoadmapList>) -> Answer<Refusal, TreeId> {
+        self.roadmap.act(
+            CallName::new("roadmap.mint_roadmap_id"),
+            self.roadmap_plan(list),
+            || Ok(MintRoadmapId),
+        )
+    }
+
+    pub fn mint_step_id(&self, open: &Held<OpenRoadmap>) -> Answer<Refusal, StepId> {
+        self.roadmap.act(
+            CallName::new("roadmap.mint_step_id"),
+            self.roadmap_plan(open),
+            || Ok(MintStepId::new(open.shown().tree())),
+        )
+    }
+
+    // Of a plan that was read, or under a name alone.
+    pub fn create_roadmap(
+        &self,
+        list: &Held<RoadmapList>,
+        id: TreeId,
+        plan: &ReadPlan,
+        typed_name: &str,
+    ) -> Answer<Refusal, TreeId> {
+        self.roadmap.act(
+            CallName::new("roadmap.create"),
+            self.roadmap_plan(list),
+            || {
+                let planting = plan.planting(typed_name);
+                let creation = planting.map(|planting| CreateRoadmap::new(planting).with_id(id));
+                creation.ok_or(Refusal::Title(TextError::Blank))
+            },
+        )
+    }
+
+    pub fn delete_roadmap(&self, list: &Held<RoadmapList>, tree: TreeId) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.delete"),
+            self.roadmap_plan(list),
+            || Ok(DeleteRoadmap::new(tree)),
+        )
+    }
+
+    pub fn rename_roadmap(&self, open: &Held<OpenRoadmap>, typed_name: &str) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.rename"),
+            self.roadmap_plan(open),
+            || {
+                let title = TreeTitle::new(typed_name.trim()).map_err(Refusal::Title)?;
+                if title.is_blank() {
+                    return Err(Refusal::Title(TextError::Blank));
+                }
+
+                Ok(RenameRoadmap::new(open.shown().tree(), title))
+            },
+        )
+    }
+
+    pub fn create_step(
+        &self,
+        open: &Held<OpenRoadmap>,
+        typed: TypedStep,
+    ) -> Answer<Refusal, StepId> {
+        self.roadmap.act(
+            CallName::new("roadmap.create_step"),
+            self.roadmap_plan(open),
+            || typed.creation(open.shown().tree()),
+        )
+    }
+
+    // The steps pasted, as they were read into this roadmap.
+    pub fn paste_steps(
+        &self,
+        open: &Held<OpenRoadmap>,
+        pasted: &PastedSteps,
+    ) -> Answer<Refusal, Vec<StepId>> {
+        self.roadmap.act(
+            CallName::new("roadmap.paste_steps"),
+            self.roadmap_plan(open),
+            || Ok(ImportSteps::new(pasted.tree(), pasted.graft().clone())),
+        )
+    }
+
+    pub fn mark_step(
+        &self,
+        open: &Held<OpenRoadmap>,
+        step: StepId,
+        mark: StepMark,
+    ) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.mark_step"),
+            self.roadmap_plan(open),
+            || Ok(MarkStep::new(open.shown().tree(), step, mark)),
+        )
+    }
+
+    // Below another of the steps drawn beside it, or above them all.
+    pub fn move_step(
+        &self,
+        open: &Held<OpenRoadmap>,
+        step: StepId,
+        below: Option<StepId>,
+        siblings: Vec<StepId>,
+    ) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.move_step"),
+            self.roadmap_plan(open),
+            || Ok(MoveStep::new(open.shown().tree(), step, below, siblings)),
+        )
+    }
+
+    pub fn recolor_steps(
+        &self,
+        open: &Held<OpenRoadmap>,
+        steps: Vec<StepId>,
+        hue: Hue,
+    ) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.recolor_steps"),
+            self.roadmap_plan(open),
+            || Ok(RecolorSteps::new(open.shown().tree(), steps, hue)),
+        )
+    }
+
+    pub fn delete_steps(&self, open: &Held<OpenRoadmap>, steps: Vec<StepId>) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.delete_steps"),
+            self.roadmap_plan(open),
+            || Ok(DeleteSteps::new(open.shown().tree(), steps)),
+        )
+    }
+
+    // Lets go of the changes named among those the list shows, and of nothing that came to them since.
+    pub fn discard_set_aside(
+        &self,
+        list: &Held<RoadmapList>,
+        changes: &[String],
+    ) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.discard_set_aside"),
+            self.roadmap_plan(list),
+            || {
+                Ok(DiscardSetAside::new(
+                    list.shown().set_aside().sources(changes),
+                ))
+            },
+        )
+    }
+
+    fn finish_roadmaps(&self) -> Turn {
+        let finished = self.roadmap.finish(CallName::new("roadmap.finish"), |roadmaps| {
+            roadmaps.finish(&self.clock.now())
+        });
+
+        finished.followed_by(self.roadmap.follow_up())
+    }
+
+    pub(crate) fn roadmap_plan<T>(&self, held: &Held<T>) -> WritePlan {
+        WritePlan::new(held.binding().cloned(), self.clock.now())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+    use std::{env, fs, process};
+
+    use device_roadmap::board::BoardQuery;
+    use device_roadmap::step::draft::{DraftLine, LineTarget, Saving, StepDraft, Typed};
+    use product_roadmap::reads::graph::StepState;
+
+    use super::*;
+    use crate::device::DeviceStart;
+    use crate::turn::End;
+
+    struct Phone {
+        root: PathBuf,
+        device: Device,
+    }
+
+    impl Phone {
+        fn new(test: &str) -> Phone {
+            let root = env::temp_dir().join(format!("app_roadmap_{test}_{}", process::id()));
+            fs::create_dir_all(&root).unwrap();
+
+            let tables = Path::new("/usr/share/zoneinfo");
+            let start = DeviceStart::new(Presence::new(true), "first boot", "1.0.0", tables);
+            let device = Device::new(&DataPlace::new(&root, &root), &start);
+            Phone { root, device }
+        }
+
+        fn list(&self) -> Held<RoadmapList> {
+            let (list, turn) = self.device.roadmaps();
+            assert_eq!(turn.reports(), []);
+            list.unwrap()
+        }
+
+        fn open(&self, tree: TreeId) -> Box<Held<OpenRoadmap>> {
+            let (asked, turn) = self.device.open_roadmap(tree);
+            assert_eq!(turn.reports(), []);
+            match asked.unwrap() {
+                Asked::Open(open) => open,
+                Asked::Missing | Asked::OnItsWay(_) => panic!("{} is not open", tree.text()),
+            }
+        }
+
+        fn plant(&self, name: &str, text: &str) -> TreeId {
+            let plan = ReadPlan::new(text);
+            let list = self.list();
+            let id = made(self.device.mint_roadmap_id(&list));
+            made(self.device.create_roadmap(&list, id, &plan, name))
+        }
+    }
+
+    impl Drop for Phone {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn made<M: Clone>(answer: Answer<Refusal, M>) -> M {
+        match answer.end() {
+            End::Done(made) => made.clone(),
+            End::Refused(_) | End::NotWritten | End::NotKnown => panic!("nothing was made"),
+        }
+    }
+
+    fn labels(open: &OpenRoadmap, state: StepState) -> Vec<String> {
+        let board = open.board(&BoardQuery::default());
+        let rows = board.column(state).window(0, 10).iter();
+        rows.map(|row| row.label().to_owned()).collect()
+    }
+
+    fn written() -> Answer<Refusal> {
+        Answer::new(End::Done(()), Turn::written(Lane::Roadmap))
+    }
+
+    fn refused<M>(refusal: Refusal) -> Answer<Refusal, M> {
+        Answer::new(End::Refused(refusal), Turn::default())
+    }
+
+    #[test]
+    fn a_name_alone_makes_a_roadmap_of_one_step_that_has_it() {
+        let phone = Phone::new("named");
+        let id = made(phone.device.mint_roadmap_id(&phone.list()));
+        let blank = phone.device.create_roadmap(&phone.list(), id, &ReadPlan::new(""), "  ");
+        assert_eq!(blank, refused(Refusal::Title(TextError::Blank)));
+
+        let tree = phone.plant("  Original roadmap ", "");
+
+        let open = phone.open(tree);
+        assert_eq!(open.shown().title(), "Original roadmap");
+        assert_eq!(
+            labels(open.shown(), StepState::Available),
+            ["Original roadmap"]
+        );
+        assert_eq!(open.shown().kinds().len(), 6);
+    }
+
+    #[test]
+    fn a_roadmap_is_renamed_worked_on_and_deleted() {
+        let phone = Phone::new("worked");
+        let tree = phone.plant("", "# Original roadmap\n\n- Big task\n- Small task\n");
+        let open = phone.open(tree);
+        let board = open.shown().board(&BoardQuery::default());
+        let first = board.column(StepState::Available).window(0, 1)[0].step().clone();
+
+        let blank = phone.device.rename_roadmap(&open, " ");
+        assert_eq!(blank, refused(Refusal::Title(TextError::Blank)));
+        assert_eq!(phone.device.rename_roadmap(&open, " Renamed "), written());
+
+        let id = made(phone.device.mint_step_id(&open));
+        let step = |name: &str| {
+            let follows = vec![first.clone()];
+            TypedStep::new(
+                id.clone(),
+                name.to_owned(),
+                "Its words".to_owned(),
+                Hue::Sky,
+                follows,
+            )
+        };
+        let nameless = phone.device.create_step(&open, step(" "));
+        let error = WordsError::Label(TextError::Blank);
+        assert_eq!(nameless, refused(Refusal::Step { place: 0, error }));
+        assert_eq!(
+            made(phone.device.create_step(&open, step(" New task "))),
+            id
+        );
+        let again = phone.device.create_step(&open, step("Another task"));
+        assert_eq!(again, refused(Refusal::Taken(id.clone())));
+
+        let complete = StepMark::Complete {
+            out_of_order: false,
+        };
+        let marked = phone.device.mark_step(&open, first.clone(), complete);
+        assert_eq!(marked, written());
+        let steps = vec![first.clone(), id.clone()];
+        let recolored = phone.device.recolor_steps(&open, steps, Hue::Plum);
+        assert_eq!(recolored, written());
+        assert_eq!(
+            phone.device.delete_steps(&open, vec![first.clone()]),
+            refused(Refusal::KeepsStart)
+        );
+
+        let (losses, turn) = phone.device.step_losses(&open, vec![first]);
+        assert_eq!(turn.reports(), []);
+        assert!(losses.unwrap().keeps_start());
+
+        let after = phone.open(tree);
+        assert_eq!(after.shown().title(), "Renamed");
+        assert_eq!(
+            labels(after.shown(), StepState::Complete),
+            ["Original roadmap"]
+        );
+        let mut available = labels(after.shown(), StepState::Available);
+        available.sort();
+        assert_eq!(available, ["Big task", "New task", "Small task"]);
+        assert_eq!(after.shown().row(&id).map(|row| row.hue()), Some(Hue::Plum));
+
+        let again = phone.device.create_roadmap(&phone.list(), tree, &ReadPlan::new(""), "Another");
+        assert_eq!(again, refused(Refusal::TakenRoadmap(tree)));
+        assert_eq!(phone.device.delete_roadmap(&phone.list(), tree), written());
+        let deleted =
+            phone.device.create_roadmap(&phone.list(), tree, &ReadPlan::new(""), "Another");
+        assert_eq!(deleted, refused(Refusal::TakenRoadmap(tree)));
+        let missing = phone.device.open_roadmap(tree).0;
+        assert!(matches!(missing, Some(Asked::Missing)));
+        assert!(phone.list().shown().listings().is_empty());
+    }
+
+    #[test]
+    fn a_page_is_saved_as_far_as_its_words_are_taken_and_the_rest_stays_unsaved() {
+        let phone = Phone::new("page");
+        let tree = phone.plant("Original roadmap", "- Big task\n- Small task\n");
+        let open = phone.open(tree);
+        let first = open.shown().rows()[1].step().clone();
+        let typed = |text: &str, over: &str| Typed::new(text.to_owned(), over.to_owned());
+        let line = |text: &str| DraftLine::new(LineTarget::NewLink, typed(text, ""));
+        let label = open.shown().rows()[1].label().to_owned();
+        let draft = StepDraft::default()
+            .with_name(Some(typed("Renamed task", &label)))
+            .with_line(Some(line("no address")));
+
+        let refusal = Refusal::Words(WordsError::NotAnAddress);
+        let saved = phone.device.save_step(
+            &open,
+            first.clone(),
+            Saving::new(draft, StepDraft::default()),
+        );
+        let turn = Turn::written(Lane::Roadmap);
+        assert_eq!(saved, Answer::new(End::Refused(refusal), turn));
+        let page = phone.open(tree).shown().page(&first).unwrap();
+        assert_eq!(page.row().label(), "Renamed task");
+        let left = StepDraft::default().with_line(Some(line("no address")));
+        assert_eq!(page.draft(), &left);
+
+        let whole = Saving::new(
+            left.with_line(Some(line("example.org"))),
+            StepDraft::default(),
+        );
+        assert_eq!(
+            phone.device.save_step(&open, first.clone(), whole),
+            written()
+        );
+        assert_eq!(
+            phone.device.rename_step(&open, first.clone(), " "),
+            refused(Refusal::Words(WordsError::Label(TextError::Blank)))
+        );
+        let page = phone.open(tree).shown().page(&first).unwrap();
+        assert_eq!(page.workspace().links()[0].url(), "https://example.org");
+        assert_eq!(page.draft(), &StepDraft::default());
+    }
+
+    #[test]
+    fn copied_steps_are_read_into_an_open_roadmap_and_then_added() {
+        let phone = Phone::new("pasted");
+        let tree = phone.plant("Original roadmap", "");
+        let open = phone.open(tree);
+        assert!(open.shown().pasted(" \n").is_none());
+
+        let pasted = open.shown().pasted("- [x] Big task\n- Small task\n").unwrap();
+        let added = phone.device.paste_steps(&open, &pasted);
+        assert!(matches!(added.end(), End::Done(steps) if steps.len() == 2));
+
+        // The marks are the second part of what it writes.
+        let after = phone.open(tree);
+        let since: Vec<StepId> =
+            after.shown().steps_since(open.shown()).into_iter().cloned().collect();
+        assert_eq!(*added.end(), End::Done(since));
+        assert_eq!(labels(after.shown(), StepState::Complete), ["Big task"]);
+        assert_eq!(labels(after.shown(), StepState::Locked), ["Small task"]);
+    }
+
+    #[test]
+    fn the_roadmap_that_was_open_last_is_the_first_to_be_shown_again() {
+        let phone = Phone::new("last_open");
+        assert_eq!(
+            phone.device.first_roadmap(&phone.list()),
+            (None, Turn::default())
+        );
+
+        let trees = ["Original roadmap", "Second roadmap"].map(|name| phone.plant(name, ""));
+        for tree in trees {
+            assert_eq!(phone.device.keep_last_roadmap(tree), Turn::default());
+            assert_eq!(phone.device.first_roadmap(&phone.list()).0, Some(tree));
+        }
+    }
+
+    #[test]
+    fn a_store_that_does_not_open_is_told_once_though_it_is_asked_twice() {
+        let phone = Phone::new("damaged");
+        fs::write(phone.root.join("roadmap.db"), "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
+
+        let (list, turn) = phone.device.roadmaps();
+        assert!(list.is_none());
+        assert_eq!(turn.reports().len(), 1);
+    }
+}

@@ -1,12 +1,114 @@
 package works.windmill.app
 
 import android.app.Application
+import android.content.res.Configuration
+import java.io.File
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import works.windmill.app.account.AccountKeeper
+import works.windmill.app.events.EventKeeper
+import works.windmill.app.outside.NoticeKeeper
+import works.windmill.app.outside.Outside
+import works.windmill.app.outside.OutsideActs
+import works.windmill.app.syncing.Driver
+import works.windmill.app.syncing.FrontWatch
+import works.windmill.core.AppBuild
+import works.windmill.core.Cause
+import works.windmill.core.Heard
+import works.windmill.core.LaneName
+import works.windmill.core.Report
+import works.windmill.core.maxPageBytes
+import works.windmill.system.KeystoreSeal
+import works.windmill.system.NetworkWatch
+import works.windmill.system.OkHttpNetwork
+import works.windmill.system.SessionVault
+import works.windmill.system.VaultFault
 
 class WindmillApplication : Application() {
     val failures = FailureReports()
 
+    val scope = MainScope()
+    private val phone = PhoneDevice({ PhoneDevice.start(this, filesDir, noBackupFilesDir) }, failures::send)
+    private val phoneFile = phone.Lane()
+    val remembered = Remembered(PhoneMemory(phone, phoneFile), scope)
+    val journal = JournalKeeper(StoredJournal(phone), scope) { maxPageBytes().toInt() }
+    val notice = NoticeKeeper(phone, phoneFile)
+    val outside = Outside(this, LibraryRules, notice, phone::now)
+    val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope)
+    val outsideActs = OutsideActs(gym, outside, notice)
+    val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
+
+    private val network = OkHttpNetwork(BuildConfig.SERVICES)
+    private val vault = SessionVault({ File(noBackupFilesDir, "sessions") }, KeystoreSeal("sessions")) { fault -> failures.send(told(fault)) }
+    private val build = AppBuild(
+        version = BuildConfig.VERSION_NAME,
+        build = BuildConfig.VERSION_CODE.toString(),
+        release = "android-${BuildConfig.VERSION_NAME}-${BuildConfig.VERSION_CODE}",
+        environment = if (BuildConfig.BUILD_TYPE == "release") "production" else "development",
+    )
+    val events = EventKeeper(phone, network, vault, build, scope)
+    val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, events::tell, scope)
+    private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
+
     override fun onCreate() {
         super.onCreate()
         failures.start(this, BuildConfig.SENTRY_DSN)
+        remembered.read()
+
+        // Nothing is asked of a service before the stores know whether an account is leaving. What they order waits.
+        val resumed = scope.async { account.resume() }
+        scope.launch {
+            resumed.await()
+            driver.start()
+        }
+        fun hear(heard: Heard) = scope.launch {
+            resumed.await()
+            driver.hear(heard)
+        }
+
+        val watch = NetworkWatch(
+            this,
+            onBack = {
+                hear(Heard.NetworkBack)
+                account.endSessions()
+            },
+            onGone = { hear(Heard.NetworkGone) },
+        )
+        registerActivityLifecycleCallbacks(
+            FrontWatch(
+                onFront = {
+                    hear(Heard.InFront)
+                    account.endSessions()
+                    events.begin()
+                    watch.start()
+                },
+                onBehind = {
+                    watch.stop()
+                    events.end()
+                    hear(Heard.Behind)
+                },
+            ),
+        )
+    }
+
+    private suspend fun readAgain(lane: LaneName) = when (lane) {
+        LaneName.JOURNAL -> journal.readAgain()
+        LaneName.GYM -> gym.readAgain()
+        LaneName.ROADMAP -> roadmap.readAgain()
+    }
+
+    // The gym alone shows anything outside the app.
+    private suspend fun clearOutside(lane: LaneName) = when (lane) {
+        LaneName.GYM -> outside.clear()
+        LaneName.JOURNAL, LaneName.ROADMAP -> Unit
+    }
+
+    private fun told(fault: VaultFault) = Report(call = "sessions", cause = Cause.Failure(fault.word, code = null))
+
+    // Its words and its colours are the phone's, which may change while a workout is under way.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        scope.launch { outside.redraw() }
     }
 }

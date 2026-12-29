@@ -1,0 +1,349 @@
+@file:OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
+
+package works.windmill.roadmap.details
+
+import android.app.Activity
+import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.AndroidComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.StateRestorationTester
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.runAndroidComposeUiTest
+import androidx.compose.ui.test.swipeLeft
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import works.windmill.design.theme.Palette
+import works.windmill.design.theme.WindmillTheme
+import works.windmill.roadmap.Roadmap
+import works.windmill.roadmap.RoadmapRoom
+import works.windmill.roadmap.does
+import works.windmill.roadmap.closeSheet
+import works.windmill.roadmap.goBack
+import works.windmill.roadmap.kept.FakeRoadmap
+import works.windmill.roadmap.kept.FakeStep
+import works.windmill.roadmap.kept.GuideAbove
+import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.Kind
+import works.windmill.roadmap.kept.LegendKind
+import works.windmill.roadmap.kept.RoadmapAbout
+import works.windmill.roadmap.kept.RoadmapFake
+import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.tap
+import works.windmill.roadmap.tapSymbol
+import works.windmill.roadmap.type
+import works.windmill.roadmap.wait
+
+@RunWith(RobolectricTestRunner::class)
+class RoadmapDetailsTest {
+    private val store = RoadmapFake(
+        listOf(
+            FakeRoadmap(
+                "big",
+                "Big roadmap",
+                listOf(FakeStep("one", "First task"), FakeStep("two", "Second task", hue = Hue.Sky)),
+                about = RoadmapAbout(
+                    guide = "A step a day.",
+                    kinds = listOf(
+                        LegendKind("build", Kind(Hue.Terracotta, "Build"), "Things you make", steps = 1),
+                        LegendKind(null, Kind(Hue.Sky, null), steps = 1),
+                        LegendKind("rest", Kind(Hue.Plum, "Rest"), isRemovable = true),
+                    ),
+                    nextHue = Hue.Olive,
+                ),
+            ),
+        ),
+    )
+    private val about get() = store.moment.roadmaps.single().about
+    private val title get() = store.moment.roadmaps.single().title
+    private var work by mutableStateOf(newWork())
+
+    private fun newWork() = RoadmapWork(store, CoroutineScope(Dispatchers.Main + SupervisorJob()))
+
+    @Before
+    fun `the empty activity is known`() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
+        RuntimeEnvironment.setQualifiers("en-w412dp-h839dp-mdpi")
+    }
+
+    private fun inDetails(steps: AndroidComposeUiTest<ComponentActivity>.(StateRestorationTester) -> Unit) =
+        runAndroidComposeUiTest<ComponentActivity> {
+            val restoration = StateRestorationTester(this)
+            restoration.setContent { WindmillTheme(Palette.Roadmap) { RoadmapRoom(menu = {}, Roadmap(store.moment, work)) } }
+            waitForIdle()
+            tap("Big roadmap")
+            tap("Roadmap details")
+            steps(restoration)
+        }
+
+    // The file is written off the main thread.
+    private fun AndroidComposeUiTest<ComponentActivity>.untilWritten() {
+        Thread.sleep(300)
+        wait(seconds = 1)
+    }
+
+    private fun say(change: (RoadmapAbout) -> RoadmapAbout) =
+        store.change { roadmaps -> roadmaps.map { it.copy(about = change(it.about)) } }
+
+    @Test
+    fun `a name is written as its field is left, and one that is blank or refused gives way to the old one`() = inDetails {
+        type("Renamed roadmap", "Untitled roadmap")
+        assertEquals("Big roadmap", title)
+        onNode(hasSetTextAction()).performImeAction()
+        waitForIdle()
+        assertEquals("Renamed roadmap", title)
+
+        type(" ", "Untitled roadmap")
+        onNode(hasSetTextAction()).performImeAction()
+        waitForIdle()
+        assertEquals("Renamed roadmap", title)
+
+        store.writes = false
+        type("Lost name", "Untitled roadmap")
+        onNode(hasSetTextAction()).performImeAction()
+        waitForIdle()
+        onNode(hasSetTextAction() and hasContentDescription("Untitled roadmap")).assertTextEquals("Renamed roadmap")
+
+        store.writes = true
+        type("Last name", "Untitled roadmap")
+        closeSheet()
+        assertEquals("Last name", title)
+    }
+
+    @Test
+    fun `one that a step owns has neither a name nor an end here, and the guides above are counted`() = inDetails {
+        runOnUiThread { say { it.copy(isOwned = true, above = listOf(GuideAbove("Life", "Be kind."), GuideAbove(null, "Rest."))) } }
+        waitForIdle()
+
+        onNodeWithText("Name").assertDoesNotExist()
+        onNodeWithText("Delete roadmap").assertDoesNotExist()
+        onNodeWithContentDescription("Guides, +2 from above").assertExists()
+        tap("Guides")
+        for (words in listOf("A step a day.", "Life · from above", "Be kind.", "Untitled roadmap · from above", "Rest.")) {
+            onNodeWithText(words).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `the steps are ordered as a person picks, and a roadmap is deleted only once that is confirmed`() = inDetails {
+        tap("Order")
+        tap("Newest first")
+        onNodeWithText("Newest first").assertIsDisplayed()
+
+        tap("Delete roadmap")
+        onNodeWithText("Delete Big roadmap?").assertIsDisplayed()
+        assertEquals(1, store.moment.roadmaps.size)
+        onAllNodesWithText("Delete roadmap").onLast().performClick()
+        waitForIdle()
+        assertEquals(0, store.moment.roadmaps.size)
+    }
+
+    @Test
+    fun `a guide is written with a tick, over nothing that is too long, and asks before it goes`() = inDetails {
+        tap("Guide")
+        tap("Edit")
+        onNodeWithContentDescription("Save").assertIsNotEnabled()
+        type("a".repeat(600), "What are you working toward?")
+        onNodeWithText("400 left").assertIsDisplayed()
+        type("a".repeat(1_012), "What are you working toward?")
+        onNodeWithText("12 over").assertIsDisplayed()
+        onNodeWithContentDescription("Save").assertIsNotEnabled()
+
+        goBack()
+        onNodeWithText("Discard draft?").assertIsDisplayed()
+        tap("Cancel")
+        type("Two steps a day.", "What are you working toward?")
+        tapSymbol("Save")
+        assertEquals("Two steps a day.", about.guide)
+        onNodeWithText("Edit").assertIsDisplayed()
+
+        tap("Edit")
+        type("Nothing", "What are you working toward?")
+        tapSymbol("Discard changes")
+        tap("Discard")
+        onNodeWithText("Two steps a day.").assertIsDisplayed()
+        assertEquals("Two steps a day.", about.guide)
+    }
+
+    @Test
+    fun `a guide that is not saved outlives the end of the app, and a save that fails`() = inDetails { restoration ->
+        tap("Guide")
+        tap("Edit")
+        type("Two steps a day.", "What are you working toward?")
+        runOnUiThread { work = newWork() }
+        restoration.emulateSaveAndRestore()
+        waitForIdle()
+
+        store.writes = false
+        tapSymbol("Save")
+        onNodeWithText("Two steps a day.").assertIsDisplayed()
+        onNodeWithContentDescription("Save").assertIsEnabled()
+        store.writes = true
+        tapSymbol("Save")
+        assertEquals("Two steps a day.", about.guide)
+    }
+
+    @Test
+    fun `an editor that nobody has typed in shows the guide as it stands, and none is asked for`() = inDetails {
+        tap("Guide")
+        tap("Edit")
+        runOnUiThread { say { it.copy(guide = "Three steps a day.") } }
+        waitForIdle()
+        onNodeWithText("Three steps a day.").assertIsDisplayed()
+
+        type("", "What are you working toward?")
+        tapSymbol("Save")
+        onNodeWithText("No guide yet").assertIsDisplayed()
+        tap("Add guide")
+        type("  ", "What are you working toward?")
+        onNodeWithContentDescription("Save").assertIsNotEnabled()
+        goBack()
+        onNodeWithText("No guide yet").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a kind is added, named at once, and takes a free colour`() = inDetails {
+        tap("Kinds")
+        tap("Add kind")
+        onNode(hasSetTextAction() and hasContentDescription("Name")).assertIsFocused()
+        type("Learn", "Name")
+        type("Things to know", "What belongs here?")
+        onNodeWithText("In use by Build").assertIsDisplayed()
+        onNodeWithText("In use").assertIsDisplayed()
+
+        tap("Gold")
+        assertEquals(LegendKind("kind 1", Kind(Hue.Gold, "Learn"), "Things to know", isRemovable = true), about.kinds.last())
+        type("Things to learn", "What belongs here?")
+        goBack()
+        wait(seconds = 1)
+        assertEquals("Things to learn", about.kinds.last().description)
+        onNodeWithText("Learn").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a hue without a kind keeps its page through another colour, and words make a kind of it`() = inDetails {
+        tap("Kinds")
+        tap("Sky")
+        tap("Gold")
+        onNodeWithContentDescription("What belongs here?").assertIsDisplayed()
+
+        type("Learn", "Name")
+        goBack()
+        wait(seconds = 1)
+        assertEquals(Kind(Hue.Gold, "Learn"), about.kinds[1].kind)
+    }
+
+    @Test
+    fun `only a kind that no step wears can be deleted, and six are all`() = inDetails {
+        tap("Kinds")
+        tap("Edit")
+        onNodeWithText("A kind that steps wear can’t be removed.").assertIsDisplayed()
+        onNodeWithContentDescription("Delete Build?").assertDoesNotExist()
+        tapSymbol("Delete Rest?")
+        tap("Cancel")
+        assertEquals(3, about.kinds.size)
+        tapSymbol("Delete Rest?")
+        tap("Delete kind")
+        assertEquals(listOf("build", null), about.kinds.map { it.id })
+
+        tapSymbol("Done")
+        runOnUiThread { say { it.copy(nextHue = null) } }
+        waitForIdle()
+        onNodeWithText("Add kind").assertDoesNotExist()
+        onNodeWithText("A roadmap has up to six kinds.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a swipe asks before it deletes a kind that no step wears, and moves no other`() = inDetails {
+        tap("Kinds")
+        onNodeWithContentDescription("Delete Rest?").assertDoesNotExist()
+
+        onNode(hasText("Build") and hasClickAction()).performTouchInput { swipeLeft() }
+        waitForIdle()
+        onNodeWithText("Delete Build?").assertDoesNotExist()
+
+        onNode(hasText("Rest") and hasClickAction()).performTouchInput { swipeLeft() }
+        waitForIdle()
+        onNodeWithText("Delete Rest?").assertIsDisplayed()
+        tap("Cancel")
+        assertEquals(3, about.kinds.size)
+
+        onNode(hasText("Rest") and hasClickAction()).performCustomAccessibilityActionWithLabel("Delete kind")
+        waitForIdle()
+        tap("Delete kind")
+        assertEquals(listOf("build", null), about.kinds.map { it.id })
+    }
+
+    @Test
+    fun `the kinds opened from a step lead back to the step`() = inDetails {
+        closeSheet()
+        does("Edit", "First task")
+        tap("Kind")
+        tap("Edit kinds…")
+        onNodeWithText("Things you make").assertIsDisplayed()
+        goBack()
+        onNodeWithText("Requires").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a roadmap is written to the place a person picks, and a failure is told`() = inDetails {
+        val place = Uri.parse("content://documents/plan")
+        val written = ByteArrayOutputStream()
+        val resolver = shadowOf(activity!!.contentResolver)
+        val pick = {
+            tap("Export")
+            val asked = shadowOf(activity).nextStartedActivityForResult
+            runOnUiThread { shadowOf(activity).receiveResult(asked.intent, Activity.RESULT_OK, Intent().setData(place)) }
+            untilWritten()
+            asked.intent
+        }
+
+        resolver.registerOutputStream(place, written)
+        val intent = pick()
+        assertEquals(listOf(Intent.ACTION_CREATE_DOCUMENT, "text/markdown", "Big roadmap.md"), intent.run { listOf(action, type, getStringExtra(Intent.EXTRA_TITLE)) })
+        assertEquals("# Big roadmap", written.toString())
+        onNodeWithText("Export").assertDoesNotExist()
+
+        resolver.registerOutputStream(place, object : OutputStream() {
+            override fun write(byte: Int) = throw IOException("full")
+        })
+        tap("Big roadmap")
+        tap("Roadmap details")
+        pick()
+        onNodeWithText("The file couldn’t be saved.").assertIsDisplayed()
+    }
+}

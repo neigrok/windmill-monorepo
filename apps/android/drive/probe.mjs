@@ -36,7 +36,7 @@ const frames = (event) => event.exception.values.flatMap((exception) => exceptio
 
 // What a phone tells: its failures, as Sentry's own door would take them, and the probe's report.
 class Collector {
-  #events = [];
+  #told = [];
   #report = null;
   #server = createServer((request, response) => {
     const chunks = [];
@@ -45,7 +45,7 @@ class Collector {
       const body = Buffer.concat(chunks);
       const text = request.headers['content-encoding'] === 'gzip' ? gunzipSync(body) : body;
       if (request.url === REPORT_PATH) this.#report = JSON.parse(text);
-      else this.#events.push(...Collector.events(text));
+      else this.#told.push(...Collector.told(text));
       response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
     });
   });
@@ -60,8 +60,9 @@ class Collector {
     this.#server.close();
   }
 
-  event(matches, waitMs) {
-    return within(waitMs, () => this.#events.find(matches));
+  // A report as it came: what stands around it, and the event in it.
+  told(matches, waitMs) {
+    return within(waitMs, () => this.#told.find(({ event }) => matches(event)));
   }
 
   report(waitMs) {
@@ -69,18 +70,22 @@ class Collector {
   }
 
   // An envelope is a line of its own, then a line for each item and the item's bytes, as many as the line says.
-  static events(envelope) {
-    const events = [];
-    let at = envelope.indexOf('\n') + 1;
-    while (at > 0 && at < envelope.length) {
-      const lineEnd = envelope.indexOf('\n', at);
-      const head = JSON.parse(envelope.subarray(at, lineEnd));
-      const nextLine = envelope.indexOf('\n', lineEnd + 1);
-      const end = head.length === undefined ? (nextLine < 0 ? envelope.length : nextLine) : lineEnd + 1 + head.length;
-      if (head.type === 'event') events.push(JSON.parse(envelope.subarray(lineEnd + 1, end)));
+  static told(body) {
+    const told = [];
+    const headEnd = body.indexOf('\n');
+    if (headEnd < 0) return told;
+
+    const envelope = JSON.parse(body.subarray(0, headEnd));
+    let at = headEnd + 1;
+    while (at < body.length) {
+      const lineEnd = body.indexOf('\n', at);
+      const head = JSON.parse(body.subarray(at, lineEnd));
+      const nextLine = body.indexOf('\n', lineEnd + 1);
+      const end = head.length === undefined ? (nextLine < 0 ? body.length : nextLine) : lineEnd + 1 + head.length;
+      if (head.type === 'event') told.push({ envelope, event: JSON.parse(body.subarray(lineEnd + 1, end)) });
       at = end + 1;
     }
-    return events;
+    return told;
   }
 }
 
@@ -130,7 +135,28 @@ class KeptNames {
   }
 }
 
+const running = () => phone(`pidof ${APP} || true`).split(' ')[0];
+
+// What the phone knows of a process that did not do what it was started for.
+function tellOf(process) {
+  console.log(process ? `         its process ${process} still ran, and said:` : '         its process was gone. Of crashes the phone says:');
+  console.log(phone(process ? `logcat -d -t 80 --pid=${process}` : 'logcat -b crash -d -t 80'));
+}
+
 const share = (sorted, part) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * part))];
+
+// A busy emulator now and then waits for the first frame in vain, and answers with no time.
+async function coldStart() {
+  let answer = '';
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    answer = phone(`am start -S -W -n ${APP}/.MainActivity`);
+    const time = /TotalTime: (\d+)/.exec(answer);
+    if (time !== null) return Number(time[1]);
+    console.log('         a start was not timed, so it is made again');
+    await sleep(3_000);
+  }
+  throw new Error(`Android timed none of three starts:\n${answer}`);
+}
 
 installProbe(asked);
 
@@ -141,8 +167,7 @@ adb('reverse', `tcp:${COLLECTOR_PORT}`, `tcp:${COLLECTOR_PORT}`);
 console.log('\nThe start, cold, from the tap to the first frame');
 const starts = [];
 for (let start = 0; start < Number(asked.starts); start += 1) {
-  const answer = phone(`am start -S -W -n ${APP}/.MainActivity`);
-  starts.push(Number(/TotalTime: (\d+)/.exec(answer)[1]));
+  starts.push(await coldStart());
   await sleep(500);
 }
 starts.sort((one, other) => one - other);
@@ -153,6 +178,7 @@ phone(`am start -S -n ${APP}/.probe.ProbeActivity --es report http://127.0.0.1:$
 const report = await collector.report(120_000);
 if (report === null) {
   say(false, 'the probe handed over no report within two minutes');
+  tellOf(running());
 } else {
   console.log(`         ${report.libraryBytes} bytes, loaded in ${report.loadingMs} ms, first answer after ${report.firstAnswerMs} ms`);
   for (const [name, cost] of Object.entries(report.callsUs)) {
@@ -163,6 +189,8 @@ if (report === null) {
     say(file.claimed > 0 && file.failures.length === 0, `${file.path}: ${file.claimed} cases`);
     for (const failure of file.failures) console.log(`         ${failure}`);
   }
+  const kept = '[John Doe by trial token], readable false, then 0, [vault.lost]';
+  say(report.sessions === kept, `the phone's own key closes the sessions, and nothing opens them without it: ${report.sessions}`);
 }
 
 console.log('\nThe look, shrunk as a release is');
@@ -173,6 +201,10 @@ say(/ResumedActivity.*GalleryActivity/.test(phone('dumpsys activity activities')
 console.log('\nThe ways to fail, each told at the next start');
 const names = new KeptNames();
 const MAY_LEAVE = {
+  envelope: ['event_id', 'sdk', 'trace', 'sent_at'],
+  sdk: ['name', 'version', 'packages', 'integrations'],
+  package: ['name', 'version'],
+  trace: ['trace_id', 'public_key', 'release', 'environment', 'sample_rand'],
   event: [
     'event_id', 'timestamp', 'level', 'release', 'environment', 'platform', 'sdk', 'threads', 'exception', 'debug_meta',
     'contexts',
@@ -187,8 +219,19 @@ const MAY_LEAVE = {
   os: ['name', 'version', 'build', 'kernel_version'],
 };
 const beyond = (part, held) =>
-  Object.keys(held).filter((field) => !MAY_LEAVE[part]?.includes(field)).map((field) => `${part}.${field}`);
-const unwanted = (event) => [
+  Object.keys(held ?? {}).filter((field) => !MAY_LEAVE[part]?.includes(field)).map((field) => `${part}.${field}`);
+// A field may be on the list and hold what it should not: a part of Sentry's library is a word of its own, and the fraction a number.
+const strange = ({ sdk, trace }) => [
+  ...(sdk?.integrations ?? []).filter((part) => !/^[A-Z][A-Za-z]+(V2)?$/.test(part)).map((part) => `the part ${part}`),
+  ...[trace?.sample_rand].filter((drawn) => drawn !== undefined && !(/^[01](\.\d+)?$/.test(drawn) && Number(drawn) <= 1))
+    .map((drawn) => `the fraction ${drawn}`),
+];
+const unwanted = ({ envelope, event }) => [
+  ...strange(envelope),
+  ...beyond('envelope', envelope),
+  ...beyond('sdk', envelope.sdk),
+  ...(envelope.sdk?.packages ?? []).flatMap((held) => beyond('package', held)),
+  ...beyond('trace', envelope.trace),
   ...beyond('event', event),
   ...event.exception.values.flatMap((exception) => beyond('exception', exception)),
   ...frames(event).flatMap((frame) => beyond('frame', frame)),
@@ -215,22 +258,35 @@ const failures = [
   },
 ];
 adb('logcat', '-c');
+const traces = [];
+const fractions = [];
 for (const { way, told, places, where } of failures) {
   phone(`am start -S -n ${APP}/.probe.ProbeActivity --es fail ${way}`);
   await sleep(3_000);
+  const failed = running();
   phone(`am start -S -W -n ${APP}/.MainActivity`);
 
-  const event = await collector.event(told, 30_000);
-  say(event !== null, `${way}: it is told`);
-  if (event === null) continue;
+  const came = await collector.told(told, 30_000);
+  say(came !== null, `${way}: it is told`);
+  if (came === null) {
+    tellOf(failed);
+    continue;
+  }
+  const { envelope, event } = came;
+  if (envelope.trace) traces.push(envelope.trace.trace_id);
+  if (envelope.trace?.sample_rand) fractions.push(envelope.trace.sample_rand);
 
   const named = places(event);
   say(named.some(where), `${way}: it names where${named.some(where) ? '' : `, and here only ${named.join(', ') || 'nothing'}`}`);
 
-  const extra = unwanted(event);
-  say(!PERSONS_WORDS.test(JSON.stringify(event)), `${way}: it repeats no words of the failure`);
+  const extra = unwanted(came);
+  say(!PERSONS_WORDS.test(JSON.stringify(came)), `${way}: it repeats no words of the failure`);
   say(extra.length === 0, `${way}: it holds only what may leave${extra.length ? `, and here also ${extra.join(', ')}` : ''}`);
 }
+
+// Each came from a start of its own, so what they share of a trace would tell the installation.
+say(new Set(traces).size === traces.length, 'no two starts share a trace');
+say(new Set(fractions).size === fractions.length, `no two starts share a fraction: ${fractions.join(', ')}`);
 
 // Android itself writes a Kotlin crash into the phone's log, words and all. A panic's words are ours to keep out of it.
 say(!adb('logcat', '-d').includes(WORDS_OF_THE_PANIC), 'panic: its words are not in the phone\'s log');

@@ -2,20 +2,22 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use sync_conformance::corpus::{Corpus, GOLDEN_CORPUS};
 use sync_conformance::errors::HostError;
 use sync_conformance::ledger::LEDGER;
 use sync_conformance::probe::load_probe_registry;
-use sync_conformance::replica::client_steps::{StepCall, StepHost, StepHosts};
+use sync_conformance::replica::client_steps::{StepCall, StepHost, StepHosts, VectorTerms};
 use sync_conformance::replica::memory_host::MemoryHost;
+use sync_conformance::replica::probe_hooks::ProbeHooks;
 use sync_conformance::replica::shown::Shown;
 use sync_core::id::{RecordId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::call::Query;
-use sync_replica::decisions::commit::CommitLimits;
 use sync_replica::given::Given;
+use sync_replica::hooks::questions::ProductHooks;
 use sync_replica::model::references::RecordName;
 use sync_replica::outcome::DecidedAnswer;
 use sync_replica::queries::basis::{Basis, BasisPart};
@@ -34,6 +36,7 @@ struct Found {
 
 struct AskingHosts {
     replica: Replica,
+    products: Arc<dyn ProductHooks>,
     found: Rc<Found>,
 }
 
@@ -41,14 +44,16 @@ impl StepHosts for AskingHosts {
     fn open(&self) -> Box<dyn StepHost + '_> {
         Box::new(AskingHost {
             replica: &self.replica,
-            host: MemoryHost::new(&self.replica),
+            host: MemoryHost::new(&self.replica).with_products(Arc::clone(&self.products)),
             found: &self.found,
         })
     }
 
-    fn shrunk(&self, limits: CommitLimits) -> Box<dyn StepHosts> {
+    fn under(&self, terms: VectorTerms) -> Box<dyn StepHosts> {
+        let replica = self.replica.with_limits(terms.limits());
         Box::new(Self {
-            replica: self.replica.with_limits(limits),
+            replica: replica.with_hooks(terms.products().hooks()).unwrap(),
+            products: Arc::clone(terms.products()),
             found: Rc::clone(&self.found),
         })
     }
@@ -81,7 +86,12 @@ impl AskingHost<'_> {
             questions.push(StepCall::undo_offers(&scope));
             questions.extend(kinds.map(|kind| StepCall::view(&scope, kind)));
 
-            let view = host.query(&StepCall::view(&scope, ViewKind::Drawn)).unwrap();
+            // A scope that is to be forgotten shows nothing yet.
+            let view = match host.query(&StepCall::view(&scope, ViewKind::Drawn)) {
+                Ok(view) => view,
+                Err(HostError::Forgets(_)) => continue,
+                Err(error) => panic!("{error}"),
+            };
             let view = Json::parse(view.as_str().as_bytes()).unwrap();
             let records = view.get("records").and_then(Json::as_array).unwrap();
             let names: Vec<Json> = records
@@ -133,7 +143,7 @@ impl AskingHost<'_> {
 impl StepHost for AskingHost<'_> {
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
         let before = MemoryHost::reopened(self.replica, self.host.store().clone());
-        let decided = self.host.decide_step(call)?;
+        let decided = self.host.decide_step(call, None)?;
 
         // A seed is the proof's own, and its host reads the store anew.
         if call.name() != "seedDevice" {
@@ -150,7 +160,13 @@ impl StepHost for AskingHost<'_> {
                 let query =
                     Query::decode(registry, question.name(), question.args(), given).unwrap();
                 let touched = query.basis().is_touched_by(&decided);
-                let moved = before.query(&question).unwrap() != self.host.query(&question).unwrap();
+                // An answer that waited for a scope to be forgotten counts as one that moved.
+                let answered = |host: &MemoryHost<'_>| match host.query(&question) {
+                    Ok(answer) => Some(answer),
+                    Err(HostError::Forgets(_)) => None,
+                    Err(error) => panic!("{error}"),
+                };
+                let moved = answered(&before) != answered(&self.host);
                 assert!(
                     touched || !moved,
                     "{} moved an answer it does not touch: {} {args}",
@@ -179,6 +195,10 @@ impl StepHost for AskingHost<'_> {
         self.host.events()
     }
 
+    fn telemetry(&self) -> &[Canonical] {
+        self.host.telemetry()
+    }
+
     fn changes(&self) -> &[Canonical] {
         self.host.changes()
     }
@@ -190,12 +210,13 @@ fn over_every_step_of_the_corpus_an_answer_that_moved_was_made_from_what_the_ste
     let found = Rc::new(Found::default());
     let hosts = AskingHosts {
         replica: Replica::new(load_probe_registry().unwrap()),
+        products: Arc::new(ProbeHooks),
         found: Rc::clone(&found),
     };
 
     LEDGER.step(&corpus, &hosts).unwrap();
 
-    // `queuedCommands` and `spent` move with a command and with a pull, which no step the runner runs yet is.
+    // `spent` moves with a pull, which no step the runner runs yet is.
     let moved = found.moved.borrow();
     assert_eq!(
         moved.keys().copied().collect::<Vec<_>>(),
@@ -203,6 +224,7 @@ fn over_every_step_of_the_corpus_an_answer_that_moved_was_made_from_what_the_ste
             "deviceRows",
             "lastPlace",
             "notices",
+            "queuedCommands",
             "records",
             "referring",
             "room",

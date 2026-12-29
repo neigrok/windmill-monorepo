@@ -4,9 +4,9 @@ name: Android CI
 # with warnings denied and the tests; the app's modules, its words against the iPhone's, the theme against what Figma
 # says, and every part, the way in and the frame around the rooms against their pictures; every shared case of the
 # products through the binding, on Linux; the release, with its size, pages, symbols, permissions and languages checked;
-# and the app gone through and the probe driven on an emulator. A pull request gets the newest Android with pages of
-# 16 KB. Android 11, the oldest the app serves, and Android 14, the first with a preview of Back, run each night, and no
-# branch waits for them.
+# that only the release speaks to the real services; and the app gone through and the probe driven on an emulator. A pull
+# request gets the newest Android with pages of 16 KB. Android 11, the oldest the app serves, and Android 14, the first
+# with a preview of Back, run each night, and no branch waits for them.
 # GitHub keeps a night only for a workflow on main, so until this file is there the two run after each merge into
 # android-app instead. The day it reaches main ends that: android-app then leaves the branches and the images below.
 #
@@ -26,12 +26,18 @@ on:
       - 'packages/sync/crates/core/**'
       - 'packages/sync/crates/replica/**'
       - 'packages/sync/crates/replica_sqlite/**'
+      - 'packages/api-contract/agent/turns/**'
+      - 'packages/api-contract/ai/wire/fixtures.json'
       - 'packages/api-contract/roadmap/domain/**'
       - 'packages/api-contract/roadmap/layout/**'
+      - 'packages/api-contract/roadmap/sync/roadmap.registry.json'
       - 'packages/api-contract/sync/corpus/derive/slug.json'
       - 'packages/api-contract/roadmap-addresses.json'
       - 'packages/api-contract/roadmap-link-urls.json'
+      - 'packages/api-contract/gym/domain/bodyweight-actions.json'
       - 'packages/api-contract/gym/domain/training-reads.json'
+      - 'packages/api-contract/gym/domain/units.json'
+      - 'packages/api-contract/gym-note-text.json'
       - 'packages/api-contract/gym/movements.json'
       - 'packages/api-contract/journal/domain/**'
       - 'packages/api-contract/journal/sync/journal.registry.json'
@@ -120,8 +126,8 @@ jobs:
           node --test words.test.mjs
           node words.mjs --check
 
-      - name: The look against Figma, all pictures, Back, and what a report may hold
-        run: ./gradlew :design:testDebugUnitTest :gallery:testDebugUnitTest :journal:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest --continue
+      - name: The look against Figma, all pictures, Back, the network and the driver, and what a report may hold
+        run: ./within-limits.sh ./gradlew :design:testDebugUnitTest :gallery:testDebugUnitTest :gym:testDebugUnitTest :journal:testDebugUnitTest :roadmap:testDebugUnitTest :shell:testDebugUnitTest :system:testDebugUnitTest :app:testProbeUnitTest --continue
 
       - name: Keep the pictures that differ
         if: failure()
@@ -132,7 +138,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Every shared case through the binding
-        run: ./gradlew :core:testProbeUnitTest
+        run: ./within-limits.sh ./gradlew :core:testProbeUnitTest
 
       - name: The release
         run: ./gradlew :app:assembleRelease
@@ -140,9 +146,15 @@ jobs:
       - name: What the release holds
         run: ./check-app.sh release
 
+      # Nothing else here builds the debug build, and it too may never reach the real services.
+      - name: Whom the debug build speaks to
+        run: |
+          ./gradlew :app:assembleDebug
+          ./check-address.sh debug
+
   emulator:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: apps/android
@@ -162,7 +174,9 @@ jobs:
       - name: What the probe holds
         run: ./check-app.sh probe x86_64
 
+      # Each walk goes on after one that failed, and none begins without an emulator to walk on.
       - name: Start the emulator
+        id: emulator
         timeout-minutes: 10
         run: ./drive/start-emulator.sh 'system-images;${{ matrix.android }};x86_64' 180
 
@@ -171,9 +185,24 @@ jobs:
         run: node drive/app.mjs --built --abi x86_64
 
       - name: Write on the journal's page
-        if: always()
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         timeout-minutes: 10
         run: node drive/journal.mjs --built --abi x86_64
+
+      - name: Grow a roadmap
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node drive/roadmap.mjs --built --abi x86_64
+
+      - name: Train a workout
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 15
+        run: node drive/workout.mjs --built --abi x86_64
+
+      - name: Train outside the app
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 15
+        run: node drive/outside.mjs --built --abi x86_64
 
       - name: Keep what it saw
         if: always()
@@ -194,4 +223,6 @@ jobs:
           timeout 30 "$ANDROID_HOME/platform-tools/adb" logcat -d > said.log
           echo "Who raised and lowered the keyboard, and what hung:"
           grep -E 'ImeTracker|InsetsController|InputMethodManager|ANR in' said.log | cut -c1-240 | tail -300
+          echo "Which processes and pages came and went:"
+          grep -E 'Activity(Task)?Manager: .*works.windmill' said.log | cut -c1-240 | tail -200
           tail -500 said.log

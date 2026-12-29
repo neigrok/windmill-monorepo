@@ -1,0 +1,492 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a_copied_plan">Un plan copié</string>
+    <string name="a_file">Un fichier</string>
+    <string name="a_goal_as_steps">Planifie un objectif en étapes qui se débloquent les unes les autres.</string>
+    <string name="a_place_to_start">Donne un point de départ à ton parcours.</string>
+    <string name="add_steps">Ajouter</string>
+    <string name="add_a_step_when_ready">Ajoute une étape quand tu le souhaites.</string>
+    <string name="add_next_step">Ajouter l’étape suivante</string>
+    <string name="all_roadmaps">Tous les parcours</string>
+    <string name="all_roadmaps_and_more">Tous les parcours…</string>
+    <plurals name="all_steps_done">
+        <item quantity="one">%1$s étape terminée</item>
+        <item quantity="many">Les %1$s étapes terminées</item>
+        <item quantity="other">Les %1$s étapes terminées</item>
+    </plurals>
+    <string name="already_done">Déjà terminé</string>
+    <string name="also_another_one">Supprime aussi l’étape qui l’ouvre dans un autre de tes parcours</string>
+    <string name="also_another_one_deep">Supprime aussi l’étape qui ouvre l’un de ses sous-arbres dans un autre de tes parcours</string>
+    <plurals name="also_in_another">
+        <item quantity="one">Supprime aussi %1$s étape qui l’ouvre dans un autre de tes parcours</item>
+        <item quantity="many">Supprime aussi %1$s d’étapes qui l’ouvrent dans un autre de tes parcours</item>
+        <item quantity="other">Supprime aussi %1$s étapes qui l’ouvrent dans un autre de tes parcours</item>
+    </plurals>
+    <plurals name="also_in_another_deep">
+        <item quantity="one">Supprime aussi %1$s étape qui ouvre l’un de ses sous-arbres dans un autre de tes parcours</item>
+        <item quantity="many">Supprime aussi %1$s d’étapes qui ouvrent ce parcours ou ses sous-arbres dans un autre de tes parcours</item>
+        <item quantity="other">Supprime aussi %1$s étapes qui ouvrent ce parcours ou ses sous-arbres dans un autre de tes parcours</item>
+    </plurals>
+    <string name="also_in_more">Supprime aussi %1$s, dans %2$s, %3$s et %4$s</string>
+    <plurals name="also_in_more_more">
+        <item quantity="one">%1$s autre parcours</item>
+        <item quantity="many">%1$s d’autres parcours</item>
+        <item quantity="other">%1$s autres parcours</item>
+    </plurals>
+    <plurals name="also_in_more_steps">
+        <item quantity="one">%1$s étape qui l’ouvre</item>
+        <item quantity="many">%1$s d’étapes qui l’ouvrent</item>
+        <item quantity="other">%1$s étapes qui l’ouvrent</item>
+    </plurals>
+    <string name="also_in_more_deep">Supprime aussi %1$s, dans %2$s, %3$s et %4$s</string>
+    <plurals name="also_in_more_deep_more">
+        <item quantity="one">%1$s autre parcours</item>
+        <item quantity="many">%1$s d’autres parcours</item>
+        <item quantity="other">%1$s autres parcours</item>
+    </plurals>
+    <plurals name="also_in_more_deep_steps">
+        <item quantity="one">%1$s étape qui ouvre l’un de ses sous-arbres</item>
+        <item quantity="many">%1$s d’étapes qui ouvrent ce parcours ou ses sous-arbres</item>
+        <item quantity="other">%1$s étapes qui ouvrent ce parcours ou ses sous-arbres</item>
+    </plurals>
+    <plurals name="also_in_one">
+        <item quantity="one">Supprime aussi %1$s étape qui l’ouvre dans %2$s</item>
+        <item quantity="many">Supprime aussi %1$s d’étapes qui l’ouvrent dans %2$s</item>
+        <item quantity="other">Supprime aussi %1$s étapes qui l’ouvrent dans %2$s</item>
+    </plurals>
+    <plurals name="also_in_one_deep">
+        <item quantity="one">Supprime aussi %1$s étape qui ouvre l’un de ses sous-arbres dans %2$s</item>
+        <item quantity="many">Supprime aussi %1$s d’étapes qui ouvrent ce parcours ou ses sous-arbres dans %2$s</item>
+        <item quantity="other">Supprime aussi %1$s étapes qui ouvrent ce parcours ou ses sous-arbres dans %2$s</item>
+    </plurals>
+    <plurals name="also_in_two">
+        <item quantity="one">Supprime aussi %1$s étape qui l’ouvre, dans %2$s et %3$s</item>
+        <item quantity="many">Supprime aussi %1$s d’étapes qui l’ouvrent, dans %2$s et %3$s</item>
+        <item quantity="other">Supprime aussi %1$s étapes qui l’ouvrent, dans %2$s et %3$s</item>
+    </plurals>
+    <plurals name="also_in_two_deep">
+        <item quantity="one">Supprime aussi %1$s étape qui ouvre l’un de ses sous-arbres, dans %2$s et %3$s</item>
+        <item quantity="many">Supprime aussi %1$s d’étapes qui ouvrent ce parcours ou ses sous-arbres, dans %2$s et %3$s</item>
+        <item quantity="other">Supprime aussi %1$s étapes qui ouvrent ce parcours ou ses sous-arbres, dans %2$s et %3$s</item>
+    </plurals>
+    <string name="also_in_unnamed">Supprime aussi %1$s dans %2$s</string>
+    <plurals name="also_in_unnamed_roadmaps">
+        <item quantity="one">%1$s de tes autres parcours</item>
+        <item quantity="many">%1$s de tes autres parcours</item>
+        <item quantity="other">%1$s de tes autres parcours</item>
+    </plurals>
+    <plurals name="also_in_unnamed_steps">
+        <item quantity="one">%1$s étape qui l’ouvre</item>
+        <item quantity="many">%1$s d’étapes qui l’ouvrent</item>
+        <item quantity="other">%1$s étapes qui l’ouvrent</item>
+    </plurals>
+    <string name="also_in_unnamed_deep">Supprime aussi %1$s dans %2$s</string>
+    <plurals name="also_in_unnamed_deep_roadmaps">
+        <item quantity="one">%1$s de tes autres parcours</item>
+        <item quantity="many">%1$s de tes autres parcours</item>
+        <item quantity="other">%1$s de tes autres parcours</item>
+    </plurals>
+    <plurals name="also_in_unnamed_deep_steps">
+        <item quantity="one">%1$s étape qui ouvre l’un de ses sous-arbres</item>
+        <item quantity="many">%1$s d’étapes qui ouvrent ce parcours ou ses sous-arbres</item>
+        <item quantity="other">%1$s étapes qui ouvrent ce parcours ou ses sous-arbres</item>
+    </plurals>
+    <string name="also_one">Supprime aussi l’étape qui l’ouvre dans %1$s</string>
+    <string name="also_one_deep">Supprime aussi l’étape qui ouvre l’un de ses sous-arbres dans %1$s</string>
+    <plurals name="and_more">
+        <item quantity="one">Et %1$s de plus.</item>
+        <item quantity="many">Et %1$s de plus.</item>
+        <item quantity="other">Et %1$s de plus.</item>
+    </plurals>
+    <string name="ask_coach">Demander à Coach</string>
+    <string name="branches">Branches</string>
+    <string name="brick">Brique</string>
+    <string name="leave_it">Annuler</string>
+    <string name="deletion_is_final">C’est irréversible.</string>
+    <string name="clear_plan">Effacer</string>
+    <string name="complete">Terminer</string>
+    <string name="copy_on_device_unread">La copie sur cet appareil n’a pas pu être lue.</string>
+    <string name="copy_on_phone_unread">La copie sur ce téléphone n’a pas pu être lue.</string>
+    <plurals name="count_of_kinds">
+        <item quantity="one">%1$s type</item>
+        <item quantity="many">%1$s de types</item>
+        <item quantity="other">%1$s types</item>
+    </plurals>
+    <plurals name="count_of_links">
+        <item quantity="one">%1$s lien</item>
+        <item quantity="many">%1$s de liens</item>
+        <item quantity="other">%1$s liens</item>
+    </plurals>
+    <plurals name="count_of_steps">
+        <item quantity="one">%1$s étape</item>
+        <item quantity="many">%1$s d’étapes</item>
+        <item quantity="other">%1$s étapes</item>
+    </plurals>
+    <plurals name="count_of_subtasks">
+        <item quantity="one">%1$s sous-tâche</item>
+        <item quantity="many">%1$s de sous-tâches</item>
+        <item quantity="other">%1$s sous-tâches</item>
+    </plurals>
+    <string name="create">Créer</string>
+    <string name="create_alone_plants_one_step">Créer seul plante une étape, du même nom que le parcours.</string>
+    <string name="delete">Supprimer</string>
+    <string name="delete_question">Supprimer %1$s ?</string>
+    <string name="delete_roadmap">Supprimer le parcours</string>
+    <string name="delete_step">Supprimer l’étape</string>
+    <plurals name="delete_steps">
+        <item quantity="one">Supprimer %1$s étape</item>
+        <item quantity="many">Supprimer %1$s d’étapes</item>
+        <item quantity="other">Supprimer %1$s étapes</item>
+    </plurals>
+    <plurals name="delete_steps_question">
+        <item quantity="one">Supprimer %1$s étape ?</item>
+        <item quantity="many">Supprimer %1$s d’étapes ?</item>
+        <item quantity="other">Supprimer %1$s étapes ?</item>
+    </plurals>
+    <string name="description">Description</string>
+    <string name="deselect_all">Tout désélectionner</string>
+    <string name="discard_draft">Abandonner</string>
+    <string name="discard_draft_question">Abandonner le brouillon ?</string>
+    <string name="discard_step">Abandonner l’étape</string>
+    <string name="discard_step_question">Abandonner l’étape ?</string>
+    <string name="steps_done">Terminé</string>
+    <string name="done_of_total">terminées : %1$s sur %2$s</string>
+    <string name="edit_step">Modifier</string>
+    <string name="file_not_opened">Impossible d’ouvrir le fichier.</string>
+    <string name="file_not_read">Impossible de lire « %1$s ».</string>
+    <string name="file_too_large">« %1$s » est trop volumineux pour être lu.</string>
+    <string name="find">Rechercher</string>
+    <string name="find_a_roadmap">Trouver un parcours</string>
+    <string name="find_a_step">Trouver une étape</string>
+    <string name="first_steps">Premières étapes</string>
+    <string name="fit">Ajuster</string>
+    <string name="gold">Or</string>
+    <string name="graph">Graphe</string>
+    <string name="it_goes">Supprime aussi : %1$s.</string>
+    <string name="keep_writing">Continuer à modifier</string>
+    <string name="keeps_one_starting_step">Un parcours garde une étape de départ</string>
+    <string name="lands_in_locked">Arrive dans Verrouillé · Nécessite %1$s</string>
+    <plurals name="lands_in_locked_after">
+        <item quantity="one">Arrive dans Verrouillé · Nécessite %1$s étape</item>
+        <item quantity="many">Arrive dans Verrouillé · Nécessite %1$s d’étapes</item>
+        <item quantity="other">Arrive dans Verrouillé · Nécessite %1$s étapes</item>
+    </plurals>
+    <string name="lands_in_up_next">Arrive dans À faire</string>
+    <string name="left_another_one">Dans un autre de tes parcours, l’étape qui l’ouvre affichera « Introuvable ».</string>
+    <string name="left_another_one_deep">Dans un autre de tes parcours, l’étape qui ouvre l’un de ses sous-arbres affichera « Introuvable ».</string>
+    <plurals name="left_in_another">
+        <item quantity="one">Dans un autre de tes parcours, %1$s étape qui l’ouvre affichera « Introuvable ».</item>
+        <item quantity="many">Dans un autre de tes parcours, %1$s d’étapes qui l’ouvrent afficheront « Introuvable ».</item>
+        <item quantity="other">Dans un autre de tes parcours, %1$s étapes qui l’ouvrent afficheront « Introuvable ».</item>
+    </plurals>
+    <plurals name="left_in_another_deep">
+        <item quantity="one">Dans un autre de tes parcours, %1$s étape qui ouvre l’un de ses sous-arbres affichera « Introuvable ».</item>
+        <item quantity="many">Dans un autre de tes parcours, %1$s d’étapes qui ouvrent ce sous-arbre ou ses sous-arbres afficheront « Introuvable ».</item>
+        <item quantity="other">Dans un autre de tes parcours, %1$s étapes qui ouvrent ce sous-arbre ou ses sous-arbres afficheront « Introuvable ».</item>
+    </plurals>
+    <string name="left_in_more">Dans %2$s, %3$s et %4$s, %1$s « Introuvable ».</string>
+    <plurals name="left_in_more_more">
+        <item quantity="one">%1$s autre parcours</item>
+        <item quantity="many">%1$s d’autres parcours</item>
+        <item quantity="other">%1$s autres parcours</item>
+    </plurals>
+    <plurals name="left_in_more_steps">
+        <item quantity="one">%1$s étape qui l’ouvre affichera</item>
+        <item quantity="many">%1$s d’étapes qui l’ouvrent afficheront</item>
+        <item quantity="other">%1$s étapes qui l’ouvrent afficheront</item>
+    </plurals>
+    <string name="left_in_more_deep">Dans %2$s, %3$s et %4$s, %1$s « Introuvable ».</string>
+    <plurals name="left_in_more_deep_more">
+        <item quantity="one">%1$s autre parcours</item>
+        <item quantity="many">%1$s d’autres parcours</item>
+        <item quantity="other">%1$s autres parcours</item>
+    </plurals>
+    <plurals name="left_in_more_deep_steps">
+        <item quantity="one">%1$s étape qui ouvre l’un de ses sous-arbres affichera</item>
+        <item quantity="many">%1$s d’étapes qui ouvrent ce sous-arbre ou ses sous-arbres afficheront</item>
+        <item quantity="other">%1$s étapes qui ouvrent ce sous-arbre ou ses sous-arbres afficheront</item>
+    </plurals>
+    <plurals name="left_in_one">
+        <item quantity="one">Dans %2$s, %1$s étape qui l’ouvre affichera « Introuvable ».</item>
+        <item quantity="many">Dans %2$s, %1$s d’étapes qui l’ouvrent afficheront « Introuvable ».</item>
+        <item quantity="other">Dans %2$s, %1$s étapes qui l’ouvrent afficheront « Introuvable ».</item>
+    </plurals>
+    <plurals name="left_in_one_deep">
+        <item quantity="one">Dans %2$s, %1$s étape qui ouvre l’un de ses sous-arbres affichera « Introuvable ».</item>
+        <item quantity="many">Dans %2$s, %1$s d’étapes qui ouvrent ce sous-arbre ou ses sous-arbres afficheront « Introuvable ».</item>
+        <item quantity="other">Dans %2$s, %1$s étapes qui ouvrent ce sous-arbre ou ses sous-arbres afficheront « Introuvable ».</item>
+    </plurals>
+    <plurals name="left_in_two">
+        <item quantity="one">Dans %2$s et %3$s, %1$s étape qui l’ouvre affichera « Introuvable ».</item>
+        <item quantity="many">Dans %2$s et %3$s, %1$s d’étapes qui l’ouvrent afficheront « Introuvable ».</item>
+        <item quantity="other">Dans %2$s et %3$s, %1$s étapes qui l’ouvrent afficheront « Introuvable ».</item>
+    </plurals>
+    <plurals name="left_in_two_deep">
+        <item quantity="one">Dans %2$s et %3$s, %1$s étape qui ouvre l’un de ses sous-arbres affichera « Introuvable ».</item>
+        <item quantity="many">Dans %2$s et %3$s, %1$s d’étapes qui ouvrent ce sous-arbre ou ses sous-arbres afficheront « Introuvable ».</item>
+        <item quantity="other">Dans %2$s et %3$s, %1$s étapes qui ouvrent ce sous-arbre ou ses sous-arbres afficheront « Introuvable ».</item>
+    </plurals>
+    <string name="left_in_unnamed">Dans %2$s, %1$s « Introuvable ».</string>
+    <plurals name="left_in_unnamed_roadmaps">
+        <item quantity="one">%1$s de tes autres parcours</item>
+        <item quantity="many">%1$s de tes autres parcours</item>
+        <item quantity="other">%1$s de tes autres parcours</item>
+    </plurals>
+    <plurals name="left_in_unnamed_steps">
+        <item quantity="one">%1$s étape qui l’ouvre affichera</item>
+        <item quantity="many">%1$s d’étapes qui l’ouvrent afficheront</item>
+        <item quantity="other">%1$s étapes qui l’ouvrent afficheront</item>
+    </plurals>
+    <string name="left_in_unnamed_deep">Dans %2$s, %1$s « Introuvable ».</string>
+    <plurals name="left_in_unnamed_deep_roadmaps">
+        <item quantity="one">%1$s de tes autres parcours</item>
+        <item quantity="many">%1$s de tes autres parcours</item>
+        <item quantity="other">%1$s de tes autres parcours</item>
+    </plurals>
+    <plurals name="left_in_unnamed_deep_steps">
+        <item quantity="one">%1$s étape qui ouvre l’un de ses sous-arbres affichera</item>
+        <item quantity="many">%1$s d’étapes qui ouvrent ce sous-arbre ou ses sous-arbres afficheront</item>
+        <item quantity="other">%1$s étapes qui ouvrent ce sous-arbre ou ses sous-arbres afficheront</item>
+    </plurals>
+    <string name="left_one">Dans %1$s, l’étape qui l’ouvre affichera « Introuvable ».</string>
+    <string name="left_one_deep">Dans %1$s, l’étape qui ouvre l’un de ses sous-arbres affichera « Introuvable ».</string>
+    <string name="lines_kept_as_notes">Lignes gardées comme notes</string>
+    <string name="locked">Verrouillé</string>
+    <string name="loops_back">Boucle</string>
+    <string name="open_menu">Ouvrir le menu</string>
+    <string name="name_this_step">Nomme cette étape</string>
+    <string name="name_your_roadmap">Nomme ton parcours</string>
+    <string name="needs_a_connection">Nécessite une connexion</string>
+    <string name="new_roadmap">Nouveau parcours</string>
+    <string name="new_step">Nouvelle étape</string>
+    <string name="new_step_named">Nouvelle étape « %1$s »</string>
+    <string name="next_steps">Ensuite</string>
+    <string name="no_roadmaps_match">Aucun parcours ne correspond à « %1$s »</string>
+    <string name="no_roadmaps_yet">Aucun parcours pour l’instant</string>
+    <string name="no_steps_match">Aucune étape ne correspond à « %1$s »</string>
+    <string name="no_steps_yet">Aucune étape pour l’instant</string>
+    <string name="no_text_to_paste">Aucun texte à coller</string>
+    <string name="not_found">Introuvable</string>
+    <string name="not_saved">Ça n’a pas pu être enregistré. Réessaie.</string>
+    <string name="its_note">note</string>
+    <string name="of_total">%1$s sur %2$s</string>
+    <string name="olive">Olive</string>
+    <string name="open">Ouvrir</string>
+    <string name="open_in_graph">Ouvrir dans le graphe</string>
+    <string name="open_roadmap">Ouvrir le parcours</string>
+    <string name="paste_steps">Coller des étapes</string>
+    <string name="pasted_plan">Plan collé</string>
+    <string name="plum">Prune</string>
+    <string name="recolor">Recolorer</string>
+    <string name="reset">Réinitialiser</string>
+    <string name="roadmap_at_its_limit">Ce parcours a atteint sa limite.</string>
+    <string name="roadmap_changed_elsewhere">Ce parcours a changé ailleurs.</string>
+    <string name="roadmap_details">Détails du parcours</string>
+    <string name="roadmap_goes_with_them">Le parcours %1$s est aussi supprimé.</string>
+    <string name="roadmap_not_loaded">Impossible de charger ce parcours</string>
+    <string name="roadmap_not_on_device">Ce parcours n’est pas sur cet appareil.</string>
+    <string name="roadmap_not_on_phone">Ce parcours n’est pas sur ce téléphone.</string>
+    <plurals name="roadmaps_go_with_them">
+        <item quantity="one">Supprime aussi %1$s parcours.</item>
+        <item quantity="many">Supprime aussi %1$s de parcours.</item>
+        <item quantity="other">Supprime aussi %1$s parcours.</item>
+    </plurals>
+    <string name="select">Sélectionner</string>
+    <string name="select_all">Tout sélectionner</string>
+    <string name="select_steps">Sélectionner des étapes</string>
+    <plurals name="selected">
+        <item quantity="one">%1$s sélectionnée</item>
+        <item quantity="many">%1$s sélectionnées</item>
+        <item quantity="other">%1$s sélectionnées</item>
+    </plurals>
+    <plurals name="set_aside">
+        <item quantity="one">%1$s mise de côté</item>
+        <item quantity="many">%1$s mises de côté</item>
+        <item quantity="other">%1$s mises de côté</item>
+    </plurals>
+    <string name="show_all">Tout afficher</string>
+    <string name="show_board">Afficher le tableau</string>
+    <string name="sky">Ciel</string>
+    <string name="start_from">Partir de</string>
+    <string name="steps">Étapes</string>
+    <string name="steps_cannot_be_added">Ces étapes ne peuvent pas être ajoutées.</string>
+    <string name="still_syncing">Synchronisation en cours</string>
+    <string name="subtree">sous-arbre</string>
+    <string name="terracotta">Terre cuite</string>
+    <string name="board_lists_every_step">Le tableau liste chaque étape.</string>
+    <string name="they_go">Supprime aussi : %1$s.</string>
+    <string name="title_and_counts">%1$s · %2$s sur %3$s</string>
+    <string name="title_and_no_steps">%1$s · Aucune étape</string>
+    <plurals name="to_go">
+        <item quantity="one">encore %1$s</item>
+        <item quantity="many">encore %1$s</item>
+        <item quantity="other">encore %1$s</item>
+    </plurals>
+    <string name="today">Aujourd’hui</string>
+    <string name="unlocks">Débloque %1$s</string>
+    <string name="unlocks_and_more">Débloque %1$s +%2$s</string>
+    <string name="unsaved_words_go">Ton texte non enregistré est aussi supprimé.</string>
+    <string name="untitled_roadmap">Parcours sans titre</string>
+    <string name="untitled_step">Étape sans titre</string>
+    <string name="up_next">À faire</string>
+    <plurals name="count_up_next">
+        <item quantity="one">%1$s à faire</item>
+        <item quantity="many">%1$s à faire</item>
+        <item quantity="other">%1$s à faire</item>
+    </plurals>
+    <string name="yesterday">Hier</string>
+    <string name="your_first_step">Ta première étape</string>
+    <string name="added">Ajouté</string>
+    <string name="changed_to_elsewhere">C’est maintenant « %1$s ». Enregistre encore pour garder ton texte.</string>
+    <plurals name="come_after_this">
+        <item quantity="one">%1$s vient après celle-ci</item>
+        <item quantity="many">%1$s viennent après celle-ci</item>
+        <item quantity="other">%1$s viennent après celle-ci</item>
+    </plurals>
+    <plurals name="come_before_this">
+        <item quantity="one">%1$s vient avant celle-ci</item>
+        <item quantity="many">%1$s viennent avant celle-ci</item>
+        <item quantity="other">%1$s viennent avant celle-ci</item>
+    </plurals>
+    <string name="completed">Terminée</string>
+    <string name="delete_note">Supprimer la note</string>
+    <string name="delete_note_question">Supprimer cette note ?</string>
+    <string name="details">Détails</string>
+    <string name="let_changes_go">Abandonner les modifications</string>
+    <string name="let_changes_go_question">Abandonner les modifications ?</string>
+    <string name="edit_details">Modifier les détails</string>
+    <string name="fold_steps">Afficher moins</string>
+    <string name="history">Historique</string>
+    <string name="kind">Type</string>
+    <string name="link_address">URL</string>
+    <string name="link_title">Titre</string>
+    <string name="links">Liens</string>
+    <string name="make_a_link">Transformer en lien</string>
+    <string name="make_a_note">Transformer en note</string>
+    <string name="more">Plus</string>
+    <plurals name="more_steps">
+        <item quantity="one">%1$s de plus</item>
+        <item quantity="many">%1$s de plus</item>
+        <item quantity="other">%1$s de plus</item>
+    </plurals>
+    <string name="name">Nom</string>
+    <string name="needs">Nécessite %1$s</string>
+    <plurals name="needs_steps">
+        <item quantity="one">Nécessite %1$s étape</item>
+        <item quantity="many">Nécessite %1$s d’étapes</item>
+        <item quantity="other">Nécessite %1$s étapes</item>
+    </plurals>
+    <string name="new_link">Nouveau lien</string>
+    <string name="new_subtask">Nouvelle sous-tâche</string>
+    <string name="no_address">Ce n’est pas une adresse web.</string>
+    <string name="none">Aucun</string>
+    <string name="step_note">Note</string>
+    <string name="nothing_opens_link">Aucune app ici n’ouvre ce lien.</string>
+    <string name="only_you">Toi uniquement</string>
+    <string name="opened">A débloqué %1$s</string>
+    <plurals name="opened_steps">
+        <item quantity="one">A débloqué %1$s étape</item>
+        <item quantity="many">A débloqué %1$s d’étapes</item>
+        <item quantity="other">A débloqué %1$s étapes</item>
+    </plurals>
+    <string name="opens">Débloque</string>
+    <string name="rename">Renommer</string>
+    <string name="requires">Nécessite</string>
+    <plurals name="returns_to_locked">
+        <item quantity="one">Remet %1$s étape dans Verrouillé</item>
+        <item quantity="many">Remet %1$s d’étapes dans Verrouillé</item>
+        <item quantity="other">Remet %1$s étapes dans Verrouillé</item>
+    </plurals>
+    <string name="save_words">Enregistrer</string>
+    <string name="step_deleted_elsewhere">L’étape a été supprimée ailleurs.</string>
+    <plurals name="unlocks_steps">
+        <item quantity="one">Débloque %1$s étape</item>
+        <item quantity="many">Débloque %1$s d’étapes</item>
+        <item quantity="other">Débloque %1$s étapes</item>
+    </plurals>
+    <string name="words_not_saved">Impossible d’enregistrer. Ton texte est toujours là.</string>
+    <string name="add_guide">Ajouter un guide</string>
+    <string name="add_kind">Ajouter un type</string>
+    <plurals name="characters_left">
+        <item quantity="one">encore %1$s</item>
+        <item quantity="many">encore %1$s</item>
+        <item quantity="other">encore %1$s</item>
+    </plurals>
+    <plurals name="characters_over">
+        <item quantity="one">%1$s de trop</item>
+        <item quantity="many">%1$s de trop</item>
+        <item quantity="other">%1$s de trop</item>
+    </plurals>
+    <string name="color">Couleur</string>
+    <string name="delete_kind">Supprimer le type</string>
+    <string name="edit_guide">Modifier</string>
+    <string name="edit_kinds">Modifier les types…</string>
+    <string name="edit_kinds_list">Modifier</string>
+    <string name="export">Exporter</string>
+    <string name="file_not_saved">Impossible d’enregistrer le fichier.</string>
+    <string name="from_above">%1$s · hérité</string>
+    <string name="guide">Guide</string>
+    <string name="guides">Guides</string>
+    <plurals name="guides_and_from_above">
+        <item quantity="one">Guides, +%1$s hérité</item>
+        <item quantity="many">Guides, +%1$s hérités</item>
+        <item quantity="other">Guides, +%1$s hérités</item>
+    </plurals>
+    <string name="in_use">Utilisée</string>
+    <string name="in_use_by">Utilisée par %1$s</string>
+    <string name="kinds">Types</string>
+    <string name="newest_first">Plus récentes d’abord</string>
+    <string name="no_guide_yet">Aucun guide pour l’instant</string>
+    <string name="oldest_first">Plus anciennes d’abord</string>
+    <string name="order">Ordre</string>
+    <string name="roadmap_order">Ordre du parcours</string>
+    <string name="stop_editing">OK</string>
+    <string name="up_to_six_kinds">Un parcours compte au plus six types.</string>
+    <string name="what_belongs_here">Qu’est-ce qui va ici ?</string>
+    <string name="working_toward">Quel est ton objectif ?</string>
+    <string name="worn_kinds_stay">Un type porté par des étapes ne peut pas être retiré.</string>
+    <string name="choice_not_saved">Ton choix n’a pas pu être enregistré. Réessaie.</string>
+    <string name="choose_roadmap">Choisir un parcours</string>
+    <string name="empty_is_not_done">Un parcours sans étape n’est pas terminé. Ajoute sa première étape.</string>
+    <string name="holds_this_roadmap">Contient ce parcours</string>
+    <string name="home_title_and_counts">%1$s › %2$s · %3$s sur %4$s</string>
+    <string name="is_this_roadmap">Ce parcours</string>
+    <string name="mark_set_aside">Ta marque Terminé est mise de côté tant qu’elle ouvre un parcours.</string>
+    <plurals name="mark_set_aside_relocks">
+        <item quantity="one">Ta marque Terminé est mise de côté tant qu’elle ouvre un parcours, donc %1$s étape se verrouille de nouveau.</item>
+        <item quantity="many">Ta marque Terminé est mise de côté tant qu’elle ouvre un parcours, donc %1$s d’étapes se verrouillent de nouveau.</item>
+        <item quantity="other">Ta marque Terminé est mise de côté tant qu’elle ouvre un parcours, donc %1$s étapes se verrouillent de nouveau.</item>
+    </plurals>
+    <string name="never_completes">Une boucle avec %1$s : elle ne se termine jamais. Détache l’un des deux côtés.</string>
+    <string name="no_other_roadmaps">Tu n’as pas encore d’autre parcours.</string>
+    <string name="open_subtree">Ouvrir le sous-arbre</string>
+    <string name="opened_not_found">Ce parcours est introuvable. Choisis-en un autre, ou détache-le.</string>
+    <string name="opened_roadmap">Parcours</string>
+    <string name="opens_this_roadmap">Ouvre ce parcours</string>
+    <string name="stays_and_is_ordinary">%1$s reste. Cette étape redevient ordinaire.</string>
+    <string name="access_ended">L’accès en modification a pris fin.</string>
+    <string name="copy_change">Copier</string>
+    <string name="deleted_elsewhere">Le parcours a été supprimé ailleurs.</string>
+    <string name="discard_change">Abandonner</string>
+    <string name="discard_all">Tout abandonner</string>
+    <plurals name="discard_set_aside_question">
+        <item quantity="one">Abandonner %1$s modification ?</item>
+        <item quantity="many">Abandonner %1$s de modifications ?</item>
+        <item quantity="other">Abandonner %1$s modifications ?</item>
+    </plurals>
+    <string name="guide_edited">Guide modifié</string>
+    <string name="kind_edited">Type modifié</string>
+    <string name="link_edited">Lien modifié</string>
+    <string name="new_kind">Nouveau type</string>
+    <string name="note_edited">Note modifiée</string>
+    <string name="combined_note_too_long">La note combinée est trop longue.</string>
+    <string name="reached_its_limit">Le parcours a atteint sa limite.</string>
+    <string name="one_removed_from_device">Ce contenu est supprimé de cet appareil.</string>
+    <string name="one_removed_from_phone">Ce contenu est supprimé de ce téléphone.</string>
+    <string name="removed_from_device">Ce contenu est supprimé de cet appareil.</string>
+    <string name="removed_from_phone">Ce contenu est supprimé de ce téléphone.</string>
+    <string name="roadmap_renamed">Parcours renommé</string>
+    <string name="set_aside_title">Mises de côté</string>
+    <string name="step_edited">Étape modifiée</string>
+    <string name="subtask_edited">Sous-tâche modifiée</string>
+</resources>

@@ -376,7 +376,8 @@ impl StepId {
     pub const FALLBACK: &str = "step";
     pub const SLUG_MAX_CHARS: usize = 40;
 
-    pub fn derived(label: &str, ordinal: usize) -> StepId {
+    // The ASCII letters and digits of a label, with one `-` for whatever stands between them; none where it has neither.
+    pub fn slug(label: &str) -> Option<String> {
         let mut slug = String::new();
         for byte in label.bytes() {
             if slug.len() == StepId::SLUG_MAX_CHARS {
@@ -392,11 +393,12 @@ impl StepId {
         }
 
         let slug = slug.trim_end_matches('-');
-        let base = if slug.is_empty() {
-            StepId::FALLBACK
-        } else {
-            slug
-        };
+        (!slug.is_empty()).then(|| slug.to_owned())
+    }
+
+    pub fn derived(label: &str, ordinal: usize) -> StepId {
+        let slug = StepId::slug(label);
+        let base = slug.as_deref().unwrap_or(StepId::FALLBACK);
         if ordinal < 2 {
             return StepId(base.into());
         }

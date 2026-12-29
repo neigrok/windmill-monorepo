@@ -1,0 +1,407 @@
+package works.windmill.app
+
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import works.windmill.roadmap.Roadmap
+import works.windmill.roadmap.kept.AsideGroup
+import works.windmill.roadmap.kept.Awaits
+import works.windmill.roadmap.kept.BoardQuery
+import works.windmill.roadmap.kept.Choice
+import works.windmill.roadmap.kept.Chosen
+import works.windmill.roadmap.kept.Deletion
+import works.windmill.roadmap.kept.Ended
+import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.Limits
+import works.windmill.roadmap.kept.Listing
+import works.windmill.roadmap.kept.NewRoadmap
+import works.windmill.roadmap.kept.NewStep
+import works.windmill.roadmap.kept.OpenRoadmap
+import works.windmill.roadmap.kept.Opening
+import works.windmill.roadmap.kept.Plan
+import works.windmill.roadmap.kept.Refusal
+import works.windmill.roadmap.kept.RoadmapChange
+import works.windmill.roadmap.kept.RoadmapStore
+import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.StepChange
+import works.windmill.roadmap.kept.StepPage
+import works.windmill.roadmap.kept.StepWords
+import works.windmill.roadmap.kept.TypedAddress
+import works.windmill.roadmap.kept.Roadmaps
+
+// Where the roadmaps are kept.
+interface RoadmapShelf {
+    val limits: Limits
+
+    // None where it could not be read.
+    suspend fun list(): ListMoment?
+
+    suspend fun open(roadmap: String): Asked
+
+    suspend fun keepLast(roadmap: String)
+
+    suspend fun address(typed: String): TypedAddress?
+
+    // None where the text holds nothing.
+    suspend fun readPlan(text: String): Plan?
+}
+
+// The list of the roadmaps as it stood when it was read.
+interface ListMoment {
+    val listed: List<Listing>
+    val first: String?
+    val awaits: Awaits?
+    val setAside: List<AsideGroup>
+
+    fun find(words: String): List<Listing>
+
+    suspend fun newRoadmapId(): String?
+
+    suspend fun create(roadmap: NewRoadmap): RoadmapEnd<Unit>
+
+    suspend fun deletion(roadmap: String): Ended<Deletion.OfRoadmap>
+
+    suspend fun delete(roadmap: String): RoadmapEnd<Unit>
+
+    suspend fun discard(changes: Set<String>): RoadmapEnd<Unit>
+}
+
+sealed interface Asked {
+    data class Read(val moment: RoadmapMoment) : Asked
+
+    data class OnItsWay(val awaits: Awaits) : Asked
+
+    data object Unread : Asked
+
+    data object Gone : Asked
+}
+
+// One roadmap as it stood when it was read. After a write another one is read.
+interface RoadmapMoment {
+    val roadmap: OpenRoadmap
+
+    suspend fun newStepId(): String?
+
+    suspend fun holds(step: String): Boolean
+
+    suspend fun isDone(step: String): Boolean
+
+    // The steps that completing this one unlocks.
+    suspend fun unlocks(step: String): Set<String>
+
+    // The first one first.
+    suspend fun stepsSince(earlier: RoadmapMoment): List<String>
+
+    // Answers what completing it has unlocked.
+    suspend fun mark(step: String, isDone: Boolean): RoadmapEnd<Set<String>>
+
+    suspend fun create(step: NewStep): RoadmapEnd<Unit>
+
+    suspend fun recolour(steps: Set<String>, hue: Hue): RoadmapEnd<Unit>
+
+    suspend fun keep(step: String, words: StepWords): RoadmapEnd<Unit>
+
+    suspend fun save(step: String, saved: StepWords, left: StepWords): RoadmapEnd<Unit>
+
+    suspend fun change(step: String, change: StepChange): RoadmapEnd<Unit>
+
+    suspend fun deletionOfStep(step: String): Ended<Deletion>
+
+    suspend fun deletionOfSteps(chosen: Chosen): Ended<Deletion>
+
+    suspend fun delete(steps: Set<String>): RoadmapEnd<Unit>
+
+    // The ids that a choice made on a Board stands for.
+    suspend fun steps(chosen: Chosen): Set<String>
+
+    suspend fun change(change: RoadmapChange): RoadmapEnd<Unit>
+
+    suspend fun readPlan(text: String): Plan?
+
+    suspend fun add(plan: Plan): RoadmapEnd<List<String>>
+}
+
+sealed interface RoadmapEnd<out T> {
+    data class Done<T>(val made: T) : RoadmapEnd<T>
+
+    data class Refused(val why: Refusal) : RoadmapEnd<Nothing>
+
+    data object NotWritten : RoadmapEnd<Nothing>
+
+    data object NotKnown : RoadmapEnd<Nothing>
+}
+
+// The roadmaps while the app lives. The one that is open is read anew after each write to it, and the list only once it is
+// looked at, since that reads every roadmap there is.
+class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: CoroutineScope) : RoadmapStore {
+    private var moment by mutableStateOf<Moment?>(null)
+    private var isListBehind = false
+
+    // Two steps may be ticked off at once, and the second stands on what the first has left.
+    private val writing = Mutex()
+    private val work = RoadmapWork(this, scope)
+
+    // None until the roadmaps are read for the first time.
+    val roadmap: Roadmap? by derivedStateOf { moment?.let { Roadmap(it, work) } }
+
+    // They could not be read, and nothing of them is there to show.
+    var isShut by mutableStateOf(false)
+        private set
+
+    // A person has come to the roadmaps, or asks for them once more. What was read stands until something changes it.
+    fun look() {
+        if (moment != null) return
+
+        scope.launch { isShut = !readList() }
+    }
+
+    // The store has changed by itself. The list and the roadmap that is open are read anew together, where anybody has
+    // come to them yet.
+    suspend fun readAgain() {
+        if (moment == null) return
+
+        writing.withLock { if (!readList(keepsRead = false)) moveOn() }
+    }
+
+    override val limits get() = shelf.limits
+
+    override suspend fun newRoadmapId() = moment?.list?.newRoadmapId()
+
+    override suspend fun newStepId(roadmap: String) = opened(roadmap)?.newStepId()
+
+    // The Board of the one that is opened comes first, and the list after it.
+    override suspend fun remember(roadmap: String) {
+        shelf.keepLast(roadmap)
+        moment?.asked(roadmap)
+        refreshList()
+    }
+
+    override suspend fun refreshList() {
+        if (isListBehind) readList()
+    }
+
+    override suspend fun mark(roadmap: String, step: String, isDone: Boolean) = write(
+        roadmap,
+        { it.mark(step, isDone) },
+        made = { before, now ->
+            when {
+                now.isDone(step) != isDone -> null
+                isDone -> before.unlocks(step)
+                else -> emptySet()
+            }
+        },
+    )
+
+    override suspend fun create(step: NewStep) =
+        change(step.roadmap, { it.create(step) }, { it.holds(step.id) })
+
+    override suspend fun recolour(roadmap: String, chosen: Chosen, hue: Hue): Ended<Unit> {
+        val steps = opened(roadmap)?.steps(chosen).orEmpty()
+
+        return change(roadmap, { it.recolour(steps, hue) }) { now ->
+            val found = now.found(steps)
+            found.count == 0 || found.kind?.hue == hue
+        }
+    }
+
+    // Nothing that is shown changes with it, so nothing is read anew.
+    override suspend fun keep(roadmap: String, step: String, words: StepWords): Ended<Unit> = writing.withLock {
+        asked(roadmap) { now ->
+            when (val end = now.keep(step, words)) {
+                is RoadmapEnd.Done -> Ended.Made(Unit)
+                is RoadmapEnd.Refused -> Ended.Refused(end.why)
+                RoadmapEnd.NotWritten, RoadmapEnd.NotKnown -> Ended.NotWritten
+            }
+        }
+    }
+
+    // The words are kept first: what is not kept any more afterwards has been saved, where no answer says so. Some of a save
+    // may be written and some not, so it is read anew however it ends.
+    override suspend fun save(roadmap: String, step: String, saved: StepWords, left: StepWords): Ended<StepPage?> {
+        val ended = change(
+            roadmap,
+            { now ->
+                when (val kept = now.keep(step, saved.with(left))) {
+                    is RoadmapEnd.Done -> now.save(step, saved, left)
+                    is RoadmapEnd.Refused, RoadmapEnd.NotWritten -> kept
+                    // Without them there is nothing to tell by.
+                    RoadmapEnd.NotKnown -> RoadmapEnd.NotWritten
+                }
+            },
+            stands = { now -> now.roadmap.page(step)?.unsaved == left },
+        )
+
+        return when (ended) {
+            is Ended.Made -> Ended.Made(opened(roadmap)?.roadmap?.page(step))
+            is Ended.Refused -> ended.also { moveOn() }
+            Ended.NotWritten -> Ended.NotWritten.also { moveOn() }
+        }
+    }
+
+    override suspend fun change(roadmap: String, step: String, change: StepChange) =
+        change(roadmap, { it.change(step, change) }) { now -> now.roadmap.page(step)?.shows(change) == true }
+
+    override suspend fun address(typed: String) = shelf.address(typed)
+
+    override suspend fun deletionOfStep(roadmap: String, step: String) = asked(roadmap) { it.deletionOfStep(step) }
+
+    override suspend fun deletionOfSteps(roadmap: String, chosen: Chosen) = asked(roadmap) { it.deletionOfSteps(chosen) }
+
+    override suspend fun deletionOfRoadmap(roadmap: String) = moment?.list?.deletion(roadmap) ?: Ended.NotWritten
+
+    override suspend fun delete(deletion: Deletion): Ended<Unit> = when (deletion) {
+        is Deletion.OfStep -> delete(deletion.roadmap, setOf(deletion.step))
+        is Deletion.OfSteps -> delete(deletion.roadmap, opened(deletion.roadmap)?.steps(deletion.chosen).orEmpty())
+        is Deletion.OfRoadmap ->
+            changeList({ it.delete(deletion.roadmap) }) { now -> now.listed.none { it.id == deletion.roadmap } }
+    }
+
+    private suspend fun delete(roadmap: String, steps: Set<String>) =
+        change(roadmap, { it.delete(steps) }, { it.found(steps).count == 0 })
+
+    override suspend fun create(roadmap: NewRoadmap) =
+        changeList({ it.create(roadmap) }) { now -> now.listed.any { it.id == roadmap.id } }
+
+    // Of the list that the person was shown, whatever was read since.
+    override suspend fun discard(from: Roadmaps, changes: Set<String>) =
+        changeList({ (from as Moment).list.discard(changes) }) { now -> now.setAside.flatMap { it.changes }.none { it.id in changes } }
+
+    // The list shows the name, and nothing else of what a roadmap says of itself.
+    override suspend fun change(roadmap: String, change: RoadmapChange): Ended<Unit> {
+        val ended = change(roadmap, { it.change(change) }) { now -> now.shows(change) }
+        if (change is RoadmapChange.Rename) refreshList()
+
+        return ended
+    }
+
+    override suspend fun readPlan(text: String, into: String?) =
+        if (into == null) shelf.readPlan(text) else opened(into)?.readPlan(text)
+
+    override suspend fun add(plan: Plan, roadmap: String) =
+        write(roadmap, { it.add(plan) }, made = { before, now -> now.stepsSince(before).ifEmpty { null } })
+
+    private suspend fun opened(roadmap: String): RoadmapMoment? = (moment?.asked(roadmap) as? Asked.Read)?.moment
+
+    private suspend fun <T> asked(roadmap: String, ask: suspend (RoadmapMoment) -> Ended<T>): Ended<T> =
+        when (val asked = moment?.asked(roadmap)) {
+            is Asked.Read -> ask(asked.moment)
+            Asked.Gone -> Ended.Refused(Refusal.ChangedElsewhere)
+            is Asked.OnItsWay, Asked.Unread, null -> Ended.NotWritten
+        }
+
+    private suspend fun change(
+        roadmap: String,
+        write: suspend (RoadmapMoment) -> RoadmapEnd<Unit>,
+        stands: suspend (now: RoadmapMoment) -> Boolean,
+    ): Ended<Unit> = write(roadmap, write, made = { _, now -> if (stands(now)) Unit else null })
+
+    // Where it is not known whether it was written, what stands afterwards tells.
+    private suspend fun <T : Any> write(
+        roadmap: String,
+        write: suspend (RoadmapMoment) -> RoadmapEnd<T>,
+        made: suspend (before: RoadmapMoment, now: RoadmapMoment) -> T?,
+    ): Ended<T> = writing.withLock {
+        asked(roadmap) { before ->
+            when (val end = write(before)) {
+                is RoadmapEnd.Done -> {
+                    moveOn()
+                    Ended.Made(end.made)
+                }
+                is RoadmapEnd.Refused -> Ended.Refused(end.why)
+                RoadmapEnd.NotWritten -> Ended.NotWritten
+                RoadmapEnd.NotKnown -> {
+                    moveOn()
+                    opened(roadmap)?.let { made(before, it) }?.let { Ended.Made(it) } ?: Ended.NotWritten
+                }
+            }
+        }
+    }
+
+    private suspend fun changeList(
+        write: suspend (ListMoment) -> RoadmapEnd<Unit>,
+        stands: (now: ListMoment) -> Boolean,
+    ): Ended<Unit> = writing.withLock {
+        val list = moment?.list ?: return Ended.NotWritten
+
+        when (val end = write(list)) {
+            is RoadmapEnd.Done -> {
+                if (!readList(keepsRead = false)) moveOn()
+                Ended.Made(Unit)
+            }
+            is RoadmapEnd.Refused -> Ended.Refused(end.why)
+            RoadmapEnd.NotWritten -> Ended.NotWritten
+            RoadmapEnd.NotKnown -> {
+                val stands = readList(keepsRead = false) && stands(checkNotNull(moment).list)
+                if (stands) Ended.Made(Unit) else Ended.NotWritten
+            }
+        }
+    }
+
+    // What was read of the roadmaps before a write is not shown after it.
+    private fun moveOn() {
+        moment = moment?.let { Moment(it.list) }
+        isListBehind = true
+    }
+
+    private suspend fun readList(keepsRead: Boolean = true): Boolean {
+        // What is written while it is read may not be in it.
+        isListBehind = false
+        val list = shelf.list()
+        if (list == null) {
+            isListBehind = true
+            return false
+        }
+
+        moment = Moment(list, if (keepsRead) moment?.read.orEmpty() else emptyMap())
+        return true
+    }
+
+    private inner class Moment(val list: ListMoment, read: Map<String, RoadmapMoment> = emptyMap()) : Roadmaps {
+        val read = read.toMutableMap()
+        private val reading = Mutex()
+
+        override val listed get() = list.listed
+        override val first get() = list.first
+        override val awaits get() = list.awaits
+        override val setAside get() = list.setAside
+
+        override fun find(words: String) = list.find(words)
+
+        override suspend fun open(roadmap: String): Opening = when (val asked = asked(roadmap)) {
+            is Asked.Read -> Opening.Read(asked.moment.roadmap)
+            is Asked.OnItsWay -> Opening.OnItsWay(asked.awaits)
+            Asked.Unread -> Opening.Unread
+            Asked.Gone -> Opening.Gone
+        }
+
+        // Each roadmap is read once, however often its Board is asked something else.
+        suspend fun asked(roadmap: String): Asked = reading.withLock {
+            read[roadmap]?.let { return Asked.Read(it) }
+
+            shelf.open(roadmap).also { if (it is Asked.Read) read[roadmap] = it.moment }
+        }
+    }
+}
+
+// Whether a change has come to be, for one whose answer was lost.
+private suspend fun RoadmapMoment.shows(change: RoadmapChange): Boolean {
+    if (change is RoadmapChange.Rename) return roadmap.title == change.title.trim()
+    val about = roadmap.about() ?: return false
+
+    return when (change) {
+        is RoadmapChange.Rename -> true
+        is RoadmapChange.WriteGuide -> about.guide == change.words.text
+        is RoadmapChange.MakeKind -> about.wearer(change.hue)?.id != null
+        is RoadmapChange.NameKind -> about.kind(change.kind)?.kind?.name.orEmpty() == change.name.trim()
+        is RoadmapChange.DescribeKind -> about.kind(change.kind)?.description == change.description.trim()
+        is RoadmapChange.RecolourKind -> about.kind(change.kind.copy(hue = change.hue))?.kind?.hue == change.hue
+        is RoadmapChange.DeleteKind -> about.kinds.none { it.id == change.id }
+    }
+}
+
+private suspend fun RoadmapMoment.found(steps: Set<String>) = roadmap.board(BoardQuery()).chosen(Choice(steps))

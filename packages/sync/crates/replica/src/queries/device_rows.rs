@@ -10,7 +10,6 @@ use crate::model::replica_meta::Replicas;
 use crate::queries::basis::{Basis, BasisPart};
 use crate::queries::typed_query::TypedQuery;
 use crate::store::body::Body;
-use crate::store::entity::Entity;
 use crate::store::selection::{KeySet, Selection};
 use crate::store::slice::{Found, SliceReader};
 
@@ -169,7 +168,8 @@ impl TypedQuery for DeviceRowsQuery {
             }
         };
 
-        let rows = bodies.into_iter().map(|body| DeviceRow::read(body, &[], registry));
+        let rows = bodies.into_iter();
+        let rows = rows.filter_map(|body| DeviceRow::legible(body, registry).transpose());
         let rows = rows.collect::<Result<Vec<DeviceRow>, BodyError>>()?;
         // A key names candidates: a row a walk met under a kind that its key is not of, as the registry now declares it, is none of that kind.
         let rows = rows.into_iter().filter(|row| self.part.holds(row));

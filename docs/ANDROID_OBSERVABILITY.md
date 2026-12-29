@@ -1,7 +1,7 @@
 # Android observability
 
 What the Windmill app for Android tells us of itself, by the rule of [android.md](foundation/android.md) D-22: what fails,
-and never what a person wrote. The app has no events yet; each step of android.md §12 adds its own here.
+and never what a person wrote. Its events are at the end; each step of android.md §12 adds its own.
 
 ## Where it goes
 
@@ -16,6 +16,10 @@ itself; the manifest forbids it.
 |---|---|---|
 | Kotlin, uncaught | as the app dies | the exception's own |
 | A call into the Rust library that panicked | at once, from the call's answer (D-13); the app goes on | `RustPanic`: the call, and in it the file and line |
+| A call into the Rust library that failed | at once, from the call's answer | a word of ours, as `store.damaged`, with SQLite's code where it gave one |
+| A torn body in a store, which the service gives again | with the store's next step, once for each table; nobody lost anything | `sync.undecodable.` and the table: `confirmed_row`, `staging`, `spent_id`, `cursor_rec` or `known_scope` |
+| The file with the credentials of this phone | at once | `sessions`, and `vault.lost` where its key is gone and everybody signs in again, `vault.shut` where it cannot be opened now, `vault.not_written` |
+| A message of the live connection that nobody can read | once for a store and a process, however often it comes again; its socket is closed and the store pulls. A socket that breaks is no failure and is not told | `sync.live_unreadable` |
 | A panic outside those calls, as in a constructor | as any exception of Kotlin | `InternalException`, UniFFI's, without the panic's words |
 | The library, by a signal | at the next start | the signal's, as `SIGABRT` |
 | A freeze that Android ended | at the next start, from Android's own record | Sentry's |
@@ -39,10 +43,52 @@ what arrives. The last two are switched on and nobody has seen them arrive yet.
 
 `SentReport` builds a new report out of the first list, field by field, so a newer version of the library that finds more
 tells no more. `FailureReportsTest` fills the fields of the second list and compares the whole report that leaves. The
-envelope around it adds the release and the number of a trace, which is drawn anew each time the app starts.
+envelope around it holds the report's id and the moment it was sent; the release, the environment and the public key of
+our address at Sentry; the name and version of Sentry's library and of its packages, and the names of its parts that are
+switched on, which differ between phones by the version of Android alone; and a trace: its number and a random fraction
+from 0 to 1, both drawn anew each time the app starts.
+
+No test of Kotlin sees that envelope, so `probe.mjs` reads it on a phone. It fails for a field that is not on its list, an
+id of the person or the installation among them, for a part that is no word of the library's, for a fraction that is no
+such number, and for a trace or a fraction that two starts share.
 
 ## How it is read
 
 Kotlin's names are shortened by the shrinker, and the library's are stripped. The map
 (`app/build/outputs/mapping`) and the library's symbols (`app/build/outputs/native-debug-symbols`) are kept with each
 build that goes out; `check-app.sh` holds that the symbols are those of the library.
+
+## Events
+
+What people do goes to our own `POST /v1/events`, which hands it on to Amplitude; the app holds no key of Amplitude's.
+Each event has an id, a name, the phone's time, the app's version, build and release, and the environment. A property is a
+word of the library's own list or a number (`device_android/src/events.rs`), so a text has no way in.
+
+| Event | Properties | When |
+|---|---|---|
+| `auth_restore` | outcome: anonymous, signed_in, paused, failed | the app starts |
+| `auth_code_requested` | method | a code is asked for |
+| `auth_code_sent` | method; outcome: ok, failed | the server answered, or did not |
+| `auth_sign_in_started` | method | a code was typed |
+| `auth_signed_in` | method; outcome: ok, failed, cancelled | all three rooms are the account's, or it came to nothing |
+| `room_adoption_answered` | room; action: add, discard | the question at a sign-in is answered, once for each room it named |
+| `auth_signed_out` | outcome: refused | a store or the phone's file held a sign-out up |
+| `client_update_required` | trigger; state, with status 426; action: update, keep; outcome: failed | the page about a newer app |
+| `first_run_screen_viewed` | screen | a screen of the account is shown |
+| `first_run_choice` | screen; action | something is chosen there |
+| `api_request_failed` | method, route, operation, failure_kind, status, duration_ms | a door of the account did not do what was asked |
+| `client_error` | operation, failure_kind | the phone could not keep what an account needs |
+
+**Signed out and signed in are never joined.** `privacy.html` says so for Android, so this differs from the iPhone, which has
+one id for both. Events made signed out go under one random id and without a credential. Those of a person go under another,
+drawn at each sign-in and forgotten with the sign-out, so two people on one phone are not joined either. No batch holds
+both kinds, and a batch of one goes at least half a minute after a batch of the other. What a person had not sent as they
+leave is dropped, in the same write that forgets them.
+
+**A sign-out that went well is not told,** since the only id left to tell it under is the signed-out one, and that would put
+a person's leaving beside it. The iPhone's `auth_signed_out` with outcome `ok` has no counterpart here for that reason.
+
+The phone keeps 500 events and sends 50 at a time, every half minute while the app is in front and once as it goes behind.
+They stand in `phone.db` under a beginning of their own. Where that file does not open there are no events, and nothing else
+goes without. Three reports tell of the way itself: `events.full`, `events.not_delivered` where our service failed, once
+until it takes a batch again, and `events.rejected` where it took a batch without some of its events.

@@ -1,11 +1,425 @@
 package works.windmill.roadmap
 
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.launch
+import works.windmill.design.R as Design
+import works.windmill.design.acts.Button
+import works.windmill.design.acts.ButtonSize
+import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.bars.TopBar
+import works.windmill.design.over.SnackbarPlace
+import works.windmill.design.pages.PageStack
+import works.windmill.design.state.StatePage
+import works.windmill.roadmap.aside.SetAsidePage
+import works.windmill.roadmap.board.BoardFrame
+import works.windmill.roadmap.board.BoardPage
+import works.windmill.roadmap.board.BoardReading
+import works.windmill.roadmap.board.Following
+import works.windmill.roadmap.board.GroupPage
+import works.windmill.roadmap.board.Middle
+import works.windmill.roadmap.board.OnItsWay
+import works.windmill.roadmap.deleting.DeletionQuestion
+import works.windmill.roadmap.details.GuidePage
+import works.windmill.roadmap.details.KindPage
+import works.windmill.roadmap.details.KindsPage
+import works.windmill.roadmap.details.RoadmapDetails
+import works.windmill.roadmap.kept.Deletion
+import works.windmill.roadmap.kept.LinkedSide
+import works.windmill.roadmap.kept.Listing
+import works.windmill.roadmap.kept.OpenRoadmap
+import works.windmill.roadmap.kept.Opening
+import works.windmill.roadmap.kept.RoadmapAbout
+import works.windmill.roadmap.kept.Plan
+import works.windmill.roadmap.kept.RoadmapStore
+import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.Roadmaps
+import works.windmill.roadmap.kept.areComing
+import works.windmill.roadmap.kept.asideCount
+import works.windmill.roadmap.lists.ListActs
+import works.windmill.roadmap.lists.NewRoadmapPage
+import works.windmill.roadmap.lists.RoadmapDraft
+import works.windmill.roadmap.lists.RoadmapListPage
+import works.windmill.roadmap.lists.copiedText
+import works.windmill.roadmap.steps.AttachRoadmap
+import works.windmill.roadmap.steps.LinkedSteps
+import works.windmill.roadmap.steps.NewStepSheet
+import works.windmill.roadmap.steps.PasteStepsSheet
+import works.windmill.roadmap.steps.PastedText
+import works.windmill.roadmap.steps.StepDetails
+import works.windmill.roadmap.steps.StepHistory
+import works.windmill.roadmap.steps.StepLinks
+import works.windmill.roadmap.steps.StepScreen
 
-// The room's bar on its ground, until the Board comes (android.md §12, step 14).
+// The pages of the room, one on another. A roadmap that a step opens lies on the one it was opened from.
+private sealed interface RoomPlace {
+    data object NoRoadmap : RoomPlace
+
+    data class Board(val roadmap: String, val depth: Int) : RoomPlace
+
+    data class Group(val roadmap: String, val group: BoardGroup) : RoomPlace
+
+    data class Step(val roadmap: String, val step: String) : RoomPlace
+
+    data class History(val roadmap: String, val step: String) : RoomPlace
+
+    data class Beside(val roadmap: String, val step: String, val list: StepList) : RoomPlace
+
+    data object Guide : RoomPlace
+
+    data object Kinds : RoomPlace
+
+    data object Kind : RoomPlace
+
+    data object AllRoadmaps : RoomPlace
+
+    data object SetAside : RoomPlace
+
+    data object NewRoadmap : RoomPlace
+}
+
+// The Board of the roadmap that is open, and all that is done from it. Until there are roadmaps to show, the room's bar on its
+// ground.
 @Composable
-fun RoadmapRoom(menu: @Composable () -> Unit) {
-    Scaffold(topBar = { TopBar(lead = menu) }) { }
+fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
+    // Held above every page, since a page that is replaced takes along what it holds.
+    val pages = rememberSaveable(saver = RoadmapPages.Saver) { RoadmapPages() }
+
+    if (roadmap == null) {
+        Scaffold(topBar = { TopBar(lead = menu) }) { }
+        return
+    }
+
+    val work = roadmap.work
+    val open = pages.open
+    val stack = open.way.mapNotNull { of -> (of.shown ?: roadmap.roadmaps.first)?.let { it to of } }.toMap()
+    val readings = readings(stack, roadmap, pages)
+
+    val opened = { id: String -> (readings[id]?.opening as? Opening.Read)?.roadmap }
+    val shown = stack.keys.lastOrNull()?.let(opened)
+
+    val about = about(shown.takeIf { open.about != null })
+
+    val snacks = remember { SnackbarHostState() }
+    val snackbar = @Composable { SnackbarPlace(snacks) }
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+
+    val noText = stringResource(R.string.no_text_to_paste)
+    // A second one takes the place of the first, and does not wait for it to pass.
+    val tell = { words: String ->
+        haptics.performHapticFeedback(HapticFeedbackType.Reject)
+        snacks.currentSnackbarData?.dismiss()
+        scope.launch { snacks.showSnackbar(words, duration = SnackbarDuration.Long) }
+        Unit
+    }
+    val nameRoadmap = {
+        scope.launch { work.minted(RoadmapStore::newRoadmapId)?.let { pages.startRoadmap(RoadmapDraft(it)) } }
+        Unit
+    }
+
+    AnswersOf(work, pages, tell)
+    DeletionQuestion(work)
+
+    val frame = BoardFrame(
+        menu,
+        snackbar,
+        above = { id ->
+            stack.keys.takeWhile { it != id }.map { above -> Listing(above, opened(above)?.title, opened(above)?.counts) }
+        },
+        onList = pages::openList,
+        onSetAside = pages::openSetAside,
+        onPaste = { into ->
+            scope.launch {
+                val text = copiedText(context, clipboard)
+                val plan = text?.let { work.read(it, into) }
+                if (text == null || plan == null) tell(noText) else pages.paste(PastedText(into, text))
+            }
+        },
+    )
+
+    PageStack(
+        pages = buildList {
+            if (stack.isEmpty()) add(RoomPlace.NoRoadmap)
+            stack.entries.forEachIndexed { depth, (id, of) ->
+                add(RoomPlace.Board(id, depth))
+                of.group?.let { add(RoomPlace.Group(id, it)) }
+                for (step in of.trail) add(RoomPlace.Step(id, step))
+                if (of.isHistoryOpen) add(RoomPlace.History(id, of.trail.last()))
+                of.details?.run { list?.let { add(RoomPlace.Beside(id, step, it)) } }
+            }
+            when (open.about?.page) {
+                AboutPage.Guide -> add(RoomPlace.Guide)
+                AboutPage.Kinds -> add(RoomPlace.Kinds)
+                null -> Unit
+            }
+            if (open.about?.kind != null) add(RoomPlace.Kind)
+            if (open.isListOpen) add(RoomPlace.AllRoadmaps)
+            if (open.isSetAsideOpen) add(RoomPlace.SetAside)
+            if (open.roadmap != null) add(RoomPlace.NewRoadmap)
+        },
+        onBack = {
+            when {
+                open.roadmap != null -> pages.closeRoadmap()
+                open.isSetAsideOpen -> pages.closeSetAside()
+                open.isListOpen -> pages.closeList()
+                open.about?.kind != null -> pages.closeKind()
+                open.about != null -> pages.closeAboutPage()
+                open.details?.list != null -> pages.closeStepList()
+                open.isHistoryOpen -> pages.closeHistory()
+                open.trail.isNotEmpty() -> pages.leaveStep()
+                open.group != null -> pages.closeGroup()
+                else -> pages.goOut()
+            }
+        },
+    ) { place ->
+        when (place) {
+            RoomPlace.NoRoadmap -> NoRoadmap(menu, roadmap.roadmaps, onNew = nameRoadmap, onSetAside = pages::openSetAside, snackbar)
+
+            is RoomPlace.Board -> {
+                val reading = remember { readings.getOrPut(place.roadmap, ::BoardReading) }
+                BoardPage(place.roadmap, place.depth, reading, roadmap, pages, frame)
+            }
+
+            is RoomPlace.Group -> {
+                val reading = remember { readings.getOrPut(place.roadmap, ::BoardReading) }
+                GroupPage(place.group, reading, roadmap, pages, snackbar)
+            }
+
+            is RoomPlace.Step -> whileOpen(opened(place.roadmap))?.let { StepScreen(place.step, it, roadmap, pages, snackbar) }
+
+            is RoomPlace.History -> whileOpen(opened(place.roadmap))?.let { StepHistory(place.step, it, roadmap.clock, pages::closeHistory) }
+
+            is RoomPlace.Beside -> whileOpen(opened(place.roadmap))?.let { opened ->
+                when (place.list) {
+                    StepList.Requires -> LinkedSteps(place.step, LinkedSide.Requires, opened, work, pages::closeStepList, snackbar)
+                    StepList.Opens -> LinkedSteps(place.step, LinkedSide.Opens, opened, work, pages::closeStepList, snackbar)
+                    StepList.Links -> StepLinks(place.step, opened, work, pages::closeStepList, snackbar)
+                    StepList.Roadmap ->
+                        AttachRoadmap(place.step, opened, roadmap.roadmaps.areComing, work, pages::closeStepList, snackbar)
+                }
+            }
+
+            RoomPlace.Guide -> AboutOpen(shown, about) { opened, now -> GuidePage(opened, now, work, pages, snackbar) }
+
+            RoomPlace.Kinds -> AboutOpen(shown, about) { opened, now -> KindsPage(opened, now, work, pages, snackbar) }
+
+            RoomPlace.Kind -> AboutOpen(shown, about) { opened, now ->
+                whileOpen(open.about?.kind?.let(now::kind))?.let { KindPage(it, opened, now, work, pages, snackbar) }
+            }
+
+            RoomPlace.AllRoadmaps -> {
+                LaunchedEffect(Unit) { work.store.refreshList() }
+
+                RoadmapListPage(
+                    roadmap.roadmaps,
+                    open = stack.keys.firstOrNull(),
+                    open.listWords,
+                    ListActs(
+                        onOpen = {
+                            pages.show(it)
+                            work.remember(it)
+                        },
+                        onNew = nameRoadmap,
+                        onDelete = work::askAboutRoadmap,
+                        onFind = pages::findInList,
+                        onBack = pages::closeList,
+                    ),
+                    snackbar,
+                )
+            }
+
+            RoomPlace.SetAside -> SetAsidePage(roadmap.roadmaps, work, pages::closeSetAside, snackbar)
+
+            RoomPlace.NewRoadmap -> whileOpen(open.roadmap)?.let { draft ->
+                NewRoadmapPage(draft, work, onChange = pages::change, onClose = pages::closeRoadmap, onNoText = { tell(noText) }, snackbar)
+            }
+        }
+    }
+
+    if (shown != null) {
+        StepSheets(shown, work, pages)
+        if (about != null) RoadmapDetails(shown, about, work, pages, onPaste = { frame.onPaste(shown.id) })
+    }
+}
+
+// What the open roadmap says of itself, once it is asked for, and again after each change.
+@Composable
+private fun about(asked: OpenRoadmap?): RoadmapAbout? {
+    var about by remember(asked?.id) { mutableStateOf<RoadmapAbout?>(null) }
+    LaunchedEffect(asked) { about = asked?.about() }
+
+    return about
+}
+
+@Composable
+private fun AboutOpen(shown: OpenRoadmap?, about: RoadmapAbout?, page: @Composable (OpenRoadmap, RoadmapAbout) -> Unit) {
+    val opened = whileOpen(shown) ?: return
+    val now = whileOpen(about) ?: return
+
+    page(opened, now)
+}
+
+// Reads each roadmap on the way here, so that the one beneath is there when Back shows it, as it was left.
+@Composable
+private fun readings(stack: Map<String, OpenPages>, roadmap: Roadmap, pages: RoadmapPages): MutableMap<String, BoardReading> {
+    val readings = remember { mutableMapOf<String, BoardReading>() }
+
+    LaunchedEffect(stack.keys) {
+        stack.keys.firstOrNull()?.let(pages::stay)
+        readings.keys.retainAll(stack.keys)
+    }
+
+    for ((id, of) in stack) {
+        key(id) {
+            val reading = readings.getOrPut(id, ::BoardReading)
+            reading.Following(roadmap.roadmaps, id, of.query, of.isGraph)
+            LaunchedEffect(reading.opening) { if (reading.opening == Opening.Gone) pages.forget(id) }
+        }
+    }
+    return readings
+}
+
+@Composable
+private fun StepSheets(opened: OpenRoadmap, work: RoadmapWork, pages: RoadmapPages) {
+    whileOpen(pages.open.details)?.let { StepDetails(it.step, opened, work, pages) }
+
+    pages.open.step?.let { draft ->
+        NewStepSheet(
+            draft,
+            opened,
+            work.store.limits,
+            work.isBusy,
+            onChange = pages::change,
+            onCreate = { work.create(draft.made) },
+            onClose = pages::closeStep,
+        )
+    }
+
+    pages.open.pasted?.let { pasted ->
+        var plan by remember(pasted.text) { mutableStateOf<Plan?>(null) }
+        LaunchedEffect(pasted.text) {
+            plan = work.read(pasted.text, pasted.roadmap)
+            // The text of a long plan went with an app that was ended.
+            if (plan == null) pages.closePasted()
+        }
+
+        plan?.let { read ->
+            PasteStepsSheet(
+                read,
+                pasted.refusal,
+                work.isBusy,
+                onAdd = { work.add(read, pasted.roadmap) },
+                onClose = pages::closePasted,
+            )
+        }
+    }
+}
+
+// What a page shows. One that has just been closed is still seen for a moment, and shows what it showed last.
+@Composable
+internal fun <T : Any> whileOpen(shown: T?): T? {
+    val last = remember { arrayOfNulls<Any>(1) }
+    if (shown != null) last[0] = shown
+
+    @Suppress("UNCHECKED_CAST")
+    return last[0] as T?
+}
+
+// Leads to what has been made, and away from what is gone. A refusal is told in the sheet that asked, or over the foot.
+@Composable
+private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> Unit) {
+    val answer = work.answer
+    val haptics = LocalHapticFeedback.current
+    val refusal = (answer as? RoadmapWork.Answer.Refused)?.let { refusalWords(it.why) }
+
+    LaunchedEffect(answer) {
+        if (answer == null) return@LaunchedEffect
+        work.take(answer)
+
+        when (answer) {
+            is RoadmapWork.Answer.StepsMade -> {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                answer.steps.firstOrNull()?.let(pages::reveal)
+            }
+
+            is RoadmapWork.Answer.RoadmapMade -> {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                pages.show(answer.roadmap)
+                work.remember(answer.roadmap)
+            }
+
+            is RoadmapWork.Answer.Deleted -> when (val gone = answer.deletion) {
+                is Deletion.OfRoadmap -> pages.forget(gone.roadmap)
+                is Deletion.OfStep -> {
+                    pages.closeChoice()
+                    pages.forgetStep(gone.step)
+                }
+                is Deletion.OfSteps -> pages.closeChoice()
+            }
+
+            RoadmapWork.Answer.Recoloured -> pages.closeChoice()
+
+            is RoadmapWork.Answer.Refused -> {
+                val step = pages.open.step
+                val pasted = pages.open.pasted
+                when {
+                    step != null -> pages.change(step.copy(refusal = answer.why))
+                    pasted != null -> pages.paste(pasted.copy(refusal = answer.why))
+                    refusal != null -> tell(refusal)
+                }
+            }
+        }
+    }
+}
+
+// There is none only once all of them would be listed. What was set aside is reached from here, where no title has a menu.
+@Composable
+private fun NoRoadmap(
+    menu: @Composable () -> Unit,
+    roadmaps: Roadmaps,
+    onNew: () -> Unit,
+    onSetAside: () -> Unit,
+    snackbar: @Composable () -> Unit,
+) {
+    val awaits = roadmaps.awaits
+    val setAside = roadmaps.asideCount
+
+    RoomPage(bar = { TopBar(lead = menu) }, snackbar = snackbar) { inside ->
+        Middle(inside) {
+            if (awaits != null) {
+                OnItsWay(awaits, isOneRoadmap = false)
+                return@Middle
+            }
+
+            StatePage(
+                Design.drawable.map,
+                stringResource(R.string.no_roadmaps_yet),
+                words = stringResource(R.string.a_goal_as_steps),
+            ) {
+                Button(stringResource(R.string.new_roadmap), onNew)
+                if (setAside > 0) {
+                    Button(counted(R.plurals.set_aside, setAside), onSetAside, style = ButtonStyle.Text, size = ButtonSize.Small)
+                }
+            }
+        }
+    }
 }

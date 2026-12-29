@@ -28,6 +28,7 @@
   },
   {
     "android": "Delete %@?",
+    "name": "delete_page_question",
     "iphone": "journal.delete-page.question",
     "why": "The iPhone's catalog keeps the question under a name."
   },
@@ -48,6 +49,959 @@
       "id": "Ini terlalu panjang untuk satu halaman, jadi tidak ada yang ditambahkan.",
       "pt-BR": "É longo demais para uma página, então nada foi adicionado.",
       "ru": "Это слишком длинно для одной страницы, поэтому ничего не добавилось."
+    }
+  },
+  {
+    "android": "Your writing is still on this phone. This page hasn't been backed up.",
+    "iphone": "Your writing is still on this phone. This page hasn't been backed up.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Dein Text ist noch auf diesem Smartphone. Diese Seite wurde noch nicht gesichert."
+    }
+  },
+  {
+    "android": "Your writing is still on this device. This page hasn't been backed up.",
+    "iphone": "Your writing is still on this phone. This page hasn't been backed up.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "আপনার লেখা এখনো এই ডিভাইসে আছে। এই পাতার ব্যাকআপ হয়নি।",
+      "de": "Dein Text ist noch auf diesem Gerät. Diese Seite wurde noch nicht gesichert.",
+      "es": "Lo que escribiste sigue en este dispositivo. No se ha hecho copia de seguridad de esta página.",
+      "fr": "Ton texte est toujours sur cet appareil. Cette page n’a pas été sauvegardée.",
+      "id": "Tulisanmu masih ada di perangkat ini. Halaman ini belum dicadangkan.",
+      "pt-BR": "O que você escreveu continua neste dispositivo. Esta página ainda não tem backup.",
+      "ru": "Твой текст всё ещё на этом устройстве. Эта страница не сохранена в резервной копии."
+    }
+  },
+  {
+    "android": "Couldn’t open your work",
+    "iphone": "Couldn't open the journal on this phone. %@",
+    "why": "Here it stands for any room, on a tablet too, and never repeats what the system says of the failure.",
+    "words": {
+      "bn": "আপনার কাজ খোলা যায়নি",
+      "de": "Deine Arbeit ließ sich nicht öffnen",
+      "es": "No se pudo abrir tu trabajo",
+      "fr": "Impossible d’ouvrir ton travail",
+      "id": "Pekerjaanmu tidak bisa dibuka",
+      "pt-BR": "Não foi possível abrir o que você fez",
+      "ru": "Не удалось открыть твои данные"
+    }
+  },
+  {
+    "android": "Last time",
+    "iphone": "rack.placeholder.last-time",
+    "why": "The iPhone’s catalog keeps it under a name."
+  },
+  {
+    "android": "last",
+    "iphone": "gym-readout.last",
+    "why": "The iPhone’s catalog keeps it under a name."
+  },
+  {
+    "android": "max",
+    "iphone": "gym-readout.max",
+    "why": "The iPhone’s catalog keeps it under a name."
+  },
+  {
+    "android": "Open",
+    "name": "open_sets",
+    "iphone": "planned-sets.open",
+    "why": "A plan without a number of sets. The catalog’s own Open is what a button does."
+  },
+  {
+    "android": "Your past %@ workouts stay in the log.",
+    "iphone": "%@ suggested this. Your past %@ workouts stay in the log.",
+    "why": "Here a person deletes the routine themselves, and nobody has suggested it.",
+    "words": {
+      "bn": "আপনার আগের %@ ওয়ার্কআউটগুলো লগে থেকে যায়।",
+      "de": "Deine bisherigen Trainings (%@) bleiben im Protokoll.",
+      "es": "Tus entrenamientos anteriores de %@ se quedan en el registro.",
+      "fr": "Tes séances %@ passées restent dans le carnet.",
+      "id": "Latihan %@ sebelumnya tetap ada di log.",
+      "pt-BR": "Seus treinos anteriores de %@ continuam no registro.",
+      "ru": "Твои прошлые тренировки «%@» остаются в журнале."
+    }
+  },
+  {
+    "android": "Fewer sets",
+    "iphone": "Fewer reps",
+    "why": "The iPhone’s stepper says it by itself.",
+    "words": {
+      "bn": "সেট কমান",
+      "de": "Weniger Sätze",
+      "es": "Menos series",
+      "fr": "Moins de séries",
+      "id": "Kurangi set",
+      "pt-BR": "Menos séries",
+      "ru": "Меньше подходов"
+    }
+  },
+  {
+    "android": "More sets",
+    "iphone": "More reps",
+    "why": "The iPhone’s stepper says it by itself.",
+    "words": {
+      "bn": "সেট বাড়ান",
+      "de": "Mehr Sätze",
+      "es": "Más series",
+      "fr": "Plus de séries",
+      "id": "Tambah set",
+      "pt-BR": "Mais séries",
+      "ru": "Больше подходов"
+    }
+  },
+  {
+    "android": "Sets, 1 to %@.",
+    "iphone": "Load, 0 or more.",
+    "why": "On the iPhone a stepper goes no further. Here the number is typed.",
+    "words": {
+      "bn": "সেট, 1 থেকে %@।",
+      "de": "Sätze: 1 bis %@.",
+      "es": "Series: de 1 a %@.",
+      "fr": "Séries, de 1 à %@.",
+      "id": "Set, 1 sampai %@.",
+      "pt-BR": "Séries, de 1 a %@.",
+      "ru": "Подходы — от 1 до %@."
+    }
+  },
+  {
+    "android": "Reps, 1 to %@.",
+    "iphone": "Load, 0 or more.",
+    "why": "On the iPhone a stepper goes no further. Here the number is typed.",
+    "words": {
+      "bn": "রেপ, 1 থেকে %@।",
+      "de": "Wdh.: 1 bis %@.",
+      "es": "Reps: de 1 a %@.",
+      "fr": "Rép., de 1 à %@.",
+      "id": "Rep, 1 sampai %@.",
+      "pt-BR": "Reps, de 1 a %@.",
+      "ru": "Повторения — от 1 до %@."
+    }
+  },
+  {
+    "android": "Load, %@ or less.",
+    "iphone": "Load, 0 or more.",
+    "why": "The iPhone says no more than that the routine could not be saved.",
+    "words": {
+      "bn": "ওজন, %@ বা তার কম।",
+      "de": "Gewicht: höchstens %@.",
+      "es": "Peso: %@ o menos.",
+      "fr": "Charge, %@ ou moins.",
+      "id": "Beban, %@ atau kurang.",
+      "pt-BR": "Carga, %@ ou menos.",
+      "ru": "Вес — до %@."
+    }
+  },
+  {
+    "android": "That routine is no longer in your program",
+    "iphone": "That routine is no longer in your program.",
+    "why": "It heads a page here, and a title has no full stop.",
+    "words": {
+      "bn": "রুটিনটি আর আপনার প্রোগ্রামে নেই",
+      "de": "Diese Routine ist nicht mehr in deinem Programm",
+      "es": "Esa rutina ya no está en tu programa",
+      "fr": "Cette routine n’est plus dans ton programme",
+      "id": "Rutinitas itu sudah tidak ada di programmu",
+      "pt-BR": "Essa rotina não está mais no seu programa",
+      "ru": "Этого комплекса больше нет в твоей программе"
+    }
+  },
+  {
+    "android": "A copied plan",
+    "iphone": "A Copied Plan",
+    "why": "Android writes a row like a sentence."
+  },
+  {
+    "android": "A file",
+    "iphone": "A File",
+    "why": "Android writes a row like a sentence."
+  },
+  {
+    "android": "Add next step",
+    "iphone": "Add Next Step",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "All roadmaps…",
+    "iphone": "All Roadmaps…",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "All roadmaps",
+    "iphone": "All Roadmaps",
+    "why": "Android writes the name of a page like a sentence."
+  },
+  {
+    "android": "Delete roadmap",
+    "iphone": "Delete Roadmap",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Delete step",
+    "iphone": "Delete Step",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Delete %lld steps",
+    "iphone": "Delete %lld Steps",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Deselect all",
+    "iphone": "Deselect All",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Discard step",
+    "iphone": "Discard Step",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Discard step?",
+    "iphone": "Discard Step?",
+    "why": "Android writes a question like a sentence."
+  },
+  {
+    "android": "New roadmap",
+    "iphone": "New Roadmap",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "New step “%@”",
+    "iphone": "New Step “%@”",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Open subtree",
+    "iphone": "Open Subtree",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Choose roadmap",
+    "iphone": "Choose Roadmap",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Open roadmap",
+    "iphone": "Open Roadmap",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Paste steps",
+    "iphone": "Paste Steps",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Roadmap details",
+    "iphone": "Roadmap Details",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Select all",
+    "iphone": "Select All",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Select steps",
+    "iphone": "Select Steps",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "%lld selected",
+    "iphone": "%lld Selected",
+    "why": "Android writes the name of a page like a sentence."
+  },
+  {
+    "android": "%lld set aside",
+    "iphone": "%lld Set Aside",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Show all",
+    "iphone": "Show All",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Done",
+    "name": "steps_done",
+    "iphone": "roadmap.board.done",
+    "why": "Steps that are done. The catalog’s own Done is what a button says."
+  },
+  {
+    "android": "Next",
+    "name": "next_steps",
+    "iphone": "roadmap.graph.next",
+    "why": "The steps up next. The catalog’s own Next goes on to a next page."
+  },
+  {
+    "android": "The copy on this phone couldn’t be read.",
+    "iphone": "The copy on this iPhone couldn’t be read.",
+    "why": "The iPhone’s sentence names an iPhone.",
+    "words": {
+      "bn": "এই ফোনের কপিটি পড়া যায়নি।",
+      "de": "Die Kopie auf diesem Smartphone ließ sich nicht lesen.",
+      "es": "No se pudo leer la copia de este teléfono.",
+      "fr": "La copie sur ce téléphone n’a pas pu être lue.",
+      "id": "Salinan di ponsel ini tidak bisa dibaca.",
+      "pt-BR": "Não foi possível ler a cópia neste celular.",
+      "ru": "Не удалось прочитать копию на этом телефоне."
+    }
+  },
+  {
+    "android": "The copy on this device couldn’t be read.",
+    "iphone": "The copy on this iPhone couldn’t be read.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই ডিভাইসের কপিটি পড়া যায়নি।",
+      "de": "Die Kopie auf diesem Gerät ließ sich nicht lesen.",
+      "es": "No se pudo leer la copia de este dispositivo.",
+      "fr": "La copie sur cet appareil n’a pas pu être lue.",
+      "id": "Salinan di perangkat ini tidak bisa dibaca.",
+      "pt-BR": "Não foi possível ler a cópia neste dispositivo.",
+      "ru": "Не удалось прочитать копию на этом устройстве."
+    }
+  },
+  {
+    "android": "This roadmap isn’t on this phone.",
+    "iphone": "This roadmap isn’t on this iPhone.",
+    "why": "The iPhone’s sentence names an iPhone.",
+    "words": {
+      "bn": "এই রোডম্যাপটি এই ফোনে নেই।",
+      "de": "Diese Roadmap ist nicht auf diesem Smartphone.",
+      "es": "Esta hoja de ruta no está en este teléfono.",
+      "fr": "Ce parcours n’est pas sur ce téléphone.",
+      "id": "Roadmap ini tidak ada di ponsel ini.",
+      "pt-BR": "Este roteiro não está neste celular.",
+      "ru": "Этой карты нет на этом телефоне."
+    }
+  },
+  {
+    "android": "This roadmap isn’t on this device.",
+    "iphone": "This roadmap isn’t on this iPhone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই রোডম্যাপটি এই ডিভাইসে নেই।",
+      "de": "Diese Roadmap ist nicht auf diesem Gerät.",
+      "es": "Esta hoja de ruta no está en este dispositivo.",
+      "fr": "Ce parcours n’est pas sur cet appareil.",
+      "id": "Roadmap ini tidak ada di perangkat ini.",
+      "pt-BR": "Este roteiro não está neste dispositivo.",
+      "ru": "Этой карты нет на этом устройстве."
+    }
+  },
+  {
+    "android": "No roadmaps match “%@”",
+    "iphone": "No steps match “%@”",
+    "why": "The iPhone’s system says this under its own search. Android’s says nothing.",
+    "words": {
+      "bn": "“%@”-এর সঙ্গে কোনো রোডম্যাপ মেলে না",
+      "de": "Keine Roadmaps passen zu „%@“",
+      "es": "Ninguna hoja de ruta coincide con “%@”",
+      "fr": "Aucun parcours ne correspond à « %@ »",
+      "id": "Tidak ada roadmap yang cocok dengan “%@”",
+      "pt-BR": "Nenhum roteiro corresponde a “%@”",
+      "ru": "По запросу «%@» карт не найдено"
+    }
+  },
+  {
+    "android": "That wasn’t saved. Try again.",
+    "iphone": "Your choice couldn’t be saved. Try again.",
+    "why": "One line for whatever the store could not write, where the iPhone has one for each.",
+    "words": {
+      "bn": "সেভ করা যায়নি। আবার চেষ্টা করুন।",
+      "de": "Das ließ sich nicht speichern. Versuch es noch einmal.",
+      "es": "No se pudo guardar. Vuelve a intentarlo.",
+      "fr": "Ça n’a pas pu être enregistré. Réessaie.",
+      "id": "Tidak bisa disimpan. Coba lagi.",
+      "pt-BR": "Não foi possível salvar. Tente de novo.",
+      "ru": "Не удалось сохранить. Попробуй ещё раз."
+    }
+  },
+  {
+    "android": "Open the menu",
+    "iphone": "Open",
+    "why": "TalkBack says what a held finger does. The iPhone’s own reader needs no words for it.",
+    "words": {
+      "bn": "মেনু খুলুন",
+      "de": "Menü öffnen",
+      "es": "Abrir el menú",
+      "fr": "Ouvrir le menu",
+      "id": "Buka menu",
+      "pt-BR": "Abrir o menu",
+      "ru": "Открыть меню"
+    }
+  },
+  {
+    "android": "default",
+    "iphone": "gym-readout.default-rest",
+    "why": "The iPhone’s catalog keeps it under a name."
+  },
+  {
+    "android": "open",
+    "iphone": "gym-readout.open",
+    "why": "The iPhone’s catalog keeps it under a name."
+  },
+  {
+    "android": "Discard changes?",
+    "iphone": "Discard Changes?",
+    "why": "Android writes what a dialog asks like a sentence."
+  },
+  {
+    "android": "Hide workout",
+    "iphone": "Hide Workout",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Gym could not be read from this phone",
+    "iphone": "Gym could not be read from this phone. Try again.",
+    "why": "It heads a page here, whose button offers to try again.",
+    "words": {
+      "bn": "এই ফোন থেকে জিম পড়া যায়নি",
+      "de": "Das Protokoll ließ sich von diesem Smartphone nicht lesen",
+      "es": "No se pudo leer el Gimnasio desde este teléfono",
+      "fr": "L’espace Entraînement n’a pas pu être lu depuis ce téléphone",
+      "id": "Gym tidak bisa dibaca dari ponsel ini",
+      "pt-BR": "Não foi possível ler o Treino neste celular",
+      "ru": "Не удалось загрузить тренировки на этом телефоне"
+    }
+  },
+  {
+    "android": "Gym could not be read from this device",
+    "iphone": "Gym could not be read from this phone. Try again.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই ডিভাইস থেকে জিম পড়া যায়নি",
+      "de": "Das Protokoll ließ sich von diesem Gerät nicht lesen",
+      "es": "No se pudo leer el Gimnasio desde este dispositivo",
+      "fr": "L’espace Entraînement n’a pas pu être lu depuis cet appareil",
+      "id": "Gym tidak bisa dibaca dari perangkat ini",
+      "pt-BR": "Não foi possível ler o Treino neste dispositivo",
+      "ru": "Не удалось загрузить тренировки на этом устройстве"
+    }
+  },
+  {
+    "android": "Discard changes",
+    "iphone": "Discard Changes",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Edit details",
+    "iphone": "Edit Details",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Make this a link",
+    "iphone": "Make This a Link",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Make this a note",
+    "iphone": "Make This a Note",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Title",
+    "iphone": "Links",
+    "why": "The iPhone’s form for a link writes this beside its catalog.",
+    "words": {
+      "bn": "শিরোনাম",
+      "de": "Titel",
+      "es": "Título",
+      "fr": "Titre",
+      "id": "Judul",
+      "pt-BR": "Título",
+      "ru": "Название"
+    }
+  },
+  {
+    "android": "URL",
+    "iphone": "Links",
+    "why": "The iPhone’s form for a link writes this beside its catalog.",
+    "words": {
+      "bn": "URL",
+      "de": "URL",
+      "es": "URL",
+      "fr": "URL",
+      "id": "URL",
+      "pt-BR": "URL",
+      "ru": "URL"
+    }
+  },
+  {
+    "android": "This is now “%@”. Save again to use your words.",
+    "iphone": "Couldn’t save. Your words are still here.",
+    "why": "Here the page can say what stands by now.",
+    "words": {
+      "bn": "এখন এটা “%@”। আপনার লেখাটা রাখতে আবার সেভ করুন।",
+      "de": "Hier steht jetzt „%@“. Sichere noch mal, um deinen Text zu nehmen.",
+      "es": "Ahora pone “%@”. Guarda otra vez para usar tu texto.",
+      "fr": "C’est maintenant « %@ ». Enregistre encore pour garder ton texte.",
+      "id": "Sekarang jadi “%@”. Simpan lagi untuk memakai tulisanmu.",
+      "pt-BR": "Agora está “%@”. Salve de novo para usar seu texto.",
+      "ru": "Теперь здесь «%@». Сохрани ещё раз, чтобы остался твой текст."
+    }
+  },
+  {
+    "android": "This isn’t a web address.",
+    "iphone": "Couldn’t save. Your words are still here.",
+    "why": "The iPhone only keeps its button from being pressed.",
+    "words": {
+      "bn": "এটা কোনো ওয়েব ঠিকানা নয়।",
+      "de": "Das ist keine Webadresse.",
+      "es": "Esto no es una dirección web.",
+      "fr": "Ce n’est pas une adresse web.",
+      "id": "Ini bukan alamat web.",
+      "pt-BR": "Isso não é um endereço da web.",
+      "ru": "Это не веб-адрес."
+    }
+  },
+  {
+    "android": "No app here opens this link.",
+    "iphone": "Couldn’t save. Your words are still here.",
+    "why": "An iPhone always has a browser. Android can be without one.",
+    "words": {
+      "bn": "এখানে কোনো অ্যাপ এই লিংক খোলে না।",
+      "de": "Hier öffnet keine App diesen Link.",
+      "es": "Ninguna app de aquí abre este enlace.",
+      "fr": "Aucune app ici n’ouvre ce lien.",
+      "id": "Tidak ada aplikasi di sini yang membuka tautan ini.",
+      "pt-BR": "Nenhum app aqui abre este link.",
+      "ru": "Здесь нет приложения, которое откроет эту ссылку."
+    }
+  },
+  {
+    "android": "Add guide",
+    "iphone": "Add Guide",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Add kind",
+    "iphone": "Add Kind",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Delete kind",
+    "iphone": "Delete Kind",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Edit kinds…",
+    "iphone": "Edit Kinds…",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Newest first",
+    "iphone": "Newest First",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Oldest first",
+    "iphone": "Oldest First",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Roadmap order",
+    "iphone": "Roadmap Order",
+    "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "The file couldn’t be saved.",
+    "iphone": "Export",
+    "why": "On the iPhone the system’s own sheet writes the file and tells of a failure.",
+    "words": {
+      "bn": "ফাইলটা সেভ করা গেল না।",
+      "de": "Die Datei ließ sich nicht sichern.",
+      "es": "No se pudo guardar el archivo.",
+      "fr": "Impossible d’enregistrer le fichier.",
+      "id": "File-nya nggak bisa disimpan.",
+      "pt-BR": "Não deu para salvar o arquivo.",
+      "ru": "Не получилось сохранить файл."
+    }
+  },
+  {
+    "android": "Delete set %1$@?",
+    "iphone": "Delete set",
+    "why": "The iPhone deletes a set without asking. Here nothing brings it back, so it asks first.",
+    "words": {
+      "bn": "সেট %1$@ মুছবেন?",
+      "de": "Satz %1$@ löschen?",
+      "es": "¿Eliminar la serie %1$@?",
+      "fr": "Supprimer la série %1$@ ?",
+      "id": "Hapus set %1$@?",
+      "pt-BR": "Excluir a série %1$@?",
+      "ru": "Удалить подход %1$@?"
+    }
+  },
+  {
+    "android": "Delete weigh-in?",
+    "iphone": "Delete weigh-in",
+    "why": "The iPhone deletes a weigh-in without asking. Here nothing brings it back, so it asks first.",
+    "words": {
+      "bn": "ওজন এন্ট্রি মুছবেন?",
+      "de": "Gewichtseintrag löschen?",
+      "es": "¿Eliminar pesaje?",
+      "fr": "Supprimer la pesée ?",
+      "id": "Hapus catatan berat?",
+      "pt-BR": "Excluir pesagem?",
+      "ru": "Удалить взвешивание?"
+    }
+  },
+  {
+    "android": "%1$@, %2$@. You can’t undo this.",
+    "iphone": "This deletes the workout. You can’t undo this.",
+    "why": "It names the one set or weigh-in that is asked about. A date may end in a full stop, so some languages go on without one.",
+    "words": {
+      "bn": "%1$@, %2$@। এটি আর ফেরানো যাবে না।",
+      "de": "%1$@, %2$@ – das lässt sich nicht rückgängig machen.",
+      "es": "%1$@, %2$@. No se puede deshacer.",
+      "fr": "%1$@, %2$@ : c’est irréversible.",
+      "id": "%1$@, %2$@. Ini tidak bisa diurungkan.",
+      "pt-BR": "%1$@, %2$@: não dá para desfazer.",
+      "ru": "%1$@, %2$@ — это нельзя отменить."
+    }
+  },
+  {
+    "android": "Between %1$@ and %2$@ kg",
+    "iphone": "Between 20 and 400 kg",
+    "why": "The library says how little and how much a person can weigh.",
+    "words": {
+      "bn": "%1$@ থেকে %2$@ kg-এর মধ্যে",
+      "de": "Zwischen %1$@ und %2$@ kg",
+      "es": "Entre %1$@ y %2$@ kg",
+      "fr": "Entre %1$@ et %2$@ kg",
+      "id": "Antara %1$@ dan %2$@ kg",
+      "pt-BR": "Entre %1$@ e %2$@ kg",
+      "ru": "От %1$@ до %2$@ кг"
+    }
+  },
+  {
+    "android": "Rest target %@",
+    "iphone": "Rest",
+    "why": "The words stand in the catalog of the iPhone’s widget, and the time follows them in the same line.",
+    "words": {
+      "bn": "বিশ্রামের লক্ষ্য %@",
+      "de": "Pausenvorgabe %@",
+      "es": "Descanso objetivo %@",
+      "fr": "Objectif de repos %@",
+      "id": "Target istirahat %@",
+      "pt-BR": "Meta de descanso %@",
+      "ru": "Отдых по плану %@"
+    }
+  },
+  {
+    "android": "Pick a movement in the app.",
+    "iphone": "Next movement",
+    "why": "The words stand in the catalog of the iPhone’s widget.",
+    "words": {
+      "bn": "অ্যাপে একটি ব্যায়াম বেছে নিন।",
+      "de": "Wähle eine Übung in der App.",
+      "es": "Elige un ejercicio en la app.",
+      "fr": "Choisis un exercice dans l’appli.",
+      "id": "Pilih gerakan di aplikasi.",
+      "pt-BR": "Escolha um exercício no app.",
+      "ru": "Выбери упражнение в приложении."
+    }
+  },
+  {
+    "android": "Nothing logged",
+    "iphone": "The workout changed. Check the current set.",
+    "why": "A notification says first that the set was not logged, and under it why.",
+    "words": {
+      "bn": "কিছু লগ করা হয়নি",
+      "de": "Nichts eingetragen",
+      "es": "No se registró nada",
+      "fr": "Rien n’a été noté",
+      "id": "Tidak ada yang dicatat",
+      "pt-BR": "Nada registrado",
+      "ru": "Ничего не записано"
+    }
+  },
+  {
+    "android": "Notification off",
+    "iphone": "This workout",
+    "why": "Only Android lets a person swipe the workout’s notification away.",
+    "words": {
+      "bn": "নোটিফিকেশন বন্ধ",
+      "de": "Mitteilung aus",
+      "es": "Notificación desactivada",
+      "fr": "Notification désactivée",
+      "id": "Notifikasi mati",
+      "pt-BR": "Notificação desligada",
+      "ru": "Уведомление выключено"
+    }
+  },
+  {
+    "android": "Show this workout on the lock screen?",
+    "iphone": "This workout",
+    "why": "Only Android asks before an app may show a notification.",
+    "words": {
+      "bn": "ওয়ার্কআউটটা লক স্ক্রিনে দেখাব?",
+      "de": "Auf dem Sperrbildschirm zeigen?",
+      "es": "¿Mostrar en la pantalla de bloqueo?",
+      "fr": "Afficher sur l’écran verrouillé ?",
+      "id": "Tampilkan di layar kunci?",
+      "pt-BR": "Mostrar na tela de bloqueio?",
+      "ru": "Показать на экране блокировки?"
+    }
+  },
+  {
+    "android": "No conversations yet",
+    "iphone": "No conversations yet.\nWhat you ask Coach on this phone is listed here.",
+    "why": "The title of a page without anything is a line of its own.",
+    "words": {
+      "bn": "এখনো কোনো কথোপকথন নেই",
+      "de": "Noch keine Unterhaltungen",
+      "es": "Aún no hay conversaciones",
+      "fr": "Aucune conversation pour l’instant",
+      "id": "Belum ada percakapan",
+      "pt-BR": "Nenhuma conversa ainda",
+      "ru": "Разговоров пока нет"
+    }
+  },
+  {
+    "android": "What you ask Coach on this phone is listed here.",
+    "iphone": "No conversations yet.\nWhat you ask Coach on this phone is listed here.",
+    "why": "It stands under that title, and the German sentence names an iPhone.",
+    "words": {
+      "bn": "এই ফোনে Coach-কে যা জিজ্ঞেস করবেন, তা এখানে দেখা যাবে।",
+      "de": "Was du Coach auf diesem Smartphone fragst, steht hier.",
+      "es": "Lo que le preguntes a Coach en este teléfono aparecerá aquí.",
+      "fr": "Ce que tu demandes à Coach sur ce téléphone apparaît ici.",
+      "id": "Yang kamu tanyakan ke Coach di ponsel ini akan tercantum di sini.",
+      "pt-BR": "O que você pergunta ao Coach neste celular aparece aqui.",
+      "ru": "Здесь появится всё, о чём ты спрашиваешь Coach на этом телефоне."
+    }
+  },
+  {
+    "android": "What you ask Coach on this device is listed here.",
+    "iphone": "No conversations yet.\nWhat you ask Coach on this phone is listed here.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই ডিভাইসে Coach-কে যা জিজ্ঞেস করবেন, তা এখানে দেখা যাবে।",
+      "de": "Was du Coach auf diesem Gerät fragst, steht hier.",
+      "es": "Lo que le preguntes a Coach en este dispositivo aparecerá aquí.",
+      "fr": "Ce que tu demandes à Coach sur cet appareil apparaît ici.",
+      "id": "Yang kamu tanyakan ke Coach di perangkat ini akan tercantum di sini.",
+      "pt-BR": "O que você pergunta ao Coach neste dispositivo aparece aqui.",
+      "ru": "Здесь появится всё, о чём ты спрашиваешь Coach на этом устройстве."
+    }
+  },
+  {
+    "android": "Removed",
+    "iphone": "proposal-state.removed",
+    "name": "routine_removed",
+    "why": "The iPhone’s catalog keeps this one under a name: a routine is gone, and not a movement."
+  },
+  {
+    "android": "This conversation could not be deleted. Try again.",
+    "iphone": "Your deleted conversation couldn’t be cleared. Try again.",
+    "why": "Here it stands in the list still.",
+    "words": {
+      "bn": "এই কথোপকথনটা মোছা গেল না। আবার চেষ্টা করুন।",
+      "de": "Diese Unterhaltung ließ sich nicht löschen. Versuch es noch einmal.",
+      "es": "No se pudo eliminar esta conversación. Vuelve a intentarlo.",
+      "fr": "Impossible de supprimer cette conversation. Réessaie.",
+      "id": "Percakapan ini tidak bisa dihapus. Coba lagi.",
+      "pt-BR": "Não deu para excluir esta conversa. Tente de novo.",
+      "ru": "Не получилось удалить этот разговор. Попробуй ещё раз."
+    }
+  },
+  {
+    "android": "Select text",
+    "iphone": "Copy answer",
+    "why": "Only Android turns on the selection of an answer’s words from its menu.",
+    "words": {
+      "bn": "লেখা বাছাই করুন",
+      "de": "Text auswählen",
+      "es": "Seleccionar texto",
+      "fr": "Sélectionner du texte",
+      "id": "Pilih teks",
+      "pt-BR": "Selecionar texto",
+      "ru": "Выделить текст"
+    }
+  },
+  {
+    "android": "Report answer",
+    "iphone": "Copy answer",
+    "why": "Only Android reports an answer. Google Play asks for it.",
+    "words": {
+      "bn": "উত্তরটা রিপোর্ট করুন",
+      "de": "Antwort melden",
+      "es": "Reportar respuesta",
+      "fr": "Signaler la réponse",
+      "id": "Laporkan jawaban",
+      "pt-BR": "Denunciar resposta",
+      "ru": "Пожаловаться на ответ"
+    }
+  },
+  {
+    "android": "Report this answer",
+    "iphone": "Copy answer",
+    "why": "Only Android reports an answer. Google Play asks for it.",
+    "words": {
+      "bn": "এই উত্তরটা রিপোর্ট করুন",
+      "de": "Diese Antwort melden",
+      "es": "Reportar esta respuesta",
+      "fr": "Signaler cette réponse",
+      "id": "Laporkan jawaban ini",
+      "pt-BR": "Denunciar esta resposta",
+      "ru": "Пожаловаться на этот ответ"
+    }
+  },
+  {
+    "android": "Windmill gets your question, this answer and what you write here.",
+    "iphone": "Copy answer",
+    "why": "Only Android reports an answer. Google Play asks for it.",
+    "words": {
+      "bn": "আপনার প্রশ্ন, এই উত্তর আর এখানে যা লিখবেন, Windmill তা পাবে।",
+      "de": "Windmill bekommt deine Frage, diese Antwort und was du hier schreibst.",
+      "es": "Windmill recibe tu pregunta, esta respuesta y lo que escribas aquí.",
+      "fr": "Windmill reçoit ta question, cette réponse et ce que tu écris ici.",
+      "id": "Windmill menerima pertanyaanmu, jawaban ini, dan yang kamu tulis di sini.",
+      "pt-BR": "O Windmill recebe sua pergunta, esta resposta e o que você escrever aqui.",
+      "ru": "Windmill получит твой вопрос, этот ответ и то, что ты напишешь здесь."
+    }
+  },
+  {
+    "android": "What’s wrong? (optional)",
+    "iphone": "Copy answer",
+    "why": "Only Android reports an answer. Google Play asks for it.",
+    "words": {
+      "bn": "কী সমস্যা? (না লিখলেও চলে)",
+      "de": "Was stimmt nicht? (optional)",
+      "es": "¿Qué está mal? (opcional)",
+      "fr": "Qu’est-ce qui ne va pas ? (facultatif)",
+      "id": "Apa yang salah? (opsional)",
+      "pt-BR": "O que há de errado? (opcional)",
+      "ru": "Что не так? (можно не писать)"
+    }
+  },
+  {
+    "android": "Reporting needs a connection.",
+    "iphone": "Coach needs a connection.",
+    "why": "Only Android reports an answer. Google Play asks for it.",
+    "words": {
+      "bn": "রিপোর্ট করতে ইন্টারনেট লাগবে।",
+      "de": "Zum Melden brauchst du eine Verbindung.",
+      "es": "Para reportar necesitas conexión.",
+      "fr": "Il faut une connexion pour signaler.",
+      "id": "Untuk melapor perlu koneksi.",
+      "pt-BR": "Para denunciar, você precisa de conexão.",
+      "ru": "Чтобы пожаловаться, нужен интернет."
+    }
+  },
+  {
+    "android": "None",
+    "name": "no_target",
+    "iphone": "change-field.no-target",
+    "why": "The iPhone’s catalog keeps this one under a name: a routine asks nothing of the movement yet."
+  },
+  {
+    "android": "That note is no longer here.",
+    "iphone": "That set is no longer here.",
+    "why": "The iPhone’s editor closes with its note. Here what was typed stays in sight.",
+    "words": {
+      "bn": "এই নোটটা আর এখানে নেই।",
+      "de": "Diese Notiz ist nicht mehr da.",
+      "es": "Esa nota ya no está aquí.",
+      "fr": "Cette note n’est plus là.",
+      "id": "Catatan itu sudah tidak ada di sini.",
+      "pt-BR": "Essa nota não está mais aqui.",
+      "ru": "Этой заметки здесь больше нет."
+    }
+  },
+  {
+    "android": "That proposal is gone",
+    "iphone": "That proposal is gone.",
+    "why": "It is the title of a page here, and a title has no full stop.",
+    "words": {
+      "bn": "প্রস্তাবটি আর নেই",
+      "de": "Dieser Vorschlag ist nicht mehr da",
+      "es": "Esa propuesta ya no está",
+      "fr": "Cette proposition n’existe plus",
+      "id": "Usulan itu sudah tidak ada",
+      "pt-BR": "Essa proposta não existe mais",
+      "ru": "Этого предложения больше нет"
+    }
+  },
+  {
+    "android": "From a connected tool",
+    "iphone": "a connected tool",
+    "why": "The iPhone puts the name into its sentence, which bends it in German, French and Russian.",
+    "words": {
+      "bn": "একটি যুক্ত টুল থেকে",
+      "de": "Von einem verbundenen Tool",
+      "es": "De una herramienta conectada",
+      "fr": "D’un outil connecté",
+      "id": "Dari alat yang terhubung",
+      "pt-BR": "De uma ferramenta conectada",
+      "ru": "От подключённого инструмента"
+    }
+  },
+  {
+    "android": "Set aside",
+    "iphone": "Set Aside",
+    "why": "Android writes the name of a page like a sentence."
+  },
+  {
+    "android": "Discard all",
+    "iphone": "Discard All",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "They’re removed from this phone.",
+    "iphone": "They’re removed from this iPhone.",
+    "why": "The iPhone’s sentence names an iPhone.",
+    "words": {
+      "bn": "এগুলো এই ফোন থেকে সরে যাবে।",
+      "de": "Sie werden von diesem Smartphone entfernt.",
+      "es": "Se quitan de este teléfono.",
+      "fr": "Ce contenu est supprimé de ce téléphone.",
+      "id": "Semuanya dihapus dari ponsel ini.",
+      "pt-BR": "Isso é removido deste celular.",
+      "ru": "Они удаляются с этого телефона."
+    }
+  },
+  {
+    "android": "They’re removed from this device.",
+    "iphone": "They’re removed from this iPhone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এগুলো এই ডিভাইস থেকে সরে যাবে।",
+      "de": "Sie werden von diesem Gerät entfernt.",
+      "es": "Se quitan de este dispositivo.",
+      "fr": "Ce contenu est supprimé de cet appareil.",
+      "id": "Semuanya dihapus dari perangkat ini.",
+      "pt-BR": "Isso é removido deste dispositivo.",
+      "ru": "Они удаляются с этого устройства."
+    }
+  },
+  {
+    "android": "It’s removed from this phone.",
+    "iphone": "They’re removed from this iPhone.",
+    "why": "Android asks before one change is discarded too.",
+    "words": {
+      "bn": "এটা এই ফোন থেকে সরে যাবে।",
+      "de": "Sie wird von diesem Smartphone entfernt.",
+      "es": "Se quita de este teléfono.",
+      "fr": "Ce contenu est supprimé de ce téléphone.",
+      "id": "Ini dihapus dari ponsel ini.",
+      "pt-BR": "Isso é removido deste celular.",
+      "ru": "Оно удалится с этого телефона."
+    }
+  },
+  {
+    "android": "It’s removed from this device.",
+    "iphone": "They’re removed from this iPhone.",
+    "why": "Android asks before one change is discarded too, on tablets and foldables as well.",
+    "words": {
+      "bn": "এটা এই ডিভাইস থেকে সরে যাবে।",
+      "de": "Sie wird von diesem Gerät entfernt.",
+      "es": "Se quita de este dispositivo.",
+      "fr": "Ce contenu est supprimé de cet appareil.",
+      "id": "Ini dihapus dari perangkat ini.",
+      "pt-BR": "Isso é removido deste dispositivo.",
+      "ru": "Оно удалится с этого устройства."
     }
   }
 ]
