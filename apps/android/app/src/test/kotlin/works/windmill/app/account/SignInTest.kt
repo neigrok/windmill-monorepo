@@ -360,6 +360,13 @@ class SignInTest {
         }
 
     @Test
+    fun `a page of an account that Android kept is left once nobody is signed in`() = played(Page.You) { _, pages ->
+        pages.open(Page.Account)
+
+        waitUntilSo { pages.all == listOf(Page.You) }
+    }
+
+    @Test
     fun `an account that paused says so while one looks, and is signed in to again at its own address`() =
         played(Page.InRoom(Room.Journal)) { app, pages ->
             signIn(app, pages)

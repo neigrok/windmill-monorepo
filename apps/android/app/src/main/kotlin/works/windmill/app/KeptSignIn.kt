@@ -226,6 +226,8 @@ fun KeptYou(signIn: SignInKeeper, pages: Pages, appearance: Appearance, onAppear
 @Composable
 fun KeptAccount(signIn: SignInKeeper, pages: Pages) {
     val account = signIn.account
+    // A sign-out that another process began ends under a page that Android kept, and nobody's account is shown there.
+    if (account.whose == Whose.Phones && !account.hasLeft) LaunchedEffect(Unit) { pages.back() }
     val person = account.person ?: return
     var isLeaving by remember { mutableStateOf(false) }
     Viewed(signIn, AccountScreen.ACCOUNT)
