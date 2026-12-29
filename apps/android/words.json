@@ -935,6 +935,54 @@
     }
   },
   {
+    "android": "None",
+    "name": "no_target",
+    "iphone": "change-field.no-target",
+    "why": "The iPhone’s catalog keeps this one under a name: a routine asks nothing of the movement yet."
+  },
+  {
+    "android": "That note is no longer here.",
+    "iphone": "That set is no longer here.",
+    "why": "The iPhone’s editor closes with its note. Here what was typed stays in sight.",
+    "words": {
+      "bn": "এই নোটটা আর এখানে নেই।",
+      "de": "Diese Notiz ist nicht mehr da.",
+      "es": "Esa nota ya no está aquí.",
+      "fr": "Cette note n’est plus là.",
+      "id": "Catatan itu sudah tidak ada di sini.",
+      "pt-BR": "Essa nota não está mais aqui.",
+      "ru": "Этой заметки здесь больше нет."
+    }
+  },
+  {
+    "android": "That proposal is gone",
+    "iphone": "That proposal is gone.",
+    "why": "It is the title of a page here, and a title has no full stop.",
+    "words": {
+      "bn": "প্রস্তাবটি আর নেই",
+      "de": "Dieser Vorschlag ist nicht mehr da",
+      "es": "Esa propuesta ya no está",
+      "fr": "Cette proposition n’existe plus",
+      "id": "Usulan itu sudah tidak ada",
+      "pt-BR": "Essa proposta não existe mais",
+      "ru": "Этого предложения больше нет"
+    }
+  },
+  {
+    "android": "From a connected tool",
+    "iphone": "a connected tool",
+    "why": "The iPhone puts the name into its sentence, which bends it in German, French and Russian.",
+    "words": {
+      "bn": "একটি যুক্ত টুল থেকে",
+      "de": "Von einem verbundenen Tool",
+      "es": "De una herramienta conectada",
+      "fr": "D’un outil connecté",
+      "id": "Dari alat yang terhubung",
+      "pt-BR": "De uma ferramenta conectada",
+      "ru": "От подключённого инструмента"
+    }
+  },
+  {
     "android": "Set aside",
     "iphone": "Set Aside",
     "why": "Android writes the name of a page like a sentence."

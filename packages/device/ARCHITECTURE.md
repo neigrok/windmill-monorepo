@@ -293,7 +293,7 @@ of those it is given.
 - **PageAct** (`acts.rs`): a page saved or deleted, and its `JournalOutcome`.
 - **RefusedSave** (`refused.rs`): a save that the account did not take, for one with another device's words in it was longer
   than a page may be. No record holds its words, so the room shows the page with them joined in, by the shared text merge and
-  whatever its length, and says that it does (`Room::holds_refused`). The next save of that day writes the page whole over
+  whatever its length, and says on which days it does (`Room::refused_days`). The next save of that day writes the page whole over
   what the account has, and lets go of the refusal in the same write (`HeldDay::draft`), so no word is lost and none said
   twice. A deletion lets go of them too, and so does a save that only takes the refused words out, which writes nothing else.
 - **DrawnRecord** (`drawn.rs`): a stored record read into the journal's values.
@@ -406,13 +406,15 @@ What Coach or a connected agent asked to change, and what a person said to it. A
 
 - **HeldProposals** (`held.rs`): the proposals beside what they would change, of one reading, with the routines as the
   account last confirmed them. Without an account the stamps of the records tell which proposal a later one or a change
-  overtook, as the account will at sign-in.
+  overtook, as the account will at sign-in. When a proposal was made is the account's own time of taking it, so one that
+  still waits to be sent has none.
 - **StandingRoutineProposal**, **StandingWorkoutProposal** (`routine.rs`, `workout.rs`): one of them beside its routine or
   its workout. Each says whether it waits, was decided or is out of date, and drafts what a decision writes. What is out of
   date is refused with its reason, and nothing is written.
 - **Decision** (`decision.rs`): the server's command with the settled proposal; an Apply predicts the routine or the plan too.
 - **ProposedLines** (`lines.rs`): the lines of a change, the loads they may ask for, and the blocks a card lists, as typed
-  values that the app words. **ProposalBoard** (`board.rs`): the cards, the newest first.
+  values that the app words. **ProposalBoard** (`board.rs`): the cards, the newest first. One that removes a routine
+  says when that was last done, only where the whole log is here.
 
 ### `coach/`
 

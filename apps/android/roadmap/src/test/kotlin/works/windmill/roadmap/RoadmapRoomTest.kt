@@ -311,6 +311,39 @@ class RoadmapRoomTest {
     }
 
     @Test
+    fun `a new roadmap that holds a name or a plan asks before it goes, and an empty one does not`() {
+        store = RoadmapFake(emptyList())
+        store.plans["# Learn to sail"] = FakePlan(null, listOf(PlannedStep("Tie a knot", Hue.Olive, StepState.UpNext)))
+
+        inRoom { restoration ->
+            tap("New roadmap")
+            tapSymbol("Close")
+            onNodeWithText("No roadmaps yet").assertIsDisplayed()
+
+            tap("New roadmap")
+            type("Bake bread", "Name your roadmap")
+            goBack()
+            restoration.emulateSaveAndRestore()
+            waitForIdle()
+            onNodeWithText("Discard draft?").assertIsDisplayed()
+            tap("Keep editing")
+            onNodeWithText("Bake bread").assertIsDisplayed()
+            tapSymbol("Close")
+            tap("Discard")
+            onNodeWithText("No roadmaps yet").assertIsDisplayed()
+
+            tap("New roadmap")
+            copy("# Learn to sail")
+            tap("A copied plan")
+            waitFor(hasText("Tie a knot"))
+            tapSymbol("Close")
+            tap("Discard")
+            onNodeWithText("No roadmaps yet").assertIsDisplayed()
+            assertEquals(emptyList<String>(), store.moment.roadmaps.map { it.title })
+        }
+    }
+
+    @Test
     fun `copied steps are read back before they are added`() {
         store.plans["- Buy paint"] = FakePlan(null, listOf(PlannedStep("Buy paint", Hue.Gold, StepState.UpNext)))
 

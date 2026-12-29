@@ -161,7 +161,11 @@ pub struct ProposalOut {
     pub agent: Option<String>,
     // The conversation it was made in, none where that is gone.
     pub thread: Option<String>,
+    // When the account took it, none until it has.
+    pub made_at_ms: Option<i64>,
     pub settled_at_ms: Option<i64>,
+    // When the routine it removes was last done, none where nobody can say or it never was.
+    pub last_done_at_ms: Option<i64>,
     // None where it was decided before anybody counted them.
     pub change_count: Option<u32>,
     pub changes: Vec<GymChange>,
@@ -185,7 +189,9 @@ impl From<&ProposalCard> for ProposalOut {
             },
             agent: source.agent().map(str::to_owned),
             thread: source.thread().map(|thread| thread.as_str().to_owned()),
+            made_at_ms: card.made_at().map(EpochOut::millis),
             settled_at_ms: card.settled_at().map(EpochOut::millis),
+            last_done_at_ms: card.last_done_at().map(EpochOut::millis),
             change_count: card.change_count(),
             changes: card.blocks().iter().map(GymChange::from).collect(),
             unchanged: card.unchanged() as u32,
@@ -510,6 +516,12 @@ mod tests {
             decide(ProposalVerdict::Apply),
             GymEndOut::Refused { refusal: settled }
         );
+
+        // No account has taken it, and no workout of its routine was ever done.
+        let board = device.gym_proposals().proposals.unwrap();
+        let settled = board.find(waiting.name).unwrap().unwrap();
+        assert!(settled.settled_at_ms.is_some());
+        assert_eq!((settled.made_at_ms, settled.last_done_at_ms), (None, None));
     }
 
     #[test]

@@ -32,12 +32,17 @@ import works.windmill.gym.coach.Conversation
 import works.windmill.gym.coach.ConversationRow
 import works.windmill.gym.coach.Conversations
 import works.windmill.gym.coach.Message
+import works.windmill.gym.coach.NoteDraft
+import works.windmill.gym.coach.NoteLength
+import works.windmill.gym.coach.Ended
+import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ReadLine
 import works.windmill.gym.coach.ReadStep
 import works.windmill.gym.coach.SentPicture
 import works.windmill.gym.coach.Standing
 import works.windmill.gym.coach.TalkStore
 import works.windmill.gym.coach.Talks
+import works.windmill.gym.coach.Verdict
 
 // The gym with Coach in it, and there one conversation of two hundred messages, which its History opens. What the cable
 // asks for while it is open: one more answer that arrives word by word, as `arrives`.
@@ -104,6 +109,18 @@ class CoachActivity : ComponentActivity() {
 
         override suspend fun delete(conversation: String) = false
 
+        override suspend fun decide(proposal: ProposalId, verdict: Verdict) = Ended.NotWritten
+
+        override suspend fun newNoteId() = null
+
+        override suspend fun keep(note: NoteDraft) = Ended.NotWritten
+
+        override suspend fun move(note: String, below: String?) = Ended.NotWritten
+
+        override suspend fun deleteNote(note: String) = Ended.NotWritten
+
+        override fun length(note: String) = NoteLength(note.length, most = 500, fits = true)
+
         override suspend fun readAgain() = Unit
     }
 
@@ -134,6 +151,10 @@ class CoachActivity : ComponentActivity() {
 
             override fun place(conversation: String) = 0
         }
+
+        override suspend fun proposals() = null
+
+        override suspend fun notes() = null
 
         override suspend fun sentPicture(id: String) = SentPicture.Elsewhere
     }
