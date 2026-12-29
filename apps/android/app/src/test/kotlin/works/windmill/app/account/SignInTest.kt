@@ -570,8 +570,10 @@ class SignInTest {
         played(Page.InRoom(Room.Journal)) { app, _ ->
             var wentOn = 0
             app.account.stores.tryAgain(listOf(StoreOnPhone.GYM)) { wentOn += 1 }
+            waitUntilSo { app.account.stores.asked != null }
             app.signIn.update.refuseSignIn()
             waitUntilSo { app.signIn.update.isAsked }
+            waitForIdle()
             assertEquals(listOf(1, 0), listOf(count("Couldn’t open your training"), count("Update required")))
             tap("Not now")
             tap("Keep working on this phone")
@@ -581,6 +583,27 @@ class SignInTest {
             app.account.stores.tryAgain(listOf(StoreOnPhone.GYM)) { wentOn += 1 }
             tap("Set it aside")
             waitUntilSo { wentOn == 1 }
+        }
+    }
+
+    @Test
+    fun `a question that comes while the newer app is asked for waits for its answer, and takes no tap from it`() {
+        val files = File(folder.newFolder("backed_up", "stores", "gym"), "gym.db")
+        files.writeText("Original entity ".repeat(100))
+
+        played(Page.InRoom(Room.Journal)) { app, _ ->
+            app.signIn.update.refuseSignIn()
+            waitUntilSo { count("Update required") == 1 }
+            waitForIdle()
+
+            app.account.stores.tryAgain(listOf(StoreOnPhone.GYM)) { }
+            waitUntilSo { app.account.stores.asked != null }
+            app.signIn.update.refuseSignIn()
+            waitForIdle()
+            assertEquals(listOf(0, 1), listOf(count("Couldn’t open your training"), count("Update required")))
+
+            tap("Keep working on this phone")
+            assertEquals(listOf(1, 0), listOf(count("Couldn’t open your training"), count("Update required")))
         }
     }
 
