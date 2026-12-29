@@ -196,7 +196,7 @@ class CoachTurns(
                 }
                 when (next) {
                     is TurnNext.Over -> {
-                        onOver(turn)
+                        if (next.over != TurnOver.Gone) onOver(turn)
                         shown.ended.complete(next.over)
                         return
                     }

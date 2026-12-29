@@ -31,7 +31,6 @@ import works.windmill.core.PassUse
 import works.windmill.core.ProbeCoach
 import works.windmill.gym.GymWay
 import works.windmill.gym.coach.CoachRefusal
-import works.windmill.gym.coach.CoachWork
 import works.windmill.gym.coach.Message
 import works.windmill.gym.coach.field.TypedQuestion
 import works.windmill.gym.workout.Outcome
@@ -134,9 +133,9 @@ class WindmillApplicationTest {
         ask()
         tap("Turn on")
         waitUntilSo { app.services.openStreams == 1 }
-        waitUntilSo { coach.work.answer is CoachWork.Answer.Begun }
-        val begun = (coach.work.answer as CoachWork.Answer.Begun).conversation
-        assertEquals("" to begun, field?.words?.text?.toString() to coach.calls.awaited?.conversation)
+        waitUntilSo { coach.calls.awaited?.conversation != null }
+        val begun = checkNotNull(coach.calls.awaited?.conversation)
+        waitUntilSo { field?.words?.text?.isEmpty() == true }
 
         var shown: Message? = null
         app.scope.launch { shown = coach.talks.conversation(begun)?.window(0, 1)?.single() }

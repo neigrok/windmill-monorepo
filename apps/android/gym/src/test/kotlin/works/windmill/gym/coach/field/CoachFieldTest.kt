@@ -200,7 +200,7 @@ class CoachFieldTest {
             type("Big goal")
             tapSymbol("Ask Coach")
             tapSymbol("Ask Coach")
-            assertEquals("Big goal", typed())
+            assertShows("Big goal")
 
             rig.talks.tell("small", question("q1", "Is a deload due?", "2030-06-15T10:00:00"))
             standsIn.complete("small")

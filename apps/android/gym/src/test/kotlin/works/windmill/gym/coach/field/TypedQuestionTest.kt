@@ -136,6 +136,7 @@ class TypedQuestionTest {
         var sent = 0
 
         question.send { (++sent) > 0 }
+        runCurrent()
         type(question, "Big goal")
         question.send { (++sent) == 0 }
         runCurrent()

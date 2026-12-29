@@ -26,6 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.android.controller.ActivityController
 import works.windmill.gym.R as Gym
+import works.windmill.pictures.waitFor
 import works.windmill.pictures.waitUntilSo
 import works.windmill.shell.R as Shell
 
@@ -250,12 +251,13 @@ class BackTest {
     }
 
     @Test
-    fun `opened anew without having been ended the app begins in the room it was left in`() = opened {
+    fun `opened anew without having been ended the app begins in the room it was left in, where Coach speaks first`() = opened {
         enter(Shell.string.gym)
         phone.close()
 
         begin()
-        assertEquals(listOf("Gym", "Routines"), shown())
+        waitFor(hasText(words(Gym.string.coach_hello)))
+        assertEquals(listOf("Gym"), shown())
     }
 
     // Android keeps bytes and no objects, so what cannot be written down is lost here as it is on a phone.

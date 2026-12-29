@@ -162,8 +162,10 @@ async function goThroughRooms() {
 
   await tap('Journal', inBar);
   await tap('Gym');
-  say(await shows('Routines', inBar), 'the menu leads to the gym');
+  say(await shows('Hi, I’m Coach. I can help you with:'), 'the menu leads to the gym, where Coach speaks first');
   await keepPicture('gym');
+  await tap('Routines');
+  say(await shows('Routines', inBar), 'and the routines stand behind their name at the foot');
 
   const log = find('The log');
   await tap('Gym', inBar);

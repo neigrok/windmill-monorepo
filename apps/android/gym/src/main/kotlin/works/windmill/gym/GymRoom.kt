@@ -32,7 +32,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -273,13 +272,14 @@ fun GymRoom(
     }
     val isUntouched = chosen == GymTab.Routines && !pages.isAnyOpen && !logPages.isAnyOpen && place?.isInFront != true && way == null
     var isSetupAsked by rememberSaveable { mutableStateOf(false) }
-    val isFirst by rememberUpdatedState(isUntouched)
-    LaunchedEffect(coach != null) {
+    // Coach speaks first only to whoever has gone nowhere yet.
+    LaunchedEffect(coach != null, isUntouched) {
+        if (!isUntouched) isSetupAsked = true
         if (coach == null || isSetupAsked) return@LaunchedEffect
 
         val isOffered = coach.coach.work.offersSetup()
         isSetupAsked = true
-        if (isOffered && isFirst) choose(GymTab.Coach)
+        if (isOffered) choose(GymTab.Coach)
     }
 
     val isOverWorkout = place?.isShown == true && coachPages.open.isOverWorkout
