@@ -6,6 +6,7 @@ use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 
+use crate::account_call::CallFault;
 use crate::ai_answers::{AiAnswers, AiFeature, AiWrite};
 use crate::phone_file::PhoneFile;
 
@@ -42,14 +43,6 @@ impl AiRequest {
             Asked::Write(write) => Some(Canonical::new(&write.answer().to_json()).into_string()),
         }
     }
-}
-
-// What came of a request that there is to report.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AiDoorFault {
-    NoAnswer,
-    Refused,
-    Unreadable,
 }
 
 // Carries the phone's answers to the account and the account's to the phone, a request at a time: the account's are read first, and then what waits is written.
@@ -147,7 +140,7 @@ impl AiExchange {
         phone: &PhoneFile,
         request: &AiRequest,
         answer: Option<(u16, &[u8])>,
-    ) -> Result<Option<AiDoorFault>, StoreError> {
+    ) -> Result<Option<CallFault>, StoreError> {
         if phone.ai_account()?.as_ref() != Some(&request.account) {
             return Ok(None);
         }
@@ -155,7 +148,7 @@ impl AiExchange {
         // It goes on once the answer is read and kept.
         self.is_resting = true;
         let Some((status, body)) = answer else {
-            return Ok(Some(AiDoorFault::NoAnswer));
+            return Ok(Some(CallFault::NoAnswer));
         };
         if !(200..300).contains(&status) {
             if let Asked::Write(write) = request.asked
@@ -164,10 +157,10 @@ impl AiExchange {
                 self.refused.push(write);
                 self.is_resting = false;
             }
-            return Ok(Some(AiDoorFault::Refused));
+            return Ok(Some(CallFault::Refused));
         }
         let Some(held) = Json::parse(body).ok().and_then(|held| AiAnswers::parse(&held)) else {
-            return Ok(Some(AiDoorFault::Unreadable));
+            return Ok(Some(CallFault::Unreadable));
         };
 
         let kept = phone.ai_copy()?;
@@ -321,7 +314,7 @@ mod tests {
             &mut self,
             request: &AiRequest,
             answer: Option<(u16, &[u8])>,
-        ) -> Option<AiDoorFault> {
+        ) -> Option<CallFault> {
             self.exchange.hear(&self.file, request, answer).unwrap()
         }
 
@@ -452,16 +445,16 @@ mod tests {
         let unasked = r#"{"answer":"unasked","answeredAt":null}"#;
         let part = format!(r#"{{"coach":{unasked},"talk":{unasked}}}"#);
         let failures = [
-            (None, AiDoorFault::NoAnswer),
-            (Some((401, &b""[..])), AiDoorFault::Refused),
-            (Some((404, &b"<html>"[..])), AiDoorFault::Refused),
+            (None, CallFault::NoAnswer),
+            (Some((401, &b""[..])), CallFault::Refused),
+            (Some((404, &b"<html>"[..])), CallFault::Refused),
             (
                 Some((404, &br#"{"code":"not-found"}"#[..])),
-                AiDoorFault::Refused,
+                CallFault::Refused,
             ),
-            (Some((503, &b"{}"[..])), AiDoorFault::Refused),
-            (Some((200, &b"<html>"[..])), AiDoorFault::Unreadable),
-            (Some((200, part.as_bytes())), AiDoorFault::Unreadable),
+            (Some((503, &b"{}"[..])), CallFault::Refused),
+            (Some((200, &b"<html>"[..])), CallFault::Unreadable),
+            (Some((200, part.as_bytes())), CallFault::Unreadable),
         ];
 
         for (answer, fault) in failures {
@@ -505,13 +498,13 @@ mod tests {
         let unknown = br#"{"error":"no such feature","code":"unknown-feature"}"#;
         assert_eq!(
             phone.hears(&coach, Some((404, unknown))),
-            Some(AiDoorFault::Refused)
+            Some(CallFault::Refused)
         );
         let talk = phone.next().unwrap();
         assert_eq!(talk.path(), "/v1/me/ai-services/talk");
         assert_eq!(
             phone.hears(&talk, Some((400, b"{}"))),
-            Some(AiDoorFault::Refused)
+            Some(CallFault::Refused)
         );
         assert_eq!(phone.next(), None);
         assert_eq!(phone.stands(), [Some(true), Some(true), None]);

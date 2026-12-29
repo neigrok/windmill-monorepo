@@ -13,6 +13,7 @@ device_ai -> sync_core
 device_android -> device_account
 device_android -> device_ai
 device_android -> device_app
+device_android -> device_coach
 device_android -> uniffi
 device_android -> product_vectors
 device_android -> device_graph

@@ -10,7 +10,7 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 | `gallery` | every part of `design` on one page, with sample words, and a picture of each |
 | `shell` | the way in, the menu of the rooms, and the pages that belong to no room |
 | `journal`, `gym`, `roadmap` | a room each; so far the journal's page, the gym's routines and its workout, and the roadmap's Board and its Graph, a step's page and a roadmap's details, with the list of all roadmaps |
-| `app` | the one activity, the pages that can stand on it and the ways between them, what stands outside the app (`outside`: the workout's notification and its receiver, the tile, the shortcuts and the ways they lead in by), and what fails told to Sentry |
+| `app` | the one activity, the pages that can stand on it and the ways between them, what stands outside the app (`outside`: the workout's notification and its receiver, the tile, the shortcuts and the ways they lead in by), what goes on while nobody looks (`behind`: the one job), and what fails told to Sentry |
 | `pictures` | takes a picture of what a module draws and holds it to the one kept; for tests alone |
 
 `check-modules.sh` says which of them may name which. What their build files have in common is in `conventions/`: a
@@ -47,6 +47,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `node drive/roadmap.mjs` | a roadmap made on a phone on the cable, with a step that is looked at on the Graph, whose unsaved note outlives the end of the app, and which is ticked off and there after another; and a second one whose step opens it, with the way back after Android has ended the app inside. It clears what the app has kept |
 | `node drive/workout.mjs` | a routine made on a phone on the cable and trained: two sets, the end of the app, one set more and the receipt; then the workout in the log and a weigh-in beside it, both there after the end of the app. It clears what the app has kept |
 | `node drive/outside.mjs` | a workout trained from outside the app at a phone on the cable: *Log set* in the shade with the process dead, the notification swiped away and had again, a locked phone, the tile and the launcher's menu. It clears what the app has kept, and sets a PIN that it takes away again |
+| `node drive/coach.mjs` | a question to the probe's Coach on an emulator, whose process is killed while the answer comes: Android starts the app again by itself, and the answer is read to its end without a word sent twice. This machine plays the services. It clears what the app has kept |
 | `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, that it speaks to the real services, and that neither the probe nor the gallery is in it |
 | `./check-address.sh release debug` | whom each of the named builds speaks to: the release to `https://windmill.works`, and every other build to this machine alone. Until somebody can sign in the small builds speak to nobody, and it says so |
 | `node drive/app.mjs` | builds the probe, waits for a phone on the cable, and goes through the app on it as a person does |

@@ -18,6 +18,7 @@ import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.Person
 import works.windmill.app.account.Reached
 import works.windmill.app.account.SignInKeeper
+import works.windmill.app.account.SignInMethodsKeeper
 import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.core.AccountAction
@@ -27,6 +28,7 @@ import works.windmill.core.AccountWaiting
 import works.windmill.core.AppEvent
 import works.windmill.core.JoinChoice
 import works.windmill.core.LeaveAnswer
+import works.windmill.core.Provider
 import works.windmill.core.UnsentCount
 import works.windmill.shell.AccountPage
 import works.windmill.shell.AddressPage
@@ -34,14 +36,17 @@ import works.windmill.shell.AiServicesDoor
 import works.windmill.shell.Appearance
 import works.windmill.shell.BrokenStoreQuestion
 import works.windmill.shell.CodePage
+import works.windmill.shell.GoogleInUse
 import works.windmill.shell.JoinQuestion
 import works.windmill.shell.Leaving
 import works.windmill.shell.Owner
 import works.windmill.shell.Paused
+import works.windmill.shell.RemoveQuestion
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignOutQuestion
 import works.windmill.shell.SignInSheet
 import works.windmill.shell.SignInStand
+import works.windmill.shell.SignInWays
 import works.windmill.shell.UnfinishedSignIn
 import works.windmill.shell.YouPage
 
@@ -256,7 +261,7 @@ fun KeptYou(
 // The question stands for as long as this page is on the screen, and is asked again only by a new tap. Without an answer
 // whoever asked to leave stays.
 @Composable
-fun KeptAccount(signIn: SignInKeeper, pages: Pages) {
+fun KeptAccount(signIn: SignInKeeper, pages: Pages, methods: SignInMethodsKeeper? = null) {
     val account = signIn.account
     // A sign-out that another process began ends under a page that Android kept, and nobody's account is shown there.
     if (account.whose == Whose.Phones && !account.hasLeft) LaunchedEffect(Unit) { pages.back() }
@@ -272,8 +277,20 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages) {
         }
     }
 
+    if (methods != null && !person.isPaused) LaunchedEffect(person.account) { methods.open(person.account) }
+
     AccountPage(
-        person.email.takeIf { !person.isPaused },
+        SignInWays(
+            email = methods?.methods?.email ?: person.email,
+            google = methods?.methods?.google,
+            apple = methods?.methods?.apple,
+            isUnderWay = methods?.isUnderWay == true,
+            isOffline = signIn.isOffline,
+            refusal = methods?.refusal,
+            onRemove = { methods?.askToRemove(it) },
+            // It is offered once the account has said that it is missing.
+            onAddGoogle = methods?.let { kept -> kept::addGoogle.takeIf { kept.google != null && kept.methods?.google == null && kept.methods != null } },
+        ).takeIf { !person.isPaused },
         leaving = when {
             isLeaving -> Leaving.UnderWay
             account.couldNotLeave -> Leaving.Refused
@@ -285,6 +302,8 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages) {
         },
         onBack = pages::back,
     )
+
+    if (methods != null) KeptMethodQuestions(signIn, methods, person)
 
     val asks = account.progress as? AccountProgress.AsksToLeave
     if (!isLeaving || asks == null) return
@@ -304,6 +323,35 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages) {
             isLeaving = false
         },
     )
+}
+
+// The question before a provider goes, and why Google could not be added.
+@Composable
+private fun KeptMethodQuestions(signIn: SignInKeeper, methods: SignInMethodsKeeper, person: Person) {
+    methods.removing?.let { provider ->
+        Viewed(signIn, AccountScreen.REMOVE_METHOD)
+        RemoveQuestion(
+            provider,
+            email = methods.methods?.email ?: person.email,
+            onRemove = {
+                val removal = when (provider) {
+                    Provider.GOOGLE -> AccountAction.REMOVE_GOOGLE
+                    Provider.APPLE -> AccountAction.REMOVE_APPLE
+                }
+                signIn.choose(AccountScreen.REMOVE_METHOD, removal)
+                methods.remove()
+            },
+            onCancel = {
+                signIn.choose(AccountScreen.REMOVE_METHOD, AccountAction.CANCEL)
+                methods.keep()
+            },
+        )
+    }
+
+    if (methods.isGoogleInUse) {
+        Viewed(signIn, AccountScreen.METHOD_IN_USE)
+        GoogleInUse(onClose = methods::leaveGoogleInUse)
+    }
 }
 
 internal fun List<UnsentCount>.inAll(): Int = sumOf { it.changes + it.refused + it.drafts }.toInt()

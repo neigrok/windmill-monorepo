@@ -460,6 +460,12 @@ fn a_set_at_the_rack_is_told_to_be_on_this_phone_alone_while_something_keeps_it_
 
     comes_back(&mut phone);
     assert_eq!(marked(&phone), []);
+
+    // What is merely on its way is not kept here.
+    phone.slow = Some(Lane::Gym);
+    phone.logs_set();
+    assert_eq!(phone.out.len(), 1);
+    assert_eq!(marked(&phone), []);
 }
 
 #[test]

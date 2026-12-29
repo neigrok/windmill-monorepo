@@ -184,6 +184,22 @@ fn a_seat_that_changes_ends_the_turn_at_once() {
 }
 
 #[test]
+fn a_picture_that_hangs_gives_the_question_back() {
+    let story = &stories()["picture-repair"];
+
+    let played = Played::new(story, Some((0, Meddling::LosePicture)));
+    let end = Canonical::new(at(&played.trace, "end")).into_string();
+    assert_eq!(
+        end,
+        r#"{"code":null,"state":"interrupted","text":"","truncated":false}"#
+    );
+    let calls = at(&played.trace, "hostCalls").as_array().unwrap().iter();
+    let calls: Vec<String> = calls.map(|call| text(call, "op")).collect();
+    assert_eq!(calls, ["open", "withdraw"]);
+    assert_eq!(played.asked_after.len(), 1);
+}
+
+#[test]
 fn nothing_printed_holds_a_word_of_the_person_or_the_model() {
     for (name, story) in stories() {
         let mut story = Canonical::new(&story).into_string();

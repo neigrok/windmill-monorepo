@@ -38,9 +38,20 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 - **PassStep** (`ai_passes.rs`): what a call to the AI service needs before it goes under a pass: the one that is held, an
   installation, a new pass, or nothing more, as that door is shut today. It holds no credential: the phone says whether
   it has an installation, and adds the credentials to the request. A change of account that comes to rest forgets the pass.
+- **ServiceLine** (`service_line.rs`): between what is asked of the AI service and the bytes that go and come. It makes an ask
+  into a request or the need of a pass, knows the pass a request went under, reads an answer's bytes with `CallAnswer`,
+  and lets go of a pass whose allowance is spent. When to ask again is no matter of its own.
 - **AiCall** (`ai_call.rs`): one question and its answer as a phone carries it. `next` says what to do now: find a pass, send
   a request, or wait; and it is told what came of that. `Asking` decides all of it, and drops an event that comes again
-  or late after `?after=<id>`: only one with a higher number than the last is heard. `CallAnswer` reads the bytes.
+  or late after `?after=<id>`: only one with a higher number than the last is heard.
+- **CoachTurn** (`coach_turn.rs`): a turn of a Coach as a phone carries it, in the same way, over the same line. `device_coach`
+  decides, and `step` makes one call of the product, on the lane of its store. The words an answer brings are shown as they are heard,
+  so `hear_bytes` may write too. Stop closes no connection: what was sent may have been taken, and its answer is read to
+  its end. `CoachProduct` is what a room brings beside its records and abilities: its lane, its reports and its figures.
+- **CoachDesk** (`coach_turn.rs`): the one turn this phone runs. What an earlier process left is taken up once for each person, by
+  whichever comes first, and before a new question; the pictures that nothing names are let go of right after. A turn whose end the store did not take is left in the same way. **A change of
+  account ends the turn** inside its own step, before a store is asked anything (`AccountDesk::changes_hands`), so nobody
+  can forget to, and a turn begins only for whoever the phone is used by. **PhoneConnection** is the network as the driver last said.
 - **PhoneConsent** (`ai_call.rs`): the person's answer, read from `phone.db` before the first pass of a call and before each
   sending of words. It is no where the file does not say, or somebody else uses the phone by now. What was sent before
   is still read, since that sends nothing.
@@ -157,6 +168,8 @@ request at a time: what is sent, a hello or a push, and what is pulled. Neither 
   held back, so nothing flickers while a set is sent. Signed out there is no account to be missing from. A gym then marks
   the workouts of which the account lacks the workout itself or a set (`UnsentWorkouts`), and reads for it only then. It
   asks the queue what is pending, so beside 300 workouts one that waits costs under a millisecond on an M-series Mac.
+  The sets of the workout under way are marked at every drawing of the gym, so for them (`UnsentSets`) it reads what waits
+  of those sets and nothing else of the queue.
 - No screen says that it opens a roadmap (`Subscribe`): the replica follows every roadmap of the person's own by itself,
   and no other can be opened here yet. The door for a roadmap somebody shares has to say it.
 - **An answer to a request that is not out is let go of.** One that is out is given up once its time is over, once its
@@ -233,6 +246,14 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   services names it (`refused_features`): Coach and Talk go by the phone's answer, and echoes are made by the account's.
   `Device` holds it in a lock through each change, and seats it in the
   same turn as the events, where a change of account comes to rest: whose the answers are is written with the answers.
+- **AccountCall** (`account_call.rs`): one call to the account's own doors, and what any of their answers may refuse alike.
+  The phone adds the credential. What must reach no log is a `Secret`, whose text form is that word alone.
+- **SignInMethods** (`sign_in_methods.rs`): how the account is opened, read from its own answer, and what came of taking a
+  provider away. One that is not there is gone, as was asked.
+- **GoogleDoor** (`google_door.rs`): the way through Google's door, a step at a time: a nonce of the account service's,
+  Google's sheet with it, and the statement, which the service takes once. A nonce that has run out begins the way again,
+  once. Whoever adds the door stays who they are: a session in place of `attached` is an answer nobody can read. Its calls
+  meet the real service in `tests/accounts`, with Google's part played on the machine.
 - **AccountDesk** (`account_desk.rs`) is where the phone's one change of account at a time is made. The order of it over
   three stores is the replica's (`account_change`): the desk reads where each store stands, takes the next step, and reads
   again. So a process that died after any step goes on by the same steps, and the desk keeps nothing on the disk. What no
@@ -312,6 +333,9 @@ The Coach engine of [coach-engine.md](../../docs/foundation/coach-engine.md) §5
   the id it is about and the place of the change at fault. The model reads all three, beside the profile's sentence.
 - **InputSchema** (`schema.rs`): what an ability takes, read from its schema in a catalog. The engine never asks it: a room
   answers the rule of the shape with it. A schema with a word it does not know is none, so no rule of one is passed over.
+- **PhoneCatalog** (`catalog.rs`): a product's shared catalog as the library carries it. `build.rs` of the gym and of the
+  roadmap cuts the file with it: no ability the catalog withholds from Coach, and of the others only what a turn is built
+  from. So a member a phone comes to read is named here first, and what the model is told stays the file's word for word.
 - **Profile, Gate, Conversation**: the product's plain data, checked once; what a turn's calls have used up; and what the
   service is told, which lives in memory alone.
 - **TurnOver, Access, Told**: how a turn ended and what is left of it, what a person can do about it, and what it tells
@@ -664,7 +688,8 @@ The three services as a phone meets them (`service.rs`): each product's own rule
 gym's has the tables its commands decide by (`gym_tables.rs`), or it would begin a workout beside one that is open.
 `Line` (`line.rs`) is the way to one of them, on which a request is lost, or its answer, or comes late, or is answered by
 something else than the service. `Phone` (`phone.rs`) is one store with a host that decides nothing, on a clock the test
-moves, and its process may be killed between any two things it does. The tests are here too: `tests/syncing`.
+moves, and its process may be killed between any two things it does. The tests are here too: `tests/syncing`, and
+`tests/coaching`, where the shared stories of a turn are played over the wire's bytes and a turn is killed at each of its moments.
 `examples/services_on_loopback.rs` puts the three behind a port of this machine for the driver's tests in Kotlin, and
 signs their stores in first, which the app cannot do yet.
 
@@ -708,9 +733,9 @@ the load changes (`load_steps`).
 | Feature | What it adds | Who turns it on |
 |---|---|---|
 | `bindgen` | the program `uniffi-bindgen`, which writes the Kotlin of a built library | the build of the app's `core` |
-| `probe` | `Probe` (`probe.rs`): the shared cases of `product_vectors`, a frozen list read in windows, bytes there and back, a call that panics and one that aborts | the app's `probe` build; never a debug or a release |
+| `probe` | `Probe` (`probe.rs`): the shared cases of `product_vectors`, a frozen list read in windows, bytes there and back, a call that panics and one that aborts. `ProbeCoach` (`probe_coach.rs`): the smallest product a turn can have, over a file of its own | the app's `probe` build; never a debug or a release |
 
-**The probe goes when both phones have run it** (android.md §12, step 6): the feature, `probe.rs`, the app's `probe` build and its pages, `drive/probe.mjs`, and the lines of the checks that name it.
+**The probe goes when both phones have run it** (android.md §12, step 6): the feature, `probe.rs`, `probe_coach.rs`, the app's `probe` build and its pages, `drive/probe.mjs`, and the lines of the checks that name it.
 `packages/products/crates/vectors` stays, for its own tests are the products' proof.
 
 ## Dependency rule
@@ -720,13 +745,13 @@ the load changes (`load_steps`).
 | `device_app` | `device_account`, `device_ai`, `device_coach`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
 | `device_account` | `device_kit`, `sync_replica_sqlite` |
 | `device_ai` | `sync_core` |
-| `device_coach` | `device_ai`, `sync_core`; its tests, `device_kit`, `sync_replica`, `sync_replica_sqlite` |
+| `device_coach` | `device_ai`, `sync_core` |
 | `device_graph` | nothing |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
 | `device_gym` | `device_ai`, `device_coach`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
 | `device_roadmap` | `device_ai`, `device_coach`, `device_graph`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
-| `device_android` | `device_account`, `device_ai`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_core`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`; its tests, `sync_replica_sqlite` |
+| `device_android` | `device_account`, `device_ai`, `device_app`, `device_coach`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_core`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`; its tests, `sync_replica_sqlite` |
 
 | `device_testing` | anything here but `device_android`, and the services with what they stand on; no crate but its own tests may name it |
 

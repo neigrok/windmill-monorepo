@@ -139,7 +139,7 @@ fn every_corpus_device_seeded_and_read_back_through_the_door_is_what_the_calls_t
                 (
                     table.name(),
                     ByteRecord::new(
-                        key.bytes(),
+                        key.bytes().to_vec(),
                         record.body().bytes().to_vec(),
                         search_keys.collect(),
                     ),
@@ -395,7 +395,7 @@ fn a_record_under_a_key_its_table_does_not_write_is_corrupt_whatever_its_body_sa
         );
         (
             table.name(),
-            ByteRecord::new(key.bytes(), body.as_bytes().to_vec(), Vec::new()),
+            ByteRecord::new(key.bytes().to_vec(), body.as_bytes().to_vec(), Vec::new()),
         )
     };
 

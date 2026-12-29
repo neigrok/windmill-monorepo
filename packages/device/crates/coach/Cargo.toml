@@ -8,10 +8,5 @@ publish.workspace = true
 device_ai = { path = "../ai" }
 sync_core = { path = "../../../sync/crates/core" }
 
-[dev-dependencies]
-device_kit = { path = "../kit" }
-sync_replica = { path = "../../../sync/crates/replica" }
-sync_replica_sqlite = { path = "../../../sync/crates/replica_sqlite" }
-
 [lints]
 workspace = true

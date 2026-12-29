@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
                 way,
                 app.signIn,
                 app.aiAnswers,
+                app.signInMethods,
                 app::followLeaving,
             )
         }

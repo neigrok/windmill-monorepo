@@ -83,6 +83,8 @@ import works.windmill.shell.Room
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInRefusal
 import works.windmill.system.Credential
+import works.windmill.system.GoogleAnswer
+import works.windmill.system.GoogleSheet
 import works.windmill.system.Holding
 import works.windmill.system.Network
 import works.windmill.system.Seal
@@ -106,6 +108,9 @@ class SignInTest {
         var answersAt: Job? = null
         var isThere = true
 
+        // How the account of John Doe says that it is opened.
+        var methods = EMAIL_ALONE
+
         // The doors that take only a newer app.
         var isAhead: (String) -> Boolean = { false }
 
@@ -120,6 +125,8 @@ class SignInTest {
             return when {
                 request.path == "/v1/auth/magic-link" -> ServiceAnswer(200, ByteArray(0))
                 request.path == "/v1/auth/logout" -> ServiceAnswer(204, ByteArray(0))
+                request.path == "/v1/me" -> ServiceAnswer(200, methods.toByteArray())
+                request.path == "/v1/me/sign-in-methods/apple" -> ServiceAnswer(204, ByteArray(0)).also { methods = EMAIL_ALONE }
                 request.path != "/v1/auth/verify-code" -> null
                 "\"code\":\"222222\"" in body -> ServiceAnswer(200, OPENED.replace("John Doe", "Jane Doe").toByteArray())
                 "\"code\":\"123456\"" in body -> ServiceAnswer(200, OPENED.toByteArray())
@@ -145,7 +152,9 @@ class SignInTest {
         val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, { }, scope)
         val training = NoTraining()
         val update = UpdateKeeper(phone, training, told::add, scope)
-        val signIn = SignInKeeper(AccountDoors(server, told::add), account, update, ArrivalKeeper(StoredArrival(phone), told::add, scope), told::add, scope)
+        private val doors = AccountDoors(server, told::add)
+        val signIn = SignInKeeper(doors, account, update, ArrivalKeeper(StoredArrival(phone), told::add, scope), told::add, scope)
+        val methods = SignInMethodsKeeper(doors, vault, GoogleSheet { GoogleAnswer.Closed }, update::refuseSignIn, told::add, scope)
         val journal = JournalKeeper(StoredJournal(phone), scope) { 100 }
         val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, NothingOutside, scope)
         val remembered = remembersNothing()
@@ -173,7 +182,7 @@ class SignInTest {
             val keep = { app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep) }
             val journal = @Composable { menu: @Composable () -> Unit -> KeptJournal(app.journal, app.activity.get().window, keep, menu = menu) }
             val gym = @Composable { menu: @Composable () -> Unit -> GymRoom(menu, app.gym.gym, hasCoach = true) }
-            Windmill(pages, app.remembered, journal, gym, { RoadmapRoom(it) }, signIn = app.signIn, onLeft = app.gym::forgetQuestions)
+            Windmill(pages, app.remembered, journal, gym, { RoadmapRoom(it) }, signIn = app.signIn, signInMethods = app.methods, onLeft = app.gym::forgetQuestions)
         }
         waitUntilSo { app.account.progress != null }
 
@@ -344,6 +353,29 @@ class SignInTest {
 
             val choices = app.told.filterIsInstance<AppEvent.FirstRunChoice>().map { it.action }
             val expected = listOf(AccountAction.SIGN_OUT, AccountAction.CANCEL, AccountAction.SIGN_OUT, AccountAction.KEEP)
+            assertEquals(expected, choices)
+        }
+
+    @Test
+    fun `Apple goes only by the answer to its question, and what is missing is offered`() =
+        played(Page.InRoom(Room.Journal)) { app, pages ->
+            val withApple = """{"kind":"apple","email":"john@example.net","relay":true}"""
+            app.server.methods = """{"signInMethods":[{"kind":"email","email":"john@example.com"},$withApple]}"""
+            signIn(app, pages)
+            runOnIdle { pages.open(Page.Account) }
+            tap("Hide My Email")
+            tap("Cancel")
+            tap("Hide My Email")
+            tap("Remove Apple")
+
+            waitUntilSo { onAllNodes(hasText("Hide My Email")).fetchSemanticsNodes().isEmpty() }
+            tap("Continue with Google")
+            assertEquals(1, app.server.asked.count { it == "/v1/me/sign-in-methods/apple" })
+            val choices = app.told.filterIsInstance<AppEvent.FirstRunChoice>().map { it.screen to it.action }
+            val expected = listOf(
+                AccountScreen.REMOVE_METHOD to AccountAction.CANCEL,
+                AccountScreen.REMOVE_METHOD to AccountAction.REMOVE_APPLE,
+            )
             assertEquals(expected, choices)
         }
 
@@ -636,6 +668,7 @@ class SignInTest {
     private companion object {
         val DAY: LocalDate = LocalDate.parse("2026-01-01")
         const val WRONG = "That code didn’t work. Check the digits, or send a fresh one."
+        const val EMAIL_ALONE = """{"signInMethods":[{"kind":"email","email":"john@example.com"}]}"""
         const val OPENED = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"first-token"}"""
     }
 }

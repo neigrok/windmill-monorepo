@@ -9,13 +9,24 @@ pub(crate) struct IdText(Box<str>);
 impl IdText {
     const MINTED: RangeInclusive<usize> = 8..=64;
 
+    // Whether an id is written in a byte. A gym reads an id for every set it ever logged, so each byte is looked up once.
+    const ALPHABET: [bool; 256] = {
+        let mut alphabet = [false; 256];
+        let mut byte: u8 = 0;
+        while byte < u8::MAX {
+            alphabet[byte as usize] = byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-';
+            byte += 1;
+        }
+        alphabet
+    };
+
     pub(crate) fn new(
         record: &'static str,
         value: &str,
         length: RangeInclusive<usize>,
     ) -> Result<IdText, IdError> {
-        let alphabet_fits =
-            value.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-');
+        let alphabet = &IdText::ALPHABET;
+        let alphabet_fits = value.bytes().all(|byte| alphabet[usize::from(byte)]);
         if !length.contains(&value.len()) || !alphabet_fits {
             return Err(IdError::new(record, length));
         }
@@ -193,5 +204,34 @@ mod tests {
             MovementId::new("bench press").unwrap_err().to_string(),
             "a movement id is 1 to 64 of A-Z, a-z, 0-9, _ and -, and this one is not"
         );
+    }
+
+    #[test]
+    fn an_id_is_written_in_letters_digits_and_two_marks_alone() {
+        let characters = char::MIN..=char::MAX;
+        let taken = characters.filter(|character| MovementId::new(&character.to_string()).is_ok());
+        assert_eq!(
+            taken.collect::<String>(),
+            "-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz"
+        );
+
+        let one_other = [
+            "\u{e9}set0001",
+            "set\u{e9}0001",
+            "set0001\u{e9}",
+            "set0001 ",
+        ];
+        assert_eq!(one_other.map(|text| SetId::new(text).is_ok()), [false; 4]);
+    }
+
+    #[test]
+    fn an_id_ends_at_its_records_length_and_not_past_it() {
+        let lengths = [0, 1, 7, 8, 64, 65].map(|length| "a".repeat(length));
+
+        let minted = lengths.each_ref().map(|text| WorkoutId::new(text).is_ok());
+        let movement = lengths.each_ref().map(|text| MovementId::new(text).is_ok());
+
+        assert_eq!(minted, [false, false, false, true, true, false]);
+        assert_eq!(movement, [false, true, true, true, true, false]);
     }
 }

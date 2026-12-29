@@ -261,6 +261,7 @@ dependencies = [
  "device_account",
  "device_ai",
  "device_app",
+ "device_coach",
  "device_graph",
  "device_gym",
  "device_journal",
@@ -301,10 +302,7 @@ name = "device_coach"
 version = "0.0.0"
 dependencies = [
  "device_ai",
- "device_kit",
  "sync_core",
- "sync_replica",
- "sync_replica_sqlite",
 ]
 
 [[package]]
