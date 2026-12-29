@@ -1,0 +1,125 @@
+name: Trial, a bounce at the log's end
+
+# Evidence on a branch that is never merged: whether the nightly test of a bounce at the log's end goes red more often on d8b46a90f than
+# on e0b1ca1c3, the commit of the night before. Each is built from its own apps/ios with a reader over it that writes where the log
+# stands from its end, and the two take turns on one phone, prepared as the nightly prepares its own.
+
+on:
+  push:
+    branches: ['try/**']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: trials-mac
+  queue: max
+
+jobs:
+  turns:
+    name: The two commits by turns on iOS 27.2
+    runs-on: xcode-27
+    # No pair of turns begins in the last 70 minutes, and a pair takes 51 at most, so a slow Mac loses turns and never the evidence.
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/ios/App
+    env:
+      TZ: UTC
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      IOS_SENTRY_DSN: https://nonproduction@example.invalid/1
+      BEFORE: e0b1ca1c3418f1a0e6f0f585b0405280cf6ce2c1
+      OUT: ${{ github.workspace }}/evidence
+    steps:
+      - name: Keep when the last pair of turns may begin
+        working-directory: ${{ github.workspace }}
+        run: echo "LAST_PAIR=$(($(date +%s) + 290 * 60))" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v5
+
+      - name: Select Xcode 27.3
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.3.app
+          xcodebuild -version
+          sudo mdutil -a -i off || true
+          mkdir -p "$OUT"
+
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew install xcodegen
+
+      - name: Restore the package checkouts
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/source-packages
+          key: ios-source-packages-${{ hashFiles('apps/ios/App/project.yml', 'apps/ios/SyncProbe/project.yml', 'apps/ios/*/Package.resolved') }}
+          restore-keys: ios-source-packages-
+
+      - name: Name the App's build cache
+        id: build-key
+        run: echo "family=ios-app-build-$(xcodebuild -version | awk '/Build version/ {print $3}')-" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the App's last build
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/ios-app-build
+          key: ${{ steps.build-key.outputs.family }}none
+          restore-keys: ${{ steps.build-key.outputs.family }}
+
+      - name: Build both commits with the reader over them
+        id: build
+        timeout-minutes: 60
+        run: |
+          built() {
+            python3 "$GITHUB_WORKSPACE/probe/hook.py"
+            git add Sources
+            rm -f "$RUNNER_TEMP"/ios-app-build/Build/Products/*.xctestrun
+            python3 Tools/stamp_checkout.py "$GITHUB_WORKSPACE"
+            python3 Tools/generate_project.py
+            xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath "$RUNNER_TEMP/ios-app-build" -clonedSourcePackagesDirPath "$RUNNER_TEMP/source-packages/App" ARCHS=arm64 \
+              > "$OUT/build-$1.log" 2>&1 || { grep -E "error:" "$OUT/build-$1.log" | sort -u | head -20; exit 1; }
+            mkdir -p "$RUNNER_TEMP/builds/$1"
+            tar -C "$RUNNER_TEMP/ios-app-build/Build/Products" -cf - --exclude '*.dSYM' --exclude '*.swiftmodule' . | tar -C "$RUNNER_TEMP/builds/$1" -xf -
+            echo "$1 is built from $(cat Sources/Theme/RoomControls.swift | shasum | cut -c1-8), $(grep -c BandAsk Sources/Theme/RoomControls.swift) lines name its band's ask"
+          }
+          built d8b46a90f
+          git fetch -q --depth 1 origin "$BEFORE"
+          git checkout -q "$BEFORE" -- "$GITHUB_WORKSPACE/apps/ios"
+          git diff --stat "$GITHUB_SHA" -- "$GITHUB_WORKSPACE/apps/ios"
+          built e0b1ca1c3
+
+      - name: Prepare the phone as the nightly does
+        timeout-minutes: 48
+        run: echo "PHONE=$(python3 Tools/prepare_simulator.py 'Windmill CI trial')" >> "$GITHUB_ENV"
+
+      - name: Wait for the simulator's first-boot work
+        timeout-minutes: 26
+        run: |
+          start=$SECONDS
+          until load=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "$load" -lt 100 ] || [ $((SECONDS - start)) -ge 1500 ]; do sleep 15; done
+          echo "load $load after $(( (SECONDS - start) / 60 )) min"
+
+      - name: Ten turns each
+        timeout-minutes: 300
+        working-directory: ${{ github.workspace }}
+        env:
+          TEST_RUNNER_WM_NIGHTLY_UI: '1'
+        run: bash probe/turns.sh "$OUT/turns" "$PHONE" "$RUNNER_TEMP/builds" probe/turns.txt "$LAST_PAIR"
+
+      - name: Count the marks
+        if: ${{ always() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        working-directory: ${{ github.workspace }}
+        run: mkdir -p "$OUT/turns"; python3 probe/tally.py "$OUT/turns" | tee "$OUT/turns/tally.txt"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.build.outcome == 'success' }}
+        timeout-minutes: 10
+        with:
+          name: log-bounce
+          path: ${{ env.OUT }}/turns
+          retention-days: 7
