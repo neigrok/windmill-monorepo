@@ -8,6 +8,7 @@ use sync_replica::model::notice::ReadNotice;
 use sync_replica::model::references::RecordName;
 
 use crate::catalogue::Catalogue;
+use crate::not_taken::workouts::NotTakenWorkouts;
 use crate::records::GymScope;
 use crate::workout::discards::Discards;
 
@@ -111,15 +112,17 @@ pub struct RefusedChange {
 }
 
 impl RefusedChange {
-    // The newest that has something to tell. Those before it are told once it is let go of.
+    // The newest that has something to tell. Those before it are told once it is let go of, and what stands among the workouts that were not taken is told there.
     pub fn newest(
         refusals: &Refusals,
         discards: &Discards,
+        not_taken: &NotTakenWorkouts,
         catalogue: &Catalogue,
     ) -> Option<RefusedChange> {
         let mut newest_first = refusals.all().iter().rev();
-        let refusal =
-            newest_first.find(|refusal| !RefusedChange::is_answered(refusal, discards))?;
+        let refusal = newest_first.find(|refusal| {
+            !not_taken.tell(refusal.as_read()) && !RefusedChange::is_answered(refusal, discards)
+        })?;
 
         Some(RefusedChange {
             read: refusal.as_read().clone(),
@@ -184,7 +187,10 @@ mod tests {
     }
 
     fn told(notices: &[Value]) -> Option<RefusedChange> {
-        RefusedChange::newest(&refusals(notices), &Discards::default(), &catalogue())
+        let discards = Discards::default();
+        let not_taken = NotTakenWorkouts::default();
+
+        RefusedChange::newest(&refusals(notices), &discards, &not_taken, &catalogue())
     }
 
     #[test]

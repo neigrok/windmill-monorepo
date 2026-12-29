@@ -31,7 +31,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -105,7 +107,7 @@ internal fun FinishedWorkoutPage(
             scroll,
             contentPadding = PaddingValues(Space.side, Space.close, Space.side, Space.side + inside.calculateBottomPadding()),
         ) {
-            item("facts") { FactTiles(finished, numbers) }
+            item("facts") { FactTiles(workout.minutes, workout.countOfSets, finished.volumeKg, numbers) }
             items(notes) { QuietLine(it) }
 
             for (movement in finished.movements) {
@@ -152,11 +154,11 @@ private fun Card(shape: Shape, content: @Composable () -> Unit) {
 
 // How long, how many and how much, side by side, or under one another in large text.
 @Composable
-private fun FactTiles(finished: FinishedWorkout, numbers: Numbers) {
+internal fun FactTiles(minutes: Int?, countOfSets: Int, volumeKg: Double?, numbers: Numbers) {
     val facts = listOfNotNull(
-        R.string.duration to workoutLength(finished.workout.minutes),
-        R.string.sets to "${finished.workout.countOfSets}",
-        finished.volumeKg?.let { R.string.volume to stringResource(R.string.kg_in_all, numbers.volume(it)) },
+        minutes?.let { R.string.duration to workoutLength(it) },
+        R.string.sets to "$countOfSets",
+        volumeKg?.let { R.string.volume to stringResource(R.string.kg_in_all, numbers.volume(it)) },
     )
     val padding = Modifier.fillMaxWidth().padding(horizontal = Space.side, vertical = 14.dp)
 
@@ -209,20 +211,10 @@ private fun SetRow(finished: FinishedSet, at: Int, count: Int, numbers: Numbers,
     val spoken = listOfNotNull(set.spoken(numbers), offPlan, set.note.ifEmpty { null }).joinToString(", ")
     var isHeld by rememberSaveable { mutableStateOf(false) }
 
-    val round = MaterialTheme.shapes.large
-    val square = CornerSize(0.dp)
-    val shape = round.copy(
-        topStart = if (at == 0) round.topStart else square,
-        topEnd = if (at == 0) round.topEnd else square,
-        bottomStart = if (at == count - 1) round.bottomStart else square,
-        bottomEnd = if (at == count - 1) round.bottomEnd else square,
-    )
-
     SwipedRow(RowPlace.at(at, count), onAway = acts.onDelete, comesBack = true) {
-        Card(shape) {
-            if (at > 0) HorizontalDivider(Modifier.padding(horizontal = Space.side), color = MaterialTheme.colorScheme.outlineVariant)
+        SetCard(at, count) {
             SetLine(
-                finished,
+                set,
                 offPlan,
                 numbers,
                 Modifier
@@ -253,9 +245,27 @@ private fun SetRow(finished: FinishedSet, at: Int, count: Int, numbers: Numbers,
     }
 }
 
+// The part of the card that one of so many sets has.
 @Composable
-private fun SetLine(finished: FinishedSet, offPlan: String?, numbers: Numbers, modifier: Modifier) {
-    val set = finished.set
+internal fun SetCard(at: Int, count: Int, content: @Composable () -> Unit) {
+    val round = MaterialTheme.shapes.large
+    val square = CornerSize(0.dp)
+    val shape = round.copy(
+        topStart = if (at == 0) round.topStart else square,
+        topEnd = if (at == 0) round.topEnd else square,
+        bottomStart = if (at == count - 1) round.bottomStart else square,
+        bottomEnd = if (at == count - 1) round.bottomEnd else square,
+    )
+
+    Card(shape) {
+        if (at > 0) HorizontalDivider(Modifier.padding(horizontal = Space.side), color = MaterialTheme.colorScheme.outlineVariant)
+        content()
+    }
+}
+
+// What is told `beside` the lift goes under it in large text.
+@Composable
+internal fun SetLine(set: LoggedSet, beside: String?, numbers: Numbers, modifier: Modifier, ink: Color = Color.Unspecified) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     val small = MaterialTheme.typography.bodyMedium
     val isStacked = largeText
@@ -271,9 +281,9 @@ private fun SetLine(finished: FinishedSet, offPlan: String?, numbers: Numbers, m
         Text("${set.number}", Modifier.widthIn(min = 16.dp), color = quiet, style = small)
         Column(Modifier.weight(1f)) {
             Text(set.lift.words(numbers), style = MaterialTheme.typography.bodyLarge)
-            if (isStacked && offPlan != null) Text(offPlan, color = quiet, style = small)
+            if (isStacked && beside != null) Text(beside, color = ink.takeOrElse { quiet }, style = small)
             if (set.note.isNotEmpty()) Text(set.note, color = quiet, style = small)
         }
-        if (!isStacked && offPlan != null) Text(offPlan, color = quiet, style = small)
+        if (!isStacked && beside != null) Text(beside, color = ink.takeOrElse { quiet }, style = small)
     }
 }

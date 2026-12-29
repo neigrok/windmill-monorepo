@@ -2,7 +2,7 @@ package works.windmill.gym.coach
 
 import java.time.LocalDate
 
-// What only the network and an account can give Coach. The app passes none of it until step 25 of android.md §12: an act
+// What only the network and an account can give Coach. The app passes none of it until step 27 of android.md §12: an act
 // that is none has no button.
 class CoachCalls(
     val stands: CoachStands = CoachStands.Open,

@@ -1524,6 +1524,84 @@
     }
   },
   {
+    "android": "Their workout was discarded. Retry adds them as a new workout.",
+    "iphone": "Refused by the log — fix the workout, then retry.",
+    "why": "The iPhone sends such sets under the name of the workout that is gone, which is refused every time. Android makes a workout of them.",
+    "words": {
+      "bn": "এগুলোর ওয়ার্কআউট বাদ দেওয়া হয়েছে। আবার চেষ্টা করলে এগুলো নতুন ওয়ার্কআউট হিসেবে যোগ হবে।",
+      "de": "Das Training dazu wurde verworfen. „Wiederholen“ macht ein neues daraus.",
+      "es": "El entrenamiento de estas series se descartó. Reintentar las añade como uno nuevo.",
+      "fr": "Leur séance a été abandonnée. Réessayer en fait une nouvelle séance.",
+      "id": "Latihannya sudah dibuang. Coba lagi untuk menambahkannya sebagai latihan baru.",
+      "pt-BR": "O treino dessas séries foi descartado. Tentar de novo cria um treino novo com elas.",
+      "ru": "Их тренировку удалили. Повтор добавит их как новую."
+    }
+  },
+  {
+    "android": "Discard these sets?",
+    "iphone": "Discard this workout?",
+    "why": "The workout of these sets stays in the log.",
+    "words": {
+      "bn": "এই সেটগুলো বাদ দেবেন?",
+      "de": "Diese Sätze verwerfen?",
+      "es": "¿Descartar estas series?",
+      "fr": "Abandonner ces séries ?",
+      "id": "Buang set ini?",
+      "pt-BR": "Descartar estas séries?",
+      "ru": "Удалить эти подходы?"
+    }
+  },
+  {
+    "android": "outside the workout",
+    "iphone": "Its times don’t line up — fix the times.",
+    "why": "The iPhone does not say which set it is.",
+    "words": {
+      "bn": "ওয়ার্কআউটের বাইরে",
+      "de": "außerhalb des Trainings",
+      "es": "fuera del entrenamiento",
+      "fr": "hors de la séance",
+      "id": "di luar latihan",
+      "pt-BR": "fora do treino",
+      "ru": "вне тренировки"
+    }
+  },
+  {
+    "android": "Use time",
+    "iphone": "Use date",
+    "why": "A day and a time are chosen apart.",
+    "words": {
+      "bn": "এই সময় নিন",
+      "de": "Uhrzeit übernehmen",
+      "es": "Usar hora",
+      "fr": "Utiliser l’heure",
+      "id": "Pakai waktu",
+      "pt-BR": "Usar hora",
+      "ru": "Выбрать время"
+    }
+  },
+  {
+    "android": "This permanently removes the copy saved on this phone.",
+    "iphone": "This permanently removes the copy saved on this phone.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Dadurch wird die Kopie auf diesem Smartphone endgültig entfernt."
+    }
+  },
+  {
+    "android": "This permanently removes the copy saved on this device.",
+    "iphone": "This permanently removes the copy saved on this phone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এতে এই ডিভাইসে সেভ করা কপিটি স্থায়ীভাবে মুছে যাবে।",
+      "de": "Dadurch wird die Kopie auf diesem Gerät endgültig entfernt.",
+      "es": "Esto elimina para siempre la copia guardada en este dispositivo.",
+      "fr": "Cela supprime définitivement la copie enregistrée sur cet appareil.",
+      "id": "Ini menghapus permanen salinan yang tersimpan di perangkat ini.",
+      "pt-BR": "Isso remove de vez a cópia salva neste dispositivo.",
+      "ru": "Копия на этом устройстве будет удалена навсегда."
+    }
+  },
+  {
     "android": "Your work stays in your account and leaves this phone.",
     "iphone": "Your pages and log stay in your account and leave this phone.",
     "why": "Whoever holds only roadmaps has neither pages nor a log.",

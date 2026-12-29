@@ -1,5 +1,5 @@
 use std::array;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use device_account::account_desk::Standstill;
 use device_app::account::Progress;
@@ -109,8 +109,9 @@ fn moved_back(not_taken: &NotTakenWorkout) -> WorkoutFix {
         )
     });
     let sets = sets.collect::<Result<Vec<FixedSet>, Refused>>().unwrap();
+    let last = not_taken.held().sets().last().unwrap().set().completed_at();
     let workout = not_taken.held().workout();
-    let finished_at = workout.finish().unwrap().at();
+    let finished_at = workout.finish().map_or(last, |finish| finish.at());
 
     WorkoutFix::new(earlier(workout.started_at()), earlier(finished_at), sets)
 }
@@ -167,36 +168,44 @@ fn a_workout_whose_way_is_free_again_goes_on_at_the_rack() {
 }
 
 #[test]
-fn a_finished_workout_refused_for_an_open_one_goes_once_by_itself_and_then_asks_for_its_times() {
+fn finished_workouts_refused_for_an_open_one_go_once_by_themselves_and_then_ask_for_their_times() {
     let services = Services::new();
     let folders = folders("by_itself");
     let [mut first, mut second] = two_phones(&services, &folders);
     first.starts_workout("Big day");
-    trains(&mut second, 1);
-    second.finishes_workout();
-    let own = logged(&second)[0].clone();
+    for _ in 0..2 {
+        trains(&mut second, 1);
+        second.finishes_workout();
+    }
+    let own = logged(&second);
     comes_back(&mut second);
-    assert!(not_taken(&second)[0].goes_by_itself());
 
-    // The other one ends before it goes, so the two cross.
+    // The other one ends before they go, so all of them cross.
     second.down = Some(Lane::Gym);
     first.finishes_workout();
-    does(&mut second, Device::send_not_taken);
+    let (seen, turn) = second.device.gym_picture();
+    second.follow(turn);
+    assert_eq!(seen.unwrap().shown().not_taken().all().len(), 0);
     assert_eq!(told(&second), []);
+    assert_eq!(logged(&second)[1..], own);
     comes_back(&mut second);
 
-    let fixed = Some(Remedy::Fix);
-    assert_eq!(told(&second), [(WhyNotTaken::Overlap, fixed, 1)]);
-    does(&mut second, Device::send_not_taken);
-    assert_eq!(told(&second), [(WhyNotTaken::Overlap, fixed, 1)]);
+    let crossed = || (WhyNotTaken::Overlap, Some(Remedy::Fix), 1);
+    for _ in 0..2 {
+        second.looks_around();
+        second.comes_to_the_front();
+        assert_eq!(told(&second), [crossed(), crossed()]);
+    }
 
-    let fix = moved_back(&not_taken(&second)[0]);
-    does(&mut second, |device, gym| {
-        device.fix_workout(gym, own.0.clone(), Ok(fix))
-    });
+    for not_taken in not_taken(&second) {
+        let fix = moved_back(&not_taken);
+        does(&mut second, |device, gym| {
+            device.fix_workout(gym, not_taken.id().clone(), Ok(fix))
+        });
+    }
     assert_eq!(told(&second), []);
     first.comes_to_the_front();
-    assert_eq!(logged(&first)[0], own);
+    assert_eq!(logged(&first)[..2], own);
     assert_eq!(logged(&first), logged(&second));
 }
 
@@ -340,7 +349,6 @@ fn a_set_outside_its_workout_is_named_and_mended_from_either_side() {
     let [mut first, mut second] = two_phones(&services, &folders);
     first.starts_workout("Big day");
     trains(&mut second, 2);
-    second.finishes_workout();
     comes_back(&mut second);
     let held = not_taken(&second)[0].clone();
     let sets = held.held().sets().to_vec();
@@ -401,7 +409,7 @@ fn a_workout_with_too_many_sets_lands_once_some_are_given_up() {
         told(&second),
         [(WhyNotTaken::TooManySets { excess: 1 }, fixed, 201)]
     );
-    does(&mut second, Device::send_not_taken);
+    second.looks_around();
     assert_eq!(told(&second).len(), 1);
 
     let held = not_taken(&second)[0].clone();
@@ -428,6 +436,71 @@ fn a_workout_with_too_many_sets_lands_once_some_are_given_up() {
     assert_eq!(logged(&first)[1].1.len(), 200);
 }
 
+#[test]
+fn a_set_at_the_rack_is_told_to_be_on_this_phone_alone_while_something_keeps_it_here() {
+    let services = Services::new();
+    let folder = Folder::new("rack_unsent");
+    let mut phone = WholePhone::signed_in(&folder, &services);
+    phone.comes_to_the_front();
+    phone.makes_routine("Big day");
+    trains(&mut phone, 1);
+    let marked = |phone: &WholePhone<'_>| {
+        let gym = phone.gym();
+        let open = gym.shown().workout().unwrap().unwrap();
+        let sets = set_ids(open.movements()[0].sets());
+        let unsent = open.unsent_sets().into_iter().map(SetId::as_str);
+        let places = unsent.map(|id| sets.iter().position(|set| set == id).unwrap());
+        places.collect::<Vec<usize>>()
+    };
+    assert_eq!(marked(&phone), []);
+
+    phone.down = Some(Lane::Gym);
+    phone.logs_set();
+    assert_eq!(marked(&phone), [1]);
+
+    comes_back(&mut phone);
+    assert_eq!(marked(&phone), []);
+}
+
+#[test]
+#[ignore = "it measures, and only a release build tells anything"]
+fn the_time_a_gym_takes_beside_three_hundred_workouts_and_with_ten_refused_ones_is_told() {
+    let services = Services::new();
+    let own_folders = folders("measured");
+    let [_, mut second] = two_phones(&services, &own_folders);
+    let takes = |phone: &WholePhone<'_>, named: &str| {
+        for _ in 0..5 {
+            let started = Instant::now();
+            let gym = phone.device.gym_picture().0.unwrap();
+            let told = started.elapsed();
+            let refused = gym.shown().not_taken().all().len();
+            println!("{named}, {refused} refused: {told:?}");
+        }
+    };
+    for _ in 0..300 {
+        trains(&mut second, 20);
+        second.finishes_workout();
+    }
+    takes(&second, "300 workouts");
+
+    // On phones of their own, since a test phone gives up before it has heard of three hundred.
+    let services = Services::new();
+    let folders = folders("measured_refused");
+    let [mut first, mut second] = two_phones(&services, &folders);
+    second.down = Some(Lane::Gym);
+    first.starts_workout("Big day");
+    for _ in 0..10 {
+        trains(&mut second, 20);
+        second.finishes_workout();
+    }
+    comes_back(&mut second);
+    second.down = Some(Lane::Gym);
+    first.finishes_workout();
+    second.looks_around();
+    comes_back(&mut second);
+    takes(&second, "1 workout");
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Sent {
     ByItself,
@@ -443,25 +516,35 @@ enum Struck {
     AnswerLost,
 }
 
-// What the account and the phone hold in the end of a finished workout that was sent again, or given up.
+// What the account and the phone hold in the end of a workout that was sent again, or given up.
 fn end_of(sent: Sent, struck: Struck) -> (Vec<String>, usize, bool) {
     let services = Services::new();
     let folders = folders(&format!("{sent:?}_{struck:?}"));
     let [mut first, mut second] = two_phones(&services, &folders);
     first.starts_workout("Big day");
     trains(&mut second, 2);
-    second.finishes_workout();
-    let own = logged(&second)[0].clone();
+    let id = open(&second).unwrap();
+    match sent {
+        Sent::ByItself => second.finishes_workout(),
+        Sent::Retried | Sent::Fixed | Sent::Discarded => {}
+    }
     comes_back(&mut second);
+    match sent {
+        Sent::Retried => {
+            first.finishes_workout();
+            second.comes_to_the_front();
+        }
+        Sent::ByItself | Sent::Fixed | Sent::Discarded => {}
+    }
 
     match struck {
         Struck::Nothing => {}
         Struck::KilledBeforeItWent => second.down = Some(Lane::Gym),
         Struck::AnswerLost => second.slow = Some(Lane::Gym),
     }
-    let id = own.0.clone();
+    let own = id.clone();
     match sent {
-        Sent::ByItself => does(&mut second, Device::send_not_taken),
+        Sent::ByItself => second.looks_around(),
         Sent::Retried => does(&mut second, |device, gym| device.retry_workout(gym, id)),
         Sent::Fixed => {
             let fix = moved_back(&not_taken(&second)[0]);
@@ -475,7 +558,8 @@ fn end_of(sent: Sent, struck: Struck) -> (Vec<String>, usize, bool) {
 
     let mut second = WholePhone::new(&folders[1], &services);
     second.comes_to_the_front();
-    let is_there = logged(&second).contains(&own);
+    let is_logged = logged(&second).iter().any(|(id, sets)| *id == own && sets.len() == 2);
+    let is_there = is_logged || open(&second) == Some(own);
     (services.counts(Lane::Gym), told(&second).len(), is_there)
 }
 

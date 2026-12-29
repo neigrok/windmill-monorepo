@@ -41,14 +41,14 @@ import works.windmill.design.theme.Space
 import works.windmill.gym.R
 
 // Every movement, and those that go by the words typed. One that the routine has already is ticked and rests. Words that
-// are nobody's name can be made one.
+// are nobody's name can be made one, where there is an `onNew`.
 @Composable
 fun MovementPicker(
     program: Program,
     numbers: Numbers,
     isInRoutine: (Movement) -> Boolean,
     onPick: (Movement) -> Unit,
-    onNew: (name: String) -> Unit,
+    onNew: ((name: String) -> Unit)?,
     onBack: () -> Unit,
     snackbar: @Composable () -> Unit = {},
     title: String = stringResource(R.string.add_movement),
@@ -68,7 +68,7 @@ fun MovementPicker(
         bar = {
             Column {
                 TopBar(title, lead = { BackButton(onBack) }) {
-                    if (words.isEmpty()) {
+                    if (words.isEmpty() && onNew != null) {
                         IconButton(Design.drawable.add, stringResource(R.string.new_movement), onClick = { onNew("") })
                     }
                 }
@@ -83,7 +83,7 @@ fun MovementPicker(
             contentPadding = PaddingValues(Space.side, Space.close, Space.side, Space.side + inside.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(RowGap),
         ) {
-            if (isNobodysName) {
+            if (isNobodysName && onNew != null) {
                 item("create") {
                     ActRow(
                         stringResource(R.string.create_movement, words),

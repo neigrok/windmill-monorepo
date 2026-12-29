@@ -2,6 +2,7 @@
 <resources>
     <string name="a_connected_tool">Подключённый инструмент</string>
     <string name="a_removal">удаление</string>
+    <string name="account_has_open_workout">В аккаунте есть открытая тренировка — сохрани эту как завершённую.</string>
     <string name="account_is_changing">Аккаунт меняется</string>
     <string name="add">Добавить</string>
     <string name="add_a_note">Добавить заметку</string>
@@ -17,6 +18,7 @@
     <string name="allowance_used_sign_in">Твой лимит ИИ исчерпан. Войди, чтобы продолжить.</string>
     <string name="allowance_used_until">Твой лимит ИИ исчерпан. Он обновится %1$s.</string>
     <string name="already_added">Уже добавлено</string>
+    <string name="already_added_once">Уже добавлено — удали эту копию.</string>
     <string name="already_answered_not_applied">На это предложение уже есть ответ. Не применено.</string>
     <string name="answer_cut_short">Ответ оборван. Попроси Coach продолжить.</string>
     <string name="answer_declined">На это Coach не отвечает.</string>
@@ -156,6 +158,13 @@
     <string name="discard_changes">Не сохранять изменения?</string>
     <string name="discard_movement_changes">Не сохранять изменения в упражнении?</string>
     <string name="discard_routine_changes">Не сохранять изменения в комплексе?</string>
+    <plurals name="discard_sets">
+        <item quantity="one">Удалить %1$s подход</item>
+        <item quantity="few">Удалить %1$s подхода</item>
+        <item quantity="many">Удалить %1$s подходов</item>
+        <item quantity="other">Удалить %1$s подхода</item>
+    </plurals>
+    <string name="discard_these_sets_question">Удалить эти подходы?</string>
     <string name="discard_workout">Удалить тренировку</string>
     <string name="discard_workout_question">Удалить эту тренировку?</string>
     <string name="draft">Черновик</string>
@@ -182,6 +191,7 @@
     <string name="first_set_lands_here">Первый записанный подход появится здесь.</string>
     <string name="five_reps_short">не хватило пяти</string>
     <string name="fix_set">Исправить подход</string>
+    <string name="fix_workout">Исправить тренировку</string>
     <string name="flip_the_sign">Сменить знак</string>
     <string name="four_reps_short">не хватило четырёх</string>
     <string name="free_workout">Свободная тренировка</string>
@@ -202,6 +212,7 @@
     <string name="in_the_log_still">Всё, что записано по нему, осталось в журнале.</string>
     <string name="interrupted">Прервано</string>
     <string name="jump_to_latest">К последнему</string>
+    <string name="keep_as_finished">Сохранить как завершённую</string>
     <string name="keep_editing">Продолжить</string>
     <string name="kettlebell">Гиря</string>
     <string name="kg">кг</string>
@@ -220,6 +231,7 @@
     <string name="later_weigh_in">Следующее взвешивание</string>
     <string name="later_workout">Следующая тренировка</string>
     <string name="line_not_closed">Не удалось скрыть это сообщение. Попробуй ещё раз.</string>
+    <string name="linked_to">Связано с комплексом «%1$s»</string>
     <string name="load">Вес</string>
     <string name="load_not_under_zero">Вес — от 0.</string>
     <string name="load_too_big">Вес — до %1$s.</string>
@@ -246,6 +258,7 @@
     <string name="max">Макс.</string>
     <string name="max_in_a_row">макс.</string>
     <string name="max_reps">Макс. повторений</string>
+    <string name="missing_movement">Упражнение не найдено</string>
     <plurals name="more_changes">
         <item quantity="one">ещё %1$s изменение</item>
         <item quantity="few">ещё %1$s изменения</item>
@@ -264,6 +277,8 @@
     <string name="move_up">Переместить выше</string>
     <string name="moved_in_plan">Перемещено</string>
     <string name="movement_already_logged">В этом упражнении уже есть записанный подход.</string>
+    <string name="movement_in_form">Упражнение</string>
+    <string name="movement_is_missing">Не хватает упражнения — исправь подходы и повтори.</string>
     <string name="movement_logged_since">После этого предложения в тренировке записано упражнение. Ничего не применено.</string>
     <string name="movement_logged_stays">Упражнение с записанным подходом остаётся в тренировке.</string>
     <string name="movement_name">Название</string>
@@ -273,6 +288,13 @@
     <string name="movements">Упражнения</string>
     <string name="name_and_equipment_apply_everywhere">Название и оборудование меняются везде. Цели остаются в этом комплексе.</string>
     <string name="name_it_to_save_it">Дай название, чтобы сохранить.</string>
+    <plurals name="need_you">
+        <item quantity="one">Ждёт тебя: %1$s</item>
+        <item quantity="few">Ждут тебя: %1$s</item>
+        <item quantity="many">Ждут тебя: %1$s</item>
+        <item quantity="other">Ждут тебя: %1$s</item>
+    </plurals>
+    <string name="needs_you">Ждёт тебя</string>
     <string name="never_trained">ещё не было тренировок</string>
     <string name="new_best">Новый рекорд</string>
     <string name="new_best_in">Новый рекорд · %1$s</string>
@@ -305,7 +327,9 @@
     <string name="no_workout_between">нет тренировок · %1$s – %2$s</string>
     <string name="no_workouts_yet">Тренировок пока нет</string>
     <string name="not_applied">Не применено.</string>
+    <string name="not_finished">Не завершена</string>
     <string name="not_in_plan">не в плане</string>
+    <string name="not_on_log_yet">Её пока нет в журнале — повтори, чтобы добавить.</string>
     <string name="not_started">Не начато</string>
     <string name="note">Заметка</string>
     <string name="note_is_gone">Этой заметки здесь больше нет.</string>
@@ -334,7 +358,11 @@
     <string name="other_equipment">Другое</string>
     <string name="out_of_date">Устарело</string>
     <string name="out_of_date_not_applied">Это предложение устарело. Не применено.</string>
+    <string name="outside_workout">вне тренировки</string>
+    <string name="over_most_sets">Больше 200 подходов — удали часть и повтори.</string>
+    <string name="over_most_sets_remove">Больше 200 подходов · удали лишние: %1$s.</string>
     <string name="over_plan">+%1$s к плану</string>
+    <string name="overlaps_fix_times">Пересекается с другой тренировкой — исправь время.</string>
     <string name="past_best">Прежний рекорд %1$s (%2$s)</string>
     <string name="past_workouts_stay">Твои прошлые тренировки «%1$s» остаются в журнале.</string>
     <string name="personal_record">Личный рекорд</string>
@@ -383,6 +411,7 @@
     <string name="record_needs_a_connection">Чтобы все данные о тренировках синхронизировались до конца, нужна связь.</string>
     <string name="record_still_syncing">Ещё синхронизируется</string>
     <string name="records">Рекорды</string>
+    <string name="refused_by_the_log">Журнал не принял — исправь тренировку и повтори.</string>
     <string name="reject">Отклонить</string>
     <string name="rejected_what">Отклонено · %1$s</string>
     <string name="remove">Убрать</string>
@@ -393,6 +422,8 @@
     <string name="remove_question">Удалить «%1$s»?</string>
     <string name="remove_routine">Удалить комплекс</string>
     <string name="removed_from_plan">Удалено</string>
+    <string name="removes_copy_on_device">Копия на этом устройстве будет удалена навсегда.</string>
+    <string name="removes_copy_on_phone">Копия на этом телефоне будет удалена навсегда.</string>
     <string name="renamed_in_proposal">Переименовано</string>
     <string name="replaced_not_applied">Это предложение заменено более новым. Не применено.</string>
     <string name="report_answer">Пожаловаться на ответ</string>
@@ -413,6 +444,7 @@
     <string name="rest_in_seconds">%1$s с</string>
     <string name="rest_of">отдых %1$s</string>
     <string name="rest_target">Отдых по плану %1$s</string>
+    <string name="retry">Повторить</string>
     <string name="review">Посмотреть</string>
     <string name="room_for">Максимум: %1$s. Удали одно, прежде чем добавлять новое.</string>
     <string name="routine">Комплекс</string>
@@ -432,6 +464,7 @@
     <string name="routine_removed">Удалено</string>
     <string name="routines">Комплексы</string>
     <string name="save">Сохранить</string>
+    <string name="save_and_retry">Сохранить и повторить</string>
     <string name="save_to_routine">Сохранить в комплекс «%1$s»</string>
     <string name="saved_a_note">Заметка сохранена</string>
     <string name="edited_a_note">Заметка изменена</string>
@@ -448,6 +481,7 @@
         <item quantity="many">Подход %1$s, записан, %2$s кг, %3$s повторений</item>
         <item quantity="other">Подход %1$s, записан, %2$s кг, %3$s повторения</item>
     </plurals>
+    <string name="set_missed_workout">Подход остался без тренировки — повтор вернёт его на место.</string>
     <string name="set_not_sent">%1$s: не отправлено. %2$s</string>
     <plurals name="set_not_sent_no_room">
         <item quantity="one">%1$s: не отправлено. Помещается не больше %2$s подхода — удали один.</item>
@@ -458,7 +492,20 @@
     <string name="set_number">Подход %1$s</string>
     <string name="set_of_all">Подход %1$s из %2$s</string>
     <string name="set_planned">Подход %1$s, запланирован, %2$s</string>
+    <string name="set_time">Время</string>
     <string name="sets">Подходы</string>
+    <plurals name="sets_from">
+        <item quantity="one">%1$s подход из тренировки «%2$s»</item>
+        <item quantity="few">%1$s подхода из тренировки «%2$s»</item>
+        <item quantity="many">%1$s подходов из тренировки «%2$s»</item>
+        <item quantity="other">%1$s подхода из тренировки «%2$s»</item>
+    </plurals>
+    <plurals name="sets_missed_workout">
+        <item quantity="one">%1$s подход остался без тренировки — повтор вернёт его на место.</item>
+        <item quantity="few">%1$s подхода остались без тренировки — повтор вернёт их на место.</item>
+        <item quantity="many">%1$s подходов остались без тренировки — повтор вернёт их на место.</item>
+        <item quantity="other">%1$s подхода остались без тренировки — повтор вернёт их на место.</item>
+    </plurals>
     <plurals name="sets_of_all">
         <item quantity="one">%1$s из %2$s подхода</item>
         <item quantity="few">%1$s из %2$s подходов</item>
@@ -506,6 +553,7 @@
     <string name="this_workout_in_sentence">эта тренировка</string>
     <string name="three_reps_short">не хватило трёх</string>
     <string name="time_with_target">%1$s, цель %2$s</string>
+    <string name="times_do_not_line_up">Время не сходится — исправь его.</string>
     <string name="today_in_a_row">сегодня</string>
     <string name="trained_when">последний раз %1$s</string>
     <string name="trained_every_week">Тренировки каждую неделю · %1$s</string>
@@ -514,6 +562,7 @@
     <string name="under_plan">%1$s ниже плана</string>
     <string name="unknown_movement">Упражнение</string>
     <string name="use_date">Выбрать дату</string>
+    <string name="use_time">Выбрать время</string>
     <string name="used_in_order">Что Coach использует, по порядку</string>
     <string name="used_to_be">раньше: «%1$s»</string>
     <string name="varied_sets">Разные подходы</string>
@@ -535,6 +584,7 @@
     <string name="workout_already_finished">Эта тренировка уже завершена.</string>
     <string name="workout_changed_elsewhere">Тренировка изменилась в другом месте. Посмотри последнюю версию.</string>
     <string name="workout_changed_since">Тренировка изменилась после этого предложения. Ничего не применено.</string>
+    <string name="workout_finished">Окончание</string>
     <string name="workout_has_finished">Тренировка уже завершена. Ничего не применено.</string>
     <string name="workout_more">Ещё</string>
     <string name="workout_no_longer_here">Этой тренировки больше нет</string>
@@ -543,7 +593,10 @@
     <string name="workout_not_on_account_on_device">На этом устройстве, но ещё не в аккаунте.</string>
     <string name="workout_not_read">Не удалось загрузить тренировку.</string>
     <string name="workout_overlaps">Эта тренировка пересекается с другой.</string>
+    <string name="workout_started">Начало</string>
     <string name="workout_time">Время тренировки</string>
+    <string name="workout_times">Время</string>
     <string name="workout_unavailable">Тренировка недоступна</string>
+    <string name="workout_was_discarded">Их тренировку удалили. Повтор добавит их как новую.</string>
     <string name="yesterday_in_a_row">вчера</string>
 </resources>
