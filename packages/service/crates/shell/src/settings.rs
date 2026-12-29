@@ -1,12 +1,11 @@
 use std::num::{NonZeroU16, NonZeroUsize};
 use std::time::Duration;
 
-use axum::http::HeaderValue;
-use service_process::environment::{ListenAddress, VariableError, Variables, WebOrigin};
+use service_process::environment::{ListenAddress, VariableError, Variables};
 use service_process::telemetry::TelemetryConfig;
-use sha2::{Digest, Sha256};
+use service_web::cors::AllowedOrigins;
+use service_web::secret::Secret;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use subtle::ConstantTimeEq;
 use sync_core::limits::{ByteCount, LOCK_TIMEOUT};
 use sync_http::allowance::Allowance;
 use url::Url;
@@ -263,61 +262,6 @@ impl DatabaseConfig {
         PgPoolOptions::new()
             .max_connections(self.door_connections.get())
             .acquire_timeout(Self::POOL_WAIT)
-    }
-}
-
-// The app's origin and those WINDMILL_ALLOWED_ORIGINS adds, each as a browser sends it, read as the C++ backend does.
-#[derive(Clone)]
-pub struct AllowedOrigins {
-    app: WebOrigin,
-    values: Vec<HeaderValue>,
-}
-
-impl AllowedOrigins {
-    pub fn new(variables: &Variables) -> Result<Self, ConfigError> {
-        let app = WebOrigin::new("WINDMILL_APP_URL", variables.required("WINDMILL_APP_URL")?)?;
-        let added = variables.optional("WINDMILL_ALLOWED_ORIGINS")?.unwrap_or_default();
-
-        let mut values = vec![app.header().clone()];
-        for named in added.split(',') {
-            let named = named.trim_matches(' ').trim_end_matches('/');
-            if named.is_empty() {
-                continue;
-            }
-            values.push(WebOrigin::new("WINDMILL_ALLOWED_ORIGINS", named)?.header().clone());
-        }
-
-        Ok(Self { app, values })
-    }
-
-    pub fn app(&self) -> &WebOrigin {
-        &self.app
-    }
-
-    pub fn values(&self) -> &[HeaderValue] {
-        &self.values
-    }
-}
-
-// A secret a request carries, which nothing prints.
-#[derive(Clone)]
-pub struct Secret(Box<str>);
-
-impl Secret {
-    pub fn new(secret: &str) -> Self {
-        Self(secret.into())
-    }
-
-    pub fn expose(&self) -> &str {
-        &self.0
-    }
-
-    // Both SHA-256 digests compared in constant time, so a refusal's timing tells nothing of the secret or its length.
-    pub fn admits(&self, presented: &str) -> bool {
-        let kept = Sha256::digest(self.0.as_bytes());
-        let presented = Sha256::digest(presented.as_bytes());
-
-        kept.as_slice().ct_eq(presented.as_slice()).into()
     }
 }
 

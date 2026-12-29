@@ -5,12 +5,12 @@ use axum::extract::{Request, State};
 use axum::http::header::AUTHORIZATION;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+use service_web::failure::Failure;
+use service_web::secret::Secret;
 
 use crate::errors::InternalError;
-use crate::failure::Failure;
 use crate::internal::doors::InternalErrorOut;
 use crate::product::Product;
-use crate::settings::Secret;
 
 // What every internal door but `/health` asks for first: the secret the platform sends as its bearer.
 pub struct InternalSecret {

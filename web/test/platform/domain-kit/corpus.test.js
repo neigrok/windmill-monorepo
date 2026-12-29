@@ -143,7 +143,7 @@ function build(input, at) {
         break;
       case 'remove':
         if (!type.isRemovable) throw new PlanError(0, `a remove of ${type.type} is unexpressible`);
-        plan.remove(id);
+        plan.remove(id, operation.held === undefined ? {} : { held: operation.held });
         break;
       case 'move':
         if (!type.isOrdered) throw new PlanError(0, `a move of ${type.type} is unexpressible`);

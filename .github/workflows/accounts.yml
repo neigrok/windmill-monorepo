@@ -1,0 +1,95 @@
+name: Accounts CI
+
+# The accounts service (services/accounts), which takes the place of the C++ server under backend/ and is not deployed
+# yet: the dependency rule, formatting, Clippy with warnings denied, the tests on PostgreSQL, and the wire the C++ server
+# answers today, judged by the same tests (docs/foundation/accounts-service.md §5). It builds against the crates every
+# service shares in packages/service and the sync-server library's listener in packages/sync.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'services/accounts/**'
+      - 'packages/sync/**'
+      - 'packages/service/**'
+      - 'backend/db/schema.sql'
+      - '.github/workflows/accounts.yml'
+      - '!services/accounts/**/*.md'
+      - '!packages/sync/**/*.md'
+      - '!packages/service/**/*.md'
+  pull_request:
+    paths:
+      - 'services/accounts/**'
+      - 'packages/sync/**'
+      - 'packages/service/**'
+      - 'backend/db/schema.sql'
+      - '.github/workflows/accounts.yml'
+      - '!services/accounts/**/*.md'
+      - '!packages/sync/**/*.md'
+      - '!packages/service/**/*.md'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: services/accounts
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The tests create and drop databases beside this one; without it the PostgreSQL tests are not built.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      ACCOUNTS_TEST_DATABASE_URL: postgresql://postgres:ci@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+
+      # With no argument, rustup installs the toolchain rust-toolchain.toml pins.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services/accounts
+
+      # Reads cargo metadata only, so a broken rule fails here before anything compiles.
+      - name: The dependency rule
+        run: ./check-dependencies.sh
+
+      - name: Formatting
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked
+
+      - name: Build the service
+        run: cargo build --locked --bin windmill-accounts
+
+      # Each part of the service that is built adds its cases here, until the whole folder is run.
+      - name: Judge the service by the wire it has so far
+        working-directory: services/accounts/tests/wire
+        run: |
+          ACCOUNTS_SERVER="$GITHUB_WORKSPACE/services/accounts/target/debug/windmill-accounts" python3 -m unittest -v \
+            sign_in_test \
+            account_test.AccountTest.test_a_person_reads_and_renames_their_account \
+            account_test.AccountTest.test_a_person_sees_their_devices_and_ends_one_or_all_others \
+            account_test.AccountTest.test_nobody_ends_the_session_of_another \
+            account_test.AccountTest.test_a_sign_out_ends_the_session_and_its_cookie

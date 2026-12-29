@@ -1,7 +1,9 @@
 use std::error::Error;
 use std::fmt;
 
-use product_roadmap::errors::{AccountError, Capacity, LinksError, RoadmapError, TextError};
+use product_roadmap::errors::{
+    AccountError, Capacity, FolderError, LinksError, RoadmapError, TextError,
+};
 use product_roadmap::ids::{KindId, StepId, TreeId};
 use product_roadmap::reads::leads_back::LeadsBack;
 use product_roadmap::records::Hue;
@@ -51,6 +53,14 @@ impl From<RoadmapError> for Unreadable {
             | RoadmapError::DuplicateKind(_)
             | RoadmapError::DuplicateMark(_)
             | RoadmapError::DuplicatePointer(_) => Unreadable::Repeated,
+        }
+    }
+}
+
+impl From<FolderError> for Unreadable {
+    fn from(error: FolderError) -> Unreadable {
+        match error {
+            FolderError::DuplicateFolder(_) => Unreadable::Repeated,
         }
     }
 }

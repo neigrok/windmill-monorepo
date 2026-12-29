@@ -11,7 +11,6 @@ mod database;
 mod discovery;
 mod erasures;
 mod faults;
-mod fences;
 mod findings;
 mod forgets;
 mod guarded;

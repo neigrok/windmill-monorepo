@@ -58,13 +58,15 @@ const ready = (async () => {
 ready.catch(() => {});
 after(async () => { try { await ready; } finally { await browser?.close(); server?.close(); } });
 
-async function frames(width, { waitFor }) {
+// The page once `drawn` of its pictures stand in their frames: their chunks arrive in any order.
+async function frames(width, { drawn }) {
   const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(origin);
   await page.locator('h1').waitFor({ timeout: 30000 });
-  if (waitFor) await page.locator(waitFor).first().waitFor({ timeout: 30000 });
+  await page.locator('.front-picture-stage').first().waitFor({ timeout: 30000 });
+  await page.waitForFunction((count) => document.querySelectorAll('.front-picture-stage > *').length === count, drawn, { timeout: 30000 });
   await page.evaluate(() => document.fonts.ready);
   const seen = await page.evaluate(() => ({
     height: document.documentElement.scrollHeight,
@@ -92,9 +94,9 @@ for (const width of [320, 390, 744, 1024, 1152, 1440]) {
   test(`${width}px: each frame holds its picture's real height from the first paint, before the picture's chunk arrives`, { timeout: 90000 }, async () => {
     await ready;
     mode = 'hold';
-    const held = await frames(width, { waitFor: '.front-picture-stage' });
+    const held = await frames(width, { drawn: 0 });
     mode = 'open';
-    const drawn = await frames(width, { waitFor: '.gyPicture' });
+    const drawn = await frames(width, { drawn: 3 });
     assert.deepEqual([held.errors, drawn.errors], [[], []]);
     assert.deepEqual(held.frames.map((frame) => frame.drawn), [null, null, null], 'a picture was drawn while its chunk was held');
     assert.deepEqual(held.frames.map((frame) => frame.body), drawn.frames.map((frame) => frame.body));
@@ -113,9 +115,9 @@ for (const width of [320, 390, 744, 1024, 1152, 1440]) {
 test('a picture whose chunk fails leaves the page whole, its frame at its height, and reports once which room it was', { timeout: 90000 }, async () => {
   await ready;
   mode = 'open';
-  const drawn = await frames(390, { waitFor: '.gyPicture' });
+  const drawn = await frames(390, { drawn: 3 });
   mode = 'fail-gym';
-  const failed = await frames(390, { waitFor: '.rmPicture' });
+  const failed = await frames(390, { drawn: 2 });
   await new Promise((resolve) => setTimeout(resolve, 500));
   mode = 'open';
   assert.equal(failed.alert, null);
@@ -123,4 +125,55 @@ test('a picture whose chunk fails leaves the page whole, its frame at its height
     drawn.frames.map((frame) => [frame.brand, frame.body, frame.brand === 'gym' ? null : frame.drawn[0]]));
   assert.equal(failed.height, drawn.height);
   assert.deepEqual(failed.captured, [['render', 'front-picture-gym']]);
+});
+
+// The words that lie, at their left, middle or right, on anything but their own door's field.
+const strayWords = (page) => page.evaluate(() => [...document.querySelectorAll('.front-door')].flatMap((door) =>
+  [...door.querySelectorAll('.front-door-verb, .front-door-name, .front-door-kind')].filter((words) => {
+    words.scrollIntoView({ block: 'center' });
+    const range = document.createRange();
+    range.selectNodeContents(words);
+    const { left, right, top, bottom } = range.getBoundingClientRect();
+    const under = [left, (left + right) / 2, right].map((x) => document.elementsFromPoint(x, (top + bottom) / 2)
+      .find((element) => element.matches('.front-field path, .front-disc')));
+    return !under.every((shape) => door.contains(shape) && !shape.matches('.front-disc, .front-pane-foot path, .front-pane-far, .front-pane-near'));
+  }).map((words) => words.textContent)));
+
+for (const locale of ['en-US', 'ru']) {
+  test(`${locale}: from 320 to 1440px the words of each door stand whole on its own field`, { timeout: 90000 }, async () => {
+    await ready;
+    mode = 'open';
+    const page = await browser.newPage({ locale, reducedMotion: 'reduce' });
+    await page.goto(origin);
+    await page.locator('.front-land').waitFor({ timeout: 30000 });
+    const stray = {};
+    for (const [width, height] of [[320, 568], [390, 844], [744, 1024], [1024, 768], [1200, 700], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => document.fonts.ready);
+      stray[width] = await strayWords(page);
+    }
+    await page.close();
+    assert.deepEqual(stray, { 320: [], 390: [], 744: [], 1024: [], 1200: [], 1440: [] });
+  });
+}
+
+test('the land ends at the fold, a press far from the words opens the field it lands on, and Tab rings the doors in reading order', { timeout: 90000 }, async () => {
+  await ready;
+  mode = 'open';
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
+  await page.goto(origin);
+  await page.locator('.front-land').waitFor({ timeout: 30000 });
+  const foot = await page.locator('.front-first').evaluate((section) => section.getBoundingClientRect().bottom);
+  const pressed = await page.evaluate(() => [[1380, 200], [60, 850], [700, 880]].map(([x, y]) => document.elementFromPoint(x, y).closest('a').getAttribute('href')));
+
+  await page.getByText('Open Windmill').focus();
+  const ringed = [];
+  for (const door of ['/roadmap', '/journal', '/gym']) {
+    await page.keyboard.press('Tab');
+    ringed.push(await page.locator(`.front-door a[href="${door}"]:focus-visible .front-door-words`)
+      .evaluate((words) => getComputedStyle(words, '::before').borderTopWidth, null, { timeout: 5000 }));
+  }
+  await page.close();
+
+  assert.deepEqual([foot, pressed, ringed], [900, ['/roadmap', '/journal', '/gym'], ['2px', '2px', '2px']]);
 });

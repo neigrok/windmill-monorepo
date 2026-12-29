@@ -427,6 +427,8 @@
     <string name="save_and_retry">Save and retry</string>
     <string name="save_to_routine">Save to %1$s</string>
     <string name="saved_a_note">Saved a note</string>
+    <string name="edited_a_note">Edited a note</string>
+    <string name="deleted_a_note">Deleted a note</string>
     <string name="search_movements">Search movements</string>
     <string name="select_text">Select text</string>
     <string name="send">Send</string>

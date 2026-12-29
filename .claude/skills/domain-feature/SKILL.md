@@ -165,7 +165,7 @@ draft (step 6). A custom action is a value conforming to `Action`, its stored pr
   `.refuse` in `decision(_:ids:)`, the one channel the runner and every composer read.
 - A `Plan` takes only `Valid` values: `create`, `create(_:fields:)` (keyed, singleton), `insert(_:below:)` (ordered),
   `update(_:fields:)` naming only the fields its caller set, `remove`, `move`, `guardRead`, `device`. Two operations on
-  one record, another scope, a held removal beside a write, or a whole type written in part is a `PlanError`.
+  one record, another scope, a held removal beside a write (a removal with `held: false` is not one), or a whole type written in part is a `PlanError`.
 - `runner.run` returns `.committed(result, receipt)` (on this phone, not yet accepted), `.unchanged` or `.refused`.
 
 ### 6. Drafts and their one save (§10)

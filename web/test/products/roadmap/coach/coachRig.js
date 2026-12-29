@@ -44,7 +44,7 @@ export async function openRoom(t, a, treeId, { owner = true } = {}) {
   const reading = new ReplicaReading({ treeId, room: handles, say() {}, timers: a.env.timers, session: { getSnapshot: () => snapshot, subscribe: () => () => {} },
     repository: { loadProgress: async () => assert.fail('an owner reads their own marks'), loadActivity: async () => [] } });
   assert.notEqual(await reading.read({ signal: new AbortController().signal }), null);
-  reading.follow({ onTree() {}, onProgress() {}, onWorkspace() {}, onGuides() {}, onLanding() {}, onActivity() {} });
+  reading.follow({ onTree() {}, onProgress() {}, onWorkspace() {}, onGuides() {}, onFiled() {}, onLanding() {}, onActivity() {} });
   t.after(() => reading.close());
   const rows = [];
   return { treeId, owner, reading, session: () => handles.sessionRef.current, held: () => [], marks: () => null, activity: (row, options) => rows.push([row, options]), rows };

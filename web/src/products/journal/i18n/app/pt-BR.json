@@ -1,6 +1,5 @@
 {
-  "journal.home.newBody": "A página de hoje pode ter só três linhas.",
-  "journal.home.newLink": "Começar a escrever →",
-  "journal.home.writerBody": "O cursor já tá esperando.",
-  "journal.home.writerLink": "Abrir o diário →"
+  "journal.home.start": "Começar a escrever",
+  "journal.home.keep": "Continuar escrevendo",
+  "journal.home.today": "A página de hoje"
 }

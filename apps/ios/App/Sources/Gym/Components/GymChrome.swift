@@ -120,9 +120,10 @@ extension View {
 // (W.1). A 120 × 36 well on the system fill, outlined in the accent while it has focus; it grows with the text size and
 // narrows before it pushes the row's unit out.
 struct FieldWell: ViewModifier {
+  static let height: CGFloat = 36
   let focused: Bool
   @ScaledMetric(relativeTo: .body) private var width = 120.0
-  @ScaledMetric(relativeTo: .body) private var height = 36.0
+  @ScaledMetric(relativeTo: .body) private var height = FieldWell.height
 
   func body(content: Content) -> some View {
     content.multilineTextAlignment(.trailing)

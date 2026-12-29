@@ -1,0 +1,213 @@
+[
+  {
+    "case": "a new body leaves the title, the place and the other notes",
+    "seat": "bound",
+    "now": 1790000000000,
+    "zone": "UTC",
+    "given": {
+      "records": [
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Blunt.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a1","1789136000000:0:r_aaaaaaaaaaaa"],"title":["How I want to be talked to","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteBBBBBBBBBBB1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":1,"t":"note"},
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Keep the bar path straight 👍 — no q̇ wobble, café first.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a0","1789136000000:0:r_aaaaaaaaaaaa"],"title":["Café q̇ 🏋️‍♀️","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteAAAAAAAAAAA1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":2,"t":"note"}
+      ]
+    },
+    "call": {
+      "input": {"body":"Blunt, and in short sentences.","id":"noteBBBBBBBBBBB1"},
+      "name": "edit_note"
+    },
+    "expect": {
+      "result": {
+        "body": "Blunt, and in short sentences.",
+        "id": "noteBBBBBBBBBBB1",
+        "position": 1,
+        "title": "How I want to be talked to"
+      },
+      "sha256": "3b4380a41df93bd3e7c393a832967ebb72627b4c30408e49734b01e0372226e0",
+      "writes": [
+        {
+          "f": {
+            "body": "Blunt, and in short sentences."
+          },
+          "id": "noteBBBBBBBBBBB1",
+          "life": "alive",
+          "t": "note"
+        }
+      ]
+    }
+  },
+  {
+    "case": "a decomposed title and a padded body land composed and trimmed",
+    "seat": "bound",
+    "now": 1790000000000,
+    "zone": "UTC",
+    "given": {
+      "records": [
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Blunt.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a1","1789136000000:0:r_aaaaaaaaaaaa"],"title":["How I want to be talked to","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteBBBBBBBBBBB1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":1,"t":"note"},
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Keep the bar path straight 👍 — no q̇ wobble, café first.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a0","1789136000000:0:r_aaaaaaaaaaaa"],"title":["Café q̇ 🏋️‍♀️","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteAAAAAAAAAAA1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":2,"t":"note"}
+      ]
+    },
+    "call": {
+      "input": {"body":" Blunt, and warm. ","id":"noteBBBBBBBBBBB1","title":"Café talk"},
+      "name": "edit_note"
+    },
+    "expect": {
+      "result": {
+        "body": "Blunt, and warm.",
+        "id": "noteBBBBBBBBBBB1",
+        "position": 1,
+        "title": "Café talk"
+      },
+      "sha256": "f805e0783d0af52eaf1e0e1027900e94ae4d4122ca78fe945fbfc6f6792d22c3",
+      "writes": [
+        {
+          "f": {
+            "body": "Blunt, and warm.",
+            "title": "Café talk"
+          },
+          "id": "noteBBBBBBBBBBB1",
+          "life": "alive",
+          "t": "note"
+        }
+      ]
+    }
+  },
+  {
+    "case": "an edit that says what the note says already writes nothing",
+    "seat": "bound",
+    "now": 1790000000000,
+    "zone": "UTC",
+    "given": {
+      "records": [
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Blunt.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a1","1789136000000:0:r_aaaaaaaaaaaa"],"title":["How I want to be talked to","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteBBBBBBBBBBB1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":1,"t":"note"},
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Keep the bar path straight 👍 — no q̇ wobble, café first.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a0","1789136000000:0:r_aaaaaaaaaaaa"],"title":["Café q̇ 🏋️‍♀️","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteAAAAAAAAAAA1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":2,"t":"note"}
+      ]
+    },
+    "call": {
+      "input": {"body":"Blunt. ","id":"noteBBBBBBBBBBB1","title":"How I want to be talked to"},
+      "name": "edit_note"
+    },
+    "expect": {
+      "result": {
+        "body": "Blunt.",
+        "id": "noteBBBBBBBBBBB1",
+        "position": 1,
+        "title": "How I want to be talked to"
+      },
+      "sha256": "0df29026d45a424a3fb8987d2be8964de5c7bc6f72ea13be7d47dee14befabb9",
+      "writes": []
+    }
+  },
+  {
+    "case": "an edit that names neither text is refused",
+    "seat": "bound",
+    "now": 1790000000000,
+    "zone": "UTC",
+    "given": {
+      "records": [
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Blunt.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a1","1789136000000:0:r_aaaaaaaaaaaa"],"title":["How I want to be talked to","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteBBBBBBBBBBB1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":1,"t":"note"},
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Keep the bar path straight 👍 — no q̇ wobble, café first.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a0","1789136000000:0:r_aaaaaaaaaaaa"],"title":["Café q̇ 🏋️‍♀️","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteAAAAAAAAAAA1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":2,"t":"note"}
+      ]
+    },
+    "call": {
+      "input": {"id":"noteBBBBBBBBBBB1"},
+      "name": "edit_note"
+    },
+    "expect": {
+      "refused": "invalid-arguments"
+    }
+  },
+  {
+    "case": "a blank title is refused",
+    "seat": "bound",
+    "now": 1790000000000,
+    "zone": "UTC",
+    "given": {
+      "records": [
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Blunt.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a1","1789136000000:0:r_aaaaaaaaaaaa"],"title":["How I want to be talked to","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteBBBBBBBBBBB1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":1,"t":"note"},
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Keep the bar path straight 👍 — no q̇ wobble, café first.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a0","1789136000000:0:r_aaaaaaaaaaaa"],"title":["Café q̇ 🏋️‍♀️","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteAAAAAAAAAAA1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":2,"t":"note"}
+      ]
+    },
+    "call": {
+      "input": {"id":"noteBBBBBBBBBBB1","title":" "},
+      "name": "edit_note"
+    },
+    "expect": {
+      "refused": "invalid-arguments"
+    }
+  },
+  {
+    "case": "a title of 61 characters is refused",
+    "seat": "bound",
+    "now": 1790000000000,
+    "zone": "UTC",
+    "given": {
+      "records": [
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Blunt.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a1","1789136000000:0:r_aaaaaaaaaaaa"],"title":["How I want to be talked to","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteBBBBBBBBBBB1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":1,"t":"note"},
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Keep the bar path straight 👍 — no q̇ wobble, café first.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a0","1789136000000:0:r_aaaaaaaaaaaa"],"title":["Café q̇ 🏋️‍♀️","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteAAAAAAAAAAA1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":2,"t":"note"}
+      ]
+    },
+    "call": {
+      "input": {"id":"noteBBBBBBBBBBB1","title":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
+      "name": "edit_note"
+    },
+    "expect": {
+      "refused": "invalid-arguments"
+    }
+  },
+  {
+    "case": "a body of 501 bytes is refused",
+    "seat": "bound",
+    "now": 1790000000000,
+    "zone": "UTC",
+    "given": {
+      "records": [
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Blunt.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a1","1789136000000:0:r_aaaaaaaaaaaa"],"title":["How I want to be talked to","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteBBBBBBBBBBB1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":1,"t":"note"},
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Keep the bar path straight 👍 — no q̇ wobble, café first.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a0","1789136000000:0:r_aaaaaaaaaaaa"],"title":["Café q̇ 🏋️‍♀️","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteAAAAAAAAAAA1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":2,"t":"note"}
+      ]
+    },
+    "call": {
+      "input": {"body":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","id":"noteBBBBBBBBBBB1"},
+      "name": "edit_note"
+    },
+    "expect": {
+      "refused": "invalid-arguments"
+    }
+  },
+  {
+    "case": "a note the page does not hold is refused",
+    "seat": "bound",
+    "now": 1790000000000,
+    "zone": "UTC",
+    "given": {
+      "records": [
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Blunt.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a1","1789136000000:0:r_aaaaaaaaaaaa"],"title":["How I want to be talked to","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteBBBBBBBBBBB1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":1,"t":"note"},
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Keep the bar path straight 👍 — no q̇ wobble, café first.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a0","1789136000000:0:r_aaaaaaaaaaaa"],"title":["Café q̇ 🏋️‍♀️","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteAAAAAAAAAAA1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":2,"t":"note"}
+      ]
+    },
+    "call": {
+      "input": {"body":"Blunt.","id":"noteZZZZZZZZZZZ1"},
+      "name": "edit_note"
+    },
+    "expect": {
+      "refused": "refused"
+    }
+  },
+  {
+    "case": "a deleted note is refused",
+    "seat": "bound",
+    "now": 1790000000000,
+    "zone": "UTC",
+    "given": {
+      "records": [
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","id":"noteBBBBBBBBBBB1","life":["dead","1789222400000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":1,"t":"note"},
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Keep the bar path straight 👍 — no q̇ wobble, café first.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a0","1789136000000:0:r_aaaaaaaaaaaa"],"title":["Café q̇ 🏋️‍♀️","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteAAAAAAAAAAA1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":2,"t":"note"}
+      ]
+    },
+    "call": {
+      "input": {"body":"Blunt again.","id":"noteBBBBBBBBBBB1"},
+      "name": "edit_note"
+    },
+    "expect": {
+      "refused": "refused"
+    }
+  }
+]

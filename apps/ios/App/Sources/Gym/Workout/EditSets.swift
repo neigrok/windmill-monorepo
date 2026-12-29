@@ -113,6 +113,7 @@ struct EditSetsSheet: View {
   @State private var afterLoad: (() -> Void)?
   @State private var swapping = false
   @FocusState private var loadFocused: Bool
+  @ScaledMetric(relativeTo: .body) private var wellHeight = FieldWell.height
   @Environment(\.dismiss) private var dismiss
 
   init(gym: GymModel, workout: WorkoutState, exerciseId: ID<Exercise>, opening set: Int?) {
@@ -160,7 +161,7 @@ struct EditSetsSheet: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheetCommit("Save", identifier: "edit-sets-save", dismissalIdentifier: "edit-sets-cancel", disabled: gym.accountTransition || draft.busy,
                      busy: draft.busy, dismiss: { dismiss() }, commit: commit)
-        .reachBand {
+        .reachBand(keepsTypingInSight: wellHeight) {
           GymTransient(gym: gym, message: draft.failure, dismiss: draft.failure == nil ? nil : { draft.failure = nil },
                        errorIdentifier: "edit-sets-failure")
         }

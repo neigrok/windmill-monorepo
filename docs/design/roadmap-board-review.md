@@ -14,7 +14,8 @@ pass against one pinned contract (rulings, strings and fixtures), and an integra
 A derived-status board is the right second view. It answers the question the graph fails on a
 phone, *what can I do right now*, and because columns follow prerequisites it cannot lie: nothing is
 dragged, no status is self-reported. What it hides is what the graph was for, depth and distance;
-the card now carries both (*Needs Read the wind · 1 to go*, *Unlocks Leave the dock*). The owner
+a Locked row carries the distance (*1 to go*), an Up next card what it opens (*Unlocks Leave the dock*), and pointing at a
+step lights the ones around it. The owner
 approved the pages on 2026-10-31. The native control-band question stays open, and the data
 prerequisites and ledger drift below are build work.
 
@@ -25,8 +26,8 @@ prerequisites and ledger drift below are build work.
 1. **Column names: Locked · Up next · Done.** One word per state in every toast, empty state, the
    Graph status line and MCP responses: *locked*, *up next*, *done*.
 2. **Step, not node,** in every control and string.
-3. **Kind colour is a dot before the card's title**; borders are neutral hairlines, and Locked cards are outlines
-   while Up next and Done are filled (the Instrument boards the owner approved on 2026-12-01, Roadmap file `1755:5287`).
+3. **Kind colour leads an Up next card**, as the ring that completes it or, where nothing completes there, as a dot;
+   borders are neutral hairlines. Locked and Done carry no kind (2026-12-27, below).
 4. **The Activity overlay is dropped.** The step's History tab covers the owner case; Activity opens from More and the
    roadmap sheet. Workspace stays; it is a shipped feature.
 5. **Where the phone's control band lives on native** stays open (below).
@@ -40,6 +41,17 @@ prerequisites and ledger drift below are build work.
    written *N to go*. The page and modal use the same number.
 5. **Phone multi-select carries over:** long-press enters selection; the bottom bar recolours and
    deletes, as the tablet panel's bulk bar does.
+
+2026-12-27, **Up next carries the Board** ([2266:40371](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2266-40371), B.1–B.8):
+
+1. **Only Up next keeps cards,** in the wider column. A Locked row is a lock, the name and *N to go*; a Done row is a check
+   and the name. This replaces Locked as outlines (`1767:11124`, 2026-12-01) and the two-line description on Locked and
+   Done (R4); Up next's cards keep theirs.
+2. **A ring completes an Up next step without opening it,** by the same act, motion and Undo as C and the swipe. A reader,
+   and a step that opens a tree, have the kind's dot in its place.
+3. **Pointing at a step, or reaching it by keyboard, lights the steps around it:** *Needed first* and *Comes after*.
+   This replaces the *Needs X* line, which a screen reader still hears. A touch lights nothing; the step page names
+   what a step needs.
 
 ## Orchestrator decisions
 
@@ -66,15 +78,15 @@ prerequisites and ledger drift below are build work.
 | Nothing between 390 and 1440 | 1024 three columns; 900 and 744 two columns plus a rail; 744 modal and composer/picker pages; chrome named per band | Desktop 05.01–05.06; 744 09.02–09.04 |
 | Density past eight cards undefined | Counts on headings and segments, one Board scroll (owner, 2026-12-01), Done collapse, virtualization to the 10,000-step cap | Desktop 06.01–06.02 and dev note 379:9604; phone 18.01–18.05 |
 | The desktop picker was a phone sheet | Desktop anchored panel keeps the draft visible; at 744–1023 the picker is a page inside the 600px composer dialog with back navigation, search, chips, results, Cancel and Apply | Desktop 09.04–09.07, 09.10; 744 09.02–09.04 |
-| No distance or reason on the card | *Needs X · N to go* and *Unlocks X*; Roadmap order | Phone 01.01–01.02; desktop 01.01 |
+| No distance or reason on the card | *N to go* and *Unlocks X*, with what a step needs lit while it is pointed at (2026-12-27); Roadmap order | Phone 01.01–01.02; desktop 01.01 |
 | Creation hidden in a one-item More | Visible New step: plus in the phone band, button in the desktop row | Phone 01.01; desktop 01.01, 09.02 |
 | Colour swatches had no names | Kind labels on chips, the filter and the editor | Desktop 07.01, 09.05; phone 05.01, 09.03; Kind choice 306:4848 |
-| Kind hue on the border, locked not dimmed, no card states | Kind dot, neutral hairline, outlined Locked (Instrument, 2026-12-01); card state sheets light and dark | 353:5571, 353:5686 |
-| Trailing glyph repeated the column | No trailing glyph on cards; status glyph leads on step rows | Phone 01.01, 01.04 |
+| Kind hue on the border, locked not dimmed, no card states | Kind ring or dot on Up next, neutral hairline, Locked and Done as rows (2026-12-27); card state sheets light and dark | 353:5571, 353:5686 |
+| Trailing glyph repeated the column | No trailing glyph; the state's glyph leads a row | Phone 01.01, 01.04 |
 | Picker over-built for small roadmaps | No keyboard for eight steps; chip strip replaces Review; *after …* context, no IDs | Phone 02.03, 10.02 |
 | Save failure offered Cancel as the only exit | **Retry** · **Keep editing**; **Discard draft?** once | Phone 03.05, 03.07; desktop 02.07–02.08 |
 | Complete left the page; checklist banner had no verb | Complete in place with inline Undo; *All subtasks done · Complete step* offer | Phone 01.05, 01.10, 07.06; desktop 02.01, 03.09 |
-| Marking done cost three taps | Swipe reveals Complete; full swipe never commits; accessible action | Phone 17.01–17.07 |
+| Marking done cost three taps | The ring completes in one tap (2026-12-27); swipe reveals Complete and a full swipe never commits | Phone 17.01–17.07 |
 | The anonymous Board did not say it was local | *Saved on this device — sign in to keep it* | Phone 04.02; desktop 04.06 |
 | Loading was a spinner without chrome | Shell, identity and band kept; skeleton cards | Phone 03.03; desktop 02.09 |
 | *View node* on a locked page was ambiguous | No primary; the unfinished prerequisite row is the way through | Phone 01.07; desktop 03.07 |
@@ -118,7 +130,7 @@ owner asked for the trade-off to be laid out before ruling.
 
 ## What must be kept
 
-Derived columns with no drag. The *Needs X · N to go* line. Overall progress in the identity row.
+Derived columns with no drag. *N to go* on a Locked step, and what it needs in its spoken name. Overall progress in the identity row.
 The honest placement preview in the creation form. No Complete on a locked step. Retained picker
 selection across queries, Apply inactive until the draft changes, steps that cannot be
 prerequisites named. The branch chip across all three columns. Complete and Reset outcomes with Undo

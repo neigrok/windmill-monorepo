@@ -33,7 +33,6 @@ struct WorkoutAssembly: View {
         .reachBand {
           GymTransient(gym: workout.gym, message: workout.message, dismiss: { workout.message = nil }, noticeMessage: workout.gym.workoutNotice,
                        retry: { workout.retryRead() }, errorIdentifier: "workout-refusal")
-            .modifier(BoundedBand())
         }
     }.modifier(GymPage()).presentationDetents([.large])
       .sheet(isPresented: Binding(get: { exerciseToEdit != nil }, set: { if !$0 { exerciseToEdit = nil } })) {

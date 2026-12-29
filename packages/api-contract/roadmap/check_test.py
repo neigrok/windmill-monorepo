@@ -204,6 +204,10 @@ class VectorsTest(Rows):
             self.vector('get_tree', 0, lambda case, c: case['expect']['result']['guides'].pop(), ': guides whose last is not the roadmap\'s own'),
             self.vector('get_tree', 0, lambda case, c: case['expect']['result']['guides'][0].update(text='Sail daily.'), ': a guide of the roadmap that is not its own words'),
             self.vector('get_tree', 13, lambda case, c: case['expect']['result']['guides'][0].update(yours=True), ': guides of a roadmap the person only reads other than its own alone, not theirs'),
+            self.vector('get_tree', 14, lambda case, c: case['expect']['result']['guides'].reverse(), ': a folder\'s guide that does not stand first'),
+            self.vector('get_tree', 14, lambda case, c: case['given']['folders'][0].update(guide='Sail daily.'), ': a guide of `f_0000000000000001` that is not its words'),
+            self.vector('get_tree', 14, lambda case, c: case['given']['trees'][0].update(own=False), ': the guide of `f_0000000000000001`, no folder of the person\'s that the roadmap can be in'),
+            self.vector('get_tree', 14, lambda case, c: case['given']['trees'][0].update(folder='f_0000000000000002'), ': `t_000000000000000b` in `f_0000000000000002`, a folder the case does not give'),
             self.vector('list_trees', 2, lambda case, c: case['expect']['result']['trees'][0]['frontier'].append('Steam a dumpling'), ': `t_0000000000000003`\'s frontier, which is not the first 10 titles of its 12 available steps'),
             self.vector('get_progress', 5, lambda case, c: case['expect']['result']['completed'].reverse(), ': completions that are not newest first, in id byte order at one date, and those of no date last'),
         ], 'check_vectors')

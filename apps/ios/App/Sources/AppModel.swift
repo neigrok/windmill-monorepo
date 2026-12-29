@@ -181,7 +181,7 @@ final class AppModel {
   // One try to sign in: begun, and slow once the person should see that it works.
   enum SignInTry { case none, begun, slow }
   enum Sheet: String, Identifiable {
-    case keep, roomSignIn, address, code, you, adoption, discardAdoption
+    case keep, roomSignIn, address, code, link, you, adoption, discardAdoption
     case appleQuestion = "23a", appleAddress = "23b", appleAdded = "23c", appleNoAccount, appleExpired
     var id: String { rawValue }
     var telemetryName: String {
@@ -190,6 +190,7 @@ final class AppModel {
       case .roomSignIn: "room_sign_in"
       case .appleNoAccount: "apple_no_account"
       case .appleExpired: "apple_expired"
+      case .link: "address"
       default: rawValue
       }
     }
@@ -198,7 +199,7 @@ final class AppModel {
     // A step with a field, which takes the keyboard as its page stands.
     var takesKeyboard: Bool {
       switch self {
-      case .address, .appleAddress, .code: true
+      case .address, .appleAddress, .code, .link: true
       case .keep, .roomSignIn, .you, .adoption, .discardAdoption, .appleQuestion, .appleAdded, .appleNoAccount, .appleExpired: false
       }
     }

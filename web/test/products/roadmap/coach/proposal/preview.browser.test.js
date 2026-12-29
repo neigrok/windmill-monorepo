@@ -174,7 +174,7 @@ test('Chromium: Review draws the proposal on the Board: a ghost card, a struck c
 
     await page.getByRole('button', { name: 'Review', exact: true }).click();
     await page.locator('.st-board-card.is-proposed-added').waitFor();
-    await page.waitForFunction(() => document.querySelectorAll('.st-board-card.is-leaving').length === 0, null, { timeout: 30000 });
+    await page.waitForFunction(() => document.querySelectorAll('.st-board-item.is-leaving').length === 0, null, { timeout: 30000 });
     assert.deepEqual(await boardColumns(page), [
       'locked: Leave the dock, Sail a triangle, Sail solo, Sail with an instructor',
       'upNext: Read the wind, Tie a bowline',

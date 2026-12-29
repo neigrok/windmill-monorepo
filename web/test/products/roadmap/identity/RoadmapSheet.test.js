@@ -31,11 +31,12 @@ window.mount = (options = {}) => {
   ]);
   const record = (name) => { (window.actions ??= []).push({ name, closed: !document.querySelector('[role="dialog"]'), focused: document.activeElement.id }); };
   const sheet = { current, listTrees, onPickTree: (id) => record(id), onNewRoadmap: () => record('new'), onBrowse: () => record('browse') };
+  const filing = options.place === undefined ? null : { place: options.place, open: () => record('folder') };
   function Room() {
     const [open, setOpen] = useState(false);
     return React.createElement(React.Fragment, null,
       React.createElement('button', { id: 'title', onClick: () => setOpen(true) }, current.title),
-      open && React.createElement(RoadmapSheet, { sheet, band: 'phone',
+      open && React.createElement(RoadmapSheet, { sheet, filing, band: 'phone',
         onClose: () => { flushSync(() => setOpen(false)); document.getElementById('title').focus(); } }));
   }
   root.render(React.createElement(Room));
@@ -117,6 +118,32 @@ for (const width of [320, 390]) {
     });
   }
 }
+
+test('Chromium: with folders the sheet names the open roadmap’s, opens where to move it once dismissed, and lists the others under theirs', async () => {
+  const windmill = { id: 'f_windmill', name: 'Windmill' };
+  const home = { id: 'f_home', name: 'Home' };
+  const page = await open({ place: 'Windmill', rows: [
+    { id: 'bike', title: 'Fix the bike', done: 1, total: 4, folder: home },
+    { id: 'sail', title: 'Learn to sail', done: 3, total: 8, folder: windmill },
+    { id: 'site', title: 'Ship the website', done: 2, total: 5, folder: windmill },
+    { id: 'run', title: 'Run a 10k', done: 0, total: 6, folder: null },
+  ] });
+  try {
+    await withBrowserErrors(page, async () => {
+      await page.locator('.st-roadmap-sheet-tree').nth(3).waitFor();
+      assert.deepEqual(await page.locator('.st-roadmap-sheet-group').evaluateAll((groups) => groups.map((group) => [
+        document.getElementById(group.getAttribute('aria-labelledby')).textContent,
+        [...group.querySelectorAll('.st-roadmap-sheet-tree-name')].map((name) => name.textContent),
+      ])), [['Windmill', ['Learn to sail', 'Ship the website']], ['Home', ['Fix the bike']], ['No folder', ['Run a 10k']]]);
+
+      const folder = page.getByRole('dialog').getByRole('button', { name: 'Folder Windmill', exact: true });
+      assert.equal((await folder.boundingBox()).height >= 44, true);
+      await folder.click();
+      await page.getByRole('dialog').waitFor({ state: 'detached' });
+      assert.deepEqual(await page.evaluate(() => window.actions), [{ name: 'folder', closed: true, focused: 'title' }]);
+    });
+  } finally { await page.close(); }
+});
 
 test('Chromium: sheet traps Tab and Escape, scrim and close return focus to the title', async () => {
   const page = await open();

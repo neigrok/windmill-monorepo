@@ -16,7 +16,7 @@ test('a wheel or a touch takes the scroll, over the composer as much as over the
   }
 });
 
-test('a press on the canvas takes the scroll — a scrollbar drag, a selection, an echo tab', () => {
+test('a press on the canvas takes the scroll — a scrollbar drag, a selection, an echo', () => {
   assert.equal(writerTookTheScroll({ type: 'pointerdown', insideField: false }), true);
   // in the composer it places a caret, at the foot, where the canvas already is
   assert.equal(writerTookTheScroll({ type: 'pointerdown', insideField: true }), false);

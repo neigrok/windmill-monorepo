@@ -822,7 +822,7 @@ public final class ProposalFold {
   // A tree of scratch records, the roadmap's own in every other part.
   func treeOf(_ records: ScratchRecords) -> RoadmapTree {
     RoadmapTree(id: original.id, present: original.present, read: original.read, own: original.own, updatedAt: original.updatedAt,
-                stampedAt: original.stampedAt, parent: original.parent, meta: original.meta, nodes: records.nodes, edges: records.edges,
+                stampedAt: original.stampedAt, parent: original.parent, folder: original.folder, meta: original.meta, nodes: records.nodes, edges: records.edges,
                 kinds: records.kinds, marks: records.marks, pointers: original.pointers)
   }
 

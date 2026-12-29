@@ -116,17 +116,17 @@ class ProductComposeTest(ComposeTest):
         address = {name.removeprefix(self.name + "_"): network["IPAddress"]
                    for name, network in described["NetworkSettings"]["Networks"].items()}
 
-        port, footprint = self.expected["internal"], "/internal/accounts/u-john-doe/footprint"
-        bearer = ("-H", "Authorization: Bearer " + self.internal_secret)
+        port, revoke = self.expected["internal"], "/internal/credentials/s-john-doe/revoke"
+        bearer = ("-X", "POST", "-H", "Authorization: Bearer " + self.internal_secret)
         call = ("-X", "POST", "-d", '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
         alias = self.service + "-internal"
         names = (self.service, alias, address["default"], address["internal-doors"])
         self.assertEqual({(where, path): self.ask("default", f"http://{where}:{port}{path}", *options)
-                          for where in names for path, options in ((footprint, bearer), ("/mcp", call))},
-                         {(where, path): None for where in names for path in (footprint, "/mcp")})
+                          for where in names for path, options in ((revoke, bearer), ("/mcp", call))},
+                         {(where, path): None for where in names for path in (revoke, "/mcp")})
         self.assertEqual([self.ask("internal-doors", f"http://{alias}:{port}{path}", *options)[0]
-                          for path, options in ((footprint, ()), (footprint, bearer), ("/mcp", call))],
-                         [401, 200, self.expected["mcp"]])
+                          for path, options in ((revoke, ("-X", "POST")), (revoke, bearer), ("/mcp", call))],
+                         [401, 204, self.expected["mcp"]])
 
         self.assert_holds_nothing_it_does_not_need(described, self.expected["memory"], self.expected["web"], 8192,
                                                    ["4096 65536 65536", "4096 16384 65536"])

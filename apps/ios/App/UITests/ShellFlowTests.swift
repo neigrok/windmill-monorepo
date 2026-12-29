@@ -718,6 +718,7 @@ import XCTest
     XCTAssertFalse(app.descendants(matching: .any)["Planted in Public"].exists, "All Roadmaps lists the person's own roadmaps alone")
     XCTAssertFalse(app.buttons["roadmap-new-step"].exists)
     app.buttons["roadmap-list-new"].tap()
+    app.buttons["roadmap-list-new-roadmap"].tap()
     XCTAssertTrue(app.textFields["roadmap-new-name"].waitForExistence(timeout: 10))
     app.buttons["roadmap-new-cancel"].tap()
     XCTAssertTrue(app.textFields["roadmap-new-name"].waitForNonExistence(timeout: 5))

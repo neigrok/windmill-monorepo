@@ -23,6 +23,7 @@ impl ProposeWorkoutChange {
     pub fn new(input: CallInput<'_>) -> Result<ProposeWorkoutChange, CoachRefusal> {
         let summary = input.summary()?;
         let lines = input.lines()?;
+        let removes = input.removes()?;
 
         let id = WorkoutProposalId::new(input.text("id")?);
         let workout = WorkoutId::new(input.text("sessionId")?);
@@ -32,6 +33,7 @@ impl ProposeWorkoutChange {
             id.map_err(|_| CoachRefusal::InvalidArguments)?,
             workout.map_err(|_| CoachRefusal::Refused)?,
             lines,
+            removes,
             summary,
             source,
         );
@@ -55,7 +57,7 @@ impl ProposeWorkoutChange {
 
         let proposed = self.asked.run(&held, &workout, &gym.movements()?, gym.now())?;
         let answer = CoachAnswer::new(ProposalDocument::workout(&proposed, workout.alive()));
-        Ok(answer.with_write(
+        Ok(answer.with_made(
             CreatedKind::WorkoutProposal,
             id,
             ProposeWorkoutChange::draft(&proposed),

@@ -149,7 +149,7 @@ extension WorkoutState {
     do {
       guard var record = try activityRecord() else { return nil }
       guard canLog, !rackEditing, !gym.workoutHidden, weightKg.isFinite, SetRules.loggedReps.contains(reps),
-            let session, session.holdsRack(of: offerSession), LogWorkoutSet.matchesOfferedSets(sets, offerSets), let selected else {
+            rackStands, let session, let selected else {
         if record.offer != nil { record.offer = nil; _ = keepActivity(record) }
         return nil
       }

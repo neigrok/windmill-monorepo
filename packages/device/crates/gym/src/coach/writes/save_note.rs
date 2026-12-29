@@ -50,6 +50,6 @@ impl SaveNote {
             RecordWrite::create_in(GymScope::NOTE, RecordId::named(id.as_str()), "ord", below)
                 .with_value("title", Json::String(note.title().as_str().into()))
                 .with_value("body", Json::String(note.body().into()));
-        Ok(answer.with_write(CreatedKind::Note, id.as_str(), Draft::new().with(write)))
+        Ok(answer.with_made(CreatedKind::Note, id.as_str(), Draft::new().with(write)))
     }
 }

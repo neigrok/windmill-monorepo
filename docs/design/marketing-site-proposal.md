@@ -13,7 +13,7 @@ The pages speak from [the idea](communication.md#the-idea) and keep every rule i
 
 A visitor should learn four things, in this order, and each page owns one of them.
 
-1. What Windmill is, what its three tools are and the one feature that leads each: the front page.
+1. What Windmill is, what its three tools are and what each is for: the front page.
 2. What one room does for one job: a page per room.
 3. That the AI is theirs to choose: the page about using your own assistant.
 4. How Windmill is paid for: the pricing page.
@@ -22,7 +22,7 @@ A visitor should learn four things, in this order, and each page owns one of the
 
 | Address | Its one job | State |
 |---|---|---|
-| `/` | Say what Windmill is, name its three tools with the feature that leads each, and send the visitor to a room | Built in the Instrument look |
+| `/` | Say what Windmill is, open each room's page from its field of the land, and show each room below | Built in the Instrument look |
 | `/roadmap` | Any goal as a skill tree | Built in the Instrument look |
 | `/journal` | A daily journal you can search by meaning | Built in the Instrument look |
 | `/gym` | A workout log that remembers what you lifted | Built in the Instrument look |
@@ -47,10 +47,11 @@ page frame's `data-look="instrument"`.
 
 - Inter for all page type, self-hosted and fetched by these pages only, with few sizes and tight
   display type ([Fonts](brand-foundations.md#fonts)).
-- One ground per page: warm paper by day, near-black by night. Day, night and Auto; a first visit
-  follows the device, and the footer's switch has the three positions.
+- One ground per page: warm paper by day, near-black by night; the front page's first screen alone
+  draws the land on it. Day, night and Auto; a first visit follows the device, and the footer's switch
+  has the three positions.
 - Hairlines in place of shadows and card outlines. Terracotta is the one accent, and a room's hue
-  appears only inside its own picture.
+  appears only inside its own picture and its field of the land.
 - The header carries the approved mark, unchanged, with the word "Windmill" set in the page's type;
   on a night ground it carries the night mark, the same shapes with a lighter hub and door
   ([Logo](brand-foundations.md#logo)).
@@ -67,7 +68,7 @@ page frame's `data-look="instrument"`.
 Drawn in section [C · Front page](https://www.figma.com/design/uWLMdVmzTcobOh8hbeem81?node-id=272-2508) and
 built in `web/src/shell/marketing/BrandLanding.jsx` with `brandLanding.css`. Its words live in
 `web/src/shell/i18n/entry/en.json` (`shell.landingHead.*`, `shell.brandLanding.*`, `shell.site.*`)
-and, for each room's row and section, in that product's `web/src/products/<product>/i18n/entry/en.json`
+and, for each room's door and section, in that product's `web/src/products/<product>/i18n/entry/en.json`
 under `<product>.root.*`, which the product's `routes.js` hands the page as `landing.root`. Each room's
 picture is its `marketing/RootPicture.jsx`. The head and the no-script body are
 `web/src/shell/marketing/landingHeads.js`, copied into `web/index.html`. Its events are in
@@ -78,25 +79,29 @@ picture is its `marketing/RootPicture.jsx`. The head and the no-script body are
 | Title | Windmill — a skill tree, a workout log and a journal |
 | Description | Windmill is where a person keeps growing in body, skill and mind. An AI-native workout log, skill tree and journal. Use your own AI or ours. |
 | Main heading | Windmill is where a person keeps growing in body, skill and mind. |
-| Under it | An AI-native workout log, skill tree and journal. · The AI guides. The work stays yours. Use your own AI or ours. |
+| Under it | An AI-native workout log, skill tree and journal. |
+| The doors | Learn. · Write. · Lift. |
 
 The page runs in this order:
 
 1. **Header.** The mark and the word "Windmill"; Roadmap, Gym, Journal, Pricing; Sign in, or the
    account seat signed in; the pill "Open Windmill".
-2. **The first screen.** The heading and the two lines under it.
-3. **The three tools**, a row per open room with its full name, what it is ("skill-tree planner",
-   "daily journal", "workout log"), its line and a link: Start a tree · Write tonight · Open the log.
-4. **A section per open room**, Roadmap, Journal, Gym: a two-line heading, one paragraph and its
+2. **The first screen**, the window's height under the header: the heading, the line under it, and the land
+   ([its boards](https://www.figma.com/design/uWLMdVmzTcobOh8hbeem81?node-id=542-2508), `FrontLand.jsx`). Each open room has
+   a field, and the whole field is one link to the room's page: its verb, its full name and what it is ("skill-tree
+   planner", "daily journal", "workout log"). A field pointed at darkens, its name underlines and its arrow steps right; in
+   focus its words take a ring. From 1200px the doors step down the land a column apart; under that they stand one below
+   the other, as on the phone board.
+3. **A section per open room**, Roadmap, Journal, Gym: a two-line heading, one paragraph and its
    link, the composed picture ("Composed tree", "Composed page", "Composed session") and three named
    features.
-5. **Your AI, or ours.** Yours → How to connect. Ours: built in, and a free account includes some each
+4. **Your AI, or ours.** Yours → How to connect. Ours: built in, and a free account includes some each
    month; "Windmill One raises the ceiling for one price. It is sold in the Windmill iPhone app." → See pricing.
-6. **Where it runs.** "Web: Roadmap, Gym and Journal. The phone apps are in beta and not public yet."
-7. **Footer.** Rooms (Roadmap, Gym, Journal) · Your own assistant (Connect) · Windmill (Pricing,
+5. **Where it runs.** "Web: Roadmap, Gym and Journal. The phone apps are in beta and not public yet."
+6. **Footer.** Rooms (Roadmap, Gym, Journal) · Your own assistant (Connect) · Windmill (Pricing,
    Changelog, Gallery, Support) · Legal (Privacy, Terms, Refunds); then Feedback and Auto · Light · Dark.
 
-A room that holds itself shut brings no row and no section, and keeps its place in the header and
+A room that holds itself shut brings no field and no section, and keeps its place in the header and
 footer.
 
 ## Built: the room pages, pricing and support
@@ -194,7 +199,7 @@ them does not wait for the rebuild.
 In order of weight:
 
 1. **The landings are whole in the first HTML.** A crawler that runs no script gets, on `/`, the
-   heading, the two lines, the three tools with their links and two shelves of links; on a room
+   heading, the line under it, the three doors, every section and two shelves of links; on a room
    landing, every heading, paragraph, feature, link, question and answer, and the same two shelves.
    The pictures mount over it.
 2. **One visible main heading per page**, equal to what the title promises.

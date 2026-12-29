@@ -94,7 +94,7 @@ impl Script {
             {{"toolCall":{{"id":"one","name":"save_note","input":{{"id":"note_1","title":"Big note","body":"Big words"}}}}}},
             {{"toolCall":{{"id":"two","name":"save_note","input":{{"id":"note_1","title":"Small note","body":"Small words"}}}}}},
             {{"toolCall":{{"id":"three","name":"create_routine","input":{{"id":"rt_1","name":"New routine","position":2,"entries":{entries}}}}}}},
-            {{"toolCall":{{"id":"four","name":"propose_routine_change","input":{{"id":"prop_1","name":null,"routineId":"{routine}","summary":"Heavier","entries":{entries}}}}}}}]}}"#
+            {{"toolCall":{{"id":"four","name":"propose_routine_change","input":{{"id":"prop_1","name":null,"routineId":"{routine}","summary":"Heavier","entries":{entries},"removes":[]}}}}}}]}}"#
         );
 
         if self == Script::Writes && call.starts_with('A') {

@@ -250,9 +250,9 @@ public struct RunAbility: Action {
       "get_last_times": ["properties": ["exerciseIds": ids]],
       "create_exercise": ["properties": ["name": ["maxLength": 240]]],
       "create_routine": ["properties": ["entries": lines, "name": ["maxLength": 240], "position": position]],
-      "propose_routine_change": ["properties": ["entries": lines, "name": ["maxLength": 240], "summary": ["maxLength": 400]]],
+      "propose_routine_change": ["properties": ["entries": lines, "removes": ids, "name": ["maxLength": 240], "summary": ["maxLength": 400]]],
       "propose_routine_removal": ["properties": ["summary": ["maxLength": 400]]],
-      "propose_workout_change": ["properties": ["entries": lines, "summary": ["maxLength": 400]]],
+      "propose_workout_change": ["properties": ["entries": lines, "removes": ids, "summary": ["maxLength": 400]]],
     ]
     return bounds.mapValues(JSONSchema.init)
   }()
@@ -283,32 +283,47 @@ public struct RunAbility: Action {
       return AbilityRun(CreateExerciseCall(Exercise(id: try given("id", f, Exercise.self), name: try f.string("name"), pattern: try f.string("pattern"),
                                                  equipment: equipment, stepKg: try f.optionalDouble("stepKg") ?? ExerciseRules.defaultStepKg(equipment: equipment))))
     case "save_note":
-      // The server's note bounds (backend Note.cpp, its tool's `invalid-arguments`): a blank title, a title past 60 code
-      // points or a body past 500 UTF-8 bytes, both measured after the trim, the same measures NoteRules keep. What the
-      // store refuses beyond them (ten notes, a taken id) stays `refused`.
       let note = Note(id: try given("id", f, Note.self), title: try f.string("title"), body: try f.string("body"))
-      do {
-        _ = try NoteRules.title.apply(note.title, at: "title")
-        _ = try NoteRules.body.apply(note.body, at: "body")
-      } catch {
-        throw DecodeError(type: Note.type, field: error.path.text, reason: "past the note's bounds")
-      }
+      try checkNote(title: note.title, body: note.body)
       return AbilityRun(SaveNoteAbility(note))
+    case "edit_note":
+      let title = try f.optionalString("title")
+      let body = try f.optionalString("body")
+      guard title != nil || body != nil else { throw DecodeError(type: Note.type, field: "title", reason: "an edit that names no text") }
+      try checkNote(title: title, body: body)
+      return AbilityRun(EditNoteAbility(id: try f.ref("id", Note.self), title: title, body: body))
+    case "delete_note": return AbilityRun(DeleteNoteAbility(try f.ref("id", Note.self)))
     case "propose_routine_change":
       let proposing = ProposeRoutine(id: try given("id", f, Proposal.self), routineId: try f.ref("routineId", Routine.self),
                                      name: try f.optionalString("name"), entries: try f.list("entries", of: RoutineEntry.self),
                                      summary: try f.string("summary", default: ""))
-      return AbilityRun(ProposeRoutineCall(proposing, appBaseUrl: appBaseUrl))
+      return AbilityRun(ProposeRoutineCall(proposing, removes: try removes(f), appBaseUrl: appBaseUrl))
     case "propose_routine_removal":
       let proposing = ProposeRoutine(id: try given("id", f, Proposal.self), routineId: try f.ref("routineId", Routine.self), name: nil, entries: [],
                                      summary: try f.string("summary", default: ""), removing: true)
-      return AbilityRun(ProposeRoutineCall(proposing, appBaseUrl: appBaseUrl))
+      return AbilityRun(ProposeRoutineCall(proposing, removes: nil, appBaseUrl: appBaseUrl))
     case "propose_workout_change":
       let proposing = ProposeWorkout(id: try given("id", f, WorkoutProposal.self), sessionId: try f.ref("sessionId", Session.self),
                                      entries: try f.list("entries", of: RoutineEntry.self), summary: try f.string("summary", default: ""))
-      return AbilityRun(ProposeWorkoutCall(proposing))
+      return AbilityRun(ProposeWorkoutCall(proposing, removes: try removes(f)))
     default: throw DecodeError(type: request.name, field: "name", reason: "no replica ability")
     }
+  }
+
+  // The server's note bounds, its tool's `invalid-arguments`: a blank title, a title past 60 code points or a body past 500
+  // UTF-8 bytes, both measured after the trim, the same measures NoteRules keep. What the store refuses beyond them (ten
+  // notes, a taken id, a note that is not there) stays `refused`.
+  static func checkNote(title: String?, body: String?) throws {
+    do {
+      if let title { _ = try NoteRules.title.apply(title, at: "title") as String }
+      if let body { _ = try NoteRules.body.apply(body, at: "body") as String }
+    } catch let violation as Violation {
+      throw DecodeError(type: Note.type, field: violation.path.text, reason: "past the note's bounds")
+    }
+  }
+
+  static func removes(_ f: Fields) throws -> [ID<Exercise>] {
+    try f.json("removes")!.asArray().map { ID(RecordID(try $0.asString())) }
   }
 
   // Coach G-7, kit §4 "given": the id the turn minted for the call's new record, in the shape the registry admits.

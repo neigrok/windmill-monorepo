@@ -1,4 +1,5 @@
 {
-  "gym.home.body": "Starte hier oder auf dem Handy ein Training. Hier sind dein Log, deine Routinen und jedes Training, das du gemacht hast.",
-  "gym.home.link": "Log öffnen →"
+  "gym.home.start": "Training starten",
+  "gym.home.trained": "Zuletzt {ago}",
+  "gym.home.continue": "Weitermachen"
 }

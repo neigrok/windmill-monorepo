@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::slice;
 
 use product_roadmap::account::Account;
-use product_roadmap::ids::{AccountId, FracKey, KindId, StepId, TreeId};
+use product_roadmap::folders::{Folder, FolderName, Folders};
+use product_roadmap::ids::{AccountId, FolderId, FracKey, KindId, StepId, TreeId};
+use product_roadmap::reads::summaries::TreeDates;
 use product_roadmap::records::{
     Branch, Edge, Hue, Kind, Mark, MarkStatus, Meta, Parent, Pointer, Step, Tree, Visibility,
 };
@@ -59,6 +61,9 @@ pub struct RoadmapRecord {
     parent: Option<ParentRecord>,
     present: Option<bool>,
     read: Option<String>,
+    folder: Option<String>,
+    #[serde(rename = "updatedAt")]
+    updated_at: Option<u64>,
     // A roadmap whose meta is null has none, and one that leaves it out has an empty one.
     #[serde(default = "MetaRecord::empty")]
     meta: Option<MetaRecord>,
@@ -87,7 +92,8 @@ impl RoadmapRecord {
                 None => None,
             };
             let tree = Tree::new(names.id(&record.id)?, parent);
-            trees.push(tree.with_present(record.present.unwrap_or(true)));
+            let folder = record.folder.as_deref().map(FolderId::new).transpose()?;
+            trees.push(tree.with_present(record.present.unwrap_or(true)).with_folder(folder));
 
             if record.read.as_deref().unwrap_or("loaded") == "loaded" {
                 roadmaps.push(record.roadmap(names)?);
@@ -95,6 +101,21 @@ impl RoadmapRecord {
         }
 
         Ok(Account::new(AccountId::new("John Doe"), trees, roadmaps)?)
+    }
+
+    // When each roadmap was last written, by which the list orders them; one that the case gives no time stands last.
+    pub fn dates(
+        records: &[RoadmapRecord],
+        names: &Names,
+    ) -> Result<BTreeMap<TreeId, TreeDates>, CaseError> {
+        let dates = records.iter().map(|record| {
+            let updated_at = EpochMillis::new(record.updated_at.unwrap_or(0));
+            Ok((
+                names.id(&record.id)?,
+                TreeDates::new(updated_at, updated_at),
+            ))
+        });
+        dates.collect()
     }
 
     // The names of a case that holds this roadmap alone.
@@ -120,6 +141,32 @@ impl RoadmapRecord {
             marks?,
             pointers?,
         )?)
+    }
+}
+
+// One folder of a person's, as a case writes it.
+#[derive(Deserialize)]
+pub struct FolderRecord {
+    id: String,
+    born: Option<StampText>,
+    present: Option<bool>,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    guide: String,
+}
+
+impl FolderRecord {
+    pub fn folders(records: &[FolderRecord]) -> Result<Folders, CaseError> {
+        let folders: Result<Vec<Folder>, CaseError> =
+            records.iter().map(FolderRecord::folder).collect();
+        Ok(Folders::new(folders?)?)
+    }
+
+    fn folder(&self) -> Result<Folder, CaseError> {
+        let born = StampText::stamp(self.born.as_ref())?;
+        let folder = Folder::new(FolderId::new(&self.id)?, born, FolderName::new(&self.name));
+        Ok(folder.with_present(self.present.unwrap_or(true)).with_guide(self.guide.clone()))
     }
 }
 

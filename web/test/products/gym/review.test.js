@@ -90,7 +90,7 @@ test('recordSentence — no record and an unknown kind both draw nothing at all'
   );
 });
 
-test('comparison — the plan on the left, what happened on the right, and short is its own form', () => {
+test('comparison — last time on the left, what happened on the right, and a plan fallen short of in its own words', () => {
   const against = {
     sessionId: 'ses_older',
     routine: 'Legs',
@@ -100,12 +100,12 @@ test('comparison — the plan on the left, what happened on the right, and short
         exerciseId: 'back-squat',
         now: { weightKg: 105, reps: 5, sets: 5 },
         before: { weightKg: 102.5, reps: 5, sets: 5 },
-        planned: { sets: straight(5, 5, 102.5) },
+        planned: { sets: straight(5, 5, 105) },
       },
       {
         exerciseId: 'romanian-deadlift',
         now: { weightKg: 90, reps: 8, sets: 3 },
-        before: { weightKg: 90, reps: 8, sets: 3 },
+        before: { weightKg: 85, reps: 6, sets: 4 },
         planned: { sets: straight(3, 8, 90) },
       },
       {
@@ -120,7 +120,7 @@ test('comparison — the plan on the left, what happened on the right, and short
     title: 'Against last Legs',
     rows: [
       { exerciseId: 'back-squat', movement: 'Back Squat', detail: '5 × 5 · 102.5 → 5 × 5 · 105' },
-      { exerciseId: 'romanian-deadlift', movement: 'Romanian Deadlift', detail: '3 × 8 · 90 → 3 × 8 · 90' },
+      { exerciseId: 'romanian-deadlift', movement: 'Romanian Deadlift', detail: '4 × 6 · 85 → 3 × 8 · 90' },
       { exerciseId: 'leg-press', movement: 'Leg Press', detail: 'planned 3 × 12 · 140 — did 3 × 10 · 140' },
     ],
   });
@@ -138,13 +138,13 @@ test('comparison — the plan that sets no target, the bodyweight movement, and 
     ],
   };
   assert.deepEqual(comparison(against, CATALOG).rows.map((row) => row.detail), [
-    '3 × max → 3 × 8',
+    '3 × 8',
     '5 × 5 · 100 → 5 × 5 · 105',
     '3 × 12 · 140',
   ]);
   assert.equal(
     comparison({ routine: 'Push A', movements: [{ exerciseId: 'chin-up', now: { weightKg: 0, reps: 4, sets: 2 }, planned: { sets: straight(3) } }] }, CATALOG).rows[0].detail,
-    '3 × max → 2 × 4',
+    '2 × 4',
   );
 });
 
@@ -158,7 +158,7 @@ test('comparison — a session that ramped through its whole plan is never told 
       planned: { sets: straight(5, 5, 100) },
     }],
   };
-  assert.equal(comparison(ramped, CATALOG).rows[0].detail, '5 × 5 · 100 → 3 × 5 · 110');
+  assert.equal(comparison(ramped, CATALOG).rows[0].detail, '3 × 5 · 105 → 3 × 5 · 110');
 
   const heavier = {
     routine: 'Legs',
@@ -168,7 +168,7 @@ test('comparison — a session that ramped through its whole plan is never told 
       planned: { sets: straight(3, 12, 140) },
     }],
   };
-  assert.equal(comparison(heavier, CATALOG).rows[0].detail, '3 × 12 · 140 → 5 × 8 · 160');
+  assert.equal(comparison(heavier, CATALOG).rows[0].detail, '5 × 8 · 160');
 
   const short = {
     routine: 'Legs',
@@ -185,11 +185,11 @@ test('comparison — a session that ramped through its whole plan is never told 
   );
 });
 
-test('comparison — a ramp reads as its range, an open line falls through to last time, and the top set stands against the plan\'s top set', () => {
+test('comparison — a ramp fallen short of reads as its range, and the top set stands against the plan\'s top set', () => {
   const ramp = [{ reps: 5, weightKg: 60 }, { reps: 5, weightKg: 80 }, { reps: 3, weightKg: 90 }, { reps: 1, weightKg: 100 }, { reps: 5, weightKg: 80 }];
   const detail = (now, planned) => comparison({ routine: 'Lower A', movements: [{ exerciseId: 'back-squat', now, planned }] }, CATALOG).rows[0].detail;
-  assert.equal(detail({ weightKg: 100, reps: 1, sets: 1 }, { sets: ramp }), '5 × 1–5 · 60–100 → 1 × 1 · 100');
-  assert.equal(detail({ weightKg: 90, reps: 3, sets: 1 }, { sets: ramp }), '5 × 1–5 · 60–100 → 1 × 3 · 90');
+  assert.equal(detail({ weightKg: 100, reps: 1, sets: 1 }, { sets: ramp }), '1 × 1 · 100');
+  assert.equal(detail({ weightKg: 90, reps: 3, sets: 1 }, { sets: ramp }), '1 × 3 · 90');
   assert.equal(
     detail({ weightKg: 100, reps: 2, sets: 1 }, { sets: [{ reps: 5, weightKg: 60 }, { reps: 5, weightKg: 80 }, { reps: 3, weightKg: 100 }] }),
     'planned 3 × 3–5 · 60–100 — did 1 × 2 · 100',

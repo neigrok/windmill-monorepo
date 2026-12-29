@@ -146,13 +146,13 @@ import XCTest
 
     app.openRoadmapMenu("E2E Plan")
     app.buttons["All Roadmaps…"].tap()
-    XCTAssertTrue(app.buttons["roadmap-list-new"].waitForHittable()); app.buttons["roadmap-list-new"].tap()
+    XCTAssertTrue(app.buttons["roadmap-list-new"].waitForHittable()); app.buttons["roadmap-list-new"].tap(); app.buttons["roadmap-list-new-roadmap"].tap()
     XCTAssertTrue(name.waitForHittable()); name.tap(); name.typeText("Row to the island")
     assertAsks("Discard draft?", over: name, holding: "Row to the island", before: { writeTonight(app) }, opens: page, in: app)
 
     page.tap()
     open("Roadmap", in: app)
-    XCTAssertTrue(app.buttons["roadmap-list-new"].waitForHittable()); app.buttons["roadmap-list-new"].tap()
+    XCTAssertTrue(app.buttons["roadmap-list-new"].waitForHittable()); app.buttons["roadmap-list-new"].tap(); app.buttons["roadmap-list-new-roadmap"].tap()
     XCTAssertTrue(name.waitForHittable()); name.tap(); name.typeText("Row to the island")
     assertAsks("Discard draft?", over: name, holding: "Row to the island", before: { openWorkoutLink(app) }, opens: app.tabBars.buttons["Routines"],
                in: app)

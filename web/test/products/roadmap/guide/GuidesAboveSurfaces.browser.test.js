@@ -106,7 +106,7 @@ for (const engine of [chromium, webkit]) {
         assert.deepEqual(await page.evaluate(() => window.writes), [`Then ${GUIDE}`]);
         assert.equal((await stackOf(page)).at(-1), `prose: Then ${GUIDE}`);
         assert.deepEqual(await events(page), [
-          { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'some' },
+          { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'some', folder: 'no' },
           { step: 'edit', via: 'click' },
           { step: 'save', outcome: 'saved', length: '1-500' },
         ]);
@@ -117,6 +117,32 @@ for (const engine of [chromium, webkit]) {
     } finally { await page.close(); }
   });
 }
+
+test('Chromium: the guide of the roadmap’s folder is read first and counted with those above, and its name goes to the folder on the page of roadmaps', async () => {
+  const { page } = await openHeld([{ folder: 'f_windmill', title: 'Windmill', text: 'Something small every week.' }, ...repliedGuides(GUIDE)], { guide: GUIDE });
+  try {
+    await withBrowserErrors(page, async () => {
+      const entry = await guideRow(page);
+      assert.equal(await entry.textContent(), 'Guide+3 above · One step a week.');
+      await entry.click();
+      await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
+      await settled(page);
+      assert.deepEqual(await stackOf(page), [
+        'from: Windmill · folderSomething small every week.', 'divide: ',
+        'from: My lifeHealth first, then craft.', 'divide: ',
+        'from: My yearThree things this year.\nSail, run, read.', 'divide: ',
+        'own: Learn to sail · this treeClick to edit', `prose: ${GUIDE}`,
+      ]);
+
+      await page.getByRole('button', { name: 'Windmill · folder' }).click();
+      await page.waitForFunction(() => location.hash === '#/app/roadmaps');
+      assert.deepEqual({ inView: await page.evaluate(() => history.state.roadmapFolderInView), events: await events(page) }, {
+        inView: 'f_windmill',
+        events: [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'some', folder: 'yes' }],
+      });
+    });
+  } finally { await page.close(); }
+});
 
 test('Chromium: the name over a guide from above goes into its tree by the guide’s door, the hint beside this tree’s name writes from the end, and the pencil does the same', async () => {
   const { page } = await openHeld(repliedGuides(GUIDE), { guide: GUIDE });
@@ -183,7 +209,7 @@ test('Chromium: a tree with no guide of its own under guides from above reads th
       await note.waitFor();
       assert.equal((await stackOf(page)).at(-1), 'add: Add guide');
       assert.deepEqual(await events(page), [
-        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'some' },
+        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'some', folder: 'no' },
         { step: 'edit', via: 'add' }, { step: 'cancel' }, { step: 'edit', via: 'add' },
         { step: 'save', outcome: 'saved', length: '1-500' },
         { step: 'edit', via: 'pencil' },
@@ -230,7 +256,7 @@ test('Chromium: on a phone the row counts the guides from above, the sheet reads
       await page.getByRole('button', { name: 'Cancel' }).click();
       await sheet.waitFor();
       assert.equal(await page.locator('.st-guide-from').count(), 2);
-      assert.deepEqual(await events(page), [{ step: 'open', door: 'icon', view: 'graph', role: 'owner', above: 'some' }, { step: 'edit', via: 'tap' }, { step: 'cancel' }]);
+      assert.deepEqual(await events(page), [{ step: 'open', door: 'icon', view: 'graph', role: 'owner', above: 'some', folder: 'no' }, { step: 'edit', via: 'tap' }, { step: 'cancel' }]);
     });
   } finally { await page.close(); }
 });
@@ -284,7 +310,7 @@ test('Chromium: a reader and a room with no holder ask for nothing and are shown
       text: 'st-guide-alone',
       stops: ['st-guide-prose'],
       asked: [],
-      events: [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' }],
+      events: [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none', folder: 'no' }],
     });
   } finally { await page.close(); }
 });
@@ -509,7 +535,7 @@ test('Chromium: guides from above that arrive while a long note is being read mo
     await page.evaluate((guides) => window.setHeld({ guides }), [...longAbove(), { treeId: 'sail', title: 'Learn to sail', text: longOwn(), yours: true }]);
     await page.locator('.st-guide-stack').waitFor();
     assert.deepEqual(await standing(), { lineFromTop: 64, selected: 'Line 030', stacked: 2 });
-    assert.deepEqual(await events(page), [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' }]);
+    assert.deepEqual(await events(page), [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none', folder: 'no' }]);
   } finally { await page.close(); }
 });
 

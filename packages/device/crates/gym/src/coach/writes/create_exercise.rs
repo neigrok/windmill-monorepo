@@ -62,13 +62,11 @@ impl CreateExercise {
             )
             .with_value("stepKg", Kilograms::written(movement.step().kg()));
         let draft = Draft::new().with(write);
-        Ok(
-            CoachAnswer::new(CreateExercise::told(&movement)).with_write(
-                CreatedKind::Movement,
-                id,
-                draft,
-            ),
-        )
+        Ok(CoachAnswer::new(CreateExercise::told(&movement)).with_made(
+            CreatedKind::Movement,
+            id,
+            draft,
+        ))
     }
 
     fn told(movement: &OwnMovement) -> Json {

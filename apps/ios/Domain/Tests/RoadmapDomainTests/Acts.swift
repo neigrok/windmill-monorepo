@@ -26,13 +26,33 @@ struct RoadmapAct {
     try RoadmapAct(try vector.input.member("action").asString(), try vector.input.member("input")).decide(vector)
   }
 
-  // Every act but a roadmap's creation and a turn's names its roadmap.
+  // Every act but a roadmap's creation, a folder's and a turn's names its roadmap.
   init(_ action: String, _ input: JSON) throws {
     switch action {
     case "CreateRoadmap":
       let steps = try input["steps"].map(ImportedSteps.init(form:)) ?? ImportedSteps()
       let kinds = try input.optional("kinds") { try $0.asArray().map(NewKind.init(form:)) }
-      self.init(CreateRoadmap(title: try input.member("title").asString(), steps: steps, kinds: kinds), result: \.form)
+      self.init(CreateRoadmap(title: try input.member("title").asString(), steps: steps, kinds: kinds, folder: try input.optionalID("folder")), result: \.form)
+      return
+    case "CreateFolder":
+      let act = CreateFolder(name: try input.member("name").asString(), guide: try input.optionalString("guide") ?? "", filing: try input.optionalID("roadmap"))
+      self.init(act, result: { ["folder": $0.folder.json, "was": $0.was?.json ?? .null] })
+      return
+    case "ChangeFolder":
+      self.init(ChangeFolder(folder: try input.id("folder"), name: try input.optionalString("name"), guide: try input.optionalString("guide")),
+                result: { .null })
+      return
+    case "FileRoadmap":
+      self.init(FileRoadmap(roadmap: try input.id("roadmap"), folder: try input.optionalID("folder")), result: { $0?.json ?? .null })
+      return
+    case "DeleteFolder":
+      self.init(DeleteFolder(folder: try input.id("folder"), roadmaps: try input.ids("roadmaps")), result: { .null })
+      return
+    case "UngroupFolder":
+      self.init(UngroupFolder(folder: try input.id("folder")), result: { .null })
+      return
+    case "SettleFolderTwins":
+      self.init(SettleFolderTwins(), result: { .null })
       return
     case "OpenTurn":
       let pictures = try (input["pictures"]?.asArray() ?? []).map(CoachPicture.init(form:))

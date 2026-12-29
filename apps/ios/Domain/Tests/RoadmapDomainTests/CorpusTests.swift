@@ -5,14 +5,14 @@ import Testing
 
 // The runner of roadmap's shared vectors, `packages/api-contract/roadmap/domain/`: each read over the records a case states.
 struct CorpusTests {
-  static let reads = ["account", "activity", "board", "diagnostics", "effects", "graph", "guides", "landing", "legend", "pointers", "progress", "replica", "search"]
+  static let reads = ["account", "activity", "board", "diagnostics", "effects", "folders", "graph", "guides", "landing", "legend", "pointers", "progress", "replica", "search"]
 
   // `rules.json` and `values.json` run in RoadmapRulesTests, each family's actions in its own tests (a turn's in
-  // ConversationTests and TurnRecordsTests, a proposal's decisions in ApplyTests), the scenes of `undo.json` in UndoTests, and
+  // ConversationTests and TurnRecordsTests, a proposal's decisions in ApplyTests), the scenes of `undo.json` and `folders-undo.json` in UndoTests, and
   // a proposal's review in ProposalReviewTests.
   @Test func everyFileIsClaimed() throws {
-    let actions = ["apply", "conversation", "kinds", "landing", "progress", "roadmaps", "steps", "turn-records", "workspace"].map { "\($0)-actions" }
-    let claimed = (Self.reads + actions + ["proposal-review", "rules", "undo", "values"]).map { "roadmap/domain/\($0).json" }
+    let actions = ["apply", "conversation", "folders", "kinds", "landing", "progress", "roadmaps", "steps", "turn-records", "workspace"].map { "\($0)-actions" }
+    let claimed = (Self.reads + actions + ["folders-undo", "proposal-review", "rules", "undo", "values"]).map { "roadmap/domain/\($0).json" }
     #expect(try Contract.files(under: "roadmap/domain") == claimed.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) })
   }
 
@@ -30,9 +30,12 @@ struct CorpusTests {
         RoadmapAccount.Told(tree: try row.member("tree").asString(),
                             counts: Counts(done: Int(try row.member("done").asInteger()), total: Int(try row.member("total").asInteger())))
       }
-      let account = RoadmapAccount(try trees.asArray().map(RoadmapTree.init(form:)), told: told)
+      let account = RoadmapAccount(try trees.asArray().map(RoadmapTree.init(form:)), told: told,
+                                   folders: Folders(try (input["folders"]?.asArray() ?? []).map(Folder.init(form:))))
       switch operation {
       case "account": return account.form
+      case "folders": return .array(account.folders.listed.map { $0.form(holding: account.list()) })
+      case "twins": return .array(account.folders.twins.map(\.form))
       case "list": return .array(account.list().map(\.form))
       case "listing": return account.listing(try input.member("tree").asString())?.form ?? .null
       default: break
@@ -44,6 +47,7 @@ struct CorpusTests {
         return try account.graph(tree).map { try EffectsRead.asked(input, over: $0, in: account).form } ?? .null
       case "board": return try account.graph(tree).map { BoardRead($0, try BoardQuery(form: input["query"] ?? [:])).form } ?? .null
       case "progress": return account.progress(tree)?.form ?? .null
+      case "folderOf": return .of(account.folder(of: tree)?.id)
       case "guides": return .array(account.guides(tree).map(\.form))
       case "openings": return .array(account.openings(of: tree).map(\.form))
       case "pointers": return PointerDiagnostics(account, tree: tree).form

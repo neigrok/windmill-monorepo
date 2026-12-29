@@ -239,7 +239,7 @@ The phone has an origin of its own here (`phone` in `LISTENERS`), which a case c
 if one product's service were stopped or the phone too old. A case asks for that, for accounts, and for a browser or an agent of an
 account at the control listener, `WM_ROADMAP_E2E_CONTROL`; `Control` in `drive_stack.py` lists what it answers.
 
-The stack has 80 accounts. The Roadmap suites take 17 and `RoomsIntegrationFlowTests` one a case. When they are spent a case fails
+The stack has 80 accounts. The Roadmap suites take 18 and `RoomsIntegrationFlowTests` one a case. When they are spent a case fails
 and says so.
 
 A case leaves what it did in `<scratch>/cases/<test>/` (`-2`, `-3` for a rerun): the phone's events, what the server and roadmap's

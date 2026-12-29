@@ -102,7 +102,7 @@ export class BoardActs {
 
   complete(id, door) {
     const c = this.collaborators;
-    if (!c.active || !c.owner || !c.tree || !['swipe', 'key'].includes(door)) return false;
+    if (!c.active || !c.owner || !c.tree || !['swipe', 'key', 'ring'].includes(door)) return false;
     const tree = this.held ? this.held.projected(c.tree) : c.tree;
     if (domainReading(tree, c.progress).states.get(id) !== 'available') return false;
     const step = tree.nodesById.get(id);

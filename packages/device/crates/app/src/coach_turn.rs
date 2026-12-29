@@ -130,7 +130,6 @@ impl Standing {
 pub struct CoachTurn {
     lane: Lane,
     usage: PassUse,
-    takes_up: bool,
     clock: Box<dyn Clock>,
     entry: Entry,
     standing: Mutex<Standing>,
@@ -157,10 +156,7 @@ impl CoachTurn {
         let turn = CoachTurn::with_engine(ask, ports, passes, clock, turn::Turn::recovered);
         turn.standing().sweeps = true;
 
-        CoachTurn {
-            takes_up: true,
-            ..turn
-        }
+        turn
     }
 
     fn with_engine(
@@ -183,7 +179,6 @@ impl CoachTurn {
         CoachTurn {
             lane: product.lane(),
             usage: PassUse::new(seat, profile.name(), profile.version()),
-            takes_up: false,
             entry: Entry::new(),
             standing: Mutex::new(Standing {
                 line: ServiceLine::new(profile.label(), passes),
@@ -375,7 +370,7 @@ pub struct CoachDesk {
 }
 
 impl CoachDesk {
-    // Lets go of a turn that is over. One that could not be taken up stays to be taken up again.
+    // Lets go of a turn that is over. One whose end its store did not take still stands there as running, so it is taken up before the next question.
     fn is_free(&mut self) -> bool {
         let Some(turn) = &self.turn else {
             return true;
@@ -388,7 +383,8 @@ impl CoachDesk {
             TurnOver::Recorded(_) | TurnOver::Withdrawn { .. } | TurnOver::Gone => true,
             TurnOver::Unrecorded(_) => false,
         };
-        if turn.takes_up && is_settled {
+        self.taken_up.retain(|&lane| lane != turn.lane);
+        if is_settled {
             self.taken_up.push(turn.lane);
         }
         self.turn = None;

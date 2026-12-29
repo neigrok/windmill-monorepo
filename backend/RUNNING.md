@@ -28,21 +28,6 @@ psql windmill -f db/schema.sql
 
 `db/schema.sql` is idempotent — re-run it after pulling.
 
-### The old products' tables
-
-The server once kept roadmap, gym and journal in this database. `db/old_products.sql` holds the SQL of their tables, frozen:
-applied after `schema.sql`, it builds a database as production's stands until the products' data has moved, for the tools
-that copy it and their tests. `db/drop_old_products.sql` drops all of it, by hand and never by a deploy
-([deploy/README.md](deploy/README.md#drop-the-old-products-tables)).
-
-Until it has run, two things hold for an account with rows there:
-
-- One that `sync_scopes`, `sync_replicas` or `sync_requests` names, so one that ever used a product signed in, can be
-  neither erased nor folded into another. The erasure fails, is reported and stays due, and a sign-in at its address
-  answers `503 account-erasing` as long as it does; a fold answers `500`.
-- Any other loses its old rows by cascade when it is folded, since the server asks the services alone what an account
-  holds. So no account is folded into another until all three copies are checked.
-
 ### The services' databases
 
 The roadmap, gym and journal services (`services/roadmap`, `services/gym`, `services/journal`) each keep their records in a
@@ -199,7 +184,7 @@ and `ROADMAP_INTERNAL_SECRET`, the bearer its doors take, turn on the calls the 
 `JOURNAL_INTERNAL_URL` and `JOURNAL_INTERNAL_SECRET`, do the same for theirs. Both of a service's or neither: one without
 the other, a URL that is no origin, or a secret holding whitespace, a control character or another variable's value
 refuses to start, naming the variable and never its value. Everything below is said of one service and holds for each that
-is configured, on its own: one that is down holds back no call of another's. Four things differ between them or join them:
+is configured, on its own: one that is down holds back no call of another's. Three things differ between them or join them:
 
 - **What each is owed.** The plant of a sign-up's fork, and its description, are roadmap's alone. The person's answer about
   Echoes is journal's alone (`PUT /internal/accounts/{id}/echoes`, `{"answeredAt": …, "on": …}`), owed in the transaction
@@ -211,10 +196,6 @@ is configured, on its own: one that is down holds back no call of another's. Fou
   another's is not, and the last one deletes the platform's own rows and then every call of the ending. Meanwhile the
   session, key or grant stays marked and the account's address stays refused, as for one service. A service configured
   while an ending waits is owed it too, and one whose settings were taken away again still holds its endings back (below).
-- **A link asks every configured service**, roadmap first, then gym, then journal, at the footprint and at the fence, all
-  its fences under one order. Where one of them holds data, refuses or gives no answer, the link ends and the release of
-  every fence it may have taken is owed at once; a release to a service that never held the fence does nothing there. So a
-  link waits on as many answers as there are services, 2 s each at most.
 - **Lines and threads carry the service's name**: `gym call=…`, `journal-calls`.
 
 For each configured service:
@@ -223,42 +204,14 @@ For each configured service:
   that names the service: a new account's name and each rename (`PUT /internal/accounts/{id}`, one owed an account, the latest name replacing one
   not yet acknowledged, its body `{"name": …, "order": …}` with an order drawn anew from the `roadmap_name_orders`
   sequence each time a name is owed and sent as owed on every attempt, so the service keeps a later name over an earlier
-  one whichever lands last), the erasure of an account whose close turned final or that a link drops
+  one whichever lands last), the erasure of an account whose close turned final
   (`DELETE /internal/accounts/{id}`), each session, MCP key and OAuth grant that ends
-  (`POST /internal/credentials/{id}/revoke`), the plant of a fork a sign-in followed (`POST /internal/signup-forks`,
-  owed with the sign-in's session, one an account and source, dropped by the account's erasure), and the release of the
-  fence a link asked (`DELETE /internal/accounts/{id}/fence`, below);
+  (`POST /internal/credentials/{id}/revoke`), and the plant of a fork a sign-in followed (`POST /internal/signup-forks`,
+  owed with the sign-in's session, one an account and source, dropped by the account's erasure);
 - an ended credential is marked `revoked_ms` in its row, which every reader takes for gone and no refresh revives, and the
   row goes once the service answered `204`; an account whose close turned final keeps its rows, its address included,
   until the service answered its erasure `204`, so a sign-in at that address meanwhile answers
   `503 account-erasing` with `Retry-After: 1` and keeps the link or code it came with ([AUTH.md](AUTH.md));
-- both link doors ask the service whether the account they drop holds data, and an answer that is no `200` with a
-  boolean `holds` fails the link: once before they write anything, at `GET …/footprint`, and once inside the link's
-  transaction with both accounts' rows locked, at `POST …/fence`, which fences an account that holds nothing there
-  ([AUTH.md](AUTH.md), Identities). Both are asked on the link request's IO thread, which no worker can carry with the
-  transaction's locks: a hung service holds that thread, and every request behind it on its loop, 2 s a read, 4 s a
-  link. A door that gave no answer at all answers the link `503 unavailable` with Retry-After 1 s, worded from the door
-  and its fault. One line a fence, `roadmap call=fence-account order=<n> answer=<status or fault>
-  outcome=<holds|fenced|unanswered|superseded|failed> <ms>ms`;
-- ordering is the guarantee between links: each link draws one fence order from the `roadmap_fence_orders` sequence, its
-  fence's body is `{"order":N}` and its release's body is the same `{"order":N}`, sent byte for byte on every attempt,
-  and the service keeps the greatest order it has seen, so no late fence or release undoes a later link's. A
-  `409 fence-superseded` to a fence means a later fence or release of the account reached the service first: the link
-  rolls back as below, or, where its release row moved for nobody, the sequence went back below an order the service
-  keeps (restoring a database, below) and the link fails, logged at error and reported;
-- the fence's release is owed before the fence is asked, in a transaction of its own, due 30 s later, taking over
-  whatever release of the account is owed, held, waiting or claimed, under an order drawn once the owings before it
-  committed, so above theirs, and none where the account's erasure is owed; a link that drops the account deletes
-  it, at the version it owed it at, in the transaction that owes the account's erasure. Where the release moved before
-  the link held the account's row (then no fence is asked), before its fence stood or before the drop committed, the
-  link rolls back answering `503` with Retry-After 1 s, worded from how the account's rows moved: its erasure is owed,
-  a later link took the release over with a greater order, it outlasted the 30 s hold and a sweep claimed it, or the
-  service answered a release of it. Every other end of the link owes it again due at once, never lowering a greater
-  order a later link owes. Each owing that writes is one line, `roadmap call=release-fence owed=<held|now> order=<n>`,
-  or `owed=none erasure=owed`; a rollback one warning, `owed=erasure`, `owed=overtaken order=<n> by=<m>`,
-  `owed=outlasted order=<n> hold=30000ms` or `owed=answered order=<n>`, and a superseded fence over a row nobody moved
-  one error, `owed=unmoved order=<n>`. The service's own `503` to a footprint or a fence is as no answer: the link
-  answers `503` "the roadmap service is busy …" and stays unspent;
 - the service describes a sign-up's fork for its mail (`POST /internal/signup-forks/describe`, 2 s, anything but a `200`
   a plain mail) and plants it, neither on an IO thread. A description runs on
   the `fork-descriptions` workers (4 threads, 4 more waiting at most), so a mail waits behind no plant and on at most
@@ -268,14 +221,14 @@ For each configured service:
   passing first, answers a plain sign-in and leaves the plant to the sweep, and workers too full to take it answer plain
   at once. Both pools are set in `main.cpp`;
 - `CallSweep`, one a service, makes every due call each second from start, a restart's owed ones included, in lanes on
-  threads of their own: `roadmap-calls` for the `PUT`s, revocations and fence releases, `roadmap-plants` for the plants,
+  threads of their own: `roadmap-calls` for the `PUT`s and revocations, `roadmap-plants` for the plants,
   `roadmap-erasures` for the `DELETE`s, so a sign-out's revocation never waits behind a plant's 5 s or an erasure's
   30 s. `CallAttempts` makes each attempt, the sweep's and a sign-in's: it claims the call in one write, calls
   with the door's deadline (2 s, 5 s for a plant, 30 s for an erasure), and finishes it with the version it claimed. The
   sweep claims a due call over the version it read, which any claim since has moved; a sign-in claims its plant only
   while it is at version 0, which every claim moves past and owing it again keeps. An answer that ends a call deletes it
-  once its follow-up ran; one that leaves it owed moves it by a wait from 1 s doubling to 5 min; a `400` of a `PUT`, a
-  `DELETE` or a release parks it, reported, for an operator. One line an attempt,
+  once its follow-up ran; one that leaves it owed moves it by a wait from 1 s doubling to 5 min; a `400` of a `PUT` or
+  a `DELETE` parks it, reported, for an operator. One line an attempt,
   `roadmap call=<kind> answer=<status or fault> [code=<the service's code>] outcome=<done|acknowledged|owed|stopped>
   attempt=<n> <ms>ms`, names no id, name or secret; `acknowledged` is an ending that still waits for another service, and a
   `-moved` after an outcome says the row had moved since it was claimed, so nothing was written. A plant's `409` ends it at its code's level: `fork-failed` an error (a bug of
@@ -288,9 +241,7 @@ For each configured service:
   sweep and both pools join. Every sign-in waiting on a plant is answered plain, and every call stays owed. A fork link
   waiting on its description goes on to its link and hands its plain mail to Resend. The mail is lost if Resend's loop
   stops before it leaves (`ResendClient::stop` does not wait for it), and the link's answer is lost if the mail answers
-  after the loops stop, as a plain link's is. A link door still asking the footprint or the fence answers
-  `503 unavailable` (`the roadmap service did not answer the fence: stopping`), and its link stays unspent; at the fence
-  the account it links to is made if it was new, and the fence's release is owed again at once.
+  after the loops stop, as a plain link's is.
 
 A parked call (`next_at_ms` null, `last_outcome` `400`) waits for an operator: mend what the service refused, then make
 it due again, and the next pass calls it. An acknowledged call has a null `next_at_ms` too, and waits for another service's,
@@ -324,21 +275,18 @@ the settings already gone. The sessions, keys and grants already revoked stay ma
 psql "$DATABASE_URL" -c "begin; delete from owed_service_calls where service = '<service>'; update owed_service_calls set acknowledged = false, next_at_ms = 0, version = version + 1 where acknowledged; commit"
 ```
 
-Restoring a database, the platform's from a backup or into a new one, can move both order sequences back below orders
-the service keeps: renames would then be dropped as older, and every link would fail on `409 fence-superseded`. Before
-the backend starts on the restored database, read the greatest orders the service keeps, on its database:
+Restoring a database, the platform's from a backup or into a new one, can move the names' order sequence back below orders
+the service keeps: renames would then be dropped as older. Before the backend starts on the restored database, read the
+greatest order the service keeps, on its database:
 
 ```sh
 psql "$ROADMAP_DATABASE_URL" -tAc "select coalesce(max(name_order), 0) from sync.accounts"
-psql "$ROADMAP_DATABASE_URL" -tAc "select coalesce(max(fence_order), 0) from sync.account_fences"
 ```
 
-and set each sequence past its value, never below its own `last_value`, on the platform's (`<names>` and `<fences>` are
-the two numbers read):
+and set the sequence past it, never below its own `last_value`, on the platform's (`<names>` is the number read):
 
 ```sh
 psql "$DATABASE_URL" -c "select setval('roadmap_name_orders', greatest(<names> + 1, (select last_value from roadmap_name_orders)))"
-psql "$DATABASE_URL" -c "select setval('roadmap_fence_orders', greatest(<fences> + 1, (select last_value from roadmap_fence_orders)))"
 ```
 
 In production the `server` service takes `ROADMAP_INTERNAL_URL: http://roadmap-internal:8087`,
@@ -349,7 +297,7 @@ A service's settings, set for the first time, cover what is changed from that st
 deleted then and owes nothing; an account made or renamed before it owes no `PUT`, so the copy of the product's data
 carries every account's name, a closed one still in its 30 days too, since only its erasure will be owed; an account
 erased before it is gone here and was never at the service. Journal's copy carries every recorded answer about Echoes with
-its `answeredAt` too, which no call sends again. None carries an account already erased or folded away, nor a credential
+its `answeredAt` too, which no call sends again. None carries an account already erased, nor a credential
 that already ended. An ending owed to another service and not yet over at that start is owed to the new one too. Settings
 taken away again leave their marked rows unusable and their owed calls waiting.
 
@@ -580,6 +528,17 @@ log.
 path is spelled; the internal one answers `404` to `GET /v1/me`; one resolution and one
 replica report land, and a report for a gone session logs below WARN. No line names the session, its id, the replica or
 the secret. With three services' secrets, each opens its own replica door and no other's, and journal's alone the pass door.
+The wire the server keeps for the apps, the website, agents and the product services is held by
+`services/accounts/tests/wire`, which starts the program `ACCOUNTS_SERVER` names, each file on a database of its own that
+it drops again. From the repository root, with `psql` and OpenSSL 3 installed:
+
+```sh
+ACCOUNTS_SERVER="$PWD/backend/build/windmill_server" \
+  python3 -m unittest discover -s services/accounts/tests/wire -p '*_test.py'
+```
+
+`ACCOUNTS_TEST_DATABASE_URL` names the PostgreSQL to make them on, `postgresql:///postgres?host=/tmp` when unset.
+
 `service_calls` runs only under `WM_PG_TEST`: it starts `windmill_server` with `ROADMAP_INTERNAL_URL` naming a played
 roadmap service on loopback and signs a session out. The session reads as gone at once and stays in its row, revoked;
 the service is asked to revoke it with `ROADMAP_INTERNAL_SECRET` and the session's id and answers `503`, so the call
@@ -588,8 +547,7 @@ through a fork link owes its plant: the service answers `503`, so the sign-in an
 across a restart; the restarted server plants it with the same body once the service answers `200`, the row goes, and a
 second follow of the fork answers with the copy. One line an attempt names the call's kind, the answer and the outcome,
 and no line names the session, its id, the link, the source, the copy or the secret.
-A link asks `POST …/fence`, a refused one's `DELETE …/fence` arrives, and each name's `order` outranks the last. With
-gym's and journal's services beside roadmap's, a sign-out is asked of each under its own secret, and the session goes once
+Each name's `order` outranks the last. With gym's and journal's services beside roadmap's, a sign-out is asked of each under its own secret, and the session goes once
 the last has acknowledged it.
 `service_settings` starts `windmill_server` with half a service, two equal secrets or an address with no secret, over a
 database nobody answers at: it exits 1 with one line naming the variables and never a value. Under `WM_PG_TEST` it also
@@ -642,7 +600,7 @@ dropdb -h /tmp wm_rest_test
 The Docker build's `test` stage runs `ctest` with no database beside it, so its Postgres cases skip. Backend CI's
 `postgres` job runs them over the builder stage the `build` job compiled, against a Postgres 16 service with the same
 setup as above. Its `schema` job runs `test/deploy/schema_reapplication_test.py`: re-applying `db/schema.sql`, as every
-deploy does, changes nothing and keeps the live rows, and `db/drop_old_products.sql` leaves exactly that schema. Its
+deploy does, changes nothing and keeps the live rows. Its
 `period-grants-on-windmill-ai` job builds `windmill-ai` from the commit's
 `services/ai` and runs the stage's `period_grants` suite against it through `with_windmill_ai.py`, the service on a
 database of its own beside the backend's.

@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use device_ai::ids::CallId;
 use device_ai::words::Words;
@@ -162,6 +163,7 @@ fn string(text: &str) -> Json {
 pub struct KeptProduct {
     store: Arc<ProductStore>,
     life: Arc<Life>,
+    refuses_end: Arc<AtomicBool>,
 }
 
 impl KeptProduct {
@@ -180,7 +182,13 @@ impl KeptProduct {
         KeptProduct {
             store: Arc::new(store),
             life: Arc::clone(life),
+            refuses_end: Arc::default(),
         }
+    }
+
+    // As a disk that is full for a moment.
+    pub fn refuse_next_end(&self) {
+        self.refuses_end.store(true, Ordering::SeqCst);
     }
 
     // A conversation, and a question that is typed and not sent.
@@ -290,6 +298,10 @@ impl TurnRecords for KeptProduct {
     }
 
     fn end(&mut self, end: &TurnEnd) -> Result<TurnEnd, ProductFailure> {
+        if self.refuses_end.swap(false, Ordering::SeqCst) {
+            return Err(ProductFailure::Fault);
+        }
+
         let answer = KeptProduct::answer()
             .with_value("text", string(end.text().as_str()))
             .with_value("state", string(end.state().name()));

@@ -9,8 +9,8 @@ Gym's backend. Specification:
 
 Six crates. `binding` answers for gym's registry on the ports of the [sync library](../../packages/sync/ARCHITECTURE.md),
 and `storage` keeps gym's own tables in PostgreSQL. With them a gym write is admitted, stored and pulled. `actions` is what
-the service's own doors ask for, `mcp` is the 24 tools an agent calls, `rest` what the share routes answer, and `server`
-the binary `windmill-gym`, which serves them all. Beside them stands `tools/copy`, which fills the service's database once.
+the service's own doors ask for, `mcp` is the 26 tools an agent calls, `rest` what the share routes answer, and `server`
+the binary `windmill-gym`, which serves them all.
 
 What gym is, its records, rules, commands and reads, is
 [`product_gym`](../../packages/products/ARCHITECTURE.md#product_gym) in `packages/products`, which "the domain" means here.
@@ -68,14 +68,15 @@ One file an action, each named for what it does. `Reads` and `Writes` are the tw
 ### `mcp`
 
 Gym's tools behind the shared protocol of [`service_mcp`](../../packages/service/ARCHITECTURE.md).
-- **Catalogue** (`catalogue.rs`): `Tool` names the 24, and `Contract` reads what each says, takes, answers and needs from
+- **Catalogue** (`catalogue.rs`): `Tool` names the 26, and `Contract` reads what each says, takes, answers and needs from
   `catalog-3.json`, which is built in. A tool the file does not declare stops the start. Names in the descriptions take the
   prefix `gym_`.
 - **A call** (`account_gym.rs`): `ToolCall` is one tool, its arguments read whole before anything is asked and its answer made
   through `AccountGym`, the caller's gym. Each tool has its file in `tools/`, and `gym_tools.rs` names them all.
 - **Arguments** (`arguments.rs`): a value is built by the domain type that keeps its bound, and a refusal names its path.
 - **Refusals** (`refusals.rs`): the one place they are worded. A load past its bound or under its movement's floor has a code
-  of its own, `load-bound` and `load-floor`, as on every device. The next step it advises is chosen from the tool and what
+  of its own, `load-bound` and `load-floor`, and so has a proposal that takes out other movements than its call named,
+  `removes-differ`, as on every device. The next step it advises is chosen from the tool and what
   the tool met. The service's own failure tells its detail to the log alone.
 - **Shapes** (`shapes.rs`): the answers, each made from its entity.
 
@@ -115,23 +116,6 @@ crate is what gym adds.
 - **Time zones** (`public/time_zone.rs`): a history's months are counted in the zone it is asked in, by the names of a
   library that carries its own list, so the image needs none.
 
-### `tools/copy`
-
-The one-off copy of the specification's §9, deleted once the switch is checked. `gym-copy` reads a C++ server's answers from
-its stdin, one a line, as [pull.py](../../tools/products-copy/README.md) writes them, with `SOURCE_DATABASE_URL` and
-`DATABASE_URL` set, and writes its report to stdout:
-- `copy.rs` is the copy, step by step; `report.rs` names the step it reached, how it ended, and what it leaves behind.
-- `pulls.rs` reads the pulls and `source.rs` the C++ tables beside them, which `counts.rs` counts by type;
-  `SourceGym::prove` holds one to the other.
-- `import.rs` reads each record by the service's registry and writes the library's import form.
-- `links.rs` holds the share links in the C++ server's terms. `GymLinks` is what the service makes of them, and what it reads
-  back is put into those terms again, so the verification holds both ways of the mapping to the source.
-- `verification.rs` reads back what was written, in the transaction that wrote it.
-
-`fixture/generate.py` made `fixture/pulls.jsonl` and `fixture/source.sql` on a C++ server of `main`: two people and one
-without a name, every type, every way a record ends, and links that open, were revoked or ran out. The tests copy them, so
-CI needs no C++ server.
-
 ## Tests
 
 Gym's rules are proven beside their code, in `packages/products`. The route a link opens (`public/routes/shared_log.rs`)
@@ -147,11 +131,8 @@ are read as the engine's and answered as the door answers them, so a link shows 
   register. `GYM_FUZZ_SEED` and `GYM_FUZZ_HISTORIES` make another or a longer run. It needs Node.
 - **`costs`** pins the statements and rows of a set and of an idle pull at 10 and 2 000 workouts.
 - **`proposals`** pins what a proposal's answer rests on beside it: its routine, its workout's sets, its movements.
-- **`shares`** writes links as the copy will, ended and expired ones too, and reads every one of them back.
+- **`shares`** writes links as they are kept, ended and expired ones too, and reads every one of them back.
 - **`tables`** and **`audited`** hold the receipts, an account's erasure, the audit, an import and the overlap's plan.
-
-`tools/copy/tests/postgres` copies the fixture whole, opens every link of it on the copy, spoils the pulls or the source one
-way at a time, and spoils what was written before it is verified.
 
 `crates/actions/tests/postgres` runs the writes and the reads over one account on PostgreSQL. `crates/mcp/tests/postgres`
 does the same through the tools:

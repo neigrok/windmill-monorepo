@@ -1,7 +1,6 @@
 #pragma once
 
 #include "platform/domain/Auth.h"
-#include "platform/ports/AccountFootprint.h"
 #include "platform/ports/AuthRepository.h"
 #include "platform/ports/Clock.h"
 #include "platform/ports/EmailSender.h"
@@ -46,7 +45,7 @@ struct LiveSession {
 class AuthService {
 public:
   AuthService(AuthRepository& repo, EmailSender& email, TokenGenerator& tokens, Clock& clock,
-              AccountFootprint& footprint, std::string appBaseUrl,
+              std::string appBaseUrl,
               std::optional<ReviewerSignIn> reviewer = std::nullopt);
 
   enum class RequestResult { sent, invalidEmail, rateLimited, unreachable };
@@ -119,29 +118,9 @@ public:
   std::vector<SignInMethod> signInMethods(const UserId& userId);
   bool removeApple(const UserId& userId);
 
-  // Apple can leave another account only when its footprint is empty. `busy`: the release of that account's fence the
-  // takeover owed moved before the takeover held the account's row, its fence stood or it committed, `releaseMoved`
-  // naming how; the takeover rolled back, so the same sign-in may go through in a moment.
-  enum class AttachOutcome { attached, alreadyMine, takenByAnother, refused, busy };
-  struct AttachResult {
-    AttachOutcome outcome;
-    std::optional<AuthRepository::ReleaseMoved> releaseMoved;
-  };
-  AttachResult attachIdentity(const UserId& userId, const ProviderIdentity& identity);
-
-  // Refused unless the caller's account holds nothing. `linked` carries a session for the surviving
-  // account. `callerGone`: a concurrent link folded the caller's account first, and its session went with it. `busy`:
-  // the release of the caller's fence the fold owed moved before the fold held the caller's row, its fence stood or it
-  // committed, `releaseMoved` naming how; the fold rolled back and left the link unspent, though the account the link
-  // names was made or revived before it, as by a refusal of the fold.
-  enum class LinkOutcome { linked, sameAccount, notEmpty, badLink, erasing, callerGone, busy };
-  struct LinkResult {
-    LinkOutcome outcome;
-    std::optional<SignedIn> signedIn;
-    std::optional<AuthRepository::ReleaseMoved> releaseMoved;
-  };
-  LinkResult linkAccount(const UserId& caller, const std::string& linkSecret,
-                         const SessionContext& ctx = {});
+  // An identity that opens another account stays that account's: accounts never merge.
+  enum class AttachOutcome { attached, alreadyMine, takenByAnother, refused };
+  AttachOutcome attachIdentity(const UserId& userId, const ProviderIdentity& identity);
 
   // A session is keyed by its token's digest; a request's token is digested as it is read (SentCredentials).
   std::string digestOf(const std::string& sessionSecret);
@@ -214,7 +193,6 @@ private:
   EmailSender& email_;
   TokenGenerator& tokens_;
   Clock& clock_;
-  AccountFootprint& footprint_;
   std::string appBaseUrl_;
   std::optional<ReviewerSignIn> reviewer_;
 };

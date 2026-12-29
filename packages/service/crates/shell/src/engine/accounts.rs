@@ -2,16 +2,15 @@ use std::future::Future;
 use std::sync::Arc;
 
 use sync_core::id::AccountId;
-use sync_core::seq::{FenceOrder, NameOrder};
+use sync_core::seq::NameOrder;
 use sync_server::actions::put_account::Named;
 use sync_server::engine::Engine;
-use sync_server::fence::Released;
 use sync_server::ports::product::Projection;
-use sync_server::ports::store::{Footprint, ReadTransaction, Store};
+use sync_server::ports::store::Store;
 use sync_server::threads::{CallCeiling, EngineThreads};
 
 use crate::engine::erasures::ErasureTurns;
-use crate::errors::{EngineFailure, FenceFailure, PutAccountFailure};
+use crate::errors::{EngineFailure, PutAccountFailure};
 
 // What the internal doors ask of an account: the engine answers, a fake in the doors' tests.
 pub trait Accounts: Send + Sync + 'static {
@@ -23,23 +22,6 @@ pub trait Accounts: Send + Sync + 'static {
     ) -> impl Future<Output = Result<Named, PutAccountFailure>> + Send;
 
     fn erase(&self, account: &AccountId) -> impl Future<Output = Result<(), EngineFailure>> + Send;
-
-    fn footprint(
-        &self,
-        account: &AccountId,
-    ) -> impl Future<Output = Result<Footprint, EngineFailure>> + Send;
-
-    fn fence(
-        &self,
-        account: &AccountId,
-        order: FenceOrder,
-    ) -> impl Future<Output = Result<Footprint, FenceFailure>> + Send;
-
-    fn release_fence(
-        &self,
-        account: &AccountId,
-        order: FenceOrder,
-    ) -> impl Future<Output = Result<Released, EngineFailure>> + Send;
 }
 
 // The engine's account operations, each run on its threads as the sync doors' work is, an account's erasures in turn.
@@ -115,47 +97,5 @@ where
             })
             .await?;
         Ok(erased?)
-    }
-
-    // Anything the engine holds of the account is the product's data, as the platform's own footprint counts it.
-    async fn footprint(&self, account: &AccountId) -> Result<Footprint, EngineFailure> {
-        let engine = Arc::clone(&self.engine);
-        let account = account.clone();
-
-        let footprint = self
-            .threads
-            .run(async move {
-                let mut read = engine.store().read().await?;
-                read.find_footprint(&account).await
-            })
-            .await?;
-        Ok(footprint?)
-    }
-
-    // What the account holds, and its fence at the link's order where it holds nothing, under its turn as a push takes it.
-    async fn fence(
-        &self,
-        account: &AccountId,
-        order: FenceOrder,
-    ) -> Result<Footprint, FenceFailure> {
-        let engine = Arc::clone(&self.engine);
-        let account = account.clone();
-
-        let fenced =
-            self.threads.run(async move { engine.fence_account(&account, order).await }).await?;
-        Ok(fenced?)
-    }
-
-    async fn release_fence(
-        &self,
-        account: &AccountId,
-        order: FenceOrder,
-    ) -> Result<Released, EngineFailure> {
-        let engine = Arc::clone(&self.engine);
-        let account = account.clone();
-
-        let released =
-            self.threads.run(async move { engine.release_fence(&account, order).await }).await?;
-        Ok(released?)
     }
 }
