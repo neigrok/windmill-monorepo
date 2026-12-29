@@ -1652,8 +1652,11 @@ mod tests {
             let last_sets = started.elapsed();
             let started = Instant::now();
             assert_eq!(logbook.trainings(days[0].id()).len(), 20);
+            let trainings = started.elapsed();
+            let started = Instant::now();
+            assert!(phone.gym.store.read(ReadUnsent).unwrap().into_parts().0.is_ok());
             println!(
-                "every last set in {last_sets:?}, a routine's history in {:?}",
+                "every last set in {last_sets:?}, a routine's history in {trainings:?}, what is unsent in {:?}",
                 started.elapsed()
             );
 
