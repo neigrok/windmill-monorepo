@@ -98,6 +98,12 @@ class WorkoutKeeperTest {
         assertEquals(Outcome.Made(id), before.work.fix(id, first, Lift(77.5, 6), "Slow"))
         before.work.keepPlace(id, Place("bench-press", isHidden = true), dialled = null)
 
+        // Another process knows of it before anybody has come to its gym.
+        val unread = Opened(this)
+        assertEquals(false, unread.keeper.isUnderWay)
+        unread.keeper.readOnce()
+        assertEquals(true, unread.keeper.isUnderWay)
+
         val after = opened()
         assertEquals(before.open, after.open)
         val (squat, press) = after.open.movements
@@ -119,6 +125,9 @@ class WorkoutKeeperTest {
         assertEquals(Outcome.Made(id), after.work.finish(id))
         assertNull(after.workouts.open)
         assertTrue(after.workouts.isRead)
+        assertEquals(false, after.keeper.isUnderWay)
+        after.keeper.isWorkoutInFront = true
+        assertEquals(true, after.keeper.isUnderWay)
         assertEquals(LastTrained.DaysAgo(0), after.gym.program.lastTrained(routine))
 
         val receipt = checkNotNull(after.work.receipt(id))

@@ -5,7 +5,7 @@ use device_account::shell::{Opening, Room};
 use device_app::account::Progress;
 use device_app::report::Cause;
 use device_app::store_on_phone::{StoreOnPhone, Tried};
-use device_app::turn::{Lane, LaneOrder};
+use device_app::turn::{Lane, LaneOrder, Turn};
 use device_gym::coach::records::chat::Chat;
 use device_kit::syncing::orders::Order;
 use product_journal::day::Day;
@@ -181,6 +181,37 @@ fn whoever_the_services_let_in_no_more_can_leave_and_is_told_what_waits() {
 
     phone.is_let_in = true;
     assert_eq!(phone.signs_in("Jane Doe"), rests);
+    assert_eq!(routine_count(&phone), 0);
+    phone.leaves("Jane Doe");
+    assert_eq!(phone.answers_to_leave(SignOutAnswer::Keep), rests);
+
+    assert_eq!(phone.signs_in("John Doe"), rests);
+    assert_eq!(routine_count(&phone), 1);
+    phone.comes_to_the_front();
+    assert_eq!(services.counts(Lane::Gym), ["routine 1"]);
+}
+
+// One service is ahead of the app. The other two go on, and so does everything on the phone.
+#[test]
+fn an_app_too_old_for_one_service_is_told_so_and_loses_nothing() {
+    let services = Services::new();
+    let folder = Folder::new("outgrown");
+    let mut phone = WholePhone::new(&folder, &services);
+    assert_eq!(phone.device.needs_update(), (Some(false), Turn::default()));
+    phone.signs_in("John Doe");
+    assert_eq!(phone.device.needs_update(), (Some(false), Turn::default()));
+
+    phone.outgrown_by = Some(Lane::Gym);
+    phone.makes_routine("Big day");
+    phone.writes_page("2026-01-01");
+    assert_eq!(phone.device.needs_update(), (Some(true), Turn::default()));
+    assert_eq!(routine_count(&phone), 1);
+    assert_eq!(services.counts(Lane::Gym), [""; 0]);
+    assert_eq!(services.counts(Lane::Journal), ["journalState 1", "page 1"]);
+
+    phone.leaves("John Doe");
+    phone.answers_to_leave(SignOutAnswer::Keep);
+    assert_eq!(phone.device.needs_update(), (Some(false), Turn::default()));
 }
 
 // The service took the routine, and its answer comes when nobody waits for it: while the person is asked, or once they have left.

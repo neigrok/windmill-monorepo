@@ -104,7 +104,7 @@ class WorkoutTest {
                 CompositionLocalProvider(LocalHapticFeedback provides Touches()) {
                     WindmillTheme(Palette.Gym) {
                         val gym = Gym(program.program, programWork, Workouts(store.open, work, store.isRead), refused = refused)
-                        GymRoom(menu = {}, gym, notice(), way) { way = null }
+                        GymRoom(menu = {}, gym, notice(), way, onArrived = { way = null }, onWorkoutInFront = { isInFront = it })
                     }
                 }
             }
@@ -113,6 +113,7 @@ class WorkoutTest {
         }
 
     private val felt = mutableListOf<HapticFeedbackType>()
+    private var isInFront = false
 
     private inner class Touches : HapticFeedback {
         override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
@@ -513,7 +514,9 @@ class WorkoutTest {
         onNodeWithText("Well done.").assertIsDisplayed()
         onNodeWithText("32 min · 4 sets · 2,000 kg").assertIsDisplayed()
         onNode(isToggleable()).assertIsOff()
+        assertEquals(true, isInFront)
         tap("Done")
+        assertEquals(false, isInFront)
         assertEquals(0, program.saves.size)
         onNodeWithContentDescription("New routine").assertIsDisplayed()
 

@@ -47,7 +47,7 @@
     <string name="chart_window">Window</string>
     <string name="check_current_set">The workout changed. Check the current set.</string>
     <string name="check_load_and_reps">Check the weight and reps before logging.</string>
-    <string name="check_start_and_finish">Check the workout\'s start and finish times.</string>
+    <string name="check_start_and_finish">Check the workout’s start and finish times.</string>
     <string name="check_target">Check this target.</string>
     <string name="choose_file">Choose file</string>
     <string name="choose_first_movement">Choose your first movement</string>

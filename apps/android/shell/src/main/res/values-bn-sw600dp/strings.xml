@@ -8,6 +8,7 @@
     <string name="discards_these">%1$s এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
     <string name="join_it_question">সাইন ইন করার আগের %1$s এই ডিভাইসে আছে। আপনার অ্যাকাউন্টে আগে থেকেই %2$s আছে। এটি যোগ করুন, অথবা এই ডিভাইস থেকে বাদ দিন।</string>
     <string name="join_them_question">সাইন ইন করার আগের %1$s এই ডিভাইসে আছে। আপনার অ্যাকাউন্টে আগে থেকেই %2$s আছে। এগুলো যোগ করুন, অথবা এই ডিভাইস থেকে বাদ দিন।</string>
+    <string name="keep_working_here">এই ডিভাইসে কাজ চালিয়ে যান</string>
     <string name="keep_your_log_words">এটি শুধু এই ডিভাইসেই আছে। ব্যাকআপ রাখতে আর ওয়েবে খুলতে সাইন ইন করুন।</string>
     <string name="keep_your_pages_words">এগুলো শুধু এই ডিভাইসেই আছে। ব্যাকআপ রাখতে আর ওয়েবে খুলতে সাইন ইন করুন।</string>
     <string name="only_on_this_phone">শুধু এই ডিভাইসে</string>
@@ -20,4 +21,5 @@
         <item quantity="other">%1$sটি পরিবর্তন এখনো আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। আবার সাইন ইন না করা পর্যন্ত এগুলো এই ডিভাইসে রাখুন, অথবা এই ডিভাইস থেকে বাদ দিন।</item>
     </plurals>
     <string name="update_to_sign_in">সাইন ইন করতে Windmill আপডেট করুন। আপনার কাজ এই ডিভাইসে সেভ করা আছে।</string>
+    <string name="update_to_sync">সিঙ্ক চালিয়ে যেতে Windmill আপডেট করুন। আপনার কাজ এই ডিভাইসে সেভ করা আছে।</string>
 </resources>

@@ -25,6 +25,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.WideNavigationRailDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -146,6 +147,7 @@ fun GymRoom(
     way: GymWay? = null,
     hasCoach: Boolean = COACH_IS_OPEN,
     onArrived: () -> Unit = {},
+    onWorkoutInFront: (Boolean) -> Unit = {},
 ) {
     val tabs = GymTab.entries.filter { it != GymTab.Coach || hasCoach }
     val pages = rememberSaveable(saver = RoutinePages.Saver) { RoutinePages() }
@@ -187,6 +189,11 @@ fun GymRoom(
         )
     }
     val front = workoutPages.open
+    val isWorkoutInFront = front.isShown || front.finished != null
+    DisposableEffect(isWorkoutInFront) {
+        onWorkoutInFront(isWorkoutInFront)
+        onDispose { onWorkoutInFront(false) }
+    }
     val start = workouts?.let { { routine: Routine -> it.work.start(routine.id) } }
     place?.let { WorkoutAnswers(it, snacks, onStarted = { if (pages.open.draft == null) pages.closeAll() }) }
 

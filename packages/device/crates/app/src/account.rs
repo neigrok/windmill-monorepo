@@ -124,6 +124,13 @@ impl Device {
         })
     }
 
+    // Whether a service takes only a newer app, or none where a store does not say.
+    pub fn needs_update(&self) -> (Option<bool>, Turn) {
+        self.read_stores(CallName::new("account.needs_update"), |stores| {
+            stores.needs_update()
+        })
+    }
+
     fn read_stores<T>(
         &self,
         call: CallName,

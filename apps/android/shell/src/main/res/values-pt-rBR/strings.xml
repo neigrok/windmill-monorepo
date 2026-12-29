@@ -58,6 +58,7 @@
     <string name="email_address">Endereço de e-mail</string>
     <string name="finish_signing_in">Concluir o login</string>
     <string name="get_started">Começar</string>
+    <string name="get_update">Atualizar o app</string>
     <string name="golden_hour">Uma viajante caminha por uma trilha sinuosa em direção a um moinho de vento ao pôr do sol.</string>
     <string name="gym">Treino</string>
     <plurals name="held_changes">
@@ -115,6 +116,7 @@
     <string name="join_them_question">Este celular tem %1$s de antes de você entrar. Sua conta já tem %2$s. Adicione à conta ou descarte deste celular.</string>
     <string name="journal">Diário</string>
     <string name="keep_unsent">Manter</string>
+    <string name="keep_working_here">Continuar trabalhando neste celular</string>
     <string name="keep_your_log">Guarde seu registro</string>
     <string name="keep_your_log_words">Fica só neste celular. Entre na conta para fazer backup e abrir na web.</string>
     <string name="keep_your_pages">Guarde suas páginas</string>
@@ -175,7 +177,10 @@
         <item quantity="other">%1$s alterações ainda não foram confirmadas pela sua conta. Mantenha neste celular até entrar de novo, ou descarte deste celular.</item>
     </plurals>
     <string name="update_finishes_sign_in">Seu login termina quando o Windmill for atualizado.</string>
+    <string name="update_not_opened">Não foi possível abrir a atualização. Tente de novo.</string>
+    <string name="update_required">Atualização necessária</string>
     <string name="update_to_sign_in">Atualize o Windmill para entrar. O que você fez está salvo neste celular.</string>
+    <string name="update_to_sync">Atualize o Windmill para continuar sincronizando. O que você fez está salvo neste celular.</string>
     <string name="we_send_a_code">Vamos enviar um código de seis dígitos.</string>
     <string name="where_to_start">Por onde começar?</string>
     <string name="where_to_start_words">Seu roteiro, seu diário e seus treinos, sem precisar de conta.</string>

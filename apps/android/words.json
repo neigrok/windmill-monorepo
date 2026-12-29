@@ -96,7 +96,7 @@
     }
   },
   {
-    "android": "Your writing is still on this phone. This page hasn't been backed up.",
+    "android": "Your writing is still on this phone. This page hasn’t been backed up.",
     "iphone": "Your writing is still on this phone. This page hasn't been backed up.",
     "why": "The German sentence names an iPhone.",
     "words": {
@@ -104,7 +104,7 @@
     }
   },
   {
-    "android": "Your writing is still on this device. This page hasn't been backed up.",
+    "android": "Your writing is still on this device. This page hasn’t been backed up.",
     "iphone": "Your writing is still on this phone. This page hasn't been backed up.",
     "why": "The app runs on tablets and foldables too.",
     "words": {
@@ -1001,7 +1001,7 @@
     }
   },
   {
-    "android": "Couldn't read the account. Your work stays on this phone. Try again.",
+    "android": "Couldn’t read the account. Your work stays on this phone. Try again.",
     "iphone": "Couldn't read the account. Your work stays on this phone. Try again.",
     "why": "The German sentence names an iPhone.",
     "words": {
@@ -1009,7 +1009,7 @@
     }
   },
   {
-    "android": "Couldn't read the account. Your work stays on this device. Try again.",
+    "android": "Couldn’t read the account. Your work stays on this device. Try again.",
     "iphone": "Couldn't read the account. Your work stays on this phone. Try again.",
     "why": "The app runs on tablets and foldables too.",
     "words": {
@@ -1023,7 +1023,7 @@
     }
   },
   {
-    "android": "Can't complete sign-in right now. Your writing is still on this phone.",
+    "android": "Can’t complete sign-in right now. Your writing is still on this phone.",
     "iphone": "Can't complete sign-in right now. Your writing is still on this phone.",
     "why": "The German sentence names an iPhone.",
     "words": {
@@ -1031,7 +1031,7 @@
     }
   },
   {
-    "android": "Can't complete sign-in right now. Your writing is still on this device.",
+    "android": "Can’t complete sign-in right now. Your writing is still on this device.",
     "iphone": "Can't complete sign-in right now. Your writing is still on this phone.",
     "why": "The app runs on tablets and foldables too.",
     "words": {
@@ -1655,6 +1655,50 @@
       "id": "Pilihanmu untuk gema tidak bisa disimpan di akunmu. Di sana gema mungkin masih mati. Coba lagi nanti.",
       "pt-BR": "Sua conta não conseguiu salvar sua escolha para os ecos. Lá eles talvez ainda estejam desativados. Tente de novo mais tarde.",
       "ru": "Твой выбор для эха не сохранился в аккаунте. Там оно, возможно, ещё выключено. Попробуй позже."
+    }
+  },
+  {
+    "android": "Keep working on this phone",
+    "iphone": "Keep working on this phone",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Auf diesem Smartphone weiterarbeiten"
+    }
+  },
+  {
+    "android": "Keep working on this device",
+    "iphone": "Keep working on this phone",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই ডিভাইসে কাজ চালিয়ে যান",
+      "de": "Auf diesem Gerät weiterarbeiten",
+      "es": "Seguir trabajando en este dispositivo",
+      "fr": "Continuer à travailler sur cet appareil",
+      "id": "Lanjut bekerja di perangkat ini",
+      "pt-BR": "Continuar trabalhando neste dispositivo",
+      "ru": "Продолжить на этом устройстве"
+    }
+  },
+  {
+    "android": "Update Windmill to keep syncing. Your work is saved on this phone.",
+    "iphone": "Update Windmill to keep syncing. Your work is saved on this phone.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Aktualisiere Windmill, um weiter zu synchronisieren. Deine Arbeit ist auf diesem Smartphone gespeichert."
+    }
+  },
+  {
+    "android": "Update Windmill to keep syncing. Your work is saved on this device.",
+    "iphone": "Update Windmill to keep syncing. Your work is saved on this phone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "সিঙ্ক চালিয়ে যেতে Windmill আপডেট করুন। আপনার কাজ এই ডিভাইসে সেভ করা আছে।",
+      "de": "Aktualisiere Windmill, um weiter zu synchronisieren. Deine Arbeit ist auf diesem Gerät gespeichert.",
+      "es": "Actualiza Windmill para seguir sincronizando. Tu trabajo está guardado en este dispositivo.",
+      "fr": "Mets à jour Windmill pour continuer à synchroniser. Ton travail est enregistré sur cet appareil.",
+      "id": "Perbarui Windmill agar tetap tersinkron. Pekerjaanmu tersimpan di perangkat ini.",
+      "pt-BR": "Atualize o Windmill para continuar sincronizando. O que você fez está salvo neste dispositivo.",
+      "ru": "Обнови Windmill, чтобы синхронизация продолжилась. Твои данные сохранены на этом устройстве."
     }
   }
 ]

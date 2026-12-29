@@ -393,7 +393,7 @@ class JournalPageTest {
 
     @Test
     fun `a page that could not be saved says so under its words until another try keeps them`() = onPage {
-        val sentence = "This page couldn't be saved. Your writing stays in the editor."
+        val sentence = "This page couldn’t be saved. Your writing stays in the editor."
         saved = { Saved.NotWritten }
         runOnUiThread {
             field.append(", done")
@@ -430,7 +430,7 @@ class JournalPageTest {
 
     @Test
     fun `words that the account refused are said to be on this phone, unless the page itself could not be saved`() = onPage {
-        val sentence = "Your writing is still on this phone. This page hasn't been backed up."
+        val sentence = "Your writing is still on this phone. This page hasn’t been backed up."
         onNodeWithText(sentence).assertDoesNotExist()
         refusedDays = setOf(tonight)
         waitForIdle()
@@ -444,7 +444,7 @@ class JournalPageTest {
         }
         waitForIdle()
         onNodeWithText(sentence).assertDoesNotExist()
-        onNodeWithText("This page couldn't be saved. Your writing stays in the editor.").assertIsDisplayed()
+        onNodeWithText("This page couldn’t be saved. Your writing stays in the editor.").assertIsDisplayed()
 
         saved = Saved::Made
         refusedDays = emptySet()
@@ -457,7 +457,7 @@ class JournalPageTest {
     fun `an earlier day whose words the account refused says so under its own words`() = onPage(
         earlier = listOf(DayPage(yesterday.minusDays(1), "Original task"), DayPage(yesterday, "Small task")),
     ) {
-        val sentence = "Your writing is still on this phone. This page hasn't been backed up."
+        val sentence = "Your writing is still on this phone. This page hasn’t been backed up."
         refusedDays = setOf(yesterday.minusDays(1))
         waitForIdle()
 
@@ -475,7 +475,7 @@ class JournalPageTest {
 
         refusedDays = setOf(yesterday)
         waitForIdle()
-        onNodeWithText("Your writing is still on this phone. This page hasn't been backed up.").assertIsNotDisplayed()
+        onNodeWithText("Your writing is still on this phone. This page hasn’t been backed up.").assertIsNotDisplayed()
         assertEquals(before.top, onNodeWithText("Original task", substring = true).getUnclippedBoundsInRoot().top)
     }
 

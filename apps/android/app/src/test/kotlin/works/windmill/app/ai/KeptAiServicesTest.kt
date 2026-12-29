@@ -3,6 +3,7 @@ package works.windmill.app.ai
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsOff
@@ -31,8 +32,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowDialog
 import works.windmill.app.BrokenStores
 import works.windmill.app.KeptAiAsk
+import works.windmill.app.NoTraining
 import works.windmill.app.Page
 import works.windmill.app.Pages
+import works.windmill.app.UpdateKeeper
 import works.windmill.app.Windmill
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
@@ -83,7 +86,7 @@ class KeptAiServicesTest {
         private val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
         val ai = AiAnswersKeeper(phone, phone.Lane(), NoNetwork, vault, told::add, scope)
         val account = AccountKeeper(phone, NoNetwork, vault, { }, { }, BrokenStores(phone, { }, scope), { }, ai::readAgain, scope)
-        val signIn = SignInKeeper(AccountDoors(NoNetwork) { }, account, { }, scope)
+        val signIn = SignInKeeper(AccountDoors(NoNetwork) { }, account, UpdateKeeper(phone, NoTraining(), { }, scope), { }, scope)
         val remembered = remembersNothing()
     }
 
@@ -135,14 +138,19 @@ class KeptAiServicesTest {
     }
 
     @Test
-    fun `Turn on closes the question once it is kept, and is told once`() {
+    fun `Turn on closes the question once it is kept, and a second quick tap is no second answer`() {
         val ask = AiAsk(AiFeature.COACH, isBlocking = false)
         val chosen = mutableListOf<AiChoice>()
 
-        played({ WindmillTheme(Palette.Shell) { KeptAiAsk(it.ai, AiUse.SEND_TO_COACH, ask, chosen::add) } }) { app, _ ->
-            tap("Turn on")
+        played({ WindmillTheme(Palette.Shell) { KeptAiAsk(it.ai, AiUse.SEND_TO_COACH, ask, chosen::add) } }) { app, scope ->
+            waitUntilSo { isShown("Turn on") }
+            val turnOn = onNode(hasText("Turn on") and hasClickAction()).fetchSemanticsNode().config[SemanticsActions.OnClick]
+            runOnIdle { repeat(2) { turnOn.action?.invoke() } }
             waitUntilSo { !isShown("Turn on Coach?") }
 
+            // The answers are kept one after another, so this one is kept after whatever the taps have asked for.
+            val last = scope.launch { app.ai.turn(AiFeature.TALK, isOn = false) }
+            waitUntilSo { last.isCompleted }
             assertEquals(listOf(AiChoice.TURN_ON), chosen)
             assertEquals(AiAnswers(isCoachOn = true, isTalkOn = false, isEchoesOn = false), app.ai.answers)
             assertEquals(1, app.told.count { it == AppEvent.AiConsentShown(AiFeature.COACH) })

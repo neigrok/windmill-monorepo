@@ -1,5 +1,8 @@
 package works.windmill.app
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.io.File
 import java.time.LocalDate
 import works.windmill.core.DeviceStart
@@ -24,6 +27,18 @@ fun phoneDevice(folder: File, tell: (Report) -> Unit = { throw AssertionError("$
 // For a gym whose pages alone are looked at.
 object NothingOutside : GymOutside {
     override suspend fun show(gym: GymMoment) = Unit
+}
+
+// A workout is under way where a test says so.
+class NoTraining : Training {
+    override var isUnderWay by mutableStateOf(false)
+
+    // One of an earlier process, which is known once it is read.
+    var wasLeftOpen = false
+
+    override suspend fun readOnce() {
+        if (wasLeftOpen) isUnderWay = true
+    }
 }
 
 // A store that opens or not, and ends a write as it is told, whether it wrote or not.

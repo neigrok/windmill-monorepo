@@ -8,6 +8,7 @@
     <string name="discards_these">Folgendes wird von diesem Gerät gelöscht: %1$s. Das lässt sich nicht rückgängig machen.</string>
     <string name="join_it_question">Auf diesem Gerät gibt es %1$s aus der Zeit vor deiner Anmeldung. Dein Konto hat bereits %2$s. Du kannst das hinzufügen oder von diesem Gerät verwerfen.</string>
     <string name="join_them_question">Auf diesem Gerät gibt es %1$s aus der Zeit vor deiner Anmeldung. Dein Konto hat bereits %2$s. Füge sie hinzu oder verwirf sie von diesem Gerät.</string>
+    <string name="keep_working_here">Auf diesem Gerät weiterarbeiten</string>
     <string name="keep_your_log_words">Es liegt nur auf diesem Gerät. Melde dich an, um es zu sichern und im Web zu öffnen.</string>
     <string name="keep_your_pages_words">Sie liegen nur auf diesem Gerät. Melde dich an, um sie zu sichern und im Web zu öffnen.</string>
     <string name="only_on_this_phone">Nur auf diesem Gerät</string>
@@ -20,4 +21,5 @@
         <item quantity="other">%1$s Änderungen wurden von deinem Konto noch nicht bestätigt. Behalte sie auf diesem Gerät, bis du dich wieder anmeldest, oder verwirf sie von diesem Gerät.</item>
     </plurals>
     <string name="update_to_sign_in">Aktualisiere Windmill, um dich anzumelden. Deine Arbeit ist auf diesem Gerät gespeichert.</string>
+    <string name="update_to_sync">Aktualisiere Windmill, um weiter zu synchronisieren. Deine Arbeit ist auf diesem Gerät gespeichert.</string>
 </resources>

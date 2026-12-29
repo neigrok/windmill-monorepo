@@ -109,7 +109,10 @@ fun Windmill(
             }
         }
 
-        signIn?.let { KeptSignIn(it, pages) }
+        signIn?.let {
+            KeptSignIn(it, pages)
+            Box(Modifier.fillMaxSize().underButtons()) { KeptUpdate(it.update, it.account.person != null, it.asks) }
+        }
     }
 }
 

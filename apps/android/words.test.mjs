@@ -55,7 +55,7 @@ function app({ gym = {}, shell = {}, wide = {}, iphone, differing = [] }) {
 
 test('every sentence is the iPhone\'s, written as Android reads it', () => {
   const it = app({
-    shell: { rest: 'Rest', undone: 'You can\\\'t undo this' },
+    shell: { rest: 'Rest', undone: 'You can’t undo this' },
     iphone: {
       Rest: said((language) => `"Pause" & <${language}>\n?`),
       "You can't undo this": said(() => "@ l'instant"),
@@ -65,7 +65,7 @@ test('every sentence is the iPhone\'s, written as Android reads it', () => {
   assert.deepEqual(it.run(), []);
   assert.deepEqual(it.spoken('shell', 'pt-rBR'), {
     rest: '\\"Pause\\" &amp; &lt;pt-BR>\\n?',
-    undone: "\\@ l\\'instant",
+    undone: '\\@ l’instant',
   });
   assert.deepEqual(it.run('--check'), []);
 });
@@ -281,7 +281,7 @@ test('whatever would leave a language empty, wrong or naming an iPhone is told, 
   assert.throws(() => it.spoken('gym', 'de'), { code: 'ENOENT' });
 });
 
-test('a file that somebody has written by hand is told, and so is a sentence the iPhone does not say', () => {
+test('a file that somebody has written by hand is told, and so is a sentence the iPhone does not say or a straight apostrophe', () => {
   const it = app({ shell: { you: 'You' }, iphone: { You: said((language) => language) } });
   assert.deepEqual(it.run('--check').length, LANGUAGES.length);
 
@@ -293,4 +293,7 @@ test('a file that somebody has written by hand is told, and so is a sentence the
     'words.mjs: "Page %1$d" is not what the iPhone says, and words.json does not say why',
     'words.mjs: "Yourself" is not what the iPhone says, and words.json does not say why',
   ]);
+
+  const straight = app({ shell: { undone: "You can't" }, iphone: { "You can't": said((language) => language) } });
+  assert.match(straight.run()[0], /has a straight apostrophe: <string name="undone">You can't<\/string>/);
 });

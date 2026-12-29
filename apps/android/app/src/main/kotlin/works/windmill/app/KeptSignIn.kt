@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -85,7 +86,26 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
     // It stands over whatever page is there, so a question that was cut short is asked again.
     (account.progress as? AccountProgress.Asks)?.let { KeptJoinQuestion(signIn, it) }
     account.stores.asked?.let { BrokenStoreQuestion(it, account.stores::setAside, account.stores::leave) }
+
+    if (account.standsBeforeItsEnd == SignInStand.NewerAppAlone) LaunchedEffect(Unit) { signIn.update.noticeAtSignIn() }
 }
+
+// Whether a question or a sheet of the way in waits for its person already.
+val SignInKeeper.asks: Boolean
+    get() = isOffering || account.stores.asked != null || when (account.progress) {
+        is AccountProgress.Asks, is AccountProgress.AsksToLeave -> true
+        is AccountProgress.Rests,
+        is AccountProgress.Waits,
+        is AccountProgress.Taken,
+        is AccountProgress.Shut,
+        is AccountProgress.Failed,
+        is AccountProgress.Greets,
+        is AccountProgress.Forgets,
+        is AccountProgress.Sends,
+        is AccountProgress.Clears,
+        null,
+        -> false
+    }
 
 // A discard that was not said twice is forgotten with the question.
 @Composable
@@ -169,6 +189,7 @@ fun KeptYou(
 ) {
     val account = signIn.account
     val stand = account.standsBeforeItsEnd
+    val context = LocalContext.current
     Viewed(signIn, AccountScreen.YOU)
     if (stand != null) Viewed(signIn, AccountScreen.AUTH_PENDING)
 
@@ -208,6 +229,7 @@ fun KeptYou(
             )
         },
         isOffline = signIn.isOffline,
+        onUpdate = { signIn.update.getUpdate(context::openStore) }.takeIf { signIn.update.isNeeded },
         unfinished = stand?.let {
             UnfinishedSignIn(
                 stand = if (it == SignInStand.NoAnswer && signIn.isOffline) SignInStand.NoConnection else it,
@@ -286,7 +308,7 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages) {
 
 internal fun List<UnsentCount>.inAll(): Int = sumOf { it.changes + it.refused + it.drafts }.toInt()
 
-private val AccountKeeper.person: Person?
+internal val AccountKeeper.person: Person?
     get() = (whose as? Whose.Persons)?.person
 
 // Why the sign-in that somebody began is not whole, and none where nobody began one.
