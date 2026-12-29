@@ -25,9 +25,10 @@ class DeviceTest {
 
     @Test
     fun `a store that does not open is told by a word of ours`() {
-        val folder = phone.newFolder("no_folder").resolve("missing")
+        val backedUp = phone.newFolder("backed_up")
+        backedUp.resolve("stores/journal/journal.db").mkdirs()
 
-        val shut = device(folder, folder).use(Device::journal)
+        val shut = device(backedUp, phone.newFolder("left_out")).use(Device::journal)
 
         val report = Report("journal.open", Cause.Failure("store.failed", CANNOT_OPEN))
         assertEquals(JournalRead(room = null, Turn(changed = emptyList(), more = emptyList(), orders = emptyList(), reports = listOf(report))), shut)
