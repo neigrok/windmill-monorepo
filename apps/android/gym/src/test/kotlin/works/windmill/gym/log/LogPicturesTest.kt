@@ -54,7 +54,7 @@ class LogPicturesTest {
         log("bengali", bengali, unsent("upper")),
         log("text-200", largeText, unsent("upper")),
         log("small", small, unsent("upper")),
-        log("on-its-side", onItsSide, unsent("upper")),
+        log("on-its-side", onItsSide),
         log("wide", wide, unsent("upper")),
         log("empty", day, LogFake(ProgramFake(emptyList()), isEmpty = true)),
         log("unread", night, before = LogFake::lose),

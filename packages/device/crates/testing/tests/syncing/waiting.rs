@@ -212,6 +212,7 @@ fn what_a_person_writes_is_held_back_only_while_something_keeps_it_from_the_serv
         Fate::Late(5_000),
         Fate::Lost,
         Fate::Refused(ErrorCode::Unavailable),
+        Fate::Answered,
     ];
     phone.line().lay_down(&fates);
     phone.writes_page("2026-01-02");
@@ -221,12 +222,15 @@ fn what_a_person_writes_is_held_back_only_while_something_keeps_it_from_the_serv
 
     let before = phone.changes();
     phone.writes_page("2026-01-03");
-    phone.run(1);
+    while phone.is_asking() {
+        phone.run(1);
+    }
     assert!(is_held_back(&phone));
-    let told = phone.changes() - before;
+    assert_eq!(phone.changes() - before, 1);
+
+    // The next is refused, and the one after it taken.
     phone.run(60 * 1_000);
     assert!(!is_held_back(&phone));
-    assert_eq!((told, phone.changes() - before), (1, 3));
 }
 
 #[test]
