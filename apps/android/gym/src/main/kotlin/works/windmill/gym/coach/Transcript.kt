@@ -71,6 +71,15 @@ internal sealed interface TalkItem {
     data class MadeMovement(val answer: String, val made: Made.OfMovement) : TalkItem {
         override val key get() = "movement ${made.movement.id} of $answer"
     }
+
+    data class Proposed(val answer: String, val proposal: Proposal) : TalkItem {
+        override val key get() = "proposal ${proposal.id} of $answer"
+    }
+
+    // So many proposals of this answer are gone.
+    data class GoneProposals(val answer: String, val count: Int) : TalkItem {
+        override val key get() = "gone proposals of $answer"
+    }
 }
 
 // Reads a conversation into what is drawn of it. It knows what it drew before, so an answer that grows is read on from
@@ -140,9 +149,11 @@ internal class Transcript {
         return Seen(answer.text, blocks, arrivals).also { seen[answer.id] = it }
     }
 
-    // What Coach proposed is a card of its own, which comes with the review of a proposal.
+    // The proposals first, for they wait on the person.
     private fun made(answer: Message.Answer): List<TalkItem> {
         val routines = answer.made.filterIsInstance<Made.OfRoutine>()
+        val proposals = answer.made.filterIsInstance<Made.OfProposal>().map { TalkItem.Proposed(answer.id, it.proposal) }
+        val gone = answer.made.count { it == Made.GoneProposal }
         val others = answer.made.mapNotNull {
             when (it) {
                 is Made.OfNote -> TalkItem.SavedNote(answer.id, it.note)
@@ -151,7 +162,11 @@ internal class Transcript {
             }
         }
 
-        return listOfNotNull(TalkItem.Routines(answer.id, routines).takeIf { routines.isNotEmpty() }) + others
+        return proposals +
+            listOfNotNull(
+                TalkItem.GoneProposals(answer.id, gone).takeIf { gone > 0 },
+                TalkItem.Routines(answer.id, routines).takeIf { routines.isNotEmpty() },
+            ) + others
     }
 }
 
@@ -170,13 +185,21 @@ internal fun TalkItem.gap(before: TalkItem?): Dp = when (this) {
         is TalkItem.Routines,
         is TalkItem.SavedNote,
         is TalkItem.MadeMovement,
+        is TalkItem.Proposed,
+        is TalkItem.GoneProposals,
         -> Space.side
     }
     is TalkItem.Written -> if (before is TalkItem.Written) block.gap(before.block) else Space.side
     is TalkItem.Selectable -> Space.side
     is TalkItem.Stands -> if (before is TalkItem.Written || before is TalkItem.Selectable) Space.line else Space.side
     is TalkItem.Foot -> 0.dp
-    is TalkItem.NeedsAccount, is TalkItem.Routines, is TalkItem.SavedNote, is TalkItem.MadeMovement -> Space.close
+    is TalkItem.NeedsAccount,
+    is TalkItem.Routines,
+    is TalkItem.SavedNote,
+    is TalkItem.MadeMovement,
+    is TalkItem.GoneProposals,
+    -> Space.close
+    is TalkItem.Proposed -> if (before is TalkItem.Proposed) Space.line else Space.close
 }
 
 // Of one block under another in the same answer.

@@ -12,6 +12,7 @@ pub mod own_rows;
 pub mod picture;
 pub mod proposals;
 pub mod records;
+pub mod refused_change;
 pub mod rest;
 pub mod routine_save;
 pub mod routines;

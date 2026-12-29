@@ -1,7 +1,7 @@
 # Android observability
 
 What the Windmill app for Android tells us of itself, by the rule of [android.md](foundation/android.md) D-22: what fails,
-and never what a person wrote. The app has no events yet; each step of android.md §12 adds its own here.
+and never what a person wrote. Its events are at the end; each step of android.md §12 adds its own.
 
 ## Where it goes
 
@@ -57,3 +57,38 @@ such number, and for a trace or a fraction that two starts share.
 Kotlin's names are shortened by the shrinker, and the library's are stripped. The map
 (`app/build/outputs/mapping`) and the library's symbols (`app/build/outputs/native-debug-symbols`) are kept with each
 build that goes out; `check-app.sh` holds that the symbols are those of the library.
+
+## Events
+
+What people do goes to our own `POST /v1/events`, which hands it on to Amplitude; the app holds no key of Amplitude's.
+Each event has an id, a name, the phone's time, the app's version, build and release, and the environment. A property is a
+word of the library's own list or a number (`device_android/src/events.rs`), so a text has no way in.
+
+| Event | Properties | When |
+|---|---|---|
+| `auth_restore` | outcome: anonymous, signed_in, paused, failed | the app starts |
+| `auth_code_requested` | method | a code is asked for |
+| `auth_code_sent` | method; outcome: ok, failed | the server answered, or did not |
+| `auth_sign_in_started` | method | a code was typed |
+| `auth_signed_in` | method; outcome: ok, failed, cancelled | all three rooms are the account's, or it came to nothing |
+| `room_adoption_answered` | room; action: add, discard | the question at a sign-in is answered, once for each room it named |
+| `auth_signed_out` | outcome: refused | a store or the phone's file held a sign-out up |
+| `client_update_required` | trigger; state, with status 426; action: update, keep; outcome: failed | the page about a newer app |
+| `first_run_screen_viewed` | screen | a screen of the account is shown |
+| `first_run_choice` | screen; action | something is chosen there |
+| `api_request_failed` | method, route, operation, failure_kind, status, duration_ms | a door of the account did not do what was asked |
+| `client_error` | operation, failure_kind | the phone could not keep what an account needs |
+
+**Signed out and signed in are never joined.** `privacy.html` says so for Android, so this differs from the iPhone, which has
+one id for both. Events made signed out go under one random id and without a credential. Those of a person go under another,
+drawn at each sign-in and forgotten with the sign-out, so two people on one phone are not joined either. No batch holds
+both kinds, and a batch of one goes at least half a minute after a batch of the other. What a person had not sent as they
+leave is dropped, in the same write that forgets them.
+
+**A sign-out that went well is not told,** since the only id left to tell it under is the signed-out one, and that would put
+a person's leaving beside it. The iPhone's `auth_signed_out` with outcome `ok` has no counterpart here for that reason.
+
+The phone keeps 500 events and sends 50 at a time, every half minute while the app is in front and once as it goes behind.
+They stand in `phone.db` under a beginning of their own. Where that file does not open there are no events, and nothing else
+goes without. Three reports tell of the way itself: `events.full`, `events.not_delivered` where our service failed, once
+until it takes a batch again, and `events.rejected` where it took a batch without some of its events.

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use device_kit::acts::Held;
+use device_kit::refusals::Refusals;
 use product_gym::movement::Seeds;
 use product_gym::reads::program::LastTrainings;
 use product_gym::routine::Routine;
@@ -14,7 +15,9 @@ use crate::catalogue::{Catalogue, FormerNames};
 use crate::errors::{ReadError, Unreadable};
 use crate::history::logbook::Logbook;
 use crate::records::{GymScope, HeldGym};
+use crate::refused_change::RefusedChange;
 use crate::routines::{ListedRoutine, Program};
+use crate::workout::discards::Discards;
 use crate::workout::log::HeldLog;
 use crate::workout::open::OpenWorkout;
 
@@ -24,6 +27,7 @@ pub struct GymPicture {
     program: Program,
     workout: Result<Option<OpenWorkout>, Unreadable>,
     logbook: Result<Logbook, Unreadable>,
+    refused: Option<RefusedChange>,
     is_whole: bool,
 }
 
@@ -38,6 +42,9 @@ impl GymPicture {
         let former_names = FormerNames::read(store)?;
         let catalogue = Catalogue::shown(gym.drawn(), seeds, &former_names)?;
         let is_whole = GymScope::new()?.is_whole(store)?;
+        let refusals = Refusals::read(store, GymScope::PRODUCT)?;
+        let refused = RefusedChange::newest(&refusals, &Discards::read(store)?, &catalogue);
+
         let (workout, logbook) = match HeldLog::shown(&gym, now) {
             Ok(log) => {
                 let workouts: Arc<[NotedWorkout]> = log.workouts().into();
@@ -57,6 +64,7 @@ impl GymPicture {
             program: Program::shown(gym.drawn(), catalogue)?,
             workout,
             logbook,
+            refused,
             is_whole,
         })
     }
@@ -69,6 +77,11 @@ impl GymPicture {
     // Whether all the person keeps in the gym is here. Until it is, a program without routines is not known to have none.
     pub fn is_whole(&self) -> bool {
         self.is_whole
+    }
+
+    // What the account did not take, and nobody has closed.
+    pub fn refused(&self) -> Option<&RefusedChange> {
+        self.refused.as_ref()
     }
 
     pub fn program(&self) -> &Program {

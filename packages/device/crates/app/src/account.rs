@@ -1,11 +1,12 @@
 use std::sync::PoisonError;
 
 use device_account::account_desk::{AccountDesk, Standstill};
-use device_account::phone_stores::PhoneStores;
+use device_account::phone_stores::{PhoneStores, SignedIn};
 use sync_core::id::{AccountId, ProductName};
 use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
 use sync_replica::sender::server_answer::ServerAnswer;
+use sync_replica_sqlite::entropy::SystemEntropy;
 
 use crate::device::Device;
 use crate::door::Unanswered;
@@ -107,6 +108,33 @@ impl Device {
         })
     }
 
+    // Who is signed in, or none where a store does not say.
+    pub fn signed_in(&self) -> (Option<SignedIn>, Turn) {
+        let call = CallName::new("account.signed_in");
+        let opened = || {
+            Ok((
+                self.roadmap.held_open()?,
+                self.journal.held_open()?,
+                self.gym.held_open()?,
+                self.phone.held_open()?,
+            ))
+        };
+        let (roadmap, journal, gym, phone) = match opened() {
+            Ok(opened) => opened,
+            Err(told) => return (None, told),
+        };
+
+        let read = self.entry.run(call, || {
+            let beside = vec![journal.store(), gym.store()];
+            PhoneStores::new(&self.app_version, &phone, roadmap.store(), beside).signed_in()
+        });
+        match read {
+            Ok(Ok(signed_in)) => (Some(signed_in), Turn::default()),
+            Ok(Err(error)) => (None, Unanswered::failed(call, &error).turn()),
+            Err(report) => (None, Turn::default().with_report(report)),
+        }
+    }
+
     // Says a thing to the desk and lets it go on. All three stores open first: one that does not is told of, and holds up the change and nothing else.
     fn change_account(
         &self,
@@ -148,11 +176,22 @@ impl Device {
             );
             say(&mut desk, &stores);
             let went_on = desk.go_on(&stores, credentials);
-            (went_on, desk.take_told())
+
+            // A phone whose change is over knows whose events come from now on. Where that cannot be kept, only they go wrong.
+            let seated = match &went_on {
+                Ok(Standstill::Rests) => stores
+                    .signed_in()
+                    .and_then(|signed_in| phone.events().seat(signed_in.account(), &SystemEntropy)),
+                Ok(_) | Err(_) => Ok(()),
+            };
+            (went_on, seated, desk.take_told())
         });
         let (progress, turn) = match went_on {
-            Ok((went_on, words)) => {
-                let told = words.into_iter().fold(Turn::default(), |turn, word| {
+            Ok((went_on, seated, words)) => {
+                let unseated = seated
+                    .err()
+                    .map(|error| Unanswered::failed(CallName::new("events.seat"), &error).turn());
+                let told = words.into_iter().fold(unseated.unwrap_or_default(), |turn, word| {
                     turn.with_report(Report::new(call, Cause::word(word)))
                 });
                 match went_on {

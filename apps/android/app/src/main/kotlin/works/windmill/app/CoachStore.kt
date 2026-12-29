@@ -5,9 +5,9 @@ import works.windmill.gym.coach.Conversation
 import works.windmill.gym.coach.Conversations
 import works.windmill.gym.coach.DecisionRefusal
 import works.windmill.gym.coach.KeptPicture
-import works.windmill.gym.coach.Note
 import works.windmill.gym.coach.NoteLength
 import works.windmill.gym.coach.NoteRefusal
+import works.windmill.gym.coach.Notes
 import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.Proposals
 import works.windmill.gym.coach.SentPicture
@@ -66,15 +66,7 @@ interface ProposalsMoment : Proposals {
     suspend fun decide(proposal: ProposalId, verdict: Verdict): GymEnd<DecisionRefusal>
 }
 
-interface NotesMoment {
-    // Whether every note is here. Until it is, nobody can say that there is none.
-    val isWhole: Boolean
-
-    // In the order they weigh with Coach.
-    val all: List<Note>
-    val most: Int
-    val hasRoom: Boolean
-
+interface NotesMoment : Notes {
     suspend fun newId(): String?
 
     // As its editor was left, over the note it was opened with, or none for a new one.

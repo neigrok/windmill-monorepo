@@ -53,8 +53,13 @@ import works.windmill.gym.coach.CoachOverWorkout
 import works.windmill.gym.coach.CoachPages
 import works.windmill.gym.coach.CoachPhotoPage
 import works.windmill.gym.coach.CoachPlace
+import works.windmill.gym.coach.CoachReviewPage
 import works.windmill.gym.coach.CoachTab
 import works.windmill.gym.coach.OverCoach
+import works.windmill.gym.coach.notes.CoachNotePage
+import works.windmill.gym.coach.notes.CoachNotesPage
+import works.windmill.gym.coach.proposal.ProposalReader
+import works.windmill.gym.coach.proposalRows
 import works.windmill.gym.log.LogAnswers
 import works.windmill.gym.log.LogBodyweightPage
 import works.windmill.gym.log.LogFormPage
@@ -66,6 +71,7 @@ import works.windmill.gym.log.LogWorkoutPage
 import works.windmill.gym.log.Logs
 import works.windmill.gym.log.OverTheLog
 import works.windmill.gym.log.WeighInButton
+import works.windmill.gym.log.logDates
 import works.windmill.gym.log.readLog
 import works.windmill.gym.routines.DeletionQuestion
 import works.windmill.gym.routines.EditorActs
@@ -96,13 +102,15 @@ import works.windmill.gym.workout.WorkoutPlace
 import works.windmill.gym.workout.Workouts
 
 // The program as it stands, and the work on it, which outlives the screen. Without `workouts` none can be started, and
-// without `logs` none that is over can be seen.
+// without `logs` none that is over can be seen. What the account `refused` is told until it is closed.
 class Gym(
     val program: Program,
     val work: ProgramWork,
     val workouts: Workouts? = null,
     val logs: Logs? = null,
     val coach: Coach? = null,
+    val refused: RefusedChange? = null,
+    val closeRefused: suspend () -> Boolean = { true },
 )
 
 // Coach's pages are built, and nothing sends a question yet. Step 25 of android.md §12 turns this one switch, and until
@@ -117,7 +125,7 @@ private enum class GymTab(@StringRes val title: Int, @DrawableRes val symbol: In
 
 private enum class GymPage {
     Tabs, LogWorkout, Bodyweight, Record, LogForm, Routine, Editor, Picker, Form, Rack, Sets, NextMovement, WorkoutForm, Receipt,
-    CoachOverWorkout, CoachHistory, CoachPhoto,
+    CoachOverWorkout, CoachHistory, CoachReview, CoachNotes, CoachNote, CoachPhoto,
 }
 
 // The places, and over them the pages of the log or a routine, its editor, the movements to choose from and a
@@ -151,7 +159,9 @@ fun GymRoom(
 
     val open = pages.open
     val snacks = remember { SnackbarHostState() }
-    val snackbar = @Composable { SnackbarPlace(snacks) }
+    val refusedLine = remember { SnackbarHostState() }
+    // What passes goes before what stands until it is closed.
+    val snackbar = @Composable { SnackbarPlace(if (snacks.currentSnackbarData != null) snacks else refusedLine) }
     val scope = rememberCoroutineScope()
 
     AnswersOf(gym, pages, snacks)
@@ -172,6 +182,8 @@ fun GymRoom(
     val front = workoutPages.open
     val start = workouts?.let { { routine: Routine -> it.work.start(routine.id) } }
     place?.let { WorkoutAnswers(it, snacks, onStarted = { if (pages.open.draft == null) pages.closeAll() }) }
+
+    RefusedLine(gym.refused, numbers(gym.work.store.limits), refusedLine, snacks, gym.closeRefused)
 
     LaunchedEffect(way) {
         val under = workouts?.open
@@ -206,7 +218,17 @@ fun GymRoom(
         coachPages.leaveWorkout()
         pages.openRoutine(id)
     }
-    val coach = gym.coach?.takeIf { hasCoach }?.let { CoachPlace(it, coachPages, snacks, snackbar, openMade.takeIf { open.draft == null }) }
+    val coach = gym.coach?.takeIf { hasCoach }?.let {
+        CoachPlace(
+            it,
+            coachPages,
+            snacks,
+            snackbar,
+            ProposalReader(gym.program, numbers(gym.work.store.limits), logDates(it.talks.today)),
+            isWorkoutOpen = workouts?.open != null,
+            openMade.takeIf { open.draft == null },
+        )
+    }
     val isOverWorkout = place?.isShown == true && coachPages.open.isOverWorkout
     LaunchedEffect(place?.isShown) { if (place?.isShown != true) coachPages.leaveWorkout() }
 
@@ -224,6 +246,9 @@ fun GymRoom(
         ) + place?.pagesOver.orEmpty() + listOfNotNull(
             GymPage.CoachOverWorkout.takeIf { coach != null && isOverWorkout },
             GymPage.CoachHistory.takeIf { coach?.open?.isHistory == true },
+            GymPage.CoachReview.takeIf { coach?.open?.review != null },
+            GymPage.CoachNotes.takeIf { coach?.open?.isNotes == true },
+            GymPage.CoachNote.takeIf { coach?.open?.note != null },
             GymPage.CoachPhoto.takeIf { coach?.open?.photo != null },
         ),
         onBack = {
@@ -254,7 +279,13 @@ fun GymRoom(
             ) { tab ->
                 when (tab) {
                     GymTab.Routines ->
-                        RoutineList(gym.program, onOpen = { pages.openRoutine(it.id) }, onDelete = gym.work::ask, onStart = start)
+                        RoutineList(
+                            gym.program,
+                            onOpen = { pages.openRoutine(it.id) },
+                            onDelete = gym.work::ask,
+                            onStart = start,
+                            above = coach?.let { proposalRows(it, isInSight = chosen == tab) }.orEmpty(),
+                        )
                     GymTab.Log -> log?.let { LogTab(it, logScroll) }
                     GymTab.Coach -> coach?.let { CoachTab(it, isInSight = chosen == tab && !isOverWorkout) }
                 }
@@ -329,6 +360,9 @@ fun GymRoom(
                 CoachOverWorkout(coach, place.workout, place.open.movement, place.work.store, numbers(gym.work.store.limits), isOverWorkout)
             }
             GymPage.CoachHistory -> coach?.let { CoachHistoryPage(it) }
+            GymPage.CoachReview -> coach?.let { CoachReviewPage(it) }
+            GymPage.CoachNotes -> coach?.let { CoachNotesPage(it) }
+            GymPage.CoachNote -> coach?.let { CoachNotePage(it) }
             GymPage.CoachPhoto -> coach?.let { CoachPhotoPage(it) }
         }
     }

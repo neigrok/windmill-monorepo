@@ -3,6 +3,7 @@ package works.windmill.gym
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -69,6 +71,16 @@ class GymRoomTest {
     private val work by lazy { ProgramWork(store, CoroutineScope(Dispatchers.Main + SupervisorJob())) }
     private var isRead by mutableStateOf(true)
 
+    // What the account did not take, the newest first.
+    private val refused = mutableStateListOf<RefusedChange>()
+    private var closes = true
+
+    private fun close(): Boolean {
+        if (closes) refused.removeAt(0)
+
+        return closes
+    }
+
     @Before
     fun `the empty activity is known`() {
         val app = RuntimeEnvironment.getApplication()
@@ -80,7 +92,10 @@ class GymRoomTest {
         runAndroidComposeUiTest<ComponentActivity> {
             val restoration = StateRestorationTester(this)
             restoration.setContent {
-                WindmillTheme(Palette.Gym) { GymRoom(menu = {}, Gym(store.program, work).takeIf { isRead }) }
+                WindmillTheme(Palette.Gym) { 
+                    val gym = Gym(store.program, work, refused = refused.firstOrNull(), closeRefused = ::close)
+                    GymRoom(menu = {}, gym.takeIf { isRead })
+                }
             }
             waitForIdle()
             steps(restoration)
@@ -123,6 +138,99 @@ class GymRoomTest {
 
             goBack()
             onNodeWithText("Legs").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `what the account did not take is told on every page until each is closed, where no routine is left too`() {
+        store = ProgramFake(emptyList())
+        refused += listOf(RefusedChange("3", WhyRefused.Gone), RefusedChange("2", WhyRefused.Gone), RefusedChange("1", WhyRefused.Full(100)))
+        inRoom {
+            mainClock.advanceTimeBy(60_000)
+            onNodeWithText("This is no longer available.").assertIsDisplayed()
+            tap("The log")
+            onNodeWithText("This is no longer available.").assertIsDisplayed()
+            goBack()
+            tapSymbol("New routine")
+            onNodeWithText("This is no longer available.").assertIsDisplayed()
+
+            tapSymbol("Dismiss")
+            assertEquals(listOf("2", "1"), refused.map { it.id })
+            onNodeWithText("This is no longer available.").assertIsDisplayed()
+
+            tapSymbol("Dismiss")
+            onNodeWithText("There is room for 100. Remove one before adding another.").assertIsDisplayed()
+
+            tapSymbol("Dismiss")
+            assertEquals(emptyList<RefusedChange>(), refused.toList())
+            onAllNodesWithContentDescription("Dismiss").assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun `every reason has its words`() {
+        val reasons = mapOf(
+            WhyRefused.ChangedElsewhere to "This changed elsewhere. Review the latest version.",
+            WhyRefused.Gone to "This is no longer available.",
+            WhyRefused.ThereAlready to "This change already exists.",
+            WhyRefused.Full(100) to "There is room for 100. Remove one before adding another.",
+            WhyRefused.WeighInAhead to "Choose today or an earlier day.",
+            WhyRefused.WorkoutFinished to "This workout has already finished.",
+            WhyRefused.WorkoutOpen to "Finish the open workout first.",
+            WhyRefused.WorkoutOverlap to "This workout overlaps another workout.",
+            WhyRefused.WorkoutChanged to "This workout changed elsewhere. Review the latest version.",
+            WhyRefused.WorkoutUndated to "Check the workout's start and finish times.",
+            WhyRefused.MovementGone to "This movement is no longer available.",
+            WhyRefused.MovementLogged to "That movement already has a logged set.",
+            WhyRefused.ProposalSettled to "This proposal has already been answered.",
+            WhyRefused.ProposalOutdated to "This suggestion is out of date. Nothing was applied.",
+            WhyRefused.Other to "Gym could not accept this change. Try again.",
+        )
+        assertEquals(WhyRefused::class.java.declaredClasses.map { it.simpleName }.toSet(), reasons.keys.map { it.javaClass.simpleName }.toSet())
+        inRoom {
+            for ((why, words) in reasons) {
+                refused.clear()
+                refused += RefusedChange("$why", why)
+                waitForIdle()
+                onNodeWithText(words).assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    fun `a line that could not be closed says so and stands again`() {
+        closes = false
+        refused += RefusedChange("1", WhyRefused.ChangedElsewhere)
+        inRoom {
+            tapSymbol("Dismiss")
+            onNodeWithText("Gym could not dismiss this message. Try again.").assertIsDisplayed()
+
+            mainClock.advanceTimeBy(11_000)
+            waitForIdle()
+            onNodeWithText("This changed elsewhere. Review the latest version.").assertIsDisplayed()
+
+            closes = true
+            tapSymbol("Dismiss")
+            assertEquals(emptyList<RefusedChange>(), refused.toList())
+        }
+    }
+
+    @Test
+    fun `a message that passes stands before the line, which is there again after it`() {
+        refused += RefusedChange("1", WhyRefused.WorkoutOpen)
+        inRoom {
+            store.answers = Kept.Refused(Refusal.ChangedElsewhere)
+            editLegs()
+            onNode(field("Routine name")).performTextReplacement("Longer legs")
+            waitForIdle()
+            onNodeWithText("Save").performClick()
+            mainClock.advanceTimeBy(500)
+            onNodeWithText("This changed elsewhere. Review the latest version.").assertIsDisplayed()
+            onNodeWithText("Finish the open workout first.").assertDoesNotExist()
+
+            mainClock.advanceTimeBy(11_000)
+            waitForIdle()
+            onNodeWithText("Finish the open workout first.").assertIsDisplayed()
         }
     }
 

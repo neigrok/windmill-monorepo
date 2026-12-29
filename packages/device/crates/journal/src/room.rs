@@ -28,7 +28,7 @@ pub struct Room {
     pages: Vec<Page>,
     first_run: FirstRun,
     reach: Reach,
-    holds_refused: bool,
+    refused_days: Vec<Day>,
 }
 
 impl Room {
@@ -37,7 +37,7 @@ impl Room {
             pages,
             first_run,
             reach,
-            holds_refused: false,
+            refused_days: vec![],
         }
     }
 
@@ -48,14 +48,14 @@ impl Room {
             self.pages.retain(|page| page.day() != save.day());
             self.pages.push(joined);
         }
-        self.holds_refused = !saves.is_empty();
+        self.refused_days = saves.iter().map(RefusedSave::day).collect();
 
         self
     }
 
-    // Whether it shows words that the account did not take, so this phone alone keeps them.
-    pub fn holds_refused(&self) -> bool {
-        self.holds_refused
+    // The days with words that the account did not take, so this phone alone keeps them.
+    pub fn refused_days(&self) -> &[Day] {
+        &self.refused_days
     }
 
     pub fn page(&self, day: Day) -> Page {

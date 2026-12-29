@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import works.windmill.core.AppEvent
 import works.windmill.system.Credential
 import works.windmill.system.Network
 import works.windmill.system.ServiceAnswer
@@ -31,13 +32,13 @@ class AccountDoorsTest {
     }
 
     private suspend fun typed(status: Int?, body: String = "") =
-        said(AccountDoors(Server(status, body)).verifyCode("john@example.com", "123456"))
+        said(AccountDoors(Server(status, body)) { }.verifyCode("john@example.com", "123456"))
 
     @Test
     fun `a code is asked for, typed, and opens a session that can be ended`() = runBlocking {
         val opened = """{"user":{"id":"John Doe","email":"john@example.com","name":null},"session":"first-token"}"""
         val server = Server(200, opened)
-        val doors = AccountDoors(server)
+        val doors = AccountDoors(server) { }
 
         assertEquals(CodeRequest.Sent, doors.requestCode("john@example.com"))
         assertEquals("John Doe  john@example.com first-token", said(doors.verifyCode("john@example.com", "123456")))
@@ -52,7 +53,7 @@ class AccountDoorsTest {
 
     @Test
     fun `each refusal has its kind, and what is no answer of the server's is none`() = runBlocking {
-        val requested = listOf(400, 429, 426, 503, null).map { AccountDoors(Server(it)).requestCode("john@example.com") }
+        val requested = listOf(400, 429, 426, 503, null).map { AccountDoors(Server(it)) { }.requestCode("john@example.com") }
         val refusals = listOf(
             DoorRefusal.UnfinishedAddress,
             DoorRefusal.TooManyCodes,
@@ -69,8 +70,27 @@ class AccountDoorsTest {
     }
 
     @Test
+    fun `each door tells what came of it, and never of whom`() = runBlocking {
+        val told = mutableListOf<AppEvent>()
+        val doors = AccountDoors(Server(429), told::add)
+        doors.requestCode("john@example.com")
+        doors.verifyCode("john@example.com", "123456")
+
+        val names = told.map { if (it is AppEvent.ApiRequestFailed) "${it.operation} ${it.failure} ${it.status}" else it.toString() }
+        val expected = listOf(
+            "AuthCodeRequested",
+            "REQUEST_CODE HTTP 429",
+            "AuthCodeSent(isSent=false)",
+            "AuthSignInStarted",
+            "VERIFY_CODE HTTP 429",
+            "AuthSignedIn(outcome=FAILED)",
+        )
+        assertEquals(expected, names.map { it.substringAfterLast('$').substringBefore('@') })
+    }
+
+    @Test
     fun `a session is over where the server ended it or knows it no more`() = runBlocking {
-        val over = listOf(204, 401, 500, null).map { AccountDoors(Server(it)).end(Credential("first-token")) }
+        val over = listOf(204, 401, 500, null).map { AccountDoors(Server(it)) { }.end(Credential("first-token")) }
         assertEquals(listOf(true, true, false, false), over)
     }
 }
