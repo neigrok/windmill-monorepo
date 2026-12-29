@@ -17,7 +17,7 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 module of screens takes `windmill.screens`, and one whose tests take pictures `windmill.pictures`.
 
 `drive/` holds the programs that run the app on a phone from the Mac, and the one that starts an emulator for them on
-GitHub's machines.
+GitHub's machines. Their pictures lie in `build/drive`, and at every FAIL one of that moment with the phone's log beside it.
 
 ## What a build needs
 

@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, installProbe, open, OPTIONS, phone, picture, say as tell, screen, within } from './phone.mjs';
+import { allHolds, APP, installProbe, open, OPTIONS, phone, picture, pictures, say, screen, within } from './phone.mjs';
 
 const ROADMAP = 'Big plan';
 const STEP = 'Small task';
@@ -22,7 +22,6 @@ const OUTER = 'Whole house';
 const OPENER = 'All of it';
 
 const { values: asked } = parseArgs({ options: OPTIONS });
-const pictures = join(import.meta.dirname, '../build/drive');
 
 const find = (words) => screen().find((part) => part.said === words);
 const shows = async (words) => (await within(10_000, () => find(words))) !== null;
@@ -35,12 +34,6 @@ async function keepPicture(name) {
   await sleep(1_000);
   taken += 1;
   writeFileSync(join(pictures, `roadmap-${taken}-${name}.png`), picture());
-}
-
-// What went wrong is seen best at once.
-async function say(isSo, text) {
-  tell(isSo, text);
-  if (!isSo) await keepPicture('wrong');
 }
 
 async function tap(words) {
@@ -62,7 +55,7 @@ async function makeRoadmap() {
   await tap('Skip');
   await shows('Where to start?');
   await tap('Roadmap');
-  await say(await shows('No roadmaps yet'), 'a room that nobody has used says so');
+  say(await shows('No roadmaps yet'), 'a room that nobody has used says so');
   await keepPicture('no-roadmaps');
 
   await tap('New roadmap');
@@ -70,7 +63,7 @@ async function makeRoadmap() {
   await name(ROADMAP);
   await keepPicture('new-roadmap');
   await tap('Create');
-  await say(await holds('0 of 1 done'), 'a roadmap opens on its Board once it is made, with a first step');
+  say(await holds('0 of 1 done'), 'a roadmap opens on its Board once it is made, with a first step');
   await keepPicture('board');
 }
 
@@ -81,7 +74,7 @@ async function addStep() {
   await name(STEP);
   await keepPicture('new-step');
   await tap('Create');
-  await say((await holds('0 of 2 done')) && (await shows(STEP)), 'a step stands on the Board once it is made');
+  say((await holds('0 of 2 done')) && (await shows(STEP)), 'a step stands on the Board once it is made');
   await keepPicture('step-made');
 }
 
@@ -91,60 +84,60 @@ async function lookAtGraph() {
   const said = () => screen().filter((part) => part.said.startsWith(`${STEP}, Up next, `)).length;
 
   await tap('Graph');
-  await say((await holds('Graph, 0 of 2 done.')) && (await within(10_000, () => said() === 1)) !== null, 'the Graph shows the steps of the Board');
+  say((await holds('Graph, 0 of 2 done.')) && (await within(10_000, () => said() === 1)) !== null, 'the Graph shows the steps of the Board');
   await keepPicture('graph');
 
   const step = screen().find((part) => part.said.startsWith(`${STEP}, `));
   phone(`input tap ${step.x} ${step.y}`);
-  await say((await within(10_000, () => said() === 2)) !== null, 'a step is selected at a tap, and stands at the foot');
+  say((await within(10_000, () => said() === 2)) !== null, 'a step is selected at a tap, and stands at the foot');
   await keepPicture('graph-selected');
 
   const foot = screen().filter((part) => part.said.startsWith(`${STEP}, `)).sort((one, other) => other.y - one.y)[0];
   phone(`input tap ${foot.x} ${foot.y}`);
-  await say(await shows('Complete'), 'the foot opens the page of the step');
+  say(await shows('Complete'), 'the foot opens the page of the step');
   phone('input keyevent BACK');
-  await say((await within(10_000, () => said() === 2)) !== null, 'and Back leads to the Graph, where it is still selected');
+  say((await within(10_000, () => said() === 2)) !== null, 'and Back leads to the Graph, where it is still selected');
 
   phone('input keyevent BACK');
-  await say((await within(10_000, () => said() === 1)) !== null && (await shows('Show Board')), 'Back lets go of it and stays on the Graph');
+  say((await within(10_000, () => said() === 1)) !== null && (await shows('Show Board')), 'Back lets go of it and stays on the Graph');
 
   phone(`input swipe ${step.x} ${step.y} ${step.x} ${step.y + 200} 100`);
   await keepPicture('graph-moved');
   await tap('Show Board');
-  await say(await shows(STEP), 'and the Board is a tap away');
+  say(await shows(STEP), 'and the Board is a tap away');
 }
 
 // Android ends the app without a word to it, so the note is only there again if it was kept while it was written.
 async function writeNote() {
   console.log('\nA note, and the end of the app');
   await tap(STEP);
-  await say(await shows('Complete'), 'a tap on a step opens its page');
+  say(await shows('Complete'), 'a tap on a step opens its page');
   await keepPicture('step');
 
   await tap('New subtask');
   await name(NOTE);
   await tap('Make this a note');
-  await say((await shows(NOTE)) && (await shows('Save')), 'what is written becomes the note of the step');
+  say((await shows(NOTE)) && (await shows('Save')), 'what is written becomes the note of the step');
   await sleep(3_000);
   phone(`am force-stop ${APP}`);
   await openApp();
   await tap(STEP);
-  await say((await shows(NOTE)) && (await shows('Save')), 'and is there after the end of the app, still to be saved');
+  say((await shows(NOTE)) && (await shows('Save')), 'and is there after the end of the app, still to be saved');
   await keepPicture('note-unsaved');
 
   await tap('Save');
-  await say((await shows('Complete')) && (await shows(NOTE)), 'and stands on the page once it is saved');
+  say((await shows('Complete')) && (await shows(NOTE)), 'and stands on the page once it is saved');
   await keepPicture('note-saved');
 }
 
 async function completeStep() {
   console.log('\nDone');
   await tap('Complete');
-  await say(await shows('Reset'), 'a step that is ticked off can be taken back at once');
+  say(await shows('Reset'), 'a step that is ticked off can be taken back at once');
   await sleep(3_000);
   phone('input keyevent KEYCODE_BACK');
-  await say(await holds('1 of 2 done'), 'and is counted on the Board');
-  await say((await within(10_000, () => !find(STEP))) !== null, 'and goes from what can be done next');
+  say(await holds('1 of 2 done'), 'and is counted on the Board');
+  say((await within(10_000, () => !find(STEP))) !== null, 'and goes from what can be done next');
   await keepPicture('step-done');
 }
 
@@ -152,11 +145,11 @@ async function openAgain() {
   console.log('\nOpened again');
   phone(`am force-stop ${APP}`);
   await openApp();
-  await say((await holds(ROADMAP)) && (await holds('1 of 2 done')), 'the app opens on the roadmap, as far as it was');
+  say((await holds(ROADMAP)) && (await holds('1 of 2 done')), 'the app opens on the roadmap, as far as it was');
   await keepPicture('opened-again');
 
   await tap('Done');
-  await say(await shows(STEP), 'and the step is among those that are done');
+  say(await shows(STEP), 'and the step is among those that are done');
   await keepPicture('done');
 }
 
@@ -184,16 +177,16 @@ async function goInside() {
   await tap('Open the menu');
   await tap('Edit details');
   await tap('Roadmap');
-  await say((await shows(OUTER)) && (await shows('This roadmap')), 'the roadmaps that a step may open are listed, and its own says why it is not one');
+  say((await shows(OUTER)) && (await shows('This roadmap')), 'the roadmaps that a step may open are listed, and its own says why it is not one');
   await keepPicture('attach');
   await tap(ROADMAP);
   await shows('Details');
   phone('input keyevent BACK');
-  await say((await shows('Open roadmap')) && (await shows('1 of 2 done')), 'the step says how far the roadmap has come that it opens');
+  say((await shows('Open roadmap')) && (await shows('1 of 2 done')), 'the step says how far the roadmap has come that it opens');
   await keepPicture('opens-a-roadmap');
 
   await tap('Open roadmap');
-  await say((await shows(ROADMAP)) && (await shows('Graph')), 'and leads into it');
+  say((await shows(ROADMAP)) && (await shows('Graph')), 'and leads into it');
   await keepPicture('inside');
 
   phone('input keyevent HOME');
@@ -202,12 +195,12 @@ async function goInside() {
     return !phone(`pidof ${APP} || true`);
   });
   await openApp();
-  await say(ended !== null && (await shows(ROADMAP)) && (await shows('Graph')), 'where the app stands again after Android has ended it');
+  say(ended !== null && (await shows(ROADMAP)) && (await shows('Graph')), 'where the app stands again after Android has ended it');
 
   phone('input keyevent BACK');
-  await say((await shows('Open roadmap')) && (await shows(OPENER)), 'Back leads to the page of the step');
+  say((await shows('Open roadmap')) && (await shows(OPENER)), 'Back leads to the page of the step');
   phone('input keyevent BACK');
-  await say((await shows(OUTER)) && (await shows('Graph')), 'and then to the roadmap it stands in');
+  say((await shows(OUTER)) && (await shows('Graph')), 'and then to the roadmap it stands in');
   await keepPicture('outside-again');
 }
 
@@ -225,11 +218,10 @@ try {
   await openAgain();
   await goInside();
 } catch (error) {
-  await keepPicture('where-it-ended');
-  await say(false, error.message);
+  say(false, error.message);
 }
 
 const crashes = phone('logcat -b crash -d -v raw');
 const whole = !crashes.includes(APP);
-await say(whole, `the app has not crashed on the way${whole ? '' : `:\n${crashes}`}`);
+say(whole, `the app has not crashed on the way${whole ? '' : `:\n${crashes}`}`);
 process.exit(allHolds() ? 0 : 1);

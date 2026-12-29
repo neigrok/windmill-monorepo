@@ -1,56 +1,57 @@
 package works.windmill.journal
 
-import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-// The waits are those that emulators of the three versions showed.
+// How the keyboard of a turned phone comes and goes is what emulators of Android 11 and 14 showed.
 class KeyboardTest {
-    private val up = Keyboard(isUp = true, isInFront = true)
-    private val down = Keyboard(isUp = false, isInFront = true)
-    private val upBehind = Keyboard(isUp = true, isInFront = false)
-    private val downBehind = Keyboard(isUp = false, isInFront = false)
+    private val rising = Keyboard(isUp = true, isGliding = true, isInFront = true)
+    private val up = Keyboard(isUp = true, isGliding = false, isInFront = true)
+    private val falling = Keyboard(isUp = false, isGliding = true, isInFront = true)
+    private val down = Keyboard(isUp = false, isGliding = false, isInFront = true)
+    private val upBehind = Keyboard(isUp = true, isGliding = false, isInFront = false)
+    private val fallingBehind = Keyboard(isUp = false, isGliding = true, isInFront = false)
+    private val downBehind = Keyboard(isUp = false, isGliding = false, isInFront = false)
 
-    private fun timesLowered(vararg seen: Pair<Keyboard, Int>): Int {
+    private fun timesLowered(vararg seen: Keyboard): Int {
         var lowered = 0
-        runTest {
-            val keyboards = flow {
-                for ((keyboard, milliseconds) in seen) {
-                    emit(keyboard)
-                    delay(milliseconds.milliseconds)
-                }
-            }
-            Keyboard.watch(keyboards) { lowered += 1 }
-        }
+        runTest { Keyboard.watch(flowOf(*seen)) { lowered += 1 } }
         return lowered
     }
 
     @Test
-    fun `a keyboard that leaves from under the page was lowered by a person`() {
-        assertEquals(1, timesLowered(down to 700, up to 5_000, down to 5_000))
+    fun `a keyboard that glides away from under the page was lowered by a person`() {
+        assertEquals(1, timesLowered(down, rising, up, falling, down))
     }
 
     @Test
-    fun `while a phone is turned it may drop and rise again, and nobody lowered it`() {
-        val android11 = timesLowered(downBehind to 180, down to 456, up to 78, down to 130, up to 5_000)
-        val android14 = timesLowered(upBehind to 528, up to 186, down to 441, up to 5_000)
+    fun `while a phone is turned Android takes it at one stroke and gives it back, and nobody lowered it`() {
+        val android11 = timesLowered(downBehind, down, rising, up, down, rising, up)
+        val android14 = timesLowered(upBehind, up, down, rising, up)
 
         assertEquals(listOf(0, 0), listOf(android11, android14))
     }
 
     @Test
-    fun `a person who goes to another app and comes back has not lowered it`() {
-        val android14 = timesLowered(up to 5_000, upBehind to 988, downBehind to 886, down to 473, up to 5_000)
-        val android17 = timesLowered(up to 5_000, upBehind to 1_731, downBehind to 68, down to 588, up to 5_000)
-
-        assertEquals(listOf(0, 0), listOf(android14, android17))
+    fun `one that is taken before it has risen was not lowered`() {
+        assertEquals(0, timesLowered(downBehind, down, rising, falling, down, rising, up))
     }
 
     @Test
-    fun `after another app it can be lowered as before`() {
-        assertEquals(1, timesLowered(up to 5_000, downBehind to 900, down to 500, up to 5_000, down to 5_000))
+    fun `a person who goes to another app and comes back has not lowered it`() {
+        val takenBehind = timesLowered(up, upBehind, fallingBehind, falling, down, rising, up)
+        val takenAsTheyComeBack = timesLowered(up, upBehind, falling, down, rising, up)
+
+        assertEquals(listOf(0, 0), listOf(takenBehind, takenAsTheyComeBack))
+    }
+
+    @Test
+    fun `after another app, or a new height of the keyboard, it can be lowered as before`() {
+        val afterAnotherApp = timesLowered(up, downBehind, down, rising, up, falling, down)
+        val asItGrows = timesLowered(up, rising, falling, down)
+
+        assertEquals(listOf(1, 1), listOf(afterAnotherApp, asItGrows))
     }
 }

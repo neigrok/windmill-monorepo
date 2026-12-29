@@ -220,6 +220,7 @@ fun JournalPage(
 @Composable
 private fun WritingEnds(writing: Writing, field: PageField) {
     val density = LocalDensity.current
+    val ime = WindowInsets.ime
     val target = WindowInsets.imeAnimationTarget
     val screen = LocalWindowInfo.current
 
@@ -228,8 +229,12 @@ private fun WritingEnds(writing: Writing, field: PageField) {
         field.rest()
     }
 
-    LaunchedEffect(writing, field, target, density, screen) {
-        val keyboards = snapshotFlow { Keyboard(target.getBottom(density) > 0, screen.isWindowFocused) }
+    LaunchedEffect(writing, field, ime, target, density, screen) {
+        val keyboards = snapshotFlow {
+            val height = target.getBottom(density)
+
+            Keyboard(isUp = height > 0, isGliding = ime.getBottom(density) != height, isInFront = screen.isWindowFocused)
+        }
         Keyboard.watch(keyboards, ::end)
     }
 

@@ -206,6 +206,10 @@ jobs:
         timeout-minutes: 15
         run: node drive/outside.mjs --built --abi x86_64
 
+      - name: Drive the probe
+        timeout-minutes: 10
+        run: node drive/probe.mjs --built --abi x86_64 --starts 5
+
       - name: Keep what it saw
         if: always()
         uses: actions/upload-artifact@v4
@@ -213,10 +217,6 @@ jobs:
           name: what-the-emulator-showed-${{ matrix.android }}
           path: apps/android/build/drive
           if-no-files-found: ignore
-
-      - name: Drive the probe
-        timeout-minutes: 10
-        run: node drive/probe.mjs --built --abi x86_64 --starts 5
 
       - name: Keep what the emulator said
         if: failure()

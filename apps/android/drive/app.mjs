@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, installProbe, OPTIONS, phone, picture, say, screen, within } from './phone.mjs';
+import { allHolds, APP, installProbe, OPTIONS, phone, picture, pictures, say, screen, within } from './phone.mjs';
 
 const GESTURES = 'com.android.internal.systemui.navbar.gestural';
 const BACK = 4;
@@ -28,7 +28,6 @@ const OWN_LANGUAGE = 33;
 const PREVIEW_OF_BACK = 34;
 
 const { values: asked } = parseArgs({ options: OPTIONS });
-const pictures = join(import.meta.dirname, '../build/drive');
 
 const size = () => phone('wm size').match(/(\d+)x(\d+)/).slice(1).map(Number);
 const find = (said, where = () => true) => screen().find((part) => part.said === said && where(part));
@@ -62,7 +61,7 @@ const press = (key) => phone(`input keyevent ${key}`);
 const inFront = () => new RegExp(`ResumedActivity.*${APP}/`).test(phone('dumpsys activity activities'));
 const openApp = () => phone(`am start -n ${APP}/.MainActivity`);
 
-// A finger in the middle of the left edge, and how far over the screen it goes, as a part of its width.
+// A finger at half the height, and how far from the left edge it is, as a part of the screen's width.
 const finger = (does, far) => {
   const [width, height] = size();
   phone(`input motionevent ${does} ${Math.max(1, Math.round(width * far))} ${Math.round(height / 2)}`);
@@ -73,6 +72,14 @@ const swipe = (...ends) => {
   phone(`input swipe ${places.join(' ')} 300`);
 };
 const swipeBack = () => swipe([0, 0.5], [0.5, 0.5]);
+
+// A page turns at a flick, or where it is let go past its half. A machine that halts for a moment makes a flick into a
+// finger that stood still, so this one goes past the half and needs no speed.
+const drawPageAway = () => {
+  finger('DOWN', 0.8);
+  for (const far of [0.6, 0.4, 0.2, 0.1]) finger('MOVE', far);
+  finger('UP', 0.1);
+};
 
 const icon = () => find('Windmill', ({ isField }) => !isField);
 
@@ -132,7 +139,7 @@ async function comeIn() {
 
   await tap('Next');
   say(await shows('Map what you’re learning.'), 'Next turns a page');
-  swipe([0.8, 0.5], [0.2, 0.5]);
+  drawPageAway();
   say(await shows('A page a night.'), 'and so does a finger');
   swipeBack();
   say((await shows('Map what you’re learning.')) && inFront(), 'the gesture of Back turns one back');
@@ -353,7 +360,6 @@ try {
   await lieOnItsSide();
   await standInWideWindow();
 } catch (error) {
-  await keepPicture('where-it-ended');
   say(false, error.message);
 } finally {
   phone('wm density reset');
