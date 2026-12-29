@@ -52,8 +52,8 @@ impl Device {
         self.to_not_taken(call, gym, workout, Ok(NotTakenAct::Discard))
     }
 
-    // The finished workouts that were refused only for another one that was open, each once.
-    pub fn send_not_taken(&self, gym: &Held<GymPicture>) -> Answer<Refused> {
+    // The first of the finished workouts that were refused only for another one that was open.
+    pub(crate) fn send_not_taken(&self, gym: &Held<GymPicture>) -> Answer<Refused> {
         let call = CallName::new("gym.send_not_taken");
 
         self.gym.act(call, self.gym_plan(gym), || Ok(GymAct::SendNotTaken))

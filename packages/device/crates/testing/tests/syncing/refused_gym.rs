@@ -1,3 +1,4 @@
+use device_app::gym::TypedRoutine;
 use device_app::turn::{End, Lane};
 use device_gym::refused_change::{RefusedChange, WhyRefused};
 use device_gym::workout::rack_set::RackSet;
@@ -48,56 +49,60 @@ fn why(phone: &WholePhone<'_>) -> Option<WhyRefused> {
     phone.gym().shown().refused().map(RefusedChange::why)
 }
 
+// The workout that was refused after it is told among those that were not taken, and does not take its place.
 #[test]
-fn a_set_logged_after_the_workout_was_finished_elsewhere_is_told_until_its_line_is_closed() {
+fn a_change_the_account_refused_is_told_in_a_line_until_a_person_closes_it() {
     let services = Services::new();
-    let folders = [Folder::new("set_first"), Folder::new("set_second")];
+    let folders = [Folder::new("line_first"), Folder::new("line_second")];
     let [mut first, mut second] = in_one_workout(&services, &folders);
+    let gym = second.gym();
+    let routine = gym.shown().program().routines().all()[0].clone();
+    let lines = routine.entries().to_vec();
+    let typed = TypedRoutine::new(routine.id().clone(), "Small day".to_owned(), lines);
+    let renamed = second.device.save_routine(&gym, typed.edited());
+    assert_eq!(renamed.end(), &End::Done(()));
     logs_squat(&mut second);
-    assert_eq!(why(&second), None);
 
+    let deleted = first.device.delete_routine(&first.gym(), routine.id().clone());
+    first.follow(deleted.turn().clone());
     first.finishes_workout();
     comes_back(&mut second);
-
     let shown = second.gym();
-    let refused = shown.shown().refused().unwrap();
-    let set = refused.set().unwrap();
-    assert_eq!(refused.why(), WhyRefused::WorkoutFinished);
-    assert_eq!(set.movement().unwrap().as_str(), "Back Squat");
-    assert_eq!((set.load().kg(), set.reps().count()), (100.0, 5));
-    assert_eq!(why(&first), None);
+    assert_eq!(why(&second), Some(WhyRefused::Gone));
+    assert_eq!(shown.shown().not_taken().all().len(), 1);
 
     let closed = second.device.close_refused_change(&shown);
     assert_eq!(closed.end(), &End::Done(()));
     second.follow(closed.turn().clone());
     assert_eq!(why(&second), None);
+    assert_eq!(second.gym().shown().not_taken().all().len(), 1);
 }
 
-// It is gone with all that was lifted in it, and the phone that is started again still says so, a line for each until it is closed.
+// The phone that is started again still holds what was lifted in it, among the workouts that were not taken and in no line.
 #[test]
-fn a_finished_workout_that_was_discarded_elsewhere_is_told_with_its_sets() {
+fn a_finished_workout_that_was_discarded_elsewhere_keeps_its_sets_until_a_person_gives_them_up() {
     let services = Services::new();
     let folders = [Folder::new("kept_first"), Folder::new("kept_second")];
     let [mut first, mut second] = in_one_workout(&services, &folders);
     let open = workout(&first);
     logs_squat(&mut second);
     second.finishes_workout();
-    discards(&mut first, open);
+    discards(&mut first, open.clone());
     comes_back(&mut second);
     drop(second);
 
     let mut second = WholePhone::new(&folders[1], &services);
     second.comes_to_the_front();
-    for lifted in [None, Some((100.0, 5))] {
-        let shown = second.gym();
-        let refused = shown.shown().refused().unwrap();
-        let set = refused.set().map(|set| (set.load().kg(), set.reps().count()));
-        assert_eq!((refused.why(), set), (WhyRefused::Gone, lifted));
+    let shown = second.gym();
+    let not_taken = shown.shown().not_taken().find(&open).unwrap();
+    let set = not_taken.held().sets()[0].set();
+    assert_eq!((set.load().kg(), set.reps().count()), (100.0, 5));
+    assert_eq!(why(&second), None);
 
-        let closed = second.device.close_refused_change(&shown);
-        assert_eq!(closed.end(), &End::Done(()));
-        second.follow(closed.turn().clone());
-    }
+    let given_up = second.device.discard_not_taken(&shown, open);
+    assert_eq!(given_up.end(), &End::Done(()));
+    second.follow(given_up.turn().clone());
+    assert_eq!(second.gym().shown().not_taken().all(), []);
     assert_eq!([why(&first), why(&second)], [None, None]);
 }
 

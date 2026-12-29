@@ -14,8 +14,9 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 use crate::catalogue::{Catalogue, FormerNames};
 use crate::errors::{ReadError, Refused, Unreadable};
 use crate::history::logbook::Logbook;
+use crate::history::unsent::UnsentWorkouts;
 use crate::not_taken::fix::WorkoutFix;
-use crate::not_taken::workouts::{NotTakenWorkout, NotTakenWorkouts, WhyNotTaken};
+use crate::not_taken::workouts::{GymBeside, NotTakenWorkout, NotTakenWorkouts, WhyNotTaken};
 use crate::records::{GymScope, HeldGym};
 use crate::refused_change::RefusedChange;
 use crate::routines::{ListedRoutine, Program};
@@ -46,7 +47,9 @@ impl GymPicture {
         let catalogue = Catalogue::shown(gym.drawn(), seeds, &former_names)?;
         let is_whole = GymScope::new()?.is_whole(store)?;
         let refusals = Refusals::read(store, GymScope::PRODUCT)?;
-        let refused = RefusedChange::newest(&refusals, &Discards::read(store)?, &catalogue);
+        let discards = Discards::read(store)?;
+        let program = Program::shown(gym.drawn(), catalogue)?;
+        let catalogue = program.catalogue();
 
         let (workout, logbook, not_taken) = match HeldLog::shown(&gym, now) {
             Ok(log) => {
@@ -56,9 +59,18 @@ impl GymPicture {
                     true => &workouts[..],
                     false => &[],
                 };
-                let open = OpenWorkout::read(store, &gym, &log, beside, &catalogue);
+                let open = OpenWorkout::read(store, &gym, &log, beside, catalogue);
                 let logbook = Logbook::shown(gym.drawn(), workouts, now, is_whole);
-                let not_taken = NotTakenWorkouts::read(store, &gym, &log, &catalogue)?;
+                let not_taken = NotTakenWorkouts::new(
+                    &refusals,
+                    &discards,
+                    &GymBeside {
+                        log: &log,
+                        routines: program.routines(),
+                        catalogue,
+                        is_whole,
+                    },
+                );
                 (ReadError::answered(open)?, logbook, not_taken)
             }
             // Beside a log that nobody can read, nobody can say what of it is missing.
@@ -69,14 +81,23 @@ impl GymPicture {
             ),
         };
 
+        let refused = RefusedChange::newest(&refusals, &discards, &not_taken, catalogue);
         Ok(GymPicture {
-            program: Program::shown(gym.drawn(), catalogue)?,
+            program,
             workout,
             logbook,
             refused,
             not_taken,
             is_whole,
         })
+    }
+
+    // With the sets of the open workout marked that something keeps on this phone.
+    pub fn with_unsent(self, unsent: UnsentWorkouts) -> GymPicture {
+        GymPicture {
+            workout: self.workout.map(|open| open.map(|open| open.with_unsent(unsent))),
+            ..self
+        }
     }
 
     // Whether no part of it is shut by a record that nobody can read.

@@ -291,6 +291,10 @@ impl NotTakenWorkouts {
         catalogue: &Catalogue,
     ) -> Result<NotTakenWorkouts, ReadError> {
         let refusals = Refusals::read(store, GymScope::PRODUCT)?;
+        if refusals.all().is_empty() {
+            return Ok(NotTakenWorkouts::default());
+        }
+
         let discards = Discards::read(store)?;
         let beside = GymBeside {
             log,
@@ -319,6 +323,10 @@ impl NotTakenWorkouts {
 
     pub fn find(&self, id: &WorkoutId) -> Option<&NotTakenWorkout> {
         self.0.iter().find(|not_taken| not_taken.id() == id)
+    }
+
+    pub fn count_going_by_themselves(&self) -> usize {
+        self.0.iter().filter(|not_taken| not_taken.goes_by_itself()).count()
     }
 
     // Whether a refusal is told as a part of one of them.
