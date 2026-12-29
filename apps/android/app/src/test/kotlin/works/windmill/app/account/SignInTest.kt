@@ -1,5 +1,10 @@
 package works.windmill.app.account
 
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
@@ -9,6 +14,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -18,6 +24,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
+import androidx.core.content.IntentCompat
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
@@ -34,13 +41,23 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowActivity
 import works.windmill.app.BrokenStores
+import works.windmill.app.GymKeeper
 import works.windmill.app.JournalKeeper
 import works.windmill.app.KeptJournal
+import works.windmill.app.LibraryRules
+import works.windmill.app.LibraryWorkoutRules
+import works.windmill.app.NothingOutside
 import works.windmill.app.Page
 import works.windmill.app.Pages
+import works.windmill.app.StoredCoach
+import works.windmill.app.StoredGym
 import works.windmill.app.StoredJournal
 import works.windmill.app.Windmill
+import works.windmill.app.libraryWeights
 import works.windmill.app.phoneDevice
 import works.windmill.app.remembersNothing
 import works.windmill.app.syncing.Driver
@@ -51,6 +68,9 @@ import works.windmill.core.AppEvent
 import works.windmill.core.Heard
 import works.windmill.core.StoreOnPhone
 import works.windmill.gym.GymRoom
+import works.windmill.gym.coach.field.TakenPhotoProvider
+import works.windmill.gym.coach.field.TypedPhoto
+import works.windmill.gym.coach.field.TypedQuestion
 import works.windmill.pictures.waitUntilSo
 import works.windmill.roadmap.RoadmapRoom
 import works.windmill.shell.Room
@@ -115,6 +135,7 @@ class SignInTest {
         val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, { }, scope)
         val signIn = SignInKeeper(AccountDoors(server, told::add), account, told::add, scope)
         val journal = JournalKeeper(StoredJournal(phone), scope) { 100 }
+        val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, NothingOutside, scope)
         val remembered = remembersNothing()
 
         // The services take the credential no more, for as long as it `isRefused`.
@@ -134,7 +155,8 @@ class SignInTest {
         app.activity.get().setContent {
             val keep = { app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep) }
             val journal = @Composable { menu: @Composable () -> Unit -> KeptJournal(app.journal, app.activity.get().window, keep, menu = menu) }
-            Windmill(pages, app.remembered, journal, { GymRoom(it) }, { RoadmapRoom(it) }, signIn = app.signIn)
+            val gym = @Composable { menu: @Composable () -> Unit -> GymRoom(menu, app.gym.gym, hasCoach = true) }
+            Windmill(pages, app.remembered, journal, gym, { RoadmapRoom(it) }, signIn = app.signIn, onLeft = app.gym::forgetQuestions)
         }
         waitUntilSo { app.account.progress != null }
 
@@ -306,6 +328,85 @@ class SignInTest {
             val choices = app.told.filterIsInstance<AppEvent.FirstRunChoice>().map { it.action }
             val expected = listOf(AccountAction.SIGN_OUT, AccountAction.CANCEL, AccountAction.SIGN_OUT, AccountAction.KEEP)
             assertEquals(expected, choices)
+        }
+
+    // In a new conversation with Coach, with the phone's camera open over the app.
+    private fun ComposeUiTest.typeAndAskForPhoto(app: App, pages: Pages): ShadowActivity.IntentForResult {
+        val phone = app.activity.get()
+        shadowOf(phone.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
+        // Android attaches it once, as the app starts, and it then holds the folder that app has. Here each test has one of its own.
+        val provider = phone.packageManager.resolveContentProvider("${phone.packageName}.taken-photos", PackageManager.GET_META_DATA)
+        TakenPhotoProvider().attachInfo(phone, checkNotNull(provider))
+
+        app.gym.look()
+        runOnIdle { pages.replaceAll(Page.InRoom(Room.Gym)) }
+        waitUntilSo { app.gym.gym != null }
+        tap("Coach")
+        waitUntilSo { onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        onNode(hasSetTextAction()).performTextReplacement("Big question")
+        waitForIdle()
+
+        onNode(hasContentDescription("Add photo")).performClick()
+        tap("Take photo")
+        val camera = shadowOf(phone).nextStartedActivityForResult
+        val address = checkNotNull(IntentCompat.getParcelableExtra(camera.intent, MediaStore.EXTRA_OUTPUT, Uri::class.java))
+        val photo = Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888)
+        checkNotNull(phone.contentResolver.openOutputStream(address)).use { photo.compress(Bitmap.CompressFormat.PNG, 100, it) }
+
+        return camera
+    }
+
+    private fun ComposeUiTest.takePhoto(app: App, camera: ShadowActivity.IntentForResult) {
+        shadowOf(app.activity.get()).receiveResult(camera.intent, Activity.RESULT_OK, null)
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.question(app: App): Pair<String, Boolean> {
+        waitUntilSo { onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        val question = checkNotNull(app.gym.gym?.coach).work.begunQuestion(null)
+        waitUntilSo { question?.stands == TypedQuestion.Stands.Here && question.photo !is TypedPhoto.Preparing }
+
+        return checkNotNull(question).words.text.toString() to (question.photo is TypedPhoto.Here)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `whoever stays finds the question they typed, and the photo they went to take for it`() =
+        played(Page.InRoom(Room.Gym)) { app, pages ->
+            signIn(app, pages)
+            val camera = typeAndAskForPhoto(app, pages)
+
+            runOnIdle { pages.open(Page.Account) }
+            tap("Sign out")
+            tap("Cancel")
+            waitUntilSo { app.account.progress == AccountProgress.Rests }
+            runOnIdle { pages.back() }
+            waitForIdle()
+            takePhoto(app, camera)
+
+            waitUntilSo { question(app).second }
+            assertEquals("Big question" to true, question(app))
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `whoever leaves takes along the question they typed and the photo they went to take for it`() =
+        played(Page.InRoom(Room.Gym)) { app, pages ->
+            signIn(app, pages)
+            val camera = typeAndAskForPhoto(app, pages)
+
+            runOnIdle { pages.open(Page.Account) }
+            tap("Sign out")
+            val confirmed = (hasText("Sign out") or hasText("Keep")) and hasClickAction() and hasAnyAncestor(isDialog())
+            waitUntilSo { onAllNodes(confirmed).fetchSemanticsNodes().isNotEmpty() }
+            onNode(confirmed).performClick()
+            waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+
+            runBlocking { app.gym.readAgain() }
+            runOnIdle { pages.replaceAll(Page.InRoom(Room.Gym)) }
+            tap("Coach")
+            takePhoto(app, camera)
+            assertEquals("" to false, question(app))
         }
 
     @Test

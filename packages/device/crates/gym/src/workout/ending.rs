@@ -7,6 +7,7 @@ use sync_core::id::RecordId;
 use sync_core::json::{Json, ObjectBuilder};
 
 use crate::errors::Refused;
+use crate::not_taken::copy::WorkoutCall;
 use crate::records::{GymScope, Instant};
 use crate::workout::log::HeldLog;
 use crate::workout::walk::Walk;
@@ -51,7 +52,7 @@ impl<'l> WorkoutEnding<'l> {
         let predicted = RecordWrite::update(GymScope::WORKOUT, self.record())
             .with_value("finishedAt", Instant::written(finish.at()))
             .with_value("closedBy", closed_by);
-        let draft = Draft::new().calling("gym.finish", args.object()).predicting(predicted);
+        let draft = Draft::new().calling(WorkoutCall::FINISH, args.object()).predicting(predicted);
         Ok(Some(draft))
     }
 

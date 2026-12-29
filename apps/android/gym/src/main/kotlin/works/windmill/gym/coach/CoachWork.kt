@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import works.windmill.gym.coach.field.TypedQuestion
 
 // What a person asks of the store, from the tap to its answer. It outlives the screen, and lives on the main thread.
 class CoachWork(private val store: TalkStore, private val scope: CoroutineScope) {
@@ -15,6 +16,7 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
     private var asked by mutableStateOf(emptyList<Act>())
     private var answers by mutableStateOf(emptyList<Answer>())
     private val turns = Mutex()
+    private val questions = mutableMapOf<String?, TypedQuestion>()
 
     // The first decision that has no answer yet.
     val decision: Act.Decide? get() = asked.firstNotNullOfOrNull { it as? Act.Decide }
@@ -23,6 +25,32 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
 
     // The oldest answer that no screen has taken yet.
     val answer: Answer? get() = answers.firstOrNull()
+
+    // The one of a conversation, or of the next that begins, the same for as long as the app lives. It suspends so that no
+    // drawing can begin one: what a drawing makes may be thrown away with it, and this stays.
+    suspend fun question(conversation: String?): TypedQuestion =
+        questions.getOrPut(conversation) { TypedQuestion(scope) { store.question(conversation) } }
+
+    fun toQuestion(conversation: String?, act: TypedQuestion.() -> Unit) {
+        scope.launch { question(conversation).act() }
+    }
+
+    // For a drawing: none until somebody has begun it.
+    fun begunQuestion(conversation: String?): TypedQuestion? = questions[conversation]
+
+    // Whoever typed them has left. What was kept of them stays with that person's gym, and is read again only there.
+    fun forgetQuestions() = questions.clear()
+
+    fun tooLongBy(question: TypedQuestion): Int = maxOf(0, question.words.text.toString().toByteArray().size - questionBytes)
+
+    val questionBytes: Int get() = store.questionBytes
+
+    // Whether Coach speaks first, asked once in the life of a room.
+    suspend fun offersSetup(): Boolean = store.offersSetup()
+
+    fun keepSetupAnswered() {
+        scope.launch { store.keepSetupAnswered() }
+    }
 
     fun delete(conversation: String) = ask(Act.Delete(conversation)) { act ->
         Answer.Deleted(act.conversation, isGone = store.delete(act.conversation))

@@ -33,7 +33,7 @@ import works.windmill.shell.YouPage
 
 // The whole app on the screen: each page in its own colours, as light as a person wants them, and the ways from one to
 // another. A `way` from outside the app leads into its room, and the room follows it to its end. Without a `signIn` the
-// phone's rooms are all there is.
+// phone's rooms are all there is. What a person who signs out leaves in the rooms goes by `onLeft`.
 @Composable
 fun Windmill(
     pages: Pages,
@@ -44,6 +44,7 @@ fun Windmill(
     way: Way? = null,
     signIn: SignInKeeper? = null,
     aiAnswers: AiAnswersKeeper? = null,
+    onLeft: () -> Unit = {},
 ) {
     val appearance = remembered.appearance
     AndroidWears(appearance)
@@ -59,6 +60,7 @@ fun Windmill(
         if (account?.hasLeft != true) return@LaunchedEffect
 
         remembered.left()
+        onLeft()
         pages.replaceAll(Page.WhereToStart)
         account.followLeaving()
     }

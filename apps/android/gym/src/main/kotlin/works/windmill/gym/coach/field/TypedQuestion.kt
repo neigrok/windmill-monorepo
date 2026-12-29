@@ -1,0 +1,171 @@
+package works.windmill.gym.coach.field
+
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import works.windmill.gym.coach.AskedPicture
+import works.windmill.gym.coach.KeptPicture
+
+// What is typed and chosen for Coach in one conversation, as it stood when its field was opened.
+interface QuestionField {
+    val text: String
+    val picture: KeptPicture?
+
+    // Whether it is kept now, in the place of all that was kept before. Nothing typed and no picture empties the field.
+    suspend fun keep(text: String, picture: AskedPicture?): Boolean
+}
+
+// What stands over the words of a question, and the picture that is kept with them. It is the person's own, so it is never
+// printed.
+sealed interface TypedPhoto {
+    val asked: AskedPicture?
+
+    data object None : TypedPhoto {
+        override val asked = null
+    }
+
+    // The one before it stays kept until this one is ready.
+    class Preparing(val before: TypedPhoto) : TypedPhoto {
+        override val asked get() = before.asked
+    }
+
+    // Without its bytes this phone has it no more.
+    class Here(override val asked: AskedPicture, val bytes: ByteArray?) : TypedPhoto
+}
+
+enum class QuestionFault { NotKept, NoPhoto, NoApp }
+
+// A question from its first letter until it is sent. It is kept as it is typed and outlives the screen, so what was on its
+// way as the screen went still comes to it, and to no other conversation. It lives on the main thread.
+@Stable
+class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend () -> QuestionField?) {
+    enum class Stands { Waiting, Unread, Here }
+
+    val words = TextFieldState()
+
+    var photo by mutableStateOf<TypedPhoto>(TypedPhoto.None)
+        private set
+    var stands by mutableStateOf(Stands.Waiting)
+        private set
+
+    // What went wrong last, until something goes well.
+    var fault by mutableStateOf<QuestionFault?>(null)
+        private set
+
+    private class Kept(val text: String, val photo: String?)
+
+    private var field: QuestionField? = null
+    private var kept = Kept(text = "", photo = null)
+    private val turns = Mutex()
+    private var opening: Job? = null
+
+    val isEmpty: Boolean get() = words.text.isBlank() && photo == TypedPhoto.None
+
+    fun readAgain() {
+        if (stands != Stands.Unread) return
+
+        stands = Stands.Waiting
+        opening = null
+        open()
+    }
+
+    // Read once, by whoever comes to it first.
+    private fun open(): Job = opening ?: read().also { opening = it }
+
+    private fun read() = scope.launch {
+        val opened = ask()
+        if (opened == null) {
+            stands = Stands.Unread
+            return@launch
+        }
+
+        field = opened
+        kept = Kept(opened.text, opened.picture?.id)
+        words.setTextAndPlaceCursorAtEnd(opened.text)
+        photo = opened.picture?.let { TypedPhoto.Here(AskedPicture.Kept(it.id), it.bytes) } ?: TypedPhoto.None
+        stands = Stands.Here
+    }
+
+    // Keeps every letter for as long as somebody looks, and the last ones after that.
+    suspend fun keepAsTyped() {
+        open().join()
+
+        try {
+            snapshotFlow { words.text.toString() }.collect { keep() }
+        } finally {
+            keep()
+        }
+    }
+
+    // The photo before it stays where the new one is none.
+    fun choose(prepared: suspend () -> AskedPicture.Chosen?) {
+        scope.launch {
+            open().join()
+            val before = photo
+            val hasRoom = stands == Stands.Here && before !is TypedPhoto.Preparing
+            if (hasRoom) {
+                fault = null
+                photo = TypedPhoto.Preparing(before)
+            }
+
+            // It is read in any case, for what was only lent goes with that.
+            val ready = prepared()
+            if (!hasRoom) return@launch
+
+            if (ready == null) {
+                photo = before
+                fault = QuestionFault.NoPhoto
+                return@launch
+            }
+
+            photo = TypedPhoto.Here(ready, ready.original)
+            keep()
+        }
+    }
+
+    fun removePhoto() {
+        fault = null
+        photo = TypedPhoto.None
+        keep()
+    }
+
+    fun noAppFor() {
+        fault = QuestionFault.NoApp
+    }
+
+    // What is sent is read from what is kept, so nothing goes before all of it is.
+    fun send(sent: () -> Unit) {
+        scope.launch { if (turns.withLock { write() }) sent() }
+    }
+
+    private fun keep() {
+        scope.launch { turns.withLock { write() } }
+    }
+
+    // One write after another, and each of what stands there by then, so many letters at once are written once. The bytes of
+    // a photo go along the first time.
+    private suspend fun write(): Boolean {
+        val field = field ?: return false
+        val text = words.text.toString()
+        val asked = photo.asked
+        val isThere = text == kept.text && asked?.id == kept.photo
+
+        val isKept = isThere || field.keep(text, asked?.let { if (it.id == kept.photo) AskedPicture.Kept(it.id) else it })
+        if (isKept) {
+            kept = Kept(text, asked?.id)
+            if (fault == QuestionFault.NotKept) fault = null
+        } else {
+            fault = QuestionFault.NotKept
+        }
+        return isKept
+    }
+}

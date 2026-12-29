@@ -436,6 +436,24 @@ impl<'f> Case<'f> {
         assert_eq!(gesture, expected, "{}", self.name());
     }
 
+    pub fn is_first_pull_complete(&self) -> bool {
+        let pulled = self.case.get("input").unwrap().get("firstPullComplete");
+        pulled.is_none_or(|pulled| *pulled == Json::Bool(true))
+    }
+
+    // The id that the act of the case makes.
+    pub fn fresh_id(&self) -> Option<&'f str> {
+        self.case.get("input").unwrap().get("ids")?.as_array()?.first()?.as_str()
+    }
+
+    // What the act of the case sends, where it writes at all.
+    pub fn sent(&self) -> Option<Gesture<SaidChange>> {
+        let decision = self.case.get("expect").unwrap().get("decision").unwrap();
+        let written = decision.get("write")?.get("gesture")?;
+
+        Some(self.gesture(written))
+    }
+
     // Whether the contract holds a deletion back for an Undo is left out: no screen of this phone has one, so its deletions stand at once.
     fn gesture(&self, written: &Json) -> Gesture<SaidChange> {
         let rows = written.get("local").unwrap().as_array().unwrap().iter();

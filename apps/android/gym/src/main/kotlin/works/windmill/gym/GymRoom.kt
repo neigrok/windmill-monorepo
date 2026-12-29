@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
@@ -27,12 +28,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.keepScreenOn
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import works.windmill.design.R as Design
@@ -48,6 +52,7 @@ import works.windmill.design.theme.Space
 import works.windmill.design.theme.wideWindow
 import works.windmill.gym.coach.Coach
 import works.windmill.gym.coach.CoachBarActs
+import works.windmill.gym.coach.CoachFoot
 import works.windmill.gym.coach.CoachHistoryPage
 import works.windmill.gym.coach.CoachOverWorkout
 import works.windmill.gym.coach.CoachPages
@@ -56,6 +61,8 @@ import works.windmill.gym.coach.CoachPlace
 import works.windmill.gym.coach.CoachReviewPage
 import works.windmill.gym.coach.CoachTab
 import works.windmill.gym.coach.OverCoach
+import works.windmill.gym.coach.openTalk
+import works.windmill.gym.coach.field.rememberPhotoSources
 import works.windmill.gym.coach.notes.CoachNotePage
 import works.windmill.gym.coach.notes.CoachNotesPage
 import works.windmill.gym.coach.proposal.ProposalReader
@@ -213,11 +220,15 @@ fun GymRoom(
     log?.let { LogAnswers(it, snacks) }
 
     // A routine that Coach made opens over the room, for which a workout steps aside. None opens over one that is being edited.
-    val openMade = { id: String ->
+    val leaveCoach = {
         if (coachPages.open.isOverWorkout) place?.hide()
         coachPages.leaveWorkout()
+    }
+    val openMade = { id: String ->
+        leaveCoach()
         pages.openRoutine(id)
     }
+    val create: () -> Unit = { scope.launch { gym.work.minted(ProgramStore::newRoutineId)?.let(pages::create) } }
     val coach = gym.coach?.takeIf { hasCoach }?.let {
         CoachPlace(
             it,
@@ -226,11 +237,31 @@ fun GymRoom(
             snackbar,
             ProposalReader(gym.program, numbers(gym.work.store.limits), logDates(it.talks.today)),
             isWorkoutOpen = workouts?.open != null,
+            numbers(gym.work.store.limits),
+            rememberPhotoSources(it.work::toQuestion),
+            isNew = !it.calls.isSignedIn || gym.program.routines.isEmpty(),
+            onBuildOwn = {
+                it.work.keepSetupAnswered()
+                leaveCoach()
+                create()
+            }.takeIf { open.draft == null },
             openMade.takeIf { open.draft == null },
         )
     }
+    val isUntouched = chosen == GymTab.Routines && !pages.isAnyOpen && !logPages.isAnyOpen && place?.isInFront != true && way == null
+    var isSetupAsked by rememberSaveable { mutableStateOf(false) }
+    val isFirst by rememberUpdatedState(isUntouched)
+    LaunchedEffect(coach != null) {
+        if (coach == null || isSetupAsked) return@LaunchedEffect
+
+        val isOffered = coach.coach.work.offersSetup()
+        isSetupAsked = true
+        if (isOffered && isFirst) choose(GymTab.Coach)
+    }
+
     val isOverWorkout = place?.isShown == true && coachPages.open.isOverWorkout
     LaunchedEffect(place?.isShown) { if (place?.isShown != true) coachPages.leaveWorkout() }
+    val talk = coach?.let { openTalk(it, isInSight = isOverWorkout || (place?.isInFront != true && chosen == GymTab.Coach)) }
 
     PageStack(
         pages = listOfNotNull(
@@ -270,9 +301,10 @@ fun GymRoom(
                 chosen,
                 choose,
                 menu,
-                onNew = { scope.launch { gym.work.minted(ProgramStore::newRoutineId)?.let(pages::create) } },
+                onNew = create,
                 // A sheet has it at its own foot.
                 snackbar = if (log?.open?.weighIn != null) ({}) else snackbar,
+                foot = { if (it == GymTab.Coach) coach?.let { coach -> CoachFoot(coach, talk) } },
                 coachActs = { coach?.let { CoachBarActs(it) } },
                 button = { if (it == GymTab.Log) log?.let { log -> WeighInButton(log, logScroll) } },
                 underWay = place?.takeIf { it.isUnderWay }?.let { { UnderWayBar(it.workouts, onOpen = it::show) } },
@@ -287,7 +319,7 @@ fun GymRoom(
                             above = coach?.let { proposalRows(it, isInSight = chosen == tab) }.orEmpty(),
                         )
                     GymTab.Log -> log?.let { LogTab(it, logScroll) }
-                    GymTab.Coach -> coach?.let { CoachTab(it, isInSight = chosen == tab && !isOverWorkout) }
+                    GymTab.Coach -> coach?.let { CoachTab(it, talk) }
                 }
             }
 
@@ -358,7 +390,7 @@ fun GymRoom(
             GymPage.Receipt -> place?.let { FinishedPage(it) }
 
             GymPage.CoachOverWorkout -> if (coach != null && place != null) {
-                CoachOverWorkout(coach, place.workout, place.open.movement, place.work.store, numbers(gym.work.store.limits), isOverWorkout)
+                CoachOverWorkout(coach, talk, place.workout, place.open.movement, place.work.store)
             }
             GymPage.CoachHistory -> coach?.let { CoachHistoryPage(it) }
             GymPage.CoachReview -> coach?.let { CoachReviewPage(it) }
@@ -444,6 +476,7 @@ private fun Tabs(
     menu: @Composable () -> Unit,
     onNew: (() -> Unit)? = null,
     snackbar: @Composable () -> Unit = {},
+    foot: @Composable (GymTab) -> Unit = {},
     coachActs: @Composable RowScope.() -> Unit = {},
     button: @Composable (GymTab) -> Unit = {},
     underWay: (@Composable () -> Unit)? = null,
@@ -463,13 +496,19 @@ private fun Tabs(
             }
             val overFoot = if (underWay == null) WindowInsets() else WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
 
+            // What stands under the places is their foot, which the keyboard covers before it lifts what is typed.
+            var footHeight by remember { mutableIntStateOf(0) }
+
             PageStack(
                 pages = listOf(GymTab.Routines, chosen).distinct(),
                 onBack = { onChoose(GymTab.Routines) },
                 modifier = Modifier.weight(1f).consumeWindowInsets(besideTabs.union(overFoot)),
             ) { tab ->
                 Scaffold(
-                    modifier = Modifier.wrapContentWidth().widthIn(max = ColumnWidth),
+                    modifier = Modifier
+                        .wrapContentWidth()
+                        .widthIn(max = ColumnWidth)
+                        .then(if (tab == GymTab.Coach) Modifier.consumeWindowInsets(WindowInsets(bottom = footHeight)).imePadding() else Modifier),
                     topBar = {
                         TopBar(stringResource(tab.title), lead = if (wide) null else menu) {
                             if (tab == GymTab.Routines && onNew != null) {
@@ -478,22 +517,25 @@ private fun Tabs(
                             if (tab == GymTab.Coach) coachActs()
                         }
                     },
+                    bottomBar = { foot(tab) },
                     snackbarHost = snackbar,
                     floatingActionButton = { button(tab) },
                 ) { inside -> Box(Modifier.padding(inside)) { content(tab) } }
             }
 
-            underWay?.let { bar ->
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .wrapContentWidth()
-                        .widthIn(max = ColumnWidth)
-                        .then(if (wide) Modifier.navigationBarsPadding() else Modifier)
-                        .padding(vertical = Space.close),
-                ) { bar() }
+            Column(Modifier.onSizeChanged { footHeight = it.height }) {
+                underWay?.let { bar ->
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .wrapContentWidth()
+                            .widthIn(max = ColumnWidth)
+                            .then(if (wide) Modifier.navigationBarsPadding() else Modifier)
+                            .padding(vertical = Space.close),
+                    ) { bar() }
+                }
+                if (!wide) TabBar(named, tabs.indexOf(chosen), { onChoose(tabs[it]) })
             }
-            if (!wide) TabBar(named, tabs.indexOf(chosen), { onChoose(tabs[it]) })
         }
     }
 }

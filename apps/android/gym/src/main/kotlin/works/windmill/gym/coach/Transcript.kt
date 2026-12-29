@@ -64,6 +64,11 @@ internal sealed interface TalkItem {
         override val key get() = "routines $answer"
     }
 
+    // They lie on this phone alone until there is an account.
+    data class OnlyHere(val answer: String) : TalkItem {
+        override val key get() = "only here $answer"
+    }
+
     data class SavedNote(val answer: String, val note: Note) : TalkItem {
         override val key get() = "note ${note.id} of $answer"
     }
@@ -91,18 +96,21 @@ internal class Transcript {
     private val seen = mutableMapOf<String, Seen>()
 
     // The last `size` messages, or none where one of them cannot be read.
-    fun items(conversation: Conversation, size: Int, selecting: String?, canSignIn: Boolean): List<TalkItem>? {
+    fun items(conversation: Conversation, size: Int, selecting: String?, canSignIn: Boolean, canKeep: Boolean = false): List<TalkItem>? {
         val first = maxOf(0, conversation.count - size)
         val messages = conversation.window(first, conversation.count - first) ?: return null
         val earlier = if (first == 0) emptyList() else conversation.window(maxOf(0, first - 2), minOf(2, first)) ?: return null
         var askedBefore = earlier.filterIsInstance<Message.Question>().lastOrNull()?.at
+
+        val last = messages.lastOrNull() as? Message.Answer
+        val onlyHere = last?.takeIf { canKeep && it.made.any { made -> made is Made.OfRoutine } }?.let { TalkItem.OnlyHere(it.id) }
 
         return messages.flatMapIndexed { at, message ->
             when (message) {
                 is Message.Question -> asked(message, askedBefore).also { askedBefore = message.at }
                 is Message.Answer -> answered(message, message.id == selecting, canSignIn && at == messages.lastIndex)
             }
-        }
+        } + listOfNotNull(onlyHere)
     }
 
     private fun asked(question: Message.Question, before: Instant?): List<TalkItem> {
@@ -183,6 +191,7 @@ internal fun TalkItem.gap(before: TalkItem?): Dp = when (this) {
         is TalkItem.Foot,
         is TalkItem.NeedsAccount,
         is TalkItem.Routines,
+        is TalkItem.OnlyHere,
         is TalkItem.SavedNote,
         is TalkItem.MadeMovement,
         is TalkItem.Proposed,
@@ -195,6 +204,7 @@ internal fun TalkItem.gap(before: TalkItem?): Dp = when (this) {
     is TalkItem.Foot -> 0.dp
     is TalkItem.NeedsAccount,
     is TalkItem.Routines,
+    is TalkItem.OnlyHere,
     is TalkItem.SavedNote,
     is TalkItem.MadeMovement,
     is TalkItem.GoneProposals,

@@ -54,6 +54,9 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   its workout, so one that was meant for a workout since ended changes nothing. The account deletes no open workout, so
   discarding one finishes it first, in two turns; a phone that dies between them is left with a finished one. `now` is the
   clock a workout's instants are measured by, and asks no store.
+- **The calls on a workout the account has not taken** (`not_taken.rs`): sent once more, kept as finished, mended or given
+  up. Sets that no time of their workout holds go apart from it in a second turn; a phone that dies between the two holds
+  them where they were.
 - **The log's calls** (`history.rs`): the `History` of a held gym in the zone the phone is in, and a day's weigh-in saved or
   deleted. It is made of what the picture already holds, so it stands on the same moment as the rack and asks the store
   nothing, and only when somebody opens the log. A set of a finished workout is fixed and deleted by the workout's own acts.
@@ -393,6 +396,29 @@ and a read is told its moment.
   plan. `PlanKeeping` saves that plan into the routine through `RoutineSave`, only while the routine stands as the workout
   started from it. Signed out no routine has a revision, so the phone compares it with the plan its walk kept.
 
+### `not_taken/`
+
+A workout the account refused stands in no record any more: the refusal is the only place that holds it, with every set.
+What is read here is made of the refusals each time, so no second copy can differ from them.
+
+- **WorkoutCopy** (`copy.rs`): all that the refusals hold of one workout, each set as it was written last. A refusal that
+  cannot be read whole is left to `RefusedChange`, which tells it in one line.
+- **NotTakenWorkout** (`workouts.rs`): that copy beside the log: its `Place`, `WhyNotTaken` and what a person does first
+  about it (`Remedy`). What the phone sees for itself comes before the word of the account, which may have been true only
+  then: a workout refused for an open one waits for nothing once that one is over.
+- **WorkoutResend** (`resend.rs`): the same workout on its way once more. **Each draft lets go of the refusals in the write
+  that carries them on**, so a phone that dies holds it in one place, and an answer that is lost is asked for again by the
+  same call. A whole workout keeps its id and those of its sets, for a refusal spends none. Sets that missed their workout
+  keep theirs: they go back into it, by `gym.correctSession` where it is finished, and those outside of its times or of a
+  workout that was discarded into one with a new id.
+- **NotTakenAct** (`acts.rs`): what a person does about it. A finished workout whose start was refused for an open one also
+  goes by itself, as an import; only the refusal of a start sends one, so it goes so once. A set logged at the rack in the
+  moment its workout is refused begins the workout again with it, in one write.
+- **WorkoutFix** (`fix.rs`): what its form was left with. What the form leaves out is given up, and `trouble` says why it
+  would be refused still, with the sets that lie outside.
+
+It answers what a refusal can say of `recovery-actions.json`; the test names what it leaves out, and why.
+
 ### `history/`
 
 What the log shows, made of one held moment and never changed after. Its rules are `product_gym`'s (`MovementProgress`,
@@ -610,7 +636,8 @@ Mac 5,000 steps are seated in some 70 ms, and after a mark the next picture is t
 
 ## `device_testing`
 
-The three services as a phone meets them (`service.rs`): each product's own rules on `sync_server`, over `sync_memory`.
+The three services as a phone meets them (`service.rs`): each product's own rules on `sync_server`, over `sync_memory`. The
+gym's has the tables its commands decide by (`gym_tables.rs`), or it would begin a workout beside one that is open.
 `Line` (`line.rs`) is the way to one of them, on which a request is lost, or its answer, or comes late, or is answered by
 something else than the service. `Phone` (`phone.rs`) is one store with a host that decides nothing, on a clock the test
 moves, and its process may be killed between any two things it does. The tests are here too: `tests/syncing`.

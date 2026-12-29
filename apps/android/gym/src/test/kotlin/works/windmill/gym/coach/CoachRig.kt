@@ -1,8 +1,11 @@
 package works.windmill.gym.coach
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.runBlocking
 import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
@@ -25,11 +28,12 @@ class CoachRig(
     proposals: List<Proposal>,
     tools: List<Proposal> = emptyList(),
     private val isTraining: Boolean = false,
+    hasRoutines: Boolean = true,
     private val refused: RefusedChange? = null,
 ) {
     private val legs = Routine("legs", "Legs", listOf(PlanLine("back-squat", List(3) { SetTarget(5, 100.0) }), PlanLine("leg-curl")))
     private val arms = Routine("arms", "Arms", listOf(PlanLine("dumbbell-press"), PlanLine("chin-up")))
-    private val program = ProgramFake(listOf(legs, arms))
+    private val program = ProgramFake(if (hasRoutines) listOf(legs, arms) else emptyList())
     private val rack = WorkoutFake(program)
 
     private val said = answer("a1", "This would suit you.", "2030-06-15T10:00:10", made = proposals.map(Made::OfProposal))
@@ -37,6 +41,9 @@ class CoachRig(
     private val row = ConversationRow("big", "Big talk", said.at, ComesTo.Words)
 
     val talks = TalksFake(listOf(row), mapOf("big" to talk)).also { it.propose(tools + proposals) }
+
+    // What an account and the network give.
+    var calls by mutableStateOf(CoachCalls())
 
     // What the room asks with, once it is drawn.
     lateinit var asks: CoachWork
@@ -48,7 +55,7 @@ class CoachRig(
         remember { if (isTraining) runBlocking { rack.start("legs") } }
         val work = remember { ProgramWork(program, scope) }
         val workouts = Workouts(rack.open, remember { WorkoutWork(rack, scope) }, rack.isRead, onKeep = {})
-        val coach = Coach(talks.talks, remember { CoachWork(talks, scope).also { asks = it } })
+        val coach = Coach(talks.talks, remember { CoachWork(talks, scope).also { asks = it } }, calls)
 
         WindmillTheme(Palette.Gym) {
             GymRoom(
