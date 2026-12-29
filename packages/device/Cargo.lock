@@ -321,6 +321,7 @@ dependencies = [
  "device_coach",
  "device_kit",
  "product_gym",
+ "serde_json",
  "sync_core",
  "sync_replica",
  "sync_replica_sqlite",

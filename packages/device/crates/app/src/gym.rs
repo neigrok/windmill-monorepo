@@ -22,7 +22,7 @@ use sync_replica_sqlite::function::WritePlan;
 use crate::device::Device;
 use crate::door::{Door, Opened, Performs, Product, Synced};
 use crate::report::CallName;
-use crate::turn::{Answer, Lane, Turn};
+use crate::turn::{Answer, End, Lane, Turn};
 
 impl Opened for Gym {
     const OPENING: CallName = CallName::new("gym.open");
@@ -199,6 +199,19 @@ impl Device {
             CallName::new("gym.delete_routine"),
             self.gym_plan(gym),
             || Ok(GymAct::DeleteRoutine(id)),
+        )
+    }
+
+    // The line that this picture of the gym tells is closed. Where it tells none, that is done already.
+    pub fn close_refused_change(&self, gym: &Held<GymPicture>) -> Answer<Refused> {
+        let Some(refused) = gym.shown().refused() else {
+            return Answer::new(End::Done(()), Turn::default());
+        };
+
+        self.gym.act(
+            CallName::new("gym.close_refused_change"),
+            self.gym_plan(gym),
+            || Ok(GymAct::CloseRefused(refused.as_read().clone())),
         )
     }
 

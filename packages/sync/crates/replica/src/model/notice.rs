@@ -91,6 +91,11 @@ impl NoticeContent {
         self.deltas.as_deref().unwrap_or_default()
     }
 
+    // The command it called.
+    pub fn cmd(&self) -> Option<&Cmd> {
+        self.cmd.as_ref()
+    }
+
     // What hung on it, each as it folded in.
     pub fn dependents(&self) -> &[NoticeContent] {
         self.dependents.as_deref().unwrap_or_default()
@@ -464,6 +469,14 @@ impl Notice {
     pub fn code(&self) -> Option<&str> {
         match &self.told {
             Told::Read { code, .. } => Some(code),
+            Told::Hidden(_) => None,
+        }
+    }
+
+    // What the service said beside the code; none where it said nothing, or where its type does not read it.
+    pub fn detail(&self) -> Option<&Json> {
+        match &self.told {
+            Told::Read { detail, .. } => detail.as_ref(),
             Told::Hidden(_) => None,
         }
     }

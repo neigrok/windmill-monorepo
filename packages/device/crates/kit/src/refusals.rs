@@ -1,6 +1,8 @@
 use sync_core::id::ScopeRef;
+use sync_core::json::Json;
 use sync_replica::model::intent::RecordDelta;
 use sync_replica::model::notice::{Notice, NoticeContent, ReadNotice};
+use sync_replica::model::references::{RecordName, Reference};
 use sync_replica::queries::notices::NoticesQuery;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::LentStore;
@@ -41,6 +43,8 @@ pub struct Refusal {
     read: ReadNotice,
     scope: ScopeRef,
     code: Box<str>,
+    detail: Option<Json>,
+    subject: Option<RecordName>,
     records: Vec<RefusedRecord>,
 }
 
@@ -48,13 +52,19 @@ impl Refusal {
     // None of a notice that tells a person nothing. Of one that came back after it was let go of, only what is new in it.
     fn new(notice: &Notice) -> Option<Refusal> {
         let scope = notice.shown_in()?;
-        let contents = notice.undismissed_content().into_iter();
+        let contents = notice.undismissed_content();
+        let content = *contents.first()?;
+        let written = content.deltas().first().map(RecordDelta::name);
+        let called = content.cmd().and_then(|cmd| cmd.touched().first()).map(Reference::name);
+        let records = contents.iter().flat_map(|content| RefusedRecord::all_of(content, scope));
 
         Some(Refusal {
             read: notice.as_read(),
             scope: scope.clone(),
             code: notice.code()?.into(),
-            records: contents.flat_map(|content| RefusedRecord::all_of(content, scope)).collect(),
+            detail: notice.detail().cloned(),
+            subject: written.or(called).cloned(),
+            records: records.collect(),
         })
     }
 
@@ -70,6 +80,16 @@ impl Refusal {
     // The service's own word for why. What a person is told of it is the product's.
     pub fn code(&self) -> &str {
         &self.code
+    }
+
+    // What the service said beside its word, as the most of a type that there may be.
+    pub fn detail(&self) -> Option<&Json> {
+        self.detail.as_ref()
+    }
+
+    // The record it is about: the first that it wrote, or else the first that its command names.
+    pub fn subject(&self) -> Option<&RecordName> {
+        self.subject.as_ref()
     }
 
     pub fn records(&self) -> &[RefusedRecord] {
@@ -103,7 +123,6 @@ impl Refusals {
 mod tests {
     use sync_core::declarations::registry::Registry;
     use sync_core::id::ReplicaId;
-    use sync_core::json::Json;
     use sync_replica::store::key::Handle;
 
     use super::*;

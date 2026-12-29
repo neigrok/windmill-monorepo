@@ -65,7 +65,8 @@ impl Walk {
         let rows = store.read(&rows)?;
 
         let keys = rows.iter().map(DeviceRow::row_key);
-        Ok(keys.filter(|key| *key != GymScope::FORMER_NAMES).map(Box::from).collect())
+        let keys = keys.filter(|key| ![GymScope::FORMER_NAMES, GymScope::DISCARDS].contains(key));
+        Ok(keys.map(Box::from).collect())
     }
 
     pub fn written(&self) -> Json {
