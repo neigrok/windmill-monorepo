@@ -19,7 +19,7 @@ import UIKit
   // Each looked up once, for the canvas asks them page by page.
   nonisolated static let before = value("before") != nil, late = value("late") != nil || wrong.contains("wrong=late"), newest = value("newest") != nil, oldkeys = value("oldkeys") != nil
   nonisolated static let wrong = ProcessInfo.processInfo.environment["WM_PROBE"] ?? ""
-  nonisolated static let filmed = value("film") != nil
+  nonisolated static let filmed = value("film") != nil, cured = value("cure") == "again" || wrong.contains("cure=again")
   // A far place mounts all its pages at once, as before the pages that show came first.
   nonisolated static let allAtOnce = value("allatonce") != nil || wrong.contains("wrong=far")
   // The screen's own road to a place on the canvas.
@@ -130,7 +130,8 @@ import UIKit
       let way = (value("echo") ?? "").split(separator: "-").compactMap { Int($0) }, today = model.journal.today, back = way.count == 2 ? way[1] : days - 1, first = today.adding(days: -back)
       if way.count == 2 { aim = (first.text, "The passage of page \(back).") }
       let match = JournalEchoMatch(day: first.text, text: aim?.text ?? "Earlier page \(back).", isSelf: true, source: "typed", useful: false, occurrenceHint: 0)
-      let response = JournalEchoResponse(pages: [JournalEchoPage(day: today.text, matches: [match])] + (value("echo") == "yes" ? [] : [JournalEchoPage(day: today.adding(days: -(way.first ?? 1)).text, matches: [match])]), pagesWritten: days, floorWaived: false, firstEchoEver: false)
+      let both = [16, 45].map { JournalEchoMatch(day: today.adding(days: -$0).text, text: "The passage of page \($0).", isSelf: true, source: "typed", useful: false, occurrenceHint: 0) }
+      let response = value("passages") != nil ? JournalEchoResponse(pages: [JournalEchoPage(day: today.adding(days: -14).text, matches: both)], pagesWritten: days, floorWaived: false, firstEchoEver: false) : JournalEchoResponse(pages: [JournalEchoPage(day: today.text, matches: [match])] + (value("echo") == "yes" ? [] : [JournalEchoPage(day: today.adding(days: -(way.first ?? 1)).text, matches: [match])]), pagesWritten: days, floorWaived: false, firstEchoEver: false)
       model.journal.echoes = JournalEchoes(service: JournalEchoFixtureService(response: response), preferences: model.preferences, telemetry: model.telemetry)
       model.refresh()
       say("ECHO \(today.text) \(first.text)")
@@ -205,6 +206,7 @@ import UIKit
     say("QUIET \(phase == 1 ? "opening" : "tap") last hold ended \(Int(last)) longest \(Int(longest)) held \(Int(held)) now \(Int(now())), \(memory())")
     if phase == 1, value("words") != nil { keyboards() }
     if phase == 1, value("watch") != nil, let window { watch.cancelsTouchesInView = false; watch.delaysTouchesEnded = false; window.addGestureRecognizer(watch) }
+    if phase == 1, let asked = value("passages") { Passages.run(asked) }
     if phase == 1 { say("BUSY \(Int(busy)) by now"); todays(); say("ASKED at the opening: \(Asked.take())"); switches(); if value("film") == "short" { film.shortWays() }; if value("film") == "rolls" { film.cutsOverWhatRolls() }; if value("film") == "stops" { film.stopsWhatRolls() } }
     guard phase == 1, let window else { return }
     let drawn = layers(in: window.layer).filter { $0.contents != nil }, scale = window.screen.scale
@@ -298,11 +300,11 @@ import UIKit
   // What covers the canvas's foot, where the keyboard's upper edge is and where the canvas stands, each time one of them is another, for
   // fifteen seconds from the moment an echo's sheet opens.
   static var covered = { "" }
-  static func asksForEcho() { say("COVERED the echo is asked for at \(Int(now())): \(covered())"); follows(aim) }
+  static func asksForEcho() { guard value("passages") == nil else { return }; say("COVERED the echo is asked for at \(Int(now())): \(covered())"); follows(aim) }
   static var aim: (day: String, text: String)?
   static var askedAt = 0.0
   static weak var aimed: UIScrollView?
-  static func wayIsOver() { tellsCover("the way is over") }
+  static func wayIsOver() { Passages.note("the way is over"); tellsCover("the way is over") }
   static func tellsCover(_ what: String) {
     if let aimed { say("PLACE \(what): \(Int(now() - askedAt)) ms, \(Int(aimed.adjustedContentInset.bottom)) at the foot, the canvas at \(Int(aimed.contentOffset.y))") }
   }
@@ -346,6 +348,7 @@ import UIKit
     }
   }
   static func covers() {
+    guard value("passages") == nil else { return }
     guard let window, let scroll = all(in: window, { $0 is UIScrollView && !($0 is UITextView) }).compactMap({ $0 as? UIScrollView }).max(by: { $0.contentSize.height < $1.contentSize.height }) else { return }
     let from = now(), guide = window.keyboardLayoutGuide
     var told = (foot: CGFloat(-1), keys: CGFloat(-1), stands: CGFloat(-9_999))
@@ -443,6 +446,7 @@ import UIKit
   static var lift: [String] = []
   static func how(_ scroll: UIScrollView) -> String { (scroll.isTracking ? "T" : "") + (scroll.isDragging ? "D" : "") + (scroll.isDecelerating ? "R" : "") + "p" + String(scroll.panGestureRecognizer.state.rawValue) }
   static func lit(_ view: UITextView, _ range: NSRange) {
+    guard value("passages") == nil else { return }
     DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
       guard let window = view.window, NSMaxRange(range) <= view.textStorage.length,
             view.textStorage.attribute(.backgroundColor, at: range.location, effectiveRange: nil) != nil,
@@ -509,7 +513,7 @@ import UIKit
     scroll.contentOffset.y = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
     lift.append("PUT:\(Int(scroll.contentOffset.y))" + how(scroll))
   }
-  static func cuts(_ scroll: UIScrollView, _ glides: Bool) { tellsCover(glides ? "the glide's last step" : "the cut is made"); lift.append((glides ? "CUT-glide" : "CUT") + how(scroll)) }
+  static func cuts(_ scroll: UIScrollView, _ glides: Bool) { Passages.note(glides ? "the glide's last step" : "a cut"); tellsCover(glides ? "the glide's last step" : "the cut is made"); lift.append((glides ? "CUT-glide" : "CUT") + how(scroll)) }
   static func all(in view: UIView, _ met: (UIView) -> Bool) -> [UIView] { (met(view) ? [view] : []) + view.subviews.flatMap { all(in: $0, met) } }
   static var window: UIWindow? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
 }
@@ -863,6 +867,191 @@ nonisolated enum Asked {
       defer { held = [] }
       return held.isEmpty ? "nothing" : held.map { [String($0.count), $0.what, "at", $0.width.formatted(.number.precision(.fractionLength(0...4))), "in", String(Int($0.ms.rounded())), "ms"].joined(separator: " ") }.joined(separator: ", ")
     }
+  }
+}
+
+// Echoes opened again and again by the app itself, the main thread held at one of the places where a slow phone holds it: where the passage
+// stands at last, under which cover each step was made and by whom, and what the foot is made of.
+@MainActor enum Passages {
+  static var stall = "", armed = false, events: [String] = [], from = 0.0, last: CGFloat = 0, foot = "", way = "", watched: [NSKeyValueObservation] = []
+  static var glide = 0.35, steps = 0, ours = 0, makers: [String: String] = [:], bars = ""
+  static var detent: ((PresentationDetent) -> Void)?
+  static weak var scroll: UIScrollView?
+
+  static func note(_ what: @autoclosure () -> String) { if from > 0, events.count < 160 { through(); events.append("\(Int(YearProbe.now() - from)): \(what())") } }
+  // Steps of one maker in a row are one line.
+  static var run: (maker: String, begins: Int, ends: Int, from: CGFloat, to: CGFloat, steps: Int)?
+  static func through() {
+    guard let run else { return }
+    Passages.run = nil
+    events.append("\(run.begins) to \(run.ends): to \(Int(run.to)), \(Int(run.to - run.from)) on in \(run.steps) steps, by \(run.maker)")
+  }
+
+  static func phase(_ phase: ScrollPhase) { note("SwiftUI's phase is \(phase)") }
+  static func stoodSixty() { note("sixty still frames") }
+  static func waits(_ already: Bool) { if !already { note("stands at its place and waits for the sheet to sink") } }
+
+  // For a second, once in each opening.
+  static func holds(_ place: String) {
+    guard armed, stall == place else { return }
+    armed = false; note("held as \(place)"); usleep(1_000_000); note("goes on")
+  }
+  static func asks() {
+    note("the way is asked for, \(tells())"); holds("asked")
+    if stall == "commit" { afterThisCommit { holds("commit") } }
+  }
+  static func sheet(_ height: CGFloat) { note(String(format: "the sheet is %.2f", height)); holds("sheet") }
+  static func wayIs(_ end: CGFloat, _ ends: [CGFloat], _ stands: CGFloat, _ phase: ScrollPhase) {
+    let now = "the way ends at \(Int(end)), noted \(ends.map { String(Int($0)) }.joined(separator: " ")), \(phase)"
+    if from > 0, now != way { way = now; note("\(now), the canvas at \(Int(stands))") }
+  }
+
+  static func tells() -> String {
+    guard let scroll else { return "no canvas" }
+    return String(format: "foot %.1f = %.1f + %.1f", scroll.adjustedContentInset.bottom, scroll.contentInset.bottom, scroll.adjustedContentInset.bottom - scroll.contentInset.bottom)
+  }
+
+  // Who moves the canvas, by the names on the stack: this canvas's ground, or whoever else.
+  static func moved(_ scroll: UIScrollView) {
+    guard from > 0 else { return }
+    let covered = tells()
+    if covered != foot { foot = covered; note(covered) }
+    guard abs(scroll.contentOffset.y - last) >= 0.5 else { return }
+    let by = scroll.contentOffset.y - last
+    last = scroll.contentOffset.y; steps += 1
+    guard steps <= 900 else { return }
+    let stack = Thread.callStackSymbols.dropFirst(3).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).first.map(String.init) ?? "" }
+    let isOurs = stack.contains { $0.contains("CanvasGround") || $0.contains("CanvasStand") }
+    let names = stack.filter { !$0.contains("KeyValue") && !$0.contains("KVO") && !$0.contains("Passages") && !$0.contains("changeValue") }.prefix(14).map { String($0.prefix(70)) }.joined(separator: " < ")
+    if isOurs { ours += 1 }
+    let maker = makers[names] ?? "m\(makers.count + 1)"
+    if makers[names] == nil { makers[names] = maker; YearProbe.say("AIM maker \(maker)\(isOurs ? ", ours" : ""): \(names)") }
+    let who = "\(maker)\(isOurs ? " ours" : "")\(YearProbe.how(scroll))\(scroll.isScrollAnimating ? "A" : "")", at = Int(YearProbe.now() - from)
+    if run?.maker != who { through(); run = (who, at, at, last - by, last, 0) }
+    run?.ends = at; run?.to = last; run?.steps += 1
+  }
+
+  static func watch() {
+    guard let window = YearProbe.window, let canvas = YearProbe.all(in: window, { $0 is UIScrollView && !($0 is UITextView) }).compactMap({ $0 as? UIScrollView }).max(by: { $0.contentSize.height < $1.contentSize.height }) else { return }
+    scroll = canvas
+    watched = [canvas.observe(\.contentOffset) { scroll, _ in MainActor.assumeIsolated { moved(scroll) } },
+               canvas.observe(\.bounds) { scroll, _ in MainActor.assumeIsolated { moved(scroll) } },
+               canvas.observe(\.contentInset) { scroll, _ in MainActor.assumeIsolated { moved(scroll) } }]
+  }
+
+  static func line(_ aim: (day: String, text: String)) -> CGRect? {
+    guard let window = YearProbe.window, let page = YearProbe.all(in: window, { $0 is UITextView && $0.accessibilityIdentifier == "journal-body-\(aim.day)" }).first as? UITextView else { return nil }
+    let words = (page.text as NSString).range(of: aim.text)
+    guard words.location != NSNotFound, let start = page.position(from: page.beginningOfDocument, offset: words.location), let end = page.position(from: start, offset: 1),
+          let one = page.textRange(from: start, to: end) else { return nil }
+    return page.convert(page.firstRect(for: one), to: window)
+  }
+  static func sheetTop() -> CGFloat {
+    guard let window = YearProbe.window else { return 0 }
+    var above = window.rootViewController
+    while let next = above?.presentedViewController { above = next }
+    return above === window.rootViewController ? window.bounds.height : above?.view.map { $0.convert($0.bounds, to: window).minY } ?? 0
+  }
+  // Where the passage's line stands in what is free between the title and the sheet.
+  static func stands(_ aim: (day: String, text: String)) -> String {
+    guard let window = YearProbe.window, let scroll, let line = line(aim) else { return "NO LINE" }
+    let top = scroll.adjustedContentInset.top, free = min(sheetTop(), window.bounds.height - scroll.adjustedContentInset.bottom), middle = (top + free) / 2
+    return String(format: "off by %.1f of %.1f to %.1f, %@", line.midY - middle, top, free, line.minY >= top && line.maxY <= free ? "whole" : "NOT WHOLE")
+  }
+  // The bar's own buttons: whatever can be tapped within the lowest 110 points.
+  static func foot(_ window: UIWindow) -> [UIView] {
+    YearProbe.all(in: window) { $0 is UIControl && !$0.isHidden && $0.bounds.height > 20 && $0.convert($0.bounds, to: window).minY > window.bounds.height - 110 }
+  }
+  // What the foot is made of: the scroll view's own inset, the safe area of each view around it, and the system's bars.
+  static func made() -> String {
+    guard let window = YearProbe.window, let scroll else { return "no canvas" }
+    var above: UIView? = scroll, areas: [String] = []
+    while let view = above { let area = String(Int(view.safeAreaInsets.bottom)); if areas.last != area { areas.append(area) }; above = view.superview }
+    let bars = foot(window).map { "\(type(of: $0)) \(Int($0.convert($0.bounds, to: window).minY)) to \(Int($0.convert($0.bounds, to: window).maxY))" }
+    return "\(tells()), safe areas outwards \(areas.joined(separator: " ")), bars \(bars.isEmpty ? "none" : bars.joined(separator: " and "))"
+  }
+  // How far above its end the canvas stands, and where today's words end over the foot.
+  static func home() -> String {
+    guard let window = YearProbe.window, let scroll else { return "no canvas" }
+    let short = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - scroll.contentOffset.y
+    let today = YearProbe.all(in: window) { $0.accessibilityIdentifier == "journal-editor" }.last as? UITextView
+    let words = today.map { $0.convert($0.caretRect(for: $0.endOfDocument), to: window).maxY } ?? -1
+    let bar = foot(window).map { $0.convert($0.bounds, to: window).minY }.min() ?? window.bounds.height
+    return String(format: "%.1f short of the end, today's words end at %.1f, the bar begins at %.1f, the free room ends at %.1f, %@", short, words, bar, window.bounds.height - scroll.adjustedContentInset.bottom, words <= bar ? "clear of the bar" : "BEHIND THE BAR")
+  }
+
+  static func run(_ asked: String) {
+    guard let app = YearProbe.app else { return }
+    let side = YearProbe.before ? "1.0" : YearProbe.cured ? "cure" : "ours", echoes = app.journal.echoes, trigger = app.journal.today.adding(days: -14).text
+    Task {
+      for _ in 0..<100 where echoes.pages[trigger] == nil { try? await Task.sleep(for: .milliseconds(100)) }
+      watch()
+      YearProbe.say("AIM \(side) at the start: \(made()); \(home())")
+      let takers = asked.hasPrefix("taker"), named = asked.split(separator: ",").map(String.init)
+      let cases = takers ? ["finger mid", "finger rest", "clock mid", "clock rest", "tap low", "voice mid", "voice rest"] : named
+      for one in cases { await opens(one, side, echoes, trigger, takers) }
+      YearProbe.say("AIMS END")
+    }
+  }
+
+  // One opening: `how-size-page`, as `asked-large-16`, or for a taker what takes the canvas, by a second of the way's own time or as it has
+  // come to rest, the sheet sinking three seconds after the way was asked for.
+  static func opens(_ one: String, _ side: String, _ echoes: JournalEchoes, _ trigger: String, _ takers: Bool) async {
+    let parts = one.split(separator: takers ? " " : "-").map(String.init), page = takers ? 16 : Int(parts[2]) ?? 16
+    guard let scroll, let match = echoes.pages[trigger]?.matches.first(where: { $0.text.contains("page \(page).") }) else { return YearProbe.say("AIM \(side) \(one): NO MATCH") }
+    let aim = (day: match.day, text: match.text), is14 = LocalDay(trigger)
+    from = 0
+    YearProbe.bring?(is14, .center, nil); try? await Task.sleep(for: .milliseconds(1_500))
+    detent?(.medium); echoes.open(trigger); try? await Task.sleep(for: .milliseconds(1_800))
+    if parts[1] == "large" { detent?(.large); try? await Task.sleep(for: .milliseconds(1_500)) }
+
+    (events, steps, ours, way, last) = ([], 0, 0, "", scroll.contentOffset.y)
+    (stall, armed, foot, from) = (takers ? "" : parts[0], true, tells(), YearProbe.now())
+    note("Open, \(foot), the canvas at \(Int(last))")
+    let isLow = parts[1] == "low", late = takers ? isLow ? 0 : 5_000 : parts[0] == "late" ? 700 : 0
+    glide = takers && parts[1] != "rest" ? 3 : 0.35
+    if echoes.walk(from: trigger, to: match) {
+      if late == 0 { detent?(JournalEchoSheet.lowered) }
+      holds("tapped")
+    }
+    if takers {
+      let takes = parts[1] == "rest" ? 1_200 : 500
+      try? await Task.sleep(for: .milliseconds(takes))
+      let before = ours, stood = scroll.contentOffset.y
+      note("\(parts[0]) is asked for, \(stands(aim))"); YearProbe.say("TAKE \(parts[0])")
+      if parts[0] == "voice" { scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y - 400), animated: false) }
+      if parts[0] == "clock" { scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: true) }
+      try? await Task.sleep(for: .milliseconds(5_000 - takes))
+      let sank = scroll.contentOffset.y
+      note("the sheet is told to sink"); detent?(JournalEchoSheet.lowered)
+      try? await Task.sleep(for: .milliseconds(2_500))
+      YearProbe.say("AIM \(side) \(one): TAKER, the canvas stood at \(Int(stood)) as it was taken, at \(Int(sank)) as the sheet sank, at \(Int(scroll.contentOffset.y)) at last, ours \(ours - before) times since")
+    } else if late > 0 {
+      try? await Task.sleep(for: .milliseconds(late))
+      note("the sheet is told to sink"); detent?(JournalEchoSheet.lowered)
+    }
+    try? await Task.sleep(for: .milliseconds(3_000))
+    let rest = scroll.contentOffset.y
+    YearProbe.say("AIM \(side) \(one): \(stands(aim)); at rest \(made()); the sheet from \(Int(sheetTop()))")
+    through(); glide = 0.35
+    for event in events { YearProbe.say("AIM| \(side) \(one) | \(event)") }
+    from = 0
+
+    if !takers {
+      detent?(.medium); try? await Task.sleep(for: .milliseconds(1_200))
+      let raised = scroll.contentOffset.y
+      detent?(JournalEchoSheet.lowered); try? await Task.sleep(for: .milliseconds(1_200))
+      YearProbe.say("AIM \(side) \(one): RAISED by hand the canvas moves \(Int(raised - rest)), lowered again \(Int(scroll.contentOffset.y - raised)), then \(stands(aim))")
+    }
+    if parts[0] == "none", !takers {
+      let stood = scroll.contentOffset.y
+      YearProbe.say("TAKE swipe \(Int(sheetTop()))"); try? await Task.sleep(for: .milliseconds(4_000))
+      YearProbe.say("AIM \(side) \(one): SWIPED away the sheet, \(echoes.sheetDay == nil ? "gone" : "STILL THERE"), the canvas moves \(Int(scroll.contentOffset.y - stood)), then \(stands(aim)); \(made())")
+    }
+    echoes.stand(on: echoes.access.today); if echoes.sheetDay == nil, parts[0] == "none" { YearProbe.bring?(nil, .bottom, nil) }
+    try? await Task.sleep(for: .milliseconds(2_500))
+    YearProbe.say("AIM \(side) \(one): HOME \(home()); \(made())")
+    YearProbe.say("AIM DONE \(side) \(one)")
   }
 }
 #endif

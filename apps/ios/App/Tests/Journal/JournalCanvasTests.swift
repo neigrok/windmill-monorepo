@@ -27,6 +27,9 @@ import WindmillPlatform
     }
   }
 
+  // Whether the canvas was on its way to its end, or stood there, as writing began.
+  @MainActor final class Beginning { var leads: Bool? }
+
   // What `look` sees: a picture as writing begins, and one at every frame drawn from there, however busy the machine.
   @MainActor final class Film: NSObject {
     let look: () -> [CALayer: Look]
@@ -239,6 +242,18 @@ import WindmillPlatform
       return way
     }
 
+    // Whether the canvas glides on the way `setOut` asks for: SwiftUI's phase says so, read in every turn of the run loop. The places the
+    // canvas passes don't tell, for a main thread that stands still as long as a glide takes draws none of them.
+    func glides(_ setOut: () throws -> Void) async throws -> Bool {
+      let stand = try #require(ground?.canvas), latest = ContinuousClock.now + .seconds(5)
+      try setOut()
+      while stand.phase != .animating, .now < latest { await withCheckedContinuation { next in DispatchQueue.main.async { next.resume() } } }
+      let glides = stand.phase == .animating
+      print("COUNT GLIDES \(glides), SwiftUI's phase \(stand.phase) \(ContinuousClock.now - latest + .seconds(5)) after it was asked for")
+      try await rest()
+      return glides
+    }
+
     // Where the first line of `passage` stands in the window, while its page is mounted.
     func place(of passage: String) throws -> CGRect {
       let page = try #require(earlier.first { $0.text.contains(passage) }, "The passage's page is mounted")
@@ -246,21 +261,10 @@ import WindmillPlatform
       return page.convert(page.caretRect(for: start), to: window)
     }
 
-    // Where today's words end, in the window.
-    func lastLine() throws -> CGRect {
-      let today = try #require(pages.last)
-      return today.convert(today.caretRect(for: today.endOfDocument), to: window)
-    }
-
-    // What a reader sees of the canvas, from the title down to whatever covers the foot.
-    func freeRoom() throws -> ClosedRange<CGFloat> {
-      let covered = try scroll().adjustedContentInset
-      return covered.top...window.bounds.height - covered.bottom
-    }
-
+    // The middle of the canvas a reader sees, between the bars.
     func middle() throws -> CGFloat {
-      let room = try freeRoom()
-      return (room.lowerBound + room.upperBound) / 2
+      let covered = try scroll().adjustedContentInset
+      return (covered.top + window.bounds.height - covered.bottom) / 2
     }
 
     // Writing begins, on a film that ends well after the bar and the page have changed for it.
@@ -1105,49 +1109,17 @@ import WindmillPlatform
     let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 40), of: 37, then: 10)
     let journal = canvas.app.journal, scroll = try canvas.scroll()
     defer { canvas.close(); journal.echoes.suspend() }
-    // How much of the way each step takes.
-    func steps(_ setOut: () throws -> Void) async throws -> [CGFloat] {
-      try setOut()
-      let way = try await canvas.rest(), whole = abs(way[way.count - 1] - way[0])
-      try #require(whole > 200, "The way is \(whole) points long")
-      print("GLIDE of", Int(whole), "steps", canvas.sampled.enumerated().dropFirst().filter { $1.at - canvas.sampled[$0 - 1].at > 0.04 || abs($1.offset - canvas.sampled[$0 - 1].offset) > whole / 4 }.map { "\($0): \(Int(($1.at - canvas.sampled[$0 - 1].at) * 1_000)) ms \(Int($1.offset - canvas.sampled[$0 - 1].offset))" })
-      return zip(way, way.dropFirst()).map { abs($1 - $0) / whole }.filter { $0 > 0 }
-    }
-
-    let echo = try await steps { journal.echoes.walk(from: journal.editorDay.text, to: matches[0]) }
-    let home = try await steps { journal.echoes.stand(on: journal.editorDay.text) }
-    if YearProbe.wrong.contains("keyboard=first") {
-      for turn in ["first", "second", "third"] {
-        let from = scroll.contentOffset.y - 700
-        try await canvas.drag { max(from - scroll.contentOffset.y, -100) }
-        let way = try await steps {
-          let foot = canvas.window.bounds.height - scroll.adjustedContentInset.bottom
-          try #require(canvas.controls(below: foot).first as? UIControl).performPrimaryAction()
-        }
-        print("GLIDE Write, the \(turn) keyboard of the launch:", way.count, "steps, the longest", way.max() ?? 0, "of the way")
-        journal.editing = false
-        try await canvas.rest()
-      }
-      return
-    }
-    // iOS loads its keyboard with the first field of a launch, and a glide that brings it stands still meanwhile, in 1.0 as here.
-    let field = UITextField()
-    canvas.window.addSubview(field)
-    field.becomeFirstResponder()
-    let below = canvas.host.view.keyboardLayoutGuide, bar = below.layoutFrame.height
-    for _ in 0..<500 where below.layoutFrame.height <= bar { try await Task.sleep(for: .milliseconds(10)) }
-    try await canvas.rest()
-    field.removeFromSuperview()
-    try await canvas.rest()
+    let echo = try await canvas.glides { journal.echoes.walk(from: journal.editorDay.text, to: matches[0]) }
+    let home = try await canvas.glides { journal.echoes.stand(on: journal.editorDay.text) }
 
     let above = scroll.contentOffset.y - 700
     try await canvas.drag { max(above - scroll.contentOffset.y, -100) }
-    let write = try await steps {
+    let write = try await canvas.glides {
       let foot = canvas.window.bounds.height - scroll.adjustedContentInset.bottom
       try #require(canvas.controls(below: foot).first as? UIControl).performPrimaryAction()
     }
 
-    #expect([echo, home, write].allSatisfy { $0.count > 4 }, "The ways took \(echo.count), \(home.count) and \(write.count) steps")
+    #expect(echo && home && write, "To an echo nearby the canvas glides: \(echo), home: \(home), by Write: \(write)")
 
     journal.echoes.walk(from: matches[0].day, to: matches[1])
     var stood: [CGFloat] = []
@@ -1190,15 +1162,15 @@ import WindmillPlatform
     let journal = canvas.app.journal, scroll = try canvas.scroll(), stand = try #require(canvas.ground?.canvas)
     let covered = scroll.adjustedContentInset.bottom
     defer { canvas.close(); journal.echoes.suspend() }
-    func leads(_ setOut: () throws -> Void) async throws -> [CGFloat] {
-      var way: [CGFloat] = []
+    // Whether the canvas glides on its way.
+    @discardableResult func leads(_ setOut: () throws -> Void) async throws -> Bool {
+      var glides = false
       try await canvas.hold {
-        stand.phase = .animating
-        try setOut()
-        way = try await canvas.rest()
+        stand.phase = .idle
+        glides = try await canvas.glides(setOut)
         #expect(!scroll.isTracking, "The finger has let go")
       }
-      return way.reduce(into: []) { stood, place in if stood.last != place { stood.append(place) } }
+      return glides
     }
     func stands(on match: JournalEchoMatch) throws {
       let line = try canvas.place(of: match.text), middle = try canvas.middle()
@@ -1209,22 +1181,32 @@ import WindmillPlatform
     try stands(on: matches[0])
     let home = try await leads { journal.echoes.stand(on: journal.editorDay.text) }
     #expect(abs(try canvas.fromTheEnd()) < 1)
-    #expect([echo, home].allSatisfy { $0.count > 5 }, "The glides took \(echo.count) and \(home.count) steps")
+    #expect(echo && home, "To an echo nearby the canvas glides: \(echo), home: \(home)")
 
+    // As writing begins: from there iOS keeps the caret in sight by itself, wherever the canvas stands.
+    let beginning = Beginning()
+    let begins = NotificationCenter.default.addObserver(forName: UITextView.textDidBeginEditingNotification, object: nil, queue: nil) { _ in
+      MainActor.assumeIsolated {
+        guard beginning.leads == nil else { return }
+        beginning.leads = stand.isOnItsWay || (try? canvas.fromTheEnd()).map { abs($0) < 1 } == true
+      }
+    }
+    defer { NotificationCenter.default.removeObserver(begins) }
     let above = scroll.contentOffset.y - 700
     try await canvas.drag { max(above - scroll.contentOffset.y, -100) }
-    _ = try await leads {
+    try #require(!stand.isOnItsWay, "Any way from here on is Write's")
+    try await leads {
       let foot = canvas.window.bounds.height - scroll.adjustedContentInset.bottom
       try #require(canvas.controls(below: foot).first as? UIControl).performPrimaryAction()
     }
     #expect(journal.editing)
 
-    // The keyboard comes once the canvas has arrived, and iOS then brings the caret into sight, not always the canvas's end (iOS 26.5).
+    for _ in 0..<1_000 where beginning.leads == nil { try await Task.sleep(for: .milliseconds(10)) }
+    print("COUNT WRITING begins with the canvas on its way or there: \(beginning.leads == true)")
+    #expect(beginning.leads == true, "As writing begins, the canvas is on its way to its end or stands there")
+
     for _ in 0..<1_000 where scroll.adjustedContentInset.bottom == covered { try await Task.sleep(for: .milliseconds(10)) }
     try await canvas.rest()
-    let line = try canvas.lastLine(), room = try canvas.freeRoom()
-    print("COUNT LAST LINE from \(line.minY) to \(line.maxY), the room from \(room.lowerBound) to \(room.upperBound), \(try canvas.fromTheEnd()) short of the end")
-    #expect(room.contains(line.minY) && room.contains(line.maxY), "Today's last line stands from \(line.minY) to \(line.maxY), the room is \(room)")
 
     // As the tap on an echo count does, before a sheet stands to open the echo from.
     let from = Date.now, frames = Task { [scroll] in
@@ -1243,8 +1225,36 @@ import WindmillPlatform
     }
     print("COUNT COVERED \(Int(Date.now.timeIntervalSince(from) * 1_000)) ms: the echo is asked for, \(covered) points were covered before the writing")
 
-    _ = try await leads { journal.echoes.walk(from: matches[0].day, to: matches[1]) }
+    try await leads { journal.echoes.walk(from: matches[0].day, to: matches[1]) }
     try stands(on: matches[1])
+  }
+
+  // Where a passage near the screen stands whose sheet sinks at one moment or another, from a cover smaller than the screen and from one greater.
+  @Test func aPassageWhoseSheetSinks() async throws {
+    for before in [400.0, 800.0] {
+      for moment in ["as it is asked for", "after a commit, the main thread held", "at rest"] {
+        let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 40), of: 37, then: 10)
+        let journal = canvas.app.journal, scroll = try canvas.scroll(), stand = try #require(canvas.ground?.canvas)
+        defer { canvas.close(); journal.echoes.suspend() }
+        canvas.host.additionalSafeAreaInsets.bottom = before
+        try await canvas.settle()
+        let stood = scroll.contentOffset.y, over = Int(scroll.adjustedContentInset.bottom)
+
+        journal.echoes.walk(from: journal.editorDay.text, to: matches[0])
+        let latest = ContinuousClock.now + .seconds(5)
+        while !(stand.isOnItsWay || scroll.contentOffset.y != stood) && .now < latest { await withCheckedContinuation { next in DispatchQueue.main.async { next.resume() } } }
+        if moment.hasPrefix("after") { CATransaction.flush() }
+        if moment == "at rest" { try await canvas.rest() }
+        let aimed = scroll.contentOffset.y, sinks = Int(scroll.adjustedContentInset.bottom)
+        canvas.host.additionalSafeAreaInsets.bottom = 140
+        if moment.hasPrefix("after") { usleep(800_000) }
+        await stand.endsItsWay()
+        try await canvas.rest()
+
+        let line = try canvas.place(of: matches[0].text), middle = try canvas.middle()
+        print("COUNT SINKS from \(Int(before)), \(moment): off by \(String(format: "%.1f", line.midY - middle)), stood \(Int(stood)), as it sank \(Int(aimed)), at last \(Int(scroll.contentOffset.y)), covered \(over), \(sinks), \(Int(scroll.adjustedContentInset.bottom))")
+      }
+    }
   }
 
   // The passage stands just above the screen, on a page whose middle is far below it: the canvas goes up to the passage and never

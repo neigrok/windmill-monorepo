@@ -73,6 +73,7 @@ jobs:
         include:
           - { name: "18.6, passages", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: passages, limit: 130, artifact: passages-18 }
           - { name: "26.5, passages", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: passages, limit: 130, artifact: passages-26 }
+          - { name: "27.2, passages", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: passages, limit: 130, artifact: passages-27 }
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -159,23 +160,30 @@ jobs:
           }
           EOF
 
-      - name: Today's last line after Write, and its reds
+      - name: The end of a finger's hold and a way nearby, and their reds
         run: |
           source "$RUNNER_TEMP/walk.sh"
-          one="WindmillTests/JournalCanvasTests/aWayEndsAFingersHold()"
-          for time in 1 2; do walk shows-hold-$time 600 "days=3" "$one"; done
-          for red in stays nowhere held; do walk shows-$red 600 "wrong=$red" "$one"; done
+          tests=WindmillTests/JournalCanvasTests; hold="$tests/aWayEndsAFingersHold()" near="$tests/aWayNearbyIsAGlideAndOneFarAwayACut()"
+          for time in 1 2; do walk begins-hold-$time 600 "days=3" "$hold $near"; done
+          for red in stays nowhere; do walk begins-$red 600 "wrong=$red" "$hold"; done
+          walk begins-held 600 "days=3 pace=held" "$hold $near"
+          for pace in "" " pace=held"; do walk "begins-cuts${pace:+-held}" 600 "wrong=cuts$pace" "$hold $near"; done
 
-      - name: An echo opened to a passage in the middle of the journal, 1.0's room and the new one by turns
+      - name: Echoes opened by the app itself with the main thread held, 1.0, the new one and the new one with the candidate by turns
         run: |
           source "$RUNNER_TEMP/walk.sh"
-          for round in 1 2; do walk passages-$round 2700 "round=$round motion=on" WindmillUITests/PagesProbeTests/testEchoToAPassage; done
+          for size in large-16 medium-16 large-45; do walk held-$size 1500 "rounds=2 motion=on sizes=$size" WindmillUITests/PagesProbeTests/testPassagesWithAStandstill; done
 
-      - name: Where the caret's line stands once Write is through, today's page empty and of fourteen lines
-        if: matrix.system == 'iOS-26-5'
+      - name: Who takes the canvas on an echo's way, with the candidate
         run: |
           source "$RUNNER_TEMP/walk.sh"
-          walk write-caret 1500 "rounds=2" WindmillUITests/PagesProbeTests/testWriteShowsTheCaretsLine
+          walk takers 900 "rounds=2 motion=on" WindmillUITests/PagesProbeTests/testTakersOfAnEchosWay
+
+      - name: A sheet that sinks at one moment or another, by a hosted test, with the candidate and without
+        run: |
+          source "$RUNNER_TEMP/walk.sh"
+          walk sinks 600 "days=3" "WindmillTests/JournalCanvasTests/aPassageWhoseSheetSinks()"
+          walk sinks-again 600 "days=3 cure=again" "WindmillTests/JournalCanvasTests/aPassageWhoseSheetSinks()"
 
       - name: Every plain round is green, and none was cut off
         if: ${{ !cancelled() }}

@@ -10,7 +10,7 @@ import XCTest
 
   override func setUp() async throws { continueAfterFailure = true; executionTimeAllowance = 3_000 }
 
-  var faults: String?, today: String?, echo = "yes"
+  var faults: String?, today: String?, cure: String?, passages: String?, echo = "yes"
   func opened(_ days: String, film: String, restores: Bool, before: Bool = false, commits: Bool = false) {
     log = NSTemporaryDirectory() + "pages-\(UUID().uuidString).log"
     app = XCUIApplication()
@@ -27,6 +27,8 @@ import XCTest
     if asked["who"] != nil { app.launchArguments += ["-year-who", "yes"] }
     if asked["pool"] != nil { app.launchEnvironment["LIBDISPATCH_COOPERATIVE_POOL_STRICT"] = "1" }
     if let faults { app.launchEnvironment["WM_PROBE"] = faults }
+    if let cure { app.launchArguments += ["-year-cure", cure] }
+    if let passages { app.launchArguments += ["-year-passages", passages] }
     if let today { app.launchArguments += ["-year-today", today] }
     if let wrong = asked["wrong"] { app.launchEnvironment["WM_PROBE"] = "wrong=\(wrong)" }
     app.launch()
@@ -323,6 +325,60 @@ import XCTest
       }
     }
     for kind in Set(kinds).sorted() { for side in sides { print("COUNT write, in sight: \(kind), \(side.0) \(inSight["\(kind), \(side.0)"] ?? 0) of \(times["\(kind), \(side.0)"] ?? 0) asked, \(unasked["\(kind), \(side.0)"] ?? 0) not asked") } }
+  }
+
+  // The app opens the passages itself, the main thread held for a second at one place or another: 1.0, ours, and ours with the candidate by
+  // turns. Each case is told as it's done, so a walk that breaks off still counts.
+  func testPassagesWithAStandstill() {
+    echoes = true; echo = "to-14-45"
+    let holds = (asked["holds"] ?? "none,tapped,asked,commit,sheet,late").split(separator: ",").map(String.init)
+    let sizes = (asked["sizes"] ?? "large-16,medium-16,large-45").split(separator: ",").map(String.init), all = [(true, String?.none), (false, nil), (false, "again")]
+    for round in 0..<(Int(asked["rounds"] ?? "") ?? 2) {
+      for turn in 0..<3 {
+        let side = all[(round + turn) % 3]
+        cure = side.1; passages = sizes.flatMap { size in holds.map { "\($0)-\(size)" } }.joined(separator: ",")
+        opened(asked["days"] ?? "90", film: "none", restores: false, before: side.0)
+        follows("\(round + 1)") { line in
+          guard let top = line.split(separator: " ").last.flatMap({ Double($0) }), line.hasPrefix("TAKE swipe") else { return }
+          self.fingers([[(CGPoint(x: 200, y: top + 12), 0.0), (CGPoint(x: 200, y: top + 160), 0.15)]])
+        }
+        app.terminate()
+      }
+    }
+    (cure, passages) = (nil, nil)
+  }
+
+  // With the candidate, somebody takes the canvas in the middle of a way of two seconds, or as it has come to rest before the sheet sinks:
+  // a finger that rests, the clock's way set by the app, the status bar's tap over a lowered sheet, and an offset set at once, as VoiceOver
+  // moves the canvas.
+  func testTakersOfAnEchosWay() {
+    echoes = true; echo = "to-14-45"
+    for round in 0..<(Int(asked["rounds"] ?? "") ?? 2) {
+      cure = "again"; passages = "takers"
+      opened(asked["days"] ?? "90", film: "none", restores: false)
+      follows("\(round + 1)") {
+        if $0 == "TAKE finger" { self.fingers([[(CGPoint(x: 200, y: 240), 0.0), (CGPoint(x: 200, y: 290), 0.4), (CGPoint(x: 200, y: 292), 3.4)]]) }
+        if $0 == "TAKE tap" { let at = CGPoint(x: 200, y: 20); self.fingers([[(at, 0.0), (at, 0.06)]]) }
+      }
+      app.terminate()
+    }
+    (cure, passages) = (nil, nil)
+  }
+
+  // The app's lines as they come, until it says that its cases are through.
+  func follows(_ round: String, _ takes: (String) -> Void) {
+    var told = 0, latest = Date().addingTimeInterval(400)
+    while Date() < latest {
+      let lines = text().split(separator: "\n").map(String.init)
+      for line in lines.dropFirst(told) {
+        takes(line)
+        if line.hasPrefix("AIM") { print("COUNT round \(round) \(line)"); latest = Date().addingTimeInterval(120) }
+      }
+      told = lines.count
+      if lines.contains("AIMS END") { return }
+      rest(0.05)
+    }
+    XCTFail("round \(round): the app told nothing for two minutes")
   }
 
   // A plain Write from two screens up, today's page empty or of fourteen lines, 1.0 and the new one by turns: where the caret's line stands.

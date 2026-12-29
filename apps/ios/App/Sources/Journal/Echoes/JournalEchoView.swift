@@ -49,7 +49,8 @@ struct JournalEchoTab: View {
 // One day's echoes in one stock sheet (J.5): passages at .medium, by year at .large, the way back lowered. It draws no title;
 // VoiceOver hears whose words these are from the list.
 struct JournalEchoSheet: View {
-  static let lowered = PresentationDetent.height(140)
+  static let loweredHeight: CGFloat = 140
+  static let lowered = PresentationDetent.height(loweredHeight)
   @Bindable var echoes: JournalEchoes
   let day: String
   @Binding var detent: PresentationDetent

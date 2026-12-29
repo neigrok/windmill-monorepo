@@ -99,7 +99,7 @@ struct JournalScreenOf10: View {
             .id(Self.today)
         }.padding(.top, 50)
       }.accessibilityIdentifier("journal-canvas")
-        .onAppear { YearProbe.bring = { day, edge, motion in bring(day.map { Self.place(of: $0.text) } ?? Self.today, to: edge, by: scroll, motion) } }
+        .onAppear { Passages.detent = { echoDetent = $0 }; YearProbe.bring = { day, edge, motion in bring(day.map { Self.place(of: $0.text) } ?? Self.today, to: edge, by: scroll, motion) } }
         .onScrollGeometryChange(for: CGRect.self) { CGRect(origin: $0.contentOffset, size: $0.contentSize) } action: { canvas.place = $1 }
         .onScrollTargetVisibilityChange(idType: String.self, threshold: 0) { canvas.shown = $0 }
         .onScrollPhaseChange { canvas.phase = $1 }
@@ -179,7 +179,7 @@ struct JournalScreenOf10: View {
       .sheet(isPresented: Binding(get: { echoesVisible && model.sheet == nil && model.echoes.sheetDay != nil }, set: { if !$0 { model.echoes.close() } })) {
         if let day = model.echoes.sheetDay ?? echoSheetDay {
           JournalEchoSheetOf10(echoes: model.echoes, day: day, detent: $echoDetent).environment(\.dynamicTypeSize, typeSize)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { echoSheetHeight = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { Passages.sheet($0); echoSheetHeight = $0 }
             .onAppear { app.roomSheetUp = true }.onDisappear { app.roomSheetUp = false }
         }
       }
@@ -235,6 +235,7 @@ struct JournalScreenOf10: View {
   // The one road to a place on the canvas, at once where it has no motion.
   func bring(_ place: String, to edge: UnitPoint, by scroll: ScrollViewProxy, _ motion: Animation?, then arrived: @escaping () -> Void = {}) {
     withAnimation(reduceMotion || YearProbe.still ? nil : motion) { scroll.scrollTo(place, anchor: edge) } completion: { arrived() }
+    Passages.asks()
   }
 
   func validEchoDestination(_ destination: JournalEchoDestination) -> Bool {

@@ -296,7 +296,9 @@ nonisolated final class PageHeights: Sendable {
   private enum Read { case end, today, earlier(LocalDay) }
   // A way the canvas was sent on, by a glide or a cut, and every offset it has ended at so far: pages that come in, grow or go on the
   // way move its place. It has set out once the canvas moves by more than its pages do.
-  private struct Way { let place: CanvasPlace; let edge: UnitPoint; let glides: Bool; var ends: [CGFloat] = []; var hasSetOut = false }
+  // A way asked for from a sheet that sinks with it is under way until that stands lowered, `sheet` tall, and `covered` is what covered the foot
+  // as it was asked for: by that SwiftUI aims a glide.
+  private struct Way { let place: CanvasPlace; let edge: UnitPoint; let glides: Bool; let sheet: CGFloat; let covered: CGFloat; var ends: [CGFloat] = []; var hasSetOut = false; var hasArrived = false }
 
   // The pages within a screen of what shows and the next one on either side, so whoever reads on from page to page always comes to one
   // that is mounted.
@@ -305,7 +307,7 @@ nonisolated final class PageHeights: Sendable {
   // The way the canvas was sent on last, until it stands where the way leads or a finger takes it, and how many there have been.
   private var way: Way? { didSet { if way == nil, oldValue != nil { YearProbe.wayIsOver() } } }
   private var ways = 0
-  var phase = ScrollPhase.idle { didSet { if phase == .tracking || phase == .interacting { YearProbe.write(isHeld ? "finger" : "missed", way != nil) }; if isHeld, !YearProbe.wrong.contains("wrong=finger") { way = nil } } }
+  var phase = ScrollPhase.idle { didSet { Passages.phase(phase); if phase == .tracking || phase == .interacting { YearProbe.write(isHeld ? "finger" : "missed", way != nil) }; if isHeld, !YearProbe.wrong.contains("wrong=finger") { way = nil } } }
   fileprivate weak var ground: CanvasGround.Ground?
   private var read = Read.end
   // What shows of the canvas.
@@ -319,7 +321,7 @@ nonisolated final class PageHeights: Sendable {
 
   // The way is seen to its end whether or not somebody waits for it. Whoever asks for one has said last where the canvas is to go, so a
   // finger that still holds it lets go.
-  func setOut(for place: CanvasPlace, to edge: UnitPoint, glides: Bool) {
+  func setOut(for place: CanvasPlace, to edge: UnitPoint, glides: Bool, from sheet: CGFloat = .infinity) {
     let waits = YearProbe.wrong.contains("wrong=waits")
     if isHeld, !waits, !YearProbe.wrong.contains("wrong=held"), let finger = ground?.scroll?.panGestureRecognizer {
       if let scroll = ground?.scroll { YearProbe.lets(scroll, true) }
@@ -336,12 +338,12 @@ nonisolated final class PageHeights: Sendable {
         while isHeld { await frames.next() }
         if let scroll = ground?.scroll { YearProbe.goes(scroll) }
         frames.stop()
-        if ways == asked || YearProbe.wrong.contains("wrong=first") { setOut(for: place, to: edge, glides: glides) }
+        if ways == asked || YearProbe.wrong.contains("wrong=first") { setOut(for: place, to: edge, glides: glides, from: sheet) }
       }
       return
     }
 
-    if way == nil || !YearProbe.wrong.contains("wrong=replaced") { way = Way(place: place, edge: edge, glides: glides) }
+    if way == nil || !YearProbe.wrong.contains("wrong=replaced") { way = Way(place: place, edge: edge, glides: glides, sheet: sheet, covered: ground?.scroll?.adjustedContentInset.bottom ?? 0) }
     if !YearProbe.wrong.contains("wrong=unwatched") { Task { await endsItsWay() } }
   }
 
@@ -367,8 +369,9 @@ nonisolated final class PageHeights: Sendable {
       still = (shown, ways) == stood ? still + 1 : 0
       stood = (shown, ways)
       guard still == 60, !YearProbe.wrong.contains("wrong=limit") else { continue }
+      Passages.stoodSixty()
       guard let way, way.glides, !way.hasSetOut || YearProbe.wrong.contains("wrong=again"), !YearProbe.wrong.contains("wrong=lost") else { break }
-      setOut(for: way.place, to: way.edge, glides: false)
+      setOut(for: way.place, to: way.edge, glides: false, from: way.sheet)
     }
     way = nil
   }
@@ -380,10 +383,19 @@ nonisolated final class PageHeights: Sendable {
   private func arrives(in scroll: UIScrollView) -> Bool {
     guard !YearProbe.wrong.contains("wrong=arrives"), let way, let end = end(of: way, in: scroll) else { return false }
     let stands = scroll.contentOffset.y
+    Passages.wayIs(end, way.ends, stands, phase)
+    let isThere = abs(end - stands) < 1 && (way.glides || !rolls)
+    if YearProbe.cured, isThere, scroll.contentInset.bottom > way.sheet + 1 {
+      Passages.waits(way.hasArrived)
+      if way.ends.last != end { self.way?.ends.append(end) }
+      self.way?.hasArrived = true
+      return true
+    }
     guard abs(end - stands) >= 1 || !way.glides && rolls && !YearProbe.wrong.contains("wrong=over") else { if !YearProbe.wrong.contains("wrong=goes") { self.way = nil }; return true }
 
+    if YearProbe.cured, way.glides, way.ends.isEmpty, let aimed = self.end(of: way, in: scroll, over: way.covered) { self.way?.ends.append(aimed) }
     if way.ends.last != end { self.way?.ends.append(end) }
-    guard !way.glides && !YearProbe.wrong.contains("wrong=cut") || !YearProbe.wrong.contains("wrong=last") && phase == .idle && way.ends.contains(where: { abs($0 - stands) < 1 }) else { return false }
+    guard !way.glides && !way.hasArrived && !YearProbe.wrong.contains("wrong=cut") || !YearProbe.wrong.contains("wrong=last") && phase == .idle && way.ends.contains(where: { abs($0 - stands) < 1 }) else { return false }
     YearProbe.cuts(scroll, way.glides)
     if YearProbe.wrong.contains("wrong=rolls") { scroll.contentOffset.y = end } else { scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: end), animated: false) }
     return true
@@ -398,11 +410,11 @@ nonisolated final class PageHeights: Sendable {
   }
 
   // Where the canvas stands as the way ends, with its pages placed as they are now. A place beyond the canvas's end is its end.
-  private func end(of way: Way, in scroll: UIScrollView) -> CGFloat? {
+  private func end(of way: Way, in scroll: UIScrollView, over foot: CGFloat? = nil) -> CGFloat? {
     if way.place == .today { return end(of: scroll) }
     guard let mark = places.mark, mark.place == way.place else { return nil }
 
-    let covered = scroll.adjustedContentInset, shows = scroll.bounds.height - covered.top - covered.bottom
+    let covered = scroll.adjustedContentInset, shows = YearProbe.cured ? max(0, scroll.bounds.height - covered.top - (foot ?? covered.bottom)) : scroll.bounds.height - covered.top - covered.bottom
     return reachable(JournalScreen.canvasTop + mark.top - covered.top + way.edge.y * (mark.bottom - mark.top - shows), in: scroll)
   }
 
