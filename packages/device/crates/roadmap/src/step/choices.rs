@@ -4,12 +4,20 @@ use std::sync::Arc;
 use product_roadmap::ids::StepId;
 
 use crate::board::BoardRow;
+use crate::step::new_step::NewStep;
 
 // Which of a step's two lists of others a person changes: those it follows, or those that follow it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Requires,
     Opens,
+}
+
+// The step whose two lists are chosen from: one that stands, or one that is still to be made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LinkedStep {
+    Standing(StepId),
+    New(NewStep),
 }
 
 // The steps that can be linked to one, as words narrow them. Those linked already lead, then the ones that can be done now, that wait, and that are done.

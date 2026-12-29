@@ -24,6 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.rules.Timeout
+import works.windmill.app.BrokenStores
 import works.windmill.app.PhoneDevice
 import works.windmill.app.StoredJournal
 import works.windmill.app.WriteEnd
@@ -42,6 +43,7 @@ import works.windmill.core.LaneName
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.RestoreOutcome
 import works.windmill.core.SignInOutcome
+import works.windmill.core.StoreOnPhone
 import works.windmill.core.UnsentCount
 import works.windmill.system.Credential
 import works.windmill.system.Network
@@ -127,7 +129,7 @@ class AccountKeeperTest {
         val readAgain = mutableSetOf<LaneName>()
         var asItClears: suspend () -> Unit = { }
         val vault = SessionVault({ File(folder.root, "sessions") }, seal) { if (seal === NoSeal) throw AssertionError(it.word) }
-        val account = AccountKeeper(phone, network, vault, ::clears, readAgain::add, told::add, scope)
+        val account = AccountKeeper(phone, network, vault, ::clears, readAgain::add, BrokenStores(phone, { }, scope), told::add, scope)
         val driver = Driver(phone, network, vault::holding, { }, scope)
 
         private suspend fun clears(lane: LaneName) {
@@ -440,18 +442,32 @@ class AccountKeeperTest {
     }
 
     @Test
-    fun `a sign-in that a shut store held up can be tried again, and begins once the store opens`() = played { _, server ->
-        val gym = File(folder.newFolder("backed_up"), "gym.db")
-        gym.writeText("Original entity ".repeat(100))
+    fun `a sign-in that broken stores held up begins once each was set aside, by its person's word`() = played { _, server ->
+        for (store in listOf("gym", "phone")) {
+            val files = folder.newFolder("backed_up", "stores", store)
+            File(files, "$store.db").writeText("Original entity ".repeat(100))
+        }
         val app = App(server, this, phone = phoneDevice(folder.root) { })
-        val shut = AccountProgress.Shut(listOf(LaneName.GYM))
+        val shut = AccountProgress.Shut(listOf(StoreOnPhone.GYM))
         app.starts()
         assertEquals(shut, app.rests())
         assertEquals(shut, app.signsIn("John Doe"))
         assertTrue(app.account.isJoining)
 
-        assertTrue(gym.delete())
+        assertEquals(null, app.account.stores.asked)
+
         app.account.tryAgain()
+        until { app.account.stores.asked == StoreOnPhone.GYM }
+        app.account.stores.leave()
+        assertEquals(shut, app.account.progress)
+        app.account.tryAgain()
+        until { app.account.stores.asked == StoreOnPhone.GYM }
+        app.account.stores.setAside()
+        until { app.account.progress == AccountProgress.Shut(listOf(StoreOnPhone.PHONE)) }
+        app.account.tryAgain()
+        until { app.account.stores.asked == StoreOnPhone.PHONE }
+        app.account.stores.setAside()
+        until { app.account.progress == AccountProgress.Rests }
         assertEquals(AccountProgress.Rests, app.rests())
         assertEquals(Whose.Persons(Person("John", "john@example.com", isPaused = false)), app.account.whose)
     }
@@ -464,7 +480,8 @@ class AccountKeeperTest {
 
         val told = mutableListOf<AppEvent>()
         val shut = SessionVault({ File(folder.root, "nowhere/sessions") }, NoSeal) { }
-        val account = AccountKeeper(phoneDevice(folder.newFolder()), server, shut, { }, { }, told::add, this)
+        val phone = phoneDevice(folder.newFolder())
+        val account = AccountKeeper(phone, server, shut, { }, { }, BrokenStores(phone, { }, this), told::add, this)
         assertFalse(account.signIn(session("John Doe")))
         until { server.ended == listOf<String?>("session of John Doe") }
         assertEquals(null, account.progress)

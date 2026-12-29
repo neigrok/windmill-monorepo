@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import works.windmill.app.BrokenStores
 import works.windmill.app.PhoneDevice
 import works.windmill.app.syncing.Shown
 import works.windmill.core.AccountProgress
@@ -66,6 +67,7 @@ class AccountKeeper(
     private val vault: SessionVault,
     private val outside: OutsideApp,
     private val shown: Shown,
+    val stores: BrokenStores,
     private val tell: (AppEvent) -> Unit,
     private val scope: CoroutineScope,
 ) {
@@ -155,9 +157,9 @@ class AccountKeeper(
         carry { device, kept -> device.answerSignOut(answer, kept) }
     }
 
-    // A sign-in that a shut store held up is one that no store heard of, so whoever is on their way in begins again.
-    fun tryAgain() {
-        if (!isJoining) return goOnAsBefore()
+    // Whatever is shut is tried first, and may be broken for good. A sign-in that a shut store held up is one that no store heard of, so whoever is on their way in begins again.
+    fun tryAgain() = stores.tryAgain((lastRest as? AccountProgress.Shut)?.stores.orEmpty()) {
+        if (!isJoining) return@tryAgain goOnAsBefore()
 
         carry { device, kept ->
             kept.lastOrNull()?.let { account -> device.beginSignIn(account, kept) } ?: device.resumeAccount(kept)

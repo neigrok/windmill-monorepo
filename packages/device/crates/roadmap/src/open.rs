@@ -4,16 +4,16 @@ use std::sync::Arc;
 
 use device_kit::acts::Held;
 use device_kit::syncing::awaits::Awaits;
-use product_roadmap::account::{Account, Counts, Opening, Standing};
+use product_roadmap::account::{Account, Counts, Opening, OpeningKind, OpeningStatus, Standing};
 use product_roadmap::errors::Capacity;
 use product_roadmap::ids::{KindId, StepId, TreeId};
 use product_roadmap::reads::effects::Effects;
 use product_roadmap::reads::graph::{Debt, FollowGraph, StepState};
 use product_roadmap::reads::legend::{Legend, LegendEntry};
 use product_roadmap::reads::progress::Progress;
-use product_roadmap::records::{Hue, Kind};
+use product_roadmap::records::{Hue, Kind, Step};
 use product_roadmap::roadmap::Roadmap;
-use product_roadmap::time::EpochMillis;
+use product_roadmap::time::{EpochMillis, RecordStamp};
 use sync_replica::model::replica_meta::Binding;
 
 use crate::board::{Board, BoardQuery, BoardRow, Needs, Unlocks};
@@ -24,8 +24,9 @@ use crate::held::Outstanding;
 use crate::opened_roadmap::OpenedRoadmap;
 use crate::read_plan::PastedSteps;
 use crate::roadmap_names::RoadmapNames;
-use crate::step::choices::{Side, StepChoices};
+use crate::step::choices::{LinkedStep, Side, StepChoices};
 use crate::step::draft::StepDrafts;
+use crate::step::new_step::NewStep;
 use crate::step::page::StepPage;
 use crate::step::workspace::Workspaces;
 
@@ -113,16 +114,13 @@ impl LegendRow {
     }
 }
 
-// Where a step that is still to be made will stand, in the hue a new one wears.
+// Where a step that is still to be made will stand.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewStepLanding {
     waits: Vec<String>,
 }
 
 impl NewStepLanding {
-    // As on the iPhone, whose form begins with it.
-    pub const HUE: Hue = Hue::Sky;
-
     pub fn new(waits: Vec<String>) -> NewStepLanding {
         NewStepLanding { waits }
     }
@@ -146,6 +144,8 @@ pub struct OpenRoadmap {
     tree: TreeId,
     counts: Counts,
     rows: Vec<Arc<BoardRow>>,
+    names: RoadmapNames,
+    is_list_whole: bool,
     workspaces: Workspaces,
     drafts: StepDrafts,
 }
@@ -167,6 +167,8 @@ impl OpenRoadmap {
             tree,
             counts,
             rows,
+            names: names.clone(),
+            is_list_whole,
             workspaces: Workspaces::default(),
             drafts: StepDrafts::default(),
         })
@@ -224,23 +226,61 @@ impl OpenRoadmap {
         )
     }
 
+    // A step that is still to be made, as its page will show it. Of what was chosen, a step that is gone since is left out.
+    pub fn new_page(&self, step: &NewStep) -> StepPage {
+        let steps = |chosen: &[StepId]| self.rows_of(&chosen.iter().cloned().collect());
+        let opened = step.roadmap().map(|opened| {
+            let is_read = self.account.roadmap(opened).is_some();
+            let status = OpeningStatus::new(self.account.standing(opened), is_read);
+            let opening = Opening::new(step.id().clone(), OpeningKind::Pointer, opened, status);
+
+            OpenedRoadmap::new(
+                &self.account,
+                &self.names,
+                self.tree,
+                &opening,
+                self.is_list_whole,
+            )
+        });
+
+        let drawn = Step::new(step.id().clone(), RecordStamp::Unstamped).with_color(step.hue());
+        let row = BoardRow::new(&drawn, self.landing(step.requires()).state()).with_opens(opened);
+        StepPage::new(Arc::new(row))
+            .with_links(step.links().to_vec())
+            .with_neighbours(steps(step.requires()), steps(step.opens()))
+    }
+
     // The other steps a step may follow, or may be followed by, that hold the words.
-    pub fn choices(&self, step: &StepId, side: Side, words: &str) -> Option<StepChoices> {
+    pub fn choices(&self, chosen_for: &LinkedStep, side: Side, words: &str) -> Option<StepChoices> {
         let roadmap = self.account.roadmap(self.tree)?;
         let graph = FollowGraph::new(roadmap, &[]);
-        if !graph.is_present(step) {
+        let standing = match chosen_for {
+            LinkedStep::Standing(step) => Some(step),
+            LinkedStep::New(_) => None,
+        };
+        if standing.is_some_and(|step| !graph.is_present(step)) {
             return None;
         }
 
-        let linked = self.linked(&graph, step, side);
-        let looping = match side {
-            Side::Requires => graph.after(step),
-            Side::Opens => graph.before(step),
+        let linked = match (chosen_for, side) {
+            (LinkedStep::Standing(step), side) => self.linked(&graph, step, side),
+            (LinkedStep::New(step), Side::Requires) => step.requires().iter().cloned().collect(),
+            (LinkedStep::New(step), Side::Opens) => step.opens().iter().cloned().collect(),
+        };
+        let looping: Vec<&Step> = match (chosen_for, side) {
+            (LinkedStep::Standing(step), Side::Requires) => graph.after(step),
+            (LinkedStep::Standing(step), Side::Opens) => graph.before(step),
+            (LinkedStep::New(step), Side::Requires) => {
+                step.opens().iter().flat_map(|opened| graph.after(opened)).collect()
+            }
+            (LinkedStep::New(step), Side::Opens) => {
+                step.requires().iter().flat_map(|required| graph.before(required)).collect()
+            }
         };
         let looping: BTreeSet<StepId> = looping.iter().map(|step| step.id().clone()).collect();
 
         let query = BoardQuery::default().with_words(words);
-        let found = self.rows.iter().filter(|row| row.step() != step && query.finds(row));
+        let found = self.rows.iter().filter(|row| Some(row.step()) != standing && query.finds(row));
         let (looping, open): (Vec<_>, Vec<_>) = found
             .cloned()
             .partition(|row| looping.contains(row.step()) && !linked.contains(row.step()));
@@ -720,12 +760,13 @@ mod tests {
             rows.iter().map(|row| row.step().as_str().to_owned()).collect()
         };
 
+        let standing = |id: &str| LinkedStep::Standing(step(id));
         let page = open.page(&step("big")).unwrap();
         assert_eq!(ids(page.requires()), ["ready", "waiting", "done"]);
         assert_eq!(ids(page.opens()), ["last"]);
         assert_eq!(open.page(&step("missing")), None);
 
-        let requires = open.choices(&step("big"), Side::Requires, "").unwrap();
+        let requires = open.choices(&standing("big"), Side::Requires, "").unwrap();
         assert_eq!(ids(requires.rows()), ["other", "ready", "waiting", "done"]);
         assert_eq!(ids(requires.looping()), ["last"]);
         let is_linked = |id: &str| requires.is_linked(&step(id));
@@ -733,15 +774,60 @@ mod tests {
         let led = requires.clone().with_leading(&[step("done"), step("waiting")]);
         assert_eq!(ids(led.rows()), ["waiting", "done", "other", "ready"]);
 
-        let opens = open.choices(&step("ready"), Side::Opens, "").unwrap();
+        let opens = open.choices(&standing("ready"), Side::Opens, "").unwrap();
         assert_eq!(
             ids(opens.rows()),
             ["other", "big", "last", "waiting", "done"]
         );
         assert_eq!(ids(opens.looping()), Vec::<String>::new());
-        let last = open.choices(&step("last"), Side::Opens, "WAIT").unwrap();
+        let last = open.choices(&standing("last"), Side::Opens, "WAIT").unwrap();
         assert_eq!(ids(last.rows()), Vec::<String>::new());
         assert_eq!(ids(last.looping()), ["waiting"]);
+
+        let new = NewStep::new(step("new")).with_requires(vec![step("waiting")]);
+        let new = LinkedStep::New(new.with_opens(vec![step("big")]));
+        let requires = open.choices(&new, Side::Requires, "").unwrap();
+        assert_eq!(ids(requires.rows()), ["other", "ready", "waiting", "done"]);
+        assert_eq!(ids(requires.looping()), ["big", "last"]);
+        assert!(requires.is_linked(&step("waiting")) && !requires.is_linked(&step("big")));
+        let opens = open.choices(&new, Side::Opens, "").unwrap();
+        assert_eq!(ids(opens.looping()), ["ready", "waiting"]);
+        assert!(opens.is_linked(&step("big")));
+    }
+
+    #[test]
+    fn a_new_steps_page_shows_what_was_chosen_as_it_stands_now() {
+        let trees = json!([
+            { "id": "Original", "nodes": [{ "id": "big" }, { "id": "small" }, { "id": "last" }], "edges": [] },
+            { "id": "Other", "meta": { "title": "Other roadmap" }, "nodes": [{ "id": "upper" }] },
+        ]);
+        let (account, names) = account(trees);
+        let tree = names.id("Original").unwrap();
+        let open = OpenRoadmap::new(account, &RoadmapNames::default(), tree, true).unwrap();
+        let steps = |ids: &[&str]| ids.iter().map(|id| StepId::new(id).unwrap()).collect();
+        let new = NewStep::new(StepId::new("new").unwrap());
+
+        let page = open.new_page(&new);
+        assert_eq!(page.row().hue(), Hue::Sky);
+        assert_eq!(page.row().state(), StepState::Available);
+        assert_eq!(page.row().opens(), None);
+
+        let placed = new
+            .with_hue(Hue::Plum)
+            .with_requires(steps(&["small", "missing"]))
+            .with_opens(steps(&["last"]))
+            .with_roadmap(names.id("Other").ok());
+        let page = open.new_page(&placed);
+        let ids = |rows: &[Arc<BoardRow>]| -> Vec<String> {
+            rows.iter().map(|row| row.step().as_str().to_owned()).collect()
+        };
+        assert_eq!(page.row().hue(), Hue::Plum);
+        assert_eq!(page.row().state(), StepState::Locked);
+        assert_eq!(ids(page.requires()), ["small"]);
+        assert_eq!(ids(page.opens()), ["last"]);
+        let opened = page.row().opens().unwrap();
+        assert_eq!(opened.title(), Some("Other roadmap"));
+        assert_eq!(opened.status(), OpeningStatus::Loaded);
     }
 
     #[test]

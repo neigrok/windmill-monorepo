@@ -15,6 +15,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import works.windmill.app.BrokenStores
 import works.windmill.app.Page
 import works.windmill.app.phoneDevice
 import works.windmill.shell.SignInRefusal
@@ -77,7 +78,8 @@ class SignInKeeperTest {
     private fun played(test: suspend CoroutineScope.(Server, SignInKeeper) -> Unit) = runBlocking {
         val server = Server()
         val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
-        val account = AccountKeeper(phoneDevice(folder.root), server, vault, { }, { }, { }, this)
+        val phone = phoneDevice(folder.root)
+        val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, this), { }, this)
 
         test(server, SignInKeeper(AccountDoors(server) { }, account, { }, this))
         coroutineContext.job.cancelChildren()

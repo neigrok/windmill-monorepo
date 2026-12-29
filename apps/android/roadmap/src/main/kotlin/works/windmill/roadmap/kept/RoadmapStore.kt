@@ -76,8 +76,6 @@ data class Limits(
     val kindDescription: Int,
 )
 
-data class NewStep(val id: String, val roadmap: String, val title: String, val description: String, val after: String?)
-
 // Without a plan it begins with one step, named as the roadmap.
 data class NewRoadmap(val id: String, val title: String, val plan: Plan?)
 

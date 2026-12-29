@@ -11,6 +11,9 @@ import works.windmill.roadmap.kept.Ended
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.LineTarget
 import works.windmill.roadmap.kept.LinkedSide
+import works.windmill.roadmap.kept.LinkedStep
+import works.windmill.roadmap.kept.NewLink
+import works.windmill.roadmap.kept.NewStep
 import works.windmill.roadmap.kept.NoteBlock
 import works.windmill.roadmap.kept.NoteRun
 import works.windmill.roadmap.kept.Refusal
@@ -31,7 +34,7 @@ class StepKeeperTest {
     private suspend fun RoadmapKeeper.page(roadmap: String, step: String): StepPage = checkNotNull(open(roadmap).page(step))
 
     private suspend fun RoadmapKeeper.choices(roadmap: String, step: String, side: LinkedSide, leading: List<String>): StepChoices =
-        checkNotNull(open(roadmap).choices(step, side, "", leading))
+        checkNotNull(open(roadmap).choices(LinkedStep.Standing(step), side, "", leading))
 
     private val StepChoices.titles
         get() = offered.window(0, 50).map { "${it.step.row.title}${if (it.isLinked) ", linked" else ""}" }
@@ -142,7 +145,38 @@ class StepKeeperTest {
         assertEquals(done, keeper.change(id, small, StepChange.Open(last, isLinked = false)))
         assertEquals(listOf("Last task"), keeper.choices(id, small, LinkedSide.Opens, emptyList()).titles)
         assertNull(keeper.open(id).page("missing"))
-        assertNull(keeper.open(id).choices("missing", LinkedSide.Opens, "", emptyList()))
+        assertNull(keeper.open(id).choices(LinkedStep.Standing("missing"), LinkedSide.Opens, "", emptyList()))
+    }
+
+    @Test
+    fun `a new step shows its places as they are chosen, and is made in all of them`() = runBlocking {
+        val keeper = keeper(phone.shelf())
+        val other = keeper.plant("Other roadmap", "")
+        val id = keeper.plant("", "# Original roadmap\n\n- Big task\n- Small task\n")
+        val (start, big, small) = listOf("Original roadmap", "Big task", "Small task").map { keeper.idOf(id, it) }
+        val open = keeper.open(id)
+
+        val step = NewStep(checkNotNull(keeper.newStepId(id)), id, "New task")
+        assertEquals(listOf(Hue.Sky, StepState.UpNext), checkNotNull(open.page(step)).step.run { listOf(row.kind.hue, state) })
+
+        val link = NewLink("https://example.com/map", "Map")
+        val placed = step.copy(hue = Hue.Plum, requires = listOf(big), opens = listOf(small), opened = other, links = listOf(link))
+        val page = checkNotNull(open.page(placed))
+        assertEquals(StepState.Locked, page.step.state)
+
+        val requires = checkNotNull(open.choices(LinkedStep.New(placed), LinkedSide.Requires, "", emptyList()))
+        assertEquals(listOf("Original roadmap", "Big task, linked"), requires.titles)
+        assertEquals(listOf("Small task"), requires.looping.window(0, 50).map { it.row.title })
+
+        assertEquals(done, keeper.create(placed))
+        for (shown in listOf(page, keeper.page(id, step.id))) {
+            assertEquals(listOf(big) to listOf(small), shown.requires.map { it.row.id } to shown.opens.map { it.row.id })
+            assertEquals(listOf(Hue.Plum, "Other roadmap"), shown.step.row.run { listOf(kind.hue, opens?.title) })
+            assertEquals(listOf("Map" to "example.com"), shown.links.map { it.name to it.host })
+        }
+
+        val looping = NewStep(checkNotNull(keeper.newStepId(id)), id, "Looping task", requires = listOf(small), opens = listOf(start))
+        assertEquals(refused(Refusal.ChangedElsewhere), keeper.create(looping))
     }
 
     @Test

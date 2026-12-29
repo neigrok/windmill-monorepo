@@ -22,9 +22,11 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -175,6 +177,113 @@ class RoadmapRoomTest {
         val made = store.steps("big").last()
         assertEquals(listOf("step 1", "New task", "With a description"), listOf(made.id, made.title, made.description))
         assertEquals(5, store.steps("big").size)
+    }
+
+    @Test
+    fun `a new step is given its places before it is made, and keeps them after Android has ended the app`() = inRoom { restoration ->
+        tapSymbol("New step")
+        type("New task", "Name this step")
+        onNodeWithText("Requires").assertDoesNotExist()
+
+        tap("Lands in Up next")
+        tap("Kind")
+        tap("Milestone")
+        tap("Requires")
+        tap("First task")
+        restoration.emulateSaveAndRestore()
+        waitForIdle()
+        onNodeWithText("Second task").assertIsDisplayed()
+        goBack()
+        onNodeWithText("Lands in Locked · Needs First task").assertIsDisplayed()
+
+        tap("Opens")
+        onNodeWithText("1 comes before this").assertIsDisplayed()
+        tap("Second task")
+        tap("Third task")
+        tap("Second task")
+        goBack()
+        tap("Roadmap")
+        tap("Small roadmap")
+        assertEquals(4, store.steps("big").size)
+        onNodeWithText("New task").assertIsDisplayed()
+        tap("Create")
+
+        val made = store.steps("big").last()
+        assertEquals(listOf("New task", Hue.Gold, setOf("one"), "small"), listOf(made.title, made.hue, made.after, made.opens?.id))
+        assertEquals(setOf("one", made.id), store.steps("big").single { it.id == "three" }.after)
+        assertEquals(emptySet<String>(), store.steps("big").single { it.id == "two" }.after)
+    }
+
+    @Test
+    fun `links are added to a new step, renamed and deleted before it is made`() = inRoom {
+        tapSymbol("New step")
+        type("New task", "Name this step")
+        tap("Lands in Up next")
+        tap("Links")
+        for (name in listOf("Shop", "Map")) {
+            tap("New link")
+            type("https://example.com/$name", "New link")
+            tapSymbol("Save")
+        }
+        onAllNodes(hasText("example.com") and hasClickAction()).onLast().performCustomAccessibilityActionWithLabel("Delete")
+        waitForIdle()
+        does("Rename", "example.com")
+        type("Store", "Title")
+        tapSymbol("Save")
+
+        goBack()
+        tap("Create")
+        assertEquals(listOf("Store" to "https://example.com/Shop"), store.steps("big").last().links.map { it.title to it.url })
+    }
+
+    @Test
+    fun `a new step goes without a word until a link was typed for it, and then asks`() = inRoom {
+        tapSymbol("New step")
+        type("New task", "Name this step")
+        tap("Lands in Up next")
+        tap("Kind")
+        tap("Milestone")
+        closeSheet()
+        onNodeWithText("Discard step?").assertDoesNotExist()
+        onNodeWithText("New task").assertDoesNotExist()
+
+        tapSymbol("New step")
+        tap("Lands in Up next")
+        tap("Links")
+        tap("New link")
+        type("https://example.com/shop", "New link")
+        tapSymbol("Save")
+        goBack()
+        closeSheet()
+        onNodeWithText("Discard step?").assertIsDisplayed()
+        tap("Cancel")
+        onNode(hasText("Links") and hasText("1")).assertIsDisplayed()
+
+        closeSheet()
+        tap("Discard step")
+        onNodeWithText("Links").assertDoesNotExist()
+        assertEquals(4, store.steps("big").size)
+    }
+
+    @Test
+    fun `the kinds are edited from a new step, which is there again afterwards`() = inRoom {
+        tapSymbol("New step")
+        type("New task", "Name this step")
+        tap("Lands in Up next")
+        tap("Kind")
+        tap("Edit kinds…")
+        onNodeWithText("New task").assertDoesNotExist()
+
+        goBack()
+        onNodeWithText("New task").assertIsDisplayed()
+        onNodeWithText("Requires").assertIsDisplayed()
+        tap("Lands in Up next")
+        onNodeWithText("Requires").assertDoesNotExist()
+
+        tap("Lands in Up next")
+        onNodeWithText("Requires").assertExists()
+        type("Big task", "Name this step")
+        onNodeWithText("Requires").assertDoesNotExist()
     }
 
     @Test

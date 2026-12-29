@@ -247,6 +247,11 @@ class PicturesTest {
         "Guides" to "Leitfäden",
         "Kinds" to "Kategorien",
         "Discard all" to "Alle verwerfen",
+        "Opens" to "Schaltet frei",
+    )
+    private val inBengali = mapOf(
+        "Add next step" to "পরের ধাপ যোগ করুন",
+        "Opens" to "খোলে",
     )
 
     private val night = Phone(412, 839, night = true)
@@ -354,6 +359,11 @@ class PicturesTest {
             overlaid("new-roadmap", "question-text-200", largeText, emptyList()) { leaveNewRoadmap() } +
 
             overlaidEverywhere("new-step") { nameStep() } +
+            overlaid("new-step", "places", day) { placeStep() } +
+            overlaid("new-step", "places-night", night) { placeStep() } +
+            overlaid("new-step", "places-german", german) { placeStep() } +
+            overlaid("new-step", "places-bengali", bengali) { placeStep() } +
+            overlaid("new-step", "places-text-200", largeText) { placeStep() } +
             overlaid("new-step", "empty", day) { tapSymbol("New step") } +
             overlaid("new-step", "refused", day) { nameStep(); refuse(Refusal.Full) { tap("Create") } } +
 
@@ -483,7 +493,7 @@ class PicturesTest {
         waitForIdle()
     }
 
-    private fun said(english: String) = listOfNotNull(english, inGerman[english]).map { hasText(it) }.reduce(SemanticsMatcher::or)
+    private fun said(english: String) = listOfNotNull(english, inGerman[english], inBengali[english]).map { hasText(it) }.reduce(SemanticsMatcher::or)
 
     private fun ComposeUiTest.tap(words: String?) = act(said(words.orEmpty()), SemanticsActions.OnClick)
 
@@ -625,6 +635,15 @@ class PicturesTest {
         tap("Add next step")
         type("Hang the front door")
         type("Oak, and painted green on the outside.", field = 1)
+    }
+
+    // Between the permit and the garden.
+    private fun ComposeUiTest.placeStep() {
+        nameStep()
+        act(hasClickAction(), SemanticsActions.Expand)
+        tap("Opens")
+        tap("Plan the garden")
+        act(listOf("Back", "Zurück", "ফিরে যান").map { hasContentDescription(it) }.reduce(SemanticsMatcher::or), SemanticsActions.OnClick)
     }
 
     private fun ComposeUiTest.askToDeleteGarden() {
@@ -784,5 +803,5 @@ class PicturesTest {
     fun `the questions before a deletion`() = pictures.assertUnchanged("deletion")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 6_600_000)
+    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 6_800_000)
 }

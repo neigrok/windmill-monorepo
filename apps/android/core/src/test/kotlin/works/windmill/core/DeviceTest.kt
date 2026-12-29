@@ -25,9 +25,10 @@ class DeviceTest {
 
     @Test
     fun `a store that does not open is told by a word of ours`() {
-        val folder = phone.newFolder("no_folder").resolve("missing")
+        val backedUp = phone.newFolder("backed_up")
+        backedUp.resolve("stores/journal/journal.db").mkdirs()
 
-        val shut = device(folder, folder).use(Device::journal)
+        val shut = device(backedUp, phone.newFolder("left_out")).use(Device::journal)
 
         val report = Report("journal.open", Cause.Failure("store.failed", CANNOT_OPEN))
         assertEquals(JournalRead(room = null, Turn(changed = emptyList(), more = emptyList(), orders = emptyList(), reports = listOf(report))), shut)
@@ -202,8 +203,8 @@ class DeviceTest {
             val opened = device.board(made.id)
             val start = opened.steps(BoardColumnName.UP_NEXT).single()
             val step = device.mintStepId(opened).made() as RoadmapMade.Steps
-            val typed = TypedStep(step.ids.single(), " Small task ", "Its words", RoadmapHue.SKY, follows = listOf(start.id))
-            assertEquals(step, device.createStep(opened, typed).made())
+            val placed = NewStep(step.ids.single(), RoadmapHue.SKY, requires = listOf(start.id), opens = listOf(), roadmap = null, links = listOf())
+            assertEquals(step, device.createStep(opened, TypedStep(placed, " Small task ", "Its words")).made())
             assertEquals(RoadmapAnswer(RoadmapEnd.Done(nothing), written), device.markStep(opened, start.id, StepMark.COMPLETE))
             val refused = RoadmapEnd.Refused(RoadmapRefusal.KeepsStart)
             assertEquals(refused, device.deleteSteps(opened, listOf(start.id)).end)

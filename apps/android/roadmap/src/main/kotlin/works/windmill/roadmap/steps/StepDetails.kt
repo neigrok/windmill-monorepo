@@ -59,6 +59,7 @@ fun StepDetails(step: String, roadmap: OpenRoadmap, work: RoadmapWork, pages: Ro
             StepPlaces(
                 page,
                 roadmap,
+                hasOthers = roadmap.counts.total > 1,
                 onList = pages::openList,
                 onKinds = { pages.openAbout(AboutPage.Kinds) },
                 onChange = { work.change(roadmap.id, step, it) },
