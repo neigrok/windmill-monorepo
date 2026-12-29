@@ -95,7 +95,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   - `record`: engine.md §3's `Record` of one declaration: what joins (`Lattices`, built for one
     `Arc<TypeDecl>`: its life, its `Born` and its registers), its texts and its serial values, each in
     a sorted vector (`Fields`) keyed by the declaration's own fields. A record carries its declaration,
-    so nothing pairs a record with a registry again: `Lattices::with_register` refuses a field of
+    so nothing pairs a record with a registry again: `Lattices::put_register` refuses a field of
     another type or of another registry, naming both fingerprints. A lookup reads a field of the record's
     type through any load of its registry, and finds nothing for another type's field, which the record
     lacks. A lookup by another registry's field is never answered: it stops at a `panic!`, worded from

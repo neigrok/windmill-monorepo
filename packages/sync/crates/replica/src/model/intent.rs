@@ -268,11 +268,11 @@ impl RecordDelta {
         let mut lattices = Lattices::new(type_decl);
         if let Some(life) = self.written.get("life").and_then(|life| Life::decode(life).ok()) {
             let life = Life::new(life.state(), accepted_stamp(Slot::Life, life.stamp()));
-            lattices = lattices.clone().with_life(life).unwrap_or(lattices);
+            lattices.put_life(life).ok();
         }
         if let Some(born) = self.written.get("born").and_then(|born| Born::decode(born).ok()) {
             let born = Born::new(accepted_stamp(Slot::Born, born.stamp()));
-            lattices = lattices.clone().with_born(born).unwrap_or(lattices);
+            lattices.put_born(born).ok();
         }
         for (name, register) in part(Part::Registers) {
             let Some(field) = type_decl.field(name) else {
@@ -283,8 +283,7 @@ impl RecordDelta {
             };
 
             let stamp = accepted_stamp(Slot::Field(name.clone()), register.stamp());
-            let register = Register::new(register.value().clone(), stamp);
-            lattices = lattices.clone().with_register(field, register).unwrap_or(lattices);
+            lattices.put_register(field, register.with_stamp(stamp)).ok();
         }
 
         let mut declared = Delta::new(lattices);
@@ -296,7 +295,7 @@ impl RecordDelta {
                 continue;
             };
 
-            declared = declared.clone().with_text(field, write).unwrap_or(declared);
+            declared.put_text(field, write).ok();
         }
 
         declared

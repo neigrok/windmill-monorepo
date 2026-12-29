@@ -861,7 +861,10 @@ Three more ways were looked into on 2026-12-29 and left:
   (`-enable-machine-outliner=always`), and each such piece costs a call. By how much a piece has to save before it is
   lifted, 100, 200 or 400 bytes, it takes 430, 360 or 274 KB less. The instructions rise by 1 to 4 %, and the processor's
   cycles by 3 to 15 %, since each call is one more jump to foresee: which is why cycles decide here, and not
-  instructions. An M-series Mac foresees jumps better than a cheap phone does.
+  instructions. Now that a row is read quicker, 400 keeps every measured program within 1.05 of the cycles it took before
+  that, the nearest being sixty workouts pushed at 1.050 (in time), Coach's reads at 1.049 and the Board at 1.041. That
+  is no margin, since an M-series Mac foresees jumps better than a cheap phone does. So it is a reserve that is measured,
+  and a phone has to confirm it.
 - **One sort for all types,** over their places in place of the values, takes up to 400 KB less by an estimate. It would
   stand in the products' rules in place of the standard library's own, and is the next reserve.
 - **A standard library built with the app,** in place of the one that comes with Rust, would take 500 to 800 KB less by
