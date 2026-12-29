@@ -221,11 +221,16 @@ class DriverTest {
     fun `nothing leaves for an account without a session`() = driven {
         val network = SilentNetwork()
         val phone = phoneDevice(folder.root)
-        Driver(phone, network, { Holding.Nothing }, nobody, this).start()
+        val holdings = ArrayDeque(listOf(Holding.Nothing, Holding.Unknown, Holding.Nothing, Holding.Unknown))
+        Driver(phone, network, { holdings.removeFirst() }, nobody, this).start()
 
-        phone.tell(ordered(Order.Send(LaneName.GYM, hello(ask = 1u))))
+        for (ask in listOf(1uL, 2uL)) phone.tell(ordered(Order.Send(LaneName.GYM, hello(ask))))
+        for (socket in listOf(1uL, 2uL)) {
+            phone.tell(ordered(Order.OpenLive(LaneName.GYM, SyncSocket(socket, "/gym/v1/sync/live?schema=17", "John Doe"))))
+        }
         delay(200)
 
+        assertEquals(emptyList<Holding>(), holdings.toList())
         assertEquals(null, network.met.tryReceive().getOrNull())
     }
 
@@ -247,7 +252,23 @@ class DriverTest {
     }
 
     @Test
-    fun `an account without a session opens no socket, and asks for nothing once it has paused`() = driven {
+    fun `a session that cannot be read just now is looked for again, and the stores ask once it can`() = driven {
+        ServicesOnLoopback(listOf(folder.root)).close()
+        val network = SilentNetwork()
+        var isInReach = false
+        val sessions = Sessions { account -> if (isInReach) everybody.holding(account) else Holding.Unknown }
+        val driver = Driver(phoneDevice(folder.root), network, sessions, nobody, this)
+        driver.start()
+        driver.hear(Heard.InFront)
+
+        delay(1_000)
+        assertEquals(null, network.met.tryReceive().getOrNull())
+        isInReach = true
+        withTimeout(60_000) { network.met.receive() }
+    }
+
+    @Test
+    fun `an account without a session asks for nothing once it has paused`() = driven {
         ServicesOnLoopback(listOf(folder.root)).close()
         val network = SilentNetwork()
         var lookedFor = 0
