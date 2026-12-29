@@ -56,7 +56,8 @@ class Answer:
 
 
 # The mail service and the products' internal doors on one loopback port. Every request is kept; a mail is answered 200, a call
-# to a product 204, which acknowledges it, and either with the status `answers` holds for its method and path instead.
+# to a product 204, which acknowledges it, and either with the status `answers` holds for its method and path instead, or with
+# the status and the JSON.
 class Outside:
     def __init__(self):
         self.requests = []
@@ -70,8 +71,9 @@ class Outside:
                 with outside.lock:
                     outside.requests.append((self.command, self.path, self.headers.get("Authorization", ""), body))
                     status = outside.answers.get((self.command, self.path), 200 if self.path == "/emails" else 204)
+                status, said = status if isinstance(status, tuple) else (status, {})
                 self.send_response(status)
-                payload = b"" if status == 204 else b"{}"
+                payload = b"" if status == 204 else json.dumps(said).encode()
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
                 self.wfile.write(payload)
@@ -97,6 +99,7 @@ class Outside:
 # One accounts server, the program ACCOUNTS_SERVER names, on a database of its own. It is judged by its wire and by the rows
 # other programs read, so the same cases hold whatever it is written in.
 class WireTest(unittest.TestCase):
+    # What the server is told beside the usual, or how it is worded with the address of the outside.
     settings = {}
 
     @classmethod
@@ -136,7 +139,7 @@ class WireTest(unittest.TestCase):
                 ("INTERNAL_SECRET", f"platform-asks-{service.lower()}-0123456789"),
                 ("INTERNAL_URL", cls.outside.url),
             )},
-            **cls.settings,
+            **(cls.settings(cls.outside.url) if callable(cls.settings) else cls.settings),
         }
         cls.server = subprocess.Popen([program], stdout=cls.log, stderr=subprocess.STDOUT, env=environment)
         cls.closing.append(cls.stop)

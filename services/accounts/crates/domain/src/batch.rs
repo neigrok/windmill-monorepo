@@ -1,4 +1,6 @@
 use crate::account::Account;
+use crate::apple_ticket::AppleTicket;
+use crate::door::Door;
 use crate::owed::Owing;
 use crate::session::Session;
 use crate::sign_in::SignInMail;
@@ -8,6 +10,9 @@ use crate::sign_in::SignInMail;
 pub struct Batch {
     accounts: Vec<Account>,
     mails: Vec<SignInMail>,
+    doors: Vec<Door>,
+    removed_doors: Vec<Door>,
+    tickets: Vec<AppleTicket>,
     sessions: Vec<Session>,
     ended_sessions: Vec<Session>,
     owings: Vec<Owing>,
@@ -35,6 +40,18 @@ impl Batch {
         self.mails.push(mail);
     }
 
+    pub fn save_door(&mut self, door: Door) {
+        self.doors.push(door);
+    }
+
+    pub fn remove_door(&mut self, door: Door) {
+        self.removed_doors.push(door);
+    }
+
+    pub fn save_ticket(&mut self, ticket: AppleTicket) {
+        self.tickets.push(ticket);
+    }
+
     pub fn save_session(&mut self, session: Session) {
         self.sessions.push(session);
     }
@@ -56,6 +73,18 @@ impl Batch {
 
     pub fn mails(&self) -> &[SignInMail] {
         &self.mails
+    }
+
+    pub fn doors(&self) -> &[Door] {
+        &self.doors
+    }
+
+    pub fn removed_doors(&self) -> &[Door] {
+        &self.removed_doors
+    }
+
+    pub fn tickets(&self) -> &[AppleTicket] {
+        &self.tickets
     }
 
     pub fn sessions(&self) -> &[Session] {

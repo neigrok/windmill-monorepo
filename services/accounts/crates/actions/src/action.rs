@@ -3,8 +3,12 @@ use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
+use domain::account::AccountId;
+use domain::arrival::Arrival;
 use domain::clock::Clock;
 use domain::secrets::Mint;
+use domain::session::{SessionId, UserAgent};
+use domain::sign_in::ForkSource;
 use storage::database::Database;
 use storage::errors::{OptimisticLockingError, SaveError, StoreFault};
 
@@ -14,6 +18,18 @@ pub struct Workbench {
     pub database: Database,
     pub clock: Arc<dyn Clock>,
     pub mint: Arc<dyn Mint>,
+}
+
+impl Workbench {
+    pub fn arrival(&self, user_agent: &UserAgent, fork_source: Option<&ForkSource>) -> Arrival {
+        Arrival {
+            fork_source: fork_source.cloned(),
+            user_agent: user_agent.clone(),
+            new_account: AccountId::new(self.mint.id()),
+            session: SessionId::new(self.mint.id()),
+            token: self.mint.token(),
+        }
+    }
 }
 
 // One use of the service: it loads, the domain decides, one batch writes. A lost race begins it again from the loading.

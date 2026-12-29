@@ -19,6 +19,6 @@ pub async fn log_out(
     SignOut::new(app.workbench.clone()).run(&tokens).await?;
 
     let mut response = StatusCode::NO_CONTENT.into_response();
-    app.cookies.clear(response.headers_mut());
+    app.cookies.clear_session(response.headers_mut());
     Ok(response)
 }

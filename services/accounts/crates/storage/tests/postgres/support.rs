@@ -50,7 +50,6 @@ pub fn john() -> Email {
 
 pub fn arrival(token: &str, fork_source: Option<&str>) -> Arrival {
     Arrival {
-        email: john(),
         fork_source: fork_source.and_then(ForkSource::parse),
         user_agent: UserAgent::new("Phone".to_owned()),
         new_account: AccountId::new(Uuid::new_v4()),
@@ -60,7 +59,7 @@ pub fn arrival(token: &str, fork_source: Option<&str>) -> Arrival {
 }
 
 pub fn signed_in(arrival: Arrival, found: Option<Account>, now: EpochMillis) -> (Account, Batch) {
-    let Opening::SignedIn { account, batch } = arrival.open(found, now) else {
+    let Opening::SignedIn { account, batch } = arrival.open(john(), found, now) else {
         panic!("the arrival signs in");
     };
     (account, batch)

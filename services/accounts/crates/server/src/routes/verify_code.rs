@@ -1,12 +1,14 @@
 use std::sync::Arc;
 
 use actions::action::Action;
+use actions::attach_door_by_code::{AttachDoorByCode, TicketedCode, TicketedOutcome};
 use actions::verify_code::{TypedCode, VerifyCode};
 use actions::verify_link::SignInOutcome;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use domain::account::Email;
+use domain::secrets::Digest;
 
 use crate::app::App;
 use crate::caller::{Client, Sent};
@@ -24,6 +26,10 @@ pub async fn verify_code(
         return Err(ApiError::rate_limited("rate limited"));
     }
 
+    if typed.apple_ticket.is_some() {
+        return attach_apple(&app, &headers, typed).await;
+    }
+
     let email = typed.email.filter(|email| !email.is_empty());
     let code = typed.code.filter(|code| !code.is_empty());
     let (Some(email), Some(code)) = (email, code) else {
@@ -34,11 +40,8 @@ pub async fn verify_code(
         ));
     };
 
-    // Every refusal reads the same, so none tells which addresses have an account or a mail.
-    let refused = ApiError::refused(StatusCode::GONE, "expired", "That code didn't work")
-        .with_detail("Check the digits, or send a fresh one.");
     let Some(email) = Email::parse(&email) else {
-        return Err(refused);
+        return Err(ApiError::code_refused());
     };
     let typed_code = TypedCode {
         email,
@@ -51,8 +54,51 @@ pub async fn verify_code(
             &account,
             &token,
             typed.session_transport.as_deref(),
+            None,
         )),
-        SignInOutcome::Refused => Err(refused),
+        SignInOutcome::Refused => Err(ApiError::code_refused()),
         SignInOutcome::Erasing => Err(ApiError::erasing()),
     }
+}
+
+// The code proves the account a waiting Apple sign-in is for, which so gets its door.
+async fn attach_apple(
+    app: &App,
+    headers: &HeaderMap,
+    typed: VerifyCodeIn,
+) -> Result<Response, ApiError> {
+    app.pages.check_json(headers)?;
+
+    let email = typed.email.as_deref().and_then(Email::parse);
+    let request = TicketedCode {
+        ticket: Digest::new(&typed.apple_ticket.unwrap_or_default()),
+        typed: email.map(|email| TypedCode {
+            email,
+            code: typed.code.unwrap_or_default(),
+            user_agent: Sent::new(headers).user_agent(),
+        }),
+    };
+    let (account, token) = match AttachDoorByCode::new(app.workbench.clone()).run(&request).await? {
+        TicketedOutcome::SignedIn { account, token } => (account, token),
+        TicketedOutcome::TicketExpired => return Err(ApiError::apple_ticket_expired()),
+        TicketedOutcome::CodeRefused => return Err(ApiError::code_refused()),
+        TicketedOutcome::NoAccount => {
+            let sentence = "No account at this email";
+            return Err(ApiError::refused(
+                StatusCode::NOT_FOUND,
+                "no-account",
+                sentence,
+            ));
+        }
+        TicketedOutcome::Taken => return Err(ApiError::identity_taken()),
+        TicketedOutcome::Erasing => return Err(ApiError::erasing()),
+    };
+
+    Ok(signed_in(
+        app,
+        &account,
+        &token,
+        typed.session_transport.as_deref(),
+        Some(true),
+    ))
 }

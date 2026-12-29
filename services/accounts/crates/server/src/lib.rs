@@ -3,6 +3,7 @@ pub mod caller;
 pub mod cookies;
 pub mod errors;
 pub mod limits;
+pub mod page_policy;
 pub mod routes;
 pub mod schemas;
 pub mod service;

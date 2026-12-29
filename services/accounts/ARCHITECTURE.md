@@ -8,9 +8,9 @@ its decisions and what is still to be built are in
 
 | Crate | Holds | Depends on |
 |---|---|---|
-| `domain` | what an account, a session and a sign-in mail are, and what may be done to them; the traits of what is outside | nothing of ours |
+| `domain` | what an account, a session, a sign-in mail, a door and an Apple ticket are, and what may be done to them; the traits of what is outside | nothing of ours |
 | `storage` | one repository a table, `Database::commit`, the migrations | `domain` |
-| `vendors` | the mail service, the machine's clock and randomness | `domain` |
+| `vendors` | Apple, Google, the seal of Apple's tokens, the mail service, the machine's clock and randomness | `domain` |
 | `actions` | one file an action: load, decide, write | `domain`, `storage` |
 | `server` | the routes, the settings, the binary `windmill-accounts` | all of them |
 
@@ -27,7 +27,11 @@ So these hold without a word in an action:
 
 - a link or a code is spent in the same transaction that makes the session;
 - of five tries at a code sent at once, each counts;
-- a sign-in that meets a close is judged again, on the closed account.
+- a sign-in that meets a close is judged again, on the closed account;
+- a door opens one account, whichever of two asked for it first, and an Apple ticket makes one.
+
+An answer that writes nothing can rest on a row that has moved. Where that would be told to a person wrongly, the action
+saves the row as it was, and so is begun again.
 
 A mail is kept before it is sent. One that cannot be sent answers `502`, and the next one replaces its code.
 
@@ -39,6 +43,20 @@ A mail is kept before it is sent. One that cannot be sent answers `502`, and the
    (`SentCredentials`) and rolls the session forward, once a minute at most.
 4. A body's fields are read by type, and one of the wrong type is a missing one.
 
+5. The Apple doors take JSON from a listed page or from an app (`PagePolicy`), so no other site reaches them with a
+   person's cookies.
+
+## Apple and Google
+
+`Apple::verify` proves the token an app sends: Apple's signature, this app, this nonce, the time. A code is redeemed at the
+provider itself, over TLS and with the service's own secret, so the token that comes back is read without its signature. A
+proven `Identity` opens the account its door was made for, and otherwise the one at its address, which then has the door.
+With neither, Google makes an account, and Apple leaves a ticket: its person says whether they have one already. Accounts
+never merge, so a door that opens another is refused.
+
+Apple's refresh token is kept sealed (`Seal`), in the boxes the C++ server writes, and is owed back when its door goes. Why a
+provider's answer proved nobody is in the request's line; the person is told only that it failed.
+
 A secret prints nowhere: `Token` and `SignInCode` have no text for a log, and only a digest is stored.
 
 ## Checking it
@@ -47,7 +65,7 @@ A secret prints nowhere: `Token` and `SignInCode` have no text for a log, and on
 export ACCOUNTS_TEST_DATABASE_URL="postgresql://$(whoami)@127.0.0.1:5432/postgres"
 ./check-dependencies.sh && cargo clippy --all-targets -- -D warnings && cargo test && cargo build
 cd ../.. && ACCOUNTS_SERVER="$PWD/services/accounts/target/debug/windmill-accounts" \
-  python3 -m unittest discover -s services/accounts/tests/wire -p 'sign_in_test.py'
+  python3 -m unittest discover -s services/accounts/tests/wire -p 'provider_*_test.py'
 ```
 
 Without the variable the PostgreSQL tests are not built. `tests/wire` starts the program it is given and judges it by HTTP

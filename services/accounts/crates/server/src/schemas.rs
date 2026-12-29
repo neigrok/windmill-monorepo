@@ -47,7 +47,31 @@ pub struct VerifyIn {
 pub struct VerifyCodeIn {
     pub email: Option<String>,
     pub code: Option<String>,
+    pub apple_ticket: Option<String>,
     pub session_transport: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppleCodeIn {
+    pub authorization_code: Option<String>,
+    // Apple tells a name once, at a person's first sign-in here.
+    pub name: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppleTokenIn {
+    pub identity_token: Option<String>,
+    pub nonce: Option<String>,
+    pub authorization_code: Option<String>,
+    pub name: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TicketIn {
+    pub apple_ticket: Option<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -78,10 +102,35 @@ pub struct AccountOut {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SignedInOut {
     pub user: UserOut,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub apple_attached: Option<bool>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppleSignInOut {
+    pub user: UserOut,
+    pub session: String,
+    pub created: bool,
+    pub private_email: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TicketOut {
+    pub apple_ticket: String,
+    pub expires_at: i64,
+}
+
+#[derive(Serialize)]
+pub struct AttachedOut {
+    pub user: UserOut,
+    pub attached: bool,
 }
 
 #[derive(Serialize)]
@@ -94,12 +143,12 @@ pub enum SignInMethodOut {
 
 impl From<Door> for SignInMethodOut {
     fn from(door: Door) -> Self {
-        let email = door.email().as_str().to_owned();
+        let email = door.address().email().as_str().to_owned();
         match door.provider() {
             Provider::Google => Self::Google { email },
             Provider::Apple => Self::Apple {
                 email,
-                relay: door.is_relay(),
+                relay: door.address().is_relay(),
             },
         }
     }
