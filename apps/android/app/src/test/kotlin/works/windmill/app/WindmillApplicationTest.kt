@@ -61,7 +61,7 @@ class WindmillApplicationTest {
     }
 
     @Test
-    fun `whoever leaves takes the photo along that was taken for a question`() = runEmptyComposeUiTest {
+    fun `whoever leaves takes along what they typed for Coach and the photo they took for it`() = runEmptyComposeUiTest {
         val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
         waitUntilSo { app.remembered.firstPage != null }
         signIn()
@@ -69,11 +69,18 @@ class WindmillApplicationTest {
         photo.parentFile?.mkdirs()
         photo.writeText("A bar.")
 
+        val typed = app.scope.async {
+            app.gym.readOnce()
+            checkNotNull(app.gym.gym?.coach).work.question(null)
+        }
+        waitUntilSo { typed.isCompleted }
+
         val leaving = app.scope.async { app.account.askToLeave("John Doe") }
         waitUntilSo { leaving.isCompleted || app.account.progress is AccountProgress.AsksToLeave }
         app.account.answer(LeaveAnswer.DISCARD)
         waitUntilSo { app.account.whose == Whose.Phones && !app.account.hasLeft }
         waitUntilSo { !photo.exists() }
+        assertEquals(null, checkNotNull(app.gym.gym?.coach).work.begunQuestion(null))
         phone.close()
     }
 }
