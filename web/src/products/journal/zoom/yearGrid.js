@@ -6,12 +6,12 @@ function daysInMonth(year, month) {
 }
 
 export function buildYear(pages) {
-  const byDate = new Map(pages.map((page) => [page.day, page]));
-  const written = pages.map((page) => page.day).filter(Boolean).sort();
-  if (written.length === 0) return [];
+  const written = new Set(pages.map((page) => page.day));
+  if (written.size === 0) return [];
 
-  const [firstYear, firstMonth] = written[0].split('-').map(Number);
-  const [lastYear, lastMonth] = written[written.length - 1].split('-').map(Number);
+  const ordered = [...written].sort();
+  const [firstYear, firstMonth] = ordered[0].split('-').map(Number);
+  const [lastYear, lastMonth] = ordered[ordered.length - 1].split('-').map(Number);
   const months = [];
   let year = firstYear;
   let month = firstMonth;
@@ -20,8 +20,7 @@ export function buildYear(pages) {
     const days = [];
     for (let day = 1; day <= daysInMonth(year, month); day++) {
       const date = `${key}-${String(day).padStart(2, '0')}`;
-      const page = byDate.get(date);
-      days.push({ date, written: !!page, mood: page?.mood ?? null, energy: page?.energy ?? null });
+      days.push({ date, written: written.has(date) });
     }
     months.push({ key, year, month, days });
     month += 1;

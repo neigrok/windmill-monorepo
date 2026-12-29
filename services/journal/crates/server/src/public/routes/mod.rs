@@ -15,11 +15,11 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::routing::{get, post};
 use echoes::ids::AccountId;
-use service_shell::failure::Failure;
 use service_shell::host::HostCredentials;
 use service_shell::public::app_admission::{Admitted, AppAdmission};
-use service_shell::public::rest::RestRoute;
-use service_shell::settings::Secret;
+use service_web::failure::Failure;
+use service_web::rest::RestRoute;
+use service_web::secret::Secret;
 use storage::echo_tables::PgEchoTables;
 use sync_postgres::store::PgStore;
 use sync_server::client::Client;
@@ -166,6 +166,6 @@ impl EchoRoute {
             Self::ExplainPage => "explain_page",
         };
 
-        RestRoute::new(JOURNAL, name).answer(began, answered.map_err(Failure::from))
+        RestRoute::new(JOURNAL.service(), name).answer(began, answered.map_err(Failure::from))
     }
 }

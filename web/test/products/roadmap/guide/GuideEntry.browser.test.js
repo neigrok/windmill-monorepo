@@ -35,7 +35,7 @@ for (const engine of [chromium, webkit]) {
       await page.keyboard.press('Escape');
       await note.waitFor({ state: 'detached' });
       await page.waitForFunction(() => document.activeElement.matches('.st-roadmap-switcher [aria-haspopup="menu"]'));
-      assert.deepEqual(await events(page), [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'some' }]);
+      assert.deepEqual(await events(page), [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'some', folder: 'no' }]);
     } finally { await page.close(); }
   });
 
@@ -51,7 +51,7 @@ for (const engine of [chromium, webkit]) {
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => document.activeElement.matches('.st-roadmap-switcher [aria-haspopup="menu"]'));
       assert.deepEqual(await events(page), [
-        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' },
+        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none', folder: 'no' },
         { step: 'edit', via: 'add' }, { step: 'cancel' },
       ]);
     } finally { await page.close(); }
@@ -79,7 +79,7 @@ for (const engine of [chromium, webkit]) {
       await page.keyboard.press('Escape');
       await note.waitFor({ state: 'detached' });
       await page.waitForFunction(() => document.activeElement.matches('.st-guide-icon'));
-      assert.deepEqual(await events(page), [{ step: 'open', door: 'icon', view: 'graph', role: 'reader', above: 'none' }]);
+      assert.deepEqual(await events(page), [{ step: 'open', door: 'icon', view: 'graph', role: 'reader', above: 'none', folder: 'no' }]);
       await page.evaluate(() => window.setElsewhere(''));
       await icon.waitFor({ state: 'detached' });
     } finally { await page.close(); }
@@ -112,7 +112,7 @@ for (const engine of [chromium, webkit]) {
         events: await events(page),
       }, {
         writes: ['A first guide'], glyph: 'lucide lucide-book-open',
-        events: [{ step: 'open', door: 'icon', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' }, { step: 'save', outcome: 'saved', length: '1-500' }],
+        events: [{ step: 'open', door: 'icon', view: 'graph', role: 'owner', above: 'none', folder: 'no' }, { step: 'edit', via: 'add' }, { step: 'save', outcome: 'saved', length: '1-500' }],
       });
     } finally { await page.close(); }
   });

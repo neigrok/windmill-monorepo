@@ -49,7 +49,7 @@ for (const width of phones) {
       await touchDrag(page, from, { x: from.x + 110, y: from.y });
       await page.locator('.st-board-swipe.is-open').waitFor();
       assert.equal(await page.evaluate(() => window.session.roadmap().marks.completed.has('wind')), false);
-      await page.getByRole('button', { name: `${STEP_DETAIL.complete} Read the wind`, exact: true }).click();
+      await page.locator('.st-board-swipe.is-open .st-board-swipe-complete').click();
       await page.waitForFunction(() => window.session.roadmap().marks.completed.has('wind'));
       await page.locator('.st-board-toast-message').filter({ hasText: completedToast({ step: 'Read the wind', unlocked: ['Leave the dock'] }) }).waitFor();
       assert.deepEqual(errors, []);
@@ -85,7 +85,7 @@ for (const width of everyWidth) {
   hostTest(`§2.5 Mark done · not done: a reader has no way to mark at ${width}px`, async () => {
     const { page, errors } = await openHost({ width, role: 'reader', surface: 'board' });
     try {
-      assert.equal(await page.locator('.st-board-swipe, .st-board-swipe-complete').count(), 0);
+      assert.equal(await page.locator('.st-board-ring, .st-board-swipe, .st-board-swipe-complete').count(), 0);
       await openStep(page, 'wind');
       assert.equal(await page.getByRole('button', { name: STEP_DETAIL.complete, exact: true }).count(), 0);
       assert.equal(await page.getByRole('button', { name: STEP_DETAIL.reset, exact: true }).count(), 0);

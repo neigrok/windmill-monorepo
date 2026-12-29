@@ -45,9 +45,8 @@ struct Accounts {
   std::shared_ptr<FakeClock> clock = std::make_shared<FakeClock>();
   FakeOAuthRepository oauthRepo;
   std::shared_ptr<OAuthService> oauth = std::make_shared<OAuthService>(oauthRepo, tokens, *clock, mcpResource());
-  FakeAccountFootprint footprint;
   std::shared_ptr<AuthService> auth =
-      std::make_shared<AuthService>(*repo, email, tokens, *clock, footprint, "https://windmill.works");
+      std::make_shared<AuthService>(*repo, email, tokens, *clock, "https://windmill.works");
   UserId ann = seat("ann", {"s-ann", "s-ann-phone"});
   UserId bob = seat("bob", {"s-bob"});
 
@@ -185,7 +184,6 @@ std::vector<Door> doors() {
          return statusOf(response) + " " + accounts.standing();
        },
        accountDoor("204 sessions s-ann s-bob rolled s-ann", "401 " + everyone)},
-      {"POST /v1/auth/link", authDoor("POST", "/v1/auth/link", "{}", &AuthApi::link), accountDoor("400 rolled s-ann")},
       {"GET /v1/oauth/grants",
        [](Accounts& accounts, const HeaderOccurrences& lines) {
          OAuthApi api{accounts.oauth, accounts.auth, "https://api.windmill.works", "https://windmill.works", "/connect", mcpResource()};

@@ -13,6 +13,7 @@ pub enum VectorFile {
     JournalValues,
     RoadmapAccount,
     RoadmapDiagnostics,
+    RoadmapFolders,
     RoadmapGraph,
     RoadmapGuides,
     RoadmapLegend,
@@ -25,7 +26,7 @@ pub enum VectorFile {
 }
 
 impl VectorFile {
-    pub fn all() -> [VectorFile; 15] {
+    pub fn all() -> [VectorFile; 16] {
         [
             VectorFile::GymTrainingReads,
             VectorFile::GymUnits,
@@ -33,6 +34,7 @@ impl VectorFile {
             VectorFile::JournalValues,
             VectorFile::RoadmapAccount,
             VectorFile::RoadmapDiagnostics,
+            VectorFile::RoadmapFolders,
             VectorFile::RoadmapGraph,
             VectorFile::RoadmapGuides,
             VectorFile::RoadmapLegend,
@@ -54,6 +56,7 @@ impl VectorFile {
             VectorFile::JournalValues => "journal/domain/values.json",
             VectorFile::RoadmapAccount => "roadmap/domain/account.json",
             VectorFile::RoadmapDiagnostics => "roadmap/domain/diagnostics.json",
+            VectorFile::RoadmapFolders => "roadmap/domain/folders.json",
             VectorFile::RoadmapGraph => "roadmap/domain/graph.json",
             VectorFile::RoadmapGuides => "roadmap/domain/guides.json",
             VectorFile::RoadmapLegend => "roadmap/domain/legend.json",
@@ -81,6 +84,9 @@ impl VectorFile {
             }
             VectorFile::RoadmapDiagnostics => {
                 include_str!("../../../../api-contract/roadmap/domain/diagnostics.json")
+            }
+            VectorFile::RoadmapFolders => {
+                include_str!("../../../../api-contract/roadmap/domain/folders.json")
             }
             VectorFile::RoadmapGraph => {
                 include_str!("../../../../api-contract/roadmap/domain/graph.json")
@@ -121,6 +127,7 @@ impl VectorFile {
             VectorFile::JournalValues => values::answer_cases(self.text()),
             VectorFile::RoadmapAccount
             | VectorFile::RoadmapDiagnostics
+            | VectorFile::RoadmapFolders
             | VectorFile::RoadmapGraph
             | VectorFile::RoadmapGuides
             | VectorFile::RoadmapLegend

@@ -85,8 +85,10 @@ public struct Plan: Sendable {
     append(.revive(named: fields.uniqueInByteOrder, base: base?.fields, guarded: guarded), value)
   }
 
-  public mutating func remove<E: Removable>(_ id: ID<E>) {
-    operations.append(Operation(.remove, of: E.self, id: id.record))
+  // Held as the entity's removals are, unless the caller removes at once: such a removal has no Undo window, so it may stand
+  // beside other writes, as a Coach executor's stands beside the call's record.
+  public mutating func remove<E: Removable>(_ id: ID<E>, held: Bool = E.heldRemoval) {
+    operations.append(Operation(.remove(held: held), of: E.self, id: id.record))
   }
 
   public mutating func move<E: Ordered>(_ id: ID<E>, below anchor: ID<E>?) {
@@ -120,9 +122,9 @@ public struct Plan: Sendable {
     operations.append(Operation(kind, of: E.self, id: value.value.id.record, values: value.value.fields, checked: value.checked))
   }
 
-  // A plan is held iff it removes a type whose removal is held.
+  // A plan is held iff one of its removals is.
   var isHeld: Bool {
-    operations.contains { if case .remove = $0.kind { $0.entity.heldRemoval == true } else { false } }
+    operations.contains { if case .remove(held: true) = $0.kind { true } else { false } }
   }
 
   // Each spec reaches the strings at its path, through arrays and objects; a text or choice spec normalises them.
@@ -153,7 +155,7 @@ struct Operation: Sendable {
     case insert(below: RecordID?)
     case update(named: [String], base: [String: JSON]?, guarded: Bool)
     case revive(named: [String], base: [String: JSON]?, guarded: Bool)
-    case remove
+    case remove(held: Bool)
     case move(below: RecordID?)
     case guardRead([String])
   }

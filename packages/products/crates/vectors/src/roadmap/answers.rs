@@ -1,4 +1,5 @@
 use product_roadmap::account::{Account, Counts, OpeningKind, OpeningStatus, Standing};
+use product_roadmap::folders::Folders;
 use product_roadmap::ids::StepId;
 use product_roadmap::reads::diagnostics::{
     Counted, Diagnostics, Listed, PointerDiagnostics, SmellKind,
@@ -7,6 +8,7 @@ use product_roadmap::reads::graph::{Debt, FollowGraph, StepState};
 use product_roadmap::reads::guides::{GuideSource, Guides};
 use product_roadmap::reads::legend::{Legend, LegendEntry};
 use product_roadmap::reads::progress::Progress;
+use product_roadmap::reads::summaries::TreeSummaries;
 use product_roadmap::records::{Edge, Step};
 use serde_json::{Value, json};
 
@@ -194,6 +196,43 @@ pub fn guides(guides: &Guides<'_>, names: &Names) -> Value {
                 "text": guide.text(),
                 "own": guide.own(),
             }),
+        })
+        .collect()
+}
+
+// The person's folders as their list shows them, each with the trees listed in it, in the list's order.
+pub fn folders(folders: &Folders, summaries: &TreeSummaries, names: &Names) -> Value {
+    folders
+        .listed()
+        .into_iter()
+        .map(|folder| {
+            let filed = summaries.in_folder(folder.id()).unwrap_or_default();
+            let roadmaps: Vec<&str> =
+                filed.iter().map(|summary| names.name(summary.tree())).collect();
+            json!({
+                "id": folder.id().text(),
+                "name": folder.name().text(),
+                "guide": folder.guide(),
+                "roadmaps": roadmaps,
+            })
+        })
+        .collect()
+}
+
+// Each listed folder that has twins, with the younger ones in the order they were born.
+pub fn twins(folders: &Folders) -> Value {
+    folders
+        .listed()
+        .into_iter()
+        .filter_map(|folder| {
+            let mut younger = folders.younger_twins(folder.id());
+            if younger.is_empty() {
+                return None;
+            }
+
+            younger.sort_by_key(|twin| (twin.born().clone(), twin.id()));
+            let twins: Vec<String> = younger.iter().map(|twin| twin.id().text()).collect();
+            Some(json!({"folder": folder.id().text(), "twins": twins}))
         })
         .collect()
 }

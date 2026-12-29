@@ -1,13 +1,14 @@
-// The brand front door at the bare root, in the instrument look: what Windmill is, its three tools, a
-// section per open product composed off the registry's `landing.root`, the two ways to bring an AI and
-// where it runs, in the site's header and footer. A product still holding itself shut brings no row and
-// no section but keeps its place in the header and the footer. Every link and control tells one event
-// under the page `front`, and a picture tells one when the pointer stays on it.
+// The brand front door at the bare root, in the instrument look: what Windmill is over the land whose three
+// fields open the products' pages, a section per open product composed off the registry's `landing.root`,
+// the two ways to bring an AI and where it runs, in the site's header and footer. A product still holding
+// itself shut brings no field and no section but keeps its place in the header and the footer. Every link and
+// control tells one event under the page `front`, and a picture tells one when the pointer stays on it.
 
 import React, { useEffect } from 'react';
 import { PRODUCTS } from '../products.js';
 import { useAppearance } from '../useAppearance.js';
 import { track } from '../../telemetry/beacon.js';
+import { FrontLand } from './FrontLand.jsx';
 import { ArrowLink, PictureFrame, SiteFooter, SiteFrame, SiteHeader, followed } from './SiteChrome.jsx';
 import { t } from '../i18n/entry/index.js';
 import './brandLanding.css';
@@ -21,24 +22,11 @@ export function BrandLanding() {
   return (
     <SiteFrame path="/" header={<SiteHeader page="front" />} footer={<SiteFooter page="front" />}>
       <section className="front-first">
-        <div className="front-wrap">
-          <h1 className="front-heading">{t('shell.landingHead.heading', { break: <br /> })}</h1>
+        <div className="front-wrap front-words">
+          <h1 className="front-heading">{t('shell.landingHead.heading')}</h1>
           <p className="front-what">{t('shell.landingHead.what')}</p>
-          <p className="front-stance">{t('shell.landingHead.stance')}</p>
         </div>
-      </section>
-
-      <section aria-label={t('shell.brandLanding.tools')}>
-        <ul className="front-wrap front-tools-row front-rule">
-          {open.map(({ id, label, landing: { root } }) => (
-            <li key={id} className="front-tool">
-              <h2 className="front-tool-name">{t('shell.brandLanding.toolName', { product: label })}</h2>
-              <p className="front-tool-kind">{root.kind}</p>
-              <p className="front-tool-line">{root.line}</p>
-              <ArrowLink href={root.link.href} onFollow={followed('front', 'tools', root.link.to, id)}>{root.link.label}</ArrowLink>
-            </li>
-          ))}
-        </ul>
+        <FrontLand products={open} />
       </section>
 
       {open.map(({ id, landing: { root: { title, paragraph, link, features, picture } } }) => (

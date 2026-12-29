@@ -243,14 +243,14 @@ const kbd = { display: 'inline-flex', alignItems: 'center', justifyContent: 'cen
 const CSS = `
   .birth-bud { width:46px; height:46px; border-radius:50%; box-sizing:border-box;
                border:2.5px dashed var(--accent-terracotta-400); background:var(--color-brand-soft);
-               box-shadow:0 0 0 0 rgba(188,108,66,.28); transition:opacity 150ms var(--ease-standard); }
+               box-shadow:0 0 0 0 color-mix(in srgb, var(--color-brand) 28%, transparent); transition:opacity 150ms var(--ease-standard); }
   .birth-bud.is-wake { animation:birth-wake 480ms var(--ease-soft) 1, birth-breathe 2400ms var(--ease-glow) 480ms infinite; }
   .birth-bud.is-dimmed { opacity:.35; }
   .birth-bud.is-planting { border-style:solid; border-color:var(--accent-terracotta-600); background:var(--color-brand);
-               box-shadow:0 0 0 5px rgba(188,108,66,.28), 0 0 28px 6px rgba(188,108,66,.32);
+               box-shadow:0 0 0 5px color-mix(in srgb, var(--color-brand) 28%, transparent), 0 0 28px 6px color-mix(in srgb, var(--color-brand) 32%, transparent);
                transition:background 280ms var(--ease-standard), border-color 280ms var(--ease-standard), box-shadow 280ms var(--ease-standard); }
   @keyframes birth-wake { 0% { transform:scale(.82); opacity:0; } 55% { transform:scale(1.04); opacity:1; } 100% { transform:scale(1); } }
-  @keyframes birth-breathe { 0%,100% { box-shadow:0 0 0 3px rgba(188,108,66,.14); } 50% { box-shadow:0 0 0 5px rgba(188,108,66,.24), 0 0 22px 4px rgba(188,108,66,.22); } }
+  @keyframes birth-breathe { 0%,100% { box-shadow:0 0 0 3px color-mix(in srgb, var(--color-brand) 14%, transparent); } 50% { box-shadow:0 0 0 5px color-mix(in srgb, var(--color-brand) 24%, transparent), 0 0 22px 4px color-mix(in srgb, var(--color-brand) 22%, transparent); } }
   .birth-paste-door { border:none; background:none; padding:0; cursor:pointer; font-family:inherit;
                       font-size:inherit; font-weight:700; color:var(--text-secondary); }
   .birth-paste-door:hover { color:var(--text-primary); }

@@ -1,6 +1,8 @@
+use std::collections::BTreeSet;
+
 use crate::commands::propose_routine::ProposeRoutine;
 use crate::errors::{RecordRef, Refusal, ValueError};
-use crate::ids::{WorkoutId, WorkoutProposalId};
+use crate::ids::{MovementId, WorkoutId, WorkoutProposalId};
 use crate::intent::{Guard, Named, Origin};
 use crate::movement::Movements;
 use crate::plan::PlanEntry;
@@ -16,6 +18,8 @@ pub struct ProposeWorkout {
     id: WorkoutProposalId,
     workout: WorkoutId,
     entries: Vec<PlanEntry>,
+    // The movements it takes out.
+    removes: BTreeSet<MovementId>,
     summary: Words,
     source: ProposalSource,
 }
@@ -25,6 +29,7 @@ impl ProposeWorkout {
         id: WorkoutProposalId,
         workout: WorkoutId,
         entries: Vec<PlanEntry>,
+        removes: BTreeSet<MovementId>,
         summary: Option<&str>,
         source: ProposalSource,
     ) -> Result<ProposeWorkout, ValueError> {
@@ -35,6 +40,7 @@ impl ProposeWorkout {
             id,
             workout,
             entries,
+            removes,
             summary: summary.into_words(),
             source,
         })
@@ -79,6 +85,7 @@ impl ProposeWorkout {
         if change_count == 0 {
             return Err(Refusal::ProposalChangesNothing(named));
         }
+        proposal.proposal().changes().refuse_unnamed(&self.removes)?;
 
         let landed = proposal
             .proposal()
@@ -92,7 +99,6 @@ impl ProposeWorkout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::MovementId;
     use crate::movement::{Equipment, Pattern, SeedMovement, Seeds};
     use crate::plan::{Plan, Targets};
     use crate::proposal::Door;
@@ -107,13 +113,19 @@ mod tests {
         )
     }
 
+    // The one movement there is.
+    fn bench_press() -> BTreeSet<MovementId> {
+        BTreeSet::from([MovementId::new("bench-press").unwrap()])
+    }
+
     fn run(entries: Vec<PlanEntry>, workout: Workout) -> Result<WorkoutProposal, Refusal> {
-        run_over(&Named::Unknown, entries, workout)
+        run_over(&Named::Unknown, entries, BTreeSet::new(), workout)
     }
 
     fn run_over(
         held: &Named<WorkoutProposal>,
         entries: Vec<PlanEntry>,
+        removes: BTreeSet<MovementId>,
         workout: Workout,
     ) -> Result<WorkoutProposal, Refusal> {
         let bench = SeedMovement::new(
@@ -131,6 +143,7 @@ mod tests {
             WorkoutProposalId::new("proposal-1").unwrap(),
             workout.id().clone(),
             entries,
+            removes,
             Some("Rest longer"),
             ProposalSource::new(Door::Ask, None, None, None),
         );
@@ -172,6 +185,33 @@ mod tests {
     }
 
     #[test]
+    fn a_plan_s_line_left_out_is_taken_out_only_where_the_proposal_names_its_movement() {
+        let workout = Workout::new(
+            WorkoutId::new("workout-1").unwrap(),
+            EpochMillis::new(1_000),
+        )
+        .with_plan(Plan::new("Push".to_owned(), vec![line(120)]));
+        let run = |entries: Vec<PlanEntry>, removes: BTreeSet<MovementId>| {
+            run_over(&Named::Unknown, entries, removes, workout.clone())
+        };
+
+        let made = run(vec![], bench_press()).unwrap();
+        assert_eq!(made.proposal().changes().removed(), bench_press());
+
+        let refused = [
+            run(vec![], BTreeSet::new()),
+            run(vec![line(180)], bench_press()),
+        ];
+        assert_eq!(
+            refused.map(|answer| answer.unwrap_err().to_string()),
+            [
+                "the proposal leaves out bench-press, which it does not name as removed",
+                "the proposal names as removed bench-press, which it does not take out",
+            ]
+        );
+    }
+
+    #[test]
     fn a_proposal_is_never_made_under_the_id_of_one_that_is_gone() {
         let workout = Workout::new(
             WorkoutId::new("workout-1").unwrap(),
@@ -181,7 +221,7 @@ mod tests {
 
         let id = WorkoutProposalId::new("proposal-1").unwrap();
         assert_eq!(
-            run_over(&Named::Dead, vec![line(180)], workout),
+            run_over(&Named::Dead, vec![line(180)], BTreeSet::new(), workout),
             Err(Refusal::RecordDead(RecordRef::WorkoutProposal(id)))
         );
     }

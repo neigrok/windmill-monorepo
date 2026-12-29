@@ -80,8 +80,7 @@ import SyncTesting
     await shows(model, guide: RoadmapFixture.Guides.sail, on: engine)
     let open = try #require(model.shown)
     let nearest = [skipper.tree, run.tree].sorted { $0.description.utf8.lexicographicallyPrecedes($1.description.utf8) }
-    #expect(open.guidesAbove.map(\.tree) == (nearest + [spanish.tree]).map(\.description))
-    #expect(open.guidesAbove.map(\.distance) == [1, 1, 2])
+    #expect(open.guidesAbove.map(\.source.id) == (nearest + [spanish.tree]).map(\.description))
     #expect(open.guidesAbove.last.map { "\($0.title): \($0.text)" } == "Spanish B1: Order dinner in Spanish by May.")
     #expect(GuideSheet.spoken(above: open.guidesAbove.count) == "Guides, +3 from above")
 

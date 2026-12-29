@@ -409,6 +409,155 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     XCTAssertEqual(cards.map(\.fit), Array(repeating: CardFit(height: .room, endsOnTheLastRow: true), count: 3))
   }
 
+  // The rack stands whole at the screen's foot, and keeps its place while a band comes, says more and goes, or stands there
+  // from the first layout on. At accessibility sizes the band takes the room between the bar and the rack, and no more.
+  func testTheRackStandsWholeAndStillWhateverItsBandSays() async throws {
+    let messages = [[nil, GymModel.unreadable, WorkoutState.orderUnread, nil], ["The plan changed on another phone. Check the current set before you go on.", nil]]
+    for (phone, onSE) in [("the suite's phone", false), ("an SE", true)] {
+      for type in [DynamicTypeSize.large, .accessibility1, .accessibility3, .accessibility5] {
+        var rest: CGRect?
+        for said in messages {
+          let (_, gym) = try fixture()
+          gym.workout.message = said[0]
+          let window = try host(WorkoutScreen(gym: gym).environment(\.dynamicTypeSize, type), appearance: .light, onSE: onSE)
+          defer { window.isHidden = true; window.rootViewController = nil }
+
+          for message in said {
+            let place = "\(phone), \(type), \(message ?? "no band")"
+            gym.workout.message = message
+            let stand = try await settledRack(in: window)
+            if rest == nil {
+              rest = stand.load
+              let foot = try onSE ? XCTUnwrap(window.rootViewController?.children.first).view.frame.maxY : window.bounds.height - window.safeAreaInsets.bottom
+              let log = try XCTUnwrap(try recognizedWords(in: window, attachment: place).last { $0.text == "Log set" }, place)
+              let words = (1 - log.box.midY) * window.bounds.height
+              XCTAssertEqual(words, foot - RoomSpace.inset - 32, accuracy: 5, "\(place): Log set, 64 points high, stands whole over the screen's foot")
+            }
+            XCTAssertEqual(stand.load, rest, place)
+
+            guard type.isAccessibilitySize, message != nil else { continue }
+            let sentence = try XCTUnwrap(stand.sentence, place)
+            let size = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(type))
+            let line = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: size).lineHeight
+            XCTAssertGreaterThanOrEqual(sentence.minY, stand.barFoot, "\(place): the band stands under the bar")
+            XCTAssertGreaterThanOrEqual(sentence.height, line.rounded(.down), "\(place): a line of it is in sight")
+          }
+        }
+      }
+    }
+  }
+
+  // Where the rack's load, the sentence of a band that may scroll, and the bar's foot stand in the window.
+  struct RackStand: Equatable {
+    let load: CGRect
+    let sentence: CGRect?
+    let barFoot: CGFloat
+  }
+
+  func rackStand(in window: UIWindow) throws -> RackStand {
+    let pager = try XCTUnwrap(controllers(try XCTUnwrap(window.rootViewController)).lazy.compactMap { $0 as? UIPageViewController }.first)
+    let load = try XCTUnwrap(views(window, UITextField.self).first)
+    let bar = try XCTUnwrap(views(window, UINavigationBar.self).first)
+    let sentence = views(window, UIScrollView.self).first { !$0.isDescendant(of: pager.view) }
+    return RackStand(load: load.convert(load.bounds, to: window), sentence: sentence.map { $0.convert($0.bounds, to: window) },
+                     barFoot: bar.convert(bar.bounds, to: window).maxY)
+  }
+
+  // The rack once it has stopped moving: unchanged over two looks a tenth of a second apart, or as it is after four seconds.
+  func settledRack(in window: UIWindow) async throws -> RackStand {
+    try await Task.sleep(for: .milliseconds(300))
+    window.layoutIfNeeded()
+    var stand = try rackStand(in: window)
+    for _ in 0..<40 {
+      try await Task.sleep(for: .milliseconds(100))
+      window.layoutIfNeeded()
+      let next = try rackStand(in: window), still = next == stand
+      stand = next
+      if still { break }
+    }
+    return stand
+  }
+
+  // What a band that comes, and then grows, does to a load being typed in Edit sets, and how the list stands once it has gone.
+  struct TypingUnderABand: Equatable {
+    var standsWhole = true
+    let listMoves: Bool
+    var standsWholeAsTheBandGrows = true
+    let listMovesAsTheBandGrows: Bool
+    var selected = "100"
+    var listStaysAsTheBandGoes = true
+  }
+
+  // A band that comes sends the list up until the well of the load being typed stands whole right above it, and so does one
+  // that grows. A well that stands free stays where it is, as does one scrolled behind the title bar, and nothing moves back
+  // as the band goes.
+  func testALoadBeingTypedInEditSetsStandsWholeOverABandThatComes() async throws {
+    var seen: [String: TypingUnderABand] = [:]
+    for (name, type, keyboardUnderTheWell, behindTheBar) in [("at the foot", DynamicTypeSize.large, 8.0, false), ("at the foot, largest text", .accessibility5, 8, false),
+                                                             ("free", .large, 200, false), ("behind the title bar", .large, 8, true)] {
+      let (_, gym) = try fixture(count: 0)
+      let sheet = EditSetsSheet(gym: gym, workout: gym.workout, exerciseId: ID("back-squat"), opening: 1)
+      let window = try host(sheet.environment(\.dynamicTypeSize, type), appearance: .light)
+      defer { window.isHidden = true; window.rootViewController = nil }
+      try await waitUntil { views(window, UITextField.self).first?.text == "100" }
+      let field = try XCTUnwrap(views(window, UITextField.self).first)
+      let list = try XCTUnwrap(sequence(first: field as UIView, next: \.superview).lazy.compactMap { $0 as? UIScrollView }.first)
+      let size = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(type))
+      let outset = (UIFontMetrics(forTextStyle: .body).scaledValue(for: 36, compatibleWith: size) - field.bounds.height) / 2
+      let wellFoot = { field.convert(field.bounds, to: window).maxY + outset }
+      let standsWhole = { (moved: Bool) in
+        let over = list.convert(list.bounds, to: window).maxY - list.adjustedContentInset.bottom - wellFoot()
+        return moved ? (0...2).contains(over) : over >= 0
+      }
+
+      // The keyboard's room, held by hand: the field asks for no keyboard of its own.
+      field.inputView = UIView()
+      try await waitUntil { field.becomeFirstResponder() }
+      let screen = try XCTUnwrap(window.rootViewController)
+      screen.additionalSafeAreaInsets.bottom = window.bounds.height - window.safeAreaInsets.bottom - wellFoot() - keyboardUnderTheWell
+      try await settle(list)
+      if behindTheBar { list.contentOffset.y += wellFoot() - list.convert(list.bounds, to: window).minY - list.adjustedContentInset.top }
+      try await settle(list)
+      let typing = list.contentOffset.y, room = list.adjustedContentInset.bottom
+
+      gym.error = "Saved."
+      try await waitUntil { list.adjustedContentInset.bottom > room }
+      try await settle(list)
+      let banded = list.contentOffset.y, bandRoom = list.adjustedContentInset.bottom
+      let wholeUnderTheBand = standsWhole(banded != typing)
+
+      gym.error = "Saved on this phone. The rest waits for a connection, goes out by itself as soon as there is one, and is named here until then."
+      try await waitUntil { list.adjustedContentInset.bottom > bandRoom }
+      try await settle(list)
+      let grown = list.contentOffset.y
+      let wholeUnderTheGrownBand = standsWhole(grown != banded)
+      let selected = field.selectedTextRange.flatMap { field.text(in: $0) } ?? ""
+
+      gym.error = nil
+      try await waitUntil { list.adjustedContentInset.bottom == room }
+      try await settle(list)
+      seen[name] = TypingUnderABand(standsWhole: wholeUnderTheBand, listMoves: banded != typing, standsWholeAsTheBandGrows: wholeUnderTheGrownBand,
+                                    listMovesAsTheBandGrows: grown != banded, selected: selected, listStaysAsTheBandGoes: list.contentOffset.y == grown)
+    }
+
+    XCTAssertEqual(seen, ["at the foot": TypingUnderABand(listMoves: true, listMovesAsTheBandGrows: true),
+                          "at the foot, largest text": TypingUnderABand(listMoves: true, listMovesAsTheBandGrows: true),
+                          "free": TypingUnderABand(listMoves: false, listMovesAsTheBandGrows: false),
+                          "behind the title bar": TypingUnderABand(listMoves: false, listMovesAsTheBandGrows: false)])
+  }
+
+  // The list once it has stopped moving: unchanged over two looks a tenth of a second apart, or as it is after four seconds.
+  func settle(_ list: UIScrollView) async throws {
+    var stood: [CGFloat] = []
+    for _ in 0..<40 {
+      try await Task.sleep(for: .milliseconds(100))
+      list.window?.layoutIfNeeded()
+      let stands = [list.contentOffset.y, list.adjustedContentInset.bottom]
+      if stands == stood { return }
+      stood = stands
+    }
+  }
+
   // Coach opens over a load being typed, whatever its text reads as: the field has let go of it by the time Coach stands, and going
   // back finds the load on the rack and in the field.
   func testCoachOpensOverALoadBeingTypedAndTheRackKeepsIt() async throws {

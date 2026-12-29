@@ -16,12 +16,12 @@ use sync_server::access::Writable;
 use sync_server::errors::StoreFault;
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, AccountFence, AccountRepository, AccountState, Batch, Bound, Dated, Epoch, Feed,
-    FeedMark, FeedPage, FeedPageBuilder, FenceRepository, Footprint, FoundRows, HeldScope,
-    Removals, Replica, ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey,
-    ResultRepository, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository,
-    RowState, RowWrite, ScopeHead, ScopeLocks, ScopeRepository, ScopeState, SerialGroup,
-    StoredResult, StoredRow, TableWrite, Tally, TextField,
+    Account, AccountRepository, AccountState, Batch, Bound, Dated, Epoch, Feed, FeedMark, FeedPage,
+    FeedPageBuilder, FoundRows, HeldScope, Removals, Replica, ReplicaRepository, Request,
+    RequestKey, RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey,
+    RevisionRepository, RowAddress, RowRepository, RowState, RowWrite, ScopeHead, ScopeLocks,
+    ScopeRepository, ScopeState, SerialGroup, StoredResult, StoredRow, TableWrite, Tally,
+    TextField,
 };
 use sync_server::revisions::{RevisionPrune, WeighedRevision};
 
@@ -32,7 +32,6 @@ pub struct Tables<P> {
     meta: Arc<MetaTable>,
     accounts: Arc<AccountTable>,
     erased_accounts: Arc<ErasedAccountTable>,
-    account_fences: Arc<AccountFenceTable>,
     scopes: Arc<ScopeTable>,
     rows: Arc<RowTable>,
     revisions: Arc<RevisionTable>,
@@ -49,7 +48,6 @@ impl<P: Clone> Tables<P> {
             meta: Arc::new(MetaTable::new(epoch)),
             accounts: Arc::new(accounts),
             erased_accounts: Arc::new(ErasedAccountTable::default()),
-            account_fences: Arc::new(AccountFenceTable::default()),
             scopes: Arc::new(ScopeTable::default()),
             rows: Arc::new(RowTable::default()),
             revisions: Arc::new(RevisionTable::default()),
@@ -84,9 +82,6 @@ impl<P: Clone> Tables<P> {
         }
         if !batch.erasures().is_empty() {
             Arc::make_mut(&mut self.erased_accounts).apply(batch);
-        }
-        if !batch.fences().is_empty() {
-            Arc::make_mut(&mut self.account_fences).apply(batch);
         }
         if !batch.scopes().is_empty() || !batch.purges().is_empty() {
             Arc::make_mut(&mut self.scopes).apply(batch);
@@ -146,28 +141,13 @@ impl<P: Clone> Tables<P> {
         &self.erased_accounts
     }
 
-    pub fn account_fences(&self) -> &AccountFenceTable {
-        &self.account_fences
-    }
-
-    // Whether the account's writes open: none once its erasure is marked, none while its fence stands.
+    // Whether the account's writes open: none once its erasure is marked.
     pub fn account_state(&self, account: &AccountId) -> AccountState {
         if self.erased_accounts.is_erased(account) {
             return AccountState::Erased;
         }
-        if self.account_fences.is_standing(account) {
-            return AccountState::Fenced;
-        }
 
         AccountState::Open
-    }
-
-    // What the tables hold of the account: a scope it owns, alive or dead, a replica or a request.
-    pub fn footprint(&self, account: &AccountId) -> Footprint {
-        let holds_scopes = self.scopes.holds_owned(account);
-        let holds_replicas = self.replicas.holds_owned(account);
-        let holds_requests = self.requests.holds_owned(account);
-        Footprint::new(holds_scopes, holds_replicas, holds_requests)
     }
 
     pub fn scopes(&self) -> &ScopeTable {
@@ -295,43 +275,6 @@ impl ErasedAccountTable {
     }
 }
 
-// Each account's fence by its mark at the order last asked, standing or kept released, until the account is erased.
-#[derive(Clone, Default)]
-pub struct AccountFenceTable {
-    fences: BTreeMap<AccountMark, AccountFence>,
-}
-
-impl AccountFenceTable {
-    pub fn is_standing(&self, account: &AccountId) -> bool {
-        let fence = self.fences.get(&AccountMark::new(account));
-        fence.is_some_and(AccountFence::is_standing)
-    }
-
-    pub fn apply(&mut self, batch: &Batch) {
-        for (account, write) in batch.fences() {
-            let mark = AccountMark::new(account);
-            match write {
-                TableWrite::Put(fence) => {
-                    self.fences.insert(mark, fence.clone());
-                }
-                TableWrite::Delete => {
-                    self.fences.remove(&mark);
-                }
-            }
-        }
-    }
-}
-
-impl FenceRepository for &AccountFenceTable {
-    fn find(
-        &mut self,
-        account: &AccountId,
-    ) -> impl Future<Output = Result<Option<AccountFence>, StoreFault>> + Send {
-        let fence = self.fences.get(&AccountMark::new(account));
-        ready(Ok(fence.cloned()))
-    }
-}
-
 // Heads by key, overlays by tree for its death, scopes by owner for erasure, dead scopes by death, and the clock floor.
 #[derive(Clone, Default)]
 pub struct ScopeTable {
@@ -396,10 +339,6 @@ impl ScopeTable {
 
     pub fn head(&self, key: &ScopeKey) -> Option<&ScopeHead> {
         self.heads.get(key)
-    }
-
-    pub fn holds_owned(&self, owner: &AccountId) -> bool {
-        self.owned.get(owner).is_some_and(|owned| !owned.is_empty())
     }
 
     // Every scope the account owns, in ascending key order.
@@ -1249,10 +1188,6 @@ impl ReplicaTable {
         self.replicas.values()
     }
 
-    pub fn holds_owned(&self, account: &AccountId) -> bool {
-        self.replicas.values().any(|replica| replica.account() == account)
-    }
-
     pub fn apply(&mut self, batch: &Batch) {
         for (id, write) in batch.replicas() {
             match write {
@@ -1421,10 +1356,6 @@ impl RequestTable {
 
     pub fn all(&self) -> impl Iterator<Item = &Request> {
         self.requests.values()
-    }
-
-    pub fn holds_owned(&self, account: &AccountId) -> bool {
-        self.requests.keys().any(|key| key.account() == account)
     }
 
     pub fn apply(&mut self, batch: &Batch) {

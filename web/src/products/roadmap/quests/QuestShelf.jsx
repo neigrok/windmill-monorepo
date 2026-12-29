@@ -185,7 +185,7 @@ const CSS = `
   .quest-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(216px, 1fr)); gap:var(--space-4); }
 
   .quest-card { position:relative; display:flex; flex-direction:column; align-items:stretch; gap:6px;
-                padding:0; text-align:left; cursor:pointer; font-family:inherit;
+                padding:0; text-align:left; cursor:pointer; font-family:inherit; color:var(--text-primary);
                 background:var(--surface-card); border:1px solid var(--border-subtle);
                 border-radius:var(--radius-frame); box-shadow:var(--shadow-sm); opacity:.82;
                 transition:opacity 150ms var(--ease-standard),

@@ -68,11 +68,8 @@ impl<'a, S: Store, C: Credentials> OpenLive<'a, S, C> {
         let state = self.store.read().await?.find_account_state(&account).await?;
         match state {
             AccountState::Open => Ok(Upgrade::Open(inbox, subscriber, outbox)),
-            AccountState::Fenced | AccountState::Erased => {
-                tracing::info!(
-                    state = state.name(),
-                    "an upgrade is refused: its account is closed"
-                );
+            AccountState::Erased => {
+                tracing::info!("an upgrade is refused: its account is erased");
                 self.refused(ErrorCode::Unauthenticated, server_now).await
             }
         }

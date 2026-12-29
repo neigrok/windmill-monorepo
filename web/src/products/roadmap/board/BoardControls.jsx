@@ -443,7 +443,7 @@ function RemovableChip({ name, label, onRemove }) {
 }
 
 // The sheet covers its host surface; scrim, × and Escape dismiss it, while Tab stays inside.
-export function Sheet({ host, variant, title, onClose, children, style, className = '', headingStart, onPointerDownCapture, onClickCapture }) {
+export function Sheet({ host, variant, title, onClose, children, style, className = '', headingStart, role = 'dialog', onPointerDownCapture, onClickCapture }) {
   const sheet = useRef(null);
   const titleId = useId();
 
@@ -465,7 +465,7 @@ export function Sheet({ host, variant, title, onClose, children, style, classNam
     <div className="st-board-sheet-layer" style={style} onKeyDown={onKeyDown}
       onPointerDownCapture={onPointerDownCapture} onClickCapture={onClickCapture}>
       <div className="st-board-sheet-scrim" aria-hidden onClick={() => onClose('scrim')} />
-      <div ref={sheet} className={`st-board-sheet st-board-sheet--${variant}${className ? ` ${className}` : ''}`} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div ref={sheet} className={`st-board-sheet st-board-sheet--${variant}${className ? ` ${className}` : ''}`} tabIndex={-1} role={role} aria-modal="true" aria-labelledby={titleId}>
         <span className="st-board-sheet-grabber" aria-hidden />
         <div className="st-board-sheet-heading">
           {headingStart}

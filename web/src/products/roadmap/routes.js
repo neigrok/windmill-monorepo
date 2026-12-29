@@ -9,7 +9,7 @@ import { DEMO_TREE_ID } from './demo/demoStage.js';
 import { roadmapLandingHead } from './marketing/landingHead.js';
 import { frontPicture } from './marketing/frontPicture.js';
 import { t } from './i18n/entry/index.js';
-import { YOUR_ROADMAPS } from './identity/HeldDeletion.js';
+import { YOUR_ROADMAPS } from './identity/heldActs.js';
 import { roomHashOf } from './coach/coachAddress.js';
 import { mergeDeviceRow, renameDeviceKey } from './domain/records.js';
 import { ROADMAP_RAILS } from './rails.js';
@@ -31,7 +31,7 @@ const importSkillTreeApp = () => import('./index.js').then((m) => ({ default: m.
 const SkillTreeApp = lazy(importSkillTreeApp);
 const BrowsePage = lazy(() => import('./browse/BrowsePage.jsx').then((m) => ({ default: m.BrowsePage })));
 const YourRoadmaps = lazy(() => import('./identity/YourRoadmaps.jsx').then((m) => ({ default: m.YourRoadmaps })));
-const HomeCard = lazy(() => import('./HomeCard.jsx').then((m) => ({ default: m.HomeCard })));
+const HomeRow = lazy(() => import('./HomeRow.jsx').then((m) => ({ default: m.HomeRow })));
 
 const RoadmapSettingsSection = lazy(() => import('./settings/RoadmapSettingsSection.jsx').then((m) => ({ default: m.RoadmapSettingsSection })));
 
@@ -137,11 +137,10 @@ export const roadmapRoutes = {
     head: roadmapLandingHead,
     href: '/roadmap',
     page: () => import('./marketing/landingPage.js').then((m) => m.roadmapLandingPage),
-    tagline: t('roadmap.product.tagline'),
-    // What the brand root shows of roadmap: its row among the three tools and its section.
+    // What the brand root shows of roadmap: its field on the land and its section.
     root: {
+      verb: t('roadmap.root.verb'),
       kind: t('roadmap.root.kind'),
-      line: t('roadmap.root.line'),
       link: { href: '#/app/start', label: t('roadmap.root.link'), to: 'room' },
       title: t('roadmap.root.title', { break: createElement('br') }),
       paragraph: t('roadmap.root.paragraph'),
@@ -162,6 +161,6 @@ export const roadmapRoutes = {
     signInSeat: true,
     status: 'open',
     landingHref: '/roadmap',
-    HomeCard,
+    HomeRow,
   },
 };

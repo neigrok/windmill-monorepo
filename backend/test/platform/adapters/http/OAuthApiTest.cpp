@@ -32,9 +32,8 @@ struct Harness {
   std::shared_ptr<FakeClock> clock = std::make_shared<FakeClock>();
   FakeOAuthRepository oauthRepo;
   std::shared_ptr<OAuthService> oauth = std::make_shared<OAuthService>(oauthRepo, tokens, *clock, mcpResource());
-  FakeAccountFootprint footprint;
   std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(
-      authRepo, email, tokens, *clock, footprint, kApp);
+      authRepo, email, tokens, *clock, kApp);
   OAuthApi api{oauth, auth, kIssuer, kApp, kConsent, mcpResource()};
 
   UserId signIn(const std::string& sessionSecret, const std::string& address = "sam@example.com") {

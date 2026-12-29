@@ -115,10 +115,12 @@ while IFS= read -r processor; do
   "$llvm/llvm-nm" --dynamic --defined-only "$library" >"$opened/exported"
   expect_probe "the library for $processor exports the probe's calls" grep -q probe "$opened/exported"
   while IFS= read -r file; do
-    if ! first_case="$(grep -m1 -oE '"(name|why|url)": "[^"]+"' "$cases/$file")"; then
+    if ! first_case="$(grep -m1 -oE '"(name|why|url)": ?"[^"]+"' "$cases/$file")"; then
       fail "$file holds no name, reason or address of a case to look for, so nothing is known of it"
       continue
     fi
+    # A file written close holds many on its first line.
+    first_case="${first_case%%$'\n'*}"
     expect_probe "the library for $processor holds the cases of $file" grep -aqF -- "$first_case" "$library"
   done <<<"$case_files"
 done < <(tr ',' '\n' <<<"$processors")

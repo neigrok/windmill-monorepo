@@ -447,6 +447,8 @@
     <string name="save_and_retry">Enregistrer et réessayer</string>
     <string name="save_to_routine">Enregistrer dans %1$s</string>
     <string name="saved_a_note">Note enregistrée</string>
+    <string name="edited_a_note">Note modifiée</string>
+    <string name="deleted_a_note">Note supprimée</string>
     <string name="search_movements">Rechercher un exercice</string>
     <string name="select_text">Sélectionner du texte</string>
     <string name="send">Envoyer</string>

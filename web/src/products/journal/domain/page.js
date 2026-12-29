@@ -111,7 +111,6 @@ export class JournalStateValue {
 
   fields() { return { placeholder: this.placeholder, privacyLine: this.privacyLine, firstPage: this.firstPage, scales: this.scales }; }
   get retired() { return Object.entries(this.fields()).filter(([, value]) => value === 'retired').map(([name]) => name); }
-  get scaleInvitationDue() { return this.firstPage === 'retired' && this.scales === 'pending'; }
 }
 
 /** @type {EntityType<JournalStateValue, string>} */
@@ -137,7 +136,4 @@ export class JournalRoom {
     this.pages = Object.freeze(rows.map((row) => Page.decode(Fields.record(row))).sort((a, b) => LocalDay.compare(a.day, b.day)));
     Object.freeze(this);
   }
-
-  get holdsWriting() { return this.pages.some((page) => page.document.isWritten); }
-  get scaleInvitationDue() { return this.firstRunKnown && this.holdsWriting && this.state.scaleInvitationDue; }
 }

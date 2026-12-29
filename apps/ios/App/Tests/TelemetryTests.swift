@@ -376,11 +376,15 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
   }
 
   @Test func theRoomsRoadmapsTellTheirStepsByKindAndNothingOfARoadmap() {
-    let events = ["roadmap_sheet", "birth", "roadmap_board_create", "roadmap_deletion"]
+    let events = ["roadmap_sheet", "birth", "roadmap_board_create", "roadmap_deletion", "roadmap_folder"]
     #expect(events.filter(TelemetryPrivacy.events.contains) == events)
     for (step, door) in [("switch", "menu"), ("switch", "list"), ("new", "menu"), ("new", "list"), ("new", "empty"), ("ask", "menu"), ("ask", "list")] {
       #expect(TelemetryPrivacy.properties(["step": step, "door": door, "tree": "private-id", "title": "private-marker", "roadmaps": "9"]) ==
               ["step": .label(step), "door": .label(door)])
+    }
+    for step in ["open", "new", "taken", "create", "rename", "move", "ask", "cancel", "delete", "ungroup"] {
+      #expect(TelemetryPrivacy.properties(["step": step, "door": "folder", "place": "none", "count": "2-5", "folder": "private-id", "name": "private-marker"]) ==
+              ["step": .label(step), "door": .label("folder"), "place": .label("none"), "count": .label("2-5")])
     }
     for step in ["open", "search", "rename", "confirm", "cancel"] {
       #expect(TelemetryPrivacy.properties(["step": step, "name": "Learn to sail", "query": "private-marker", "count": "9"]) == ["step": .label(step)])

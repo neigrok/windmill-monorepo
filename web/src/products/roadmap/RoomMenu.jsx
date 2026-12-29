@@ -1,15 +1,16 @@
-// The room's menus: Display ⌄ on the row and Focus ⌄ on the camera, and the same rows inside a phone's sheet. A menu is its
-// sections, each an optional heading over its rows; a row is an act (`menuitem`), one choice of several (`menuitemradio`) or
-// a switch (`menuitemcheckbox`, a check or a switch `mark`), with an optional kind dot (`hue`), a detail line and the key
-// that reaches it (`keys`, as `aria-keyshortcuts` writes it). The keyboard is the design system's Menu's: opened by Enter,
-// Space or ArrowDown it starts on its first row (ArrowUp, its last), the arrows go round the rows, Home and End reach the
-// ends, Escape closes it back to the opener, and Tab closes it and moves on from the opener. A pointer's opening puts focus
-// on the opener, so the arrows enter the list; a press or focus landing outside closes it where it landed, and a press
-// inside moves no focus, in every browser alike. A heading is its group's name alone. A choice or a switch keeps the menu
-// open on what it changed; an act runs with the menu closed and focus on the opener. `onOpen` hears each opening, and
-// `onClose` each closing that took no act: Escape, Tab, a press or focus outside, the opener pressed again, or the menu
-// leaving the page. The popover grows to the window's edge, and a list taller than that scrolls, fading the edge it hides
-// rows behind and keeping the keyboard's row clear of the fade.
+// The room's menus: Display ⌄ on the row and Focus ⌄ on the camera, and the same rows inside a phone's sheet. A menu is
+// its sections, each an optional heading over its rows; a row is an act (`menuitem`), one choice of several
+// (`menuitemradio`) or a switch (`menuitemcheckbox`, a check or a switch `mark`), with an optional `icon` or kind dot
+// (`hue`), a detail line, the danger `tone` and the key that reaches it (`keys`, as `aria-keyshortcuts` writes it). The
+// keyboard is the design system's Menu's: opened by Enter, Space or ArrowDown it starts on its first row (ArrowUp, its
+// last), the arrows go round the rows, Home and End reach the ends, Escape closes it back to the opener, and Tab closes
+// it and moves on from the opener. A pointer's opening puts focus on the opener, so the arrows enter the list; a press
+// or focus landing outside closes it where it landed, and a press inside moves no focus, in every browser alike. A
+// heading is its group's name alone. A choice or a switch keeps the menu open on what it changed, but for a choice that
+// `closes` it; an act runs with the menu closed and focus on the opener. `onOpen` hears each opening, and `onClose`
+// each closing that took no act: Escape, Tab, a press or focus outside, the opener pressed again, or the menu leaving
+// the page. The popover grows to the window's edge, and a list taller than that scrolls, fading the edge it hides rows
+// behind and keeping the keyboard's row clear of the fade.
 
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -166,7 +167,7 @@ export function MenuList({ label, sections, className = '', beforeAct = null, on
     if (event.key === 'Tab') onTab?.();
   };
   const press = (row) => {
-    if (row.role === 'menuitem') beforeAct?.();
+    if (row.role === 'menuitem' || row.closes) beforeAct?.();
     row.run();
   };
   return (
@@ -193,9 +194,10 @@ function MenuRow({ row, onPress }) {
       role={row.role}
       aria-checked={checkable ? row.checked : undefined}
       aria-keyshortcuts={row.keys || undefined}
-      className="st-room-menu-row"
+      className={`st-room-menu-row${row.tone === 'danger' ? ' is-danger' : ''}`}
       onClick={onPress}
     >
+      {row.icon && <row.icon className="st-room-menu-icon" strokeWidth={1.67} absoluteStrokeWidth aria-hidden />}
       {row.hue && <span className="st-room-menu-dot" style={{ '--st-room-menu-dot': KIND_CSS[row.hue].base }} aria-hidden />}
       <span className="st-room-menu-text">
         <span className="st-room-menu-label">{row.label}</span>

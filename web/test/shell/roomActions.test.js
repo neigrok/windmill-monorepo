@@ -131,6 +131,23 @@ function lease(chosen) {
   ];
 }
 
+test('a ⋯ row says its detail and opens a page of choices, and its action hears which was chosen', (t) => {
+  browserWith();
+  const Move = function Move() { return null; };
+  const Folder = function Folder() { return null; };
+  const chosen = [];
+  const { wide } = headOf(t, [{ id: 'folder', label: 'Move to folder', icon: Move, labelled: false, overflow: true, detail: 'Work',
+    page: [{ id: 'work', label: 'Work', icon: Folder, checked: true }, { id: 'none', label: 'No folder', icon: Folder, checked: false, startsGroup: true }],
+    onSelect: (...args) => chosen.push(args) }]);
+  const [row] = wide[0].props.items;
+  assert.deepEqual({ detail: row.detail, page: row.page.map(({ id, label, icon, checked, startsGroup }) => ({ id, label, icon: icon.type.name, checked, startsGroup })) }, {
+    detail: 'Work',
+    page: [{ id: 'work', label: 'Work', icon: 'Folder', checked: true, startsGroup: undefined }, { id: 'none', label: 'No folder', icon: 'Folder', checked: false, startsGroup: true }],
+  });
+  row.page[1].run();
+  assert.deepEqual(chosen, [[null, 'none']]);
+});
+
 test('wide, the icons and the labelled button stand in published order and one ⋯ after them holds the overflow with its keys', (t) => {
   browserWith();
   const chosen = [];

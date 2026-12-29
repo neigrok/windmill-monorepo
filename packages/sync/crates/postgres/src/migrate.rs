@@ -71,6 +71,11 @@ pub const SYNC: Migrator = Migrator::new(
             "replaced_texts",
             include_str!("../migrations/0014_replaced_texts.sql"),
         ),
+        Migration::new(
+            15,
+            "no_account_fences",
+            include_str!("../migrations/0015_no_account_fences.sql"),
+        ),
     ],
 );
 

@@ -1,6 +1,6 @@
 // The last seven days, oldest first. Pure over the pages and an explicit `today`, never the clock.
 
-import { daysBefore } from '../localDay.js';
+import { daysBefore } from '../../../platform/localDay.js';
 
 function wordCount(body) {
   const trimmed = (body || '').trim();
@@ -18,7 +18,7 @@ export function weekReadout(pages, today) {
     const words = wordCount(page?.body);
     if (page) written += 1;
     totalWords += words;
-    days.push({ date, written: !!page, mood: page?.mood ?? null, energy: page?.energy ?? null, words });
+    days.push({ date, written: !!page, words });
   }
   return { written, of: 7, totalWords, days };
 }

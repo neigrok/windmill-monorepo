@@ -187,12 +187,12 @@ Turn this down, Complete, Fork this tree, Go to page, Add movement).
   remembered weight lifts its ink. The other pictures have no beat. A beat plays again only after it
   has ended and the pointer has been away for 2400ms.
 - **While the pointer stays** a picture runs its room's one loop: a tree's crown breathes, a hovered
-  path card's crown breathes, a page's caret blinks; Journal's echo keeps its light. When the pointer
-  leaves, the tree's crown plays its breath to the end of the cycle and stops, a path card's crown
-  ends with its card's hover, the caret returns solid at once, and the echo's light settles.
+  path card's crown breathes, a page's caret blinks. When the pointer leaves, the tree's crown
+  plays its breath to the end of the cycle and stops, a path card's crown ends with its card's hover, and the
+  caret returns solid at once.
 - **Without hover**, on a phone, a picture with a beat plays it once per page load, after it has
-  stayed that much in view for 400ms, one picture at a time down the page. There Journal's echo light
-  is a beat too: it kindles, holds and settles once. Taps do nothing and no loop runs.
+  stayed that much in view for 400ms, one picture at a time down the page. Taps do nothing
+  and no loop runs.
 - **Calm ceiling.** Only the picture under the pointer starts motion. One the pointer has just left
   finishes its beat and its breath and starts nothing new. On a phone one beat plays at a time.
 - **Reduced motion** follows §5: colour and opacity changes stay, scale, travel, breath and pulse do

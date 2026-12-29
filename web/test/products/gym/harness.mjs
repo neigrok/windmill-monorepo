@@ -19,6 +19,8 @@ import { heldReplicas, openEngine, standIn } from '../../platform/sync/face.js';
 import { environment, FakeTransport } from '../../platform/sync/fakes.js';
 import { signIn } from '../../platform/sync/signIn.js';
 
+export { confirmed } from './confirmed.mjs';
+
 const { ReactCurrentDispatcher } = React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
 
 // The replicas each test's renders reach their product's replica through, as the auth provider above the rooms provides.
@@ -368,18 +370,6 @@ export function gymServer({ now = () => Date.now(), rows = [] } = {}) {
 
 function seededExercises() {
   return Object.fromEntries(SeedExercises.all.map((seed) => [String(seed.id.record), seed.fields()]));
-}
-
-// A record as the server confirmed it: `fields` are plain values, stamped in `f` except the serial
-// fields, which the server numbers in `v`.
-export function confirmed(t, id, fields, { rc = 1000 } = {}) {
-  const stamp = '1:0:srv';
-  const type = registry.type(t);
-  const serial = Object.entries(fields).filter(([name]) => type.field(name).kind === 'serial');
-  const stamped = Object.entries(fields).filter(([name]) => type.field(name).kind !== 'serial');
-  return { t, id, ...(type.hasBorn ? { born: stamp } : {}), ...(type.life ? { life: ['alive', stamp] } : {}), rc, ru: rc,
-    f: Object.fromEntries(stamped.map(([name, value]) => [name, [value, stamp]])),
-    ...(serial.length ? { v: Object.fromEntries(serial) } : {}) };
 }
 
 // A real room, and a screen with a life of its own inside it. The two are rendered separately so the

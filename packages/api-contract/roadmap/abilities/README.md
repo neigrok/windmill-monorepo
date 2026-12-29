@@ -7,7 +7,7 @@ make, or a refusal ([Roadmap Coach](../../../../docs/foundation/roadmap-coach.md
 cases, each giving the function both and what it must answer:
 
 ```json
-{"case": "…", "about": "t_…", "given": {"trees": […], "held": […], "subtasks": […], "ids": […], "stamps": […], "seen": […], "words": […], "proposed": […], "draft": {…}}, "call": {"name": "…", "input": {…}}, "expect": {…}}
+{"case": "…", "about": "t_…", "given": {"trees": […], "folders": […], "held": […], "subtasks": […], "ids": […], "stamps": […], "seen": […], "words": […], "proposed": […], "draft": {…}}, "call": {"name": "…", "input": {…}}, "expect": {…}}
 ```
 
 - `case` says what the case shows.
@@ -23,6 +23,9 @@ cases, each giving the function both and what it must answer:
   - For a roadmap the person only reads, `marks` are the owner's, as the room shows them. On a step that owns a subtree
     the device does not hold, a mark says what the server told the room of that subtree: `complete`, or `none` where it
     is not; the step is `unknown` where it carries none.
+  - `folder`, which a tree may leave out, is the folder a root is in, one of `given.folders`.
+- `given.folders`, which a case may leave out, are the person's folders, as the domain's pure reads take them, every field
+  spelled: `{id, present, born, name, guide}`.
 - `given.held`, which a case may leave out, lists the steps under a delete the person can still undo, as
   `{tree, step}`. Each is `present: false` in its tree (§6, rule 1).
 - `given.subtasks`, which a case may leave out, lists the subtasks of the person's own roadmaps, as `{tree, step, label,
@@ -127,10 +130,10 @@ running an ability:
   ids minted are as many as the call mints;
 - each case expects the form its ability's kind takes, and its answer stands inside the ability's `result` schema;
 - a read's page stays inside its `maxBytes`, its `nextCursor` is of §5.2's form and names a position inside the
-  read's sequence, an object in parts starts its page, a part before the last takes its page alone, and a later part carries only `id` or `treeId`, `part`, `parts` and long fields;
+  read's sequence, an object in parts starts its page, a part before the last takes its page alone, and a later part carries only `id`, `treeId` or `folderId`, `part`, `parts` and long fields;
   a step's label, description, summary, web links and subtasks, whole or as a part's piece, are the given step's;
 - `get_tree`'s header stands on its first page alone, with the given roadmap's title and counts that come to its steps, in
-  all and of each kind; its guides end with the roadmap's own, at most eight, and on a roadmap the person only reads are its
+  all and of each kind; its guides end with the roadmap's own, at most eight, after the guide of a folder of the person's where one stands first, and on a roadmap the person only reads are its
   own alone, not theirs; and its first page holds every step or none. `get_progress`' completions are newest first, and a row
   of `list_trees` names the first ten titles of its available steps;
 - a step `find_nodes` answers of a text holds it, in either case of every letter, and a call of a text alone leaves out no

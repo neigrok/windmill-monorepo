@@ -27,6 +27,9 @@ pub trait GymArguments<'a> {
         new: fn(&str) -> Result<T, IdError>,
     ) -> Result<Option<T>, Refusal>;
 
+    // Ids as they were sent, each once: none where the list is empty.
+    fn distinct_ids(&self, name: &str) -> Result<Vec<&'a str>, Refusal>;
+
     // Ids to look up, as they were sent: one no record could have is one to be told is missing.
     fn sent_ids(&self, name: &str) -> Result<Vec<&'a str>, Refusal>;
 
@@ -68,6 +71,9 @@ pub trait GymArguments<'a> {
     // The lines of a day under `entries`, whole and in order.
     fn plan_entries(&self) -> Result<Vec<PlanEntry>, Refusal>;
 
+    // The movements a day's document takes out, under `removes`.
+    fn removed_movements(&self) -> Result<BTreeSet<MovementId>, Refusal>;
+
     // The sets done under `sets`, in the order sent.
     fn logged_sets(
         &self,
@@ -104,14 +110,11 @@ impl<'a> GymArguments<'a> for Arguments<'a> {
         }
     }
 
-    fn sent_ids(&self, name: &str) -> Result<Vec<&'a str>, Refusal> {
+    fn distinct_ids(&self, name: &str) -> Result<Vec<&'a str>, Refusal> {
         let argument = self.path(name);
         let Some(ids) = self.ids(name, Self::MOST_IDS, Self::ID_CHARS)? else {
             return Err(ArgumentRefusal::MissingArgument { path: argument }.into());
         };
-        if ids.is_empty() {
-            return Err(Refusal::Empty { argument });
-        }
 
         let mut named = BTreeSet::new();
         for id in &ids {
@@ -122,6 +125,17 @@ impl<'a> GymArguments<'a> for Arguments<'a> {
                 });
             }
         }
+        Ok(ids)
+    }
+
+    fn sent_ids(&self, name: &str) -> Result<Vec<&'a str>, Refusal> {
+        let ids = self.distinct_ids(name)?;
+        if ids.is_empty() {
+            return Err(Refusal::Empty {
+                argument: self.path(name),
+            });
+        }
+
         Ok(ids)
     }
 
@@ -232,6 +246,16 @@ impl<'a> GymArguments<'a> for Arguments<'a> {
             entries.push(PlanEntry::new(movement, Targets::new(scheme, rest)));
         }
         Ok(entries)
+    }
+
+    fn removed_movements(&self) -> Result<BTreeSet<MovementId>, Refusal> {
+        let ids = self.distinct_ids("removes")?;
+        let movements = ids.into_iter().map(MovementId::new).collect::<Result<_, IdError>>();
+
+        movements.map_err(|error| Refusal::Id {
+            argument: self.path("removes"),
+            error,
+        })
     }
 
     fn logged_sets(

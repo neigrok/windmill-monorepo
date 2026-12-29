@@ -4,12 +4,13 @@ import RoadmapDomain
 
 // The Roadmap room (Roadmap · iOS F.1 to F.6, F.10, F.18, 01.5, 01.5b, 01.5c, 10.5b): one stack, the open roadmap under
 // its name, its Board or its Graph, with one button in the bar for the other, and at the foot Coach and New Step. All
-// Roadmaps, a group's list, a step's page and its History, the list a roadmap is attached from, and each roadmap gone into
-// with its own screens are pushed on the stack, and so is a chat with Coach; New Roadmap, Share, Set Aside, Paste Steps, New
-// Step, a step's Details, Kinds over either, Roadmap Details and the review of a proposal are its sheets, and a reader's
-// cover of a roadmap someone else shared stands over it full screen. What the band says is announced once, whichever screen stands over it, and the room offers the
-// band a change of theirs that met one made elsewhere only while it stands before them, on screen in the foreground with
-// no sheet of the shell's over it. While several steps are selected the bar and the bottom toolbar are the selection's.
+// Roadmaps, a folder's page, a group's list, a step's page and its History, the list a roadmap is attached from, and each
+// roadmap gone into with its own screens are pushed on the stack, and so is a chat with Coach; New Roadmap, Move, a
+// folder's guide, Share, Set Aside, Paste Steps, New Step, a step's Details, Kinds over either, Roadmap Details and the
+// review of a proposal are its sheets, the alert that names a folder stands over them, and a reader's cover of a roadmap someone else shared stands over it full screen.
+// What the band says is announced once, whichever screen stands over it, and the room offers the band a change of theirs
+// that met one made elsewhere only while it stands before them, on screen in the foreground with no sheet of the shell's
+// over it. While several steps are selected the bar and the bottom toolbar are the selection's.
 struct RoadmapRoom: View {
   @Bindable var roadmap: RoadmapModel
   let app: AppModel
@@ -39,7 +40,12 @@ struct RoadmapRoom: View {
       .onDisappear { onScreen = false }
       .onChange(of: onScreen && scenePhase == .active && app.sheet == nil, initial: true) { _, faces in roadmap.faces = faces }
       .environment(app).environment(\.chatZoom, chatZoom)
+      .modifier(FolderNameAlert(folders: roadmap.folders, overMove: false))
       .sheet(item: Binding(get: { roadmap.newRoadmap }, set: { if $0 == nil { roadmap.newRoadmap?.cancel() } })) { NewRoadmap(draft: $0) }
+      .sheet(item: Binding(get: { roadmap.folders.moving }, set: { roadmap.folders.moving = $0 })) { MoveRoadmap(folders: roadmap.folders, roadmap: $0.roadmap) }
+      .sheet(item: Binding(get: { roadmap.folders.guide }, set: { if $0 == nil { roadmap.folders.closeGuide() } })) {
+        FolderGuide(folders: roadmap.folders, sheet: $0, signedIn: app.account != nil)
+      }
       .sheet(item: Binding(get: { roadmap.share }, set: { roadmap.share = $0 })) { RoadmapShare(share: $0, app: app) }
       .sheet(isPresented: Binding(get: { roadmap.landed.listOpen }, set: { roadmap.landed.listOpen = $0 })) { SetAsideSheet(roadmap: roadmap) }
       .modifier(RoomSheets(roadmap: roadmap.deepest, app: app))
@@ -55,7 +61,7 @@ struct RoadmapRoom: View {
     switch roadmap.phase {
     case .unread: FirstRead(roadmap: roadmap)
     case .open(let open): RoadmapViews(roadmap: roadmap, open: open)
-    // 01.5: the room with no roadmap.
+    // 01.5: the room with no roadmap. Where it holds folders, All Roadmaps leads to them.
     case .empty:
       ContentUnavailableView {
         Label { Text("No roadmaps yet").foregroundStyle(RoadmapPalette.ink) } icon: { Image(systemName: "map").foregroundStyle(RoadmapPalette.inkDim) }
@@ -63,6 +69,10 @@ struct RoadmapRoom: View {
         Text("Plan a goal as steps that unlock each other.").foregroundStyle(RoadmapPalette.inkDim)
       } actions: {
         Button("New Roadmap") { roadmap.nameRoadmap(from: .empty) }.buttonStyle(RoomSecondaryStyle(room: .roadmap, alone: true)).accessibilityIdentifier("roadmap-new")
+        if roadmap.listsFoldersAlone {
+          Button("All Roadmaps") { roadmap.path = [.roadmaps] }.buttonStyle(.borderless).tint(RoadmapPalette.accent)
+            .frame(minHeight: RoomSpace.minimumTarget).accessibilityIdentifier("roadmap-all")
+        }
       }.roadmapFoot(roadmap) {}
     case .failed: FailedRead(roadmap: roadmap)
     }
@@ -133,6 +143,7 @@ struct RoadmapScreen: View {
   @ViewBuilder func screen(in roadmap: RoadmapModel) -> some View {
     switch stacked.visit {
     case .roadmaps: RoadmapsList(roadmap: roadmap)
+    case .folder(let folder): FolderPage(roadmap: roadmap, id: folder)
     case .group(let group): GroupList(roadmap: roadmap, group: group)
     case .step(let step, _): RoadmapStepPage(roadmap: roadmap, step: step)
     case .history(let step): StepHistory(roadmap: roadmap, step: step)

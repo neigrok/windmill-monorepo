@@ -6,7 +6,7 @@ import { parse } from 'acorn';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { SkillTree } from '../../../../src/products/roadmap/model/SkillTree.js';
-import { beacon, fixtureNodes, formReturned } from '../browserFixture.js';
+import { beacon, fixtureNodes, formReturned, openPicker } from '../browserFixture.js';
 import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -121,7 +121,7 @@ async function open(width, { total = 8, selected = [], name = 'Reefing basics' }
     await page.evaluate((options) => window.mount(options), { total });
     await page.getByRole('button', { name: 'Open composer' }).click();
     if (name) await page.getByLabel('Name', { exact: true }).fill(name);
-    await page.locator('.st-board-draft-needs').click();
+    await openPicker(page);
     await page.locator('.st-board-picker').waitFor();
     if (selected.length > 0) {
       for (const id of selected) {
@@ -130,7 +130,7 @@ async function open(width, { total = 8, selected = [], name = 'Reefing basics' }
       }
       await page.getByRole('button', { name: 'Apply', exact: true }).click();
       await formReturned(page);
-      await page.locator('.st-board-draft-needs').click();
+      await openPicker(page);
       await page.locator('.st-board-picker').waitFor();
     }
     await page.evaluate(() => { window.events = []; });
@@ -185,15 +185,15 @@ for (const width of [390, 1440]) {
       assert.equal(await page.getByLabel('Find a step', { exact: true }).evaluate((element) => element === document.activeElement), width >= 744);
       await page.keyboard.press('Escape');
       await formReturned(page);
-      assert.equal(await page.locator('.st-board-draft-needs').textContent(), 'PrerequisitesRead the wind');
+      assert.deepEqual(await page.locator('.st-board-draft-prerequisites > li').allTextContents(), ['Read the wind · Done']);
       assert.deepEqual(await page.evaluate(() => ({ requests: window.requests ?? [], events: window.events })), {
         requests: [], events: [{ name: 'roadmap_board_picker', props: { step: 'cancel', mode: 'create' } }],
       });
-      await page.locator('.st-board-draft-needs').click();
+      await openPicker(page);
       await page.getByRole('checkbox', { name: 'Chart 2 Up next', exact: true }).click();
       await apply.click();
       await formReturned(page);
-      assert.equal(await page.locator('.st-board-draft-needs').textContent(), 'PrerequisitesRead the wind, Chart 2');
+      assert.deepEqual(await page.locator('.st-board-draft-prerequisites > li').allTextContents(), ['Chart 2 · Up next', 'Read the wind · Done']);
       assert.deepEqual(await page.evaluate(() => window.events.at(-1)), {
         name: 'roadmap_board_picker', props: { step: 'apply', mode: 'create', count: '2-5' },
       });
@@ -252,7 +252,7 @@ for (const width of [390, 1440]) {
       assert.equal(await page.locator('.st-board-picker-chip').count(), 0);
       await page.keyboard.press('Escape');
       await formReturned(page);
-      assert.equal(await page.locator('.st-board-draft-needs').textContent(), 'PrerequisitesNone');
+      assert.equal(await page.locator('.st-board-draft-prerequisites').count(), 0);
     } finally {
       await page.close();
       assert.deepEqual(errors, []);

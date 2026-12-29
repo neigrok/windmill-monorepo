@@ -34,7 +34,7 @@ hostTest('Chromium: Graph create reveals the step and Undo removes only that cre
     const create = headControl(page, 'New step');
     await create.click();
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Practice knots');
-    await page.getByRole('button', { name: 'Create step', exact: true }).click();
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
     await page.locator('.st-graph-toast').waitFor();
     assert.equal(await page.locator('.st-roadmap-progress').getAttribute('aria-label'), '1 of 4 steps done');
     const created = await page.evaluate(() => window.session.treeData().nodes.find(({ label }) => label === 'Practice knots').id);

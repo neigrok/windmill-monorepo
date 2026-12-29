@@ -257,7 +257,7 @@ import WindmillPlatform
     let phone = try await phone(seat: "bound")
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     let proposal: JSON = ["id": "model-named", "routineId": "rt_00000001", "name": "Push A", "summary": "Heavier.",
-                          "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 80]]]]]
+                          "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 80]]]], "removes": []]
     let note: JSON = ["id": "model-note", "title": "Shoulder", "body": "Close grip on bench."]
     phone.service.rounds = [.events(try asks([("propose_routine_change", proposal), ("save_note", note), ("propose_routine_change", proposal)])),
                             .events(try said("Bench goes up."))]
@@ -437,7 +437,7 @@ import WindmillPlatform
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     phone.service.rounds = [
       .events(try asks([("propose_routine_change", ["id": "model-named", "routineId": "rt_00000001", "name": "Push B", "summary": "Five kilos more.",
-                                                    "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 85]]]]])])),
+                                                    "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 85]]]], "removes": []])])),
       .events(try said("Apply it when you are ready."))]
     try await send(phone, "Make Push A heavier")
 
@@ -457,7 +457,7 @@ import WindmillPlatform
 
     phone.service.rounds = [
       .events(try asks([("propose_routine_change", ["id": "model-named", "routineId": "rt_00000001", "name": .null, "summary": "Five more.",
-                                                    "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 90]]]]])])),
+                                                    "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 90]]]], "removes": []])])),
       .events(try said("Apply it when you are ready."))]
     try await send(phone, "Heavier still")
     let next = try #require(gym.proposals.first { $0.state == "pending" })
@@ -498,7 +498,7 @@ import WindmillPlatform
     let session = try #require(gym.startWorkout(routineId: ID("rt_00000001")))
     phone.service.rounds = [
       .events(try asks([("propose_workout_change", ["id": "model-named", "sessionId": session.json, "summary": "Squats after the bench.",
-                                                    "entries": [["exerciseId": "bench-press"], ["exerciseId": "back-squat", "sets": [["reps": 5, "weightKg": 100]]]]])])),
+                                                    "entries": [["exerciseId": "bench-press"], ["exerciseId": "back-squat", "sets": [["reps": 5, "weightKg": 100]]]], "removes": []])])),
       .events(try said("Apply it when you are ready."))]
     try await send(phone, "Add squats today")
 
@@ -539,7 +539,7 @@ import WindmillPlatform
     let session = try #require(gym.startWorkout(routineId: ID("rt_00000001")))
     phone.service.rounds = [
       .events(try asks([("propose_workout_change", ["id": "model-named", "sessionId": session.json, "summary": "Squats after the bench.",
-                                                    "entries": [["exerciseId": "bench-press"], ["exerciseId": "back-squat", "sets": [["reps": 5, "weightKg": 100]]]]])])),
+                                                    "entries": [["exerciseId": "bench-press"], ["exerciseId": "back-squat", "sets": [["reps": 5, "weightKg": 100]]]], "removes": []])])),
       .events(try said("Apply it when you are ready."))]
     try await send(phone, "Add squats today")
     #expect(gym.coachDecideWorkoutProposal(try #require(gym.workoutProposals.first), apply: true))
@@ -1218,7 +1218,7 @@ import WindmillPlatform
     let phone = try await phone(seat: "bound")
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
     let proposal: JSON = ["id": "model-named", "routineId": "rt_00000001", "name": "Push A", "summary": "Heavier.",
-                          "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 80]]]]]
+                          "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 80]]]], "removes": []]
     let note: JSON = ["id": "model-note", "title": "Shoulder", "body": "Close grip on bench."]
     phone.service.rounds = [.events(try asks([("propose_routine_change", proposal), ("save_note", note)])), .events(try said("Bench goes up on Push A.")),
                             try refused("invalid_request")]

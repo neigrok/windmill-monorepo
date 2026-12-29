@@ -37,6 +37,11 @@ struct Expected {
 impl AbilityCase {
     // A repeat is known by the receipt of the call it repeats, which no record tells of: the harness sends that call first.
     fn is_repeat(&self) -> bool {
+        // An edit or a deletion names a note that stands, and makes none.
+        if ["edit_note", "delete_note"].contains(&self.call.name.as_str()) {
+            return false;
+        }
+
         let sent = self.call.input.get("id");
         let stands = self.given.records.iter().any(|record| record.get("id") == sent);
         stands && self.expect.result.is_some()
@@ -114,5 +119,5 @@ async fn every_ability_a_tool_serves_answers_as_the_contract_says() {
     .await;
 
     assert_eq!(differing.join("\n"), "");
-    assert_eq!(answered, 135);
+    assert_eq!(answered, 151);
 }

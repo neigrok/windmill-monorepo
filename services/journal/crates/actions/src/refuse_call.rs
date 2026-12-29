@@ -53,7 +53,7 @@ where
 
             let write = self.store.write(&StoredPages::account(account)?, &epoch).await;
             match commit_batch(&self.tables, write, &batch).await {
-                Ok(()) | Err(CommitFailure::Fenced | CommitFailure::Erased) => return Ok(()),
+                Ok(()) | Err(CommitFailure::Erased) => return Ok(()),
                 Err(CommitFailure::Moved(_)) => {}
                 Err(CommitFailure::Store(fault)) => return Err(fault.into()),
             }

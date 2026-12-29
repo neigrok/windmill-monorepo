@@ -43,6 +43,7 @@ extension RoadmapModel.Band {
     case .refused(let limit): limit.words
     case .noText: String(localized: "No text to paste", comment: "The band when Paste Steps finds no text on the clipboard")
     case .pasteRefused: String(localized: "Paste not allowed", comment: "The band when the system was not allowed to hand Paste Steps the copied text")
+    case .folderGone: String(localized: "The folder was deleted elsewhere.")
     }
   }
 
@@ -52,7 +53,7 @@ extension RoadmapModel.Band {
     switch self {
     case .landed: String(localized: "Show")
     case .pasteRefused: String(localized: "Settings")
-    case .refused, .noText: nil
+    case .refused, .noText, .folderGone: nil
     }
   }
 }
@@ -74,7 +75,7 @@ extension RoadmapModel {
     case .pasteRefused:
       openedSettings()
       if let settings = URL(string: UIApplication.openSettingsURLString) { open(settings) }
-    case .refused, .noText: endBand()
+    case .refused, .noText, .folderGone: endBand()
     }
   }
 

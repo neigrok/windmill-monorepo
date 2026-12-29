@@ -117,6 +117,18 @@
   background: var(--st-room-menu-dot);
 }
 
+.st-room-menu-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-secondary);
+}
+
+.st-room-menu-row.is-danger,
+.st-room-menu-row.is-danger .st-room-menu-icon {
+  color: var(--color-danger);
+}
+
 .st-room-menu-text {
   flex: 1;
   min-width: 0;

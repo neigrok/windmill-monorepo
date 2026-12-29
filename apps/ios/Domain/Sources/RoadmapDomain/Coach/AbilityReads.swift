@@ -25,36 +25,44 @@ struct GetTree: RoadmapAbility {
     let order = roadmap.order()
     let opening = [ReadPages.Entry(under: "tree") { roadmap.header }] + guides.map { guide in ReadPages.Entry(under: "guides") { guide.json } }
     let steps = order.map { id in ReadPages.Entry(under: "steps") { roadmap.step(id, fields: fields) } }
-    let pages = ReadPages(lists: ["guides", "steps"], entries: opening + steps, read: .array((guides.map(\.treeId) + order).map(JSON.string)),
+    let pages = ReadPages(lists: ["guides", "steps"], entries: opening + steps, read: .array((guides.map(\.source.id) + order).map(JSON.string)),
                           opening: opening.count)
     return try pages.answer(at: cursor, naming: treeId)
   }
 }
 
-// §5.1 A guide Coach reads before it works a roadmap: the roadmap it is written on, and whether its words are the person's
-// own, written, not inherited, on a roadmap that is theirs.
+// §5.1 A guide Coach reads before it works a roadmap: the folder or the roadmap it is written on, and whether its words are
+// the person's own: a folder's are, and a roadmap's where they are written, not inherited, on one that is theirs.
 struct GuideRead {
-  let treeId: String
+  let source: Guide.Source
   let title: String
   let text: String
   let yours: Bool
 
   var json: JSON.Object {
-    ["treeId": .string(treeId), "title": .string(title), "text": .string(text), "yours": .bool(yours)]
+    let named = switch source {
+    case .folder: "folderId"
+    case .roadmap: "treeId"
+    }
+    return [named: .string(source.id), "title": .string(title), "text": .string(text), "yours": .bool(yours)]
   }
 }
 
 extension StandingRoadmaps {
   // §5.1 The guides of a roadmap, as the server's get_tree gives them to an outside assistant: on one of the person's own,
-  // those of their roadmaps above it and its own, farthest first, the domain's `guides` read; on one they only read, its own
-  // alone.
+  // their folder's first, then those of their roadmaps above it and its own, farthest first, the domain's `guides` read; on
+  // one they only read, its own alone.
   func guides(of roadmap: StandingRoadmap) -> [GuideRead] {
     guard roadmap.tree.own else {
       guard let text = roadmap.tree.meta?.guide, !text.isEmpty else { return [] }
-      return [GuideRead(treeId: roadmap.tree.id, title: roadmap.title ?? "", text: text, yours: false)]
+      return [GuideRead(source: .roadmap(roadmap.tree.id, distance: 0), title: roadmap.title ?? "", text: text, yours: false)]
     }
     return account.guides(roadmap.tree.id).map { guide in
-      GuideRead(treeId: guide.tree, title: guide.title, text: guide.text, yours: guide.own && account.byId[guide.tree]?.own == true)
+      let yours = switch guide.source {
+      case .folder: true
+      case .roadmap(let tree, _): guide.own && account.byId[tree]?.own == true
+      }
+      return GuideRead(source: guide.source, title: guide.title, text: guide.text, yours: yours)
     }
   }
 }

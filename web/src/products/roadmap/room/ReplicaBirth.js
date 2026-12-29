@@ -74,15 +74,16 @@ export class ReplicaBirth {
     return { treeId: String(tree), local };
   }
 
-  // The domain's creation of a plan as the blank birth, a pasted plan or a quest names it (`{ title, nodes, kinds }`):
+  // The domain's creation of a plan as the blank birth, a pasted plan or a quest names it (`{ title, nodes, kinds, folder }`,
+  // `folder` the folder it is born in, none where it names none):
   // its steps as the room's paste imports them, each after those it follows; and its legend, where it is not the
   // genesis kinds'.
-  static creation({ title, nodes, kinds = [] }) {
+  static creation({ title, nodes, kinds = [], folder = null }) {
     const steps = nodes.map(importedStep);
     const links = nodes.flatMap((node) => (node.prerequisites ?? []).map((from) => [from, node.id]));
     const legend = kinds.map(({ hue, label, description }) => ({ hue, label: label ?? '', description: description ?? '' }));
     const genesis = GENESIS_KINDS.map(({ hue, label, description }) => ({ hue, label, description }));
-    return new CreateRoadmap(title, { steps, links }, legend.length === 0 || jcs(legend) === jcs(genesis) ? null : legend);
+    return new CreateRoadmap(title, { steps, links }, legend.length === 0 || jcs(legend) === jcs(genesis) ? null : legend, folder);
   }
 
   // The marks of the steps a plan brings done, in its order, each under the id the creation gave its step.

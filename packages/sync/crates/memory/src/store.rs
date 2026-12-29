@@ -15,14 +15,13 @@ use sync_core::seq::Seq;
 use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, AccountState, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, Footprint,
-    OwnedRows, OwnerWideRef, ReadTransaction, Removals, RowAddress, ScopeHead, Store, Tally,
-    WriteTransaction,
+    Account, AccountState, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, OwnedRows,
+    OwnerWideRef, ReadTransaction, Removals, RowAddress, ScopeHead, Store, Tally, WriteTransaction,
 };
 
 use crate::tables::{
-    AccountFenceTable, AccountTable, EarlyWrites, MemoryReplicas, MemoryRows, MemoryScopes,
-    RequestTable, ResultTable, RevisionTable, Tables,
+    AccountTable, EarlyWrites, MemoryReplicas, MemoryRows, MemoryScopes, RequestTable, ResultTable,
+    RevisionTable, Tables,
 };
 
 // Every future over the memory store and its credentials is ready when first polled.
@@ -70,7 +69,7 @@ impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
         &self.registry
     }
 
-    // Refused on a snapshot holding another epoch, the account's mark or its fence; one begun before either loses at commit.
+    // Refused on a snapshot holding another epoch or the account's mark; one begun before either loses at commit.
     fn write(
         &self,
         account: &AccountId,
@@ -88,7 +87,6 @@ impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
             }
             Ok(tables) => match tables.account_state(account) {
                 AccountState::Open => Ok(MemoryWrite::new(registry, committed, tables)),
-                AccountState::Fenced => Err(OpenError::Fenced),
                 AccountState::Erased => Err(OpenError::Erased),
             },
             Err(fault) => Err(OpenError::Store(fault)),
@@ -232,10 +230,6 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
         = &'t RequestTable
     where
         Self: 't;
-    type Fences<'t>
-        = &'t AccountFenceTable
-    where
-        Self: 't;
 
     fn accounts(&mut self) -> Self::Accounts<'_> {
         self.tables.accounts()
@@ -266,34 +260,12 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
         self.tables.requests()
     }
 
-    fn fences(&mut self) -> Self::Fences<'_> {
-        self.tables.account_fences()
-    }
-
     // The snapshot's: any commit after it makes this transaction lose once it wrote.
     fn find_account_state(
         &mut self,
         account: &AccountId,
     ) -> impl Future<Output = Result<AccountState, StoreFault>> + Send {
         ready(Ok(self.tables.account_state(account)))
-    }
-
-    // The snapshot's, with the scopes and replicas this transaction wrote early.
-    fn find_footprint(
-        &mut self,
-        account: &AccountId,
-    ) -> impl Future<Output = Result<Footprint, StoreFault>> + Send {
-        let holds_scopes =
-            self.tables.scopes().holds_owned(account) || self.early.scopes().holds_owned(account);
-        let bound = self.early.replicas().values().any(|replica| replica.account() == account);
-        let holds_replicas = bound || self.tables.replicas().holds_owned(account);
-        let holds_requests = self.tables.requests().holds_owned(account);
-
-        ready(Ok(Footprint::new(
-            holds_scopes,
-            holds_replicas,
-            holds_requests,
-        )))
     }
 
     fn product_storage(&mut self) -> &mut MemoryProductStorage<P> {
@@ -425,13 +397,6 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
         keys: &[ScopeKey],
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send {
         ready(Ok(self.tables.scopes().find(keys)))
-    }
-
-    fn find_footprint(
-        &mut self,
-        account: &AccountId,
-    ) -> impl Future<Output = Result<Footprint, StoreFault>> + Send {
-        ready(Ok(self.tables.footprint(account)))
     }
 
     fn find_clock_floor(&mut self) -> impl Future<Output = Result<ClockFloor, StoreFault>> + Send {

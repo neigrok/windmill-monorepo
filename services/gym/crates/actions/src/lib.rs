@@ -1,7 +1,9 @@
 pub mod close_stale;
 pub mod create_movement;
 pub mod create_routine;
+pub mod delete_note;
 pub mod delete_workout;
+pub mod edit_note;
 pub mod errors;
 pub mod finish_workout;
 pub mod import_workout;

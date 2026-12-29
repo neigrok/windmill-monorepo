@@ -71,7 +71,7 @@ test('the Graph workspace names its list Subtasks, tallies it and offers Add sub
   assert.equal(markup, [
     '<div><div class="st-check-head"><span class="st-step-heading">Subtasks</span><span class="st-check-count">1 of 2</span></div>',
     '<div class="st-check-list" style="--chk-base:var(--kind-sky);--chk-ring:var(--kind-sky-ring)">',
-    `<div class="st-check-row"><span class="st-check-box st-check-box--done">${icon('check', 12).replace('stroke="currentColor"', 'stroke="#fff"')}</span>`,
+    `<div class="st-check-row"><span class="st-check-box st-check-box--done">${icon('check', 12).replace('stroke="currentColor"', 'stroke="var(--text-on-accent)"')}</span>`,
     '<span class="st-check-label st-check-label--done">Identify the halyard</span>',
     `<button type="button" class="st-check-del" aria-label="Remove subtask">${icon('x', 13)}</button></div>`,
     '<div class="st-check-row"><span class="st-check-box "></span><span class="st-check-label ">Name the sheets</span>',

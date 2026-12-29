@@ -20,8 +20,8 @@
 #include <vector>
 
 // The calls the platform owes several product services at once under WM_PG_TEST (RUNNING.md §7), each service played over
-// its doors: what each is owed, an ending that waits for every one of them, one that is down beside one that answers, a
-// link's fences over several, and the answer about Echoes that journal alone is owed.
+// its doors: what each is owed, an ending that waits for every one of them, one that is down beside one that answers,
+// and the answer about Echoes that journal alone is owed.
 using namespace wm;
 using namespace wm::product_services;
 using namespace wm::product_services::fixture;
@@ -68,7 +68,7 @@ struct Backend {
 
   explicit Backend(const std::vector<ProductService>& services)
       : owed(owing(services)),
-        repo(pgTestPool(), nullptr, {}, nullptr, nullptr, owed),
+        repo(pgTestPool(), {}, nullptr, nullptr, owed),
         consent(pgTestPool(), owed),
         calls(pgTestPool(), services) {
     for (const ProductService service : services) played[service];
@@ -417,108 +417,6 @@ TEST(pg_owed_calls_an_ending_finished_by_a_backend_with_fewer_services_leaves_wh
   CHECK_EQ(since.played.at(ProductService::journal).asked, (std::vector<std::string>{"erase-account"}));
   CHECK(owedToEach({}).empty());
   fresh();
-}
-
-namespace {
-// Two accounts of these cases, the one a link drops holding an Apple door, over roadmap's and gym's fences.
-struct LinkOverTwo {
-  std::shared_ptr<PlayedFootprint> roadmap = std::make_shared<PlayedFootprint>();
-  std::shared_ptr<PlayedFootprint> gym = std::make_shared<PlayedFootprint>();
-  PgAuthRepository repo{pgTestPool(),
-                        std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{"feedback", "user_id"}},
-                                                             std::vector<std::shared_ptr<ServiceFootprint>>{roadmap, gym}),
-                        {},
-                        nullptr,
-                        nullptr,
-                        owing({ProductService::roadmap, ProductService::gym})};
-  User kept = repo.createUser(Email{"pg-owed-calls-kept@example.com"}, "Kept");
-  User dropped = repo.createUser(Email{"pg-owed-calls-dropped@example.com"}, "Dropped");
-  ProviderIdentity identity{Provider::apple, "pg-owed-calls-door", Email{"pg-owed-calls-door@example.com"}, "Sam",
-                            true, true};
-
-  LinkOverTwo() {
-    PgLease lease{*pgTestPool()};
-    pqxx::work txn{*lease};
-    txn.exec("DELETE FROM owed_service_calls");
-    txn.commit();
-    repo.tryBindIdentity(identity, dropped.id);
-    roadmap->answer = [] { return false; };
-    gym->played = ProductService::gym;
-  }
-  ~LinkOverTwo() { fresh(); }
-
-  // How the link ended, or what it failed on.
-  std::string take() {
-    try {
-      return outcomeText(repo.takeOverIdentity(identity, dropped.id, kept.id, wallMs()));
-    } catch (const std::exception& failure) {
-      return failure.what();
-    }
-  }
-
-  // Every release owed, as its service, body and whether it is due at once or held.
-  std::string releases() {
-    return scalar("SELECT coalesce(string_agg(service || ' ' || body || CASE next_at_ms WHEN 0 THEN ' now' ELSE ' held' END, "
-                  "', ' ORDER BY id), 'none') FROM owed_service_calls WHERE kind = 'release-fence'");
-  }
-};
-}
-
-// Every service is asked for its fence under one order, roadmap first. Whatever keeps the second from being taken, or a
-// sweep that claimed its release since, the link folds nothing and every release is owed at once, so no account stays
-// fenced.
-TEST(pg_owed_calls_a_link_whose_second_fence_is_not_taken_owes_the_release_of_the_first_at_once) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
-  fresh();
-  LinkOverTwo link;
-
-  link.gym->answer = [] { return true; };
-  const std::string holding = link.take();
-  const std::string releasedAfterHolding = link.releases();
-
-  link.gym->answer = []() -> bool { throw FootprintUnanswered("the gym service did not answer the fence: timeout"); };
-  const std::string unanswered = link.take();
-  const std::string releasedAfterNoAnswer = link.releases();
-
-  link.gym->wentFirst = [] {};
-  const std::string superseded = link.take();
-  const std::string releasedAfterSuperseded = link.releases();
-
-  CHECK_EQ(holding, std::string("refused"));
-  CHECK_EQ(releasedAfterHolding, std::string(R"(roadmap {"order":1} now, gym {"order":1} now)"));
-  CHECK_EQ(unanswered, std::string("the gym service did not answer the fence: timeout"));
-  CHECK_EQ(releasedAfterNoAnswer, std::string(R"(roadmap {"order":2} now, gym {"order":2} now)"));
-  CHECK_EQ(superseded, std::string("the gym service keeps a fence of the account at order 3 or above, though no link here "
-                                   "owed its release since: roadmap_fence_orders is behind the service's orders "
-                                   "(RUNNING.md, restoring a database)"));
-  CHECK_EQ(releasedAfterSuperseded, std::string(R"(roadmap {"order":3} now, gym {"order":3} now)"));
-  CHECK(link.repo.findUserById(link.dropped.id).has_value());
-  CHECK_EQ(link.repo.findIdentity(Provider::apple, "pg-owed-calls-door"), std::optional<UserId>{link.dropped.id});
-
-  PgOwedCalls calls{pgTestPool(), {ProductService::roadmap, ProductService::gym}};
-  bool claimedBySweep = false;
-  link.gym->answer = [&calls, &claimedBySweep] {
-    const std::vector<OwedCall> due =
-        calls.due(ProductService::gym, Lane::prompt, wallMs() + OwedCall::kFenceHoldMs + 1, 10);
-    claimedBySweep = due.size() == 1 && calls.update(due[0].claimed(wallMs())).has_value();
-    return false;
-  };
-  const std::string outlasted = link.take();
-  const std::string releasedAfterOutlasted = link.releases();
-
-  CHECK(claimedBySweep);
-  CHECK_EQ(outlasted, std::string("outlasted 30000"));
-  CHECK_EQ(releasedAfterOutlasted, std::string(R"(roadmap {"order":4} now, gym {"order":4} now)"));
-  CHECK(link.repo.findUserById(link.dropped.id).has_value());
-
-  link.gym->answer = [] { return false; };
-  const std::string folded = link.take();
-
-  CHECK_EQ(folded, std::string("folded"));
-  CHECK_EQ(link.roadmap->asked, (std::vector<std::string>{"fence 1", "fence 2", "fence 3", "fence 4", "fence 5"}));
-  CHECK_EQ(link.gym->asked, (std::vector<std::string>{"fence 1", "fence 2", "fence 3", "fence 4", "fence 5"}));
-  CHECK_EQ(owedToEach({{link.dropped.id.str(), "dropped"}}),
-           (std::vector<std::string>{"roadmap erase-account dropped attempts=0", "gym erase-account dropped attempts=0"}));
 }
 
 // The answer is owed as it is recorded, to journal alone; one given no later than the last is neither recorded nor owed,

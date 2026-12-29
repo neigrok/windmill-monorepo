@@ -154,8 +154,17 @@ A press begins when the finger touches Talk (R-21).
 - **Largest text** (03T.42–03T.44). The bar's items keep their size, so at accessibility sizes the
   Talk line stands in the band's place above the bar, at the text's size, and the bar keeps Stop. The
   band stacks its sentence over its control, and the bar's buttons keep their size with the Large
-  Content Viewer. A band is held to a height and scrolls past it. What passes it shows under iOS 26's
-  bar and is covered by iOS 18's, so on iOS 18 the band may be taller by the bar's height.
+  Content Viewer. The band's control always stands whole over the bar, and the page's last line over
+  the band. A band stands whole up to two thirds of the height above the bar and the keyboard; past
+  that its sentence scrolls over the control and fades over its last half line while more follows. A
+  band that scrolls has no swipe down: a drag reads the sentence, and the control sends the band away.
+  In every room the control stays in sight this way, and what stands beside the band keeps its height
+  (`RoomTransient`). The workout is the one exception, while a load is typed: where the keyboard leaves too
+  little room for band and rack, the rack stands in front, and the control is back as the keys go. In
+  *Edit sets* and the movement form, a band that comes or grows sends the list up until the load being typed
+  stands whole over it. The two thirds are the limit of a screen's foot (`ReachBand`). The workout, Gym's
+  *Coach* and log, its proposal sheet and the failed update set none: there the band takes the height its
+  neighbours leave.
 
 ## Words
 
@@ -310,4 +319,4 @@ The [motion board](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=4
 transition its duration, easing, haptic and Reduce Motion form, in the
 [motion language](../guidelines/motion-language.md)'s own values. Nothing waits for motion: a change
 of state is applied at once and the animation follows it. The room menu leaves and returns on the system's curve, and
-with Reduce Motion as a fade; the light on a take's words leaves in 200 ms.
+with Reduce Motion as a fade; at accessibility sizes it does so at once. The light on a take's words leaves in 200 ms.

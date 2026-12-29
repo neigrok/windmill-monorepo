@@ -85,6 +85,19 @@ export class RoutineChange {
     return Object.freeze(changes);
   }
 
+  // A document reads a line it lacks as one taken out, so a call that forgot a line would propose to lose it. The call
+  // names what it takes out, and its document takes out those movements and no other.
+  static removes = 'proposal.removes';
+
+  /** @param {readonly Id<import('./catalogue.js').ExerciseValue>[]} removes @param {readonly RoutineChange[]} changes */
+  static checkRemoves(removes, changes) {
+    const named = new Set(removes.map((id) => String(id.record)));
+    const removed = new Set(changes.filter((change) => change.kind === 'removed').map((change) => String(change.exerciseId.record)));
+    if (named.size !== removed.size || [...named].some((id) => !removed.has(id))) {
+      throw new Violation(RoutineChange.removes, new Path('removes'), { kind: 'custom', custom: 'differ' });
+    }
+  }
+
   /** @param {readonly RoutineChange[]} changes */
   static document(changes) {
     return Object.freeze(changes.filter((change) => change.kind !== 'removed')

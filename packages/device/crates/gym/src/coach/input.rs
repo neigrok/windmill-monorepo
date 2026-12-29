@@ -90,6 +90,16 @@ impl<'c> CallInput<'c> {
         Ok(ids)
     }
 
+    // The movements a proposal takes out, which it has to say even where it takes out none.
+    pub fn removes(self) -> Result<BTreeSet<MovementId>, CoachRefusal> {
+        if self.member("removes").is_none() {
+            return Err(CoachRefusal::InvalidArguments);
+        }
+
+        let removes = self.ids("removes")?.into_iter().map(MovementId::new);
+        removes.collect::<Result<BTreeSet<MovementId>, _>>().map_err(|_| CoachRefusal::Refused)
+    }
+
     // The lines of a routine or a plan, their loads to the cent, as a record keeps them. Every bound is read before any movement's id.
     pub fn lines(self) -> Result<Vec<PlanEntry>, CoachRefusal> {
         let lines = self.member("entries").and_then(Json::as_array);
