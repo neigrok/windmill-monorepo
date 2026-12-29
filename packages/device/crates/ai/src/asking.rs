@@ -419,3 +419,82 @@ impl Asking {
         Asked::Anew
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use sync_core::json::ObjectBuilder;
+
+    use super::*;
+    use crate::consent::AiConsent;
+    use crate::service::Stop;
+    use crate::words::WordedJson;
+
+    struct On;
+
+    impl AiConsent for On {
+        fn is_turned_on(&self) -> bool {
+            true
+        }
+    }
+
+    fn text(id: u64, words: &str) -> ServiceHeard {
+        ServiceHeard::Event(ServiceEvent::new(
+            id,
+            Said::Text(Words::new(words.to_owned())),
+        ))
+    }
+
+    fn words(asked: Asked) -> Option<String> {
+        match asked {
+            Asked::Text(words) => Some(words.as_str().to_owned()),
+            Asked::Listening
+            | Asked::Anew
+            | Asked::Leaving
+            | Asked::Ended(_)
+            | Asked::Failed(_)
+            | Asked::GaveUp(_) => None,
+        }
+    }
+
+    #[test]
+    fn an_event_that_comes_again_or_late_after_an_answer_is_asked_for_again_is_dropped() {
+        let call = CallId::drawn(1);
+        let mut asking = Asking::new(call.clone(), Words::new("{}".to_owned()), &[], 0);
+        asking.hear(ServiceHeard::PassReady, 0);
+        asking.leave(TurnedOn::asked(&On).unwrap(), 0);
+        let started = ServiceHeard::Event(ServiceEvent::new(1, Said::Started));
+        asking.hear(started.clone(), 0);
+        assert_eq!(
+            words(asking.hear(text(2, "Big "), 0)).as_deref(),
+            Some("Big ")
+        );
+
+        asking.hear(ServiceHeard::Lost, 0);
+        asking.wake(1_000);
+        asking.hear(ServiceHeard::PassReady, 1_000);
+        let expected = Ask::Answer {
+            call: &call,
+            after: Some(2),
+        };
+        assert_eq!(asking.ask(), Some(expected));
+
+        let again = [
+            started,
+            text(2, "Big "),
+            text(3, "task"),
+            text(3, "task"),
+            text(1, "late"),
+            text(4, "."),
+        ];
+        let heard = again.map(|heard| words(asking.hear(heard, 1_000)).unwrap_or_default());
+        assert_eq!(heard, ["", "", "task", "", "", "."]);
+
+        let end = AnswerEnd::new(
+            Stop::Completed,
+            WordedJson::new(ObjectBuilder::new().object()),
+        );
+        let ended = |id: u64| ServiceHeard::Event(ServiceEvent::new(id, Said::Ended(end.clone())));
+        assert_eq!(asking.hear(ended(4), 1_000), Asked::Listening);
+        assert_eq!(asking.hear(ended(5), 1_000), Asked::Ended(end.clone()));
+    }
+}

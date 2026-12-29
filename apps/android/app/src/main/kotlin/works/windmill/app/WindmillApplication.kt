@@ -10,6 +10,7 @@ import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
+import works.windmill.app.ai.AiLine
 import works.windmill.app.ai.AiPasses
 import works.windmill.app.events.EventKeeper
 import works.windmill.app.outside.NoticeKeeper
@@ -30,11 +31,14 @@ import works.windmill.system.NetworkWatch
 import works.windmill.system.OkHttpNetwork
 import works.windmill.system.Seal
 import works.windmill.system.SessionVault
+import works.windmill.system.StreamingNetwork
 import works.windmill.system.VaultFault
 
 // Android makes it without a word. A test gives it a network and a seal of its own.
-open class WindmillApplication(private val network: Network, seal: Seal) : Application() {
-    constructor() : this(OkHttpNetwork(BuildConfig.SERVICES), KeystoreSeal("sessions"))
+open class WindmillApplication(private val network: Network, streams: StreamingNetwork, seal: Seal) : Application() {
+    private constructor(services: OkHttpNetwork) : this(services, services, KeystoreSeal("sessions"))
+
+    constructor() : this(OkHttpNetwork(BuildConfig.SERVICES))
 
     val failures = FailureReports()
 
@@ -56,6 +60,7 @@ open class WindmillApplication(private val network: Network, seal: Seal) : Appli
     val events = EventKeeper(phone, network, vault, build, scope)
     val aiAnswers = AiAnswersKeeper(phone, phoneFile, network, vault, events::tell, scope)
     private val aiPasses = AiPasses(phone, phoneFile, network, vault, events::tell, scope)
+    val aiLine = AiLine(phone, phoneFile, streams, aiPasses, scope)
     val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope)
     val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
     val signIn = SignInKeeper(
@@ -111,6 +116,7 @@ open class WindmillApplication(private val network: Network, seal: Seal) : Appli
     private fun accountRests() {
         aiAnswers.readAgain()
         aiPasses.settle()
+        aiLine.letGoOfOthers()
     }
 
     private suspend fun readAgain(lane: LaneName) {

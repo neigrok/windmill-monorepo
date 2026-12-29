@@ -18,18 +18,14 @@ impl Device {
     // What a call needs next before it goes under a pass. `expired` is the number of the pass that the service would not take any more.
     pub fn next_pass_step(
         &self,
-        usage: PassUseIn,
+        usage: PassUseIo,
         is_installed: bool,
         expired: Option<u64>,
     ) -> PassStepTurnOut {
         let Some(usage) = usage.read() else {
-            let unread = Report::new(
-                CallName::new("ai.pass"),
-                Cause::word("account.unreadable_name"),
-            );
             return PassStepTurnOut {
                 step: PassStep::Refused(PassRefusal::Unreadable).into(),
-                turn: TurnOut::from(&Turn::default().with_report(unread)),
+                turn: TurnOut::from(&PassUseIo::unread()),
             };
         };
         let (step, turn) = self.0.next_pass_step(usage, is_installed, expired.map(PassNumber::new));
@@ -83,22 +79,41 @@ impl Device {
 // Which use of ours asks, at which version, and for whom.
 #[derive(uniffi::Record)]
 #[uniffi(name = "PassUse")]
-pub struct PassUseIn {
+pub struct PassUseIo {
     // None where nobody is signed in.
     pub account: Option<String>,
     pub name: String,
     pub version: u64,
 }
 
-impl PassUseIn {
+impl PassUseIo {
     // None where the account's name is in a form the server never gives.
-    fn read(&self) -> Option<PassUse> {
+    pub(crate) fn read(&self) -> Option<PassUse> {
         let seat = match &self.account {
             Some(account) => PassSeat::Account(AccountId::new(account).ok()?),
             None => PassSeat::Installation,
         };
 
         Some(PassUse::new(seat, &self.name, self.version))
+    }
+
+    pub(crate) fn unread() -> Turn {
+        let word = Cause::word("account.unreadable_name");
+
+        Turn::default().with_report(Report::new(CallName::new("ai.pass"), word))
+    }
+}
+
+impl From<&PassUse> for PassUseIo {
+    fn from(usage: &PassUse) -> Self {
+        PassUseIo {
+            account: match usage.seat() {
+                PassSeat::Account(account) => Some(account.as_str().to_owned()),
+                PassSeat::Installation => None,
+            },
+            name: usage.name().to_owned(),
+            version: usage.version(),
+        }
     }
 }
 

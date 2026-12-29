@@ -38,6 +38,12 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 - **PassStep** (`ai_passes.rs`): what a call to the AI service needs before it goes under a pass: the one that is held, an
   installation, a new pass, or nothing more, as that door is shut today. It holds no credential: the phone says whether
   it has an installation, and adds the credentials to the request. A change of account that comes to rest forgets the pass.
+- **AiCall** (`ai_call.rs`): one question and its answer as a phone carries it. `next` says what to do now: find a pass, send
+  a request, or wait; and it is told what came of that. `Asking` decides all of it, and drops an event that comes again
+  or late after `?after=<id>`: only one with a higher number than the last is heard. `CallAnswer` reads the bytes.
+- **PhoneConsent** (`ai_call.rs`): the person's answer, read from `phone.db` before the first pass of a call and before each
+  sending of words. It is no where the file does not say, or somebody else uses the phone by now. What was sent before
+  is still read, since that sends nothing.
 - **Door** (`door.rs`): the way to one product. Its store is opened by the first call that needs it, and where it does not
   open that call answers the report, under the name `journal.open`, `gym.open` or `roadmap.open`, and the next one tries again. **So a
   store that is shut shuts no other**, and nothing is done to its file but by its person's word: `try_again` alone says that
@@ -263,8 +269,8 @@ What a phone asks the AI service for one call, as [coach-engine.md](../../docs/f
 with no network in it: a caller carries out an `Ask` and gives back what came of it as a `ServiceHeard`.
 
 - **Asking** (`asking.rs`): one call under one id, from its first sending to its last event: which refusals are waited
-  out and for how long, a pass renewed once, pictures sent once more, and how certain it is that the service took the
-  call on. A moment is a number the caller passes; a timer may be early or late.
+  out and for how long, which events were heard already, a pass renewed once, pictures sent once more, and how certain it
+  is that the service took the call on. A moment is a number the caller passes; a timer may be early or late.
 - **Uploading** (`uploading.rs`): pictures on their way, one after another.
 - **TurnedOn** (`consent.rs`): a person's leave for one sending. It has no public constructor, only `asked`, and is used
   up by `leave`. An `Ask` with words or a picture in it can be made in this crate alone, and only after a `leave`, so a

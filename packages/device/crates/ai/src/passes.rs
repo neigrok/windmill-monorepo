@@ -36,6 +36,14 @@ impl PassUse {
         &self.seat
     }
 
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
     pub fn request(&self) -> DoorRequest {
         let body = ObjectBuilder::new()
             .str("client", "android")

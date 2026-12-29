@@ -299,6 +299,35 @@ impl CallRefusal {
         }
     }
 
+    // Whether an allowance or a shared pool is used up. A pass says what its person had as it was signed, so the next call asks for a new one.
+    pub fn is_spent(self) -> bool {
+        match self {
+            CallRefusal::SubjectExhausted
+            | CallRefusal::FreeMonthExhausted
+            | CallRefusal::FreeDayExhausted => true,
+            CallRefusal::InvalidRequest
+            | CallRefusal::ProviderRejected
+            | CallRefusal::PassMissing
+            | CallRefusal::PassSignature
+            | CallRefusal::PassAudience
+            | CallRefusal::PassMalformed
+            | CallRefusal::PassExpired
+            | CallRefusal::FundingRequired
+            | CallRefusal::DeviceBound
+            | CallRefusal::CallUnknown
+            | CallRefusal::Conflict
+            | CallRefusal::ResultGone
+            | CallRefusal::PictureGone
+            | CallRefusal::TooLarge
+            | CallRefusal::ConcurrencyExhausted
+            | CallRefusal::RateLimited
+            | CallRefusal::Busy
+            | CallRefusal::Paused
+            | CallRefusal::AccountingUnavailable
+            | CallRefusal::ProviderUnavailable => false,
+        }
+    }
+
     // Whether we are to hear of it, once it has ended the asking.
     pub fn is_defect(self) -> bool {
         self.weight() == Weight::Defect

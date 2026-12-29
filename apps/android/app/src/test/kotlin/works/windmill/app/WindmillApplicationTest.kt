@@ -5,6 +5,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import java.io.File
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,7 +16,9 @@ import org.robolectric.annotation.Config
 import works.windmill.app.account.Whose
 import works.windmill.app.outside.Way
 import works.windmill.core.AccountProgress
+import works.windmill.core.AiFeature
 import works.windmill.core.LeaveAnswer
+import works.windmill.core.PassUse
 import works.windmill.gym.GymWay
 import works.windmill.gym.workout.Outcome
 import works.windmill.pictures.waitUntilSo
@@ -25,13 +28,16 @@ import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
 import works.windmill.system.ServiceSocket
+import works.windmill.system.ServiceStream
+import works.windmill.system.StreamedRequest
+import works.windmill.system.StreamingNetwork
 
 // The application as Android starts it, and what it ties together itself.
 @RunWith(RobolectricTestRunner::class)
 @Config(application = PlayedApplication::class)
 @OptIn(ExperimentalTestApi::class)
 class WindmillApplicationTest {
-    private val app = RuntimeEnvironment.getApplication() as WindmillApplication
+    private val app = RuntimeEnvironment.getApplication() as PlayedApplication
 
     private fun ComposeUiTest.signIn() {
         app.signIn.typeCode("john@example.com", "123456")
@@ -83,22 +89,64 @@ class WindmillApplicationTest {
         assertEquals(null, checkNotNull(app.gym.gym?.coach).work.begunQuestion(null))
         phone.close()
     }
+
+    @Test
+    fun `whoever leaves takes along the question that Coach has not answered yet`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
+        waitUntilSo { app.remembered.firstPage != null }
+        signIn()
+
+        val question = app.scope.async {
+            app.aiAnswers.turn(AiFeature.COACH, isOn = true)
+            val usage = PassUse("John Doe", "gym-coach", 1uL)
+            val call = app.aiLine.begin(usage, AiFeature.COACH, "gym-coach", """{"question":"Big task"}""")
+            app.aiLine.carry(checkNotNull(call)) { }
+        }
+        waitUntilSo { app.services.openStreams == 1 }
+
+        val leaving = app.scope.async { app.account.askToLeave("John Doe") }
+        waitUntilSo { leaving.isCompleted || app.account.progress is AccountProgress.AsksToLeave }
+        app.account.answer(LeaveAnswer.DISCARD)
+        waitUntilSo { app.account.whose == Whose.Phones && question.isCompleted }
+        assertEquals(0, app.services.openStreams)
+        phone.close()
+    }
 }
 
-// Its services sign anybody in, and take only a newer app after that.
-class PlayedApplication : WindmillApplication(NewerServices(), NoSeal) {
-    private class NewerServices : Network {
+// Its services sign anybody in, begin an answer that they never end, and take only a newer app for the rest.
+class PlayedApplication(val services: NewerServices = NewerServices()) : WindmillApplication(services, services, NoSeal) {
+    class NewerServices : Network, StreamingNetwork {
+        @Volatile var openStreams = 0
+            private set
+
         override suspend fun send(request: ServiceRequest): ServiceAnswer {
             val opened = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"first-token"}"""
 
             return when (request.path) {
                 "/v1/auth/verify-code" -> ServiceAnswer(200, opened.toByteArray())
+                "/v1/ai/passes" -> ServiceAnswer(200, """{"expiresIn":600000,"pass":"first-pass"}""".toByteArray())
                 "/v1/auth/logout" -> ServiceAnswer(204, ByteArray(0))
                 else -> ServiceAnswer(426, """{"error":"upgrade-required"}""".toByteArray())
             }
         }
 
+        override suspend fun <Made> stream(request: StreamedRequest, read: suspend (ServiceStream) -> Made): Made {
+            openStreams += 1
+            try {
+                return read(SilentStream)
+            } finally {
+                openStreams -= 1
+            }
+        }
+
         override suspend fun open(path: String, credential: Credential): ServiceSocket? = null
+    }
+
+    private object SilentStream : ServiceStream {
+        override val status = 200
+        override val contentType = "text/event-stream"
+
+        override suspend fun next(): ByteArray? = awaitCancellation()
     }
 
     private object NoSeal : Seal {

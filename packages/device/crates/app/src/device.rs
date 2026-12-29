@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 
 use device_account::account_desk::AccountDesk;
 use device_account::ai_exchange::AiExchange;
@@ -57,14 +57,14 @@ pub struct Device {
     pub(crate) journal: Door<Journal>,
     pub(crate) gym: Door<Gym>,
     pub(crate) roadmap: Door<Roadmaps>,
-    pub(crate) phone: Door<PhoneFile>,
+    pub(crate) phone: Arc<Door<PhoneFile>>,
     // Locked through each change of account, so no two of them run at once.
     pub(crate) account: Mutex<AccountDesk>,
     pub(crate) events: Mutex<EventPost>,
     // Locked through each change of the answers about AI, so none is written over another.
     pub(crate) ai: Mutex<AiExchange>,
     // No store is asked while it is locked.
-    pub(crate) passes: Mutex<PassDesk>,
+    pub(crate) passes: Arc<Mutex<PassDesk>>,
     pub(crate) clock: PhoneClock,
     pub(crate) entry: Entry,
     // Whether Coach's room in the gym was read in this process.
@@ -90,11 +90,11 @@ impl Device {
             journal: Door::new(place, start.presence),
             gym: Door::new(place, start.presence),
             roadmap: Door::new(place, start.presence),
-            phone: Door::new(place, start.presence),
+            phone: Arc::new(Door::new(place, start.presence)),
             account: Mutex::new(AccountDesk::new()),
             events: Mutex::new(EventPost::new()),
             ai: Mutex::new(AiExchange::new()),
-            passes: Mutex::new(PassDesk::new()),
+            passes: Arc::new(Mutex::new(PassDesk::new())),
             clock: PhoneClock::new(&start.boot),
             entry,
             has_gym_coach_begun: AtomicBool::new(false),
