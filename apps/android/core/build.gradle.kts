@@ -78,6 +78,23 @@ abstract class CargoTask @Inject constructor(private val processes: ExecOperatio
         }
     }
 
+    // The Kotlin a library is called through, by the library's own descriptions of its calls.
+    protected fun writeBindings(library: File, folder: File) {
+        runCargo(listOf("build", "--bin", "uniffi-bindgen") + featureArguments(listOf("bindgen")))
+        folder.deleteRecursively()
+        run(
+            listOf(
+                "${target.get()}/debug/uniffi-bindgen", "generate", "--language", "kotlin", "--no-format",
+                "--out-dir", folder.path, library.path,
+            ),
+        )
+
+        // JNA looks up all that a class declares, and no phone's library exports a checksum (phone-linker.sh).
+        val checksum = Regex(""" *external fun uniffi_device_android_checksum_\w+\(\s*\): Int\n""")
+        val written = folder.walk().single(File::isFile)
+        written.writeText(written.readText().replace(checksum, ""))
+    }
+
     protected fun featureArguments(features: List<String>): List<String> =
         if (features.isEmpty()) emptyList() else listOf("--features", features.joinToString(","))
 }
@@ -100,6 +117,19 @@ abstract class BuildPhoneLibrary @Inject constructor(processes: ExecOperations) 
     // Taken out of every path the library names, so that it says nothing of the machine that built it.
     @get:Internal
     abstract val repository: DirectoryProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val linker: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val linkerLayout: RegularFileProperty
+
+    // The Kotlin the app is built with. No phone compares it with the library, so it is compared here.
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val kotlin: DirectoryProperty
 
     @get:OutputDirectory
     abstract val libraries: DirectoryProperty
@@ -126,7 +156,8 @@ abstract class BuildPhoneLibrary @Inject constructor(processes: ExecOperations) 
             runCargo(
                 listOf("build", "--release", "--lib", "--target", triple) + featureArguments(features.get()),
                 mapOf(
-                    "CARGO_TARGET_${variables}_LINKER" to compiler,
+                    "CARGO_TARGET_${variables}_LINKER" to linker.get().asFile.path,
+                    "PHONE_CLANG" to compiler,
                     "CC_${triple.replace('-', '_')}" to compiler,
                     "AR_${triple.replace('-', '_')}" to "$hostTools/bin/llvm-ar",
                     "CFLAGS_${triple.replace('-', '_')}" to "-ffile-prefix-map=$cargoHome=cargo",
@@ -135,8 +166,19 @@ abstract class BuildPhoneLibrary @Inject constructor(processes: ExecOperations) 
             )
 
             val built = File(target.get(), "$triple/release/libdevice_android.so")
+            checkBindings(built, abi)
             built.copyTo(libraries.file("$abi/${built.name}").get().asFile, overwrite = true)
         }
+    }
+
+    private fun checkBindings(library: File, abi: String) {
+        val own = temporaryDir.resolve("kotlin")
+        writeBindings(library, own)
+
+        val ownFiles = own.walk().filter(File::isFile).associate { it.relativeTo(own).path to it.readText() }
+        val app = kotlin.get().asFile
+        val appFiles = app.walk().filter(File::isFile).associate { it.relativeTo(app).path to it.readText() }
+        check(ownFiles == appFiles) { "the library for $abi has other calls than the app's Kotlin: $library and $app" }
     }
 }
 
@@ -155,14 +197,7 @@ abstract class GenerateBindings @Inject constructor(processes: ExecOperations) :
         val built = File(target.get(), "debug/${System.mapLibraryName("device_android")}")
         val library = built.copyTo(hostLibraries.file(built.name).get().asFile, overwrite = true)
 
-        runCargo(listOf("build", "--bin", "uniffi-bindgen") + featureArguments(listOf("bindgen")))
-        kotlin.get().asFile.deleteRecursively()
-        run(
-            listOf(
-                "${target.get()}/debug/uniffi-bindgen", "generate", "--language", "kotlin", "--no-format",
-                "--out-dir", kotlin.get().asFile.path, library.path,
-            ),
-        )
+        writeBindings(library, kotlin.get().asFile)
     }
 }
 
@@ -193,6 +228,12 @@ androidComponents {
         val title = variant.name.replaceFirstChar(Char::uppercase)
         val probe = if (variant.buildType == "probe") listOf("probe") else emptyList()
 
+        val bindings = tasks.register<GenerateBindings>("generate${title}Bindings") {
+            features = probe
+            hostLibraries = layout.buildDirectory.dir("host-library/${variant.name}")
+        }
+        variant.sources.kotlin?.addGeneratedSourceDirectory(bindings, GenerateBindings::kotlin)
+
         val phoneLibrary = tasks.register<BuildPhoneLibrary>("build${title}Library") {
             features = probe
             abis = phoneAbis
@@ -200,14 +241,12 @@ androidComponents {
             ndk = sdkComponents.ndkDirectory
             ndkVersion = android.ndkVersion
             repository = repositoryRoot
+            linker = layout.projectDirectory.file("phone-linker.sh")
+            linkerLayout = layout.projectDirectory.file("phone-library.ld")
+            kotlin = bindings.flatMap { it.kotlin }
         }
         variant.sources.jniLibs?.addGeneratedSourceDirectory(phoneLibrary, BuildPhoneLibrary::libraries)
 
-        val bindings = tasks.register<GenerateBindings>("generate${title}Bindings") {
-            features = probe
-            hostLibraries = layout.buildDirectory.dir("host-library/${variant.name}")
-        }
-        variant.sources.kotlin?.addGeneratedSourceDirectory(bindings, GenerateBindings::kotlin)
         if (variant.buildType == "probe") {
             artifacts.add(hostLibrary.name, bindings.flatMap { it.hostLibraries })
         }
