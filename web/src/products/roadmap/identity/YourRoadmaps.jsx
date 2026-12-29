@@ -76,7 +76,7 @@ export function YourRoadmaps() {
 
   const create = async (name) => {
     const { roadmap } = naming;
-    const { folder, reason } = await acts.create({ name, roadmap, door: 'row' });
+    const { folder, reason } = await acts.create({ name, roadmap, door: roadmap === null ? 'page' : 'row' });
     if (reason === null) land({ folder, mark: 'arrived', roadmaps: roadmap === null ? [] : [roadmap], focus: roadmap === null ? [] : [moveOf(roadmap), headOf(folder)] });
     return reason;
   };

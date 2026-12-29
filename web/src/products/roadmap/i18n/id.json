@@ -891,6 +891,7 @@
   "roadmap.folder.roadmapGone": "Roadmap-nya udah nggak ada.",
   "roadmap.folder.heading": "{folder}, {count, plural, other {{shown} roadmap}}",
   "roadmap.folder.empty": "Masih kosong. Pindahin roadmap ke sini lewat {icon} di barisnya.",
+  "roadmap.folder.dropHere": "Seret roadmap ke sini",
   "roadmap.folder.rename": "Ganti nama",
   "roadmap.folder.ungroup": "Bubarin folder",
   "roadmap.folder.ungroupDetail": "{count, plural, other {{shown} roadmap tetap ada, tanpa folder}}",

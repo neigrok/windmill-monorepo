@@ -41,15 +41,15 @@ export class FolderActs {
     return this.reading()?.folderHolding(name, own) ?? null;
   }
 
-  // A new folder, `roadmap` filed in it in the same save where a picker, standing at `door`, made it. It answers the folder
-  // and `reason`, null once written, else `taken` or one of `FOLDER_REASONS`.
-  async create({ name, roadmap = null, door = null }) {
+  // A new folder, made at `door`; where a picker standing there made it, `roadmap` is filed in it in the same save. It answers
+  // the folder and `reason`, null once written, else `taken` or one of `FOLDER_REASONS`.
+  async create({ name, roadmap = null, door }) {
     const { place } = this.reading();
     const made = await this.#written({ operation: 'roadmap-folder-create', write: (folders) => folders.create({ name, roadmap }) });
     if (!made.complete) return { folder: null, reason: reasonOf(made.refusal) };
 
     const { folder, was } = made.result;
-    track('roadmap_folder', { step: 'create', door: roadmap === null ? 'page' : 'picker', guide: 'none', place });
+    track('roadmap_folder', { step: 'create', door: roadmap === null ? door : 'picker', guide: 'none', place });
     if (roadmap !== null) this.#moved({ roadmap, was, to: { id: folder, name: name.trim() }, door, place });
     return { folder, reason: null };
   }
@@ -180,8 +180,13 @@ export class FolderActs {
     return true;
   }
 
+  // Why an act was not taken, said in the toast, for a surface with no place of its own to say it.
+  refuse(reason) {
+    this.say(FOLDER_REASONS[reason] ?? FOLDER_REASONS.failed, { act: 'notice' });
+  }
+
   #refused(refusal) {
-    this.say(FOLDER_REASONS[reasonOf(refusal)], { act: 'notice' });
+    this.refuse(reasonOf(refusal));
     return false;
   }
 

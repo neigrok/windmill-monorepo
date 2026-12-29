@@ -891,6 +891,7 @@
   "roadmap.folder.roadmapGone": "রোডম্যাপটা আর নেই।",
   "roadmap.folder.heading": "{folder}, {count, plural, one {{shown}টা রোডম্যাপ} other {{shown}টা রোডম্যাপ}}",
   "roadmap.folder.empty": "এখনো খালি। রোডম্যাপের সারিতে {icon} চেপে এখানে আনো।",
+  "roadmap.folder.dropHere": "একটা রোডম্যাপ টেনে এখানে আনো",
   "roadmap.folder.rename": "নাম বদলাও",
   "roadmap.folder.ungroup": "ফোল্ডার তুলে দাও",
   "roadmap.folder.ungroupDetail": "{count, plural, one {{shown}টা রোডম্যাপ থাকবে, ফোল্ডার ছাড়া} other {{shown}টা রোডম্যাপ থাকবে, ফোল্ডার ছাড়া}}",

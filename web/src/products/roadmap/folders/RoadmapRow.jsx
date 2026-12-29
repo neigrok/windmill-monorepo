@@ -8,13 +8,15 @@ import { moveSections } from './FolderMenu.jsx';
 import './folders.css';
 
 // One of the person's roadmaps, a row that leads into it with Move to folder at its end: under a pointer or the
-// keyboard's focus from 744px, and always on a phone, in the chevron's place. `mark` is how
+// keyboard's focus from 744px, and always on a phone, in the chevron's place. `drag`
+// (`useFolderDrag`), where there is a folder to go to, lets the whole row be carried there. `mark` is how
 // the row shows it has just come here: `arrived` or `flashed`.
-export function RoadmapRow({ roadmap, folder, folders, phone, mark, onMove, onNewFolder }) {
+export function RoadmapRow({ roadmap, folder, folders, phone, drag, mark, onMove, onNewFolder }) {
   const title = roadmap.title.trim() || t('roadmap.common.untitled');
   return (
-    <li className={`st-roadmaps-row${mark ? ` is-${mark}` : ''}`} data-roadmap={roadmap.id}>
-      <a className="st-roadmaps-row-title" href={`#/app/${roadmap.id}`} onClick={() => track('roadmap_your_roadmaps', { step: 'open' })}>{title}</a>
+    <li className={`st-roadmaps-row${mark ? ` is-${mark}` : ''}${drag?.carried === roadmap.id ? ' is-carried' : ''}`} data-roadmap={roadmap.id}
+      {...drag?.row(roadmap, title)}>
+      <a className="st-roadmaps-row-title" draggable={drag ? false : undefined} href={`#/app/${roadmap.id}`} onClick={() => track('roadmap_your_roadmaps', { step: 'open' })}>{title}</a>
       <AdaptiveMenu phone={phone} label={t('roadmap.folder.move')} title={t('roadmap.folder.move')} about={title}
         sections={moveSections({ folders, current: folder, heading: phone ? null : t('roadmap.folder.moveTo'), onMove, onNew: onNewFolder })}
         opener={({ open, ...wiring }) => (

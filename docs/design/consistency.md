@@ -866,6 +866,9 @@ words centred beneath in balanced lines.
   danger buttons in the palette's inks, sheets with the × every sheet has, and the folder's ⋯ 260px wide, which its longest
   row needs. Folders list in the order every device gives them, by their letters' codes and not the language's own. The
   phone's Folder row closes the Roadmap sheet and opens the picker in its place, one sheet at a time, so the toast is seen.
+  By the owner's word (2026-12-29) the title menu also makes a folder, New folder becoming the name's field where it stands,
+  and from 744px a row is carried into a folder by the pointer, there and on the page; an empty folder says *Drag a roadmap
+  here*.
 - **Roadmap · iOS · what the web does differently.** [Roadmap · iOS](ios/roadmap.md) is drawn as one room and
   is ✅ Ready for dev. Where it and the web now disagree, for the web's owner to rule or redraw: the web
   says *tree* where iOS says *roadmap* (*Fork this tree*, *Attach a tree*, *Open tree*); the web's phone has no

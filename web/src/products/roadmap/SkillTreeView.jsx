@@ -532,7 +532,7 @@ export function SkillTreeView({ treeId, demo = false }) {
             title={boardAwaitsRoadmap ? undefined : tree?.title}
             loading={boardAwaitsRoadmap && !loadError}
             back={treeVisit.from === null ? null : { title: treeVisit.from.title, onBack: treeVisit.back }}
-            switcher={switcherShown ? <TreeSwitcher {...verbs.switcher} guide={guideEntry} /> : null}
+            switcher={switcherShown ? <TreeSwitcher {...verbs.switcher} shelf={folders.shelf} guide={guideEntry} /> : null}
             recovery={recovery?.place && <RecoveryTreeSwitcher key={`${account?.id ?? 'device'}:${treeId}`} place={recovery.place} listHeld={load.heldTrees.list}
               onPickTree={verbs.identitySheet.onPickTree} onNew={verbs.identitySheet.onNewRoadmap} onBrowse={verbs.identitySheet.onBrowse} />}
             progress={boardAwaitsRoadmap || !shownStats ? null : { done: shownStats.done, total: shownStats.total }}

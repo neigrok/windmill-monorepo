@@ -891,6 +891,7 @@
   "roadmap.folder.roadmapGone": "Этого роадмапа больше нет.",
   "roadmap.folder.heading": "{folder}, {count, plural, one {{shown} роадмап} few {{shown} роадмапа} many {{shown} роадмапов} other {{shown} роадмапа}}",
   "roadmap.folder.empty": "Пока пусто. Перенеси сюда роадмап: нажми {icon} в его строке.",
+  "roadmap.folder.dropHere": "Перетащи сюда роадмап",
   "roadmap.folder.rename": "Переименовать",
   "roadmap.folder.ungroup": "Убрать папку",
   "roadmap.folder.ungroupDetail": "{count, plural, one {{shown} роадмап останется, без папки} few {{shown} роадмапа останутся, без папки} many {{shown} роадмапов останутся, без папки} other {{shown} роадмапа останутся, без папки}}",
