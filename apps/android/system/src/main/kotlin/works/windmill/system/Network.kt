@@ -1,5 +1,7 @@
 package works.windmill.system
 
+import kotlinx.coroutines.channels.ReceiveChannel
+
 // What proves whose request it is. Its text form says nothing, so that no report and no log can hold it.
 class Credential(val token: String) {
     override fun toString() = "a credential"
@@ -17,8 +19,21 @@ class ServiceRequest(
 
 class ServiceAnswer(val status: Int, val body: ByteArray)
 
+// A socket that is open, over which a service says what changed as it changes.
+interface ServiceSocket {
+    // Each text in the order it was said. It ends with the socket, whoever ended that.
+    val said: ReceiveChannel<String>
+
+    fun send(text: String)
+
+    fun close()
+}
+
 // Carries a request to our services and brings its answer back. It decides nothing: whoever asks ends one that takes too long.
 interface Network {
     // None where no answer came whole.
     suspend fun send(request: ServiceRequest): ServiceAnswer?
+
+    // None where it did not open.
+    suspend fun open(path: String, credential: Credential): ServiceSocket?
 }

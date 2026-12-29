@@ -243,7 +243,7 @@ fn an_act_that_is_refused_over_a_torn_table_has_the_room_filled_again() {
 
     let gym = phone.gym();
     tear(&folder, "gym", Table::ConfirmedRow);
-    phone.is_refused_an_order(&gym);
+    phone.is_refused_a_routine(&gym);
     assert_eq!(phone.shown(), shown);
     let forgot = Cause::word("sync.undecodable.confirmed_row");
     assert_eq!(

@@ -46,7 +46,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   woken after the longest wait between two tries, so no lane ever stops for good. An answer nobody can read is reported by
   nobody: a hotel's sign-in page is one.
 - **The journal's calls** (`journal.rs`): the room, a page saved, a page deleted.
-- **The gym's calls** (`gym.rs`): the picture of the gym at one moment, a routine saved, put in order or deleted, a movement saved by itself, and the
+- **The gym's calls** (`gym.rs`): the picture of the gym at one moment, a routine saved or deleted, a movement saved by itself, and the
   ids an editor needs. A `TypedRoutine` says whether it is new, so an editor left open over a routine that is gone since
   does not make it again.
 - **The workout's calls** (`workout.rs`): a start, the acts on a workout, and the receipt of one that is over. Each act names
@@ -109,7 +109,7 @@ one key become, and where a row goes once the service has another name for its r
 
 **What a store asks of its service** is in `syncing/`. The replica decides what is asked and when; `StoreSync`
 (`store_sync.rs`) turns that into the few `Order`s (`orders.rs`) a host carries out without deciding anything: send this
-request, give that one up, wake me after so long, rest. It holds what no disk keeps: the requests that are out, by their
+request, give that one up, wake me after so long, rest, open a socket, say this over it, close it. It holds what no disk keeps: the requests that are out, by their
 numbers, and the moments nobody waits for them any more. There are two ways, each an `Exchange` (`exchange.rs`) with one
 request at a time: what is sent, a hello or a push, and what is pulled. Neither waits for the other.
 
@@ -122,7 +122,19 @@ request at a time: what is sent, a hello or a push, and what is pulled. Neither 
   it beside the store's lane, and then says to the lane what it read.
 - **When to pull is the replica's**, as `next.pull` says after each turn. Woken, by an app that comes to the front, a
   network that is back or an account that changed, it pulls at once; in front with nothing to call it, every five
-  minutes until the live connection stands; behind, never.
+  minutes, beside the live connection too; behind, never.
+- **One socket tells of a change as it is made** (`LiveSocket`, `live.rs`). The replica says whether one is kept
+  (`next.live`); it is kept while the app is in front and has a network. A message is one turn, in the order they came,
+  and what a person wrote goes before the next of them. Whatever an account change or a leaving closed says nothing
+  more: every word of a socket is held to its number, and each message is taken in under the account it was opened as.
+- **A socket has broken** where it ended of itself, did not open within 60 seconds, or said nothing for 10 seconds after
+  a ping, which goes out after 25 seconds of silence. The store pulls once, and the next one opens after a random wait
+  below a bound that doubles from a second to 30, and begins anew after one that stayed open for 30 seconds. Nothing
+  shortens that wait. One that was closed because nobody wanted it opens at once when it is wanted again.
+- **Messages that wait are bounded** at 256 and at a megabyte, and one at 128 KiB. Past that the socket is closed and the
+  scopes are pulled, which brings the same rows.
+- A refused session and an app too old need no rule here: the pull that follows the first broken socket hears it, and the
+  replica wants no socket any more.
 - **What is not here says why** (`Awaits`, `awaits.rs`): a pull may still bring it, there is no network, the person is not
   signed in any more, or the service has no more answers for this version of the app. The network is the host's word
   (`NetworkGone`, `NetworkBack`); the rest is the replica's. A step tells of a change when the reason changes, so a room
@@ -149,6 +161,15 @@ earlier acts it takes the place of, with the fields it is guarded by, what it en
 and whether it is held. A draft may be `calling` a command of the server's instead, `predicting` each write the phone
 expects of it. It becomes the replica's gesture by the registry, so a field no registry declares
 fails the turn. A draft of changes alone can wait in a row of the phone's, for an act that writes in more than one go.
+
+**What the service refused stands in no record any more.** `Refusals` (`refusals.rs`) are what a product's account did not
+take and nobody has let go of, read in the turn of whoever asks, so a room shows them beside what it draws. A `Refusal`
+has a scope, the service's own code, and every record the change wrote with all that hung on it; what a person is told of
+it is each product's. One that came back after it was let go of tells only what is new in it, since a room that carried
+the rest on would say it twice. It is let go of in the write that carries it on (`Draft::letting_go`), so no instant holds
+it twice or not at all, or by itself (`ProductStore::let_go`), where a person gives it up. A room hands it out with the
+reading it was told by (`Refusal::as_read`), and both take that and never an id, so what came to it since is told on. A
+draft that is held, or waits in a row, cannot let go.
 
 `Held` (`acts.rs`) is what a store showed, with whose it is. An act on it ends as `Acted`, whose `Outcome` is the same four
 for every product: done, refused by a rule of the product's, not taken by the phone's own replica, or over a record that
@@ -265,6 +286,11 @@ of those it is given.
   there is no server to join two edits, so the phone joins them and writes the day whole in the place of its earlier
   saves. Both answer the contract's `page-actions.json`.
 - **PageAct** (`acts.rs`): a page saved or deleted, and its `JournalOutcome`.
+- **RefusedSave** (`refused.rs`): a save that the account did not take, for one with another device's words in it was longer
+  than a page may be. No record holds its words, so the room shows the page with them joined in, by the shared text merge and
+  whatever its length, and says that it does (`Room::holds_refused`). The next save of that day writes the page whole over
+  what the account has, and lets go of the refusal in the same write (`HeldDay::draft`), so no word is lost and none said
+  twice. A deletion lets go of them too, and so does a save that only takes the refused words out, which writes nothing else.
 - **DrawnRecord** (`drawn.rs`): a stored record read into the journal's values.
 - **Room** (`room.rs`): `tonight` is the page of the day it is asked for, an empty one where there is none, and whether
   the placeholder and the first open's note belong beside it. `Reach` says whether all that the account has is on this
@@ -274,14 +300,19 @@ of those it is given.
 ## `device_gym`
 
 What a routine and a movement are is `product_gym`'s, and so is the way an account's words lie over a seed. The room asks
-it for its picture; the order of the routines has a call and no way on the screen yet.
+it for its picture. The shared cases let a person put the routines in an order, and `GymAct` answers them; no phone has a way
+to it on the screen, so the app has no call for it.
 
 - **Gym** (`gym.rs`): the gym's store, with the movements every account has (`seeds.rs`), which are built into the library
   from the contract's list. It answers its picture and a receipt, takes the acts, and mints the ids an editor needs before
   it saves.
 - **GymPicture** (`picture.rs`): the program and the open workout, read in one turn, so no screen shows two moments. Where a
   stored workout is not readable the program is there still, and the picture says that nobody knows of the workout.
-- **Program** (`routines.rs`): the routines in their order, beside the catalogue of the same moment.
+- **Program** (`routines.rs`): the routines in the order they are stored, beside the catalogue of the same moment. A
+  `ListedRoutine` is one as the list shows it, with when it was last trained: the one trained last comes first
+  (`LastTrainings` of `product_gym`, which Coach's program is ordered by too). The list counts finished workouts by the link of
+  the history, as the iPhone's does; Coach's program counts those started from the routine, as the abilities say everywhere.
+  Until the whole log is here the routines stand as they are stored, so no row moves while the log comes in.
 - **Catalogue** (`catalogue.rs`): every movement by its name, and the search. `FormerNames` is the phone's own row of the
   names movements went by, so an old name finds its movement before the account has answered the rename.
 - **MovementEdit** (`movement_edit.rs`): a movement beside the one its form was opened over. `HeldMovements` is what the

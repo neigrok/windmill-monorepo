@@ -7,7 +7,7 @@ use std::{env, fs, process, thread};
 use device_gym::gym::Gym;
 use device_journal::journal::Journal;
 use device_kit::store::{DataPlace, ProductStore};
-use device_kit::syncing::orders::{AskId, Request};
+use device_kit::syncing::orders::{AskId, Request, Socket, SocketId};
 use device_roadmap::roadmaps::Roadmaps;
 use device_testing::service::{self, Service};
 use sync_core::id::AccountId;
@@ -68,6 +68,47 @@ fn sign_in(store: &ProductStore) {
     store.change_account(sign_in).unwrap();
 }
 
+fn now() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    u64::try_from(now.as_millis()).unwrap()
+}
+
+// A socket by requests, since no WebSocket is spoken here: one opens it and is told its number, and others carry what is said over it either way.
+fn serve_live(
+    service: &dyn Service,
+    door: &str,
+    account: &AccountId,
+    body: Vec<u8>,
+) -> (u16, Vec<u8>) {
+    let live = service.live().unwrap();
+    if let Some((_, schema)) = door.split_once("?schema=") {
+        let id = SocketId::new(1);
+        let socket = Socket::new(id, account.clone(), schema.parse().unwrap());
+        return match live.open(&socket, now()) {
+            Some(socket) => (200, socket.to_string().into_bytes()),
+            None => (503, vec![]),
+        };
+    }
+
+    let (socket, act) = door.trim_start_matches("v1/sync/live/").split_once('/').unwrap();
+    let socket = socket.parse().unwrap();
+    match act {
+        "says" => match live.says(socket) {
+            Some(texts) => (200, texts.join("\n").into_bytes()),
+            None => (410, vec![]),
+        },
+        "hear" => {
+            live.hear(socket, &String::from_utf8(body).unwrap());
+            (200, vec![])
+        }
+        "hang_up" => {
+            live.hang_up(socket);
+            (200, vec![])
+        }
+        act => panic!("no socket does {act}"),
+    }
+}
+
 // One request of a connection, which ends with its answer.
 fn serve(services: &[(&str, Box<dyn Service>)], stream: TcpStream) -> io::Result<()> {
     let mut reader = BufReader::new(&stream);
@@ -96,19 +137,21 @@ fn serve(services: &[(&str, Box<dyn Service>)], stream: TcpStream) -> io::Result
     let (product, door) = path.trim_start_matches('/').split_once('/').unwrap();
     let service = services.iter().find(|(name, _)| *name == product);
     let (_, service) = service.unwrap();
-    let account = header("Authorization").and_then(|line| line.strip_prefix("Bearer session of "));
-    let (status, answer) = match door {
-        "records" => (200, service.records().join("\n").into_bytes()),
+    let session = header("Authorization").and_then(|line| line.strip_prefix("Bearer session of "));
+    let account = session.map(|name| AccountId::new(name).unwrap());
+    let (status, answer) = match (door, account) {
+        ("records", _) => (200, service.records().join("\n").into_bytes()),
         // A credential of nobody's.
-        _ if account.is_none() => (401, vec![]),
-        door => {
+        (_, None) => (401, vec![]),
+        (door, Some(account)) if door.starts_with("v1/sync/live") => {
+            serve_live(&**service, door, &account, body)
+        }
+        (door, Some(account)) => {
             let question = service::question(&format!("/{door}"), &body);
-            let account = AccountId::new(account.unwrap()).unwrap();
             let schema = header("Sync-Schema").unwrap().parse().unwrap();
             let request = Request::new(AskId::new(1), question, account, schema);
 
-            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-            service.answer(&request, u64::try_from(now.as_millis()).unwrap())
+            service.answer(&request, now())
         }
     };
 

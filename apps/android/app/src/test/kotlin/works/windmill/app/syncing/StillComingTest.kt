@@ -57,7 +57,7 @@ class StillComingTest {
             val sessions = Sessions { account -> Holding.Kept(Credential("session of $account")) }
             val plain = PlainNetwork(services.origin, lostAnswers = 0)
             var isThere = false
-            val network = object : Network {
+            val network = object : Network by plain {
                 override suspend fun send(request: ServiceRequest) = if (isThere) plain.send(request) else null
             }
             val driver = Driver(phone, network, sessions, { }, this)

@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -25,6 +26,7 @@ import works.windmill.core.Heard
 import works.windmill.core.LaneName
 import works.windmill.core.Order
 import works.windmill.core.SyncRequest
+import works.windmill.core.SyncSocket
 import works.windmill.core.Turn
 import works.windmill.system.Credential
 import works.windmill.system.Holding
@@ -115,6 +117,43 @@ class DriverTest {
     }
 
     @Test
+    fun `a page of one phone stands on the other as it is written`() = driven {
+        val folders = listOf(folder.newFolder("first"), folder.newFolder("second"))
+        ServicesOnLoopback(folders).use { services ->
+            val phones = folders.map(::phoneDevice)
+            for (phone in phones) {
+                val driver = Driver(phone, PlainNetwork(services.origin, lostAnswers = 0), everybody, nobody, this)
+                driver.start()
+                driver.hear(Heard.InFront)
+            }
+            // Each has its first reading by then and its socket open, and neither looks around again for five minutes.
+            delay(3_000)
+
+            val journal = checkNotNull(StoredJournal(phones[0]).read())
+            assertEquals(WriteEnd.Written, journal.save(LocalDate.parse("2026-01-01"), "Big task", over = ""))
+            withTimeout(20_000) {
+                while (checkNotNull(StoredJournal(phones[1]).read()).words(LocalDate.parse("2026-01-01")) != "Big task") delay(100)
+            }
+        }
+    }
+
+    @Test
+    fun `a socket that is closed ends, whether it had opened or not`() = driven {
+        val network = SilentNetwork()
+        val phone = phoneDevice(folder.root)
+        Driver(phone, network, everybody, nobody, this).start()
+
+        phone.tell(ordered(Order.OpenLive(LaneName.GYM, SyncSocket(1u, "/gym/v1/sync/live?schema=17", "John Doe"))))
+        assertEquals("opens /gym/v1/sync/live?schema=17, session of John Doe", network.next())
+        phone.tell(ordered(Order.CloseLive(LaneName.JOURNAL, 1u), Order.CloseLive(LaneName.GYM, 2u)))
+        delay(200)
+        assertEquals(null, network.met.tryReceive().getOrNull())
+
+        phone.tell(ordered(Order.CloseLive(LaneName.GYM, 1u)))
+        assertEquals("closed", network.next())
+    }
+
+    @Test
     fun `a store that asks for two things at once waits for both answers`() = driven {
         val network = SilentNetwork()
         val phone = phoneDevice(folder.root)
@@ -182,11 +221,70 @@ class DriverTest {
     fun `nothing leaves for an account without a session`() = driven {
         val network = SilentNetwork()
         val phone = phoneDevice(folder.root)
-        Driver(phone, network, { Holding.Nothing }, nobody, this).start()
+        val holdings = ArrayDeque(listOf(Holding.Nothing, Holding.Unknown, Holding.Nothing, Holding.Unknown))
+        Driver(phone, network, { holdings.removeFirst() }, nobody, this).start()
 
-        phone.tell(ordered(Order.Send(LaneName.GYM, hello(ask = 1u))))
+        for (ask in listOf(1uL, 2uL)) phone.tell(ordered(Order.Send(LaneName.GYM, hello(ask))))
+        for (socket in listOf(1uL, 2uL)) {
+            phone.tell(ordered(Order.OpenLive(LaneName.GYM, SyncSocket(socket, "/gym/v1/sync/live?schema=17", "John Doe"))))
+        }
         delay(200)
 
+        assertEquals(emptyList<Holding>(), holdings.toList())
+        assertEquals(null, network.met.tryReceive().getOrNull())
+    }
+
+    // A store may still speak for the account that is leaving while another speaks for the next one.
+    @Test
+    fun `a socket opens as the account that asked for it, whoever was asked for last`() = driven {
+        val network = SilentNetwork()
+        val phone = phoneDevice(folder.root)
+        Driver(phone, network, everybody, nobody, this).start()
+        fun opens(ask: ULong, account: String) =
+            ordered(Order.OpenLive(LaneName.GYM, SyncSocket(ask, "/gym/v1/sync/live?schema=17", account)))
+
+        phone.tell(opens(1u, "John Doe"))
+        assertEquals("opens /gym/v1/sync/live?schema=17, session of John Doe", network.next())
+        phone.tell(opens(2u, "Jane Doe"))
+        assertEquals("opens /gym/v1/sync/live?schema=17, session of Jane Doe", network.next())
+        phone.tell(opens(3u, "John Doe"))
+        assertEquals("opens /gym/v1/sync/live?schema=17, session of John Doe", network.next())
+    }
+
+    @Test
+    fun `a session that cannot be read just now is looked for again, and the stores ask once it can`() = driven {
+        ServicesOnLoopback(listOf(folder.root)).close()
+        val network = SilentNetwork()
+        var isInReach = false
+        val sessions = Sessions { account -> if (isInReach) everybody.holding(account) else Holding.Unknown }
+        val driver = Driver(phoneDevice(folder.root), network, sessions, nobody, this)
+        driver.start()
+        driver.hear(Heard.InFront)
+
+        delay(1_000)
+        assertEquals(null, network.met.tryReceive().getOrNull())
+        isInReach = true
+        withTimeout(60_000) { network.met.receive() }
+    }
+
+    @Test
+    fun `an account without a session asks for nothing once it has paused`() = driven {
+        ServicesOnLoopback(listOf(folder.root)).close()
+        val network = SilentNetwork()
+        var lookedFor = 0
+        val nobodys = Sessions {
+            lookedFor += 1
+            Holding.Nothing
+        }
+        val driver = Driver(phoneDevice(folder.root), network, nobodys, nobody, this)
+        driver.start()
+        driver.hear(Heard.InFront)
+
+        delay(3_000)
+        val soon = lookedFor
+        assertTrue("$soon", soon in 3..9)
+        delay(3_000)
+        assertEquals(soon, lookedFor)
         assertEquals(null, network.met.tryReceive().getOrNull())
     }
 

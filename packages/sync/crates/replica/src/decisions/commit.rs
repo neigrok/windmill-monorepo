@@ -8,6 +8,7 @@ use sync_core::limits::STORED_MAX_DEPTH;
 use sync_core::order_key::OrderKey;
 
 use crate::clock::ClockReading;
+use crate::decisions::dismiss::Dismissal;
 use crate::errors::{BodyError, FrameFault, Malformed, MalformedReason, Stopped};
 use crate::gestures::diff::Diff;
 use crate::gestures::gesture::{ChangeKind, Gesture, SaidChange, SaidId};
@@ -348,6 +349,9 @@ impl Commit {
             None => Some(Vec::new()),
         };
 
+        // The notices the gesture lets go of. It asks nothing where it names none.
+        let let_go = Dismissal::read(reader, registry, handle, self.gesture.let_go())?;
+
         // The slots of inverse requests that the ended entries were, which settle with the gesture.
         let ended_slots = EndedSlots::read(
             reader,
@@ -359,8 +363,8 @@ impl Commit {
         )?;
 
         let lacking = known.iter().chain(&spent).any(|found| *found == Found::Lacking);
-        let (Some(head), Some(source), Some(governing_records), Some(queue), false) =
-            (head, source, governing_records, queue, lacking)
+        let (Some(head), Some(source), Some(governing_records), Some(queue), Some(let_go), false) =
+            (head, source, governing_records, queue, let_go, lacking)
         else {
             return Err(Stopped::Lacking);
         };
@@ -601,14 +605,18 @@ impl Commit {
                 &LocalId::new(gesture_id.clone(), 0),
                 scope.clone(),
                 LocalRefusal::TooLarge.code(),
-                NoticeContent::new(diff.deltas(), diff.cmd().cloned()),
+                NoticeContent::new(diff.refused_deltas(), diff.cmd().cloned()),
                 self.moment.wall(),
             );
             batch.put(&notice);
 
+            // What the gesture let go of stands in this notice now, as it would have stood in the queue.
+            let_go.offload(batch);
+            let change = StoreChange::new().with_notice(scope);
+
             return Ok(Written {
                 answer: CommitAnswer::Refused(LocalRefusal::TooLarge),
-                change: StoreChange::new().with_notice(scope),
+                change: let_go.shown_in().fold(change, StoreChange::with_notice),
                 telemetry: Vec::new(),
                 drawn,
             });
@@ -655,6 +663,7 @@ impl Commit {
             batch.delete(KeySet::keys(deleted_rows));
         }
         batch.put(&head.accepted(&stamp));
+        let_go.offload(batch);
 
         // What the gesture moved: each entry it ended, each the fold changed, and every record those no longer draw as they did; then each entry it queued with every record that entry draws, and each device row it named.
         let mut change = StoreChange::new().with_ended(ending.ended());
@@ -673,6 +682,7 @@ impl Commit {
         for (row_key, _) in self.gesture.device_rows() {
             change = change.with_row(product, row_key);
         }
+        let change = let_go.shown_in().fold(change, StoreChange::with_notice);
 
         let committed = CommitAnswer::Committed {
             ids,
