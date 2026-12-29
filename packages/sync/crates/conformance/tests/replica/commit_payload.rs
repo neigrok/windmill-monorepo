@@ -307,7 +307,7 @@ fn a_gesture_too_large_is_noticed_after_a_last_notice_whose_body_does_not_decode
         let mut host = DoorHost::new(&door);
         host.request(&StepCall::seed_device(&device(""))).unwrap();
         let old = ByteRecord::new(
-            Notice::key(&handle, "notice:g_old/0").bytes(),
+            Notice::key(&handle, "notice:g_old/0").bytes().to_vec(),
             body.into_bytes(),
             vec![SearchKey::position(&handle, 4).bytes(Table::Notice)],
         );

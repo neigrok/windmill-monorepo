@@ -840,9 +840,9 @@ the programs that measure the Board, the Graph and the calls over 5,000 steps ta
 took; the Board asked for again takes 0.02 ms more on an M-series Mac. The slow phone has to confirm two figures first:
 the Board after a mark, and the Graph as it is first seated.
 
-On 2026-12-29 the library is 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants.
-Of the code SQLite is 0.7 MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so
-much:
+With all three, and with the pages of what was not taken, the library is 7,120,824 bytes. Before them, on 2026-12-29, it
+was 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants. Of the code SQLite is 0.7
+MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so much:
 
 - a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the
   most of what it decides;
@@ -854,6 +854,18 @@ Where the library passes its budget again, there is a reserve, at a price. On 20
 two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
 processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The
 binding is a part of it that is spent.
+
+Three more ways were looked into on 2026-12-29 and left:
+
+- **Pieces of code that stand in many functions, kept once.** The compiler can lift them out
+  (`-enable-machine-outliner=always`), and each such piece costs a call. By how much a piece has to save before it is
+  lifted, 100, 200 or 400 bytes, it takes 430, 360 or 274 KB less. The instructions rise by 1 to 4 %, and the processor's
+  cycles by 3 to 15 %, since each call is one more jump to foresee: which is why cycles decide here, and not
+  instructions. An M-series Mac foresees jumps better than a cheap phone does.
+- **One sort for all types,** over their places in place of the values, takes up to 400 KB less by an estimate. It would
+  stand in the products' rules in place of the standard library's own, and is the next reserve.
+- **A standard library built with the app,** in place of the one that comes with Rust, would take 500 to 800 KB less by
+  an estimate. It needs a Rust that is not released, so it is refused.
 
 SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
 push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
