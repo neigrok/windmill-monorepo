@@ -1,7 +1,9 @@
 use device_ai::refusals::{CallFailure, CallRefusal, PassRefusal};
+use device_ai::wire::allowance::Allowance;
 use device_ai::words::Words;
 
 use crate::product::DraftRow;
+use crate::profile::Profile;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EndState {
@@ -41,10 +43,24 @@ pub enum EndCode {
 impl EndCode {
     pub fn text(&self) -> &str {
         match self {
+            EndCode::Product(code) => code,
+            EndCode::Pass(_)
+            | EndCode::Call(_)
+            | EndCode::Answer(_)
+            | EndCode::InvalidAnswer
+            | EndCode::AnswerTimeout
+            | EndCode::ModelCallLimit
+            | EndCode::HostFault => self.label(),
+        }
+    }
+
+    // The word it goes by in our figures, where a code of a product's own is any of them.
+    pub fn label(&self) -> &'static str {
+        match self {
             EndCode::Pass(refusal) => refusal.code(),
             EndCode::Call(refusal) => refusal.code(),
             EndCode::Answer(failure) => failure.code(),
-            EndCode::Product(code) => code,
+            EndCode::Product(_) => Profile::PRODUCT_REFUSED,
             EndCode::InvalidAnswer => "invalid-answer",
             EndCode::AnswerTimeout => "answer-timeout",
             EndCode::ModelCallLimit => "model-call-limit",
@@ -105,6 +121,8 @@ pub enum TurnOver {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
     AllowanceUsed,
+    // Something is left, and this question needs more, or nobody said how much is left.
+    AllowanceLacksRoom,
     CapacityUsed,
     Busy,
     SignIn,
@@ -115,11 +133,17 @@ pub enum Access {
 }
 
 impl Access {
-    // Without a code nothing was refused, so it was the connection.
-    pub fn new(code: Option<&EndCode>) -> Access {
+    // Beside what the service said is left. Without a code nothing was refused, so it was the connection.
+    pub fn new(code: Option<&EndCode>, allowance: Option<&Allowance>) -> Access {
         match code {
             None => Access::Offline,
             Some(EndCode::Pass(refusal)) => Access::after_pass_refusal(*refusal),
+            Some(EndCode::Call(CallRefusal::SubjectExhausted)) => {
+                match allowance.is_some_and(Allowance::is_used_up) {
+                    true => Access::AllowanceUsed,
+                    false => Access::AllowanceLacksRoom,
+                }
+            }
             Some(EndCode::Call(refusal)) => Access::after_call_refusal(*refusal),
             Some(
                 EndCode::Answer(_)
@@ -151,7 +175,7 @@ impl Access {
 
     fn after_call_refusal(refusal: CallRefusal) -> Access {
         match refusal {
-            CallRefusal::SubjectExhausted => Access::AllowanceUsed,
+            CallRefusal::SubjectExhausted => Access::AllowanceLacksRoom,
             CallRefusal::FreeDayExhausted | CallRefusal::FreeMonthExhausted => Access::CapacityUsed,
             CallRefusal::ConcurrencyExhausted
             | CallRefusal::RateLimited
@@ -213,7 +237,7 @@ mod tests {
         let passes = PassRefusal::ALL.map(|refusal| (refusal.code(), EndCode::Pass(refusal)));
         let calls = CallRefusal::ALL.map(|refusal| (refusal.code(), EndCode::Call(refusal)));
         let actionable = |(code, end): &(&'static str, EndCode)| {
-            let access = Access::new(Some(end));
+            let access = Access::new(Some(end), None);
             (access != Access::DidNotAnswer).then_some((*code, access))
         };
 
@@ -233,7 +257,7 @@ mod tests {
             calls.iter().filter_map(actionable).collect::<Vec<_>>(),
             [
                 ("device_bound", Access::SignIn),
-                ("subject_exhausted", Access::AllowanceUsed),
+                ("subject_exhausted", Access::AllowanceLacksRoom),
                 ("free_month_exhausted", Access::CapacityUsed),
                 ("free_day_exhausted", Access::CapacityUsed),
                 ("concurrency_exhausted", Access::Busy),
@@ -242,6 +266,6 @@ mod tests {
                 ("paused", Access::Busy),
             ]
         );
-        assert_eq!(Access::new(None), Access::Offline);
+        assert_eq!(Access::new(None, None), Access::Offline);
     }
 }

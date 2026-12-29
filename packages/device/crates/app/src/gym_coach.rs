@@ -1,5 +1,4 @@
 use std::convert::Infallible;
-use std::sync::atomic::Ordering;
 
 use device_account::phone_file::PhoneFile;
 use device_coach::asked::ChatDraft;
@@ -9,7 +8,6 @@ use device_gym::coach::records::bring_forward::BringForward;
 use device_gym::coach::records::chat::Chat;
 use device_gym::coach::records::delete_conversation::DeleteConversation;
 use device_gym::coach::records::keep_chat_draft::KeepChatDraft;
-use device_gym::coach::records::recover_turn::RecoverTurn;
 use device_gym::coach::room::conversation::RoomConversation;
 use device_gym::coach::room::conversation_list::ConversationList;
 use device_gym::coach::room::typed::{ChatField, ChosenPicture};
@@ -27,7 +25,7 @@ use sync_replica_sqlite::function::WritePlan;
 use crate::device::Device;
 use crate::door::Performs;
 use crate::report::CallName;
-use crate::turn::{Answer, End, Turn};
+use crate::turn::{Answer, Turn};
 
 // An act on Coach's own records, which no rule of the gym's refuses.
 struct OnRecords<A>(A);
@@ -55,26 +53,24 @@ pub enum TypedPicture {
     Chosen(ChosenPicture),
 }
 
-// Coach in the gym, but for a turn: nothing here sends a question.
+// Coach's room in the gym. What sends a question stands beside it.
 impl Device {
     // One conversation, in which nothing is said where it is gone. None where it could not be read.
     pub fn gym_conversation(&self, thread: ThreadId) -> (Option<Held<RoomConversation>>, Turn) {
         let now = self.now();
-        let (conversation, turn) = self.gym.read(CallName::new("gym.conversation"), |gym| {
-            Ok(gym.conversation(&thread, now)?.into_parts().0.ok())
-        });
 
-        self.with_coach_begun(conversation, turn)
+        self.gym.read(CallName::new("gym.conversation"), |gym| {
+            Ok(gym.conversation(&thread, now)?.into_parts().0.ok())
+        })
     }
 
     // Every conversation, the last one spoken in first.
     pub fn gym_conversations(&self) -> (Option<Held<ConversationList>>, Turn) {
         let now = self.now();
-        let (list, turn) = self.gym.read(CallName::new("gym.conversations"), |gym| {
-            Ok(gym.conversations(now)?.into_parts().0.ok())
-        });
 
-        self.with_coach_begun(list, turn)
+        self.gym.read(CallName::new("gym.conversations"), |gym| {
+            Ok(gym.conversations(now)?.into_parts().0.ok())
+        })
     }
 
     // What Coach proposed in it stays.
@@ -98,7 +94,6 @@ impl Device {
             })
         };
         let (field, turn) = read();
-        let (field, turn) = self.with_coach_begun(field, turn);
         let Some(free) = field.as_ref().filter(|field| field.shown().is_due()) else {
             return (field, turn);
         };
@@ -211,31 +206,6 @@ impl Device {
             || Ok(GymAct::DecideProposal(proposal, verdict)),
         )
     }
-
-    // The first reading of Coach's room in a process lets go of what an earlier one left of a round, which no reading shows. Nobody asked for it, so only what went wrong is told, and the next reading tries again.
-    fn with_coach_begun<S>(&self, read: Option<Held<S>>, turn: Turn) -> (Option<Held<S>>, Turn) {
-        let Some(held) = &read else {
-            return (read, turn);
-        };
-        if self.has_gym_coach_begun.load(Ordering::Acquire) {
-            return (read, turn);
-        }
-
-        let recovered = self.gym.act(
-            CallName::new("gym.recover_turn"),
-            self.gym_plan(held),
-            || Ok(OnRecords(RecoverTurn)),
-        );
-        match recovered.end() {
-            End::Done(_) => self.has_gym_coach_begun.store(true, Ordering::Release),
-            End::Refused(never) => match *never {},
-            End::NotWritten | End::NotKnown => {}
-        }
-
-        let reports = recovered.turn().reports().iter().cloned();
-        let turn = reports.fold(turn, Turn::with_report);
-        (read, turn)
-    }
 }
 
 #[cfg(test)]
@@ -260,7 +230,7 @@ mod tests {
     use super::*;
     use crate::device::DeviceStart;
     use crate::gym::TypedRoutine;
-    use crate::turn::Lane;
+    use crate::turn::{End, Lane};
 
     struct Phone {
         root: PathBuf,
@@ -470,57 +440,6 @@ mod tests {
         assert_eq!((gone.shown().thread(), gone.shown().count()), (None, 0));
         let field = read(phone.device.gym_question(Chat::In(thread("big-talk"))));
         assert_eq!(typed(&field), None);
-    }
-
-    #[test]
-    fn the_first_reading_of_a_process_lets_go_of_the_round_an_earlier_one_left() {
-        let stray = || {
-            let round =
-                br#"{"message":"gone-message","callId":"AAAAAAAAAAAAAAAAAAAAAA","bytesBefore":0}"#;
-            let round = Some(Json::parse(round).unwrap());
-            Planted(Draft::new().with_device_row("runningRound", round))
-        };
-        // Asking lets go of it too, so it is asked once for each that was left.
-        let is_left = |phone: &Phone| phone.act(RecoverTurn).mark().has_stray_round();
-        let mut phone = Phone::new("recovered");
-
-        phone.act(stray());
-        assert!(is_left(&phone));
-
-        let readings: [fn(&Device); 3] = [
-            |device| drop(read(device.gym_conversations())),
-            |device| drop(read(device.gym_conversation(thread("big-talk")))),
-            |device| drop(read(device.gym_question(Chat::New))),
-        ];
-        for reading in readings {
-            phone.restart();
-            phone.act(stray());
-            reading(&phone.device);
-            assert!(!is_left(&phone));
-
-            // What a turn of this process leaves is its own to clear.
-            phone.act(stray());
-            reading(&phone.device);
-            assert!(is_left(&phone));
-        }
-    }
-
-    #[test]
-    fn an_earlier_turn_that_cannot_be_read_is_told_by_each_reading_and_hides_none() {
-        let phone = Phone::new("unreadable");
-        let nameless = RecordWrite::create("message", RecordId::named("broken-message"));
-        let mark = Json::String("broken-message".into());
-        phone.act(Planted(
-            Draft::new().with(nameless).with_device_row("runningTurn", Some(mark)),
-        ));
-
-        for _ in 0..2 {
-            let (field, turn) = phone.device.gym_question(Chat::New);
-            let reports: Vec<CallName> =
-                turn.reports().iter().map(|report| report.call()).collect();
-            assert!(field.is_some());
-            assert_eq!(reports, [CallName::new("gym.recover_turn")]);
-        }
     }
 
     #[test]

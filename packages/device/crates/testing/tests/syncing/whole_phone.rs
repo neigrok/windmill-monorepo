@@ -441,6 +441,17 @@ impl<'s> WholePhone<'s> {
         self.follow(answer.turn().clone());
     }
 
+    // The first of the program.
+    pub fn renames_routine(&mut self, name: &str) {
+        let gym = self.gym();
+        let routine = &gym.shown().program().routines().all()[0];
+        let lines = routine.entries().to_vec();
+        let typed = TypedRoutine::new(routine.id().clone(), name.to_owned(), lines);
+        let answer = self.device.save_routine(&gym, typed.edited());
+        assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+    }
+
     // Without a line it is no routine.
     pub fn is_refused_a_routine(&mut self, gym: &Held<GymPicture>) {
         let id = self.device.mint_routine_id(gym).0.unwrap();

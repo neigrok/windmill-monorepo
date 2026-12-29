@@ -101,13 +101,18 @@ impl RoadmapCoach {
         include_str!("../../../../../api-contract/roadmap/coach/first-content.json");
     const REFUSALS: &'static str =
         include_str!("../../../../../api-contract/roadmap/coach/refusals.json");
-    const CATALOG: &'static str = include_str!("../../../../../api-contract/roadmap/catalog.json");
+    // The shared file as `build.rs` cuts it.
+    const CATALOG: &'static str = include_str!(concat!(env!("OUT_DIR"), "/catalog.json"));
 
     pub fn new() -> Result<RoadmapCoach, CoachWordsFault> {
+        RoadmapCoach::over(RoadmapCoach::CATALOG)
+    }
+
+    fn over(catalog: &str) -> Result<RoadmapCoach, CoachWordsFault> {
         let file = |name, text: &str| {
             Json::parse(text.as_bytes()).map_err(|_| CoachWordsFault::File(name))
         };
-        let catalog = file("catalog.json", RoadmapCoach::CATALOG)?;
+        let catalog = file("catalog.json", catalog)?;
 
         let abilities = catalog.get("abilities").and_then(Json::as_array).unwrap_or_default();
         let abilities = abilities.iter().map(|ability| {
@@ -314,6 +319,24 @@ mod tests {
                 "{reads} set_progress! update_node! create_node! connect! propose_roadmap_change!"
             )
         );
+    }
+
+    #[test]
+    fn the_model_is_offered_word_for_word_what_the_shared_catalog_says() {
+        let shared = include_str!("../../../../../api-contract/roadmap/catalog.json");
+        let whole = RoadmapCoach::over(shared).unwrap();
+        let carried = RoadmapCoach::new().unwrap();
+
+        for scope in [
+            CoachScope::EveryRoadmap,
+            CoachScope::Roadmap { is_own: true },
+        ] {
+            let sent = |coach: &RoadmapCoach| {
+                let request = coach.profile(SeatKind::Anon, scope).unwrap().request(vec![]);
+                Canonical::new(&request).into_string()
+            };
+            assert_eq!(sent(&carried), sent(&whole));
+        }
     }
 
     #[test]

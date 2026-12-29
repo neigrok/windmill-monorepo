@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
+use device_coach::gate::Gate;
 use device_coach::profile::{Profile, ProfileFault};
 use device_coach::schema::InputSchema;
 use device_coach::told::SeatKind;
@@ -101,13 +102,18 @@ impl GymCoach {
         include_str!("../../../../../api-contract/gym/coach/first-content.json");
     const REFUSALS: &'static str =
         include_str!("../../../../../api-contract/gym/coach/refusals.json");
-    const CATALOG: &'static str = include_str!("../../../../../api-contract/gym/catalog-3.json");
+    // The shared file as `build.rs` cuts it.
+    const CATALOG: &'static str = include_str!(concat!(env!("OUT_DIR"), "/catalog.json"));
 
     pub fn new() -> Result<GymCoach, CoachWordsFault> {
+        GymCoach::over(GymCoach::CATALOG)
+    }
+
+    fn over(catalog: &str) -> Result<GymCoach, CoachWordsFault> {
         let file = |name, text: &str| {
             Json::parse(text.as_bytes()).map_err(|_| CoachWordsFault::File(name))
         };
-        let catalog = file("catalog-3.json", GymCoach::CATALOG)?;
+        let catalog = file("catalog-3.json", catalog)?;
         let stated = catalog.get("abilities").and_then(Json::as_array).unwrap_or_default();
 
         let abilities = GymAbility::all().into_iter().map(|ability| {
@@ -225,6 +231,21 @@ impl GymCoach {
         Ok(self.said("openWorkout")?.replace("{sessionId}", open.as_str()))
     }
 
+    // The word of ours that a refused call, or a refused question, goes by in our figures.
+    pub fn refusal_label(code: &str) -> &'static str {
+        let outcomes = CallOutcome::all().into_iter().map(CallOutcome::name);
+        let spent = GymCoach::ONCE_A_TURN.iter().map(|once| once.code);
+        let of_a_turn = [
+            Gate::STOPPED,
+            Gate::TOO_MANY,
+            Gate::NOT_OFFERED,
+            RecordRefusal::LogArriving.name(),
+        ];
+        let mut labels = outcomes.chain(spent).chain(of_a_turn);
+
+        labels.find(|label| *label == code).unwrap_or(Profile::PRODUCT_REFUSED)
+    }
+
     // The sentence beside each code the model may read. A code without one is read alone.
     fn sentences(&self) -> Result<Json, CoachWordsFault> {
         let fault = CoachWordsFault::File("refusals.json");
@@ -289,6 +310,7 @@ mod tests {
     use product_gym::coach::Role;
     use product_gym::ids::{MessageId, ThreadId};
     use product_gym::time::EpochMillis;
+    use sync_core::jcs::Canonical;
 
     use super::*;
 
@@ -366,6 +388,21 @@ mod tests {
         let asked = coach.said("pictureOnlyQuestion").unwrap();
         assert!(!asked.is_empty());
         assert_eq!(profile.first_content().question(""), asked);
+    }
+
+    #[test]
+    fn the_model_is_offered_word_for_word_what_the_shared_catalog_says() {
+        let shared = include_str!("../../../../../api-contract/gym/catalog-3.json");
+        let whole = GymCoach::over(shared).unwrap();
+        let carried = GymCoach::new().unwrap();
+
+        for seat in [SeatKind::Bound, SeatKind::Anon] {
+            let sent = |coach: &GymCoach| {
+                let request = coach.profile(seat).unwrap().request(vec![]);
+                Canonical::new(&request).into_string()
+            };
+            assert_eq!(sent(&carried), sent(&whole));
+        }
     }
 
     #[test]

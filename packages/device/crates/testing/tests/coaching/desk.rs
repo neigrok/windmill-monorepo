@@ -75,7 +75,7 @@ impl Process {
 }
 
 // All that needs no service.
-fn go_on(turn: &CoachTurn) -> TurnNext {
+pub fn go_on(turn: &CoachTurn) -> TurnNext {
     loop {
         match turn.next().0 {
             TurnNext::Steps => {

@@ -12,6 +12,7 @@ mod pushing;
 mod refusals;
 mod refused_gym;
 mod refused_pages;
+mod refused_proposal;
 mod renaming;
 mod reopened;
 mod set_aside;

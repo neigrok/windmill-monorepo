@@ -1,4 +1,6 @@
-use crate::end::EndState;
+use device_ai::passes::PassSeat;
+
+use crate::end::{EndCode, EndState};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SeatKind {
@@ -11,6 +13,15 @@ impl SeatKind {
         match self {
             SeatKind::Anon => "anon",
             SeatKind::Bound => "bound",
+        }
+    }
+}
+
+impl From<&PassSeat> for SeatKind {
+    fn from(seat: &PassSeat) -> SeatKind {
+        match seat {
+            PassSeat::Account(_) => SeatKind::Bound,
+            PassSeat::Installation => SeatKind::Anon,
         }
     }
 }
@@ -31,7 +42,7 @@ pub enum Told {
 pub struct TurnTold {
     pub(crate) state: EndState,
     pub(crate) seat: SeatKind,
-    pub(crate) code: Option<Box<str>>,
+    pub(crate) code: Option<EndCode>,
     pub(crate) rounds: u64,
     pub(crate) runs: u64,
     pub(crate) refusals: u64,
@@ -48,8 +59,8 @@ impl TurnTold {
         self.seat
     }
 
-    pub fn code(&self) -> Option<&str> {
-        self.code.as_deref()
+    pub fn code(&self) -> Option<&EndCode> {
+        self.code.as_ref()
     }
 
     pub fn rounds(&self) -> u64 {

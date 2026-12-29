@@ -3,6 +3,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use device_account::event_queue::Event;
 use device_ai::ids::CallId;
 use device_ai::passes::PassSeat;
 use device_ai::words::Words;
@@ -186,7 +187,9 @@ impl CoachProduct for ChatFile {
         false
     }
 
-    fn hear_told(&mut self, _: &Told) {}
+    fn hear_told(&mut self, _: &Told) -> Option<Event> {
+        None
+    }
 
     fn take_reports(&mut self) -> Vec<Report> {
         vec![]
