@@ -18,7 +18,7 @@ fun KeptJournal(journal: JournalKeeper, window: Window, asksToWrite: Boolean = f
 
     val open = journal.open
     when {
-        open != null -> JournalPage(open.writing, open.deletion, open.earlier, window, open.holdsRefused, asksToWrite, onAsked, menu)
+        open != null -> JournalPage(open.writing, open.deletion, open.earlier, window, open.refusedDays, asksToWrite, onAsked, menu)
         journal.isShut -> WindmillTheme(Palette.Shell) { StoreShut(onTryAgain = journal::look, menu) }
         else -> JournalRoom(menu)
     }
