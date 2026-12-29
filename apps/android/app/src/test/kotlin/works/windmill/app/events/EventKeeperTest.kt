@@ -80,6 +80,17 @@ class EventKeeperTest {
     }
 
     @Test
+    fun `all that waits goes at once, one batch after another`() = runBlocking {
+        val intake = Intake()
+        val events = EventKeeper(phoneDevice(folder.root), intake, vault, build, this)
+        repeat(60) { events.tell(AppEvent.AuthCodeRequested) }
+        coroutineContext.job.children.forEach { it.join() }
+
+        events.post()
+        assertEquals(listOf(50, 10), intake.taken.map { it.split(", ").size })
+    }
+
+    @Test
     fun `what found no network waits for the next process`() {
         val intake = Intake(isThere = false)
         process(phoneDevice(folder.root), intake, AppEvent.AuthCodeRequested)
