@@ -17,7 +17,7 @@ import { Talk } from '../domain/talk.js';
 import { Take } from '../domain/take.js';
 import { HeldPage } from '../domain/talkWriting.js';
 import { journalRunner, SCOPE } from '../pages.js';
-import { localDay } from '../localDay.js';
+import { localDay } from '../../../platform/localDay.js';
 import { TALK_USE, TalkAccess, TalkRefusal, TalkTelemetry } from './access.js';
 import { MicrophoneCapture } from './capture.js';
 

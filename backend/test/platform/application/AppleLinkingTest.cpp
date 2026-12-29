@@ -141,51 +141,34 @@ TEST(apple_subject_bound_during_question_refuses_code_attachment_and_creation_wi
   }
 }
 
-TEST(apple_attachment_moves_only_an_empty_account_and_ends_its_sessions) {
-  for (const bool data : {false, true}) {
-    AppleLinkingFixture f;
-    const auto mine = f.user();
-    const auto other = f.user("other@example.com");
-    f.session(other, "s-old");
-    f.repo.bindIdentity(Provider::apple, f.identity().subject, other.id, f.identity().email.value);
-    if (data) f.footprint.withData.insert(other.id.str());
-    const auto result = f.auth->attachIdentity(mine.id, f.identity()).outcome;
-    if (data) {
-      CHECK(result == AuthService::AttachOutcome::takenByAnother);
-      CHECK(f.repo.findUserById(other.id));
-      CHECK(f.repo.findSession(f.tokens.digestOf("s-old")));
-    } else {
-      CHECK(result == AuthService::AttachOutcome::attached);
-      CHECK(!f.repo.findUserById(other.id));
-      CHECK(!f.repo.findSession(f.tokens.digestOf("s-old")));
-      CHECK(f.auth->attachIdentity(mine.id, f.identity()).outcome == AuthService::AttachOutcome::alreadyMine);
-    }
-  }
-}
-
-TEST(apple_takeover_recheck_can_refuse_without_mutation_and_removal_keeps_email_and_sessions) {
+TEST(apple_attachment_leaves_a_door_that_opens_another_account_until_that_account_removes_it) {
   AppleLinkingFixture f;
   const auto mine = f.user();
   const auto other = f.user("other@example.com");
   f.session(mine, "s-mine");
+  f.session(other, "s-other");
   f.repo.bindIdentity(Provider::apple, f.identity().subject, other.id, f.identity().email.value);
-  f.repo.refuseTakeOver = true;
-  CHECK(f.auth->attachIdentity(mine.id, f.identity()).outcome == AuthService::AttachOutcome::takenByAnother);
+
+  CHECK(f.auth->attachIdentity(mine.id, f.identity()) == AuthService::AttachOutcome::takenByAnother);
   CHECK(!f.auth->removeApple(mine.id));
+  CHECK_EQ(f.repo.findIdentity(Provider::apple, f.identity().subject), std::optional<UserId>{other.id});
+  CHECK(f.auth->revalidate(f.auth->digestOf("s-other")));
+
   CHECK(f.auth->removeApple(other.id));
+  CHECK(f.auth->attachIdentity(mine.id, f.identity()) == AuthService::AttachOutcome::attached);
+  CHECK(f.auth->attachIdentity(mine.id, f.identity()) == AuthService::AttachOutcome::alreadyMine);
   CHECK(f.repo.findUserById(other.id));
-  CHECK(f.repo.findSession(f.tokens.digestOf("s-mine")));
-  CHECK(f.auth->attachIdentity(mine.id, f.identity()).outcome == AuthService::AttachOutcome::attached);
   const auto methods = f.auth->signInMethods(mine.id);
   REQUIRE_EQ(methods.size(), std::size_t{1});
   CHECK_EQ(methods[0].email, f.identity().email.value);
   CHECK(methods[0].relay);
+
   CHECK(f.auth->removeApple(mine.id));
   CHECK(f.auth->signInMethods(mine.id).empty());
   CHECK(f.auth->revalidate(f.auth->digestOf("s-mine")));
 }
 
-TEST(apple_subject_only_attachment_reuses_or_moves_existing_doors_but_cannot_bind_a_new_one) {
+TEST(apple_subject_only_attachment_reuses_the_callers_door_and_binds_or_takes_no_other) {
   for (const int state : {0, 1, 2}) {
     AppleLinkingFixture f;
     const auto mine = f.user();
@@ -193,8 +176,8 @@ TEST(apple_subject_only_attachment_reuses_or_moves_existing_doors_but_cannot_bin
     if (state == 2) f.repo.tryBindIdentity(f.identity(), f.user("other@example.com").id);
     f.verifier->identity->email = Email{""};
     f.verifier->identity->emailVerified = false;
-    const auto result = f.auth->attachIdentity(mine.id, f.identity()).outcome;
+    const auto result = f.auth->attachIdentity(mine.id, f.identity());
     CHECK(result == (state == 0 ? AuthService::AttachOutcome::refused :
-                    state == 1 ? AuthService::AttachOutcome::alreadyMine : AuthService::AttachOutcome::attached));
+                    state == 1 ? AuthService::AttachOutcome::alreadyMine : AuthService::AttachOutcome::takenByAnother));
   }
 }

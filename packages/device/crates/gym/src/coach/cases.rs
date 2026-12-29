@@ -14,7 +14,7 @@ use sync_core::id::RecordId;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::order_key::OrderKey;
-use sync_replica::gestures::gesture::{Gesture, SaidChange, SaidId};
+use sync_replica::gestures::gesture::{ChangeKind, Gesture, SaidChange, SaidId};
 use sync_replica::model::references::RecordName;
 
 use crate::cases::Case;
@@ -83,7 +83,7 @@ impl<'c> AbilityCase<'c> {
     }
 
     fn gesture(&self, answer: CoachAnswer) -> Option<Gesture<SaidChange>> {
-        let draft = answer.into_write()?.into_draft();
+        let draft = answer.into_write()?;
         Some(draft.gesture(self.registry, GymScope::new().unwrap().scope()).unwrap())
     }
 
@@ -93,6 +93,15 @@ impl<'c> AbilityCase<'c> {
         let changes = gesture.iter().flat_map(|gesture| gesture.changes()).map(|change| {
             let SaidId::Given(id) = change.id() else {
                 panic!("a call's record goes by the id the turn gave it");
+            };
+            let life = match change.kind() {
+                ChangeKind::Remove | ChangeKind::Put { present: false } => "dead",
+                ChangeKind::Create
+                | ChangeKind::Update
+                | ChangeKind::Move
+                | ChangeKind::Revive
+                | ChangeKind::Put { present: true }
+                | ChangeKind::Write => "alive",
             };
             let below = change.anchor().map(|anchor| {
                 let below = anchor.below().map(|below| self.place(below));
@@ -108,7 +117,7 @@ impl<'c> AbilityCase<'c> {
             ObjectBuilder::new()
                 .str("t", change.type_decl().name())
                 .json("id", id.to_json())
-                .str("life", "alive")
+                .str("life", life)
                 .json("f", fields.object())
                 .object()
         });
@@ -190,9 +199,11 @@ fn every_ability_answers_its_cases_to_the_byte_and_writes_what_they_write() {
             ("create_routine", 18),
             ("create_exercise", 5),
             ("save_note", 5),
-            ("propose_routine_change", 16),
+            ("edit_note", 9),
+            ("delete_note", 3),
+            ("propose_routine_change", 20),
             ("propose_routine_removal", 3),
-            ("propose_workout_change", 20),
+            ("propose_workout_change", 21),
         ]
     );
 }
@@ -369,7 +380,7 @@ fn a_malformed_id_is_refused_as_one_nobody_knows_and_only_after_every_bound_is_r
     let change = |ability: GymAbility, target: &str, movement: &str, summary: &str, rest: u32| {
         let lines = lines(movement, rest);
         let ask = format!(
-            r#"{{"id":"proposal-1","{target}":"no id","name":null,"summary":"{summary}","entries":{lines}}}"#
+            r#"{{"id":"proposal-1","{target}":"no id","name":null,"summary":"{summary}","entries":{lines},"removes":[]}}"#
         );
         told.told(&[], ability, &ask)
     };
@@ -591,8 +602,7 @@ fn a_day_the_calendar_does_not_have_is_refused() {
 fn a_plan_nobody_can_read_stops_the_change_to_it() {
     let workout = r#"{"startedAt":99000000,"plan":{"routine":"Big day","entries":[{"exerciseId":"back-squat","sets":[{"reps":0}]}]}}"#;
     let records = [Told::row(GymScope::WORKOUT, "workout-1", 1000, workout)];
-    let ask =
-        r#"{"id":"proposal-1","sessionId":"workout-1","entries":[{"exerciseId":"front-squat"}]}"#;
+    let ask = r#"{"id":"proposal-1","sessionId":"workout-1","entries":[{"exerciseId":"front-squat"}],"removes":["back-squat"]}"#;
 
     assert_eq!(
         Told::new().told(&records, GymAbility::ProposeWorkoutChange, ask),

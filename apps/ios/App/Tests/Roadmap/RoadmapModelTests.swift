@@ -118,6 +118,7 @@ import SyncTesting
     case .roadmap(let roadmap, let place):
       let also = model.openers(of: roadmap.id).map { $0.steps == 0 ? "" : ", with \($0.steps) steps in \($0.roadmaps.map { $0 ?? "a hidden roadmap" }.joined(separator: " and "))\($0.subtrees ? " or its subtrees" : "")" } ?? ", openers unknown"
       return "roadmap \(roadmap.title ?? "") from \(place.rawValue)\(also)"
+    case .folder(let asked): return "folder \(asked.name) from \(asked.place.rawValue)"
     }
   }
 

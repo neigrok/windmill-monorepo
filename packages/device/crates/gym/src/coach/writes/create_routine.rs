@@ -58,7 +58,7 @@ impl CreateRoutine {
             .with_value("position", position)
             .with_value("entries", PlanLines::written(routine.entries()));
         let told = ProgramDocument::routine(&routine).object();
-        Ok(CoachAnswer::new(told).with_write(CreatedKind::Routine, id, Draft::new().with(write)))
+        Ok(CoachAnswer::new(told).with_made(CreatedKind::Routine, id, Draft::new().with(write)))
     }
 
     fn is_the_same(made: &Routine, asked: &Routine) -> bool {

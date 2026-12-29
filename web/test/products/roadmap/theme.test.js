@@ -23,7 +23,7 @@ test('night scene theme carries the roadmap night contract', () => {
   assert.deepEqual(night.CONNECTOR, { inactive: '#2E2E32', active: '#7E7C77' });
   assert.equal(night.BARK, '#6E5D49');
   assert.equal(night.BARK_CREAM, '#D9C7A6');
-  assert.deepEqual(night.CHIP, { bg: '#F2F0EB', ink: '#0B0B0C' });
+  assert.deepEqual(night.CHIP, { bg: '#F2F0EB', ink: '#0B0B0C', arrow: '#A17822' });
   assert.deepEqual(Object.keys(night.NODE_COLORS), NODE_COLOR_NAMES);
   const baseRing = Object.fromEntries(NODE_COLOR_NAMES.map((k) => [k, [night.NODE_COLORS[k].base, night.NODE_COLORS[k].ring, night.NODE_COLORS[k].soft]]));
   assert.deepEqual(baseRing, {

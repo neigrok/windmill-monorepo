@@ -294,6 +294,8 @@ public struct RoadmapTree: Sendable {
   // The time of the newest engine stamp the device holds of it.
   public let stampedAt: Instant?
   public let parent: Parent?
+  // The folder its record is filed in, read for a root alone; `RoadmapAccount` says which folder a roadmap is in.
+  public let folder: String?
   // Nil while its tree scope holds no meta.
   public let meta: Metadata?
   let structure: Structure
@@ -305,13 +307,13 @@ public struct RoadmapTree: Sendable {
   let pointersByStep: ByText<Pointer>
 
   public init(id: String, present: Bool? = nil, read: Read? = nil, own: Bool? = nil, updatedAt: Instant? = nil, stampedAt: Instant? = nil,
-              parent: Parent? = nil, meta: Metadata?, nodes: [Step] = [], edges: [Edge] = [], kinds: [Kind] = [], marks: [Mark] = [],
+              parent: Parent? = nil, folder: String? = nil, meta: Metadata?, nodes: [Step] = [], edges: [Edge] = [], kinds: [Kind] = [], marks: [Mark] = [],
               pointers: [Pointer] = []) {
-    self.init(id: id, present: present, read: read, own: own, updatedAt: updatedAt, stampedAt: stampedAt, parent: parent, meta: meta,
+    self.init(id: id, present: present, read: read, own: own, updatedAt: updatedAt, stampedAt: stampedAt, parent: parent, folder: folder, meta: meta,
               structure: Structure(nodes: nodes, edges: edges, kinds: kinds), marks: marks, pointers: pointers)
   }
 
-  init(id: String, present: Bool?, read: Read?, own: Bool?, updatedAt: Instant?, stampedAt: Instant?, parent: Parent?, meta: Metadata?,
+  init(id: String, present: Bool?, read: Read?, own: Bool?, updatedAt: Instant?, stampedAt: Instant?, parent: Parent?, folder: String?, meta: Metadata?,
        structure: Structure, marks: [Mark], pointers: [Pointer]) {
     self.id = id
     self.present = present ?? true
@@ -320,6 +322,7 @@ public struct RoadmapTree: Sendable {
     self.updatedAt = updatedAt
     self.stampedAt = stampedAt
     self.parent = parent
+    self.folder = folder
     self.meta = meta
     self.structure = structure
     self.marks = marks.lastByKey(\.node)

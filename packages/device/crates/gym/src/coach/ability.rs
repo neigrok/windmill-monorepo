@@ -18,6 +18,8 @@ use crate::coach::refusal::Unanswered;
 use crate::coach::standing_gym::StandingGym;
 use crate::coach::writes::create_exercise::CreateExercise;
 use crate::coach::writes::create_routine::CreateRoutine;
+use crate::coach::writes::delete_note::DeleteNote;
+use crate::coach::writes::edit_note::EditNote;
 use crate::coach::writes::propose_routine::ProposeRoutine;
 use crate::coach::writes::propose_workout_change::ProposeWorkoutChange;
 use crate::coach::writes::save_note::SaveNote;
@@ -38,13 +40,15 @@ pub enum GymAbility {
     CreateRoutine,
     CreateExercise,
     SaveNote,
+    EditNote,
+    DeleteNote,
     ProposeRoutineChange,
     ProposeRoutineRemoval,
     ProposeWorkoutChange,
 }
 
 impl GymAbility {
-    pub fn all() -> [GymAbility; 16] {
+    pub fn all() -> [GymAbility; 18] {
         [
             GymAbility::ListRoutines,
             GymAbility::ListExercises,
@@ -59,6 +63,8 @@ impl GymAbility {
             GymAbility::CreateRoutine,
             GymAbility::CreateExercise,
             GymAbility::SaveNote,
+            GymAbility::EditNote,
+            GymAbility::DeleteNote,
             GymAbility::ProposeRoutineChange,
             GymAbility::ProposeRoutineRemoval,
             GymAbility::ProposeWorkoutChange,
@@ -80,13 +86,15 @@ impl GymAbility {
             GymAbility::CreateRoutine => "create_routine",
             GymAbility::CreateExercise => "create_exercise",
             GymAbility::SaveNote => "save_note",
+            GymAbility::EditNote => "edit_note",
+            GymAbility::DeleteNote => "delete_note",
             GymAbility::ProposeRoutineChange => "propose_routine_change",
             GymAbility::ProposeRoutineRemoval => "propose_routine_removal",
             GymAbility::ProposeWorkoutChange => "propose_workout_change",
         }
     }
 
-    // What it makes, under an id the turn gives and never the model. None of one that only reads.
+    // What it makes, under an id the turn gives and never the model. None of one that reads, or that changes what there is.
     pub fn creates(self) -> Option<CreatedKind> {
         match self {
             GymAbility::CreateRoutine => Some(CreatedKind::Routine),
@@ -105,7 +113,9 @@ impl GymAbility {
             | GymAbility::GetLastTimes
             | GymAbility::GetStats
             | GymAbility::ListNotes
-            | GymAbility::ListBodyweight => None,
+            | GymAbility::ListBodyweight
+            | GymAbility::EditNote
+            | GymAbility::DeleteNote => None,
         }
     }
 
@@ -131,6 +141,8 @@ impl GymAbility {
             GymAbility::CreateRoutine => CreateRoutine::new(input)?.answer(gym),
             GymAbility::CreateExercise => CreateExercise::new(input)?.answer(gym),
             GymAbility::SaveNote => SaveNote::new(input)?.answer(gym),
+            GymAbility::EditNote => EditNote::new(input)?.answer(gym),
+            GymAbility::DeleteNote => DeleteNote::new(input)?.answer(gym),
             GymAbility::ProposeRoutineChange => ProposeRoutine::change(input)?.answer(gym, app),
             GymAbility::ProposeRoutineRemoval => ProposeRoutine::removal(input)?.answer(gym, app),
             GymAbility::ProposeWorkoutChange => ProposeWorkoutChange::new(input)?.answer(gym),

@@ -2458,5 +2458,81 @@
         ]
       }
     }
+  },
+  {
+    "case": "the guide of the folder the roadmap is in comes first, named by its folder, before the roadmap's own",
+    "about": "t_000000000000000b",
+    "given": {
+      "trees": [
+        {
+          "id": "t_000000000000000b",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "folder": "f_0000000000000001",
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "Harbour Pickup",
+            "guide": "Ship every other Friday.",
+            "guideInherited": false,
+            "root": "t_000000000000000b",
+            "depth": 0,
+            "visibility": "private",
+            "reach": "private"
+          },
+          "nodes": [],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "born": null,
+          "name": "Windmill",
+          "guide": "Small steps, one owner each."
+        }
+      ]
+    },
+    "call": {
+      "name": "get_tree",
+      "input": {
+        "treeId": "t_000000000000000b"
+      }
+    },
+    "expect": {
+      "result": {
+        "tree": {
+          "title": "Harbour Pickup",
+          "counts": {
+            "total": 0,
+            "done": 0,
+            "available": 0,
+            "locked": 0,
+            "unknown": 0
+          },
+          "kinds": []
+        },
+        "guides": [
+          {
+            "folderId": "f_0000000000000001",
+            "title": "Windmill",
+            "text": "Small steps, one owner each.",
+            "yours": true
+          },
+          {
+            "treeId": "t_000000000000000b",
+            "title": "Harbour Pickup",
+            "text": "Ship every other Friday.",
+            "yours": true
+          }
+        ],
+        "steps": []
+      }
+    }
   }
 ]

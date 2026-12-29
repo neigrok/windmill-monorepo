@@ -1,6 +1,5 @@
 {
-  "journal.home.newBody": "Ce soir, trois lignes, ça suffit.",
-  "journal.home.newLink": "Commencer à écrire →",
-  "journal.home.writerBody": "Le curseur t’attend déjà.",
-  "journal.home.writerLink": "Ouvrir ton journal →"
+  "journal.home.start": "Commencer à écrire",
+  "journal.home.keep": "Continuer à écrire",
+  "journal.home.today": "La page d’aujourd’hui"
 }

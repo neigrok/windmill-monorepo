@@ -287,22 +287,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "copy"
-version = "0.0.0"
-dependencies = [
- "product_roadmap",
- "roadmap_binding",
- "serde_json",
- "sqlx",
- "storage",
- "sync_conformance",
- "sync_core",
- "sync_postgres",
- "sync_server",
- "tokio",
-]
-
-[[package]]
 name = "core-foundation"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2070,6 +2054,7 @@ dependencies = [
  "service_mcp",
  "service_process",
  "service_shell",
+ "service_web",
  "sha2",
  "sqlx",
  "storage",
@@ -2124,9 +2109,9 @@ dependencies = [
  "serde_json",
  "service_mcp",
  "service_process",
+ "service_web",
  "sha2",
  "sqlx",
- "subtle",
  "sync_core",
  "sync_http",
  "sync_postgres",
@@ -2135,6 +2120,20 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "service_web"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "serde",
+ "serde_json",
+ "service_process",
+ "sha2",
+ "subtle",
+ "sync_http",
+ "tracing",
 ]
 
 [[package]]

@@ -226,7 +226,7 @@ where
         let johns = match engine.write(&john).await {
             Ok(_) => "opens".to_string(),
             Err(OpenError::Erased) => "refused as erased".to_string(),
-            Err(error @ (OpenError::Fenced | OpenError::Store(_))) => error.to_string(),
+            Err(error @ OpenError::Store(_)) => error.to_string(),
         };
         let renamed = match engine.put_account(&john, "Johnny Doe", NameOrder::ZERO).await {
             Ok(_) => "renamed".to_string(),
@@ -424,7 +424,7 @@ async fn an_erasure_broken_at_any_statement_fails_and_the_next_call_finishes_it(
         let registry = Arc::new(load_probe_registry().unwrap());
         let stores = InPostgres::new(&options, registry).await.unwrap();
 
-        let every = ["1..=89: failed"];
+        let every = ["1..=88: failed"];
         assert_eq!(endings(&stores, Break::Failed("40P01")).await, every);
         assert_eq!(endings(&stores, Break::Failed("XX000")).await, every);
         assert_eq!(endings(&stores, Break::Lost).await, every);

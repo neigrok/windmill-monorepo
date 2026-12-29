@@ -259,6 +259,8 @@ private fun shownAbility(held: GymAbility): Ability = when (held) {
     GymAbility.CREATE_ROUTINE -> Ability.MakeRoutine
     GymAbility.CREATE_EXERCISE -> Ability.MakeMovement
     GymAbility.SAVE_NOTE -> Ability.SaveNote
+    GymAbility.EDIT_NOTE -> Ability.EditNote
+    GymAbility.DELETE_NOTE -> Ability.DeleteNote
     GymAbility.PROPOSE_ROUTINE_CHANGE -> Ability.ProposeRoutineChange
     GymAbility.PROPOSE_ROUTINE_REMOVAL -> Ability.ProposeRoutineRemoval
     GymAbility.PROPOSE_WORKOUT_CHANGE -> Ability.ProposeWorkoutChange

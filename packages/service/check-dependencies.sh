@@ -18,13 +18,16 @@ service_process -> sync_core
 service_process -> sync_server
 service_shell -> service_mcp
 service_shell -> service_process
+service_shell -> service_web
 service_shell -> sync_core
 service_shell -> sync_server
 service_shell -> sync_postgres
-service_shell -> sync_http'
+service_shell -> sync_http
+service_web -> service_process
+service_web -> sync_http'
 
-# Crates outside both packages that service_mcp, the protocol alone, and service_process, what any process of ours has
-# around it, may depend on. Each addition is a reviewed decision. service_shell, which joins them all, has no such list.
+# Crates outside both packages that service_mcp, the protocol alone, service_process, what any process of ours has around
+# it, and service_web, what stands before any service's routes, may depend on. Each addition is a reviewed decision. service_shell, which joins them all, has no such list.
 OUTSIDE_ALLOWED_EDGES='service_mcp -> serde
 service_mcp -> serde_json
 service_mcp -> tracing
@@ -34,7 +37,13 @@ service_process -> sentry
 service_process -> tokio
 service_process -> tracing
 service_process -> tracing-subscriber
-service_process -> url'
+service_process -> url
+service_web -> axum
+service_web -> serde
+service_web -> serde_json
+service_web -> sha2
+service_web -> subtle
+service_web -> tracing'
 
 # The products served over the package, none of which its sources name.
 PRODUCTS='roadmap|gym|journal'
@@ -46,8 +55,8 @@ COMMENT_RULES='../sync/check-comments.awk'
 cd "$(dirname "${BASH_SOURCE[0]}")"
 metadata="$(cargo metadata --format-version 1 --no-deps)"
 
-if ! jq -e '[.packages[].name] | contains(["service_mcp", "service_process"])' <<<"$metadata" >/dev/null; then
-  echo "check-dependencies.sh: the workspace lacks service_mcp or service_process, so its rule checks nothing" >&2
+if ! jq -e '[.packages[].name] | contains(["service_mcp", "service_process", "service_web"])' <<<"$metadata" >/dev/null; then
+  echo "check-dependencies.sh: the workspace lacks service_mcp, service_process or service_web, so its rule checks nothing" >&2
   exit 1
 fi
 

@@ -14,27 +14,12 @@
 /* ---- tonight's page, the line before it and an echo under it ---- */
 .jnWindow { padding: 40px 48px; }
 .jnWindow-page { width: 600px; }
-.jnWindow-stamp { display: flex; align-items: center; gap: 10px; font-family: var(--font-text); font-variant-numeric: tabular-nums; font-size: 11px; line-height: 14px;
+.jnWindow-stamp { font-family: var(--font-text); font-variant-numeric: tabular-nums; font-size: 11px; line-height: 14px;
                   letter-spacing: .06em; text-transform: uppercase; color: var(--text-secondary); }
-.jnWindow-stamp i { width: 9px; height: 9px; border-radius: 50%; background: var(--color-brand); }
 .jnWindow-earlier { margin-top: 18px; font-size: 16px; line-height: 28px; color: var(--text-secondary); }
 .jnWindow-tonight { margin-top: 14px; font-size: 16px; line-height: 28px; }
-.jnWindow-echo { margin-top: 20px; padding: 15px 17px; border: 1px solid var(--border-subtle); border-radius: var(--radius-surface); background: var(--surface-card);
-                 font-size: 14.5px; line-height: 23px; color: var(--text-secondary); transition: border-color var(--duration-glow) linear; }
-/* The echo's edge kindles while the picture is pointed at, as the margin's seam does. */
-[data-pointed] .jnWindow-echo { border-color: color-mix(in srgb, var(--color-brand) 26%, transparent);
-                                transition: border-color calc(var(--duration-glow) / 2) var(--ease-glow); }
-/* Without hover the edge plays its light once as the picture's beat, as the brand root's seam does. */
-@keyframes jn-edge-light {
-  0% { border-color: var(--border-subtle); animation-timing-function: var(--ease-glow); }
-  20% { border-color: color-mix(in srgb, var(--color-brand) 26%, transparent); }
-  60% { border-color: color-mix(in srgb, var(--color-brand) 26%, transparent); animation-timing-function: linear; }
-  100% { border-color: var(--border-subtle); }
-}
-@media (hover: none) {
-  [data-beat] .jnWindow-echo { animation: jn-edge-light calc(var(--duration-glow) * 2.5) linear; }
-}
-.jnWindow-date { margin-top: 9px; font-family: var(--font-text); font-variant-numeric: tabular-nums; font-size: 11px; line-height: 14px; color: var(--color-brand); }
+.jnWindow-echo { margin-top: 24px; font-size: 15.5px; line-height: 28px; color: var(--lamp-200); }
+.jnWindow-date { margin-bottom: 4px; font-family: var(--font-text); font-variant-numeric: tabular-nums; font-size: 11px; line-height: 14px; color: var(--color-brand); }
 .jnWindow[data-stage="narrow"] { padding: 24px 16px; }
 .jnWindow[data-stage="narrow"] .jnWindow-page { width: 318px; }
 
@@ -76,20 +61,15 @@
 .jnYear p { font-family: var(--font-text); font-variant-numeric: tabular-nums; font-size: 9px; }
 .jnYear i::before { content: ""; position: absolute; inset: calc((100% - 1lh) / 2 - 4.5px) -2.5px; }
 .jnYear i:not([class])::before { inset: calc((100% - 1lh) / 2 - 4.5px) -3.5px; }
-.jnYear i.is-lamp2 { border: none; background: var(--lamp-200); }
-.jnYear i.is-lamp4 { border: none; background: var(--lamp-400); }
-.jnYear i.is-lamp5 { border: none; background: var(--lamp-500); }
-.jnYear i.is-lamp6 { border: none; background: var(--lamp-600); }
+.jnYear i.is-written { border: none; background: color-mix(in srgb, var(--color-brand) 55%, transparent); }
 .jnScene-legend { margin-top: 14px; font-size: 11px; line-height: 16px; color: var(--text-tertiary); }
 [data-pointed] .jnYear i:hover { box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 60%, transparent); }
 @media (prefers-reduced-motion: no-preference) {
   [data-pointed] .jnYear i:hover { scale: 1.25; }
 }
 
-/* Reduced motion keeps the echo's light, the hit's wash and a day's ring at their own times; the caret stays solid. */
+/* Reduced motion keeps the hit's wash and a day's ring at their own times; the caret stays solid. */
 @media (prefers-reduced-motion: reduce) {
-  .jnWindow-echo { transition-duration: var(--duration-glow) !important; }
-  [data-pointed] .jnWindow-echo { transition-duration: calc(var(--duration-glow) / 2) !important; }
   .jnSearch li.is-hit::before { transition-duration: 140ms !important; }
   .jnYear i { transition-duration: 120ms !important; }
 }

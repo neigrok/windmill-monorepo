@@ -13,10 +13,10 @@ export function toastSeat(toast, { canvasView, stepOpen }) {
   return stepOpen ? 'room' : 'board';
 }
 
-// The room's one toast slot. A toast's hold starts when it is first shown; a newer one replaces it. A toast that
-// `waits`, as Coach's do, never replaces one that `holdsDelete`, whose leaving early would end the delete's Undo: it
-// stands once that one has left by itself, by its Undo or by a dismissal, and goes unshown where a newer toast took the
-// slot first.
+// The room's one toast slot. A toast's hold starts when it is first shown, and one held for `Infinity` stands until it is
+// ended (`endToastIf`); a newer one replaces it. A toast that `waits`, as Coach's do, never replaces one that
+// `holdsDelete`, whose leaving early would end the delete's Undo: it stands once every such one has left by itself, by its
+// Undo or by a dismissal, and goes unshown where any other toast took the slot first.
 export function useRoadmapToast() {
   const timersRef = useRef([]);
   const keyRef = useRef(0);
@@ -30,8 +30,10 @@ export function useRoadmapToast() {
   }, []);
 
   const showToast = useCallback((message, options = {}) => {
-    waitingRef.current?.options.onLeave?.('replaced');
-    waitingRef.current = null;
+    if (!options.holdsDelete) {
+      waitingRef.current?.options.onLeave?.('replaced');
+      waitingRef.current = null;
+    }
     if (options.waits && liveToastRef.current?.holdsDelete) {
       waitingRef.current = { message, options };
       return;
@@ -55,20 +57,28 @@ export function useRoadmapToast() {
     showToast(waiting.message, waiting.options);
   }, [showToast]);
 
+  // A toast's time has come: the one that waited takes its place, or it fades.
+  const endToast = useCallback((current) => {
+    if (liveToastRef.current !== current) return;
+    current.onLeave?.('timer');
+    if (liveToastRef.current !== current) return; // leaving said something of its own, and what it says stands
+    liveToastRef.current = null;
+    if (waitingRef.current !== null) return showWaiting();
+    setToast((shown) => (shown?.key === current.key ? { ...shown, leaving: true } : shown));
+    timersRef.current.push(setTimeout(() => setToast((shown) => (shown?.key === current.key ? null : shown)), LEAVE_MS));
+  }, [showWaiting]);
+
+  const endToastIf = useCallback((ends) => {
+    if (liveToastRef.current && ends(liveToastRef.current)) endToast(liveToastRef.current);
+  }, [endToast]);
+
   const toastShown = useCallback((key) => {
     const current = liveToastRef.current;
     if (!current || current.key !== key || current.started) return;
     current.started = true;
-    timersRef.current.push(setTimeout(() => {
-      if (liveToastRef.current !== current) return;
-      current.onLeave?.('timer');
-      if (liveToastRef.current !== current) return; // leaving said something of its own, and what it says stands
-      liveToastRef.current = null;
-      if (waitingRef.current !== null) return showWaiting();
-      setToast((shown) => (shown?.key === key ? { ...shown, leaving: true } : shown));
-      timersRef.current.push(setTimeout(() => setToast((shown) => (shown?.key === key ? null : shown)), LEAVE_MS));
-    }, current.holdMs));
-  }, [showWaiting]);
+    if (current.holdMs === Infinity) return;
+    timersRef.current.push(setTimeout(() => endToast(current), current.holdMs));
+  }, [endToast]);
 
   const dismissToast = useCallback((via = 'replaced') => {
     liveToastRef.current?.onLeave?.(via);
@@ -90,5 +100,5 @@ export function useRoadmapToast() {
   }, [dismissToast]);
 
   useEffect(() => clearTimers, [clearTimers]);
-  return { toast, showToast, toastShown, dismissToast, dismissToastIf, runToastAction };
+  return { toast, showToast, toastShown, dismissToast, dismissToastIf, endToastIf, runToastAction };
 }

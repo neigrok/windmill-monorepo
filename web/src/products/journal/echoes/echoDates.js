@@ -23,26 +23,24 @@ function parts(iso) {
   return { year, month, day };
 }
 
-// FRI 29 AUG — the canvas day row, the margin's stamp naming the page the panel describes, and a search
-// hit's date. They are the same glyph run on purpose: the reader matches the panel to the canvas by
-// shape before reading either, so this format has one grammar. Today is not special here —
-// the stamp is a COPY of the row it points at, never `TONIGHT`, which is a destination and not a mirror.
+// FRI 29 AUG — the canvas day row and a search hit's date.
 export function stampWeekday(iso) {
   const { year, month, day } = parts(iso);
   const spelled = named(year, month, day);
   return t('journal.date.stampWeekday', { weekday: spelled.weekday, day: spelled.day, month: spelled.month });
 }
 
-// "14 MAR" / "2026" — the two lines of the ink's margin column.
-export function stampStacked(iso) {
+// 14 MAR — the day a passage came from, with its distance beside it.
+export function stampDay(iso) {
   const { year, month, day } = parts(iso);
   const spelled = named(year, month, day);
-  return { head: t('journal.date.stampDay', { day: spelled.day, month: spelled.month }), year: String(year) };
+  return t('journal.date.stampDay', { day: spelled.day, month: spelled.month });
 }
 
-// 02 NOV 25 — the run of other dates, where the column is narrow.
-export function stampCompact(iso) {
+// 14 MAR, or 02 NOV 25 where the year is not the page's — the run of other dates, which carries no distance.
+export function stampBeside(iso, pageDay) {
   const { year, month, day } = parts(iso);
+  if (year === parts(pageDay).year) return stampDay(iso);
   const spelled = named(year, month, day);
   return t('journal.date.stampCompact', { day: spelled.day, month: spelled.month, year: String(year).slice(-2) });
 }
@@ -75,7 +73,7 @@ function weeksApart(olderIso, newerIso) {
   return Math.max(1, Math.round(days / 7));
 }
 
-// The third line of the ink's margin column: 5 MO, then 1 Y 2 once a year is in it. Nine characters max.
+// Beside a passage's day: 5 MO, then 1 Y 2 once a year is in it. Nine characters max.
 export function distanceStamp(matchDay, triggerDay) {
   const months = monthsApart(matchDay, triggerDay);
   if (!months) return t('journal.date.weeks', { weeks: weeksApart(matchDay, triggerDay) });

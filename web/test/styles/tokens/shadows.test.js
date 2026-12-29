@@ -20,9 +20,10 @@ test('light shared and static focus rings have a canvas gap and terracotta-500 e
   ]);
 });
 
-test('journal-dark and both gym focus rings retain their product values', () => {
+test('journal and gym ring a focus in their own light, at both hours', () => {
   assert.deepEqual(focusValues('../../../src/styles/tokens/palettes.css'), [
-    '--focus-ring: 0 0 0 4px rgba(227, 179, 65, 0.4);',
+    '--focus-ring: 0 0 0 2px var(--surface-canvas), 0 0 0 4px var(--lamp-600);',
+    '--focus-ring: 0 0 0 4px rgba(224, 185, 114, 0.4);',
   ]);
   assert.deepEqual(focusValues('../../../src/products/gym/gymTokens.css'), [
     '--focus-ring: 0 0 0 4px rgba(95, 205, 180, 0.4);',

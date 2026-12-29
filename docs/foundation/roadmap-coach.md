@@ -318,7 +318,8 @@ step comes with, and `id` comes always; a call without `fields` is given a step'
   counts of the steps it owns. `guides` come next, each `{treeId, title, text, yours}`, as the server's
   `get_tree` gives them to an outside assistant: on a roadmap the person owns, the guides of their
   roadmaps above it and then its own, farthest first and at most eight, and on one they only read, its own
-  alone, which is never theirs. A roadmap whose steps do not fit the first page answers `tree` and
+  alone, which is never theirs. Before the eight stands the guide of the folder a roadmap of the person's is
+  in, `{folderId, title, text, yours}`, its `title` the folder's name. A roadmap whose steps do not fit the first page answers `tree` and
   `guides` there alone (§5.2, rule 6). Each step comes after every step
   it follows; of the steps that can come next, the one first in the room's order (`ord`, then birth,
   then id) comes first. A step on a loop, or after one, comes last, in id byte order.
@@ -378,7 +379,7 @@ carries every list of its read, each with the entries that fall on it, and the f
    none of it does; each later part carries the rest of the long fields that go on there. The long
    fields are a step's `description`, `links`, `prerequisites` and `subtasks`, a guide's `text`
    and a row's `frontier`, filled in key order; no other object of a read can pass a page. A later
-   part of a step or a row carries its `id`, and one of a guide its `treeId`.
+   part of a step or a row carries its `id`, and one of a guide its `treeId` or `folderId`.
    Every part carries `part`, from 1, and `parts`, their number, and a reader joins the parts' texts
    and lists in order.
 4. `nextCursor` is `<index>.<part>.<digest>`: the position, from 0, of the object the next page

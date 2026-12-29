@@ -73,14 +73,14 @@ test('the instrument tokens are the front page\'s, resolved off the family ramp 
   };
   assert.deepEqual(instrumentTokens(token('looks.css'), token('colors.css')), {
     day: {
-      '--look-ground': '#F9F5EB', '--look-panel': '#FDFBF5',
+      '--look-ground': '#F9F5EB', '--look-panel': '#FDFBF6',
       '--look-ink-1': '#211B13', '--look-ink-2': '#5C5246', '--look-ink-3': '#766C5E',
       '--look-accent': '#BC6C42', '--look-pill': '#9D5330', '--look-pill-ink': '#FFFFFF', ...lines,
     },
     night: {
-      '--look-ground': '#0B0B0C', '--look-panel': '#111112',
-      '--look-ink-1': '#F2F0EB', '--look-ink-2': '#B4B2AC', '--look-ink-3': '#86847E',
-      '--look-accent': '#D98B5F', '--look-pill': '#D98B5F', '--look-pill-ink': '#1B1408', ...lines,
+      '--look-ground': '#0B0B0C', '--look-panel': '#121213',
+      '--look-ink-1': '#F2F0EB', '--look-ink-2': '#B4B2AC', '--look-ink-3': '#8B8984',
+      '--look-accent': '#D08A5E', '--look-pill': '#D08A5E', '--look-pill-ink': '#1B1408', ...lines,
     },
   });
 });
@@ -117,8 +117,8 @@ test('/instrument.css holds the day tokens, only what night changes, then the lo
   staticPageAssets().generateBundle.call({ emitFile: ({ fileName, source }) => emitted.set(fileName, source) });
   const sheet = emitted.get('instrument.css');
   assert.equal(/\[data-look="instrument"\]\[data-theme="dark"\] \{\n([^}]*)\}/.exec(sheet)[1], [
-    '  --look-ground: #0B0B0C;', '  --look-panel: #111112;', '  --look-ink-1: #F2F0EB;', '  --look-ink-2: #B4B2AC;',
-    '  --look-ink-3: #86847E;', '  --look-accent: #D98B5F;', '  --look-pill: #D98B5F;', '  --look-pill-ink: #1B1408;', '',
+    '  --look-ground: #0B0B0C;', '  --look-panel: #121213;', '  --look-ink-1: #F2F0EB;', '  --look-ink-2: #B4B2AC;',
+    '  --look-ink-3: #8B8984;', '  --look-accent: #D08A5E;', '  --look-pill: #D08A5E;', '  --look-pill-ink: #1B1408;', '',
   ].join('\n'));
   assert.ok(sheet.endsWith(readFileSync(new URL('../../scripts/staticInstrument.css', import.meta.url), 'utf8')));
   assert.ok(sheet.indexOf('[data-look="instrument"] {') < sheet.indexOf('/* The instrument look\'s chrome'));

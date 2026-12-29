@@ -2000,7 +2000,7 @@
     },
     {
       "name": "list_notes",
-      "description": "The lifter's standing instructions to you: how to talk to them, goals, limits, the programme they run. Read them before you advise on, plan or change their training, and follow them; the top note wins where two disagree. There are at most ten, each a title of up to 60 characters and a body of up to 500 bytes. A set's `note` is about that set and is not one of these.",
+      "description": "The lifter's standing instructions to you: how to talk to them, goals, limits, the programme they run. Read them before you advise on, plan or change their training, and follow them; the top note wins where two disagree. There are at most ten, each a title of up to 60 characters and a body of up to 500 bytes. A set's `note` is about that set and is not one of these. `id` is what edit_note and delete_note take.",
       "input": {
         "additionalProperties": false,
         "properties": {},
@@ -2015,6 +2015,9 @@
             "items": {
               "type": "object",
               "properties": {
+                "id": {
+                  "type": "string"
+                },
                 "position": {
                   "type": "integer"
                 },
@@ -2026,6 +2029,7 @@
                 }
               },
               "required": [
+                "id",
                 "position",
                 "title",
                 "body"
@@ -2422,7 +2426,7 @@
     },
     {
       "name": "save_note",
-      "description": "Save one useful new thing the lifter told you, for later coaching. Read list_notes first and do not repeat it. It goes to the bottom and changes no other note; there can be at most ten. An exact copy answers with the note that is there. A resend answers with the note as it now stands and never brings back one the lifter deleted: report only what the receipt says.",
+      "description": "Save one useful new thing the lifter told you, for later coaching. Read list_notes first and do not repeat it: a note there that is out of date is changed with edit_note. It goes to the bottom and changes no other note; there can be at most ten. An exact copy answers with the note that is there. A resend answers with the note as it now stands and never brings back one the lifter deleted: report only what the receipt says.",
       "input": {
         "additionalProperties": false,
         "properties": {
@@ -2490,6 +2494,61 @@
       "strict": false,
       "phrase": "saved a note",
       "ui": "Notes, new note"
+    },
+    {
+      "name": "edit_note",
+      "description": "Change what one of the lifter's notes says, when something it holds is no longer so or when they ask. Read list_notes first. `title` and `body` each replace the whole text: send all of it, what is still true included, and OMIT the one you leave alone. The note keeps its place. It lands at once: tell the lifter what it says now.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "From list_notes."
+          },
+          "title": {
+            "type": "string",
+            "description": "The whole new title, at most 60 characters."
+          },
+          "body": {
+            "type": "string",
+            "description": "The whole new body, in the lifter's own words, at most 500 UTF-8 bytes."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "position",
+          "title",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "class": "change",
+      "agent": "runs",
+      "seats": "bound",
+      "strict": false,
+      "phrase": "edited a note",
+      "ui": "Notes"
     },
     {
       "name": "share_session",
@@ -2596,7 +2655,7 @@
     },
     {
       "name": "propose_routine_change",
-      "description": "Propose a change to a day of the program that already stands. THIS CHANGES NOTHING: the lifter sees the difference, and the routine stays as it is until they tap Apply. Nothing on this connection can do that for them. Tell them so, and that a proposal is waiting. Read the routine with list_routines, change what you mean to, and send the WHOLE document, each line without its `position`: a line you leave out is a line you propose to REMOVE. To move one set of a ramp, send the ramp with that one item changed. It replaces your own proposal waiting on that routine. It cannot reach a logged set, a finished workout's plan or the day's place in the week.",
+      "description": "Propose a change to a day of the program that already stands. THIS CHANGES NOTHING: the lifter sees the difference, and the routine stays as it is until they tap Apply. Nothing on this connection can do that for them. Tell them so, and that a proposal is waiting. Read the routine with list_routines, change what you mean to, and send the WHOLE day in `entries`: every line it holds now, the ones you leave alone too, each without its `position`. What you send becomes the day, so the changed line alone would drop all the others. Name in `removes` each movement you take out, and no other: a line you leave out and do not name there is refused. To move one set of a ramp, send the ramp with that one item changed. It replaces your own proposal waiting on that routine. It cannot reach a logged set, a finished workout's plan or the day's place in the week.",
       "input": {
         "additionalProperties": false,
         "properties": {
@@ -2653,6 +2712,13 @@
               "null"
             ]
           },
+          "removes": {
+            "description": "The exerciseId of each movement the day holds now and `entries` leaves out, one you swap for another included. Empty when you take none out.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "routineId": {
             "description": "From list_routines.",
             "type": "string"
@@ -2669,6 +2735,7 @@
           "id",
           "routineId",
           "entries",
+          "removes",
           "name",
           "summary"
         ],
@@ -3089,7 +3156,7 @@
     },
     {
       "name": "propose_workout_change",
-      "description": "Propose a change to the workout the lifter is doing RIGHT NOW. THIS CHANGES NOTHING: they see the difference, and the workout keeps its plan until they tap Apply. Nothing on this connection can do that for them. Tell them so, and that a change is waiting. Read the plan with get_session, change what you mean to, and send the WHOLE plan: an entry you leave out is a movement you propose to take OUT. A movement with a logged set keeps its plan: send its entries exactly as get_session shows them, or the proposal is refused. You may change movements with nothing logged and add others. It replaces your own proposal waiting on this workout. For next time, use propose_routine_change.",
+      "description": "Propose a change to the workout the lifter is doing RIGHT NOW. THIS CHANGES NOTHING: they see the difference, and the workout keeps its plan until they tap Apply. Nothing on this connection can do that for them. Tell them so, and that a change is waiting. Read the plan with get_session, change what you mean to, and send the WHOLE plan in `entries`: every entry it holds now, the ones you leave alone too. Name in `removes` each movement you take out, and no other: an entry you leave out and do not name there is refused. A movement with a logged set keeps its plan: send its entries exactly as get_session shows them, or the proposal is refused. You may change movements with nothing logged and add others. It replaces your own proposal waiting on this workout. For next time, use propose_routine_change.",
       "input": {
         "additionalProperties": false,
         "properties": {
@@ -3139,6 +3206,13 @@
             "description": "Yours to mint, `prop_` and hex. A resend keeps it; another document needs a new one.",
             "type": "string"
           },
+          "removes": {
+            "description": "The exerciseId of each movement the plan holds now and `entries` leaves out, one you swap for another included. Empty when you take none out.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "sessionId": {
             "description": "The open workout's id.",
             "type": "string"
@@ -3155,6 +3229,7 @@
           "id",
           "sessionId",
           "entries",
+          "removes",
           "summary"
         ],
         "type": "object"
@@ -3368,6 +3443,46 @@
       "strict": false,
       "phrase": "ended a workout link",
       "ui": "Share"
+    },
+    {
+      "name": "delete_note",
+      "description": "Delete one of the lifter's notes, only when they ask for it or agree to it. Read list_notes first. It is gone at once and for good: tell the lifter which one went.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "From list_notes."
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean",
+            "const": true
+          },
+          "noteId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deleted",
+          "noteId"
+        ],
+        "additionalProperties": false
+      },
+      "class": "remove",
+      "agent": "runs",
+      "seats": "bound",
+      "strict": false,
+      "phrase": "deleted a note",
+      "ui": "Notes"
     },
     {
       "name": "start_session",
@@ -4348,60 +4463,6 @@
       "ui": "movement editor"
     },
     {
-      "name": "edit_note",
-      "declared": false,
-      "description": "Change a note's title or body.",
-      "input": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "The note's id."
-          },
-          "title": {
-            "type": "string"
-          },
-          "body": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "additionalProperties": false
-      },
-      "result": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "position": {
-            "type": "integer"
-          },
-          "title": {
-            "type": "string"
-          },
-          "body": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "position",
-          "title",
-          "body"
-        ],
-        "additionalProperties": false
-      },
-      "class": "change",
-      "agent": "withheld",
-      "seats": "any",
-      "strict": false,
-      "phrase": "edited a note",
-      "ui": "Notes"
-    },
-    {
       "name": "reorder_notes",
       "declared": false,
       "description": "Move one note to sit below another, or to the top.",
@@ -4616,47 +4677,6 @@
       "strict": false,
       "phrase": "discarded a workout",
       "ui": "Discard"
-    },
-    {
-      "name": "delete_note",
-      "declared": false,
-      "description": "Delete one note.",
-      "input": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "The note's id."
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "additionalProperties": false
-      },
-      "result": {
-        "type": "object",
-        "properties": {
-          "deleted": {
-            "type": "boolean",
-            "const": true
-          },
-          "noteId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "deleted",
-          "noteId"
-        ],
-        "additionalProperties": false
-      },
-      "class": "remove",
-      "agent": "withheld",
-      "seats": "any",
-      "strict": false,
-      "phrase": "deleted a note",
-      "ui": "Notes"
     },
     {
       "name": "delete_bodyweight",

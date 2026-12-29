@@ -132,10 +132,10 @@ const LANDINGS = PRODUCTS.flatMap((product) => {
   return [page, ...importsOf(page).filter(({ dynamic }) => dynamic).map(({ specifier }) => targetOf(page, specifier))];
 });
 const LANDING_LOADED = new Set([...entryLoaded(LANDINGS)].filter((file) => !ENTRY_LOADED.has(file)));
-// The app's chrome and home: the /app chrome App.jsx loads lazily and each product's home card. The settings page:
+// The app's chrome and home: the /app chrome App.jsx loads lazily and each product's row on Home. The settings page:
 // the page App.jsx loads lazily and each product's settings sections. A door names where its route table keeps them.
 const DOORS = {
-  app: [[path.join(SRC, 'shell', 'App.jsx'), /^\.\/chrome\//], ...PRODUCTS.map((product) => [path.join(PRODUCTS_DIR, product.id, 'routes.js'), /^\.\/HomeCard\.jsx$/])],
+  app: [[path.join(SRC, 'shell', 'App.jsx'), /^\.\/chrome\//], ...PRODUCTS.map((product) => [path.join(PRODUCTS_DIR, product.id, 'routes.js'), /^\.\/HomeRow\.jsx$/])],
   settings: [[path.join(SRC, 'shell', 'App.jsx'), /^\.\/settings\//], ...PRODUCTS.map((product) => [path.join(PRODUCTS_DIR, product.id, 'routes.js'), /^\.\/settings\//])],
 };
 const doorRoots = (doors) => doors.map(([file, door]) => importsOf(file).filter(({ specifier, dynamic }) => dynamic && door.test(specifier)).map(({ specifier }) => targetOf(file, specifier)));
@@ -268,9 +268,9 @@ test('every product answers its landing on one pathname — shell.landingHref is
   assert.deepEqual(landingDrift, []);
 });
 
-// The brand root composes a row among the three tools and a section off `landing.root` alone, for the
+// The brand root composes a field of its land and a section off `landing.root` alone, for the
 // products that are OPEN. A product still holding itself shut brings neither, and keeps only its place in
-// the header and the footer. ShellHome reads `landing.tagline` for it instead.
+// the header and the footer.
 //
 // A picture is either a lazy exotic (what every product declares today) or a plain function component.
 const isComponent = (value) => typeof value === 'function'
@@ -286,8 +286,8 @@ function rootSeamGaps(product) {
   if (!root) return ['landing.root'];
   const features = Array.isArray(root.features) ? root.features : [];
   return [
+    ...(isText(root.verb) ? [] : ['root.verb']),
     ...(isText(root.kind) ? [] : ['root.kind']),
-    ...(isText(root.line) ? [] : ['root.line']),
     ...(isText(root.link?.href) ? [] : ['root.link.href']),
     ...(isText(root.link?.label) ? [] : ['root.link.label']),
     ...(['room', 'landing'].includes(root.link?.to) ? [] : ['root.link.to (room or landing)']),
@@ -308,24 +308,21 @@ const rootSeamMissing = OPEN
   .filter(([, gaps]) => gaps.length > 0)
   .map(([p, gaps]) => `product "${p.id}" leaves the brand root short of ${gaps.join(', ')} — BrandLanding destructures landing.root as it composes, so the gap throws through render and the whole front door goes blank`);
 
-test('every open product brings the words and the picture its row and section on the brand root are made of', () => {
+test('every open product brings the words and the picture its field and section on the brand root are made of', () => {
   assert.deepEqual(rootSeamMissing, []);
 });
 
 const BRAND_LANDING = fs.readFileSync(path.join(SRC, 'shell', 'marketing', 'BrandLanding.jsx'), 'utf8');
 
-test('the brand root composes a row and a section for the open products only', () => {
+test('the brand root composes a field and a section for the open products only', () => {
   assert.match(BRAND_LANDING, /const open = PRODUCTS\.filter\(\(product\) => product\.shell\.status === 'open'\);/);
-  assert.equal((BRAND_LANDING.match(/open\.map\(/g) ?? []).length, 2, 'the tools and the sections are not both composed off the open products');
-  assert.equal(BRAND_LANDING.includes('PRODUCTS.map('), false, 'a row or a section is still composed off every product, open or shut');
+  assert.match(BRAND_LANDING, /<FrontLand products=\{open\} \/>/, 'the land is not composed off the open products');
+  assert.match(BRAND_LANDING, /\{open\.map\(/, 'the sections are not composed off the open products');
+  assert.equal(BRAND_LANDING.includes('PRODUCTS.map('), false, 'a field or a section is still composed off every product, open or shut');
 });
 
-const taglineMissing = PRODUCTS
-  .filter((p) => !isText(p.landing?.tagline))
-  .map((p) => `product "${p.id}" declares no landing.tagline — ShellHome names a pre-open product by it`);
-
-test('every product brings a tagline', () => {
-  assert.deepEqual(taglineMissing, []);
+test('every open product brings its row on Home', () => {
+  assert.deepEqual(OPEN.filter((product) => !isComponent(product.shell.HomeRow)).map((product) => product.id), []);
 });
 
 // The device hand-off seam (audit JOURNAL-1 / WEB-4). The shell owns the MOMENT an account is
@@ -397,9 +394,9 @@ const SHELL = fs.readFileSync(path.resolve(SRC, '..', 'index.html'), 'utf8');
 const ROOT_HEAD = LANDING_HEADS.find((head) => head.path === '/');
 
 test('the front page says its one <h1> above everything it composes', () => {
-  assert.match(BRAND_LANDING, /<h1 className="front-heading">\{t\('shell\.landingHead\.heading', \{ break: <br \/> \}\)\}<\/h1>/);
+  assert.match(BRAND_LANDING, /<h1 className="front-heading">\{t\('shell\.landingHead\.heading'\)\}<\/h1>/);
   assert.equal((BRAND_LANDING.match(/<h1[ >]/g) ?? []).length, 1, 'the page draws more than one <h1>');
-  assert.ok(BRAND_LANDING.indexOf('<h1 ') < BRAND_LANDING.indexOf('{open.map('), 'a tool or a section is composed above the heading');
+  assert.ok(BRAND_LANDING.indexOf('<h1 ') < BRAND_LANDING.indexOf('<FrontLand '), 'the land or a section is composed above the heading');
 });
 
 test('the brand root says one title and one description everywhere, and marks up no FAQ', () => {

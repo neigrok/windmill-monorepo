@@ -42,7 +42,6 @@
   "shell.closeAccount.twice": "Fermer ton compte, ça résilie pas Windmill One. {first} et {second} te prélèvent tant que t’as pas résilié chez les deux.",
   "shell.closeAccount.unknown": "Fermer ton compte, ça résilie pas les abonnements. Si t’as Windmill One, résilie-le chez {store}.",
   "shell.common.checking": "On vérifie…",
-  "shell.common.retry": "Réessayer",
   "shell.common.revoke": "Couper l’accès",
   "shell.common.revoking": "Ça coupe…",
   "shell.connect.copied": "C’est copié",

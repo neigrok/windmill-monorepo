@@ -132,6 +132,9 @@ struct RoomColors {
   static let destructive = Color.red
   // How much of a filled control shows while it cannot be tapped.
   static let disabled = 0.4
+  // A key that a room draws itself in a bar: the bar dims only its own keys while they cannot be tapped, and the system's
+  // tertiary label stands nearest to them.
+  static func barKey(enabled: Bool) -> HierarchicalShapeStyle { enabled ? .primary : .tertiary }
   // What the system must find drawn and no eye should see: the source of a zoom laid under the button it starts from.
   static let unseen = Color.primary.opacity(0.01)
 }

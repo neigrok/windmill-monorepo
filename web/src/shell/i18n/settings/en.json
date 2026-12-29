@@ -42,7 +42,6 @@
   "shell.closeAccount.twice": "Closing your account doesn’t cancel Windmill One. {first} and {second} keep charging until you cancel with each.",
   "shell.closeAccount.unknown": "Closing your account doesn’t cancel a subscription. If you have Windmill One, cancel it with {store}.",
   "shell.common.checking": "Checking…",
-  "shell.common.retry": "Retry",
   "shell.common.revoke": "Revoke",
   "shell.common.revoking": "Revoking…",
   "shell.connect.copied": "Copied",

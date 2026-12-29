@@ -15,7 +15,7 @@ const fixture = `
   import { SyncReplicasContext } from '/src/platform/sync/react.js';
   import { StoreName } from '/src/platform/sync/store.js';
   import { usePages } from '/src/products/journal/usePages.js';
-  import { localDay } from '/src/products/journal/localDay.js';
+  import { localDay } from '/src/platform/localDay.js';
   import { heldReplicas } from '/test/platform/sync/face.js';
   import { browserTime, connect, openCopy, pulled } from '/test/platform/sync/page.js';
   import { signIn } from '/test/platform/sync/signIn.js';
@@ -50,21 +50,21 @@ const fixture = `
   function Editor() {
     const page = usePages();
     return React.createElement('main', { 'data-landed': page.landed, 'data-save-state': page.saveState, 'data-day': page.today },
-      React.createElement('textarea', { 'aria-label': 'Body', value: page.body, onChange: (event) => page.setBody(event.target.value) }),
-      React.createElement('button', { onClick: () => page.setMood(4) }, 'Mood'),
-      React.createElement('button', { onClick: () => page.setEnergy(7) }, 'Energy'),
-      React.createElement('output', { 'aria-label': 'Scores' }, JSON.stringify([page.mood, page.energy])));
+      React.createElement('textarea', { 'aria-label': 'Body', value: page.body, onChange: (event) => page.setBody(event.target.value) }));
   }
   export function showJournal() { draw(React.createElement(Editor)); }
   export function showAnotherRoom() { draw(React.createElement('h1', null, 'Another room')); }
   export async function showEchoCanvas() {
     const { Canvas } = await import('/src/products/journal/Canvas.jsx');
     const { useEchoes } = await import('/src/products/journal/echoes/useEchoes.js');
+    await import('/src/styles/global.css');
+    await import('/src/products/journal/journal.css');
     function Journal() {
       const [flyTo, onFly] = React.useState(null);
       const echoes = useEchoes({ today: localDay(), account: 'A', onFly });
       window.echoes = echoes;
-      return React.createElement(Canvas, { echoes, flyTo });
+      return React.createElement('section', { className: 'journal-root' + (echoes.marginOpen ? ' has-margin' : ''), 'data-theme': 'dark' },
+        React.createElement(Canvas, { echoes, flyTo }));
     }
     draw(React.createElement(Journal));
   }
@@ -89,11 +89,11 @@ const ready = (async () => {
 after(async () => { await ready; await browser?.close(); await server?.close(); });
 
 // A browser whose service holds A's page of `day`, today by the browser's clock.
-async function journalBrowser({ day = new Date().toISOString().slice(0, 10), ...options } = {}) {
+async function journalBrowser({ day = new Date().toISOString().slice(0, 10), mood = null, ...options } = {}) {
   await ready;
   const context = await browser.newContext({ timezoneId: 'UTC', ...options });
   const backend = journalServer();
-  backend.takes('A', 'journal', [accountPage(day, 1, 'account text')]);
+  backend.takes('A', 'journal', [accountPage(day, 1, 'account text', { mood })]);
   await context.exposeFunction('serve', (endpoint, request) => backend.request(endpoint, request));
   return { context, backend };
 }
@@ -138,7 +138,7 @@ async function land(page, backend, row) {
 // The store refuses each write of the page's as `name`, or with none keeps them again.
 const refuseSaves = (page, name) => page.evaluate((name) => copy.storage.on('commit', name && (() => { throw new DOMException('test store', name); })), name);
 
-// The page writes that wait to be sent, oldest first: the day, the words with the text they were typed over, and the answers.
+// The page writes that wait to be sent, oldest first: the day, the words with the text they were typed over, and the fields beside them.
 function queued(page) {
   return page.evaluate(async () => (await copy.device()).activeReplica.entries('self/journal').flatMap(({ intent, baseTexts }) => intent.d
     .filter(({ t }) => t === 'page')
@@ -148,7 +148,7 @@ function queued(page) {
 const state = (page, expected) => page.waitForFunction((expected) => document.querySelector('main').dataset.saveState === expected, expected);
 // How many of the page's saves have landed.
 const saves = (page, count) => page.waitForFunction((count) => Number(document.querySelector('main').dataset.landed) === count, count);
-const today = (page) => page.evaluate(async () => (await import('/src/products/journal/localDay.js')).localDay());
+const today = (page) => page.evaluate(async () => (await import('/src/platform/localDay.js')).localDay());
 // The page's clock stands still, so what is typed waits staged until the test lets the 600 ms pass. It stops further ahead
 // than any wait of the page's lasts, since a clock can't be stopped at a time a slow page has already passed.
 async function holdClock(page) {
@@ -181,12 +181,12 @@ test('Chromium: an equivalent source edit keeps its echo and Read highlights the
     await writeSource(original, 2);
     await page.evaluate(async () => { await (await import('/journal-hook-fixture.js')).showEchoCanvas(); });
     await page.getByRole('button', { name: '1 passage you wrote before', exact: true }).click();
-    await page.locator('.je-ink-open').waitFor();
+    await page.locator('.je-ink').waitFor();
     await writeSource(original.normalize('NFC'), 3);
     await page.waitForFunction(({ sourceDay, original }) => document.querySelector(`[data-date="${sourceDay}"] .journal-prose`).textContent === original,
       { sourceDay, original: original.normalize('NFC') });
-    assert.equal(await page.locator('.je-ink-passage').textContent(), quote);
-    await page.locator('.je-ink-open').click();
+    assert.equal(await page.locator('.je-passage-text').textContent(), quote);
+    await page.locator('.je-passage-open').click();
     await page.locator(`[data-date="${sourceDay}"] .journal-highlight`).waitFor();
     assert.equal(await page.locator('.journal-highlight').textContent(), quote.normalize('NFC'));
     assert.equal(new URL(page.url()).hash, `#/journal/${sourceDay}`);
@@ -195,16 +195,57 @@ test('Chromium: an equivalent source edit keeps its echo and Read highlights the
     await page.evaluate(() => window.echoes.backToTonight());
     await page.getByRole('button', { name: '1 passage you wrote before', exact: true }).click();
     await writeSource('The quoted words are gone.', 4);
-    await page.locator('.je-ink-open').click();
-    await page.waitForFunction(() => !document.querySelector('.je-ink-open'));
+    await page.waitForFunction(() => !document.querySelector('.je-ink, .je-count'));
     assert.equal(new URL(page.url()).hash, '#/journal');
     assert.deepEqual(await page.evaluate(() => window.echoes.hops), []);
     assert.deepEqual(opened, ['/journal/v1/echoes/2026-10-01/2026-05-29/opened']);
   } finally { await context.close(); }
 });
 
-test('Chromium: settled journal saves use remote body updates for later mood and energy edits in two tabs', async () => {
-  const { context } = await journalBrowser();
+test('Chromium: beside its page a note at rest ends before the next date, and opening it moves no writing', async () => {
+  const { context, backend } = await journalBrowser({ day: '2026-10-01', viewport: { width: 1280, height: 800 } });
+  try {
+    const page = await open(context, 'journal-echo-note', '2026-10-01T12:00:00Z');
+    const pages = [
+      ['2026-05-29', 'Older words that go on for long enough to fill more lines than any page beside them has. '.repeat(4).trim()],
+      ['2026-06-01', 'Second words.'],
+      ['2026-06-02', 'Third words.'],
+      ['2026-09-29', 'A short page.'],
+      ['2026-09-30', 'Another short page.'],
+    ];
+    const matches = pages.slice(0, 3).map(([day, text]) => ({ day, text, isSelf: true }));
+    await page.route('**/journal/v1/echoes**', (route) => route.fulfill({ status: 200, json: {
+      floorWaived: true, pages: [{ day: '2026-09-29', matches }, { day: '2026-09-30', matches: matches.slice(0, 1) }],
+    } }));
+    for (const [index, [day, text]] of pages.entries()) await land(page, backend, accountPage(day, index + 2, text));
+    await page.evaluate(async () => { await (await import('/journal-hook-fixture.js')).showEchoCanvas(); });
+    const note = page.locator('[data-date="2026-09-29"] .je-note');
+    const below = page.locator('[data-date="2026-09-30"]');
+    await note.waitFor();
+
+    const rested = await note.boundingBox();
+    const nextDate = await below.boundingBox();
+    assert.ok(rested.y + rested.height <= nextDate.y, `${rested.y + rested.height} reaches past ${nextDate.y}`);
+    assert.deepEqual(await note.locator('.je-passage-date').allTextContents(), ['29 MAY · 4 MO2 more']);
+
+    await note.hover();
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-date="2026-09-30"] .je-note')).opacity === '0');
+    assert.deepEqual(await note.locator('.je-passage-text').allTextContents(), [pages[0][1], 'Second words.']);
+    assert.deepEqual(await note.locator('.je-day').allTextContents(), ['02 JUN']);
+    assert.deepEqual(await below.boundingBox(), nextDate);
+
+    await page.mouse.move(100, 700);
+    await page.waitForFunction(() => !document.querySelector('.je-note.is-open'));
+    await note.locator('.je-passage-open').focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.location.hash === '#/journal/2026-05-29');
+  } finally { await context.close(); }
+});
+
+test('Chromium: two tabs each type over the other\'s latest words, and the page\'s stored mood stays', async () => {
+  const { context } = await journalBrowser({ mood: 0 });
   try {
     const first = await open(context, 'journal-two-tabs');
     const second = await open(context, 'journal-two-tabs');
@@ -213,24 +254,21 @@ test('Chromium: settled journal saves use remote body updates for later mood and
     await body(second, 'tab one original');
     await second.getByRole('textbox', { name: 'Body' }).fill('tab two newer prose');
     await body(first, 'tab two newer prose');
-    await first.getByRole('button', { name: 'Mood', exact: true }).click();
-    await saves(first, 2);
-    await body(second, 'tab two newer prose');
-    assert.equal(await first.getByRole('textbox', { name: 'Body' }).inputValue(), 'tab two newer prose');
-    await second.getByRole('textbox', { name: 'Body' }).fill('tab two newest prose');
-    await body(first, 'tab two newest prose');
-    await first.getByRole('button', { name: 'Energy', exact: true }).click();
-    await saves(first, 3);
-    await body(second, 'tab two newest prose');
-    await second.waitForFunction(() => document.querySelector('output').textContent === '[4,7]');
+    await first.getByRole('textbox', { name: 'Body' }).fill('tab one last prose');
+    await body(second, 'tab one last prose');
     const day = await today(first);
-    assert.deepEqual(await queued(first), [
-      { day, body: 'tab one original', over: 'account text' },
-      { day, body: 'tab two newer prose', over: 'tab one original' },
-      { day, mood: 4 },
-      { day, body: 'tab two newest prose', over: 'tab two newer prose' },
-      { day, energy: 7 },
-    ]);
+    const drawn = await second.evaluate(async () => {
+      const { pagesOf } = await import('/src/products/journal/pages.js');
+      return pagesOf(engine).map((page) => page.document.fields());
+    });
+    assert.deepEqual({ drawn, queued: await queued(first) }, {
+      drawn: [{ body: 'tab one last prose', mood: 0, energy: null, source: 'typed' }],
+      queued: [
+        { day, body: 'tab one original', over: 'account text' },
+        { day, body: 'tab two newer prose', over: 'tab one original' },
+        { day, body: 'tab one last prose', over: 'tab two newer prose' },
+      ],
+    });
   } finally { await context.close(); }
 });
 
@@ -239,21 +277,23 @@ test('Chromium: a refused save\'s words stand in the editor, and the next save c
   try {
     const page = await open(context, 'journal-refused-save');
     const day = await today(page);
-    await page.getByRole('textbox', { name: 'Body' }).fill('account text\n\nrefused words');
-    await page.getByRole('button', { name: 'Mood', exact: true }).click();
-    await saves(page, 1);
+    await page.evaluate(async () => {
+      const { PageDocument } = await import('/src/products/journal/domain/page.js');
+      const { pagesOf, savePage } = await import('/src/products/journal/pages.js');
+      const [stored] = pagesOf(engine);
+      await savePage(engine, { ...stored, document: new PageDocument({ ...stored.document.fields(), body: 'account text\n\nrefused words', mood: 9 }) });
+    });
     backend.product.check = () => { throw new Refusal('too-large'); };
     await page.evaluate(() => connect(true));
     await body(page, 'account text\n\nrefused words');
     await state(page, 'refused');
-    assert.equal(await page.getByRole('status', { name: 'Scores' }).textContent(), '[4,null]');
 
     await page.evaluate(() => connect(false));
     await page.getByRole('textbox', { name: 'Body' }).fill('account text\n\nfewer words');
-    await saves(page, 2);
+    await saves(page, 1);
     await state(page, 'offline');
     await body(page, 'account text\n\nfewer words');
-    assert.deepEqual(await queued(page), [{ day, body: 'account text\n\nfewer words', over: 'account text', mood: 4 }]);
+    assert.deepEqual(await queued(page), [{ day, body: 'account text\n\nfewer words', over: 'account text', mood: 9 }]);
   } finally { await context.close(); }
 });
 
@@ -278,9 +318,12 @@ test('Chromium: signed out, a key that comes after a save joined another tab\'s 
     const other = await open(context, 'journal-joined-undrawn', null, { signedOut: true });
     await holdClock(writing);
     await writing.getByRole('textbox', { name: 'Body' }).fill('New words');
-    // Both tabs' clocks stand still, and a mood sends the other's words at once.
+    // Both tabs' clocks stand still, and the other's words are saved as it hides.
     await other.getByRole('textbox', { name: 'Body' }).fill('Early words');
-    await other.getByRole('button', { name: 'Mood', exact: true }).click();
+    await other.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
     await saves(other, 1);
     await writing.waitForFunction(() => engine.observe('self/journal').getSnapshot().drawn.some(({ t }) => t === 'page'));
     // The next key arrives as the store has landed the save, before the tab hears it has.
@@ -298,7 +341,7 @@ test('Chromium: signed out, a key that comes after a save joined another tab\'s 
     await passStage(writing);
     await body(writing, 'Early words\n\nNew words and more');
     assert.deepEqual({ drawn: await writing.evaluate(() => window.drawnAtKey), queued: await queued(writing) },
-      { drawn: 'New words', queued: [{ day: await today(writing), body: 'Early words\n\nNew words and more', over: '', mood: 4 }] });
+      { drawn: 'New words', queued: [{ day: await today(writing), body: 'Early words\n\nNew words and more', over: '' }] });
   } finally { await context.close(); }
 });
 

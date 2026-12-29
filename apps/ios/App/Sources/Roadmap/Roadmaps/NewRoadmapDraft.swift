@@ -7,8 +7,8 @@ import SyncObservation
 
 // New Roadmap's draft (Roadmap · iOS 01.6, 01.8, 01.8b, 01.8c): a name, and a plan read from a copied text or a `.md` or
 // `.txt` file by the plan grammar, off the main actor, before anything is planted. Create plants a blank roadmap, or the
-// plan, by the domain's `CreateRoadmap` on the phone's copy, then marks the steps the plan brings done, and the room opens
-// it. The name comes from the plan's first line unless one was typed, and Clear
+// plan, in the folder whose page asked for it, by the domain's `CreateRoadmap` on the phone's copy, then marks the steps
+// the plan brings done, and the room opens it. The name comes from the plan's first line unless one was typed, and Clear
 // returns to Start from.
 @Observable @MainActor
 final class NewRoadmapDraft: Identifiable {
@@ -43,6 +43,8 @@ final class NewRoadmapDraft: Identifiable {
   nonisolated static let fileBound = 2_000_000
 
   unowned let room: RoadmapModel
+  // The folder the roadmap is made in, whose page asked for it; none from any other door, or once it is deleted elsewhere.
+  private(set) var folder: String?
   // The field holds no more of a name than the domain takes.
   var name = "" {
     didSet { if name != RoadmapSpecs.title.holding(name) { name = RoadmapSpecs.title.holding(name) } }
@@ -55,9 +57,13 @@ final class NewRoadmapDraft: Identifiable {
   // Discard draft? stands over the sheet, asked as a door outside the app would close it.
   var asksDiscard = false
 
-  init(in room: RoadmapModel) {
+  init(in room: RoadmapModel, filing folder: String? = nil) {
     self.room = room
+    self.folder = folder
   }
+
+  // The room read the phone's copy anew.
+  func follow() { folder = room.folders.folder(folder)?.id }
 
   // The door Create plants by, as its events name it.
   var door: String { read?.source.rawValue ?? "blank" }
@@ -193,7 +199,8 @@ final class NewRoadmapDraft: Identifiable {
   // refused reports.
   func create() {
     guard let planting else { return }
-    let written = room.write(planting.creation, as: "createRoadmap")
+    let creation = planting.creation.filed(in: folder.map { DomainKit.ID(RecordID($0)) })
+    let written = room.write(creation, as: "createRoadmap")
     if read != nil, case .refused(let refusal) = written, !refusal.isFull {
       room.telemetry.failure("roadmap_plant", kind: "refusal", properties: ["refusal": refusal.label])
     }
@@ -202,7 +209,7 @@ final class NewRoadmapDraft: Identifiable {
     room.newRoadmap = nil
     room.path = []
     room.expect(.made(created.tree.description))
-    let steps = planting.creation.steps.steps.count
+    let steps = creation.steps.steps.count
     room.telemetry.event("birth", properties: ["door": door, "count": RoadmapModel.bucket(steps)])
     room.feel(.success)
   }

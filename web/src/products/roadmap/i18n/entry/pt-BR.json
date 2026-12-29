@@ -1,7 +1,7 @@
 {
   "roadmap.product.name": "Roadmap",
   "roadmap.root.kind": "seu objetivo em passos",
-  "roadmap.root.line": "Conta seu objetivo pra uma IA, e ela monta os passos.",
+  "roadmap.root.verb": "Aprende.",
   "roadmap.root.link": "Começar um roadmap",
   "roadmap.root.title": "Conta seu objetivo pra uma IA. {break}Ela monta o passo a passo.",
   "roadmap.root.paragraph": "Conta o que você quer aprender ou construir. O assistente que você já usa, conectado à sua conta Windmill, escreve o plano em passos, um liberando o outro. Você muda o que quiser, e quem faz os passos é você.",
@@ -13,7 +13,6 @@
   "roadmap.root.shareText": "Publica um roadmap com um link. Qualquer pessoa pode copiar e deixar do jeito dela.",
   "roadmap.root.request": "Pedido",
   "roadmap.root.requestText": "Faz um plano pra eu aprender a velejar",
-  "roadmap.product.tagline": "Coloca em passos o que você tá aprendendo",
   "roadmap.scene.byline": "Demonstração do Windmill",
   "roadmap.scene.capsizeDrill": "Desvirar o barco",
   "roadmap.scene.cleatsHitches": "Cunhos e voltas",
@@ -34,7 +33,6 @@
   "roadmap.scene.tidesCurrents": "Marés e correntes",
   "roadmap.scene.weatherWindows": "Tempo bom pra sair",
   "roadmap.scene.whippingSplicing": "Falcaças e emendas",
-  "roadmap.ago.justNow": "agora mesmo",
   "roadmap.common.untitled": "Roadmap sem nome",
   "roadmap.landingHead.title": "Cria sua skill tree: seu objetivo em passos | Windmill Roadmap",
   "roadmap.landingHead.description": "Transforma um objetivo ou um plano de estudos numa skill tree: cada passo libera quando o que vem antes tá feito. Dá pra começar no navegador, sem conta.",
@@ -49,5 +47,8 @@
   "roadmap.step.completedOutcomeMany": "{count, plural, one {{shown} passo} many {{shown} de passos} other {{shown} passos}} pra fazer agora",
   "roadmap.step.finishToUnlock": "Termina {step} pra liberar",
   "roadmap.quests.readout": "{count, plural, one {# passo · {estimate}} many {# de passos · {estimate}} other {# passos · {estimate}}}",
-  "roadmap.workspace.note": "Nota"
+  "roadmap.workspace.note": "Nota",
+  "roadmap.complete.title": "{total, plural, one {# passo feito} many {Todos os {totalShown} passos feitos} other {Todos os {totalShown} passos feitos}}",
+  "roadmap.recovery.failed": "Seus roadmaps não carregaram.",
+  "roadmap.step.untitled": "Passo sem nome"
 }

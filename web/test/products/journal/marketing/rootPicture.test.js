@@ -17,7 +17,7 @@ const html = renderToStaticMarkup(React.createElement(JournalPicture));
 const text = (markup) => markup.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
 test('the picture is three days of the page with one echo beside it, verbatim', () => {
-  assert.equal(text(html), 'Tue 08 Sep The first ten minutes were the hardest. After that, the water made sense. I stopped trying to control everything and started paying attention. Wed 09 Sep Stayed out until the light changed. The walk home was longer than it needed to be. I think that was the point. Thu 10 Sep · Today Walked the long way home. No headphones this time. The city was louder than I remembered. So was my head. By the river, both got quiet. Echo 18 April “Took the path by the river. Ten minutes without my phone and I could hear myself think again.” From your own pages Go to page');
+  assert.equal(text(html), 'Tue 08 Sep The first ten minutes were the hardest. After that, the water made sense. I stopped trying to control everything and started paying attention. Wed 09 Sep Stayed out until the light changed. The walk home was longer than it needed to be. I think that was the point. Thu 10 Sep · Today Walked the long way home. No headphones this time. The city was louder than I remembered. So was my head. By the river, both got quiet. 18 April “Took the path by the river. Ten minutes without my phone and I could hear myself think again.” From your own pages');
 });
 
 test('the picture keeps the journal’s night canvas whatever the page wears', () => {
@@ -36,7 +36,6 @@ const hovered = (css) => [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{
 
 test('the picture holds nothing a person could press, names no raw colour, and moves nothing at rest', () => {
   assert.ok(!/<(a|button|input|details|summary)[ >]|tabindex|onclick|href=/i.test(html), 'the picture draws a control');
-  assert.match(html, /<span class="jnPicture-go">Go to page<\/span>/, 'the echo’s door is a styled span, not a control');
   assert.ok(!/animation|style=/.test(html), 'the picture carries motion or an inline style');
   assert.deepEqual(SOURCES.match(/\son[A-Z]\w*=\{/g), null, 'a picture listens for a press or the pointer itself');
   assert.ok(!/#[0-9a-fA-F]{3,6}\b/.test(SHEETS), 'a sheet names a raw colour');
@@ -44,5 +43,5 @@ test('the picture holds nothing a person could press, names no raw colour, and m
   assert.deepEqual(hovered(SHEETS), ['[data-pointed] .jnSearch li.is-hit:hover::before', '[data-pointed] .jnYear i:hover', '[data-pointed] .jnYear i:hover']);
   const selectors = animated(SHEETS);
   assert.deepEqual(selectors.filter((selector) => !/^\[data-(pointed|beat)\] /.test(selector)), [], 'an animation runs before the pointer arrives');
-  assert.deepEqual(selectors, ['[data-beat] .jnPicture-rule', '[data-pointed] .jnCursor', '[data-beat] .jnWindow-echo']);
+  assert.deepEqual(selectors, ['[data-pointed] .jnCursor']);
 });

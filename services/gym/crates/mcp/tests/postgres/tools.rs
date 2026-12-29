@@ -58,6 +58,7 @@ async fn every_tool_answers_with_what_it_read_or_left_behind() {
     let change = json!({
         "id": "proposal-1", "routineId": "routine-1", "name": null, "summary": "Heavier.",
         "entries": [{"exerciseId": "back-squat", "restSeconds": 180, "sets": [{"reps": 3, "weightKg": 110}]}],
+        "removes": ["ex_sled"],
     });
     let mut changed = json!({
         "proposal": {
@@ -110,11 +111,31 @@ async fn every_tool_answers_with_what_it_read_or_left_behind() {
         json!({"saved": true, "note":
             {"id": "note-0001", "position": 0, "title": "Big goal", "body": "Squat 200 kg."}}),
     ));
+    let squat_note =
+        json!({"id": "note-0001", "position": 0, "title": "Big goal", "body": "Squat 210 kg."});
+    let edit = json!({"id": "note-0001", "body": "Squat 210 kg."});
+    steps.push(("gym_edit_note", edit.clone(), squat_note.clone()));
+    steps.push(("gym_edit_note", edit, squat_note.clone()));
+    let row_note =
+        json!({"id": "note-0002", "position": 1, "title": "Small goal", "body": "Row 80 kg."});
+    steps.push((
+        "gym_save_note",
+        json!({"id": "note-0002", "title": "Small goal", "body": "Row 80 kg."}),
+        json!({"saved": true, "note": row_note}),
+    ));
     steps.push((
         "gym_list_notes",
         json!({}),
-        json!({"notes": [{"position": 0, "title": "Big goal", "body": "Squat 200 kg."}]}),
+        json!({"notes": [squat_note, row_note]}),
     ));
+    let deleted = json!({"deleted": true, "noteId": "note-0002"});
+    steps.push((
+        "gym_delete_note",
+        json!({"id": "note-0002"}),
+        deleted.clone(),
+    ));
+    steps.push(("gym_delete_note", json!({"id": "note-0002"}), deleted));
+    steps.push(("gym_list_notes", json!({}), json!({"notes": [squat_note]})));
     steps.push((
         "gym_list_bodyweight",
         json!({"from": "2026-10-01"}),
@@ -360,11 +381,19 @@ async fn a_refused_call_says_what_decided_it_and_what_to_do_next() {
             "gym_save_note",
             json!({"id": "note-0001", "title": "Big goal", "body": "Squat 300 kg."}),
         ),
+        ("gym_edit_note", json!({"id": "note-0001"})),
+        ("gym_delete_note", json!({"id": "note-0009"})),
         ("gym_share_session", json!({"sessionId": "short"})),
         (
             "gym_propose_routine_change",
             json!({"id": "proposal-1", "routineId": "routine-1", "name": null, "summary": null, "entries": [
-                {"exerciseId": "back-squat", "restSeconds": 180, "sets": [{"reps": 5, "weightKg": 100}]}]}),
+                {"exerciseId": "back-squat", "restSeconds": 180, "sets": [{"reps": 5, "weightKg": 100}]}],
+                "removes": []}),
+        ),
+        (
+            "gym_propose_routine_change",
+            json!({"id": "proposal-1", "routineId": "routine-1", "name": null, "summary": null, "entries": [
+                {"exerciseId": "bench-press"}], "removes": []}),
         ),
         (
             "gym_propose_routine_removal",
@@ -459,10 +488,16 @@ async fn a_refused_call_says_what_decided_it_and_what_to_do_next() {
          does",
         "refused | gym_save_note: note note-0001 is there already and is not the one sent. Nothing was \
          written. An id repeats the call it was first sent with, unchanged: anything else takes a new one.",
+        "invalid-arguments | gym_edit_note: an edit names what it changes, and this one names nothing",
+        "refused | gym_delete_note: the account holds no note note-0009. Nothing was written. Call gym_list_notes \
+         for the ids there are.",
         "invalid-arguments | gym_share_session: sessionId: a workout id is 8 to 64 of A-Z, a-z, 0-9, _ and -, \
          and this one is not",
         "refused | gym_propose_routine_change: routine routine-1 reads as the proposal would leave it. \
          Nothing was written. Read it with gym_list_routines, and send it back with what is to change.",
+        "removes-differ | gym_propose_routine_change: the proposal leaves out back-squat, which it does not \
+         name as removed. Nothing was written. Send every line the day holds now in `entries`, the unchanged ones too, and \
+         name in `removes` each movement to take out and no other: gym_list_routines has the lines.",
         "refused | gym_propose_routine_removal: the account holds no routine routine-9. Nothing was written. \
          Call gym_list_routines for the ids there are.",
         "refused | gym_start_session: workout workout-2 is open. Nothing was written. A workout that is over goes \

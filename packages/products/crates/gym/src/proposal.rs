@@ -264,6 +264,28 @@ impl Diff {
             .collect()
     }
 
+    // The movements the document takes out, each once however many of its lines go.
+    pub fn removed(&self) -> BTreeSet<MovementId> {
+        self.0
+            .iter()
+            .filter(|line| line.change == LineChange::Removed)
+            .map(|line| line.movement.clone())
+            .collect()
+    }
+
+    // A line the document lacks is one taken out, so a forgotten line would be lost: it takes out what the ask names alone.
+    pub fn refuse_unnamed(&self, removes: &BTreeSet<MovementId>) -> Result<(), Refusal> {
+        let removed = self.removed();
+        if removed == *removes {
+            return Ok(());
+        }
+
+        Err(Refusal::ProposalRemovesDiffer {
+            unnamed: removed.difference(removes).cloned().collect(),
+            kept: removes.difference(&removed).cloned().collect(),
+        })
+    }
+
     // What a card, a sheet and a receipt count: every line not kept, and every kept line that moved.
     pub fn change_count(&self, base: &[PlanEntry]) -> u32 {
         let changed = self.0.iter().filter(|line| line.change != LineChange::Kept).count();

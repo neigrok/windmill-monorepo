@@ -14,15 +14,14 @@ if ! command -v flock > /dev/null 2>&1; then
   exit 1
 fi
 
-# The host's lock (README.md, "The host's lock"). Ops · roadmap copy holds .vps-ops.lock for its whole run on the host,
-# which goes on to its end when its connection is lost. The deploy takes the lock before it touches compose or any image
-# and keeps it to its end, waiting 10 minutes at most for the operation that holds it, so it never prunes or recreates
-# under a copy.
+# The host's lock (README.md, "The host's lock"). A deploy goes on to its end here when its connection is lost, so the next
+# one takes .vps-ops.lock before it touches compose or any image and keeps it to its end, waiting 10 minutes at most for
+# the one that holds it.
 exec 9> .vps-ops.lock
 if ! flock -n 9; then
-  printf 'NOTE another operation holds the host (~/windmill/.vps-ops.lock): a copy of product data or an earlier deploy still running there; the deploy waits for it to end, 10 minutes at most\n'
+  printf 'NOTE an earlier deploy still holds the host (~/windmill/.vps-ops.lock); the deploy waits for it to end, 10 minutes at most\n'
   if ! flock -w 600 9; then
-    printf 'FAIL another operation still holds the host (~/windmill/.vps-ops.lock) after 10 minutes: a copy of product data or an earlier deploy still running there; nothing was deployed, so run Deploy to VPS again once it has ended\n' >&2
+    printf 'FAIL an earlier deploy still holds the host (~/windmill/.vps-ops.lock) after 10 minutes; nothing was deployed, so run Deploy to VPS again once it has ended\n' >&2
     exit 1
   fi
 fi

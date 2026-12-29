@@ -1,6 +1,5 @@
 {
-  "journal.home.newBody": "Heute Abend reichen auch drei Zeilen.",
-  "journal.home.newLink": "Losschreiben →",
-  "journal.home.writerBody": "Der Cursor wartet schon.",
-  "journal.home.writerLink": "Tagebuch öffnen →"
+  "journal.home.start": "Losschreiben",
+  "journal.home.keep": "Weiterschreiben",
+  "journal.home.today": "Die Seite von heute"
 }

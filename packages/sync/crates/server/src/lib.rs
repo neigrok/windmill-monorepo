@@ -7,7 +7,6 @@ pub mod envelope;
 pub mod erasure;
 pub mod errors;
 pub mod failure_window;
-pub mod fence;
 pub mod hello;
 pub mod live;
 pub mod pages;

@@ -77,7 +77,7 @@ class Person {
   async addStep(name) {
     await this.button('New step').click();
     await this.page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
-    await this.button('Create step').click();
+    await this.button('Create').click();
     await this.button(name).waitFor();
   }
 

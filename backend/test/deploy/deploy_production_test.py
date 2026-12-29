@@ -1098,27 +1098,24 @@ class DeployBackendTest(ModeledDeployTest):
         self.assert_refused_before_any_change(limited, "FAIL required host command missing: flock\n",
                                               [["compose", "version"]])
 
-    def test_a_deploy_takes_the_host_lock_and_waits_for_the_operation_that_holds_it(self):
+    def test_a_deploy_takes_the_host_lock_and_waits_for_the_one_that_holds_it(self):
         self.state(vpsOpsLock="released")
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, "NOTE another operation holds the host (~/windmill/.vps-ops.lock): a copy of product "
-                             "data or an earlier deploy still running there; the deploy waits for it to end, 10 minutes "
-                             "at most\n" + PROVISIONED + "\n" + DEPLOYED, ""))
+                         (0, "NOTE an earlier deploy still holds the host (~/windmill/.vps-ops.lock); the deploy waits "
+                             "for it to end, 10 minutes at most\n" + PROVISIONED + "\n" + DEPLOYED, ""))
         self.assertEqual(self.state()["locks"], [["-n", "9"], ["-w", "600", "9"]])
         self.assertTrue((self.work / ".vps-ops.lock").is_file())
 
-    def test_an_operation_that_holds_the_host_past_the_wait_stops_the_deploy_before_any_change(self):
+    def test_a_deploy_that_holds_the_host_past_the_wait_stops_the_next_before_any_change(self):
         self.state(vpsOpsLock="held")
         uploaded = self.files()
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (1, "NOTE another operation holds the host (~/windmill/.vps-ops.lock): a copy of product "
-                             "data or an earlier deploy still running there; the deploy waits for it to end, 10 minutes "
-                             "at most\n",
-                          "FAIL another operation still holds the host (~/windmill/.vps-ops.lock) after 10 minutes: a "
-                          "copy of product data or an earlier deploy still running there; nothing was deployed, "
-                          "so run Deploy to VPS again once it has ended\n"))
+                         (1, "NOTE an earlier deploy still holds the host (~/windmill/.vps-ops.lock); the deploy waits "
+                             "for it to end, 10 minutes at most\n",
+                          "FAIL an earlier deploy still holds the host (~/windmill/.vps-ops.lock) after 10 minutes; "
+                          "nothing was deployed, so run Deploy to VPS again once it has ended\n"))
         self.assertEqual(self.files(), uploaded)
         self.assertEqual(self.state()["commands"], [["compose", "version"]])
 

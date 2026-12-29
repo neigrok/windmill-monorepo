@@ -32,11 +32,12 @@ impl ToolCall for ProposeRoutineChange {
         let name = arguments.optional_string("name", None)?;
         let summary = arguments.optional_string("summary", None)?;
         let entries = arguments.plan_entries()?;
+        let removes = arguments.removed_movements()?;
 
         Ok(Self {
             id,
             routine,
-            ask: RoutineAsk::revise(name, entries)?,
+            ask: RoutineAsk::revise(name, entries, removes)?,
             summary: summary.map(str::to_owned),
         })
     }

@@ -4,13 +4,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use axum::http::header::{AUTHORIZATION, COOKIE};
 use axum::http::{HeaderMap, StatusCode};
+use service_web::failure::Failure;
 use sync_core::id::AccountId;
 use sync_server::envelope::SentCredentials;
 use sync_server::errors::CredentialsFault;
 use sync_server::ports::principal::{Credentials, Principal, Session, SessionToken};
 
 use crate::credentials::credential::{Audience, Credential, CredentialSource};
-use crate::failure::Failure;
 
 // Why an app's REST request is admitted as no one: its credentials are malformed, name no one account, or went unasked.
 #[derive(Debug)]
