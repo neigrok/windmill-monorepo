@@ -104,15 +104,6 @@ class OkHttpNetwork internal constructor(private val origin: String, connections
         return addressed.build()
     }
 
-    // Nothing on the way may hold an answer back to make it smaller.
-    private fun addressed(request: StreamedRequest): Request {
-        val addressed = addressed(request.path, request.credential).header("Accept-Encoding", "identity")
-        request.headers.forEach { (name, value) -> addressed.header(name, value) }
-        request.body?.let { addressed.put(SentOnce(it)) }
-
-        return addressed.build()
-    }
-
     // The line may still break within an answer.
     private fun whole(response: Response, longest: Long): ServiceAnswer? = try {
         response.use {
