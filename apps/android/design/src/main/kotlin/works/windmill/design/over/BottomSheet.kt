@@ -45,10 +45,9 @@ fun BottomSheet(
 ) {
     val open by rememberUpdatedState(isOpen)
     val may by rememberUpdatedState(mayClose)
-    val waits by rememberUpdatedState(onLeave != null)
     val state = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        confirmValueChange = { it != SheetValue.Hidden || !open || (!waits && may()) },
+        confirmValueChange = { it != SheetValue.Hidden || !open || may() },
     )
 
     LaunchedEffect(isOpen) { if (!isOpen) state.hide() }
