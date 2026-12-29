@@ -321,7 +321,7 @@ jobs:
           --health-retries 12
     steps:
       - uses: actions/checkout@v5
-      - name: Re-applying schema.sql changes nothing, and the old products' tables drop whole
+      - name: Re-applying schema.sql changes nothing and keeps the live rows
         run: >-
           python3 backend/test/deploy/schema_reapplication_test.py
           --maintenance-db postgresql://postgres:postgres@localhost:5432/windmill_test

@@ -28,17 +28,6 @@ psql windmill -f db/schema.sql
 
 `db/schema.sql` is idempotent — re-run it after pulling.
 
-### The old products' tables
-
-The server once kept roadmap, gym and journal in this database. `db/old_products.sql` holds the SQL of their tables, frozen:
-applied after `schema.sql`, it builds a database as production's stands until the products' data has moved, for the tools
-that copy it and their tests. `db/drop_old_products.sql` drops all of it, by hand and never by a deploy
-([deploy/README.md](deploy/README.md#drop-the-old-products-tables)).
-
-Until it has run, an account that `sync_scopes`, `sync_replicas` or `sync_requests` names, so one that ever used a product
-signed in, cannot be erased. The erasure fails, is reported and stays due, and a sign-in at its address answers
-`503 account-erasing` as long as it does.
-
 ### The services' databases
 
 The roadmap, gym and journal services (`services/roadmap`, `services/gym`, `services/journal`) each keep their records in a
@@ -611,7 +600,7 @@ dropdb -h /tmp wm_rest_test
 The Docker build's `test` stage runs `ctest` with no database beside it, so its Postgres cases skip. Backend CI's
 `postgres` job runs them over the builder stage the `build` job compiled, against a Postgres 16 service with the same
 setup as above. Its `schema` job runs `test/deploy/schema_reapplication_test.py`: re-applying `db/schema.sql`, as every
-deploy does, changes nothing and keeps the live rows, and `db/drop_old_products.sql` leaves exactly that schema. Its
+deploy does, changes nothing and keeps the live rows. Its
 `period-grants-on-windmill-ai` job builds `windmill-ai` from the commit's
 `services/ai` and runs the stage's `period_grants` suite against it through `with_windmill_ai.py`, the service on a
 database of its own beside the backend's.
