@@ -185,6 +185,7 @@
     <string name="movements">Gerakan</string>
     <string name="name_and_equipment_apply_everywhere">Nama dan alat berlaku di mana saja. Target tetap di rutinitas ini.</string>
     <string name="name_it_to_save_it">Beri nama untuk menyimpannya.</string>
+    <string name="never_trained">belum pernah dilatih</string>
     <string name="new_best">Terbaik baru</string>
     <string name="new_best_in">Terbaik baru · %1$s</string>
     <string name="new_chat">Obrolan baru</string>
@@ -323,6 +324,7 @@
     <string name="three_reps_short">kurang tiga</string>
     <string name="time_with_target">%1$s, target %2$s</string>
     <string name="today_in_a_row">hari ini</string>
+    <string name="trained_when">dilatih %1$s</string>
     <string name="trained_every_week">Berlatih setiap minggu sepanjang %1$s</string>
     <string name="two">Dua</string>
     <string name="two_reps_short">kurang dua</string>

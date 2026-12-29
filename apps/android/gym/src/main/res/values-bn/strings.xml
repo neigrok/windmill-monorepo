@@ -199,6 +199,7 @@
     <string name="movements">ব্যায়াম</string>
     <string name="name_and_equipment_apply_everywhere">নাম আর সরঞ্জাম সব জায়গায় প্রযোজ্য। লক্ষ্যগুলো এই রুটিনেই থাকে।</string>
     <string name="name_it_to_save_it">সেভ করতে একটি নাম দিন।</string>
+    <string name="never_trained">কখনো ট্রেনিং হয়নি</string>
     <string name="new_best">নতুন সেরা</string>
     <string name="new_best_in">নতুন সেরা · %1$s</string>
     <string name="new_chat">নতুন চ্যাট</string>
@@ -342,6 +343,7 @@
     <string name="three_reps_short">তিন রেপ কম</string>
     <string name="time_with_target">%1$s, লক্ষ্য %2$s</string>
     <string name="today_in_a_row">আজ</string>
+    <string name="trained_when">শেষ ট্রেনিং %1$s</string>
     <string name="trained_every_week">%1$s মাসের প্রতি সপ্তাহে ট্রেনিং করেছেন</string>
     <string name="two">দুটি</string>
     <string name="two_reps_short">দুই রেপ কম</string>

@@ -46,7 +46,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   woken after the longest wait between two tries, so no lane ever stops for good. An answer nobody can read is reported by
   nobody: a hotel's sign-in page is one.
 - **The journal's calls** (`journal.rs`): the room, a page saved, a page deleted.
-- **The gym's calls** (`gym.rs`): the picture of the gym at one moment, a routine saved, put in order or deleted, a movement saved by itself, and the
+- **The gym's calls** (`gym.rs`): the picture of the gym at one moment, a routine saved or deleted, a movement saved by itself, and the
   ids an editor needs. A `TypedRoutine` says whether it is new, so an editor left open over a routine that is gone since
   does not make it again.
 - **The workout's calls** (`workout.rs`): a start, the acts on a workout, and the receipt of one that is over. Each act names
@@ -286,14 +286,19 @@ of those it is given.
 ## `device_gym`
 
 What a routine and a movement are is `product_gym`'s, and so is the way an account's words lie over a seed. The room asks
-it for its picture; the order of the routines has a call and no way on the screen yet.
+it for its picture. The shared cases let a person put the routines in an order, and `GymAct` answers them; no phone has a way
+to it on the screen, so the app has no call for it.
 
 - **Gym** (`gym.rs`): the gym's store, with the movements every account has (`seeds.rs`), which are built into the library
   from the contract's list. It answers its picture and a receipt, takes the acts, and mints the ids an editor needs before
   it saves.
 - **GymPicture** (`picture.rs`): the program and the open workout, read in one turn, so no screen shows two moments. Where a
   stored workout is not readable the program is there still, and the picture says that nobody knows of the workout.
-- **Program** (`routines.rs`): the routines in their order, beside the catalogue of the same moment.
+- **Program** (`routines.rs`): the routines in the order they are stored, beside the catalogue of the same moment. A
+  `ListedRoutine` is one as the list shows it, with when it was last trained: the one trained last comes first
+  (`LastTrainings` of `product_gym`, which Coach's program is ordered by too). The list counts finished workouts by the link of
+  the history, as the iPhone's does; Coach's program counts those started from the routine, as the abilities say everywhere.
+  Until the whole log is here the routines stand as they are stored, so no row moves while the log comes in.
 - **Catalogue** (`catalogue.rs`): every movement by its name, and the search. `FormerNames` is the phone's own row of the
   names movements went by, so an old name finds its movement before the account has answered the rename.
 - **MovementEdit** (`movement_edit.rs`): a movement beside the one its form was opened over. `HeldMovements` is what the

@@ -1,10 +1,41 @@
-use std::cmp::Reverse;
+use std::cmp::{Ordering, Reverse};
+use std::collections::BTreeMap;
 
 use crate::ids::RoutineId;
 use crate::proposal::RoutineProposal;
 use crate::routine::Routine;
 use crate::time::EpochMillis;
 use crate::workout::Workout;
+
+// When each routine was last trained, by the trainings it is told of.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LastTrainings {
+    started_at: BTreeMap<RoutineId, EpochMillis>,
+}
+
+impl LastTrainings {
+    pub fn new(trainings: &[(&RoutineId, EpochMillis)]) -> LastTrainings {
+        let mut started_at: BTreeMap<RoutineId, EpochMillis> = BTreeMap::new();
+        for (routine, at) in trainings {
+            let latest = started_at.entry((*routine).clone()).or_insert(*at);
+            *latest = (*latest).max(*at);
+        }
+
+        LastTrainings { started_at }
+    }
+
+    pub fn find(&self, routine: &RoutineId) -> Option<EpochMillis> {
+        self.started_at.get(routine).copied()
+    }
+
+    // The one trained most recently first, and those never trained last, each by its place in the program.
+    pub fn compare(&self, left: &Routine, right: &Routine) -> Ordering {
+        let left_key = (Reverse(self.find(left.id())), left.position());
+        let right_key = (Reverse(self.find(right.id())), right.position());
+
+        left_key.cmp(&right_key).then_with(|| left.id().cmp(right.id()))
+    }
+}
 
 // A day of the program, with when it was last trained and the newest change that waits for the person.
 #[derive(Clone, Debug, PartialEq)]
@@ -15,35 +46,30 @@ pub struct ProgramDay {
 }
 
 impl ProgramDay {
-    // The day trained most recently first, and those never trained last, each by its place in the program.
+    // In the order they were trained. A day counts the workouts that were started from it, as every client of the abilities does; one that a person's history alone links to it does not count.
     pub fn all(
-        routines: Vec<Routine>,
+        mut routines: Vec<Routine>,
         workouts: &[Workout],
         proposals: &[RoutineProposal],
     ) -> Vec<ProgramDay> {
-        let mut days: Vec<ProgramDay> = routines
-            .into_iter()
-            .map(|routine| ProgramDay::new(routine, workouts, proposals))
+        let trainings: Vec<(&RoutineId, EpochMillis)> = workouts
+            .iter()
+            .filter_map(|workout| Some((workout.routine()?, workout.started_at())))
             .collect();
+        let last_trainings = LastTrainings::new(&trainings);
+        routines.sort_by(|left, right| last_trainings.compare(left, right));
 
-        days.sort_by(|left, right| {
-            let left_key = (Reverse(left.last_trained_at), left.routine.position());
-            let right_key = (Reverse(right.last_trained_at), right.routine.position());
-            left_key.cmp(&right_key).then_with(|| left.id().cmp(right.id()))
-        });
-        days
+        routines
+            .into_iter()
+            .map(|routine| ProgramDay::new(routine, &last_trainings, proposals))
+            .collect()
     }
 
     pub fn new(
         routine: Routine,
-        workouts: &[Workout],
+        last_trainings: &LastTrainings,
         proposals: &[RoutineProposal],
     ) -> ProgramDay {
-        let last_trained_at = workouts
-            .iter()
-            .filter(|workout| workout.routine() == Some(routine.id()))
-            .map(Workout::started_at)
-            .max();
         let pending = proposals
             .iter()
             .filter(|proposed| proposed.routine() == routine.id())
@@ -51,7 +77,7 @@ impl ProgramDay {
             .max_by_key(|proposed| (proposed.proposal().created_at(), proposed.id()));
 
         ProgramDay {
-            last_trained_at,
+            last_trained_at: last_trainings.find(routine.id()),
             pending: pending.cloned(),
             routine,
         }
@@ -112,6 +138,23 @@ mod tests {
     }
 
     #[test]
+    fn a_routine_was_last_trained_at_the_newest_of_its_trainings_in_whatever_order_they_come() {
+        let push = id("push-day");
+        let pull = id("pull-day");
+        let at = EpochMillis::new;
+
+        let last_trainings = LastTrainings::new(&[
+            (&push, at(2_000)),
+            (&push, at(3_000)),
+            (&pull, at(4_000)),
+            (&push, at(1_000)),
+        ]);
+
+        let found = ["push-day", "pull-day", "legs-day"].map(|day| last_trainings.find(&id(day)));
+        assert_eq!(found, [Some(at(3_000)), Some(at(4_000)), None]);
+    }
+
+    #[test]
     fn the_program_lists_the_days_as_they_were_trained_each_with_its_newest_waiting_change() {
         let routines = vec![
             day("legs-day", 1),
@@ -123,6 +166,12 @@ mod tests {
             trained("workout-1", "push-day", 1_000),
             trained("workout-2", "pull-day", 3_000),
             trained("workout-3", "push-day", 2_000),
+            // Linked to its day by the history alone.
+            Workout::new(
+                WorkoutId::new("workout-4").unwrap(),
+                EpochMillis::new(4_000),
+            )
+            .with_routine(None, Some(id("legs-day"))),
         ];
         let proposals = [
             proposed("proposal-1", "push-day", 2_000),

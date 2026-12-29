@@ -13,5 +13,6 @@ mod signing_out;
 mod signing_out_kills;
 mod telling;
 mod three_products;
+mod training;
 mod waiting;
 mod whole_phone;
