@@ -6,6 +6,7 @@ use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 
 use crate::accounts::AccountRepository;
+use crate::apple_tickets::AppleTicketRepository;
 use crate::doors::DoorRepository;
 use crate::errors::{SaveError, StoreFault};
 use crate::owed_calls::OwedCallRepository;
@@ -52,6 +53,10 @@ impl Database {
         AccountRepository::new(self.pool.clone())
     }
 
+    pub fn apple_tickets(&self) -> AppleTicketRepository {
+        AppleTicketRepository::new(self.pool.clone())
+    }
+
     pub fn doors(&self) -> DoorRepository {
         DoorRepository::new(self.pool.clone())
     }
@@ -73,6 +78,15 @@ impl Database {
         }
         for mail in batch.mails() {
             SignInMailRepository::save(&mut transaction, mail).await?;
+        }
+        for door in batch.doors() {
+            DoorRepository::save(&mut transaction, door).await?;
+        }
+        for door in batch.removed_doors() {
+            DoorRepository::remove(&mut transaction, door).await?;
+        }
+        for ticket in batch.tickets() {
+            AppleTicketRepository::save(&mut transaction, ticket).await?;
         }
         for session in batch.sessions() {
             SessionRepository::save(&mut transaction, session).await?;

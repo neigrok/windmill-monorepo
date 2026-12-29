@@ -1,11 +1,16 @@
 pub mod action;
+pub mod attach_door;
+pub mod attach_door_by_code;
+pub mod create_apple_account;
 pub mod end_other_sessions;
 pub mod end_session;
 pub mod identify_caller;
 pub mod list_sessions;
 pub mod read_profile;
+pub mod remove_doors;
 pub mod rename_account;
 pub mod request_sign_in_mail;
+pub mod sign_in_by_provider;
 pub mod sign_out;
 pub mod verify_code;
 pub mod verify_link;

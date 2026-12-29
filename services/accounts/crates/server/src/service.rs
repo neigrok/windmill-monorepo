@@ -17,12 +17,15 @@ use sync_server::threads::EngineThreads;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio_util::sync::CancellationToken;
+use vendors::apple::Apple;
+use vendors::google::Google;
 use vendors::resend::Resend;
 use vendors::system::System;
 
 use crate::app::App;
 use crate::errors::StartError;
 use crate::limits::SignInLimits;
+use crate::page_policy::PagePolicy;
 use crate::routes;
 use crate::settings::Settings;
 
@@ -54,8 +57,13 @@ impl Service {
                 clock: Arc::new(System),
                 mint: Arc::new(System),
             },
-            postman: Arc::new(Resend::new(settings.mail).map_err(StartError::Mail)?),
+            postman: Arc::new(Resend::new(settings.mail).map_err(StartError::Client)?),
             reviewer: settings.reviewer,
+            apple: settings.apple.map(Apple::new).transpose().map_err(StartError::Client)?,
+            serves_apple_tokens: settings.serves_apple_tokens,
+            google: settings.google.map(Google::new).transpose().map_err(StartError::Client)?,
+            pages: PagePolicy::new(settings.origins.clone()),
+            app_origin: settings.origins.app().as_str().to_owned(),
             cookies: settings.cookies,
             limits: SignInLimits::new(),
             addresses: addresses.clone(),

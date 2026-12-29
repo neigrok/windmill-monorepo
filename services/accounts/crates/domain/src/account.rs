@@ -23,6 +23,8 @@ impl AccountId {
 pub struct Email(String);
 
 impl Email {
+    // Where Apple's Hide My Email sends a person's mail on from.
+    const RELAY: &str = "@privaterelay.appleid.com";
     const BLANKS: [char; 4] = [' ', '\t', '\r', '\n'];
 
     pub fn parse(typed: &str) -> Option<Self> {
@@ -45,6 +47,10 @@ impl Email {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    pub fn is_relay(&self) -> bool {
+        self.0.ends_with(Self::RELAY)
     }
 
     pub fn local_part(&self) -> &str {
@@ -134,10 +140,10 @@ pub struct Account {
 }
 
 impl Account {
-    pub fn new(id: AccountId, email: Email) -> Self {
+    pub fn new(id: AccountId, email: Email, name: Option<DisplayName>) -> Self {
         Self {
             id,
-            name: DisplayName::from_email(&email),
+            name: name.unwrap_or_else(|| DisplayName::from_email(&email)),
             email,
             close: None,
             version: Version::NEW,
@@ -273,6 +279,7 @@ mod tests {
         let account = Account::new(
             AccountId::new(Uuid::from_u128(1)),
             Email::parse("john.doe@example.com").unwrap(),
+            None,
         );
 
         let closed = account.clone().closed(closed_at);

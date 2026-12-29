@@ -82,6 +82,45 @@ impl ApiError {
         }
     }
 
+    // Every refusal of a code reads the same, so none tells which addresses have an account or a mail.
+    pub fn code_refused() -> Self {
+        Self::refused(StatusCode::GONE, "expired", "That code didn't work")
+            .with_detail("Check the digits, or send a fresh one.")
+    }
+
+    pub fn disagreeing_credentials() -> Self {
+        Self::refused(
+            StatusCode::UNAUTHORIZED,
+            "unauthenticated",
+            "Sign in again: this request's credentials do not name one signed-in account.",
+        )
+    }
+
+    pub fn no_apple() -> Self {
+        Self::uncoded(StatusCode::NOT_FOUND, "apple sign-in is not configured")
+    }
+
+    // The sender is told no more than that it failed, and the request's line says why.
+    pub fn apple_failed(cause: &dyn fmt::Display) -> Self {
+        let status = StatusCode::UNAUTHORIZED;
+        Self {
+            failure: Arc::new(Failure::refused(status, "apple-failed", cause)),
+            ..Self::uncoded(status, "apple sign-in could not be completed")
+        }
+    }
+
+    pub fn identity_taken() -> Self {
+        let sentence = "that Apple ID already opens another account";
+        Self::refused(StatusCode::CONFLICT, "identity-taken", sentence)
+    }
+
+    pub fn apple_ticket_expired() -> Self {
+        let sentence = "Continue with Apple again";
+        Self::refused(StatusCode::GONE, "apple-ticket-expired", sentence).with_detail(
+            "Apple's sign-in lasts 15 minutes, and this one ran out. Nothing was created.",
+        )
+    }
+
     pub fn undelivered(cause: &Undelivered) -> Self {
         let code = "unreachable";
         Self {
@@ -133,7 +172,7 @@ impl IntoResponse for ApiError {
 
 #[derive(Debug)]
 pub enum StartError {
-    Mail(reqwest::Error),
+    Client(reqwest::Error),
     Store(StoreFault),
     Migrate(MigrateError),
     Threads(io::Error),
@@ -147,7 +186,7 @@ pub enum StartError {
 impl fmt::Display for StartError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Mail(error) => write!(formatter, "no client for the mail service: {error}"),
+            Self::Client(error) => write!(formatter, "no client for a vendor: {error}"),
             Self::Store(fault) => write!(formatter, "{fault}"),
             Self::Migrate(error) => write!(formatter, "the database is not migrated: {error}"),
             Self::Threads(error) => write!(formatter, "no thread starts: {error}"),

@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod apple_tickets;
 pub mod database;
 pub mod doors;
 pub mod errors;
