@@ -1,4 +1,5 @@
 pub mod account;
+pub mod account_doors;
 pub mod ai_answers;
 pub mod ai_call;
 pub mod ai_passes;

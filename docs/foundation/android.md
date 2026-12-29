@@ -475,10 +475,19 @@ What Android does, and what the design makes of it:
   before a person wants something that needs it. No account is locked out: whoever began on the iPhone or on the web
   finds the same door here.
 - *Google.* The system's Credential Manager shows Google's sheet and answers a signed statement of who the person is,
-  with a nonce of ours in it [S10]. The backend has Google only as redirects of a browser today
-  (`/v1/auth/google/start` and `/callback`), so it needs a door for that statement: `POST /v1/auth/google/native`, the
-  counterpart of `/v1/auth/apple/native`, with a nonce the server gave, checked once. It also needs
-  `DELETE /v1/me/sign-in-methods/google`: only Apple's exists.
+  with a nonce of ours in it [S10]. The backend's two doors for a phone are Rust's alone (`services/accounts`), and
+  production has them from the day that service takes the C++ server's place; until then Google *could not finish*.
+  - `POST /v1/auth/google/nonce`, without a body, signed in or not: `201 {nonce, expiresAt}`, good for fifteen minutes.
+    The nonce goes to Google exactly as it is.
+  - `POST /v1/auth/google/native {identityToken}`. Signed out it answers `{user, session, created, privateEmail}`; with a
+    credential it adds Google to that account and answers `{user, attached: true}`, also where Google opened it before.
+    `410 google-nonce-expired` is a nonce that was spent, is too old or was never ours: the way begins again by itself,
+    once. `401 google-failed` is about Google and `401 unauthenticated` about the session, so whoever adds Google signs
+    in again first. `409 identity-taken` is SH-39.
+  - `DELETE /v1/me/sign-in-methods/google`: `204`, and a `404` is gone too, as was asked.
+  - Only `attached: true` has added Google. A session in its place is an answer that cannot be read: its token is not
+    kept and nobody changes accounts by it. A phone without a Google account or without Google's services says the same
+    as a sheet that failed (SH-17), with the email beside it.
 - *Email.* `POST /v1/auth/magic-link` with `door: "app"` and `POST /v1/auth/verify-code` with a bearer session, as the
   iPhone has it. No change on the server.
 - *Apple* has no sheet on Android, only its page in a browser. This door is a walk out of the app and back, told whole
@@ -953,7 +962,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 |---|---|---|---|---|
 | 18 | **The driver and the network.** Push, pull, the live connection, leaving, the job behind, against the local stack with a session given by the test. `android` joins the surfaces of roadmap's and journal's registries. The driver relies on the live cookie coming first in an answer, or that rule and its test go (Appendix A). | Two phones in one test; a kill between every order and its answer; no network, bad network, a frozen process. | client 8; one room of 9, 11, 14 | JO-10, RM-017, RM-018, RM-030 |
 | 19a | **Signing in and out, by email.** The two questions, You and Account signed in, syncing paused, the update asked for. The probe and the debug builds, and so the emulators of CI, already have an address of their own for the services, and `check-address.sh` holds every built app to it. | The lineage rules over three stores, and every cut-short sign-in taken up again. That no build but the release names production. | 18 | SH-13 to SH-15, SH-18 to SH-25, SH-28 to SH-30, SH-32 to SH-37, SH-40 to SH-42, SH-44, SH-45, GY-14 |
-| 19b | **The door with Google**, with its two doors on the backend. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
+| 19b | **The door with Google**, with its two doors on the backend. **Built:** the calls, the account's page with its providers (SH-38, SH-39) and the words. **Left:** Google's own sheet, whose libraries wait for the owner's yes, and with it the button in the sign-in sheet (SH-16, SH-17); until then the app offers Google nowhere. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
@@ -1266,7 +1275,7 @@ Read on 2026-12-24, S41 to S47 on 2026-12-26. A date in brackets is the page's o
 | S7 | How long jobs may run for each standby bucket, and Android 16's changes to it | developer.android.com/topic/performance/power/power-details |
 | S8 | Calls are wrapped in `catch_unwind`; not possible where a panic aborts | mozilla.github.io/uniffi-rs, internals, rust_calls |
 | S9 | Navigation 3 1.2.2 stable; Material 3 1.5.0 stable; Compose 1.13.1 stable [2026-12-16] | developer.android.com/jetpack/androidx/releases/navigation3, …/compose-material3, …/compose |
-| S10 | Sign in with Google through Credential Manager, the nonce, the check on the server; `androidx.credentials` 1.6.0 stable [2026-07-29] | developer.android.com/identity/sign-in/credential-manager-siwg-implementation; …/releases/credentials |
+| S10 | Sign in with Google through Credential Manager, the nonce, the check on the server; `androidx.credentials` 1.6.0 stable [2026-04-08] | developer.android.com/identity/sign-in/credential-manager-siwg-implementation; …/releases/credentials |
 | S11 | Google Play's technical requirements: restoring a sign-in without a tap from April 2027, for every app where people can sign in; what an app that fails it loses [2026-08-26]; thresholds for crashes and freezes, 64-bit, 16 KB | support.google.com/googleplay/android-developer/answer/17492799; android-developers.googleblog.com/2026/08/app-quality-memory-optimization-secure-onboarding.html; developer.android.com/identity/sign-in/restore-credentials |
 | S12 | Auto Backup: 25 MB in the cloud, the rules for cloud and direct transfer, a cloud copy only where it is encrypted, `noBackupFilesDir` | developer.android.com/identity/data/autobackup |
 | S13 | An account made in an app can be deleted in it and on the web | support.google.com/googleplay/android-developer/answer/13327111 |

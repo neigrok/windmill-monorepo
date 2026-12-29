@@ -24,6 +24,7 @@
     <string name="ai_talk_shares">Твой голос, пока ты говоришь</string>
     <string name="all_stays_in_account">Всё твоё останется в аккаунте и исчезнет только с этого телефона.</string>
     <string name="appearance">Оформление</string>
+    <string name="apple">Apple</string>
     <string name="backed_up">В резервной копии</string>
     <string name="bringing_it_back">Возвращаем данные</string>
     <string name="broken_pages">Не удалось открыть страницы твоего дневника</string>
@@ -33,6 +34,7 @@
     <string name="broken_store_words">Файл повреждён. Его можно убрать в сторону и начать с пустого. То, что есть в аккаунте, вернётся, как только ты войдёшь. Ничего не удаляется, но то, что так и не отправилось, остаётся в старом файле, и показать его это приложение сейчас не может.</string>
     <string name="broken_training">Не удалось открыть твои тренировки</string>
     <string name="cancel_discarding">Отмена</string>
+    <string name="cancel_removing">Отмена</string>
     <string name="cancel_sign_in">Отменить вход</string>
     <string name="cancel_signing_out">Отмена</string>
     <string name="change_address">Изменить</string>
@@ -42,6 +44,7 @@
     <string name="code_sent_to">Отправлено на %1$s</string>
     <string name="codes_in_a_row">Уже несколько кодов подряд. Сначала загляни в спам или попробуй снова через 10 минут.</string>
     <string name="continue_with_email">Продолжить с почтой</string>
+    <string name="continue_with_google">Продолжить с Google</string>
     <string name="could_not_sign_out">Не удалось выйти. Попробуй ещё раз.</string>
     <string name="dark">Тёмное</string>
     <string name="dawn">Атлет поднимает штангу с пола на рассвете.</string>
@@ -61,6 +64,10 @@
     <string name="get_started">Начать</string>
     <string name="get_update">Обновить</string>
     <string name="golden_hour">Путница идёт по извилистой тропе к ветряной мельнице на закате.</string>
+    <string name="google_in_use">Аккаунт Google уже используется</string>
+    <string name="google_in_use_words">Этот аккаунт Google открывает другой аккаунт Windmill со своими данными. Windmill не объединяет аккаунты. Сначала отвяжи Google там.</string>
+    <string name="google_not_finished">Не удалось продолжить с Google. Попробуй ещё раз или используй почту.</string>
+    <string name="google_opens_this_account">Google будет открывать этот же аккаунт.</string>
     <string name="gym">Тренировки</string>
     <plurals name="held_changes">
         <item quantity="one">%1$s изменение</item>
@@ -122,6 +129,7 @@
         <item quantity="many">%1$s тренировок</item>
         <item quantity="other">%1$s тренировки</item>
     </plurals>
+    <string name="hide_my_email">Скрыть e-mail</string>
     <string name="how_you_sign_in">Способ входа</string>
     <string name="join_it_question">На этом телефоне есть данные, сохранённые до входа: %1$s. В твоём аккаунте уже есть %2$s. Добавь это в аккаунт или удали с этого телефона.</string>
     <string name="join_them_question">На этом телефоне есть данные, сохранённые до входа: %1$s. В твоём аккаунте уже есть %2$s. Добавь их в аккаунт или удали с этого телефона.</string>
@@ -150,6 +158,7 @@
     <string name="not_backed_up_yet">Ещё не в резервной копии</string>
     <string name="not_signed_in">Вход не выполнен</string>
     <string name="nothing_opens_policy">Здесь нет приложения, которое откроет эту ссылку.</string>
+    <string name="ok">ОК</string>
     <string name="only_on_this_phone">Только на этом телефоне</string>
     <string name="opening_once_ready">Откроем «%1$s», как только всё будет готово.</string>
     <string name="page_of_four">Страница %1$s из 4</string>
@@ -162,6 +171,12 @@
     <string name="pick_up">Продолжи с того же места</string>
     <string name="pick_up_words">Твои страницы и журнал вернутся на этот телефон.</string>
     <string name="privacy_policy">Политика конфиденциальности</string>
+    <string name="remove_apple">Отвязать Apple</string>
+    <string name="remove_apple_question">Отвязать Apple?</string>
+    <string name="remove_apple_words">Вместо этого ты будешь входить через %1$s. Apple не будет открывать этот аккаунт.</string>
+    <string name="remove_google">Отвязать Google</string>
+    <string name="remove_google_question">Отвязать Google?</string>
+    <string name="remove_google_words">Вместо этого ты будешь входить через %1$s. Google не будет открывать этот аккаунт.</string>
     <string name="resend_code">Отправить код снова</string>
     <string name="resend_code_in">Отправить снова через %1$s</string>
     <string name="roadmap">Карта</string>
@@ -174,6 +189,8 @@
     <string name="sign_in_needs_connection_pages">Для входа нужна связь. Твои страницы сохранены на этом телефоне.</string>
     <string name="sign_in_needs_connection_work">Для входа нужна связь. Твои данные остаются на этом телефоне.</string>
     <string name="sign_in_not_now">Сейчас не удаётся завершить вход. Твои записи всё ещё на этом телефоне.</string>
+    <string name="sign_in_to_add">Войди снова, чтобы добавить.</string>
+    <string name="sign_in_to_remove">Войди снова, чтобы отвязать.</string>
     <string name="sign_in_with_email">Войти по почте</string>
     <string name="sign_out">Выйти</string>
     <string name="sign_out_question">Выйти?</string>
