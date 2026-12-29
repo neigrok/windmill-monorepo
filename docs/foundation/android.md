@@ -9,6 +9,10 @@ requests to the Rust client's design (`RC-n`) are numbered so reviews, code and 
 Apple reviews the iPhone's 1.0. Nothing old is kept: the first step (§12, step 1) has removed the first Android app and
 everything that served it alone (Appendix A).
 
+**Before any of it goes into `main`:** the iPhone App's own unit and UI tests (`App tests` in *iOS CI*) pass on the head
+that goes there. The app reads `packages/api-contract`, which this branch changes, and a pull request into `android-app`
+may merge without those tests when GitHub finds no Mac for them.
+
 **Scope:** The whole app: what it is, its shape, where Kotlin ends and Rust begins, how the Rust client is hosted on a
 phone, what stands around the app, how it is proven, how it reaches Google Play, and the order it is built in.
 
