@@ -902,6 +902,9 @@ Three more ways were looked into on 2026-12-29 and left:
 - **A standard library built with the app,** in place of the one that comes with Rust, would take 500 to 800 KB less by
   an estimate. It needs a Rust that is not released, so it is refused.
 
+Nor is there anything in Coach's own crates: `device_coach` and `device_ai` at `z` take 6,656 bytes less, with Gym's
+Coach in the library (2026-12-29).
+
 SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
 push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
 worst by the fewest cycles of a run.
