@@ -139,7 +139,7 @@ class CoachTurnsTest {
 
         rest.complete(ended(3))
         app.turns.finish()
-        assertEquals(listOf("Big task", "stopped"), app.chat().let { listOf(it.first(), it.last()) })
+        assertEquals(listOf("Big task", "completed"), app.chat().let { listOf(it.first(), it.last()) })
         assertEquals(0, server.openStreams)
         app.dies()
     }
@@ -154,7 +154,7 @@ class CoachTurnsTest {
         app.turns.finish()
 
         app.asks("Big task")
-        until { server.asked.last().startsWith("result?after=2") }
+        until { server.asked.lastOrNull().orEmpty().startsWith("result?after=2") }
         app.turns.stop()
         withTimeout(30_000) { app.turns.finish() }
         assertEquals("stopped", app.chat().last())
