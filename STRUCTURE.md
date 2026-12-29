@@ -53,6 +53,9 @@ services/
   agents-gateway/           The one address of agents, /mcp, in front of every product's service: one Rust crate,
                             the binary windmill-agents-gateway, which joins their lists and sends each call on;
                             functional tests against two made-up products in tests/api
+  accounts/                 Rust workspace that takes the place of backend/, not deployed yet: the crates domain,
+                            storage, vendors, actions and server, which builds the binary windmill-accounts;
+                            tests/wire judges it and the C++ server by the same wire
   embedder/                 HTTP sidecar for journal passage vectors
   ai/                       Rust workspace for AI admission, provider calls and allowance accounting:
                             domain, providers, storage, server; test-only pass signer
@@ -188,7 +191,8 @@ served web directory. See [deployment](backend/deploy/README.md) and
   [One address for agents](docs/foundation/agents-gateway.md) serves `/mcp` in front of every product's tools; the
   gateway's [ARCHITECTURE.md](services/agents-gateway/ARCHITECTURE.md) says how it is made.
   [The accounts service](docs/foundation/accounts-service.md), which takes the place of the C++ server under `backend/`,
-  is being built: `services/accounts/tests/wire` holds the wire it has to keep, and judges the C++ server today.
+  is being built; its [ARCHITECTURE.md](services/accounts/ARCHITECTURE.md) says how, and `services/accounts/tests/wire`
+  holds the wire it has to keep.
   [The Coach engine](docs/foundation/coach-engine.md) supplies product-neutral device turn libraries
   and AI clients, with shared stories under `packages/api-contract/agent`.
   [Roadmap Coach](docs/foundation/roadmap-coach.md), the roadmap's Coach whose
