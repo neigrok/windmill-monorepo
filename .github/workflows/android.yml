@@ -57,7 +57,9 @@ on:
 
 concurrency:
   group: android-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A later push makes a pull request's run useless. A run of the branch goes to its end, since it alone stores the caches
+  # and walks through the older Androids: of the merges that come meanwhile, the last one waits.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
