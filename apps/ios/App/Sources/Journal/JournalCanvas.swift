@@ -319,6 +319,9 @@ nonisolated final class PageHeights: Sendable {
   // By the scroll view's word: SwiftUI's phase tells of no finger while the system scrolls under one, as for the keyboard (iOS 27.0).
   var isHeld: Bool { YearProbe.wrong.contains("wrong=phase") ? phase == .tracking || phase == .interacting : ground?.scroll?.isTracking == true || YearProbe.wrong.contains("cure=state") && ground?.scroll?.isDragging == true && ground?.scroll?.isDecelerating == false || YearProbe.wrong.contains("cure=pan") && [.began, .changed].contains(ground?.scroll?.panGestureRecognizer.state) }
 
+  // Whether a way to this place glides: every one to today's page does, and one to a page near the screen.
+  func isNear(_ place: CanvasPlace) -> Bool { !YearProbe.wrong.contains("wrong=cuts") && (YearProbe.wrong.contains("wrong=glides") || place.earlierDay.map(near.days.contains) ?? true) }
+
   // The way is seen to its end whether or not somebody waits for it. Whoever asks for one has said last where the canvas is to go, so a
   // finger that still holds it lets go.
   func setOut(for place: CanvasPlace, to edge: UnitPoint, glides: Bool, from sheet: CGFloat = .infinity) {
@@ -345,6 +348,18 @@ nonisolated final class PageHeights: Sendable {
 
     if way == nil || !YearProbe.wrong.contains("wrong=replaced") { way = Way(place: place, edge: edge, glides: glides, sheet: sheet, covered: ground?.scroll?.adjustedContentInset.bottom ?? 0, ends: YearProbe.anew && way?.place == place ? way?.ends ?? [] : []) }
     if !YearProbe.wrong.contains("wrong=unwatched") { Task { await endsItsWay() } }
+  }
+
+  // Returns once the canvas lies over no more than this foot, or after sixty frames. A glide under way as the foot changes was aimed at the
+  // middle of what showed before, and the system leaves the canvas without the bar's room (iOS 27.0).
+  func lies(overAtMost foot: CGFloat) async {
+    let frames = DrawnFrames()
+    defer { frames.stop() }
+    for waited in 0..<60 {
+      guard let scroll = ground?.scroll, scroll.contentInset.bottom - foot >= 1, !Task.isCancelled else { return Passages.lay(waited) }
+      if YearProbe.looks { try? await Task.sleep(for: .milliseconds(16)) } else { await frames.next() }
+    }
+    Passages.lay(60)
   }
 
   func letsGo() {
@@ -479,7 +494,7 @@ nonisolated final class PageHeights: Sendable {
   // alone (iOS 18.6). One that a finger or a way takes from its end goes with today's page. SwiftUI's glide moves its own end by as much
   // as the canvas moves under it (iOS 26.5 and 27.0), so where that end comes to counts as one of the way's ends.
   private func hold(_ pages: [PagePlace], in scroll: UIScrollView) {
-    guard let stoodOver, pages != stoodOver else { return }
+    guard !YearProbe.wrong.contains("wrong=barhold"), let stoodOver, pages != stoodOver else { return }
 
     if case .end = read, !isHeld || YearProbe.wrong.contains("wrong=pulls"), !isOnItsWay || YearProbe.wrong.contains("wrong=drags") {
       if !YearProbe.wrong.contains("wrong=follows"), !isAtEnd(scroll) { scroll.contentOffset.y = end(of: scroll) }
@@ -522,10 +537,10 @@ nonisolated final class PageHeights: Sendable {
     let last = pages.lastIndex { $0.top < shown.maxY + shown.height } ?? -1
     let around = Set(pages[max(0, first - 1)..<min(pages.count, last + 2)].map(\.day))
     let come = ground?.waitsForTheNextFrame == true ? showing : around
-    guard come != near.days else { return }
+    guard !YearProbe.wrong.contains("wrong=barmount") || way == nil, come != near.days else { return }
     if YearProbe.traces { print("TRACE mounts", come.min()?.text ?? "none", "to", come.max()?.text ?? "none", "where", near.days.min()?.text ?? "none", "to", near.days.max()?.text ?? "none", "stood") }
     YearProbe.step("near " + String(come.subtracting(near.days).count) + " more")
-    withTransaction(\.disablesAnimations, true) { near.days = come }
+    withTransaction(\.disablesAnimations, !YearProbe.wrong.contains("wrong=bartransaction")) { near.days = come }
   }
 
   private func top(of page: Read, in pages: [PagePlace]) -> CGFloat? {

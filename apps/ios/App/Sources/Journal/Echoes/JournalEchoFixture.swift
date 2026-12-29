@@ -33,11 +33,15 @@ enum JournalEchoFixture {
       model.journal.type("The rain cleared before my walk. I took the long way home and left my phone in my pocket.")
       guard model.journal.save() else { throw JournalEchoFailure.unavailable }
       model.journal.done()
-      let response = JournalEchoResponse(pages: [JournalEchoPage(day: today.text, matches: [
+      // `near` echoes a page a few days up, to which the canvas glides.
+      let matches = board.contains("near") ? [
+        JournalEchoMatch(day: today.adding(days: -5).text, text: "a short walk", isSelf: true, source: "typed", useful: false, occurrenceHint: 0),
+      ] : [
         JournalEchoMatch(day: first.text, text: spoken, isSelf: true, source: "spoken", useful: false, occurrenceHint: 0),
         JournalEchoMatch(day: second.text, text: copied, isSelf: false, source: "typed", useful: false, occurrenceHint: 0),
         JournalEchoMatch(day: third.text, text: "a short walk", isSelf: true, source: "typed", useful: false, occurrenceHint: 0),
-      ])], pagesWritten: 22, floorWaived: false, firstEchoEver: board.contains("first"))
+      ]
+      let response = JournalEchoResponse(pages: [JournalEchoPage(day: today.text, matches: matches)], pagesWritten: 22, floorWaived: false, firstEchoEver: board.contains("first"))
       model.journal.echoes = JournalEchoes(service: JournalEchoFixtureService(response: response),
         preferences: model.preferences, telemetry: model.telemetry)
       model.refresh()

@@ -19,7 +19,7 @@ import UIKit
   // Each looked up once, for the canvas asks them page by page.
   nonisolated static let before = value("before") != nil, late = value("late") != nil || wrong.contains("wrong=late"), newest = value("newest") != nil, oldkeys = value("oldkeys") != nil
   nonisolated static let wrong = ProcessInfo.processInfo.environment["WM_PROBE"] ?? ""
-  nonisolated static let filmed = value("film") != nil, anew = value("cure") == "anew" || wrong.contains("cure=anew"), foot = value("cure") == "foot" || wrong.contains("cure=foot")
+  nonisolated static let filmed = value("film") != nil, anew = value("cure") == "anew" || wrong.contains("cure=anew"), looks = value("cure") == "looks" || wrong.contains("cure=looks"), sinks = looks || value("cure") == "sinks" || wrong.contains("cure=sinks"), foot = sinks || value("cure") == "foot" || wrong.contains("cure=foot")
   // A far place mounts all its pages at once, as before the pages that show came first.
   nonisolated static let allAtOnce = value("allatonce") != nil || wrong.contains("wrong=far")
   // The screen's own road to a place on the canvas.
@@ -899,9 +899,11 @@ nonisolated enum Asked {
   }
 
   static var glides = "idle", limit = 60
-  static func phase(_ phase: ScrollPhase) { glides = "\(phase)"; note("SwiftUI's phase is \(phase)") }
+  static var phases: [(at: ContinuousClock.Instant, phase: ScrollPhase)] = []
+  static func phase(_ phase: ScrollPhase) { phases.append((.now, phase)); glides = "\(phase)"; note("SwiftUI's phase is \(phase)") }
   static func over() { note("the way is over, SwiftUI's phase \(glides)\(scroll?.isScrollAnimating == true ? ", the scroll view animates" : "")") }
   static func asksAnew(_ goesOn: Bool) { note("the sheet sinks, the way is \(goesOn ? "asked for again" : "left where it is")") }
+  static func lay(_ frames: Int) { note("the canvas lies over its foot, \(frames) frames waited for") }
   static func stoodSixty() { note("sixty still frames") }
   static func waits(_ already: Bool) { if !already { note("stands at its place and waits for the sheet to sink") } }
 
@@ -929,7 +931,7 @@ nonisolated enum Asked {
   static func moved(_ scroll: UIScrollView) {
     guard from > 0 else { return }
     let covered = tells()
-    if covered != foot { foot = covered; note(covered) }
+    if covered != foot { foot = covered; note(isBar ? "\(covered), \(rooms())" : covered) }
     guard abs(scroll.contentOffset.y - last) >= 0.5 else { return }
     let by = scroll.contentOffset.y - last
     last = scroll.contentOffset.y; steps += 1
@@ -959,6 +961,33 @@ nonisolated enum Asked {
     guard words.location != NSNotFound, let start = page.position(from: page.beginningOfDocument, offset: words.location), let end = page.position(from: start, offset: 1),
           let one = page.textRange(from: start, to: end) else { return nil }
     return page.convert(page.firstRect(for: one), to: window)
+  }
+  // Every view around the canvas whose bottom safe area is another than that of the one inside it, and what each controller adds.
+  static var isBar = false
+  static func rooms() -> String {
+    var above: UIView? = scroll, last = CGFloat.nan, said: [String] = []
+    while let view = above {
+      if view.safeAreaInsets.bottom != last {
+        last = view.safeAreaInsets.bottom
+        said.append("\(String(describing: type(of: view)).prefix(36)) \(Int(view.convert(view.bounds, to: nil).minY)) to \(Int(view.convert(view.bounds, to: nil).maxY)) \(String(format: "%.1f", last))")
+      }
+      above = view.superview
+    }
+    var next: UIResponder? = scroll
+    while let one = next { if let controller = one as? UIViewController, controller.additionalSafeAreaInsets.bottom != 0 { said.append("\(String(describing: type(of: controller)).prefix(36)) adds \(controller.additionalSafeAreaInsets.bottom)") }; next = one.next }
+    return said.joined(separator: " < ")
+  }
+  // The passage at rest over the lowered sheet: whether the bar's room is there, comes back under a finger, with the sheet gone, and at the
+  // canvas's end that a hand has scrolled to.
+  static func bar(_ name: String, _ echoes: JournalEchoes, swiped: Bool) async {
+    guard let scroll else { return }
+    func says(_ what: String) { YearProbe.say("AIM \(name): BAR \(what): \(tells()); \(home()); \(rooms())") }
+    says("at rest")
+    YearProbe.say("TAKE scroll"); try? await Task.sleep(for: .milliseconds(2_500)); says("after a finger")
+    if swiped { YearProbe.say("TAKE swipe \(Int(sheetTop()))") } else { echoes.stand(on: echoes.access.today) }
+    try? await Task.sleep(for: .milliseconds(4_000)); says(swiped ? "the sheet swiped away" : "back at tonight")
+    for _ in 0..<25 where scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height - scroll.contentOffset.y > 1 { YearProbe.say("TAKE fling"); try? await Task.sleep(for: .milliseconds(1_500)) }
+    says("scrolled to the end by hand")
   }
   static func sheetTop() -> CGFloat {
     guard let window = YearProbe.window else { return 0 }
@@ -996,11 +1025,12 @@ nonisolated enum Asked {
 
   static func run(_ asked: String) {
     guard let app = YearProbe.app else { return }
-    let side = YearProbe.before ? "1.0" : YearProbe.anew ? "anew" : YearProbe.foot ? "foot" : "ours", echoes = app.journal.echoes, trigger = app.journal.today.adding(days: -14).text, today = app.journal.today.text
+    let side = YearProbe.before ? "1.0" : YearProbe.anew ? "anew" : YearProbe.looks ? "looks" : YearProbe.sinks ? "sinks" : YearProbe.foot ? "foot" : "ours", echoes = app.journal.echoes, trigger = app.journal.today.adding(days: -14).text, today = app.journal.today.text
     Task {
       for _ in 0..<100 where echoes.pages[trigger] == nil { try? await Task.sleep(for: .milliseconds(100)) }
       watch()
       YearProbe.say("AIM \(side) at the start: \(made()); \(home())")
+      isBar = asked.contains("swiped")
       let takers = asked.hasPrefix("taker"), named = asked.split(separator: ",").map(String.init)
       let cases = takers ? ["nobody mid", "nobody rest", "finger mid", "finger rest", "clock mid", "clock rest", "tap low", "voice mid", "voice rest"] : named
       for one in cases { await opens(one, side, echoes, one.hasSuffix("today") ? today : trigger, takers) }
@@ -1055,6 +1085,8 @@ nonisolated enum Asked {
     through(); glide = 0.35; limit = 60
     for event in events { YearProbe.say("AIM| \(side) \(one) | \(event)") }
     from = 0
+
+    if isBar { await bar("\(side) \(one)", echoes, swiped: parts.last == "swiped"); echoes.stand(on: echoes.access.today); return YearProbe.say("AIM DONE \(side) \(one)") }
 
     // A finger draws the lowered sheet up: what the foot does while the sheet's top is on its way.
     if parts[0] == "none", !takers, page == 15 {

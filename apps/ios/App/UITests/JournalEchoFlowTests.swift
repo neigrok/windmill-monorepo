@@ -73,6 +73,37 @@ import XCTest
     XCTAssertTrue(app.buttons["write-today"].wait(for: \.isHittable, toEqual: true, timeout: 5))
   }
 
+  // An echo opened from the raised sheet: the canvas glides to the passage while the sheet sinks, and comes to rest with the foot it has over
+  // the lowered sheet, which is as much taller as that sheet is.
+  func testAnEchoOpenedFromTheRaisedSheetRestsOverTheLoweredOne() throws {
+    let canvas = EchoCanvas.launch("light", board: "journal-echoes-near", layout: true, arguments: ["-year-cure", ProcessInfo.processInfo.environment["WM_PROBE"]?.components(separatedBy: "cure=").last ?? "looks"]), app = canvas.app
+    let today = app.textViews["journal-editor"], passage = EchoCanvas.day(offset: -5)
+    let foot = try XCTUnwrap(canvas.sourceMetrics(today)?["canvasFoot"] as? Double)
+    canvas.reveal(app.buttons["journal-echo-\(EchoCanvas.today)"], towardTop: true)
+    app.buttons["journal-echo-\(EchoCanvas.today)"].tap()
+    let open = app.buttons["echo-open-\(passage)"], sheet = app.descendants(matching: .any)["echo-sheet"]
+    XCTAssertTrue(open.waitForExistence(timeout: 5))
+
+    // A finger can miss the grabber, so it takes hold of it up to three times.
+    let raised = NSPredicate { _, _ in sheet.frame.minY < app.frame.height * 0.3 }
+    for _ in 0..<3 where !raised.evaluate(with: nil) {
+      let grabber = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX, dy: sheet.frame.minY + 8))
+      grabber.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
+      _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: raised, object: nil)], timeout: 3)
+    }
+    guard raised.evaluate(with: nil) else {
+      return XCTFail("THE SHEET WAS NOT RAISED, so this says nothing of the passage: it stands at \(sheet.frame) of \(app.frame)")
+    }
+    open.tap()
+
+    XCTAssertTrue(app.descendants(matching: .any)["echo-where"].waitForExistence(timeout: 5))
+    let source = app.textViews["journal-body-\(passage)"]
+    XCTAssertTrue(source.waitForExistence(timeout: 5))
+    let rests = NSPredicate { _, _ in (canvas.sourceMetrics(source)?["canvasFoot"] as? Double).map { abs($0 - foot - 140) < 1 } ?? false }
+    XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: rests, object: source)], timeout: 5), .completed,
+                   "The foot was \(foot) before the sheet; the passage's page: \(source.value ?? "missing")")
+  }
+
   // You, reached past the open sheet, takes the screen once the sheet has stepped aside, and closing it leaves today writable.
   func testYouOverTheEchoSheetLeavesTheJournalWritable() {
     let canvas = EchoCanvas.launch("dark"), app = canvas.app

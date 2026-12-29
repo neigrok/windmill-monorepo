@@ -332,10 +332,10 @@ import XCTest
   func testPassagesWithAStandstill() {
     echoes = true; echo = "to-14-45"
     let holds = (asked["holds"] ?? "none,tapped,commit,sheet").split(separator: ",").map(String.init)
-    let sizes = (asked["sizes"] ?? "large-1-today,medium-1-today,large-16,medium-16,medium-15,medium-16-below,large-16-below").split(separator: ",").map(String.init), all = [(true, String?.none), (false, nil), (false, "foot"), (false, "anew")]
+    let sizes = (asked["sizes"] ?? "large-1-today,medium-1-today,large-16,medium-16,medium-15,medium-16-below,large-16-below").split(separator: ",").map(String.init), all = (asked["sides"] ?? "1.0,ours,foot,anew").split(separator: ",").map { ($0 == "1.0", $0 == "1.0" || $0 == "ours" ? String?.none : String($0)) }
     for round in 0..<(Int(asked["rounds"] ?? "") ?? 2) {
-      for turn in 0..<4 {
-        let side = all[(round + turn) % 4]
+      for turn in all.indices {
+        let side = all[(round + turn) % all.count]
         cure = side.1; passages = sizes.flatMap { size in holds.map { "\($0)-\(size)" } }.joined(separator: ",")
         opened(asked["days"] ?? "90", film: "none", restores: false, before: side.0)
         follows("\(round + 1)") { line in
@@ -347,6 +347,26 @@ import XCTest
       }
     }
     (cure, passages) = (nil, nil)
+  }
+
+  // Where the bar's room goes as a passage is opened from the large sheet: ours with one piece of it switched off after another, and 1.0.
+  func testBarsRoom() {
+    echoes = true; echo = "to-14-45"
+    let pieces = (asked["pieces"] ?? "none,barlate,barmount,barhold,barscrolled,bartransaction,unwatched,cuts,1.0").split(separator: ",").map(String.init)
+    for round in 0..<(Int(asked["rounds"] ?? "") ?? 2) {
+      for piece in pieces {
+        faults = piece == "none" || piece == "1.0" ? nil : "wrong=\(piece)"; passages = "none-large-16-swiped,none-large-16-back"
+        opened(asked["days"] ?? "90", film: "none", restores: false, before: piece == "1.0")
+        follows("\(round + 1) \(piece)") { line in
+          let top = line.split(separator: " ").last.flatMap({ Double($0) }) ?? 0
+          if line.hasPrefix("TAKE swipe") { self.fingers([[(CGPoint(x: 200, y: top + 12), 0.0), (CGPoint(x: 200, y: top + 160), 0.15)]]) }
+          if line.hasPrefix("TAKE scroll") { self.fingers([[(CGPoint(x: 200, y: 300), 0.0), (CGPoint(x: 200, y: 360), 0.4), (CGPoint(x: 200, y: 361), 0.7)]]) }
+          if line.hasPrefix("TAKE fling") { self.fingers([[(CGPoint(x: 200, y: 600), 0.0), (CGPoint(x: 200, y: 200), 0.12)]]) }
+        }
+        app.terminate()
+      }
+    }
+    (faults, passages) = (nil, nil)
   }
 
   // With the candidate, somebody takes the canvas in the middle of a way of two seconds, or as it has come to rest before the sheet sinks:

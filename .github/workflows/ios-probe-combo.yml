@@ -151,7 +151,7 @@ jobs:
             [ -z "\$lives" ] || { kill \$lives || true; wait \$lives 2> /dev/null || true; }
             [ \$code = 0 ] || [ \$from = hosted ] || { xcrun simctl spawn "$phone" log show --last 10m --style compact --predicate 'process IN {"SpringBoard", "backboardd", "runningboardd", "Windmill"}' 2> /dev/null | tail -c 4000000 > "$OUT/\$1-phone.log" || true; }
             [ \$(sort -u "$OUT/\$1-phone.txt" 2> /dev/null | wc -l) -le 2 ] || { echo "\$1: a process of the phone's own is another"; cat "$OUT/\$1-phone.txt"; }
-            case "\$4" in *testEchoToAPassage*|*testWriteShowsTheCaretsLine*) rm -f "$OUT/\$1.mp4" ;; *PagesProbeTests/test[FCWEI]*) ;; *) rm -f "$OUT/\$1.mp4" ;; esac
+            case "\$1 \$4" in film-*) ;; *testEchoToAPassage*|*testWriteShowsTheCaretsLine*) rm -f "$OUT/\$1.mp4" ;; *PagesProbeTests/test[FCWEI]*) ;; *) rm -f "$OUT/\$1.mp4" ;; esac
             echo "== \$1 ends with \$code"
             case "\$1 \$code" in *" 142"|canvas-tests\ [1-9]*|rooms-*\ [1-9]*) echo "\$1 ended with \$code" >> "$RUNNER_TEMP/cut-off" ;; esac
             # A hosted test that was asked for by name and skipped is no answer.
@@ -160,6 +160,21 @@ jobs:
           }
           EOF
 
+      - name: The app's own test of an echo opened from the raised sheet, with the wait and without
+        run: |
+          source "$RUNNER_TEMP/walk.sh"
+          for time in 1 2 3 4 5; do for cure in looks ours; do [ "$cure$time" = looks4 ] || [ "$cure$time" = looks5 ] || walk flow-$cure-$time 240 "cure=$cure" WindmillUITests/JournalEchoFlowTests/testAnEchoOpenedFromTheRaisedSheetRestsOverTheLoweredOne; done; done
+
+      - name: The three sides filmed, today's count from medium, nothing held
+        run: |
+          source "$RUNNER_TEMP/walk.sh"
+          for side in 1.0 ours looks; do walk film-medium-$side 400 "rounds=1 motion=on sides=$side holds=none sizes=medium-1-today" WindmillUITests/PagesProbeTests/testPassagesWithAStandstill; done
+
+      - name: Echoes opened by the app itself with the main thread held, 1.0, ours and ours with the wait by turns
+        run: |
+          source "$RUNNER_TEMP/walk.sh"
+          for size in large-1-today medium-1-today large-16 medium-16 large-16-below medium-16-below medium-15; do walk held-$size 1500 "rounds=2 motion=on sides=1.0,ours,looks sizes=$size" WindmillUITests/PagesProbeTests/testPassagesWithAStandstill; done
+
       - name: The end of a finger's hold and a way nearby, and their reds
         run: |
           source "$RUNNER_TEMP/walk.sh"
@@ -167,23 +182,13 @@ jobs:
           for time in 1 2; do walk begins-hold-$time 600 "days=3" "$hold $near"; done
           for red in stays nowhere; do walk begins-$red 600 "wrong=$red" "$hold"; done
           walk begins-held 600 "days=3 pace=held" "$hold $near"
-          for pace in "" " pace=held"; do walk "begins-cuts${pace:+-held}" 600 "wrong=cuts$pace" "$hold $near"; done
-
-      - name: Echoes opened by the app itself with the main thread held, 1.0, the new one and the new one with either candidate by turns
-        run: |
-          source "$RUNNER_TEMP/walk.sh"
-          for size in large-1-today large-16-below large-16 medium-16-below medium-1-today medium-16 medium-15; do walk held-$size 1500 "rounds=2 motion=on sizes=$size" WindmillUITests/PagesProbeTests/testPassagesWithAStandstill; done
-
-      - name: Who takes the canvas on an echo's way, with the candidate
-        run: |
-          source "$RUNNER_TEMP/walk.sh"
-          for cure in foot anew; do walk takers-$cure 900 "rounds=2 motion=on cure=$cure" WindmillUITests/PagesProbeTests/testTakersOfAnEchosWay; done
-
-      - name: A sheet that sinks at one moment or another, by a hosted test, with the candidate and without
-        run: |
-          source "$RUNNER_TEMP/walk.sh"
+          for red in cuts glides; do walk begins-$red 600 "wrong=$red" "$near"; done
           walk sinks 600 "days=3" "WindmillTests/JournalCanvasTests/aPassageWhoseSheetSinks()"
-          for cure in anew; do walk sinks-$cure 600 "days=3 cure=$cure" "WindmillTests/JournalCanvasTests/aPassageWhoseSheetSinks()"; done
+
+      - name: Who takes the canvas on an echo's way, with the wait
+        run: |
+          source "$RUNNER_TEMP/walk.sh"
+          walk takers-looks 900 "rounds=2 motion=on cure=looks" WindmillUITests/PagesProbeTests/testTakersOfAnEchosWay
 
       - name: Every plain round is green, and none was cut off
         if: ${{ !cancelled() }}

@@ -422,6 +422,7 @@ final class JournalLayoutTextView: JournalTextView {
         "inkVisible": inkVisible,
         "editable": isEditable,
       ]
+      metrics["canvasFoot"] = canvas?.adjustedContentInset.bottom
       metrics["caret"] = measured(caretRect(for: selection.end), in: window)
       metrics["lastLine"] = measured(lastLineRect, in: window)
       if let target = echoTarget, NSMaxRange(target) <= textStorage.length,
@@ -436,6 +437,8 @@ final class JournalLayoutTextView: JournalTextView {
     }
     set { super.accessibilityValue = newValue }
   }
+
+  var canvas: UIScrollView? { sequence(first: superview) { $0?.superview }.compactMap { $0 as? UIScrollView }.first }
 
   // Off the screen a page's line may have no place, only an infinite rectangle, which JSON cannot hold.
   func measured(_ rect: CGRect, in window: UIWindow) -> [CGFloat]? {

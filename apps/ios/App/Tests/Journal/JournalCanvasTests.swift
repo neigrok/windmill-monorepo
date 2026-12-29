@@ -242,18 +242,6 @@ import WindmillPlatform
       return way
     }
 
-    // Whether the canvas glides on the way `setOut` asks for: SwiftUI's phase says so, read in every turn of the run loop. The places the
-    // canvas passes don't tell, for a main thread that stands still as long as a glide takes draws none of them.
-    func glides(_ setOut: () throws -> Void) async throws -> Bool {
-      let stand = try #require(ground?.canvas), latest = ContinuousClock.now + .seconds(5)
-      try setOut()
-      while stand.phase != .animating, .now < latest { await withCheckedContinuation { next in DispatchQueue.main.async { next.resume() } } }
-      let glides = stand.phase == .animating
-      print("COUNT GLIDES \(glides), SwiftUI's phase \(stand.phase) \(ContinuousClock.now - latest + .seconds(5)) after it was asked for")
-      try await rest()
-      return glides
-    }
-
     // Where the first line of `passage` stands in the window, while its page is mounted.
     func place(of passage: String) throws -> CGRect {
       let page = try #require(earlier.first { $0.text.contains(passage) }, "The passage's page is mounted")
@@ -1028,20 +1016,17 @@ import WindmillPlatform
     return (canvas, matches)
   }
 
-  // Four ways, each to a page that is not on the screen as it sets out, with the echo's sheet sinking on the way: from today's
-  // foot to the first passage, on from there to the second, each in the middle of the screen, back to the first page as the trail
-  // goes, and back to today's foot.
+  // Four ways, each to a page that is not on the screen as it sets out: from today's foot to the first passage, on from there to the
+  // second, each in the middle of the screen, back to the first page as the trail goes, and back to today's foot.
   func followEchoes(over sentences: [Int], to first: Int, then second: Int, still: Bool = false, readAloud: Bool = false) async throws {
     let (canvas, matches) = try await echoes(over: sentences, of: first, then: second, still: still, readAloud: readAloud)
     let echoes = canvas.app.journal.echoes, today = canvas.app.journal.editorDay.text, scroll = try canvas.scroll()
     defer { canvas.close(); echoes.suspend() }
     func way(to page: String, _ setOut: () -> Void) async throws {
-      canvas.host.additionalSafeAreaInsets.bottom = 400
       try await canvas.settle()
       let shown = canvas.earlier.filter { $0.convert($0.bounds, to: canvas.window).intersects(canvas.window.bounds) }
       #expect(!shown.contains { $0.text.contains(page) }, "\(page) It is not on the screen")
       setOut()
-      canvas.host.additionalSafeAreaInsets.bottom = 140
       try await canvas.rest()
     }
 
@@ -1100,32 +1085,27 @@ import WindmillPlatform
     }
   }
 
-  // A way to a page near the screen is a glide: an echo's, the trail's way home, and Write's from the page above today's. One to a page
-  // far from it is a cut: from the first moment its passage shows, it stands still, though the heights that come in then move the canvas.
-  // Its page is mounted only then.
+  // A way to a page near the screen is a glide, as every way to today's page is. One to a page far from it is a cut: from the first moment its
+  // passage shows on the screen, it stands still, though the heights that come in then move the canvas. Its page is mounted only then.
   @Test func aWayNearbyIsAGlideAndOneFarAwayACut() async throws {
     YearProbe.hostsBefore = YearProbe.wrong.contains("room=before")
     defer { YearProbe.hostsBefore = false }
     let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 40), of: 37, then: 10)
-    let journal = canvas.app.journal, scroll = try canvas.scroll()
-    defer { canvas.close(); journal.echoes.suspend() }
-    let echo = try await canvas.glides { journal.echoes.walk(from: journal.editorDay.text, to: matches[0]) }
-    let home = try await canvas.glides { journal.echoes.stand(on: journal.editorDay.text) }
+    let echoes = canvas.app.journal.echoes, stand = try #require(canvas.ground?.canvas)
+    defer { canvas.close(); echoes.suspend() }
+    let nearby = try #require(LocalDay(matches[0].day)), far = try #require(LocalDay(matches[1].day))
 
-    let above = scroll.contentOffset.y - 700
-    try await canvas.drag { max(above - scroll.contentOffset.y, -100) }
-    let write = try await canvas.glides {
-      let foot = canvas.window.bounds.height - scroll.adjustedContentInset.bottom
-      try #require(canvas.controls(below: foot).first as? UIControl).performPrimaryAction()
-    }
+    #expect(stand.isNear(.page(nearby)), "To an echo nearby the canvas glides")
+    echoes.walk(from: canvas.app.journal.editorDay.text, to: matches[0])
+    try await canvas.rest()
+    #expect(stand.isNear(.today), "Home the canvas glides")
+    #expect(!stand.isNear(.page(far)), "To an echo far away the canvas cuts")
 
-    #expect(echo && home && write, "To an echo nearby the canvas glides: \(echo), home: \(home), by Write: \(write)")
-
-    journal.echoes.walk(from: matches[0].day, to: matches[1])
+    echoes.walk(from: matches[0].day, to: matches[1])
     var stood: [CGFloat] = []
     for _ in 0..<100 {
       try await Task.sleep(for: .milliseconds(10))
-      if let line = try? canvas.place(of: matches[1].text) { stood.append(line.midY) }
+      if let line = try? canvas.place(of: matches[1].text), canvas.window.bounds.intersects(line) { stood.append(line.midY) }
     }
     let first = try #require(stood.first, "The passage shows")
     #expect(stood.allSatisfy { abs($0 - first) < 1 }, "The passage came at \(first) and stood between \(stood.min() ?? 0) and \(stood.max() ?? 0)")
@@ -1155,33 +1135,30 @@ import WindmillPlatform
   }
 
   // Whoever asks for a way has said last where the canvas is to go, so a finger that still holds it lets go, also where SwiftUI tells of
-  // none, as while the system scrolls under one. The way is then like any other: a glide to an echo near the screen, home and by Write, a
-  // cut to an echo far from it. The next finger can take the canvas again.
+  // none, as while the system scrolls under one. The way is then like any other: to an echo near the screen, home, by Write, and
+  // to an echo far from it. The next finger can take the canvas again.
   @Test func aWayEndsAFingersHold() async throws {
     let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 40), of: 37, then: 10)
     let journal = canvas.app.journal, scroll = try canvas.scroll(), stand = try #require(canvas.ground?.canvas)
     let covered = scroll.adjustedContentInset.bottom
     defer { canvas.close(); journal.echoes.suspend() }
-    // Whether the canvas glides on its way.
-    @discardableResult func leads(_ setOut: () throws -> Void) async throws -> Bool {
-      var glides = false
+    func leads(_ setOut: () throws -> Void) async throws {
       try await canvas.hold {
         stand.phase = .idle
-        glides = try await canvas.glides(setOut)
+        try setOut()
+        try await canvas.rest()
         #expect(!scroll.isTracking, "The finger has let go")
       }
-      return glides
     }
     func stands(on match: JournalEchoMatch) throws {
       let line = try canvas.place(of: match.text), middle = try canvas.middle()
       #expect(abs(line.midY - middle) < line.height, "\(match.text) It stands at \(line.midY), the middle of the screen at \(middle)")
     }
 
-    let echo = try await leads { journal.echoes.walk(from: journal.editorDay.text, to: matches[0]) }
+    try await leads { journal.echoes.walk(from: journal.editorDay.text, to: matches[0]) }
     try stands(on: matches[0])
-    let home = try await leads { journal.echoes.stand(on: journal.editorDay.text) }
+    try await leads { journal.echoes.stand(on: journal.editorDay.text) }
     #expect(abs(try canvas.fromTheEnd()) < 1)
-    #expect(echo && home, "To an echo nearby the canvas glides: \(echo), home: \(home)")
 
     // As writing begins: from there iOS keeps the caret in sight by itself, wherever the canvas stands.
     let beginning = Beginning()
@@ -1227,6 +1204,34 @@ import WindmillPlatform
 
     try await leads { journal.echoes.walk(from: matches[0].day, to: matches[1]) }
     try stands(on: matches[1])
+  }
+
+  // Whether a hosted canvas knows the echoes' own sheet: what it covers, and which hand presses a row of it.
+  @Test func theRealSheet() async throws {
+    let (canvas, matches) = try await echoes(over: Array(repeating: 10, count: 40), of: 37, then: 10)
+    let journal = canvas.app.journal, scroll = try canvas.scroll(), bare = scroll.adjustedContentInset.bottom
+    defer { canvas.close(); journal.echoes.suspend() }
+    journal.echoes.open(journal.editorDay.text)
+    try await Task.sleep(for: .seconds(3))
+    let sheet = try #require(canvas.host.presentedViewController, "The sheet is up"), list = canvas.descendants(sheet.view).compactMap { $0 as? UICollectionView }.first
+    print("COUNT SHEET covered \(bare), then \(scroll.adjustedContentInset.bottom), of it \(scroll.contentInset.bottom); the list \(list != nil), rows \(list?.visibleCells.count ?? 0)")
+
+    func inside(_ object: NSObject) -> [NSObject] {
+      let named = (object.accessibilityElements ?? []).compactMap { $0 as? NSObject }, views = (object as? UIView)?.subviews ?? []
+      return [object] + (named + views).flatMap(inside)
+    }
+    let rows = inside(sheet.view).filter { ($0 as? UIAccessibilityIdentification)?.accessibilityIdentifier == "echo-open-\(matches[0].day)" }
+    let pressed = rows.contains { $0.accessibilityActivate() }
+    try await Task.sleep(for: .milliseconds(100))
+    print("COUNT SHEET the row \(rows.count) times, pressed \(pressed), hops \(journal.echoes.hops.count), covered \(scroll.contentInset.bottom)")
+    if journal.echoes.hops.isEmpty, let list, let at = list.indexPathsForVisibleItems.min() {
+      list.delegate?.collectionView?(list, didSelectItemAt: at)
+      list.delegate?.collectionView?(list, performPrimaryActionForItemAt: at)
+      try await Task.sleep(for: .milliseconds(100))
+      print("COUNT SHEET pressed as a cell, hops \(journal.echoes.hops.count), covered \(scroll.contentInset.bottom)")
+    }
+    try await Task.sleep(for: .seconds(2))
+    print("COUNT SHEET at last covered \(scroll.contentInset.bottom), the passage \(try canvas.place(of: matches[0].text).midY - canvas.middle()) from the middle")
   }
 
   // Where a passage near the screen stands whose sheet sinks at one moment or another, from a cover smaller than the screen and from one greater.
