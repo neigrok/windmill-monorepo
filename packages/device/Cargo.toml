@@ -48,3 +48,10 @@ opt-level = "z"
 
 [profile.release.package.uniffi_core]
 opt-level = "z"
+
+# The zone tables' reader. A year of the gym, whose every day is one of a zone: 1.005.
+[profile.release.package.jiff]
+opt-level = "z"
+
+[profile.release.package.jiff_core]
+opt-level = "z"
