@@ -64,7 +64,7 @@ export async function open(page, extras = '') {
 // What Android said last where it did not write down the screen.
 let refusal = '';
 
-// What stands on the screen, as TalkBack would find it: its words, and where each is.
+// What stands on the screen, as TalkBack would find it: its words, where each is, and whether it is a field to write in.
 export function screen() {
   for (const end = Date.now() + 60_000; Date.now() < end; ) {
     const parts = screenAtRest();
@@ -88,7 +88,8 @@ export function screenAtRest() {
   return [...written.matchAll(/<node [^>]*>/g)].flatMap(([node]) => {
     const [left, top, right, bottom] = attribute(node, 'bounds').match(/\d+/g).map(Number);
     const said = attribute(node, 'text') || attribute(node, 'content-desc');
-    return said ? [{ said, x: (left + right) / 2, y: (top + bottom) / 2 }] : [];
+    const isField = attribute(node, 'class').endsWith('EditText');
+    return said ? [{ said, isField, x: (left + right) / 2, y: (top + bottom) / 2 }] : [];
   });
 }
 
