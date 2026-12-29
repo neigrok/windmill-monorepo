@@ -886,4 +886,39 @@ mod tests {
             Err(KeyBytesError::new(4))
         );
     }
+
+    // Every text of up to five pieces, each a byte that ends, breaks or carries a part on, or a whole number.
+    #[test]
+    fn bytes_that_read_as_a_key_are_the_bytes_that_key_writes() {
+        let number: &[u8] = &[0x01, 0, 0, 0, 0, 0, 0, 0, 0x02];
+        let pieces: [&[u8]; 8] = [
+            &[0x00],
+            &[0x01],
+            &[0x02],
+            b"a",
+            &[0xC3],
+            &[0xA9],
+            &[0xFF],
+            number,
+        ];
+
+        let mut texts: Vec<Vec<u8>> = vec![vec![Table::DeviceRow.number()]];
+        let mut longest = texts.clone();
+        for _ in 0..5 {
+            let longer =
+                longest.iter().flat_map(|text| pieces.map(|piece| [&text[..], piece].concat()));
+            longest = longer.collect();
+            texts.extend_from_slice(&longest);
+        }
+
+        let read = texts.iter().filter_map(|text| Some((text, Key::read(text).ok()?)));
+        let read: Vec<(&Vec<u8>, Key)> = read.collect();
+        let written_otherwise = read.iter().filter(|(text, key)| {
+            let written = Key::new(key.table(), key.parts().to_vec());
+            written.bytes() != text.as_slice() || written != *key
+        });
+
+        assert_eq!(written_otherwise.count(), 0);
+        assert_eq!((texts.len(), read.len()), (37_449, 144));
+    }
 }
