@@ -80,6 +80,11 @@ class UpdateKeeperTest {
             assertEquals(true, update.isAsked)
 
             repeat(2) { update.shown() }
+            assertEquals(true, update.stands)
+            training.isUnderWay = true
+            assertEquals(false, update.stands)
+            training.isUnderWay = false
+
             update.keepWorking()
             update.look()
             assertEquals(listOf(true, false), listOf(update.isNeeded, update.isAsked))
