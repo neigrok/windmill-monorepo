@@ -185,7 +185,7 @@ mod tests {
             Routine::new(id(routine), Name::new("Big day"), vec![]).with_position(position)
         };
         let routines = Routines::new(vec![
-            routine("routine1", 0),
+            routine("routine6", 0),
             routine("routine4", 1),
             routine("routine3", 1),
             routine("routine2", 2),
@@ -207,7 +207,7 @@ mod tests {
                 .collect()
         };
 
-        let stored = ["routine1", "routine3", "routine4", "routine2", "routine5"];
+        let stored = ["routine6", "routine3", "routine4", "routine2", "routine5"];
         assert_eq!(
             listed(None),
             stored.map(|id| (id.to_owned(), LastTrained::NotKnown))
@@ -218,7 +218,7 @@ mod tests {
             [
                 ("routine5", LastTrained::At(later)),
                 ("routine2", LastTrained::At(earlier)),
-                ("routine1", LastTrained::Never),
+                ("routine6", LastTrained::Never),
                 ("routine3", LastTrained::Never),
                 ("routine4", LastTrained::Never),
             ]
