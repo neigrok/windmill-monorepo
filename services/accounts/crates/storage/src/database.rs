@@ -13,6 +13,7 @@ use crate::connections::ConnectionRepository;
 use crate::consents::ConsentRepository;
 use crate::doors::DoorRepository;
 use crate::errors::{SaveError, StoreFault};
+use crate::google_nonces::GoogleNonceRepository;
 use crate::owed_calls::OwedCallRepository;
 use crate::sessions::SessionRepository;
 use crate::sign_in_mails::SignInMailRepository;
@@ -82,6 +83,10 @@ impl Database {
         DoorRepository::new(self.pool.clone())
     }
 
+    pub fn google_nonces(&self) -> GoogleNonceRepository {
+        GoogleNonceRepository::new(self.pool.clone())
+    }
+
     pub fn sessions(&self) -> SessionRepository {
         SessionRepository::new(self.pool.clone())
     }
@@ -112,6 +117,12 @@ impl Database {
         }
         for ticket in batch.tickets() {
             AppleTicketRepository::save(&mut transaction, ticket).await?;
+        }
+        for nonce in batch.nonces() {
+            GoogleNonceRepository::insert(&mut transaction, nonce).await?;
+        }
+        for nonce in batch.spent_nonces() {
+            GoogleNonceRepository::spend(&mut transaction, nonce).await?;
         }
         for session in batch.sessions() {
             SessionRepository::save(&mut transaction, session).await?;

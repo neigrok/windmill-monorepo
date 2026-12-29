@@ -1,7 +1,9 @@
 use std::time::Duration;
 
 use domain::account::DisplayName;
+use domain::clock::EpochMillis;
 use domain::door::{Identity, Provider, Subject};
+use domain::secrets::Digest;
 use reqwest::Client;
 use reqwest::header::CONTENT_TYPE;
 use reqwest::redirect::Policy;
@@ -12,13 +14,21 @@ use crate::oidc::{IdToken, ProviderError};
 
 pub struct GoogleConfig {
     pub base_url: Url,
+    // Where Google publishes the keys it signs statements by.
+    pub keys_url: Url,
     pub client_id: String,
     pub client_secret: String,
     // Where Google sends a person back to, as its console has it.
     pub redirect_uri: String,
 }
 
-// Sign in with Google, by the authorization code a browser brings back.
+// Whom a statement is of, and the word of ours that Google signed into it.
+pub struct VerifiedStatement {
+    pub identity: Identity,
+    pub nonce: Digest,
+}
+
+// Sign in with Google, by the code a browser brings back or by the statement a phone was given.
 pub struct Google {
     client: Client,
     config: GoogleConfig,
@@ -65,11 +75,32 @@ impl Google {
             .body(form);
         let granted = ProviderError::answered(request).await?;
 
+        // The signature is not read: the token came from Google itself, over TLS, in answer to this service's secret.
         let token = granted["id_token"].as_str().and_then(IdToken::parse);
         self.identity(&token.ok_or(ProviderError::Unread)?)
     }
 
-    // The signature is not read: the token came from Google itself, over TLS, in answer to this service's secret.
+    // A phone's statement proves nothing until Google's own keys have signed it. Its nonce is for the caller to take.
+    pub async fn verify(
+        &self,
+        token: &str,
+        now: EpochMillis,
+    ) -> Result<VerifiedStatement, ProviderError> {
+        let token = IdToken::parse(token).ok_or(ProviderError::Unproven("shape"))?;
+        let mut address = self.config.keys_url.clone();
+        address.set_path("/oauth2/v3/certs");
+        let keys = ProviderError::answered(self.client.get(address)).await?;
+
+        token.check_signature(&keys)?;
+        token.check_times(now)?;
+        let nonce = token.text("nonce").ok_or(ProviderError::Unproven("nonce"))?;
+
+        Ok(VerifiedStatement {
+            identity: self.identity(&token)?,
+            nonce: Digest::new(nonce),
+        })
+    }
+
     fn identity(&self, token: &IdToken<'_>) -> Result<Identity, ProviderError> {
         if token.text("aud") != Some(&self.config.client_id) {
             return Err(ProviderError::Unproven("audience"));

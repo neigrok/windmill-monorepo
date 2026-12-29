@@ -6,12 +6,15 @@ import subprocess
 import tempfile
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import parse_qs
 
 from world import ORIGIN, WireTest, digest, now
 
 FAILED = (401, {"error": "apple sign-in could not be completed"})
+GOOGLE_FAILED = (401, {"code": "google-failed", "error": "google sign-in could not be completed"})
+SPENT = (410, {"code": "google-nonce-expired", "error": "Continue with Google again"})
 
 
 def encoded(value):
@@ -37,29 +40,47 @@ class ProviderExchangeTest(WireTest):
             openssl("genrsa", "-out", key, "2048")
         client_key = openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256").decode()
         modulus = openssl("rsa", "-in", cls.apple_key, "-noout", "-modulus").decode().strip().split("=")[1]
-        cls.apple_keys = {"keys": [{"kid": "apple-key", "kty": "RSA", "alg": "RS256", "use": "sig",
-                                    "n": encoded(bytes.fromhex(modulus)), "e": "AQAB"}]}
+        published = {"kty": "RSA", "alg": "RS256", "use": "sig", "n": encoded(bytes.fromhex(modulus)), "e": "AQAB"}
+        cls.apple_keys = {"keys": [{"kid": "apple-key", **published}]}
+        cls.google_keys = {"keys": [{"kid": "google-key", **published}]}
 
         cls.settings = lambda outside: {
             "APPLE_BASE_URL": outside, "APPLE_CLIENT_ID": "test.windmill", "APPLE_NATIVE_ENABLED": "1",
             "APPLE_TEAM_ID": "TESTTEAM01", "APPLE_KEY_ID": "TESTKEY001", "APPLE_PRIVATE_KEY": client_key.replace("\n", ""),
-            "APPLE_TOKEN_SEAL_KEY": "A" * 43, "GOOGLE_BASE_URL": outside, "GOOGLE_CLIENT_ID": "test-google-client",
+            "APPLE_TOKEN_SEAL_KEY": "A" * 43, "GOOGLE_BASE_URL": outside,
+            "GOOGLE_KEYS_BASE_URL": outside, "GOOGLE_CLIENT_ID": "test-google-client",
             "GOOGLE_CLIENT_SECRET": "test-google-secret"}
         super().setUpClass()
 
     def setUp(self):
         self.outside.answers.clear()
         self.outside.answers["GET", "/auth/keys"] = (200, self.apple_keys)
+        self.outside.answers["GET", "/oauth2/v3/certs"] = (200, self.google_keys)
 
     def token(self, email, subject, nonce="john-nonce", key=None, header=None, **claims):
         seconds = now() // 1000
         said = {"iss": "https://appleid.apple.com", "aud": "test.windmill", "sub": subject, "iat": seconds, "exp": seconds + 600,
                 "nonce": digest(nonce), "email": email, "email_verified": "true", **claims}
-        signed = encoded(header or {"alg": "RS256", "kid": "apple-key"}) + "." + encoded(said)
+        return self.signed(said, header or {"alg": "RS256", "kid": "apple-key"}, key)
+
+    def signed(self, claims, header, key=None):
+        signed = encoded(header) + "." + encoded(claims)
         return signed + "." + encoded(openssl("dgst", "-sha256", "-sign", key or self.apple_key, given=signed.encode()))
 
     def native(self, token, bearer=None, **sent):
         return self.ask("POST", "/v1/auth/apple/native", {"identityToken": token, "nonce": "john-nonce", **sent}, bearer=bearer)
+
+    def nonce(self):
+        return self.ask("POST", "/v1/auth/google/nonce").json["nonce"]
+
+    def statement(self, email, subject, nonce, key=None, **claims):
+        seconds = now() // 1000
+        said = {"iss": "https://accounts.google.com", "aud": "test-google-client", "sub": subject, "iat": seconds,
+                "exp": seconds + 600, "nonce": nonce, "email": email, "email_verified": True, "name": "John Doe", **claims}
+        return self.signed(said, {"alg": "RS256", "kid": "google-key"}, key)
+
+    def google(self, statement, bearer=None):
+        return self.ask("POST", "/v1/auth/google/native", {"identityToken": statement}, bearer=bearer)
 
     def test_a_person_new_to_apple_answers_once_and_is_then_let_in_until_the_door_goes(self):
         email, subject = self.address("relay").replace("example.com", "privaterelay.appleid.com"), uuid.uuid4().hex
@@ -165,3 +186,62 @@ class ProviderExchangeTest(WireTest):
         self.assertEqual([self.ask("GET", "/v1/me", bearer=session).json["user"] for [session] in sessions[:2]],
                          [{"id": account, "email": email, "name": "John Doe"}] * 2)
         self.assertEqual(sessions[2], [])
+
+    def test_a_phone_signs_in_with_google_once_for_each_nonce_until_the_door_goes(self):
+        email, subject = self.address(), uuid.uuid4().hex
+        minted = self.ask("POST", "/v1/auth/google/nonce")
+        statement = self.statement(email, subject, minted.json["nonce"])
+
+        with ThreadPoolExecutor(5) as pool:
+            answers = list(pool.map(lambda _: self.google(statement), range(5)))
+        [made] = [answer for answer in answers if answer.status == 200]
+        again = self.google(self.statement("john@changed.example", subject, self.nonce(), name="Jane Doe"))
+
+        self.assertEqual((minted.status, sorted(minted.json), len(minted.json["nonce"])), (201, ["expiresAt", "nonce"], 43))
+        self.assertAlmostEqual(minted.json["expiresAt"], now() + 15 * 60_000, delta=30_000)
+        user = {"id": made.json["user"]["id"], "email": email, "name": "John Doe"}
+        self.assertEqual(made.said, (200, {"user": user, "session": made.json["session"], "created": True, "privateEmail": False}))
+        self.assertEqual([answer.said for answer in answers if answer.status != 200], [SPENT] * 4)
+        self.assertEqual(again.said, (200, {"user": user, "session": again.json["session"], "created": False,
+                                            "privateEmail": False}))
+
+        removed = [self.ask("DELETE", "/v1/me/sign-in-methods/google", bearer=again.json["session"]) for _ in range(2)]
+        self.assertEqual([removed[0].status, removed[1].said], [204, (404, {"error": "no Google sign-in method"})])
+        self.assertEqual(self.sql(f"select count(*) from user_identities where subject = '{subject}'"), "0")
+
+    def test_a_signed_in_person_gets_googles_door_and_nobody_else_gets_the_same(self):
+        john, jane, subject = self.person(), self.person("jane.doe"), uuid.uuid4().hex
+        brought = lambda bearer: self.google(self.statement(self.address("other"), subject, self.nonce()), bearer=bearer)
+
+        attached, taken, opened = brought(john.session), brought(jane.session), brought(None)
+
+        self.assertEqual((attached.status, attached.json["attached"], attached.json["user"]["id"]), (200, True, john.account))
+        self.assertEqual(taken.said, (409, {"code": "identity-taken",
+                                            "error": "that Google account already opens another account"}))
+        self.assertEqual((opened.json["user"]["id"], opened.json["created"]), (john.account, False))
+
+    def test_a_statement_that_proves_nobody_takes_no_nonce(self):
+        email, subject, nonce, past = self.address(), uuid.uuid4().hex, self.nonce(), now() // 1000 - 700
+        whole = self.statement(email, subject, nonce)
+        refused = {
+            "another key": self.statement(email, subject, nonce, key=self.other_key),
+            "another app": self.statement(email, subject, nonce, aud="another-client"),
+            "another issuer": self.statement(email, subject, nonce, iss="https://appleid.apple.com"),
+            "ended": self.statement(email, subject, nonce, iat=past, exp=past + 600),
+            "an unproven address": self.statement(email, subject, nonce, email_verified=False),
+            "no nonce": self.statement(email, subject, None),
+            "no statement": "a statement",
+        }
+
+        said = {why: self.google(statement).said for why, statement in refused.items()}
+        self.outside.answers["GET", "/oauth2/v3/certs"] = 503
+        said["no keys"] = self.google(whole).said
+        self.outside.answers["GET", "/oauth2/v3/certs"] = (200, self.google_keys)
+
+        self.assertEqual(said, {why: GOOGLE_FAILED for why in said})
+        self.assertEqual(self.google(self.statement(email, subject, "never-ours")).said, SPENT)
+        self.assertEqual(self.google(whole).status, 200)
+
+        late = self.nonce()
+        self.sql(f"update google_nonces set expires_ms = 1 where nonce_hash = '{digest(late)}'")
+        self.assertEqual(self.google(self.statement(email, subject, late)).said, SPENT)

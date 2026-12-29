@@ -8,6 +8,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use domain::account::Email;
+use domain::door::Provider;
 use domain::secrets::Digest;
 
 use crate::app::App;
@@ -90,7 +91,7 @@ async fn attach_apple(
                 sentence,
             ));
         }
-        TicketedOutcome::Taken => return Err(ApiError::identity_taken()),
+        TicketedOutcome::Taken => return Err(ApiError::identity_taken(Provider::Apple)),
         TicketedOutcome::Erasing => return Err(ApiError::erasing()),
     };
 

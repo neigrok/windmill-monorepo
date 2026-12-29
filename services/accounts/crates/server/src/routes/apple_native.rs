@@ -3,14 +3,16 @@ use std::sync::Arc;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
+use domain::account::DisplayName;
 use domain::caller::Caller;
-use domain::door::Identity;
+use domain::door::{Identity, Provider};
 use vendors::apple::Apple;
+use vendors::oidc::IdToken;
 
 use crate::app::App;
 use crate::caller::Visitor;
 use crate::errors::ApiError;
-use crate::routes::apple::proven;
+use crate::identity_answer::answer_identity;
 use crate::schemas::{AppleTokenIn, Fields};
 
 const LONGEST_CODE: usize = 1024;
@@ -27,7 +29,7 @@ pub async fn apple_native(
 
     let token = sent.identity_token.unwrap_or_default();
     let nonce = sent.nonce.unwrap_or_default();
-    let is_whole = (1..=Apple::LONGEST_TOKEN).contains(&token.len())
+    let is_whole = (1..=IdToken::MOST_BYTES).contains(&token.len())
         && (1..=Apple::LONGEST_NONCE).contains(&nonce.len());
     if !is_whole {
         return Err(ApiError::uncoded(
@@ -41,12 +43,16 @@ pub async fn apple_native(
 
     let now = app.workbench.clock.now();
     let identity = apple.verify(&token, &nonce, now).await;
-    let identity = identity.map_err(|error| ApiError::apple_failed(&error))?;
+    let identity = identity.map_err(|error| ApiError::provider_failed(Provider::Apple, &error))?;
+    let identity = Identity {
+        name: sent.name.as_deref().and_then(DisplayName::parse),
+        ..identity
+    };
 
     // The code only brings the refresh token Apple gave the same person, so one that fails stops nobody.
     let code = sent.authorization_code.unwrap_or_default();
     if !apple.keeps_tokens() || !(1..=LONGEST_CODE).contains(&code.len()) {
-        return proven(&app, &caller, &headers, identity, sent.name).await;
+        return answer_identity(&app, &caller, &headers, identity).await;
     }
     let refresh_token = match apple.redeem(&code, now).await {
         Ok(granted) if granted.subject == identity.subject => granted.refresh_token,
@@ -64,5 +70,5 @@ pub async fn apple_native(
         refresh_token,
         ..identity
     };
-    proven(&app, &caller, &headers, identity, sent.name).await
+    answer_identity(&app, &caller, &headers, identity).await
 }

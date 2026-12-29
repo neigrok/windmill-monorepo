@@ -2,6 +2,7 @@ pub mod app;
 pub mod caller;
 pub mod cookies;
 pub mod errors;
+pub mod identity_answer;
 pub mod limits;
 pub mod page_policy;
 pub mod parameters;

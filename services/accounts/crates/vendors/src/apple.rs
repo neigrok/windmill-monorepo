@@ -1,10 +1,7 @@
 use std::time::Duration;
 
 use aws_lc_rs::rand::SystemRandom;
-use aws_lc_rs::signature::{
-    ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, RSA_PKCS1_2048_8192_SHA256,
-    RsaPublicKeyComponents,
-};
+use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
 use base64::Engine;
 use base64::prelude::{BASE64_STANDARD, BASE64_URL_SAFE_NO_PAD};
 use domain::clock::EpochMillis;
@@ -69,11 +66,9 @@ pub struct Apple {
 impl Apple {
     // An app gives a sign-in up after 8 s, and the longest of them asks Apple twice.
     pub const DEADLINE: Duration = Duration::from_secs(3);
-    pub const LONGEST_TOKEN: usize = 16_384;
     pub const LONGEST_NONCE: usize = 256;
     const ISSUER: &str = "https://appleid.apple.com";
     const SECRET_SECONDS: i64 = 3600;
-    const CLOCK_SLACK_SECONDS: i64 = 60;
 
     pub fn new(config: AppleConfig) -> Result<Self, reqwest::Error> {
         let client = Client::builder().timeout(Self::DEADLINE).redirect(Policy::none()).build()?;
@@ -131,8 +126,8 @@ impl Apple {
         let token = IdToken::parse(token).ok_or(ProviderError::Unproven("shape"))?;
         let keys = ProviderError::answered(self.client.get(self.address("/auth/keys"))).await?;
 
-        Self::check_signature(&token, &keys)?;
-        Self::check_times(&token, now)?;
+        token.check_signature(&keys)?;
+        token.check_times(now)?;
         if token.text("nonce") != Some(Digest::new(nonce).as_str()) {
             return Err(ProviderError::Unproven("nonce"));
         }
@@ -165,54 +160,6 @@ impl Apple {
             "{signed}.{}",
             BASE64_URL_SAFE_NO_PAD.encode(signature)
         ))
-    }
-
-    // One of Apple's keys has the token's id, and it alone is asked.
-    fn check_signature(token: &IdToken<'_>, keys: &Value) -> Result<(), ProviderError> {
-        let unproven = ProviderError::Unproven("signature");
-        let is_rs256 = token.header["alg"] == "RS256" && token.header.get("crit").is_none();
-        let Some(key_id) = token.header["kid"].as_str().filter(|_| is_rs256) else {
-            return Err(unproven);
-        };
-
-        let listed = keys["keys"].as_array().ok_or(ProviderError::Unread)?;
-        let mut named = listed.iter().filter(|key| key["kid"] == key_id);
-        let (Some(key), None) = (named.next(), named.next()) else {
-            return Err(unproven);
-        };
-        if key["kty"] != "RSA" || key["alg"] != "RS256" || key["use"] != "sig" {
-            return Err(unproven);
-        }
-
-        let part = |name: &str| {
-            let encoded = key[name].as_str()?;
-            BASE64_URL_SAFE_NO_PAD.decode(encoded).ok()
-        };
-        let (Some(n), Some(e)) = (part("n"), part("e")) else {
-            return Err(ProviderError::Unread);
-        };
-        RsaPublicKeyComponents { n, e }
-            .verify(
-                &RSA_PKCS1_2048_8192_SHA256,
-                token.signed.as_bytes(),
-                &token.signature,
-            )
-            .map_err(|_| unproven)
-    }
-
-    fn check_times(token: &IdToken<'_>, now: EpochMillis) -> Result<(), ProviderError> {
-        let now = now.get() / 1000;
-        let (Some(issued), Some(expires)) = (token.seconds("iat"), token.seconds("exp")) else {
-            return Err(ProviderError::Unproven("time"));
-        };
-
-        let is_begun = !token.has("nbf") || token.seconds("nbf").is_some_and(|start| start <= now);
-        let is_current =
-            issued <= now + Self::CLOCK_SLACK_SECONDS && issued < expires && now < expires;
-        if !is_begun || !is_current {
-            return Err(ProviderError::Unproven("time"));
-        }
-        Ok(())
     }
 
     fn identity(&self, token: &IdToken<'_>) -> Result<Identity, ProviderError> {

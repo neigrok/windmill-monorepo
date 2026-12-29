@@ -8,6 +8,7 @@ use axum::Json;
 use axum::http::StatusCode;
 use axum::http::header::{HeaderValue, RETRY_AFTER};
 use axum::response::{IntoResponse, Response};
+use domain::door::Provider;
 use domain::mail::Undelivered;
 use serde::Serialize;
 use service_process::environment::ListenAddress;
@@ -104,18 +105,43 @@ impl ApiError {
         Self::uncoded(StatusCode::NOT_FOUND, "apple sign-in is not configured")
     }
 
-    // The sender is told no more than that it failed, and the request's line says why.
-    pub fn apple_failed(cause: &dyn fmt::Display) -> Self {
+    pub fn no_google() -> Self {
+        Self::uncoded(StatusCode::NOT_FOUND, "google sign-in is not configured")
+    }
+
+    // The sender is told no more than that it failed, and the request's line says why. The iPhone knows Apple's by its status.
+    pub fn provider_failed(provider: Provider, cause: &dyn fmt::Display) -> Self {
         let status = StatusCode::UNAUTHORIZED;
+        let (code, answer) = match provider {
+            Provider::Apple => {
+                let sentence = "apple sign-in could not be completed";
+                ("apple-failed", Self::uncoded(status, sentence))
+            }
+            Provider::Google => {
+                let sentence = "google sign-in could not be completed";
+                (
+                    "google-failed",
+                    Self::refused(status, "google-failed", sentence),
+                )
+            }
+        };
         Self {
-            failure: Arc::new(Failure::refused(status, "apple-failed", cause)),
-            ..Self::uncoded(status, "apple sign-in could not be completed")
+            failure: Arc::new(Failure::refused(status, code, cause)),
+            ..answer
         }
     }
 
-    pub fn identity_taken() -> Self {
-        let sentence = "that Apple ID already opens another account";
+    pub fn identity_taken(provider: Provider) -> Self {
+        let sentence = match provider {
+            Provider::Apple => "that Apple ID already opens another account",
+            Provider::Google => "that Google account already opens another account",
+        };
         Self::refused(StatusCode::CONFLICT, "identity-taken", sentence)
+    }
+
+    pub fn google_nonce_expired() -> Self {
+        let sentence = "Continue with Google again";
+        Self::refused(StatusCode::GONE, "google-nonce-expired", sentence)
     }
 
     pub fn apple_ticket_expired() -> Self {

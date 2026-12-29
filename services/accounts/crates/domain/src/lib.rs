@@ -9,6 +9,7 @@ pub mod clock;
 pub mod connection;
 pub mod consent;
 pub mod door;
+pub mod google_nonce;
 pub mod mail;
 pub mod owed;
 pub mod secrets;

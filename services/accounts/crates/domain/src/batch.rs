@@ -5,6 +5,7 @@ use crate::apple_ticket::AppleTicket;
 use crate::connection::{Connection, TokenPair};
 use crate::consent::Consent;
 use crate::door::Door;
+use crate::google_nonce::GoogleNonce;
 use crate::owed::Owing;
 use crate::session::Session;
 use crate::sign_in::SignInMail;
@@ -17,6 +18,8 @@ pub struct Batch {
     doors: Vec<Door>,
     removed_doors: Vec<Door>,
     tickets: Vec<AppleTicket>,
+    nonces: Vec<GoogleNonce>,
+    spent_nonces: Vec<GoogleNonce>,
     sessions: Vec<Session>,
     ended_sessions: Vec<Session>,
     keys: Vec<AgentKey>,
@@ -63,6 +66,14 @@ impl Batch {
 
     pub fn save_ticket(&mut self, ticket: AppleTicket) {
         self.tickets.push(ticket);
+    }
+
+    pub fn save_nonce(&mut self, nonce: GoogleNonce) {
+        self.nonces.push(nonce);
+    }
+
+    pub fn spend_nonce(&mut self, nonce: GoogleNonce) {
+        self.spent_nonces.push(nonce);
     }
 
     pub fn save_session(&mut self, session: Session) {
@@ -141,6 +152,14 @@ impl Batch {
 
     pub fn tickets(&self) -> &[AppleTicket] {
         &self.tickets
+    }
+
+    pub fn nonces(&self) -> &[GoogleNonce] {
+        &self.nonces
+    }
+
+    pub fn spent_nonces(&self) -> &[GoogleNonce] {
+        &self.spent_nonces
     }
 
     pub fn sessions(&self) -> &[Session] {

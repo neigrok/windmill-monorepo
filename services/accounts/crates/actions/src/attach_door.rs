@@ -1,6 +1,7 @@
 use domain::account::AccountId;
+use domain::apple_ticket::AppleTickets;
 use domain::batch::Batch;
-use domain::door::{DoorRefused, Identity};
+use domain::door::{DoorRefused, Identity, Provider};
 
 use crate::action::{Action, AttemptError, Workbench};
 
@@ -36,9 +37,12 @@ impl Action for AttachDoor {
             Err(refused) => return Ok(Err(refused)),
         };
 
-        // A sign-in that was left waiting ends on this door, which gets the token only its ticket has.
+        // An Apple sign-in that was left waiting ends on this door, which gets the token only its ticket has.
         let now = self.workbench.clock.now();
-        let waiting = database.apple_tickets().find_unspent(&identity.subject).await?;
+        let waiting = match identity.provider {
+            Provider::Apple => database.apple_tickets().find_unspent(&identity.subject).await?,
+            Provider::Google => AppleTickets::new(vec![]),
+        };
         let mut batch = Batch::new();
         batch.save_door(door.or_refresh_token(waiting.newest_refresh_token(now)));
         for spent in waiting.spent(now) {
