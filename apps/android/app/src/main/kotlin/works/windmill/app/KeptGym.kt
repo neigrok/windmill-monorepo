@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestPermissi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,7 +68,10 @@ fun KeptCoachAsk(coach: GymCoachKeeper, aiAnswers: AiAnswersKeeper) {
     LaunchedEffect(now) { if (now != null) asked.value = now }
 
     // It goes down by itself once it is answered.
-    asked.value?.let { WindmillTheme(Palette.Shell) { KeptAiAsk(aiAnswers, AiUse.SEND_TO_COACH, it.ask, it::answer) } }
+    val consent = asked.value ?: return
+    key(consent) {
+        WindmillTheme(Palette.Shell) { KeptAiAsk(aiAnswers, AiUse.SEND_TO_COACH, consent.ask, consent::answer) }
+    }
 }
 
 // The right to notify is asked for here and nowhere else, after the line of ours and in the first workout alone.
