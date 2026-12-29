@@ -262,7 +262,10 @@ mod tests {
         let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
         let mut pool: BTreeMap<(Vec<u8>, Vec<u8>), StoredRecord> = BTreeMap::new();
         let mut pooled = |record: &StoredRecord| {
-            let named = (record.body().key().bytes(), record.body().bytes().to_vec());
+            let named = (
+                record.body().key().bytes().to_vec(),
+                record.body().bytes().to_vec(),
+            );
             pool.insert(named, record.clone());
         };
 
