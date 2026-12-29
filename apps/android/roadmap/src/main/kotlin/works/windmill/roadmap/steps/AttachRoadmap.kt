@@ -1,12 +1,14 @@
 package works.windmill.roadmap.steps
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Icon
@@ -36,11 +38,15 @@ import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
+import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
+import works.windmill.design.rows.RowGap
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
+import works.windmill.design.rows.SectionHead
+import works.windmill.design.rows.chosenGround
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoomPage
@@ -133,7 +139,8 @@ fun AttachRoadmap(
         LazyColumn(
             Modifier.fillMaxSize().padding(inside).fade(scroll),
             scroll,
-            contentPadding = PaddingValues(start = Space.side, end = Space.side, bottom = Space.side),
+            contentPadding = PaddingValues(Space.side, Space.close, Space.side, Space.side),
+            verticalArrangement = Arrangement.spacedBy(RowGap),
         ) {
             refusal?.let { why ->
                 item("refusal") { RefusalLine(attachRefusal(why), Modifier.padding(horizontal = Space.side)) }
@@ -141,9 +148,11 @@ fun AttachRoadmap(
             if (shown == null) return@LazyColumn
 
             if (current != null && words.isEmpty()) item("none") { NoneRow(current, onTap = { choose(null) }) }
-            items(shown, key = { it.id }) { row ->
+            if (shown.isNotEmpty()) item("head") { SectionHead(stringResource(R.string.your_roadmaps), voice = HeadVoice.Quiet) }
+            itemsIndexed(shown, key = { _, row -> row.id }) { at, row ->
                 RoadmapChoiceRow(
                     row,
+                    RowPlace.at(at, shown.size),
                     isChosen = row.id == current?.id,
                     isUnfolded = words.isNotEmpty() || row.id in unfolded.orEmpty(),
                     onFold = { unfolded = unfolded.orEmpty().run { if (row.id in this) this - row.id else this + row.id } }
@@ -171,18 +180,22 @@ private fun NoneRow(current: OpenedRoadmap, onTap: () -> Unit) {
         OpenedState.Missing -> null
     }
 
-    ListRow(
-        RowWords(stringResource(R.string.none), second = stays),
-        Modifier.semantics { role = Role.RadioButton },
-        voice = RowVoice.Body,
-        place = RowPlace.Bare,
-        acts = RowActs(onTap),
-    )
+    Column {
+        ListRow(
+            RowWords(stringResource(R.string.none)),
+            Modifier.semantics { role = Role.RadioButton },
+            voice = RowVoice.Body,
+            place = RowPlace.Alone,
+            acts = RowActs(onTap),
+        )
+        stays?.let { QuietLine(it) }
+    }
 }
 
 @Composable
 private fun RoadmapChoiceRow(
     row: OpenableRow,
+    place: RowPlace,
     isChosen: Boolean,
     isUnfolded: Boolean,
     onFold: (() -> Unit)?,
@@ -191,6 +204,7 @@ private fun RoadmapChoiceRow(
 ) {
     val turn by animateFloatAsState(if (isUnfolded) 180f else 0f, label = "the fold's arrow")
     val leadsBack = row.leadsBack?.let { leadsBackWords(it) }
+    val counts = row.counts?.let { progress(it) }
     val fold: (@Composable () -> Unit)? = onFold?.let {
         {
             val says = stringResource(if (isUnfolded) R.string.fold_steps else R.string.show_all)
@@ -198,16 +212,32 @@ private fun RoadmapChoiceRow(
         }
     }
 
+    // A tick and an arrow leave a reason no room beside them.
+    val isEndTaken = isChosen || fold != null
+    val title = roadmapTitle(row.title, row.isOnItsWay)
+    val words = if (isEndTaken) {
+        RowWords(title, second = listOfNotNull(counts, leadsBack).joinToString(" · ").ifEmpty { null })
+    } else {
+        RowWords(title, second = counts, meta = leadsBack)
+    }
+
     ListRow(
-        RowWords(roadmapTitle(row.title, row.isOnItsWay), second = leadsBack ?: row.counts?.let { progress(it) }),
-        modifier.padding(start = Space.side * row.depth.coerceAtMost(DEEPEST_INDENT)).semantics {
+        words,
+        modifier.semantics {
             role = Role.RadioButton
             selected = isChosen
         },
         voice = if (leadsBack == null) RowVoice.Body else RowVoice.Quiet,
-        place = RowPlace.Bare,
+        place = place,
         acts = RowActs(onTap).takeIf { leadsBack == null },
-        trail = if (!isChosen && fold == null) null else ({
+        padding = PaddingValues(
+            start = Space.side + Space.group * row.depth.coerceAtMost(DEEPEST_INDENT),
+            top = Space.line,
+            end = Space.side,
+            bottom = Space.line,
+        ),
+        ground = chosenGround(isChosen),
+        trail = if (!isEndTaken) null else ({
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (isChosen) {
                     Icon(painterResource(Design.drawable.check), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
