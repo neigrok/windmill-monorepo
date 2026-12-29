@@ -61,6 +61,10 @@ pub struct Digest(String);
 
 impl Digest {
     pub fn new(secret: &str) -> Self {
+        Self::over(secret.as_bytes())
+    }
+
+    pub fn over(secret: &[u8]) -> Self {
         let hashed = Sha256::digest(secret);
         Self(hashed.iter().map(|byte| format!("{byte:02x}")).collect())
     }
@@ -72,6 +76,13 @@ impl Digest {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+// A secret kept to be used again, sealed under a key that is not stored with it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SealedSecret {
+    pub key_id: String,
+    pub sealed: String,
 }
 
 // Where secrets and ids come from: the operating system's randomness in the service, a fixed row of them in tests.

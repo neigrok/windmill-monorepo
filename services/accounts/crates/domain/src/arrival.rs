@@ -1,4 +1,4 @@
-use crate::account::{Account, AccountId, Email, Welcome};
+use crate::account::{Account, AccountId, DisplayName, Email, Welcome};
 use crate::batch::Batch;
 use crate::clock::EpochMillis;
 use crate::owed::Owing;
@@ -6,10 +6,9 @@ use crate::secrets::Token;
 use crate::session::{Session, SessionId, UserAgent};
 use crate::sign_in::ForkSource;
 
-// A person who has proven an address, with the ids and the token their sign-in uses where it needs them.
+// A person who has proven who they are, with the ids and the token their sign-in uses where it needs them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Arrival {
-    pub email: Email,
     pub fork_source: Option<ForkSource>,
     pub user_agent: UserAgent,
     pub new_account: AccountId,
@@ -17,7 +16,7 @@ pub struct Arrival {
     pub token: Token,
 }
 
-// How an arrival ends: in the account at its address, or turned away until that account is erased everywhere.
+// How an arrival ends: in an account, or turned away until that account is erased everywhere.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Opening {
     SignedIn { account: Account, batch: Batch },
@@ -25,28 +24,40 @@ pub enum Opening {
 }
 
 impl Arrival {
-    pub fn open(self, found: Option<Account>, now: EpochMillis) -> Opening {
-        let mut batch = Batch::new();
+    // The mail's way: whoever proves an address has the account there, or a new one.
+    pub fn open(self, email: Email, found: Option<Account>, now: EpochMillis) -> Opening {
+        match found {
+            Some(account) => self.enter(account, now),
+            None => self.join(email, None, now),
+        }
+    }
 
-        // The account is saved though it may not change, so a close written meanwhile makes this sign-in begin again.
-        let account = match found.map(|account| account.welcomed(now)) {
-            None => {
-                let account = Account::new(self.new_account, self.email);
-                batch.save_named_account(account.clone());
-                account
-            }
-            Some(Welcome::Standing(account) | Welcome::Revived(account)) => {
+    pub fn join(self, email: Email, name: Option<DisplayName>, now: EpochMillis) -> Opening {
+        let account = Account::new(self.new_account, email, name);
+        let mut batch = Batch::new();
+        batch.save_named_account(account.clone());
+
+        self.signed_in(account, batch, now)
+    }
+
+    // The account is saved though it may not change, so a close written meanwhile makes this sign-in begin again.
+    pub fn enter(self, account: Account, now: EpochMillis) -> Opening {
+        let mut batch = Batch::new();
+        match account.welcomed(now) {
+            Welcome::Standing(account) | Welcome::Revived(account) => {
                 batch.save_account(account.clone());
-                account
+                self.signed_in(account, batch, now)
             }
-            Some(Welcome::Erasing(account)) => {
+            Welcome::Erasing(account) => {
                 batch.owe(Owing::AccountEnded {
                     account: account.id(),
                 });
-                return Opening::Erasing { batch };
+                Opening::Erasing { batch }
             }
-        };
+        }
+    }
 
+    fn signed_in(self, account: Account, mut batch: Batch, now: EpochMillis) -> Opening {
         let digest = self.token.digest();
         batch.save_session(Session::new(
             self.session,
@@ -70,9 +81,12 @@ mod tests {
     use super::*;
     use crate::account::{Close, DisplayName};
 
+    fn john() -> Email {
+        Email::parse("john.doe@example.com").unwrap()
+    }
+
     fn john_arrives() -> Arrival {
         Arrival {
-            email: Email::parse("john.doe@example.com").unwrap(),
             fork_source: ForkSource::parse("learn-to-sail"),
             user_agent: UserAgent::new("Phone".to_owned()),
             new_account: AccountId::new(Uuid::from_u128(1)),
@@ -85,7 +99,7 @@ mod tests {
     fn a_new_address_makes_its_account_named_to_the_services_with_the_fork_it_followed() {
         let now = EpochMillis::new(1_000);
 
-        let Opening::SignedIn { account, batch } = john_arrives().open(None, now) else {
+        let Opening::SignedIn { account, batch } = john_arrives().open(john(), None, now) else {
             panic!("a new address signs in");
         };
 
@@ -112,13 +126,13 @@ mod tests {
     fn an_account_whose_close_is_final_opens_to_nobody_and_owes_its_erasure() {
         let closed_at = EpochMillis::new(1_000);
         let arrival = john_arrives();
-        let closed = Account::new(arrival.new_account, arrival.email.clone()).closed(closed_at);
+        let closed = Account::new(arrival.new_account, john(), None).closed(closed_at);
         let mut expected = Batch::new();
         expected.owe(Owing::AccountEnded {
             account: closed.id(),
         });
 
-        let opening = arrival.open(Some(closed), closed_at.after(Close::GRACE));
+        let opening = arrival.open(john(), Some(closed), closed_at.after(Close::GRACE));
 
         assert_eq!(opening, Opening::Erasing { batch: expected });
     }
