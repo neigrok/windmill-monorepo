@@ -16,7 +16,7 @@ use service_web::secret::Secret;
 use sqlx::postgres::PgConnectOptions;
 use url::Url;
 use vendors::amplitude::AmplitudeAccess;
-use vendors::apple::{AppleConfig, AppleKey};
+use vendors::apple::{AppleBrowser, AppleConfig, AppleKey};
 use vendors::google::GoogleConfig;
 use vendors::network_key::NetworkKey;
 use vendors::pass_signer::{PassEnvironment, PassSigner};
@@ -342,16 +342,31 @@ impl Settings {
             None => None,
         };
 
+        let client_id = variables.optional("APPLE_CLIENT_ID")?;
+        let browser = match variables.optional("APPLE_BROWSER_CLIENT_ID")? {
+            Some(_) if client_id.is_none() || key.is_none() => {
+                return Err(SettingsError::AppleBrowser);
+            }
+            Some(client_id) => {
+                let mut answer = variables.service_url("WINDMILL_API_URL")?;
+                answer.set_path("/v1/auth/apple/browser/return");
+                Some(AppleBrowser {
+                    client_id: client_id.to_owned(),
+                    redirect_uri: answer.into(),
+                })
+            }
+            None => None,
+        };
+
         let base_url = variables.optional("APPLE_BASE_URL")?.unwrap_or(Self::APPLE);
         let base_url = Variables::parsed_service_url("APPLE_BASE_URL", base_url)?;
-        Ok(
-            variables.optional("APPLE_CLIENT_ID")?.map(|client_id| AppleConfig {
-                base_url,
-                client_id: client_id.to_owned(),
-                key,
-                seal,
-            }),
-        )
+        Ok(client_id.map(|client_id| AppleConfig {
+            base_url,
+            client_id: client_id.to_owned(),
+            browser,
+            key,
+            seal,
+        }))
     }
 
     fn google(variables: &Variables) -> Result<Option<GoogleConfig>, SettingsError> {
@@ -388,6 +403,7 @@ pub enum SettingsError {
     AppleKeyParts,
     AppleIdentifier(&'static str),
     ApplePrivateKey,
+    AppleBrowser,
     AppleSealKey,
     RetentionDays(&'static str),
     AiPass(&'static str),
@@ -437,6 +453,8 @@ impl fmt::Display for SettingsError {
             }
             Self::ApplePrivateKey => formatter
                 .write_str("APPLE_PRIVATE_KEY must be the .p8 of the Sign in with Apple key"),
+            Self::AppleBrowser => formatter
+                .write_str("APPLE_BROWSER_CLIENT_ID needs APPLE_CLIENT_ID and the Sign in with Apple key"),
             Self::RetentionDays(variable) => {
                 write!(formatter, "{variable} must be a number of days, 0 to keep for good")
             }

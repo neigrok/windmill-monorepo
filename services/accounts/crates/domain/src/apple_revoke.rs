@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use crate::clock::EpochMillis;
 use crate::debt::Debt;
-use crate::secrets::SealedSecret;
+use crate::door::AppleToken;
 use crate::version::Version;
 
 // What Apple made of a token it is to forget.
@@ -29,7 +29,7 @@ impl RevokeAnswer {
 pub trait AppleRevoker: Send + Sync {
     fn revoke(
         &self,
-        token: &SealedSecret,
+        token: &AppleToken,
         now: EpochMillis,
     ) -> impl Future<Output = RevokeAnswer> + Send;
 }
@@ -38,7 +38,7 @@ pub trait AppleRevoker: Send + Sync {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppleRevoke {
     id: i64,
-    token: SealedSecret,
+    token: AppleToken,
     debt: Debt,
     version: Version,
 }
@@ -46,7 +46,7 @@ pub struct AppleRevoke {
 impl AppleRevoke {
     pub const GIVEN_UP_AFTER: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
-    pub fn stored(id: i64, token: SealedSecret, debt: Debt, version: Version) -> Self {
+    pub fn stored(id: i64, token: AppleToken, debt: Debt, version: Version) -> Self {
         Self {
             id,
             token,
@@ -59,7 +59,7 @@ impl AppleRevoke {
         self.id
     }
 
-    pub fn token(&self) -> &SealedSecret {
+    pub fn token(&self) -> &AppleToken {
         &self.token
     }
 
@@ -97,14 +97,19 @@ impl AppleRevoke {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::door::AppleClient;
+    use crate::secrets::SealedSecret;
 
     #[test]
     fn a_revoke_waits_longer_each_time_and_is_reported_hourly_unless_no_key_opens_it() {
         let hour = 60 * 60 * 1_000;
         let told = |answer: RevokeAnswer| {
-            let token = SealedSecret {
-                key_id: "key".to_owned(),
-                sealed: "sealed".to_owned(),
+            let token = AppleToken {
+                client: AppleClient::App,
+                sealed: SealedSecret {
+                    key_id: "key".to_owned(),
+                    sealed: "sealed".to_owned(),
+                },
             };
             let owed_since = EpochMillis::new(0);
             let debt = Debt::new(owed_since);
