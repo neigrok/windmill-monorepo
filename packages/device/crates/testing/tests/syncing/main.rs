@@ -10,6 +10,7 @@ mod refusals;
 mod refused_pages;
 mod renaming;
 mod reopened;
+mod set_aside;
 mod signing_in;
 mod signing_in_kills;
 mod signing_out;

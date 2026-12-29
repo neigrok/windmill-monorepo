@@ -200,6 +200,8 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
 
     fun create(draft: NewRoadmap) = act({ store.create(draft) }) { Answer.RoadmapMade(draft.id) }
 
+    fun discard(from: Roadmaps, changes: Set<String>) = act({ store.discard(from, changes) }) { null }
+
     fun add(plan: Plan, roadmap: String) = act({ store.add(plan, roadmap) }) { steps ->
         made = steps
         Answer.StepsMade(steps)

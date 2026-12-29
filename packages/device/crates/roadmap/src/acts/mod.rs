@@ -12,6 +12,7 @@ pub mod create_step;
 pub mod delete_kind;
 pub mod delete_roadmap;
 pub mod delete_steps;
+pub mod discard_set_aside;
 pub mod drop_left;
 pub mod import_steps;
 pub mod keep_draft;

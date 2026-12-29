@@ -461,4 +461,27 @@
     <string name="opened_roadmap">Hoja de ruta</string>
     <string name="opens_this_roadmap">Abre esta hoja de ruta</string>
     <string name="stays_and_is_ordinary">%1$s se queda. Este paso pasa a ser normal.</string>
+    <string name="access_ended">Se terminó el acceso para editar.</string>
+    <string name="copy_change">Copiar</string>
+    <string name="deleted_elsewhere">La hoja de ruta se eliminó en otro lugar.</string>
+    <string name="discard_change">Descartar</string>
+    <string name="discard_all">Descartar todo</string>
+    <plurals name="discard_set_aside_question">
+        <item quantity="one">¿Descartar %1$s cambio?</item>
+        <item quantity="many">¿Descartar %1$s de cambios?</item>
+        <item quantity="other">¿Descartar %1$s cambios?</item>
+    </plurals>
+    <string name="guide_edited">Guía editada</string>
+    <string name="kind_edited">Tipo editado</string>
+    <string name="link_edited">Enlace editado</string>
+    <string name="new_kind">Tipo nuevo</string>
+    <string name="note_edited">Nota editada</string>
+    <string name="combined_note_too_long">La nota combinada es demasiado larga.</string>
+    <string name="reached_its_limit">La hoja de ruta llegó a su límite.</string>
+    <string name="removed_from_device">Se quitan de este dispositivo.</string>
+    <string name="removed_from_phone">Se quitan de este teléfono.</string>
+    <string name="roadmap_renamed">Hoja de ruta renombrada</string>
+    <string name="set_aside_title">Apartados</string>
+    <string name="step_edited">Paso editado</string>
+    <string name="subtask_edited">Subtarea editada</string>
 </resources>

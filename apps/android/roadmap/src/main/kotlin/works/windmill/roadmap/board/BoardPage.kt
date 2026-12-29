@@ -22,7 +22,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -58,6 +57,7 @@ import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.colour
 import works.windmill.roadmap.counted
 import works.windmill.roadmap.graph.GraphPage
+import works.windmill.roadmap.isPhone
 import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.Chosen
@@ -67,6 +67,7 @@ import works.windmill.roadmap.kept.Listing
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.StepState
+import works.windmill.roadmap.kept.asideCount
 import works.windmill.roadmap.kindName
 import works.windmill.roadmap.number
 import works.windmill.roadmap.progress
@@ -83,6 +84,7 @@ class BoardFrame(
     // The roadmaps that lead to this one, the outermost first.
     val above: (roadmap: String) -> List<Listing>,
     val onList: () -> Unit,
+    val onSetAside: () -> Unit,
     val onPaste: (roadmap: String) -> Unit,
 )
 
@@ -272,8 +274,8 @@ private fun TitleMenu(
     ofThisRoadmap: @Composable () -> Unit,
 ) {
     val above = frame.above(current)
-    val onSetAside = room.doors.onSetAside.takeIf { room.roadmaps.setAside > 0 }
-    val near = room.roadmaps.listed.take(3).filter { it.id != current }.take(if (onSetAside == null) 2 else 1)
+    val setAside = room.roadmaps.asideCount
+    val near = room.roadmaps.listed.take(3).filter { it.id != current }.take(if (setAside == 0) 2 else 1)
 
     Menu(isOpen, onDismiss) {
         if (above.isEmpty()) {
@@ -295,13 +297,14 @@ private fun TitleMenu(
                 },
             )
 
-            if (onSetAside != null) {
+            if (setAside > 0) {
                 MenuDivider()
                 MenuItem(
-                    counted(R.plurals.set_aside, room.roadmaps.setAside),
+                    counted(R.plurals.set_aside, setAside),
                     onClick = {
                         onDismiss()
-                        onSetAside()
+                        room.work.settle()
+                        frame.onSetAside()
                     },
                     symbol = Design.drawable.inbox,
                 )
@@ -444,9 +447,6 @@ internal fun OnItsWay(awaits: Awaits, isOneRoadmap: Boolean) {
         Awaits.SignIn, Awaits.Update -> Unit
     }
 }
-
-@Composable
-private fun isPhone() = LocalConfiguration.current.smallestScreenWidthDp < 600
 
 // A group that the Board shows a part of, or only names.
 @Composable

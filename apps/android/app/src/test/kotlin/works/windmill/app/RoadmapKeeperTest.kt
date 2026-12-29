@@ -25,6 +25,10 @@ import works.windmill.core.RoadmapRefusal
 import works.windmill.core.StepPagePart
 import works.windmill.core.TextFault
 import works.windmill.core.TypedStep
+import works.windmill.roadmap.kept.AsideChange
+import works.windmill.roadmap.kept.AsideDeed
+import works.windmill.roadmap.kept.AsideGroup
+import works.windmill.roadmap.kept.AsideReason
 import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.Choice
@@ -45,6 +49,8 @@ import works.windmill.roadmap.kept.PlannedStep
 import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.StepState
+import works.windmill.roadmap.kept.StepWords
+import works.windmill.roadmap.kept.Typed
 import works.windmill.roadmap.kept.Unlocks
 
 // Over the library and a store of its own, as in the app.
@@ -111,6 +117,35 @@ class RoadmapKeeperTest {
 
         assertEquals(setOf("Original roadmap", "Second roadmap"), keeper.roadmaps.listed.map { it.title }.toSet())
         assertEquals(setOf("Original roadmap", "Big task"), keeper.board(first).upNext.titles.toSet())
+    }
+
+    // It was typed on its page while the step was deleted elsewhere.
+    @Test
+    fun `what was typed on a step that is gone is set aside, and discarded as it was shown`() = runBlocking {
+        val shelf = phone.shelf()
+        val keeper = keeper(shelf)
+        val roadmap = keeper.plant("Original roadmap", "")
+        val step = checkNotNull(keeper.newStepId(roadmap))
+        assertEquals(done, keeper.create(NewStep(step, roadmap, "Big task", "", after = null)))
+        keeper.open(roadmap)
+
+        val elsewhere = keeper(shelf)
+        val gone = (elsewhere.deletionOfStep(roadmap, step) as Ended.Made).value
+        assertEquals(done, elsewhere.delete(gone))
+        assertEquals(done, keeper.keep(roadmap, step, StepWords(note = Typed("Two at a time.", ""))))
+        keeper.readAgain()
+
+        val shown = keeper.roadmaps
+        val change = shown.setAside.single().changes.single()
+        val expected = AsideChange(change.id, "Big task", AsideDeed.StepEdited, "Two at a time.")
+        assertEquals(listOf(AsideGroup("Original roadmap", AsideReason.StepDeleted, listOf(expected))), shown.setAside)
+
+        shelf.isKnown = false
+        shelf.writes = false
+        assertEquals(Ended.NotWritten, keeper.discard(shown, setOf(change.id)))
+        shelf.writes = true
+        assertEquals(done, keeper.discard(shown, setOf(change.id)))
+        assertEquals(emptyList<AsideGroup>(), keeper.roadmaps.setAside)
     }
 
     @Test

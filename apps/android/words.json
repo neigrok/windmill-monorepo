@@ -889,5 +889,43 @@
       "pt-BR": "Para denunciar, você precisa de conexão.",
       "ru": "Чтобы пожаловаться, нужен интернет."
     }
+  },
+  {
+    "android": "Set aside",
+    "iphone": "Set Aside",
+    "why": "Android writes the name of a page like a sentence."
+  },
+  {
+    "android": "Discard all",
+    "iphone": "Discard All",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "They’re removed from this phone.",
+    "iphone": "They’re removed from this iPhone.",
+    "why": "The iPhone’s sentence names an iPhone.",
+    "words": {
+      "bn": "এগুলো এই ফোন থেকে সরে যাবে।",
+      "de": "Sie werden von diesem Smartphone entfernt.",
+      "es": "Se quitan de este teléfono.",
+      "fr": "Ce contenu est supprimé de ce téléphone.",
+      "id": "Semuanya dihapus dari ponsel ini.",
+      "pt-BR": "Isso é removido deste celular.",
+      "ru": "Они удаляются с этого телефона."
+    }
+  },
+  {
+    "android": "They’re removed from this device.",
+    "iphone": "They’re removed from this iPhone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এগুলো এই ডিভাইস থেকে সরে যাবে।",
+      "de": "Sie werden von diesem Gerät entfernt.",
+      "es": "Se quitan de este dispositivo.",
+      "fr": "Ce contenu est supprimé de cet appareil.",
+      "id": "Semuanya dihapus dari perangkat ini.",
+      "pt-BR": "Isso é removido deste dispositivo.",
+      "ru": "Они удаляются с этого устройства."
+    }
   }
 ]

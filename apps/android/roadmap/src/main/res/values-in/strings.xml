@@ -355,4 +355,25 @@
     <string name="opened_roadmap">Roadmap</string>
     <string name="opens_this_roadmap">Membuka roadmap ini</string>
     <string name="stays_and_is_ordinary">%1$s tetap ada. Langkah ini menjadi langkah biasa.</string>
+    <string name="access_ended">Akses pengeditan berakhir.</string>
+    <string name="copy_change">Salin</string>
+    <string name="deleted_elsewhere">Roadmap ini dihapus di tempat lain.</string>
+    <string name="discard_change">Buang</string>
+    <string name="discard_all">Buang semua</string>
+    <plurals name="discard_set_aside_question">
+        <item quantity="other">Buang %1$s perubahan?</item>
+    </plurals>
+    <string name="guide_edited">Panduan diedit</string>
+    <string name="kind_edited">Jenis diedit</string>
+    <string name="link_edited">Tautan diedit</string>
+    <string name="new_kind">Jenis baru</string>
+    <string name="note_edited">Catatan diedit</string>
+    <string name="combined_note_too_long">Gabungan catatan terlalu panjang.</string>
+    <string name="reached_its_limit">Roadmap mencapai batasnya.</string>
+    <string name="removed_from_device">Semuanya dihapus dari perangkat ini.</string>
+    <string name="removed_from_phone">Semuanya dihapus dari ponsel ini.</string>
+    <string name="roadmap_renamed">Nama roadmap diganti</string>
+    <string name="set_aside_title">Disisihkan</string>
+    <string name="step_edited">Langkah diedit</string>
+    <string name="subtask_edited">Subtugas diedit</string>
 </resources>

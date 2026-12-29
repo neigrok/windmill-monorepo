@@ -45,6 +45,10 @@ import org.robolectric.Shadows.shadowOf
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.pictures.waitFor
+import works.windmill.roadmap.kept.AsideChange
+import works.windmill.roadmap.kept.AsideDeed
+import works.windmill.roadmap.kept.AsideGroup
+import works.windmill.roadmap.kept.AsideReason
 import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.FakePlan
@@ -345,6 +349,71 @@ class RoadmapRoomTest {
         store.change { roadmaps -> roadmaps.filter { it.id != "small" } }
         waitForIdle()
         onNodeWithText("Big roadmap").assertIsDisplayed()
+    }
+
+    // The dialog was open while more came to one of its changes. What the person was asked about goes, and the rest stays.
+    @Test
+    fun `what was set aside is copied whole or discarded, after a question about what was on the screen`() {
+        val renamed = AsideChange("1", "Big task", AsideDeed.StepEdited, "Big task\n\nBring the ladder")
+        val noted = AsideChange("2", "Small task", AsideDeed.NoteEdited, "Two at a time.")
+        val more = noted.copy(words = "Two at a time.\n\nOr three.")
+        val lost = { changes: List<AsideChange> -> listOf(AsideGroup("Lost roadmap", AsideReason.RoadmapDeleted, changes)) }
+        store = RoadmapFake(listOf(big, small), setAside = lost(listOf(renamed, noted)))
+
+        inRoom { restoration ->
+            tap("Big roadmap")
+            tap("2 set aside")
+            restoration.emulateSaveAndRestore()
+            waitForIdle()
+            onNodeWithText("Lost roadmap").assertIsDisplayed()
+            onNodeWithText("The roadmap was deleted elsewhere.").assertIsDisplayed()
+
+            onAllNodes(hasContentDescription("More"))[0].performClick()
+            tap("Copy")
+            val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
+            assertEquals("Big task\n\nBring the ladder", clipboard.primaryClip?.getItemAt(0)?.text.toString())
+
+            onAllNodes(hasContentDescription("More"))[1].performClick()
+            tap("Discard")
+            tap("Cancel")
+            assertEquals(emptyList<AsideChange>(), store.discarded)
+            onAllNodes(hasContentDescription("More"))[0].performClick()
+            tap("Discard")
+            onNodeWithText("Discard 1 change?").assertIsDisplayed()
+            tap("Discard")
+            assertEquals(listOf(renamed), store.discarded)
+
+            tap("Discard all")
+            store.setAside(lost(listOf(more)))
+            waitForIdle()
+            tap("Discard")
+            assertEquals(listOf(renamed, noted), store.discarded)
+            onNodeWithText("Small task").assertIsDisplayed()
+
+            tap("Discard all")
+            tap("Discard")
+            assertEquals(listOf(renamed, noted, more), store.discarded)
+            onNodeWithText("Up next").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `what was set aside is reached where no roadmap is left, and the page closes once it is discarded`() {
+        val change = AsideChange("1", "Big task", AsideDeed.StepEdited, "Big task")
+        store = RoadmapFake(emptyList(), setAside = listOf(AsideGroup("Lost roadmap", AsideReason.RoadmapDeleted, listOf(change))))
+
+        inRoom {
+            tap("1 set aside")
+            onNodeWithText("Lost roadmap").assertIsDisplayed()
+            goBack()
+            tap("1 set aside")
+            tap("Discard all")
+            tap("Discard")
+
+            onNodeWithText("No roadmaps yet").assertIsDisplayed()
+            onNodeWithText("New roadmap").assertIsDisplayed()
+            onNodeWithText("set aside", substring = true).assertDoesNotExist()
+        }
     }
 
     @Test
