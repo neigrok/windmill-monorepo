@@ -1,9 +1,8 @@
 use std::mem;
 
-use sync_core::id::AccountId;
 use sync_core::json::Json;
 
-use crate::account_call::{AccountAnswer, CallFault, ProviderRefusal, Secret};
+use crate::account_call::{AccountAnswer, CallFault, OpenedSession, ProviderRefusal, Secret};
 
 // What a person wants of Google.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,15 +10,6 @@ pub enum GoogleWish {
     SignIn,
     // A second door to the account that is signed in.
     Add,
-}
-
-// The session that Google opened, for whose account the phone keeps its credential.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OpenedSession {
-    pub account: AccountId,
-    pub credential: Secret,
-    pub name: String,
-    pub email: String,
 }
 
 // How it ended.
@@ -146,22 +136,6 @@ impl GoogleDoor {
             }
             GoogleWish::Add | GoogleWish::SignIn => ProviderRefusal::ProviderFailed,
         }
-    }
-}
-
-impl OpenedSession {
-    // Some accounts have no name.
-    fn parse(opened: &Json) -> Option<OpenedSession> {
-        let user = opened.get("user")?;
-        let shown = |name: &str| user.get(name).and_then(Json::as_str).unwrap_or_default();
-        let credential = opened.get("session")?.as_str().filter(|session| !session.is_empty())?;
-
-        Some(OpenedSession {
-            account: AccountId::new(user.get("id")?.as_str()?).ok()?,
-            credential: Secret::new(credential),
-            name: shown("name").to_owned(),
-            email: shown("email").to_owned(),
-        })
     }
 }
 

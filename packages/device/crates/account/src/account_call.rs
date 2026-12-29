@@ -1,5 +1,6 @@
 use std::fmt;
 
+use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 
@@ -25,6 +26,31 @@ impl fmt::Debug for Secret {
     }
 }
 
+// The session that a door opened, for whose account the phone keeps its credential.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenedSession {
+    pub account: AccountId,
+    pub credential: Secret,
+    pub name: String,
+    pub email: String,
+}
+
+impl OpenedSession {
+    // Some accounts have no name.
+    pub(crate) fn parse(opened: &Json) -> Option<OpenedSession> {
+        let user = opened.get("user")?;
+        let shown = |name: &str| user.get(name).and_then(Json::as_str).unwrap_or_default();
+        let credential = opened.get("session")?.as_str().filter(|session| !session.is_empty())?;
+
+        Some(OpenedSession {
+            account: AccountId::new(user.get("id")?.as_str()?).ok()?,
+            credential: Secret::new(credential),
+            name: shown("name").to_owned(),
+            email: shown("email").to_owned(),
+        })
+    }
+}
+
 // One call to the account's own doors. The credential it goes with is not in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AccountCall {
@@ -32,6 +58,19 @@ pub enum AccountCall {
     RemoveMethod(Provider),
     MintGoogleNonce,
     SendGoogleStatement(Secret),
+    // The code that Apple's walk brought back, with the verifier that never left the phone.
+    SendAppleReturn {
+        code: Secret,
+        verifier: Secret,
+    },
+    // The ticket is what the service gives for somebody it does not know.
+    CreateAppleAccount(Secret),
+    // A code from the mail of an account that is there, which Apple shall open from now on.
+    ProveAppleAccount {
+        email: Secret,
+        code: Secret,
+        ticket: Secret,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +85,11 @@ impl AccountCall {
         match self {
             AccountCall::ReadMethods => CallMethod::Get,
             AccountCall::RemoveMethod(_) => CallMethod::Delete,
-            AccountCall::MintGoogleNonce | AccountCall::SendGoogleStatement(_) => CallMethod::Post,
+            AccountCall::MintGoogleNonce
+            | AccountCall::SendGoogleStatement(_)
+            | AccountCall::SendAppleReturn { .. }
+            | AccountCall::CreateAppleAccount(_)
+            | AccountCall::ProveAppleAccount { .. } => CallMethod::Post,
         }
     }
 
@@ -57,18 +100,36 @@ impl AccountCall {
             AccountCall::RemoveMethod(Provider::Apple) => "/v1/me/sign-in-methods/apple",
             AccountCall::MintGoogleNonce => "/v1/auth/google/nonce",
             AccountCall::SendGoogleStatement(_) => "/v1/auth/google/native",
+            AccountCall::SendAppleReturn { .. } => "/v1/auth/apple/browser",
+            AccountCall::CreateAppleAccount(_) => "/v1/auth/apple/create",
+            AccountCall::ProveAppleAccount { .. } => "/v1/auth/verify-code",
         }
     }
 
     pub fn body(&self) -> Option<String> {
-        match self {
-            AccountCall::ReadMethods | AccountCall::RemoveMethod(_) => None,
-            AccountCall::MintGoogleNonce => Some(String::new()),
+        let fields = ObjectBuilder::new();
+        let sent = match self {
+            AccountCall::ReadMethods | AccountCall::RemoveMethod(_) => return None,
+            AccountCall::MintGoogleNonce => return Some(String::new()),
             AccountCall::SendGoogleStatement(statement) => {
-                let sent = ObjectBuilder::new().str("identityToken", statement.as_str()).object();
-                Some(Canonical::new(&sent).into_string())
+                fields.str("identityToken", statement.as_str())
             }
-        }
+            AccountCall::SendAppleReturn { code, verifier } => {
+                fields.str("returnCode", code.as_str()).str("verifier", verifier.as_str())
+            }
+            AccountCall::CreateAppleAccount(ticket) => fields.str("appleTicket", ticket.as_str()),
+            AccountCall::ProveAppleAccount {
+                email,
+                code,
+                ticket,
+            } => fields
+                .str("email", email.as_str())
+                .str("code", code.as_str())
+                .str("appleTicket", ticket.as_str())
+                .str("sessionTransport", "bearer"),
+        };
+
+        Some(Canonical::new(&sent.object()).into_string())
     }
 }
 
