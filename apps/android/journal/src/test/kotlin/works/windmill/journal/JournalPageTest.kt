@@ -210,7 +210,7 @@ class JournalPageTest {
             val screen = StateRestorationTester(this)
             screen.setContent {
                 WindmillTheme(Palette.Journal) {
-                    Box(Modifier.height(height)) { JournalPage(writing, deletion, Given(earlier), activity!!.window, onKeep) {} }
+                    Box(Modifier.height(height)) { JournalPage(writing, deletion, Given(earlier), activity!!.window) {} }
                 }
             }
             onNodeWithContentDescription("Write").performClick()
