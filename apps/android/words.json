@@ -52,6 +52,28 @@
     }
   },
   {
+    "android": "Your writing is still on this phone. This page hasn't been backed up.",
+    "iphone": "Your writing is still on this phone. This page hasn't been backed up.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Dein Text ist noch auf diesem Smartphone. Diese Seite wurde noch nicht gesichert."
+    }
+  },
+  {
+    "android": "Your writing is still on this device. This page hasn't been backed up.",
+    "iphone": "Your writing is still on this phone. This page hasn't been backed up.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "আপনার লেখা এখনো এই ডিভাইসে আছে। এই পাতার ব্যাকআপ হয়নি।",
+      "de": "Dein Text ist noch auf diesem Gerät. Diese Seite wurde noch nicht gesichert.",
+      "es": "Lo que escribiste sigue en este dispositivo. No se ha hecho copia de seguridad de esta página.",
+      "fr": "Ton texte est toujours sur cet appareil. Cette page n’a pas été sauvegardée.",
+      "id": "Tulisanmu masih ada di perangkat ini. Halaman ini belum dicadangkan.",
+      "pt-BR": "O que você escreveu continua neste dispositivo. Esta página ainda não tem backup.",
+      "ru": "Твой текст всё ещё на этом устройстве. Эта страница не сохранена в резервной копии."
+    }
+  },
+  {
     "android": "Couldn’t open your work",
     "iphone": "Couldn't open the journal on this phone. %@",
     "why": "Here it stands for any room, on a tablet too, and never repeats what the system says of the failure.",

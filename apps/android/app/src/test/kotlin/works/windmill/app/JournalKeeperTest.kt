@@ -29,6 +29,7 @@ class JournalKeeperTest {
         var opens = true
         var writes = true
         var end = WriteEnd.Written
+        var holdsRefused = false
         var reads = 0
             private set
 
@@ -40,6 +41,8 @@ class JournalKeeperTest {
         }
 
         inner class Moment(private val held: Map<LocalDate, String>) : JournalMoment {
+            override val holdsRefused = this@Store.holdsRefused
+
             override fun tonight(today: LocalDate) = Tonight(DayPage(today, words(today)), offersHint = false, isFirstOpen = false)
 
             override fun earlier(before: LocalDate) = object : EarlierPages {
@@ -102,6 +105,21 @@ class JournalKeeperTest {
         store.pages[today] = "Third task"
         keeper.readAgain()
         assertEquals(DayPage(today, "Third task"), writing.given)
+    }
+
+    @Test
+    fun `whether the account refused words is known as the journal is read again and after a save`() = runTest {
+        val keeper = keeper()
+        val open = checkNotNull(keeper.open)
+        assertFalse(open.holdsRefused)
+
+        store.holdsRefused = true
+        keeper.readAgain()
+        assertTrue(open.holdsRefused)
+
+        store.holdsRefused = false
+        save(open.writing, "Big task")
+        assertFalse(open.holdsRefused)
     }
 
     @Test

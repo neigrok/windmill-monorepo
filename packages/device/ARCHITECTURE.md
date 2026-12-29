@@ -286,6 +286,11 @@ of those it is given.
   there is no server to join two edits, so the phone joins them and writes the day whole in the place of its earlier
   saves. Both answer the contract's `page-actions.json`.
 - **PageAct** (`acts.rs`): a page saved or deleted, and its `JournalOutcome`.
+- **RefusedSave** (`refused.rs`): a save that the account did not take, for one with another device's words in it was longer
+  than a page may be. No record holds its words, so the room shows the page with them joined in, by the shared text merge and
+  whatever its length, and says that it does (`Room::holds_refused`). The next save of that day writes the page whole over
+  what the account has, and lets go of the refusal in the same write (`HeldDay::draft`), so no word is lost and none said
+  twice. A deletion lets go of them too, and so does a save that only takes the refused words out, which writes nothing else.
 - **DrawnRecord** (`drawn.rs`): a stored record read into the journal's values.
 - **Room** (`room.rs`): `tonight` is the page of the day it is asked for, an empty one where there is none, and whether
   the placeholder and the first open's note belong beside it. `Reach` says whether all that the account has is on this

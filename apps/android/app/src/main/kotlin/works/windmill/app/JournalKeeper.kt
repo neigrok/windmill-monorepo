@@ -25,6 +25,9 @@ interface JournalStore {
 
 // The journal as it stood when it was read. After a write another one is read.
 interface JournalMoment {
+    // Whether it shows words that the account did not take, so this phone alone keeps them.
+    val holdsRefused: Boolean
+
     fun tonight(today: LocalDate): Tonight
 
     fun earlier(before: LocalDate): EarlierPages
@@ -57,6 +60,8 @@ class JournalKeeper(private val store: JournalStore, private val scope: Coroutin
 
         // Before the day on the page, which goes on past midnight for as long as it is written.
         val earlier: EarlierPages by derivedStateOf { checkNotNull(moment).earlier(writing.given.day) }
+
+        val holdsRefused: Boolean by derivedStateOf { checkNotNull(moment).holdsRefused }
     }
 
     private val pages = object : Pages {

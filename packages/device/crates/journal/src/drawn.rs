@@ -14,6 +14,7 @@ pub struct JournalScope {
 }
 
 impl JournalScope {
+    pub const PRODUCT: &'static str = "journal";
     pub const PAGE: &'static str = "page";
     pub const FIRST_RUN: &'static str = "journalState";
 

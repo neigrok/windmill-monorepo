@@ -37,7 +37,7 @@ impl WritingFunction for WriteWords {
 }
 
 #[derive(Clone)]
-struct ReadRefusals;
+pub struct ReadRefusals;
 
 impl ReadingFunction for ReadRefusals {
     type Answer = Refusals;
