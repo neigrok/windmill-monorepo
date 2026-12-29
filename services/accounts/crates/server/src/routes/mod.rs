@@ -40,10 +40,12 @@ pub mod read_ai_answers;
 pub mod read_client;
 pub mod read_installation;
 pub mod read_subscription;
+pub mod record_events;
 pub mod register_client;
 pub mod remove_apple;
 pub mod remove_google;
 pub mod rename;
+pub mod send_feedback;
 pub mod sign_pass;
 pub mod verify;
 pub mod verify_code;
@@ -142,6 +144,8 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/subscription/app-store/claims",
             post(claim_purchase::claim_purchase),
         )
+        .route("/v1/events", post(record_events::record_events))
+        .route("/v1/feedback", post(send_feedback::send_feedback))
         .merge(ai)
         .merge(metadata)
         .route_layer(middleware::from_fn_with_state(

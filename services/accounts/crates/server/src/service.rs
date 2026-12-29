@@ -18,6 +18,7 @@ use sync_server::threads::EngineThreads;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio_util::sync::CancellationToken;
+use vendors::amplitude::Amplitude;
 use vendors::apple::Apple;
 use vendors::google::Google;
 use vendors::product_doors::ProductClient;
@@ -28,6 +29,7 @@ use crate::ai_access::AiAccess;
 use crate::app::App;
 use crate::apple_revokes::AppleRevokes;
 use crate::errors::StartError;
+use crate::event_teller::{EventTeller, UntoldEvents};
 use crate::internal;
 use crate::internal::routes::InternalApp;
 use crate::limits::DoorLimits;
@@ -52,6 +54,8 @@ pub struct Service {
     apple_revokes: Option<AppleRevokes>,
     upkeep: Upkeep,
     windmill_one: Option<Arc<WindmillOne>>,
+    event_teller: Option<Arc<EventTeller>>,
+    untold_events: Option<UntoldEvents>,
 }
 
 impl Service {
@@ -104,6 +108,11 @@ impl Service {
                 "no ledger of subscriptions is followed, so nobody can buy Windmill One"
             );
         }
+        let analytics = settings.analytics.map(Amplitude::new).transpose();
+        let analytics = analytics.map_err(StartError::Client)?.map(Arc::new);
+        let event_teller = analytics.clone().map(EventTeller::new).map(Arc::new);
+        let untold_events =
+            analytics.map(|analytics| UntoldEvents::new(workbench.clone(), analytics));
         let app = App {
             workbench,
             doors,
@@ -122,6 +131,7 @@ impl Service {
             addresses: addresses.clone(),
             owners,
             ai,
+            event_teller: event_teller.clone(),
             paid_line: settings.paid_line,
             windmill_one: windmill_one.clone(),
         };
@@ -140,6 +150,8 @@ impl Service {
             apple_revokes,
             upkeep,
             windmill_one,
+            event_teller,
+            untold_events,
         })
     }
 
@@ -185,6 +197,16 @@ impl Service {
             async {
                 if let Some(revokes) = self.apple_revokes {
                     revokes.sweep(stop.clone()).await;
+                }
+            },
+            async {
+                if let Some(teller) = &self.event_teller {
+                    teller.run(stop.clone()).await;
+                }
+            },
+            async {
+                if let Some(untold_events) = self.untold_events {
+                    untold_events.sweep(stop.clone()).await;
                 }
             },
             async {

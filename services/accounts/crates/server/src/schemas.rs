@@ -18,10 +18,11 @@ use domain::installation::Installation;
 use domain::membership::{Environment, PaidLine, Standing, Store};
 use domain::secrets::Token;
 use domain::session::{ReplicaId, Session, SessionId};
+use domain::telemetry::{AppEvent, Platform, SessionKey};
 use domain::tool_scope::ToolScope;
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use storage::errors::StoreFault;
 use time::{OffsetDateTime, Time};
 use uuid::Uuid;
@@ -838,6 +839,78 @@ impl From<&Installation> for InstallationOut {
             ),
         }
     }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventBatchIn {
+    pub session_key: String,
+    pub events: Vec<SentEventIn>,
+    pub platform: Option<Value>,
+}
+
+// An event whose fields are not what they should be is none, and spoils no other.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum SentEventIn {
+    Event(EventIn),
+    Other(IgnoredAny),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventIn {
+    id: Option<String>,
+    name: String,
+    client_ms: f64,
+    props: Option<Map<String, Value>>,
+}
+
+impl SentEventIn {
+    // In the year 2096.
+    const LATEST_MILLIS: f64 = 4.0e12;
+
+    pub fn event(self, platform: Option<Platform>) -> Option<AppEvent> {
+        let Self::Event(sent) = self else {
+            return None;
+        };
+        let id = match &sent.id {
+            Some(id) => Some(SessionKey::parse(id)?),
+            None => None,
+        };
+
+        let mut properties = sent.props.unwrap_or_default();
+        // The database takes no NUL in a text, and nothing nested is a property.
+        let is_flat = properties.iter().all(|(name, value)| match value {
+            Value::Object(_) | Value::Array(_) => false,
+            Value::String(text) => !text.contains('\0') && !name.contains('\0'),
+            Value::Null | Value::Bool(_) | Value::Number(_) => !name.contains('\0'),
+        });
+        if !is_flat || !(0.0..=Self::LATEST_MILLIS).contains(&sent.client_ms) {
+            return None;
+        }
+        if let Some(platform) = platform {
+            properties.insert("platform".to_owned(), platform.name().into());
+        }
+
+        let happened_at = EpochMillis::new(sent.client_ms as i64);
+        AppEvent::new(
+            id,
+            sent.name,
+            happened_at,
+            Value::Object(properties).to_string(),
+        )
+    }
+}
+
+#[derive(Serialize)]
+pub struct EventsAcceptedOut {
+    pub accepted: usize,
+}
+
+#[derive(Serialize)]
+pub struct FeedbackSentOut {
+    pub ok: bool,
 }
 
 #[cfg(test)]

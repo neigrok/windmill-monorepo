@@ -3,6 +3,7 @@ use crate::clock::EpochMillis;
 use crate::ledger::{LedgerEntry, Milestone};
 use crate::membership::Store;
 use crate::secrets::Digest;
+use crate::telemetry::SessionKey;
 
 // Whose an event is. One of nobody's goes by a key that names no person.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,7 +40,8 @@ impl ServerEvent {
         let author = match account {
             Some(account) => EventAuthor::Account(account),
             None => {
-                EventAuthor::Nobody(format!("subscription-{}", digest(subscription.to_string())))
+                let ours = SessionKey::OUR_SUBSCRIPTIONS;
+                EventAuthor::Nobody(format!("{ours}{}", digest(subscription.to_string())))
             }
         };
 

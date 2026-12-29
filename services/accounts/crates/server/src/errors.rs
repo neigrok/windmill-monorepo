@@ -104,6 +104,24 @@ impl ApiError {
         )
     }
 
+    pub fn too_long(most_bytes: usize) -> Self {
+        let sentence = format!("message must be 1-{most_bytes} characters");
+        Self {
+            failure: Arc::new(Failure::refused(
+                StatusCode::BAD_REQUEST,
+                "refused",
+                &sentence,
+            )),
+            body: ErrorOut {
+                error: Some(sentence),
+                error_description: None,
+                detail: None,
+                code: None,
+            },
+            is_retried: false,
+        }
+    }
+
     pub fn ai_unavailable(sentence: &'static str) -> Self {
         Self::refused(
             StatusCode::SERVICE_UNAVAILABLE,

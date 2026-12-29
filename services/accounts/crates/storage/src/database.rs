@@ -276,6 +276,15 @@ impl Database {
         for event in batch.events() {
             EventRepository::record(&mut transaction, event).await?;
         }
+        for events in batch.app_events() {
+            EventRepository::insert(&mut transaction, events).await?;
+        }
+        for event in batch.told_events() {
+            EventRepository::save_told(&mut transaction, event).await?;
+        }
+        for feedback in batch.feedback() {
+            FeedbackRepository::insert(&mut transaction, feedback).await?;
+        }
 
         transaction.commit().await?;
         Ok(())

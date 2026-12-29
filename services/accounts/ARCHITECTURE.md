@@ -135,6 +135,17 @@ The AI service knows no accounts. What it is told of a caller is in a pass, sign
   two together.
 - The apps know the pass door's codes by name, so whatever fails of ours is `503 unavailable` there (`PassError`).
 
+## Telemetry
+
+Apps tell what was done in them (`EventBatch`), signed in or not, under a key of their own sitting. An event that is no event is
+left out and its siblings stay. No app can tell an event of ours or use a key of ours.
+
+What an app told is in our table before the answer, and `EventTeller` passes it on to product analytics later: three tries, then it
+is let go. An event of the service's own (`ServerEvent`) has no app to send it again, so `UntoldEvents` tells each until it is
+heard, by the same id. The attempts of its row are its version.
+
+`Feedback` is what a person wrote to us. A report on an answer of Coach's may be long, since it brings the answer with it.
+
 ## The end of an account
 
 `CloseAccount` closes the account and ends its sessions, keys and connections in one batch. The account is loaded first and

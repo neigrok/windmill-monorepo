@@ -5,6 +5,7 @@ pub mod caller;
 pub mod claim_lines;
 pub mod cookies;
 pub mod errors;
+pub mod event_teller;
 pub mod identity_answer;
 pub mod internal;
 pub mod ledger_follower;

@@ -14,6 +14,7 @@ use vendors::resend::Resend;
 
 use crate::ai_access::AiAccess;
 use crate::cookies::Cookies;
+use crate::event_teller::EventTeller;
 use crate::limits::DoorLimits;
 use crate::owed_calls::OwedCalls;
 use crate::page_policy::PagePolicy;
@@ -40,6 +41,8 @@ pub struct App {
     pub addresses: AddressSource,
     pub owners: Arc<Owners>,
     pub ai: Arc<AiAccess>,
+    // None where no product analytics are told.
+    pub event_teller: Option<Arc<EventTeller>>,
     pub paid_line: PaidLine,
     // None where no ledger of subscriptions is followed.
     pub windmill_one: Option<Arc<WindmillOne>>,

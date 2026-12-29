@@ -15,6 +15,7 @@ use service_web::cors::AllowedOrigins;
 use service_web::secret::Secret;
 use sqlx::postgres::PgConnectOptions;
 use url::Url;
+use vendors::amplitude::AmplitudeAccess;
 use vendors::apple::{AppleConfig, AppleKey};
 use vendors::google::GoogleConfig;
 use vendors::network_key::NetworkKey;
@@ -50,6 +51,7 @@ pub struct Settings {
     pub passes: Option<PassSettings>,
     // None where nobody asks an AI service signed out.
     pub signed_out: Option<SignedOutSettings>,
+    pub analytics: Option<AmplitudeAccess>,
     pub paid_line: PaidLine,
     // None where Windmill One is neither sold nor funded.
     pub windmill_one: Option<WindmillOneAddresses>,
@@ -60,6 +62,7 @@ impl Settings {
     const PORT: &str = "8080";
     const INTERNAL_ADDRESS: &str = "127.0.0.1:8081";
     const RESEND: &str = "https://api.resend.com";
+    const AMPLITUDE: &str = "api2.amplitude.com";
     const APPLE: &str = "https://appleid.apple.com";
     const GOOGLE: &str = "https://oauth2.googleapis.com";
     const GOOGLE_KEYS: &str = "https://www.googleapis.com";
@@ -115,6 +118,7 @@ impl Settings {
             retention: Self::retention(variables)?,
             passes: Self::passes(variables)?,
             signed_out: Self::signed_out(variables)?,
+            analytics: Self::analytics(variables)?,
             paid_line: Self::paid_line(variables)?,
             windmill_one: Self::windmill_one(variables)?,
         })
@@ -210,6 +214,24 @@ impl Settings {
             networks: networks.ok_or(SettingsError::Installations(key))?,
             installations_a_day: limit("AI_INSTALLATION_ISSUES_PER_DAY", 1_000, 10)?,
             passes_an_hour: limit("AI_INSTALLATION_GENERATIONS_PER_HOUR", 10_000, 30)?,
+        }))
+    }
+
+    // The host may be named without a scheme, which is then HTTPS.
+    fn analytics(variables: &Variables) -> Result<Option<AmplitudeAccess>, SettingsError> {
+        let Some(api_key) = variables.optional("AMPLITUDE_API_KEY")? else {
+            return Ok(None);
+        };
+        let host = variables.optional("AMPLITUDE_HOST")?.unwrap_or(Self::AMPLITUDE);
+        let base_url = if host.contains("://") {
+            host.to_owned()
+        } else {
+            format!("https://{host}")
+        };
+
+        Ok(Some(AmplitudeAccess {
+            base_url: Variables::parsed_service_url("AMPLITUDE_HOST", &base_url)?,
+            api_key: api_key.to_owned(),
         }))
     }
 

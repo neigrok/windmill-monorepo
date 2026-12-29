@@ -7,6 +7,7 @@ use crate::apple_ticket::AppleTicket;
 use crate::connection::{Connection, TokenPair};
 use crate::consent::Consent;
 use crate::door::Door;
+use crate::feedback::Feedback;
 use crate::google_nonce::GoogleNonce;
 use crate::installation::{Installation, NetworkCount};
 use crate::ledger::LedgerCursor;
@@ -18,6 +19,7 @@ use crate::period_grant::PeriodGrant;
 use crate::server_event::ServerEvent;
 use crate::session::Session;
 use crate::sign_in::SignInMail;
+use crate::telemetry::{EventBatch, UntoldEvent};
 
 // Everything one action writes, in one transaction. Each entity is saved over the version it was loaded at.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -59,6 +61,9 @@ pub struct Batch {
     answers: Vec<StandingAnswer>,
     installations: Vec<Installation>,
     network_counts: Vec<NetworkCount>,
+    app_events: Vec<EventBatch>,
+    told_events: Vec<UntoldEvent>,
+    feedback: Vec<Feedback>,
 }
 
 impl Batch {
@@ -319,6 +324,18 @@ impl Batch {
         self.removed_unbinds.push(unbind);
     }
 
+    pub fn record_app_events(&mut self, events: EventBatch) {
+        self.app_events.push(events);
+    }
+
+    pub fn save_told_event(&mut self, event: UntoldEvent) {
+        self.told_events.push(event);
+    }
+
+    pub fn record_feedback(&mut self, feedback: Feedback) {
+        self.feedback.push(feedback);
+    }
+
     pub fn save_answer(&mut self, answer: StandingAnswer) {
         if answer.feature() == AiFeature::Echoes {
             self.owings.push(Owing::EchoesAnswered {
@@ -388,5 +405,17 @@ impl Batch {
 
     pub fn network_counts(&self) -> &[NetworkCount] {
         &self.network_counts
+    }
+
+    pub fn app_events(&self) -> &[EventBatch] {
+        &self.app_events
+    }
+
+    pub fn told_events(&self) -> &[UntoldEvent] {
+        &self.told_events
+    }
+
+    pub fn feedback(&self) -> &[Feedback] {
+        &self.feedback
     }
 }

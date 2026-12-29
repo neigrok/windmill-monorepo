@@ -37,6 +37,15 @@ pub enum Milestone {
 }
 
 impl Milestone {
+    pub const ALL: [Self; 6] = [
+        Self::Started,
+        Self::Renewed,
+        Self::RenewalTurnedOff,
+        Self::PaymentFailed,
+        Self::Expired,
+        Self::Revoked,
+    ];
+
     pub fn recorded_as(self) -> &'static str {
         match self {
             Self::Started => "subscription_started",

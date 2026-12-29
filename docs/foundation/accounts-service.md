@@ -65,8 +65,8 @@ needs it. `vendors` implements them, `actions` never names it, and only `server`
 | `period_grant`, `owed_unbind`, `debt` | the allowance a paid period funds in the AI service; an erased account's subscriptions, still to be unbound; when an owed step is asked again and when a person hears of it |
 | `server_event` | what is recorded of a subscription's life |
 | `ai_answer`, `installation`, `ai_pass` | what a person answered about AI services; an app that asks one signed out, and what its network may; what a pass says of its bearer |
-
-Telemetry (`events`, `feedback`, `server_errors`) has no rules worth a module. Its actions write what a route has read.
+| `telemetry` | what an app may tell of its use and under which key; the service's own events, each told to product analytics until it is heard |
+| `feedback` | what a person wrote to us, and how long it may be |
 
 ### §1.2 One write
 
@@ -101,6 +101,8 @@ These are fixed. A test pins each before any Rust is written (§5, step 2).
 
 - **Merging accounts**, with the fence every service kept for it. Removed already. A door that opens another account
   answers `409 identity-taken`.
+- **Rows in `server_errors`.** Nothing reads them. A fault is an error line, which is an issue in Sentry. The table's old
+  rows still go by their age.
 - **The close with a receipt**: `operationId` and `proof` on `DELETE /v1/me`, `POST /v1/account-deletion/result` and the
   table `account_closures`. Only the first Android app sent them. The iPhone and the website send `{account}`, and the
   new Android app has no such code.
@@ -136,9 +138,8 @@ Each step lands by itself, and the server works after each.
 4. **Build**, in this order, each with its routes: sign-in and sessions; doors; keys and OAuth; the internal doors and
    owed calls; the close and its erasure; Windmill One; AI answers, installations and passes; telemetry.
    *Sign-in by mail, by Apple and by Google, sessions, the profile, keys, OAuth, the internal doors, the owed calls, the
-   close, Windmill One and what the AI services need are done*, and the service passes the tests pinned for them.
-   `windmill_one_test.py` plays the ledger and the AI service, and holds for both servers. What a subscription's life leaves in `events` is not sent on
-   to Amplitude until telemetry is here.
+   close, Windmill One, what the AI services need and telemetry are done*, and the service passes every pinned test.
+   `windmill_one_test.py` plays the ledger and the AI service, and holds for both servers.
    Apple in the browser, which the Android app needs (D-16 of `docs/foundation/android.md`, on the branch
    `android-app`), is written here and never in C++. So is Google on a phone, *done* (`/v1/auth/google/nonce` and
    `/native`): a nonce taken once, an identity token made out to `GOOGLE_CLIENT_ID` with that nonce as it was given, and
@@ -166,6 +167,8 @@ Each step lands by itself, and the server works after each.
 - **What the deploy must set.** `WINDMILL_API_URL` and each product's `_INTERNAL_URL`, `_INTERNAL_SECRET` and
   `_PLATFORM_SECRET`, the six secrets all different. The C++ server starts without them; this service refuses to. The ledger's address and
   token and the AI service's address and secret are set together or not at all.
+- **A report on an answer of Coach's** (`context: coach-answer` on `/v1/feedback`) may be 32 KB long, on this service alone. The
+  Android app needs it before its closed test.
 - **What the deploy may drop.** `AI_INSTALLATION_PROXY_MODE`: a client's address is always the edge's word here.
 - **The order on the day:** a backup by hand; the pinned tests green against the Rust image; the swap; then a sign-in by
   mail, by Apple and by Google, an agent's call through `/mcp`, and a push from the phone.
