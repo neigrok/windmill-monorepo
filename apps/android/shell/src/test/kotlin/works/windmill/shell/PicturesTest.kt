@@ -132,13 +132,14 @@ class PicturesTest {
         val address = "john@example.com"
         val asked = listOf(CountedWork(LaneName.GYM, mapOf("session" to 2uL, "routine" to 1uL), drafts = 0uL))
         val joining = listOf(CountedWork(LaneName.JOURNAL, mapOf("page" to 3uL), drafts = 0uL))
-        fun shown(name: String, lead: ComposeUiTest.() -> Unit = {}, content: @Composable () -> Unit) =
-            Picture("sign-in-$folder", name, phone, lead = lead) { Shell(content) }
+        fun shown(name: String, sameEverywhere: Boolean = true, lead: ComposeUiTest.() -> Unit = {}, content: @Composable () -> Unit) =
+            Picture("sign-in-$folder", name, phone, sameEverywhere = sameEverywhere, lead = lead) { Shell(content) }
         fun code(name: String, resendsIn: Int, isChecking: Boolean, refusal: SignInRefusal?) =
             shown(name, lead = { onNode(hasSetTextAction()).performTextReplacement("123456") }) {
                 CodePage(address, resendsIn, isChecking, refusal, {}, {}, {}, {}, {})
             }
-        fun question(name: String, isDiscarding: Boolean) = shown(name) {
+        // The corners of a dialog lie over a scrim.
+        fun question(name: String, isDiscarding: Boolean) = shown(name, sameEverywhere = false) {
             JoinQuestion(asked, joining, isDiscarding, {}, {}, {}, {})
         }
 
