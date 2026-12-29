@@ -309,7 +309,7 @@ class SignInTest {
         }
 
     @Test
-    fun `what the account has not confirmed is counted, and is there again after it was kept`() =
+    fun `what the account has not confirmed is counted, is there again after it was kept, and is gone after it was discarded`() =
         played(Page.InRoom(Room.Journal)) { app, pages ->
             signIn(app, pages)
             app.writes("Big task")
@@ -326,6 +326,13 @@ class SignInTest {
 
             signIn(app, pages)
             assertEquals("Big task", app.words())
+
+            runOnIdle { pages.open(Page.Account) }
+            tap("Sign out")
+            tap("Discard")
+            waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+            signIn(app, pages)
+            assertEquals("", app.words())
         }
 
     @Test
