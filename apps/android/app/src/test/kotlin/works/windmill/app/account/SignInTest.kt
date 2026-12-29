@@ -256,7 +256,7 @@ class SignInTest {
     @Test
     fun `whoever goes on from the pages' offer is made it again, and whoever closes it is not`() =
         played(Page.InRoom(Room.Journal)) { app, pages ->
-            val line = "Only on this phone · Keep it"
+            val line = "Only on this phone · Keep\u00A0it"
             app.writes("Big task")
             app.journal.look()
 
