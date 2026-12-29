@@ -499,10 +499,11 @@ What Coach or a connected agent asked to change, and what a person said to it. A
   date is refused with its reason, and nothing is written.
 - **Decision** (`decision.rs`): the server's command with the settled proposal; an Apply predicts the routine or the plan too.
 - **ProposedLines** (`lines.rs`): the lines of a change, the loads they may ask for, and the blocks a card lists, as typed
-  values that the app words. **SentDecisions** (`sent.rs`): with an account, what became of each decision this phone sent: it
-  waits for its answer (`Unanswered`), or came back `NotApplied` with why, out of the commands that wait and the refusals
-  that nobody has let go of. A card says it beside its standing, which stays the records' own.
-  **ProposalBoard** (`board.rs`): the cards, the newest first. One that removes a routine
+  values that the app words.
+- **SentDecisions** (`sent.rs`): with an account, what became of each decision this phone sent. It waits for its answer
+  (`Unanswered`), or came back `NotApplied` with why: out of the commands that wait and the refusals nobody has let go of.
+- **ProposalBoard** (`board.rs`): the cards, the newest first, each with its standing, which is the records' own, and beside
+  that what became of the decision that was sent. One that removes a routine
   says when that was last done, only where the whole log is here.
 
 ### `coach/`
