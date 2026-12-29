@@ -17,12 +17,12 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import works.windmill.design.theme.isTablet
 import works.windmill.gym.R
 import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.SetTarget
 import works.windmill.gym.routines.counted
 import works.windmill.gym.workout.Lift
-import works.windmill.gym.workout.isTablet
 import works.windmill.gym.workout.words
 
 // The days and times of the log in the order that the phone's language writes them, a year only where it is not this one,
