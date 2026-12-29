@@ -128,9 +128,10 @@ class AccountKeeperTest {
         val cleared = mutableListOf<LaneName>()
         val told = mutableListOf<AppEvent>()
         val readAgain = mutableSetOf<LaneName>()
+        var timesRested = 0
         var asItClears: suspend () -> Unit = { }
         val vault = SessionVault({ File(folder.root, "sessions") }, seal) { if (seal === NoSeal) throw AssertionError(it.word) }
-        val account = AccountKeeper(phone, network, vault, ::clears, readAgain::add, BrokenStores(phone, { }, scope), told::add, scope)
+        val account = AccountKeeper(phone, network, vault, ::clears, readAgain::add, BrokenStores(phone, { }, scope), told::add, { timesRested++ }, scope)
         val driver = Driver(phone, network, vault::holding, { }, scope)
 
         private suspend fun clears(lane: LaneName) {
@@ -199,6 +200,7 @@ class AccountKeeperTest {
 
             assertEquals(AccountProgress.Rests, app.signsIn("John Doe"))
             until { app.words() == "Big task" }
+            assertEquals(4, app.timesRested)
         }
 
     @Test
@@ -504,7 +506,7 @@ class AccountKeeperTest {
         val told = mutableListOf<AppEvent>()
         val shut = SessionVault({ File(folder.root, "nowhere/sessions") }, NoSeal) { }
         val phone = phoneDevice(folder.newFolder())
-        val account = AccountKeeper(phone, server, shut, { }, { }, BrokenStores(phone, { }, this), told::add, this)
+        val account = AccountKeeper(phone, server, shut, { }, { }, BrokenStores(phone, { }, this), told::add, { }, this)
         assertFalse(account.signIn(session("John Doe")))
         until { server.ended == listOf<String?>("session of John Doe") }
         assertEquals(null, account.progress)

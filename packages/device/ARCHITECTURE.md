@@ -212,6 +212,16 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   empty gym, or sent them away.
 - **ShutDoor** (`shut_door.rs`): that signed-out AI was answered `anonymous_ai_unavailable`, by the day of UTC and the
   build it was answered to. While both are the same nobody asks again (D-21).
+- **AiPhoneCopy** (`ai_answers.rs`): whether Coach, Talk and Echoes may use an AI service, by the rules and the shared cases
+  of `packages/api-contract/ai-services`, all six files of them. Each feature holds one of three: what the account said,
+  what was given signed out, or what waits for an account, so none is two at once. The answers outlive every sign-in and
+  sign-out; what was mirrored from one account decides nothing for the next. Answers that cannot be read are none, so
+  nothing is on and the person is asked. `AiAnswers::ask` is the question a use raises, `AiAsk::chosen` what a choice says.
+- **AiExchange** (`ai_exchange.rs`): what goes between those answers and the account's door, a request at a time: the
+  account's are read first, then what waits is written. A door that fails is left alone until the person answers again,
+  the account is at rest again or the network is back. A write that the door will not take, whatever comes, is not sent
+  again in the same process and holds up no other. `Device` holds it in a lock through each change, and seats it in the
+  same turn as the events, where a change of account comes to rest: whose the answers are is written with the answers.
 - **AccountDesk** (`account_desk.rs`) is where the phone's one change of account at a time is made. The order of it over
   three stores is the replica's (`account_change`): the desk reads where each store stands, takes the next step, and reads
   again. So a process that died after any step goes on by the same steps, and the desk keeps nothing on the disk. What no

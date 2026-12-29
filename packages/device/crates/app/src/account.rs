@@ -201,11 +201,14 @@ impl Device {
             say(&mut desk, &stores);
             let went_on = desk.go_on(&stores, credentials);
 
-            // A phone whose change is over knows whose events come from now on. Where that cannot be kept, only they go wrong.
+            // A phone whose change is over knows whose events come from now on, and whose the answers about AI are.
             let seated = match &went_on {
-                Ok(Standstill::Rests) => stores
-                    .signed_in()
-                    .and_then(|signed_in| phone.events().seat(signed_in.account(), &SystemEntropy)),
+                Ok(Standstill::Rests) => stores.signed_in().and_then(|signed_in| {
+                    let account = signed_in.account();
+                    let mut ai = self.ai.lock().unwrap_or_else(PoisonError::into_inner);
+                    ai.seat(&phone, account)?;
+                    phone.events().seat(account, &SystemEntropy)
+                }),
                 Ok(_) | Err(_) => Ok(()),
             };
             (went_on, seated, desk.take_told())
@@ -214,7 +217,7 @@ impl Device {
             Ok((went_on, seated, words)) => {
                 let unseated = seated
                     .err()
-                    .map(|error| Unanswered::failed(CallName::new("events.seat"), &error).turn());
+                    .map(|error| Unanswered::failed(CallName::new("account.seat"), &error).turn());
                 let told = words.into_iter().fold(unseated.unwrap_or_default(), |turn, word| {
                     turn.with_report(Report::new(call, Cause::word(word)))
                 });

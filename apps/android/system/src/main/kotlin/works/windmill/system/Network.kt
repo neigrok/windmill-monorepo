@@ -8,7 +8,9 @@ class Credential(val token: String) {
     override fun toString() = "a credential"
 }
 
-// One request to a service of ours. One with a body is posted, and one without is got. Without a credential it speaks for nobody, as whoever signs in does.
+enum class Method { GET, POST, PUT }
+
+// One request to a service of ours. One with a body is posted where nothing else is said, and one without is got. Without a credential it speaks for nobody, as whoever signs in does.
 class ServiceRequest(
     val path: String,
     val headers: Map<String, String>,
@@ -16,6 +18,7 @@ class ServiceRequest(
     val body: String?,
     // An answer that is longer than so many bytes is no answer.
     val longestAnswer: Long,
+    val method: Method = if (body == null) Method.GET else Method.POST,
 )
 
 class ServiceAnswer(val status: Int, val body: ByteArray)

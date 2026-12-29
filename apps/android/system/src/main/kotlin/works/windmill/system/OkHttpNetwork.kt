@@ -90,7 +90,16 @@ class OkHttpNetwork internal constructor(private val origin: String, connections
     private fun addressed(request: ServiceRequest): Request {
         val addressed = addressed(request.path, request.credential)
         request.headers.forEach { (name, value) -> addressed.header(name, value) }
-        request.body?.let { addressed.post(it.toByteArray().toRequestBody(JSON)) }
+        addressed.method(request.method.name, request.body?.toByteArray()?.toRequestBody(JSON))
+
+        return addressed.build()
+    }
+
+    // Nothing on the way may hold an answer back to make it smaller.
+    private fun addressed(request: StreamedRequest): Request {
+        val addressed = addressed(request.path, request.credential).header("Accept-Encoding", "identity")
+        request.headers.forEach { (name, value) -> addressed.header(name, value) }
+        request.body?.let { addressed.put(SentOnce(it)) }
 
         return addressed.build()
     }
