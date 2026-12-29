@@ -323,6 +323,9 @@ The Coach engine of [coach-engine.md](../../docs/foundation/coach-engine.md) §5
   the id it is about and the place of the change at fault. The model reads all three, beside the profile's sentence.
 - **InputSchema** (`schema.rs`): what an ability takes, read from its schema in a catalog. The engine never asks it: a room
   answers the rule of the shape with it. A schema with a word it does not know is none, so no rule of one is passed over.
+- **PhoneCatalog** (`catalog.rs`): a product's shared catalog as the library carries it. `build.rs` of the gym and of the
+  roadmap cuts the file with it: no ability the catalog withholds from Coach, and of the others only what a turn is built
+  from. So a member a phone comes to read is named here first, and what the model is told stays the file's word for word.
 - **Profile, Gate, Conversation**: the product's plain data, checked once; what a turn's calls have used up; and what the
   service is told, which lives in memory alone.
 - **TurnOver, Access, Told**: how a turn ended and what is left of it, what a person can do about it, and what it tells
