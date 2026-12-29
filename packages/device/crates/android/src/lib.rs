@@ -1,5 +1,6 @@
 pub mod account;
 pub mod ai_answers;
+pub mod ai_passes;
 pub mod device;
 pub mod events;
 pub mod graph;

@@ -1,6 +1,9 @@
 pub mod asking;
 pub mod consent;
+pub mod doors;
 pub mod ids;
+pub mod installation;
+pub mod passes;
 pub mod refusals;
 pub mod service;
 pub mod uploading;

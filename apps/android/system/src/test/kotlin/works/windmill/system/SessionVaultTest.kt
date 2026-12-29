@@ -70,6 +70,24 @@ class SessionVaultTest {
     }
 
     @Test
+    fun `the installation is kept through every sign-in and sign-out, and none takes its place`() = runBlocking {
+        val seal = TurnedOver()
+        val vault = vault(seal)
+        assertNull(checkNotNull(vault.credentials(account = null)).installation)
+        assertTrue(vault.install(Credential("the-phone")))
+        assertTrue(vault.install(Credential("another")))
+
+        vault.keep(session("John Doe", "first-token"))
+        assertTrue(vault.settleInstallation())
+        vault.end("John Doe")
+        vault.strikeOff(Credential("first-token"))
+
+        val kept = checkNotNull(vault(seal).credentials(account = null))
+        assertEquals("the-phone" to true, checkNotNull(kept.installation).let { it.credential.token to it.isSettled })
+        assertNull(kept.session)
+    }
+
+    @Test
     fun `without its key everybody signs in again, and it is told once`() = runBlocking {
         vault(TurnedOver()).keep(session("John Doe", "first-token"))
 

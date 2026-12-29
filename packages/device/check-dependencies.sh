@@ -11,6 +11,7 @@ device_account -> sync_replica
 device_account -> sync_replica_sqlite
 device_ai -> sync_core
 device_android -> device_account
+device_android -> device_ai
 device_android -> device_app
 device_android -> uniffi
 device_android -> product_vectors
@@ -25,6 +26,7 @@ device_android -> product_roadmap
 device_android -> sync_core
 device_android -> sync_replica
 device_app -> device_account
+device_app -> device_ai
 device_app -> device_coach
 device_app -> device_graph
 device_app -> device_gym
