@@ -194,8 +194,8 @@ class DeviceTest {
             val opened = device.board(made.id)
             val start = opened.steps(BoardColumnName.UP_NEXT).single()
             val step = device.mintStepId(opened).made() as RoadmapMade.Steps
-            val typed = TypedStep(step.ids.single(), " Small task ", "Its words", RoadmapHue.SKY, follows = listOf(start.id))
-            assertEquals(step, device.createStep(opened, typed).made())
+            val placed = NewStep(step.ids.single(), RoadmapHue.SKY, requires = listOf(start.id), opens = listOf(), roadmap = null, links = listOf())
+            assertEquals(step, device.createStep(opened, TypedStep(placed, " Small task ", "Its words")).made())
             assertEquals(RoadmapAnswer(RoadmapEnd.Done(nothing), written), device.markStep(opened, start.id, StepMark.COMPLETE))
             val refused = RoadmapEnd.Refused(RoadmapRefusal.KeepsStart)
             assertEquals(refused, device.deleteSteps(opened, listOf(start.id)).end)
