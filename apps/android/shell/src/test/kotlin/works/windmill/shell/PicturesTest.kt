@@ -271,8 +271,9 @@ class PicturesTest {
 
     // The offer and the pages with Apple's door on them, as they stand before the walk to its page, while it is brought to its end, and after it came to nothing.
     private fun appleDoor(folder: String, phone: Phone, isWhole: Boolean = false): List<Picture> {
-        fun shown(name: String, content: @Composable () -> Unit) = Picture("apple-$folder", name, phone) { Shell(content) }
-        fun offer(name: String, doors: SignInDoors) = shown(name) {
+        fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
+            Picture("apple-$folder", name, phone, sameEverywhere = sameEverywhere) { Shell(content) }
+        fun offer(name: String, doors: SignInDoors) = shown(name, sameEverywhere = false) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) { Offer(SignInOffer.PickUp, isOffline = false, doors) }
         }
 
@@ -288,8 +289,9 @@ class PicturesTest {
 
     private fun appleQuestions(folder: String, phone: Phone): List<Picture> {
         val address = "john@example.com"
-        fun shown(name: String, content: @Composable () -> Unit) = Picture("apple-$folder", name, phone) { Shell(content) }
-        fun asked(name: String, question: AppleQuestion, isCreating: Boolean = false, refusal: SignInRefusal? = null) = shown(name) {
+        fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
+            Picture("apple-$folder", name, phone, sameEverywhere = sameEverywhere) { Shell(content) }
+        fun asked(name: String, question: AppleQuestion, isCreating: Boolean = false, refusal: SignInRefusal? = null) = shown(name, sameEverywhere = false) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Asked(question, isCreating, refusal, AppleAnswers({}, {}, {}, {}))
             }
