@@ -279,6 +279,15 @@ impl Turn {
         },
     ];
 
+    // John writes the title of his refused save again, and the gesture lets go of the notice that kept it.
+    const CARRYING_ON: Self = Self {
+        name: "commit",
+        minted: "g1",
+        args: r#"{"binding":{"handle":"rp_000000000000000000000000000000b1","account":"John Doe"},"scope":"self/probe",
+                  "changes":[{"op":"create","t":"card","id":"card0001","f":{"title":"Johns page"}}],
+                  "opts":{"letGo":["notice:nb1/0"]}}"#,
+    };
+
     fn run(&self, writer: &mut Writer, replica: &Replica) {
         let given = match self.name {
             "commit" | "commitAct" => {
@@ -512,6 +521,62 @@ fn a_sign_out_whose_page_died_anywhere_is_ended_by_the_next_page_and_loses_nothi
             bodies(store) == stood[Turn::LEAVING.len()],
             "killed at {killed_at}"
         );
+    }
+}
+
+#[test]
+#[ignore = "it stops as a refused title is written again until it is killed: the test below runs it, in processes of its own"]
+fn a_gesture_that_lets_go_waits_to_be_killed() {
+    let doomed = DoomedWrite::new();
+    let replica = probe();
+    let mut writer = StoreFile::new(doomed.store()).open_writer().unwrap();
+
+    doomed.count(writer.connection());
+    Turn::CARRYING_ON.run(&mut writer, &replica);
+    DoomedWrite::wait();
+}
+
+// Dismissed in a write of its own, the notice would be gone before the title is queued, or be told of beside it: a process that died between the two would lose what John wrote or say it twice.
+#[test]
+fn what_a_gesture_carries_on_stands_in_one_place_wherever_its_process_is_killed() {
+    let folder = ScratchFolder::new("cut_letting_go").unwrap();
+    let replica = probe();
+    let seeded = folder.new_store();
+    seed(&replica, &seeded, &two_accounts());
+
+    let whole = folder.new_store();
+    fs::copy(&seeded, &whole).unwrap();
+    let mut writer = StoreFile::new(&whole).open_writer().unwrap();
+    let statements = KilledWrites::watch_statements(writer.connection());
+    Turn::CARRYING_ON.run(&mut writer, &replica);
+    drop(writer);
+
+    // The bodies that hold the title: a notice that is told of, a notice that is not, or an entry.
+    let places = |store: &Path| -> Vec<&'static str> {
+        let bodies = bodies(store).into_iter();
+        let texts = bodies.map(|(_, body, _)| String::from_utf8(body).unwrap());
+        let places = texts.filter(|text| text.contains("Johns page")).map(|text| {
+            match (
+                text.contains(r#""id":"notice:nb1/0""#),
+                text.contains(r#""dismissed":true"#),
+            ) {
+                (true, false) => "told",
+                (true, true) => "let go",
+                (false, _) => "queued",
+            }
+        });
+        let mut places: Vec<&str> = places.collect();
+        places.sort_unstable();
+        places
+    };
+    assert_eq!(places(&seeded), ["told"]);
+    assert_eq!(places(&whole), ["let go", "queued"]);
+
+    let waiting = "cut_changes::a_gesture_that_lets_go_waits_to_be_killed";
+    let killed = KilledWrites::new(statements, waiting, &seeded, &folder);
+    for (killed_at, (store, _)) in killed.stores().iter().enumerate() {
+        let left = [&seeded, &whole][killed.commits(killed_at)];
+        assert!(bodies(store) == bodies(left), "killed at {killed_at}");
     }
 }
 

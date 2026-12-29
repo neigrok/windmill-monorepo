@@ -23,6 +23,7 @@ mod journal_moves;
 mod key_bytes;
 mod keying;
 mod keys;
+mod letting_go;
 mod live;
 mod new_identities;
 mod notices;

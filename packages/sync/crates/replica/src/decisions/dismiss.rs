@@ -1,13 +1,15 @@
 use std::collections::BTreeSet;
 
 use sync_core::declarations::registry::Registry;
+use sync_core::id::ScopeRef;
 use sync_core::json::Json;
 
-use crate::errors::{FrameFault, Stopped};
+use crate::errors::{BodyError, FrameFault, Stopped};
 use crate::model::notice::Notice;
 use crate::model::replica_meta::Replicas;
 use crate::outcome::{Decided, DecidedAnswer, StoreChange};
 use crate::store::batch::Batch;
+use crate::store::key::Handle;
 use crate::store::slice::{Found, SliceReader};
 
 // A product dismisses notices: each one the active replica holds is hidden from every read, until content folds into it again. It reads no binding: a notice of another replica is one the active replica does not hold.
@@ -60,34 +62,64 @@ impl Dismiss {
             let none_held = vec![false; self.notices.len()];
             return Ok(Decided::new().with_answer(DecidedAnswer::Dismissed(none_held)));
         };
-        let handle = active.handle();
+        let Some(dismissal) = Dismissal::read(reader, registry, active.handle(), &self.notices)?
+        else {
+            return Err(Stopped::Lacking);
+        };
 
-        // Every notice is asked before any is read, so one load brings them all.
-        let keys = self.notices.iter().map(|id| Notice::key(handle, id));
+        dismissal.offload(batch);
+        let change = dismissal.shown_in().fold(StoreChange::new(), StoreChange::with_notice);
+        let answer = DecidedAnswer::Dismissed(dismissal.held());
+
+        Ok(Decided::new().with_change(change).with_answer(answer))
+    }
+}
+
+// The notices a decision lets go of, as the replica holds them: by themselves, or with the gesture that carries on what they held.
+#[derive(Debug)]
+pub(crate) struct Dismissal {
+    // Each as it was named. One the replica does not hold is left alone, another replica's among them, and so is one that does not decode: nothing rewrites it.
+    named: Vec<Option<Notice>>,
+}
+
+impl Dismissal {
+    // Every notice is asked before any is read, so one load brings them all; none where the slice lacks one.
+    pub(crate) fn read(
+        reader: &mut SliceReader<'_>,
+        registry: &Registry,
+        handle: &Handle,
+        notices: &[Box<str>],
+    ) -> Result<Option<Self>, BodyError> {
+        let keys = notices.iter().map(|id| Notice::key(handle, id));
         let found: Vec<Found<'_>> = keys.map(|key| reader.find(&key)).collect();
         if found.contains(&Found::Lacking) {
-            return Err(Stopped::Lacking);
+            return Ok(None);
         }
 
-        // A notice the active replica does not hold is left alone, another replica's among them, and so is one that does not decode: nothing rewrites it.
-        let mut held = Vec::new();
-        let mut change = StoreChange::new();
-        for found in found {
-            let notice = match found {
-                Found::Body(body) => Notice::decoded(body, registry)?,
-                Found::Absent | Found::Lacking => None,
-            };
-            held.push(notice.is_some());
+        let named = found.into_iter().map(|found| match found {
+            Found::Body(body) => Notice::decoded(body, registry),
+            Found::Absent => Ok(None),
+            Found::Lacking => unreachable!("a lacking key ended the reading above"),
+        });
+        let named = named.collect::<Result<Vec<Option<Notice>>, BodyError>>()?;
 
-            // One dismissed already is the same notice, which a batch leaves out: it is written no second time, and no read changes.
-            if let Some(notice) = notice {
-                if let Some(scope) = notice.shown_in() {
-                    change = change.with_notice(scope);
-                }
-                batch.put(&notice.dismissed());
-            }
+        Ok(Some(Self { named }))
+    }
+
+    // Whether the replica holds each, dismissed already or not, in the order they were named.
+    pub(crate) fn held(&self) -> Vec<bool> {
+        self.named.iter().map(Option::is_some).collect()
+    }
+
+    // The scope of each notice a read showed until now.
+    pub(crate) fn shown_in(&self) -> impl Iterator<Item = &ScopeRef> {
+        self.named.iter().flatten().filter_map(Notice::shown_in)
+    }
+
+    // One dismissed already is the same notice, which a batch leaves out: it is written no second time.
+    pub(crate) fn offload(&self, batch: &mut Batch) {
+        for notice in self.named.iter().flatten() {
+            batch.put(&notice.clone().dismissed());
         }
-
-        Ok(Decided::new().with_change(change).with_answer(DecidedAnswer::Dismissed(held)))
     }
 }

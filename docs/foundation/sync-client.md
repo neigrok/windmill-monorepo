@@ -650,7 +650,10 @@ names them, whether the active replica holds it (engine.md D-17): true for one i
 not, and false for one it does not hold or that does not decode, which is no failure. It writes the notices it
 newly dismisses and nothing else, in one transaction, and reads no binding: another replica's notice is one the
 active replica does not hold. A notice named twice is a fault of the call. The corpus's step names one, which
-is a list of one. Content that folds into a dismissed notice shows it again: the fold clears the mark (step 6's A).
+is a list of one. Content that folds into a dismissed notice shows it again: the fold clears the mark (step 6's A),
+and the store keeps beside the notice how many of its dependents the dismissal had met, so
+`Notice::undismissed_content` answers only what came since. A commit whose gesture names notices in `letGo`
+dismisses them in its own transaction (engine.md §7.1), by the same `Dismissal`.
 
 **Sending** (as built, step 6's A). Three requests and one thing heard, and the law's loop (engine.md §7.4) is a
 host's loop over them. The replica decides everything of it: what goes, in which order and under which number, what
@@ -2921,7 +2924,7 @@ said and has no vector yet.
   *Try again*, a new gesture of its own. The product builds it from the notice's content through its own actions, as if
   the person had typed it, so today's rules and today's record decide, and a card that was deleted since is made anew or
   said to be gone. In the turn that commits the new gesture the old notice is dismissed, so nothing is there
-  twice. The replica would need one call, a commit that dismisses a notice, and no new state. Sending the old entries
+  twice. The replica has the call it needs, a commit that lets go of a notice (engine.md §7.1, `letGo`). Sending the old entries
   again as they were is no way: their stamps are old, their ids may be taken, and one that is truly malformed would
   come straight back. Nothing of it is built.
 
