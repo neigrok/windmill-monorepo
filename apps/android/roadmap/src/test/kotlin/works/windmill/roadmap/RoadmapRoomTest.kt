@@ -237,6 +237,35 @@ class RoadmapRoomTest {
     }
 
     @Test
+    fun `a new step goes without a word until a link was typed for it, and then asks`() = inRoom {
+        tapSymbol("New step")
+        type("New task", "Name this step")
+        tap("Lands in Up next")
+        tap("Kind")
+        tap("Milestone")
+        closeSheet()
+        onNodeWithText("Discard step?").assertDoesNotExist()
+        onNodeWithText("New task").assertDoesNotExist()
+
+        tapSymbol("New step")
+        tap("Lands in Up next")
+        tap("Links")
+        tap("New link")
+        type("https://example.com/shop", "New link")
+        tapSymbol("Save")
+        goBack()
+        closeSheet()
+        onNodeWithText("Discard step?").assertIsDisplayed()
+        tap("Cancel")
+        onNode(hasText("Links") and hasText("1")).assertIsDisplayed()
+
+        closeSheet()
+        tap("Discard step")
+        onNodeWithText("Links").assertDoesNotExist()
+        assertEquals(4, store.steps("big").size)
+    }
+
+    @Test
     fun `the kinds are edited from a new step, which is there again afterwards`() = inRoom {
         tapSymbol("New step")
         type("New task", "Name this step")

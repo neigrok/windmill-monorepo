@@ -16,8 +16,8 @@ data class StepDraft(
 ) {
     val canBeMade get() = step.title.isNotBlank()
 
-    // A name alone is let go without a word.
-    val asksBeforeClosing get() = step.description.isNotBlank()
+    // What took more than a name and a few taps to give.
+    val asksBeforeClosing get() = step.description.isNotBlank() || step.links.isNotEmpty()
 }
 
 // Steps that were copied somewhere, to be read back before they are added.

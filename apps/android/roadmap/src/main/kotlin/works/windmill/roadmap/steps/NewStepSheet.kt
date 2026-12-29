@@ -70,8 +70,8 @@ import works.windmill.roadmap.kept.StepState
 import works.windmill.roadmap.refusalWords
 import works.windmill.roadmap.stepTitle
 
-// A new step: its name, a description, and where it will stand, under which its places are unfolded. A name alone is let go
-// without a word, and a description is asked about first.
+// A new step: its name, a description, and where it will stand, under which its places are unfolded. A name and what
+// was picked are let go without a word, and a description or a link is asked about first.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewStepSheet(
