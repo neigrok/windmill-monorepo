@@ -26,7 +26,7 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
         private set
 
     // Why the words are not kept, until a save of them is made.
-    var trouble by mutableStateOf<Trouble?>(null)
+    var trouble by mutableStateOf(fullness(tonight.page.words))
         private set
 
     var words = tonight.page.words
@@ -84,7 +84,7 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
 
         if (!unsaved) {
             stopWaitingToSave()
-            trouble = null
+            trouble = fullness(words)
         }
         if (unsaved && changed) {
             pause?.cancel()
@@ -152,9 +152,13 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
         words = page.words
         over = page.words
         if (page.words.isNotBlank()) offersHint = false
+        trouble = fullness(page.words)
         given = page
         field?.put(page.words)
     }
+
+    // Words that the account refused stay on their page, which can be longer with them than any that is saved.
+    private fun fullness(words: String) = Trouble.PageFull.takeIf { utf8Bytes(words) > pages.maxBytes }
 
     private fun saveAfter(wait: Duration) = scope.launch {
         delay(wait)
@@ -171,7 +175,8 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
     // The note of a journal that nobody has written in, and the room it keeps until the first writing ends.
     enum class FirstOpen { NoteStands, Written, Over }
 
-    enum class Trouble { PageFull, NotWritten }
+    // `NotBackedUp`: they are kept here and the account did not take them, which the journal knows and no save tells.
+    enum class Trouble { PageFull, NotWritten, NotBackedUp }
 
     private companion object {
         val PAUSE = 600.milliseconds

@@ -8,6 +8,7 @@ use device_kit::syncing::orders::{AskId, Heard, Request, Socket, SocketId};
 use device_testing::line::Line;
 use device_testing::phone::Phone;
 use device_testing::service::{self, LiveService, Service};
+use product_journal::day::Day;
 use sync_core::id::AccountId;
 
 use crate::pages::{Folder, Person};
@@ -147,6 +148,36 @@ fn a_phone_whose_process_is_killed_as_it_reads() {
     phone.step();
     phone.run(10_000);
     println!("\nDAYS\t{}", phone.days().join(" "));
+}
+
+// It wrote a day on which another phone did too, and the two together are longer than a page may be. Its person makes the page shorter once the account has refused it.
+#[test]
+#[ignore = "it is killed on the way: a test below runs it, in a process of its own"]
+fn a_phone_whose_process_is_killed_as_it_carries_refused_words_on() {
+    let folder = env::var("DEVICE_KILLED_FOLDER").unwrap();
+    let store = Folder::open_at(Path::new(&folder));
+    let phone = Phone::new(store, Line::new(Rc::new(ServiceOfTheParent)));
+    let mut phone = match env::var("DEVICE_KILLED_AFTER") {
+        Ok(lives) => phone.dying_after(lives.parse().unwrap()),
+        Err(_) => phone,
+    };
+
+    let day = Day::new("2026-01-01").unwrap();
+    if !phone.shown_words(day).contains("later") {
+        phone.saves_words(day, &"later ".repeat(16_000));
+    }
+    if !phone.is_signed_in() {
+        phone.signs_in("John Doe");
+    }
+    phone.step();
+    phone.run(1_000);
+    let words = phone.shown_words(day);
+    if words.len() > 100_000 {
+        assert_eq!(words.matches("first").count(), 16_000);
+        assert_eq!(words.matches("later").count(), 16_000);
+        phone.saves_words(day, "first later");
+    }
+    phone.run(60_000);
 }
 
 // How a phone's process ended, and the days it said it shows, each time it said so.
@@ -333,4 +364,43 @@ fn a_phone_that_is_killed_as_it_reads_a_long_journal_goes_on_from_where_it_stood
     assert!(stood.is_sorted(), "{stood:?}");
     stood.dedup();
     assert_eq!(stood, [0, 64, 122, 168]);
+}
+
+// Between the refusal and the save that carries its words on, and between that save and its answer, nothing is lost and nothing is said twice.
+#[test]
+fn refused_words_are_carried_on_once_wherever_the_process_dies() {
+    let day = Day::new("2026-01-01").unwrap();
+    let mut deaths = 0;
+
+    loop {
+        let folder = Folder::new(&format!("killed_carrying_{deaths}"));
+        let other_folder = Folder::new(&format!("killed_carrying_{deaths}_elsewhere"));
+        let service: Rc<dyn Service> = Rc::from(service::journal());
+        let mut other = other_folder.phone(&service);
+        other.signs_in("John Doe");
+        other.saves_words(day, &"first ".repeat(16_000));
+        other.run(1_000);
+
+        let phone = "a_phone_whose_process_is_killed_as_it_carries_refused_words_on";
+        let first = run_phone(phone, folder.path(), &*service, Some(deaths));
+        let is_whole = first.status.success();
+        if !is_whole {
+            let second = run_phone(phone, folder.path(), &*service, None);
+            assert!(second.status.success(), "after a death at {deaths}");
+        }
+
+        other.hear(Heard::InFront);
+        other.run(1_000);
+        assert_eq!(
+            other.shown_words(day),
+            "first later",
+            "after a death at {deaths}"
+        );
+        if is_whole {
+            break;
+        }
+        deaths += 1;
+        assert!(deaths < 200, "its work has no end");
+    }
+    assert!(deaths > 20, "it died at {deaths} instants alone");
 }

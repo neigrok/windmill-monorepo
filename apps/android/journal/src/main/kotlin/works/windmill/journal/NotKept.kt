@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -31,9 +32,11 @@ import works.windmill.design.theme.Space
 @Composable
 fun NotKept(trouble: Writing.Trouble, isWritten: Boolean, onTryAgain: () -> Unit) {
     val place = remember { BringIntoViewRequester() }
+    val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
     val sentence = when (trouble) {
         Writing.Trouble.PageFull -> R.string.page_full
         Writing.Trouble.NotWritten -> R.string.page_not_saved
+        Writing.Trouble.NotBackedUp -> if (tablet) R.string.page_not_backed_up_on_device else R.string.page_not_backed_up
     }
 
     LaunchedEffect(trouble, isWritten) {

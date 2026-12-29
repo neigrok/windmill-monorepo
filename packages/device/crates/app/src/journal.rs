@@ -76,7 +76,7 @@ impl<'w> TypedPage<'w> {
     fn edit(&self, room: &Room) -> Result<PageEdit, Violation> {
         let shown = room.page(self.day);
         let typed = shown.with_body(self.words.to_owned())?;
-        let typed_over = shown.with_body(self.typed_over.to_owned())?;
+        let typed_over = shown.with_joined_body(self.typed_over.to_owned());
 
         Ok(PageEdit::new(typed, typed_over))
     }
