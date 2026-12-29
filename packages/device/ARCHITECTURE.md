@@ -47,7 +47,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 - **CoachTurn** (`coach_turn.rs`): a turn of a Coach as a phone carries it, in the same way, over the same line. `device_coach`
   decides, and `step` makes one call of the product, on the lane of its store. The words an answer brings are shown as they are heard,
   so `hear_bytes` may write too. Stop closes no connection: what was sent may have been taken, and its answer is read to
-  its end. `CoachProduct` is what a room brings beside its records and abilities: its lane, its reports and its figures.
+  its end. `CoachProduct` is what a room brings beside its records and abilities: its lane, its reports, its figures, the conversation its question stands in, and whether its store was written since it was last asked.
 - **CoachDesk** (`coach_turn.rs`): the one turn this phone runs. What an earlier process left is taken up once for each person, by
   whichever comes first, and before a new question; the pictures that nothing names are let go of right after. A turn whose end the store did not take is left in the same way. **A change of
   account ends the turn** inside its own step, before a store is asked anything (`AccountDesk::changes_hands`), so nobody

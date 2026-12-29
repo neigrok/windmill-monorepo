@@ -983,7 +983,23 @@ review has Apply under all the changes. A removal is asked about there too.
 **The field keeps each letter.** `TypedQuestion` holds what is typed and chosen in one conversation for as long as the
 app lives, and writes it down as it changes, so what was on its way as a screen closed still comes to its own
 conversation. Whoever signs out takes it along (`GymKeeper.forgetQuestions`); what was kept stays in that person's store.
-What the network and an account give stands in `CoachCalls`, all of it none until step 27.
+What the network and an account give stands in `CoachCalls`.
+
+**From the tap to the end of the answer.** `GymCoachKeeper` holds a question's way in the app, and outlives the screen. It
+asks for the word about the AI service first, where the library wants one, and goes on by itself once that is given; it
+hands the question to `CoachTurns`, which carries one turn at a time and says where its question stands once the turn
+waits for something; and it keeps why the last one was not taken. `TypedQuestion` empties its field once the question
+stands in a conversation, so one that could not go was never away, and reads its field again where the library has put a
+question back. How an answer ended is said in the conversation, and over the field stands only what keeps the next
+question back too. An answer of an account that is paused does not go on until its person has signed in again, so it is
+shown as interrupted.
+
+**TalkBack is given an answer once.** Its words come by pieces, and a live region would read each of them. So the room
+says the whole answer, with how it ended, as it ends in sight.
+
+`drive/coach.mjs` goes that way on an emulator: the first question and the word about the AI service, a process killed
+under an answer, a change reviewed and applied, a reader who is not moved, what TalkBack is given, German and the largest
+text.
 
 **A photo leaves its file behind.** It is drawn anew, upright, in the two sizes of the iPhone, from the phone's own picker,
 camera or files, so neither the place it was taken at nor anything else its file said goes on. The camera writes to one
@@ -1006,12 +1022,12 @@ reach the model only through a change on all three sides.
 |---|---|---|
 | GY-01, the greeting | `KeepChatDraft` for what is typed or chosen; `Chat::New` for a conversation not begun; `Gym::setup`, whose `offers_setup` is the iPhone's `CoachSetupEligibility`; `PhoneFile::{is_coach_setup_answered, keep_coach_setup_answered}`, one row of `phone.db` for each seat, by the handle of its replica | Nothing. The shell adds that nothing else is open |
 | GY-02, a photo | `KeepChatDraft` takes the picture as `ChosenPicture`, under an id of 22 to 64 letters that Kotlin makes (a random UUID), and lets go of the one it replaces; one picture a question; `Gym::typed` gives it back with its bytes, and `Gym::sent_picture` that of a message | Nothing. The ways to a photo, the two sizes and the id stand in `gym/coach/field` |
-| A question while the log is still arriving | `OpenTurn` refuses it with `log-arriving`, before anything is written or sent, and it stays in its field; `is_whole` of a conversation, of the list, of the proposals and of the notes, without which no screen says that there is none | The sentence; the turn's end says `LogArriving` |
+| A question while the log is still arriving | `OpenTurn` refuses it with `log-arriving`, before anything is written or sent, and it stays in its field; `is_whole` of a conversation, of the list, of the proposals and of the notes, without which no screen says that there is none | Nothing: the turn's end says `LogArriving`, and the field has its sentence |
 | GY-03, GY-70, GY-71, GY-75, a conversation | `Gym::conversation` (`RoomConversation`): the messages in order and in windows, each answer with its `AnswerStanding`, what its calls made that still stands, its line, and whether a call needs an account | Nothing. The step's name is a code that Kotlin words |
-| A conversation of somebody who is paused | A turn that a process left running is taken up only once its person has signed in again, so until then its answer still says *running* (`CoachTurns`) | A word there for that state, if a room can show it while the account is paused |
+| A conversation of somebody who is paused | A turn that a process left running is taken up only once its person has signed in again, so until then its answer still says *running* (`CoachTurns`) | Nothing. The room shows it as interrupted while the account is paused |
 | GY-05, GY-06, routines saved | `RoomAnswer::made`; `GymAct::StartWorkout` | Nothing. GY-04 is not built (its row says why) |
 | GY-07, GY-08, GY-76, GY-78, refused or used up | `EndCode` and `Access` of `device_coach`; `CallRefusal` of `device_ai`; a refused question is back in its field (`WithdrawTurn`) | Nothing below the screens: a turn's end says why in a `TurnRefusal`, with the time what is used up is there again |
-| GY-09, GY-22, GY-72 to GY-74, proposals | `Gym::proposals` (`ProposalBoard`, `ProposalCard`, `ChangeBlock`, `ProposalStanding`), `waiting_on` for a routine's row, `GymAct::DecideProposal` | Nothing below the screens. A card's `SentDecision` says that the account has yet to answer, or why it did not apply it; the words are to come |
+| GY-09, GY-22, GY-72 to GY-74, proposals | `Gym::proposals` (`ProposalBoard`, `ProposalCard`, `ChangeBlock`, `ProposalStanding`), `waiting_on` for a routine's row, `GymAct::DecideProposal` | Nothing below the screens. A card's `SentDecision` says that the account has yet to answer, or why it did not apply it, and the card and the review say so |
 | GY-05, a movement made (board 2510:82039) | `Made::OfMovement` with its name, its equipment and whether it is one of a pair | The step of its load. A movement on the phone holds none, so the card leaves out the board's third line |
 | GY-38, Coach over the workout | The turn tells the model which workout is open; `StandingWorkoutProposal` | Nothing of its own: the same reads |
 | GY-69, a new chat | `Chat::New`, `Chat::In`, `Gym::typed` | Nothing |
