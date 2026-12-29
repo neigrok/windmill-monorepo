@@ -144,9 +144,20 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = empt
     override suspend fun create(step: NewStep) = act {
         change(step.roadmap) { steps ->
             if (steps.any { it.id == step.id }) return@change steps
-            steps + FakeStep(step.id, step.title, step.description, after = setOfNotNull(step.after))
+            steps.map { if (it.id in step.opens) it.copy(after = it.after + step.id) else it } + made(step)
         }
     }
+
+    // As the store has it, whether it was made already or not.
+    private fun made(step: NewStep) = FakeStep(
+        step.id,
+        step.title,
+        step.description,
+        step.hue ?: Hue.Sky,
+        step.requires.toSet(),
+        opens = step.opened?.let(::opened),
+        links = step.links.map { link(it.url, it.title) },
+    )
 
     override suspend fun recolour(roadmap: String, chosen: Chosen, hue: Hue) = act {
         val steps = (chosen as FakeChosen).steps.map { it.id }
@@ -372,6 +383,14 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = empt
 
         override suspend fun page(step: String) = if (step in byId) shown(step) else null
 
+        override suspend fun page(step: NewStep) = with(step).shown(step.id)
+
+        // This roadmap as it would be with the step.
+        private fun with(step: NewStep): Opened {
+            val others = roadmap.steps.map { if (it.id in step.opens) it.copy(after = it.after + step.id) else it }
+            return Opened(roadmap.copy(steps = others + made(step)))
+        }
+
         fun shown(id: String): StepPage {
             val step = step(id)
             val requires = step.after.mapNotNull(byId::get).map(::placed)
@@ -403,7 +422,12 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = empt
 
         override suspend fun exported(shownName: String) = RoadmapFile("$shownName.md", "# $shownName")
 
-        override suspend fun choices(step: String, side: LinkedSide, words: String, leading: List<String>): StepChoices? {
+        override suspend fun choices(step: LinkedStep, side: LinkedSide, words: String, leading: List<String>) = when (step) {
+            is LinkedStep.Standing -> choices(step.step, side, words, leading)
+            is LinkedStep.New -> with(step.step).choices(step.step.id, side, words, leading)
+        }
+
+        private suspend fun choices(step: String, side: LinkedSide, words: String, leading: List<String>): StepChoices? {
             val page = page(step) ?: return null
             val linked = when (side) {
                 LinkedSide.Requires -> page.requires
@@ -444,10 +468,10 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = empt
 
         override suspend fun openable(): Openable = FakeOpenable(moment.roadmaps, roadmap.id)
 
-        override suspend fun landing(after: String?): Landing {
-            val step = after?.let(byId::get) ?: return Landing(StepState.UpNext, Hue.Terracotta)
-            if (step.doneAt != null) return Landing(StepState.UpNext, step.hue)
-            return Landing(StepState.Locked, step.hue, waitsFor = 1, needs = step.title)
+        override suspend fun landing(requires: List<String>): Landing {
+            val waits = requires.mapNotNull(byId::get).filter { it.doneAt == null }
+            if (waits.isEmpty()) return Landing(StepState.UpNext)
+            return Landing(StepState.Locked, waits.size, waits.singleOrNull()?.title)
         }
 
         private inner class Group(val steps: List<FakeStep>, private val words: String) : Steps {

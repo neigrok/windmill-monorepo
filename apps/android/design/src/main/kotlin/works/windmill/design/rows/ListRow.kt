@@ -74,6 +74,7 @@ class RowWords(
     val marked: IntRange? = null,
 )
 
+// A `metaSymbol` stands close before the row's meta.
 @Composable
 fun ListRow(
     words: RowWords,
@@ -84,16 +85,17 @@ fun ListRow(
     padding: PaddingValues = RowPadding,
     ground: Color = Color.Unspecified,
     lead: (@Composable () -> Unit)? = null,
+    metaSymbol: (@Composable () -> Unit)? = null,
     trail: (@Composable () -> Unit)? = null,
 ) {
     val stacked = largeText
     val leading: (@Composable () -> Unit)? =
         if (lead == null || stacked) null else ({ Box(Modifier.padding(end = Space.hair)) { Lead(lead) } })
     val trailing: (@Composable () -> Unit)? =
-        if (stacked || (words.meta == null && trail == null)) null else ({ Trail(words.meta, trail) })
+        if (stacked || (words.meta == null && trail == null)) null else ({ Trail(words.meta, metaSymbol, trail) })
 
     ListRow(place, modifier, voice, acts, padding, ground, lead = leading, trail = trailing) {
-        if (stacked) StackedWords(words, voice, lead, trail) else Words(words, voice)
+        if (stacked) StackedWords(words, voice, lead, metaSymbol, trail) else Words(words, voice)
     }
 }
 
@@ -155,6 +157,7 @@ private fun StackedWords(
     words: RowWords,
     voice: RowVoice,
     lead: (@Composable () -> Unit)?,
+    metaSymbol: (@Composable () -> Unit)?,
     trail: (@Composable () -> Unit)?,
 ) {
     val firstLine = with(LocalDensity.current) { voice.type.lineHeight.toDp() }
@@ -171,7 +174,7 @@ private fun StackedWords(
         }
 
         words.second?.let { Second(it, shortened = false, words.marked) }
-        words.meta?.let { Second(it, shortened = false) }
+        words.meta?.let { Meta(it, metaSymbol) }
     }
 }
 
@@ -207,14 +210,22 @@ private fun Lead(symbol: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Trail(meta: String?, trail: (@Composable () -> Unit)?) {
+private fun Trail(meta: String?, metaSymbol: (@Composable () -> Unit)?, trail: (@Composable () -> Unit)?) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(Space.side),
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(start = Space.hair),
     ) {
-        meta?.let { Second(it, shortened = false) }
+        meta?.let { Meta(it, metaSymbol) }
         trail?.invoke()
+    }
+}
+
+@Composable
+private fun Meta(words: String, symbol: (@Composable () -> Unit)?) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.close), verticalAlignment = Alignment.CenterVertically) {
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) { symbol?.invoke() }
+        Second(words, shortened = false)
     }
 }
 

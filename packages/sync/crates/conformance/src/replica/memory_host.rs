@@ -257,6 +257,7 @@ impl<'r> MemoryHost<'r> {
             | Answer::Notices(_)
             | Answer::UnsentWrites(_)
             | Answer::QueuedCommands(_)
+            | Answer::PendingRecords(_)
             | Answer::UndoOffers(_)
             | Answer::AnonCount(_)
             | Answer::CleanupOwed(_)

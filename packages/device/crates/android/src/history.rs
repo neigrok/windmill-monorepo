@@ -13,7 +13,9 @@ use device_gym::history::record::{
 };
 use device_kit::day::LocalDay;
 use product_gym::body::BodyWeight;
-use product_gym::ids::{MovementId, WorkoutId};
+use product_gym::ids::{MovementId, RoutineId, WorkoutId};
+use product_gym::reads::last_time::LastSet;
+use product_gym::workout::NotedWorkout;
 
 use crate::device::Device;
 use crate::gym::{GymAnswerOut, HeldGym, MovementOut, PlanLine};
@@ -40,7 +42,7 @@ pub fn body_weight_limits() -> BodyWeightLimits {
 // A day goes either way as 2027-01-15. A zone is named as the phone names it.
 #[uniffi::export]
 impl Device {
-    // What the log of a gym says, by the calendar of the zone. It asks no store, and it takes as long as the log is long, so a screen asks once for a gym it shows.
+    // What the log of a gym says, by the calendar of the zone. It takes as long as the log is long, so a screen asks once for a gym it shows.
     pub fn history(&self, gym: Arc<HeldGym>, zone: String) -> HistoryReadOut {
         let (history, turn) = self.0.history(&gym.0, &zone);
 
@@ -71,6 +73,74 @@ impl Device {
 
             Some(self.0.delete_weigh_in(&gym.0, day))
         })
+    }
+}
+
+// What the log says of the routines and the movements. Until all of it is here it says nothing.
+#[uniffi::export]
+impl HeldGym {
+    // Of each movement that was ever lifted, all at once, since a list of movements names every one.
+    pub fn last_sets(&self) -> Result<Vec<LastSetOut>, FailureOut> {
+        FailureOut::or_read("gym.last_sets", || match self.0.shown().logbook() {
+            Ok(logbook) => logbook.last_sets().iter().map(LastSetOut::from).collect(),
+            Err(_) => Vec::new(),
+        })
+    }
+
+    // The latest workouts of a routine that are over, the newest first.
+    pub fn trainings(&self, routine: String) -> Result<Vec<TrainingOut>, FailureOut> {
+        FailureOut::or_read("gym.trainings", || {
+            let Ok(logbook) = self.0.shown().logbook() else {
+                return Vec::new();
+            };
+            let Ok(routine) = RoutineId::new(&routine) else {
+                return Vec::new();
+            };
+
+            logbook.trainings(&routine).into_iter().map(TrainingOut::from).collect()
+        })
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "LastSet")]
+pub struct LastSetOut {
+    pub movement: String,
+    pub load_kg: f64,
+    pub reps: u32,
+    // When its workout began.
+    pub started_at_ms: i64,
+}
+
+impl From<&LastSet> for LastSetOut {
+    fn from(last_set: &LastSet) -> Self {
+        LastSetOut {
+            movement: last_set.movement().as_str().to_owned(),
+            load_kg: last_set.load().kg(),
+            reps: last_set.reps().count(),
+            started_at_ms: EpochOut::millis(last_set.at()),
+        }
+    }
+}
+
+// A workout of a routine, as the routine's own page counts it.
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "Training")]
+pub struct TrainingOut {
+    pub workout: String,
+    pub started_at_ms: i64,
+    pub set_count: u32,
+    pub movement_count: u32,
+}
+
+impl From<&NotedWorkout> for TrainingOut {
+    fn from(noted: &NotedWorkout) -> Self {
+        TrainingOut {
+            workout: noted.id().as_str().to_owned(),
+            started_at_ms: EpochOut::millis(noted.workout().started_at()),
+            set_count: noted.sets().len() as u32,
+            movement_count: noted.logged().movements().len() as u32,
+        }
     }
 }
 
@@ -234,6 +304,8 @@ pub struct PastWorkoutOut {
     pub finished_at_ms: i64,
     pub minutes: u32,
     pub set_count: u32,
+    // Whether something keeps it, or a set of it, from the person's account.
+    pub is_unsent: bool,
 }
 
 impl From<&PastWorkout> for PastWorkoutOut {
@@ -246,6 +318,7 @@ impl From<&PastWorkout> for PastWorkoutOut {
             finished_at_ms: EpochOut::millis(past.span().finished_at()),
             minutes: past.span().whole_minutes(),
             set_count: past.noted().sets().len() as u32,
+            is_unsent: past.is_unsent(),
         }
     }
 }

@@ -57,11 +57,13 @@ import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowGap
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
+import works.windmill.design.rows.RowWords
 import works.windmill.design.rows.SectionHead
 import works.windmill.design.rows.SwipedRow
 import works.windmill.design.theme.RESTING
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
+import works.windmill.gym.log.logDates
 
 // What a person does in the editor beyond typing and ordering.
 class EditorActs(
@@ -89,6 +91,8 @@ fun RoutineEditor(
     val change by rememberUpdatedState(onChange)
     val fault = store.nameFault(draft.name, draft.opened?.name)
     val keys = lineKeys(draft.lines)
+    val trainings = remember(program, draft.id) { program.trainings(draft.id) }
+    val dates = logDates(program.today)
     val dragging = rememberDragging(scroll, canPass = { it in keys }) { held, passed ->
         change(now.withLineMoved(keys.indexOf(held), keys.indexOf(passed)))
     }
@@ -162,6 +166,21 @@ fun RoutineEditor(
                 )
             }
 
+            if (trainings.isNotEmpty()) {
+                item("history") {
+                    SectionHead(stringResource(R.string.routine_history), Modifier.animateItem(), voice = HeadVoice.Quiet)
+                }
+            }
+
+            itemsIndexed(trainings, key = { _, training -> "training ${training.workout}" }) { at, training ->
+                ListRow(
+                    RowWords(dates.full(training.day), training.words),
+                    Modifier.animateItem().padding(bottom = RowGap),
+                    voice = RowVoice.Body,
+                    place = RowPlace.at(at, trainings.size),
+                )
+            }
+
             if (!draft.isNew) {
                 item("delete") {
                     ActRow(
@@ -177,6 +196,10 @@ fun RoutineEditor(
         }
     }
 }
+
+// 13 sets · 4 movements
+private val Training.words: String
+    @Composable get() = "${counted(R.plurals.count_of_sets, countOfSets)} · ${counted(R.plurals.count_of_movements, countOfMovements)}"
 
 // A movement may stand in a routine twice, so its row is known by the movement and which of them it is.
 private fun lineKeys(lines: List<PlanLine>): List<String> {

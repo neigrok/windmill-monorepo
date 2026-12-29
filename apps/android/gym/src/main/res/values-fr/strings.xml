@@ -282,6 +282,8 @@
     <string name="notification_off">Notification désactivée</string>
     <string name="now_in_workout">maintenant</string>
     <string name="of_this_workout">%1$s · cette séance</string>
+    <string name="on_this_device">Sur cet appareil</string>
+    <string name="on_this_phone">Sur ce téléphone</string>
     <string name="one">Un</string>
     <string name="one_dumbbell">Un haltère</string>
     <string name="one_mark_only">Un seul séparateur décimal.</string>
@@ -373,6 +375,7 @@
     <string name="routine_gone">Cette routine n’est plus dans ton programme</string>
     <string name="routine_gone_meanwhile">Cette routine n’est plus dans ton programme.</string>
     <string name="routine_gone_not_started">Cette routine est introuvable. Aucune séance n’a démarré.</string>
+    <string name="routine_history">Historique</string>
     <string name="routine_name">Nom de la routine</string>
     <string name="routine_needs_a_movement">Une routine compte au moins un exercice.</string>
     <string name="routine_not_deleted">Cette routine n’a pas pu être supprimée. Réessaie.</string>
@@ -473,6 +476,8 @@
     <string name="workout_more">Plus</string>
     <string name="workout_no_longer_here">Cette séance n’est plus là</string>
     <string name="workout_no_longer_open">Cette séance n’est plus ouverte</string>
+    <string name="workout_not_on_account">Sur ce téléphone, pas encore dans ton compte.</string>
+    <string name="workout_not_on_account_on_device">Sur cet appareil, pas encore dans ton compte.</string>
     <string name="workout_not_read">Ta séance n’a pas pu être lue.</string>
     <string name="workout_overlaps">Cette séance en chevauche une autre.</string>
     <string name="workout_time">Durée de la séance</string>

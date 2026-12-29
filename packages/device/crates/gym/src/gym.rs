@@ -20,6 +20,7 @@ use crate::coach::room::conversation_list::{ConversationList, ReadConversations}
 use crate::coach::room::setup::{ReadSetup, SetupPicture};
 use crate::coach::room::typed::{ChatField, ReadSentPicture, ReadTyped};
 use crate::errors::{Refused, Unreadable};
+use crate::history::unsent::{ReadUnsent, UnsentWorkouts};
 use crate::notes::{Notes, ReadNotes};
 use crate::own_rows::GymRows;
 use crate::picture::{GymPicture, ReadGym};
@@ -56,6 +57,18 @@ impl Gym {
         now: EpochMillis,
     ) -> Result<Observed<Result<Held<GymPicture>, Unreadable>>, StoreError> {
         self.store.read(ReadGym::new(&self.seeds, now))
+    }
+
+    // The workouts that something keeps on this phone. While nothing does, no record is read for it.
+    pub fn unsent_workouts(
+        &self,
+        app_version: &str,
+    ) -> Result<Result<UnsentWorkouts, Unreadable>, StoreError> {
+        if !self.store.is_held_back(app_version)? {
+            return Ok(Ok(UnsentWorkouts::default()));
+        }
+
+        Ok(self.store.read(ReadUnsent)?.into_parts().0)
     }
 
     pub fn notes(&self) -> Result<Observed<Result<Held<Notes>, Unreadable>>, StoreError> {
@@ -1630,6 +1643,20 @@ mod tests {
             assert_eq!(held.shown().listed_routines().len(), 2);
             println!(
                 "the gym read in {read:?}, its routines listed in {:?}",
+                started.elapsed()
+            );
+
+            let logbook = held.shown().logbook().unwrap();
+            let started = Instant::now();
+            assert_eq!(logbook.last_sets().len(), 1);
+            let last_sets = started.elapsed();
+            let started = Instant::now();
+            assert_eq!(logbook.trainings(days[0].id()).len(), 20);
+            let trainings = started.elapsed();
+            let started = Instant::now();
+            assert!(phone.gym.store.read(ReadUnsent).unwrap().into_parts().0.is_ok());
+            println!(
+                "every last set in {last_sets:?}, a routine's history in {trainings:?}, what is unsent in {:?}",
                 started.elapsed()
             );
 

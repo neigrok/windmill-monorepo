@@ -14,8 +14,10 @@ use device_app::report::Report;
 use device_app::turn::{End, Lane, Turn};
 use device_gym::coach::records::chat::Chat;
 use device_gym::gym::Gym;
+use device_gym::history::past::PastWorkout;
 use device_gym::picture::GymPicture;
 use device_gym::routines::LastTrained;
+use device_gym::workout::sets::{NewSet, SetValues};
 use device_journal::journal::Journal;
 use device_kit::acts::Held;
 use device_kit::store::{DataPlace, ProductStore};
@@ -451,6 +453,48 @@ impl<'s> WholePhone<'s> {
         let answer = self.device.start_workout(&gym, Some(routine.id().clone()));
         assert_eq!(answer.end(), &End::Done(()));
         self.follow(answer.turn().clone());
+    }
+
+    // The set that waits in the open workout, as the rack offers it.
+    pub fn logs_set(&mut self) {
+        let gym = self.gym();
+        let open = gym.shown().workout().unwrap().unwrap();
+        let set = NewSet::new(open.movements()[0].next_set());
+        let answer = self.device.log_set(&gym, open.id().clone(), Ok(set));
+        assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+    }
+
+    // One repetition more in the first set of the open workout.
+    pub fn corrects_set(&mut self) {
+        let gym = self.gym();
+        let open = gym.shown().workout().unwrap().unwrap();
+        let noted = &open.movements()[0].sets()[0];
+        let reps = i64::from(noted.set().reps().count()) + 1;
+        let left = SetValues::new(noted.set().load(), reps, noted.note());
+        let id = noted.set().id().clone();
+        let answer = self.device.correct_set(&gym, open.id().clone(), id, noted.into(), left);
+        assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+    }
+
+    // The first set of the open workout goes.
+    pub fn deletes_set(&mut self) {
+        let gym = self.gym();
+        let open = gym.shown().workout().unwrap().unwrap();
+        let id = open.movements()[0].sets()[0].set().id().clone();
+        let answer = self.device.delete_set(&gym, open.id().clone(), id);
+        assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+    }
+
+    // Whether each workout that is over is told to be on this phone alone, the newest first.
+    pub fn unsent_workouts(&mut self) -> Vec<bool> {
+        let gym = self.gym();
+        let (history, turn) = self.device.history(&gym, "Europe/Berlin");
+        self.follow(turn);
+
+        history.unwrap().workouts().iter().map(PastWorkout::is_unsent).collect()
     }
 
     pub fn finishes_workout(&mut self) {

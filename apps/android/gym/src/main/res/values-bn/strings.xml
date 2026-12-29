@@ -266,6 +266,8 @@
     <string name="notification_off">নোটিফিকেশন বন্ধ</string>
     <string name="now_in_workout">এখন</string>
     <string name="of_this_workout">%1$s · এই ওয়ার্কআউট</string>
+    <string name="on_this_device">এই ডিভাইসে</string>
+    <string name="on_this_phone">এই ফোনে</string>
     <string name="one">একটি</string>
     <string name="one_dumbbell">একটি ডাম্বেল</string>
     <string name="one_mark_only">শুধু একটি দশমিক বিন্দু দিন।</string>
@@ -355,6 +357,7 @@
     <string name="routine_gone">রুটিনটি আর আপনার প্রোগ্রামে নেই</string>
     <string name="routine_gone_meanwhile">রুটিনটি আর আপনার প্রোগ্রামে নেই।</string>
     <string name="routine_gone_not_started">রুটিনটি পাওয়া যাচ্ছে না। কোনো ওয়ার্কআউট শুরু হয়নি।</string>
+    <string name="routine_history">ইতিহাস</string>
     <string name="routine_name">রুটিনের নাম</string>
     <string name="routine_needs_a_movement">একটি রুটিনে অন্তত একটি ব্যায়াম থাকতে হয়।</string>
     <string name="routine_not_deleted">এই রুটিনটি মোছা যায়নি। আবার চেষ্টা করুন।</string>
@@ -450,6 +453,8 @@
     <string name="workout_more">আরও</string>
     <string name="workout_no_longer_here">এই ওয়ার্কআউটটি আর এখানে নেই</string>
     <string name="workout_no_longer_open">এই ওয়ার্কআউটটি আর খোলা নেই</string>
+    <string name="workout_not_on_account">এই ফোনে আছে, এখনো আপনার অ্যাকাউন্টে যায়নি।</string>
+    <string name="workout_not_on_account_on_device">এই ডিভাইসে আছে, এখনো আপনার অ্যাকাউন্টে যায়নি।</string>
     <string name="workout_not_read">আপনার ওয়ার্কআউট পড়া যায়নি।</string>
     <string name="workout_overlaps">এই ওয়ার্কআউটের সময় আরেকটি ওয়ার্কআউটের সঙ্গে মিলে যায়।</string>
     <string name="workout_time">ওয়ার্কআউটের সময়</string>

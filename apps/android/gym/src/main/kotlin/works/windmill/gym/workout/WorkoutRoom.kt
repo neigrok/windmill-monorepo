@@ -43,6 +43,7 @@ import works.windmill.gym.routines.Program
 import works.windmill.gym.routines.ProgramStore
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.counted
+import works.windmill.gym.routines.numbers
 import works.windmill.gym.whileOpen
 
 // The workout as it stands, and the work on it, which outlives the screen. Where `isRead` is false it could not be read, and
@@ -301,6 +302,7 @@ internal fun NextMovementPage(place: WorkoutPlace) {
 
     MovementPicker(
         place.program,
+        numbers(place.programWork.store.limits),
         isInRoutine = { workout?.movement(it.id) != null },
         onPick = { place.take(it, isNew = false) },
         onNew = { name ->

@@ -53,21 +53,19 @@ import works.windmill.roadmap.kept.ChoiceStep
 import works.windmill.roadmap.kept.LinkedSide
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.PlacedStep
-import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.stepTitle
 
 // Past this many steps the foot has a search.
 private const val FIND_IS_NEEDED = 8
 
-// The steps that this one can follow, or that can follow it, each ticked where it does. A tap links it or takes that back at
-// once. Those that would close a loop are folded away, and only told of.
+// The steps that this one can follow, or that can follow it, each ticked where it does. A tap links it or takes that back.
+// Those that would close a loop are folded away, and only told of.
 @Composable
 fun LinkedSteps(
-    step: String,
+    step: ListedStep,
     side: LinkedSide,
     roadmap: OpenRoadmap,
-    work: RoadmapWork,
     onBack: () -> Unit,
     snackbar: @Composable () -> Unit,
 ) {
@@ -81,15 +79,15 @@ fun LinkedSteps(
     var offered by remember { mutableStateOf<Windows<ChoiceStep>?>(null) }
     var looping by remember { mutableStateOf<Windows<PlacedStep>?>(null) }
 
-    LaunchedEffect(roadmap, words) {
-        val page = roadmap.page(step) ?: return@LaunchedEffect onBack()
+    LaunchedEffect(roadmap, step, words) {
+        val page = step.page(roadmap) ?: return@LaunchedEffect onBack()
         val first = leading ?: when (side) {
             LinkedSide.Requires -> page.requires
             LinkedSide.Opens -> page.opens
         }.map { it.row.id }
         leading = first
 
-        roadmap.choices(step, side, words, first)?.let {
+        roadmap.choices(step.linked, side, words, first)?.let {
             offered = Windows(it.offered)
             looping = Windows(it.looping)
         }
@@ -104,7 +102,7 @@ fun LinkedSteps(
             LinkedSide.Requires -> StepChange.Require(other, isLinked)
             LinkedSide.Opens -> StepChange.Open(other, isLinked)
         }
-        work.change(roadmap.id, step, change)
+        step.change(change)
     }
 
     RoomPage(

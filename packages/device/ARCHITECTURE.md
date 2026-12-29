@@ -140,6 +140,11 @@ request at a time: what is sent, a hello or a push, and what is pulled. Neither 
   signed in any more, or the service has no more answers for this version of the app. The network is the host's word
   (`NetworkGone`, `NetworkBack`); the rest is the replica's. A step tells of a change when the reason changes, so a room
   that shows it is read again. Known: with a network and a service that does not answer, it is still *may come*.
+- **What is held back says so** (`ProductStore::is_held_back`): something keeps what a person wrote from their account,
+  be it one of those reasons or a service that took nothing the last time it was asked. What is merely on its way is not
+  held back, so nothing flickers while a set is sent. Signed out there is no account to be missing from. A gym then marks
+  the workouts of which the account lacks the workout itself or a set (`UnsentWorkouts`), and reads for it only then. It
+  asks the queue what is pending, so beside 300 workouts one that waits costs under a millisecond on an M-series Mac.
 - No screen says that it opens a roadmap (`Subscribe`): the replica follows every roadmap of the person's own by itself,
   and no other can be opened here yet. The door for a roadmap somebody shares has to say it.
 - **An answer to a request that is not out is let go of.** One that is out is given up once its time is over, once its
@@ -475,7 +480,7 @@ product's too (`written_plan`).
 - **RoadmapList** (`list.rs`): the person's own top-level roadmaps, the last changed first, by the `list` and `listing`
   cases.
 - **OpenRoadmap** (`open.rs`): one roadmap at one moment, with a `BoardRow` for each step, and the steps it has that an
-  earlier moment had not. **NewStepLanding**: where a step will stand, and in which colour. **Board** (`board.rs`): what a
+  earlier moment had not. **NewStepLanding**: where a step will stand. **Board** (`board.rs`): what a
   `BoardQuery` keeps of it, in three columns that are frozen and read in windows (D-8), by `board.json`. A query asks
   nothing of the store, so the words being typed cost a fraction of a millisecond. **FoundLine** (`found_line.rs`) is the
   part of a description that the words were found in. **ChosenSteps** (`chosen_steps.rs`) are those ticked on a Board, or
@@ -490,7 +495,9 @@ product's too (`written_plan`).
   nothing but marks has changed, and is refused where the steps go round in a circle or `device_graph` cannot seat them.
 - **StepPage** (`step/page.rs`): one step with all that is said of it: the steps on both of its sides, its links, and what the
   person keeps beside it (`step/workspace.rs`), with a note as it reads (`step/note_text.rs`). **StepChoices** are the steps
-  it can be linked to, those that would close a loop apart.
+  it can be linked to, those that would close a loop apart. A **NewStep** (`step/new_step.rs`) is one still to be made with all
+  its places, and has the same page and the same choices. `CreateStep` writes it with its links in one write; the pointer to the
+  roadmap that it opens lies in another scope, and is left to the note that a pasted plan leaves its rest in.
 - **RoadmapDetails** (`details.rs`): what a roadmap says of itself: its guide, the guides of the roadmaps above it, its
   kinds with how many steps wear each, and what one more kind would wear. **ExportedRoadmap** (`export.rs`) is all of it
   as the written plan that a new roadmap can be made of. A guide that changed meanwhile is joined, as a step's long texts
