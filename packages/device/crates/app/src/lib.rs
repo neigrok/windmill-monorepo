@@ -1,5 +1,6 @@
 pub mod account;
 pub mod ai_answers;
+pub mod ai_passes;
 pub mod device;
 mod door;
 pub mod entry;

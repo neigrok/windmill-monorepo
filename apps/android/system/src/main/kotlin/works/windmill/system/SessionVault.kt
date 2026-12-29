@@ -28,6 +28,12 @@ sealed interface Holding {
     data object Unknown : Holding
 }
 
+// What stands for this phone at the AI service where nobody is signed in. Once it is settled whose it is, there is nothing more to tell the server.
+class Installation(val credential: Credential, val isSettled: Boolean)
+
+// What a request to the doors of the AI service goes with.
+class Credentials(val session: Credential?, val installation: Installation?)
+
 // What went wrong with the file, by our own word for it.
 enum class VaultFault(val word: String) {
     // Its key is gone, or it is no such file: everybody signs in again.
@@ -36,11 +42,11 @@ enum class VaultFault(val word: String) {
     NotWritten("vault.not_written"),
 }
 
-// The credentials of this phone, in one file that no backup holds, closed by a key of its own. A credential whose account has left stays in it until the server ended its session.
+// The credentials of this phone, in one file that no backup holds, closed by a key of its own. A credential whose account has left stays in it until the server ended its session, and the installation stays for good.
 class SessionVault(whereItLies: () -> File, private val seal: Seal, private val tell: (VaultFault) -> Unit) {
     // Asked for at the first use: an app has no folders before Android has started it.
     private val file by lazy(whereItLies)
-    private class Contents(val sessions: List<Session>, val ended: List<Credential>)
+    private class Contents(val sessions: List<Session>, val ended: List<Credential>, val installation: Installation?)
 
     private val using = Mutex()
     private var contents: Contents? = null
@@ -55,6 +61,11 @@ class SessionVault(whereItLies: () -> File, private val seal: Seal, private val 
         return Holding.Kept(session.credential)
     }
 
+    // Those of an account, or of nobody. None where the phone cannot open the file just now.
+    suspend fun credentials(account: String?): Credentials? = use {
+        read()?.let { held -> Credentials(held.sessions.find { it.account == account }?.credential, held.installation) }
+    }
+
     // The sessions that the server is still to end.
     suspend fun ended(): List<Credential> = use { read()?.ended.orEmpty() }
 
@@ -62,18 +73,28 @@ class SessionVault(whereItLies: () -> File, private val seal: Seal, private val 
     suspend fun keep(session: Session): Boolean = change { held ->
         val (before, others) = held.sessions.partition { it.account == session.account }
         val replaced = before.map(Session::credential).filter { it.token != session.credential.token }
-        Contents(others + session, held.ended + replaced)
+        Contents(others + session, held.ended + replaced, held.installation)
     }
 
     // The account has left this phone.
     suspend fun end(account: String): Boolean = change { held ->
         val (left, others) = held.sessions.partition { it.account == account }
-        Contents(others, held.ended + left.map(Session::credential))
+        Contents(others, held.ended + left.map(Session::credential), held.installation)
     }
 
     // The server has ended it.
     suspend fun strikeOff(ended: Credential): Boolean = change { held ->
-        Contents(held.sessions, held.ended.filter { it.token != ended.token })
+        Contents(held.sessions, held.ended.filter { it.token != ended.token }, held.installation)
+    }
+
+    // Whether an installation is on the disk now. One that is there already is never replaced.
+    suspend fun install(credential: Credential): Boolean = change { held ->
+        Contents(held.sessions, held.ended, held.installation ?: Installation(credential, isSettled = false))
+    }
+
+    // The server knows whose the installation is, or will never know.
+    suspend fun settleInstallation(): Boolean = change { held ->
+        Contents(held.sessions, held.ended, held.installation?.let { Installation(it.credential, isSettled = true) })
     }
 
     private suspend fun <Answer> use(call: () -> Answer): Answer = using.withLock { withContext(Dispatchers.IO) { call() } }
@@ -138,6 +159,11 @@ class SessionVault(whereItLies: () -> File, private val seal: Seal, private val 
             }
             out.writeInt(held.ended.size)
             for (credential in held.ended) out.writeUTF(credential.token)
+            out.writeBoolean(held.installation != null)
+            held.installation?.let {
+                out.writeUTF(it.credential.token)
+                out.writeBoolean(it.isSettled)
+            }
         }
         return bytes.toByteArray()
     }
@@ -150,14 +176,16 @@ class SessionVault(whereItLies: () -> File, private val seal: Seal, private val 
             val sessions = List(from.readInt()) {
                 Session(from.readUTF(), Credential(from.readUTF()), name = from.readUTF(), email = from.readUTF())
             }
-            Contents(sessions, List(from.readInt()) { Credential(from.readUTF()) })
+            val ended = List(from.readInt()) { Credential(from.readUTF()) }
+            val installation = if (from.readBoolean()) Installation(Credential(from.readUTF()), isSettled = from.readBoolean()) else null
+            Contents(sessions, ended, installation)
         }
     } catch (_: IOException) {
         null
     }
 
     private companion object {
-        const val FORM = 1
-        val NOTHING = Contents(emptyList(), emptyList())
+        const val FORM = 2
+        val NOTHING = Contents(emptyList(), emptyList(), installation = null)
     }
 }

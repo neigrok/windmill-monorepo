@@ -11,7 +11,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_app` | the composition root: the one `Device`, what a call answers, and the one entry every call passes |
 | `device_kit` | what every product stands on: its store on this phone, and a person's local days, by the phone's own zone tables |
 | `device_account` | what belongs to the phone and to no product, in a file of its own |
-| `device_ai` | one call to the AI service: what is asked, when again and when no more, and the wire: the request, and its answer read as it comes; the pass joins with step 25 |
+| `device_ai` | one call to the AI service: what is asked, when again and when no more, and the wire: the request, and its answer read as it comes; and the passes it goes under |
 | `device_coach` | a Coach turn, for any product |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
 | `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
@@ -35,6 +35,9 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   and cannot fail. Zone tables that do not open keep nobody from their stores: `today` then answers none, and the report.
   `hear` takes what came from outside to one lane, `step` does what a lane has to do next, and `moment` reads the two clocks
   for whoever sends a request.
+- **PassStep** (`ai_passes.rs`): what a call to the AI service needs before it goes under a pass: the one that is held, an
+  installation, a new pass, or nothing more, as that door is shut today. It holds no credential: the phone says whether
+  it has an installation, and adds the credentials to the request. A change of account that comes to rest forgets the pass.
 - **Door** (`door.rs`): the way to one product. Its store is opened by the first call that needs it, and where it does not
   open that call answers the report, under the name `journal.open`, `gym.open` or `roadmap.open`, and the next one tries again. **So a
   store that is shut shuts no other**, and nothing is done to its file but by its person's word: `try_again` alone says that
@@ -211,7 +214,7 @@ turn of Coach's asks anew at each of its writes, and a test winds.
 - **Coach's setup** is a row for each seat, by the handle of its replica: that the person answered Coach's first words in an
   empty gym, or sent them away.
 - **ShutDoor** (`shut_door.rs`): that signed-out AI was answered `anonymous_ai_unavailable`, by the day of UTC and the
-  build it was answered to. While both are the same nobody asks again (D-21).
+  version it was answered to. While both are the same nobody asks again (D-21).
 - **AiPhoneCopy** (`ai_answers.rs`): whether Coach, Talk and Echoes may use an AI service, by the rules and the shared cases
   of `packages/api-contract/ai-services`, all six files of them. Each feature holds one of three: what the account said,
   what was given signed out, or what waits for an account, so none is two at once. The answers outlive every sign-in and
@@ -274,6 +277,14 @@ with no network in it: a caller carries out an `Ask` and gives back what came of
   refusal 64 KB, so a line that never ends is given up there. The shared cases are
   `packages/api-contract/ai/wire/fixtures.json`, and a test names each part of them that is not claimed.
 - **Allowance** (`wire/allowance.rs`): what an answer or a refusal says is left.
+- **PassDesk** (`passes.rs`): the one pass the phone holds, in memory alone and for one `PassUse`: who asks, for which use, at
+  which version. It serves while a minute of it is left, counted from before it was asked for. A pass has a number, so two
+  calls whose pass expired name the same one and share the next.
+- **InstallationCredential and Binding** (`installation.rs`): what stands for the phone where nobody is signed in, and
+  telling the backend whose it is. The phone keeps the credential for good: one that the backend knows no more is not
+  replaced.
+- **DoorAnswer and DoorFault** (`doors.rs`): what those three doors answer. A code counts with its own status alone, and an
+  answer that is not the door's own is `Lost`, or `proxy-5xx` where something in front of it failed.
 
 ## `device_coach`
 
@@ -691,7 +702,7 @@ the load changes (`load_steps`).
 
 | Crate | May depend on |
 |---|---|
-| `device_app` | `device_account`, `device_coach`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
+| `device_app` | `device_account`, `device_ai`, `device_coach`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
 | `device_account` | `device_kit`, `sync_replica_sqlite` |
 | `device_ai` | `sync_core` |
 | `device_coach` | `device_ai`, `sync_core`; its tests, `device_kit`, `sync_replica`, `sync_replica_sqlite` |
@@ -700,7 +711,7 @@ the load changes (`load_steps`).
 | `device_gym` | `device_ai`, `device_coach`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
 | `device_roadmap` | `device_ai`, `device_coach`, `device_graph`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
-| `device_android` | `device_account`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_core`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`; its tests, `sync_replica_sqlite` |
+| `device_android` | `device_account`, `device_ai`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_core`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`; its tests, `sync_replica_sqlite` |
 
 | `device_testing` | anything here but `device_android`, and the services with what they stand on; no crate but its own tests may name it |
 

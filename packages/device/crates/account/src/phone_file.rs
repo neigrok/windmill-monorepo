@@ -220,7 +220,7 @@ impl PhoneFile {
         Ok(kept.and_then(|text| ShutDoor::parse(&String::from_utf8(text).ok()?)))
     }
 
-    pub fn keep_shut_door(&self, door: ShutDoor) -> Result<(), StoreError> {
+    pub fn keep_shut_door(&self, door: &ShutDoor) -> Result<(), StoreError> {
         let shut = Entry::new(PhoneFile::SHUT_DOOR, door.text().as_bytes());
 
         Ok(self.table.write(&[EntryWrite::Put(shut)])?)
@@ -384,13 +384,13 @@ mod tests {
         assert_eq!(door(), Ok(None));
 
         for answered_at in [0, 86_400_000] {
-            let shut = ShutDoor::new(EpochMillis::new(answered_at), 7);
-            PhoneFile::new(&folder.file()).unwrap().keep_shut_door(shut).unwrap();
+            let shut = ShutDoor::new(EpochMillis::new(answered_at), "1.0.0");
+            PhoneFile::new(&folder.file()).unwrap().keep_shut_door(&shut).unwrap();
             assert_eq!(door(), Ok(Some(shut)));
         }
 
         let table = KeyedTable::new(&folder.file()).unwrap();
-        for unread in ["", "1", "1/", "/7", "1/7/7", "tomorrow/7"] {
+        for unread in ["", "1", "/1.0.0", "tomorrow/1.0.0"] {
             let written = Entry::new(b"ai/shut_door", unread.as_bytes());
             table.write(&[EntryWrite::Put(written)]).unwrap();
             assert_eq!(door(), Ok(None), "{unread}");

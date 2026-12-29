@@ -6,6 +6,7 @@ import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.ai.AiAnswersKeeper
+import works.windmill.app.ai.AiPasses
 import works.windmill.app.events.EventKeeper
 import works.windmill.core.Heard
 
@@ -23,6 +24,7 @@ class AppLife(
     private val account: AccountKeeper,
     private val signIn: SignInKeeper,
     private val aiAnswers: AiAnswersKeeper,
+    private val aiPasses: AiPasses,
     private val events: EventKeeper,
     private val scope: CoroutineScope,
 ) {
@@ -56,6 +58,7 @@ class AppLife(
         scope.launch {
             isKnown.await()
             aiAnswers.readAgain()
+            aiPasses.settle()
         }
     }
 

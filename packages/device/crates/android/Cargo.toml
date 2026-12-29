@@ -20,6 +20,7 @@ probe = ["dep:product_vectors"]
 
 [dependencies]
 device_account = { path = "../account" }
+device_ai = { path = "../ai" }
 device_app = { path = "../app" }
 device_graph = { path = "../graph" }
 device_gym = { path = "../gym" }
