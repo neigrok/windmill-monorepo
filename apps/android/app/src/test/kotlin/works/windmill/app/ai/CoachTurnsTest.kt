@@ -297,6 +297,24 @@ class CoachTurnsTest {
     }
 
     @Test
+    fun `a question asked as the app looks for what was left waits for that, and is taken`() = runBlocking {
+        val server = PlayedAiService()
+        server.says += whole()
+        val app = Process(folder.root, server, this)
+        app.turnsCoachOn()
+        app.types("Big task")
+
+        val looks = launch { app.turns.finish() }
+        val sent = async { app.sends() }
+        assertEquals(true, sent.await())
+        looks.join()
+
+        app.turns.finish()
+        assertEquals(listOf("Big task", "Done", "completed"), app.chat())
+        app.dies()
+    }
+
+    @Test
     fun `while the store refuses the end of an answer, we are told and the next question stays in its field`() = runBlocking {
         val rest = CompletableDeferred<String>()
         val server = PlayedAiService()
