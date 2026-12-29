@@ -213,6 +213,7 @@
     <string name="movements">Ejercicios</string>
     <string name="name_and_equipment_apply_everywhere">El nombre y el equipamiento se aplican en todas partes. Los objetivos se quedan en esta rutina.</string>
     <string name="name_it_to_save_it">Ponle nombre para guardarla.</string>
+    <string name="never_trained">sin entrenar aún</string>
     <string name="new_best">Nuevo récord</string>
     <string name="new_best_in">Nuevo récord · %1$s</string>
     <string name="new_chat">Nueva conversación</string>
@@ -361,6 +362,7 @@
     <string name="three_reps_short">tres por debajo</string>
     <string name="time_with_target">%1$s, objetivo %2$s</string>
     <string name="today_in_a_row">hoy</string>
+    <string name="trained_when">entrenada %1$s</string>
     <string name="trained_every_week">Entrenaste todas las semanas de %1$s</string>
     <string name="two">Dos</string>
     <string name="two_reps_short">dos por debajo</string>

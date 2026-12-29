@@ -199,6 +199,7 @@
     <string name="movements">Übungen</string>
     <string name="name_and_equipment_apply_everywhere">Name und Gerät gelten überall. Vorgaben bleiben in dieser Routine.</string>
     <string name="name_it_to_save_it">Zum Speichern benennen.</string>
+    <string name="never_trained">nie trainiert</string>
     <string name="new_best">Neuer Bestwert</string>
     <string name="new_best_in">Neuer Bestwert · %1$s</string>
     <string name="new_chat">Neuer Chat</string>
@@ -342,6 +343,7 @@
     <string name="three_reps_short">drei zu wenig</string>
     <string name="time_with_target">%1$s, Vorgabe %2$s</string>
     <string name="today_in_a_row">heute</string>
+    <string name="trained_when">trainiert %1$s</string>
     <string name="trained_every_week">Jede Woche im %1$s trainiert</string>
     <string name="two">Zwei</string>
     <string name="two_reps_short">zwei zu wenig</string>

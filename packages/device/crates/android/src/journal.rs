@@ -81,6 +81,11 @@ impl HeldJournal {
         })
     }
 
+    // Whether it shows words that the account did not take, so this phone alone keeps them.
+    pub fn holds_refused(&self) -> Result<bool, FailureOut> {
+        FailureOut::or_read("journal.holds_refused", || self.0.shown().holds_refused())
+    }
+
     pub fn page(&self, day: String) -> Result<Option<PageOut>, FailureOut> {
         FailureOut::or_read("journal.page", || {
             let day = Day::new(&day).ok()?;

@@ -90,6 +90,7 @@ fun JournalPage(
     deletion: Deletion,
     earlier: EarlierPages,
     window: Window,
+    holdsRefused: Boolean = false,
     asksToWrite: Boolean = false,
     onAsked: () -> Unit = {},
     menu: @Composable () -> Unit,
@@ -199,7 +200,8 @@ fun JournalPage(
                     )
                     if (noteStands) InkNote(caret = PageField.lineHeight() / 2, bar = statusBar + bar)
                 }
-                writing.trouble?.let { NotKept(it, field.isWritten, onTryAgain = writing::save) }
+                val trouble = writing.trouble ?: Writing.Trouble.NotBackedUp.takeIf { holdsRefused }
+                trouble?.let { NotKept(it, field.isWritten, onTryAgain = writing::save) }
             }
             SnackbarPlace(said)
         }

@@ -118,7 +118,7 @@ class AccountKeeper(
         }
     }
 
-    // What is said last takes the place of whatever was still under way: the library reads anew where that stands. Each word reaches the library, in its order, though another follows in the same moment.
+    // What is said last takes the place of whatever was still under way: the library reads anew where that stands. Each word reaches the library, in its order, though another follows in the same moment: the scope runs them on one thread, as they came.
     private fun carry(isKnown: CompletableDeferred<Unit>? = null, said: (Device, List<String>) -> AccountTurn) {
         val before = carrying
         progress = null
