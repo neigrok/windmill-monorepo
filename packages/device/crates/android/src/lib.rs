@@ -15,6 +15,8 @@ pub mod not_taken;
 pub mod notes;
 #[cfg(feature = "probe")]
 pub mod probe;
+#[cfg(feature = "probe")]
+pub mod probe_coach;
 pub mod roadmap;
 pub mod roadmap_details;
 mod roadmap_openable;

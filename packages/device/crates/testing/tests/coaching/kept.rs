@@ -5,12 +5,16 @@ use std::sync::Arc;
 
 use device_ai::ids::CallId;
 use device_ai::words::Words;
+use device_app::coach_turn::CoachProduct;
+use device_app::report::Report;
+use device_app::turn::Lane;
 use device_coach::call::{AbilityCall, AbilityRefusal, AbilityResult};
 use device_coach::end::TurnEnd;
 use device_coach::product::{
     Abilities, DraftRow, MarkedTurn, OpenedTurn, ProductFailure, ProductRule, Question, Ran,
     RoundMark, TurnRecords,
 };
+use device_coach::told::Told;
 use device_kit::draft::{Draft, RecordWrite};
 use device_kit::own_rows::NoOwnRows;
 use device_kit::store::{DataPlace, ProductStore};
@@ -52,6 +56,11 @@ impl Held {
     const THREAD: &'static str = "original-thread";
     const QUESTION: &'static str = "person-question";
     const ANSWER: &'static str = "coach-answer";
+
+    // Whether a person ever typed a question here.
+    pub fn is_seeded(&self) -> bool {
+        self.draft.is_some() || self.question.is_some()
+    }
 
     pub fn has_mark(&self) -> bool {
         self.mark.is_some()
@@ -149,13 +158,14 @@ fn string(text: &str) -> Json {
 }
 
 // The product over its file, in one life of the app. The life may end right after any commit, before anybody hears of it.
-pub struct KeptProduct<'l> {
-    store: ProductStore,
-    life: &'l Life,
+#[derive(Clone)]
+pub struct KeptProduct {
+    store: Arc<ProductStore>,
+    life: Arc<Life>,
 }
 
-impl<'l> KeptProduct<'l> {
-    pub fn new(folder: &Path, life: &'l Life) -> KeptProduct<'l> {
+impl KeptProduct {
+    pub fn new(folder: &Path, life: &Arc<Life>) -> KeptProduct {
         let registry =
             include_str!("../../../../../api-contract/roadmap/sync/roadmap.registry.json");
         let place = DataPlace::new(folder, folder);
@@ -167,7 +177,10 @@ impl<'l> KeptProduct<'l> {
             Arc::new(NoOwnRows),
         )
         .unwrap();
-        KeptProduct { store, life }
+        KeptProduct {
+            store: Arc::new(store),
+            life: Arc::clone(life),
+        }
     }
 
     // A conversation, and a question that is typed and not sent.
@@ -212,7 +225,27 @@ impl<'l> KeptProduct<'l> {
     }
 }
 
-impl TurnRecords for KeptProduct<'_> {
+impl CoachProduct for KeptProduct {
+    fn lane(&self) -> Lane {
+        Lane::Roadmap
+    }
+
+    fn is_kicked(&self) -> bool {
+        self.store.is_kicked()
+    }
+
+    fn hear_told(&mut self, _: &Told) {}
+
+    fn take_reports(&mut self) -> Vec<Report> {
+        vec![]
+    }
+
+    fn sweep_pictures(&mut self) {
+        self.life.wrote("sweep");
+    }
+}
+
+impl TurnRecords for KeptProduct {
     fn open(&mut self) -> Result<OpenedTurn, ProductFailure> {
         let question = self.held().draft.ok_or(ProductFailure::Gone)?;
         let asked =
@@ -282,7 +315,7 @@ impl TurnRecords for KeptProduct<'_> {
     }
 }
 
-impl Abilities for KeptProduct<'_> {
+impl Abilities for KeptProduct {
     fn check(
         &mut self,
         _: ProductRule,

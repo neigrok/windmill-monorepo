@@ -302,10 +302,7 @@ name = "device_coach"
 version = "0.0.0"
 dependencies = [
  "device_ai",
- "device_kit",
  "sync_core",
- "sync_replica",
- "sync_replica_sqlite",
 ]
 
 [[package]]
