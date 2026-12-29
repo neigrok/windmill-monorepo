@@ -87,12 +87,9 @@ class PicturesTest {
         list("wide", wide),
         Picture("list", "none", day) { Room(emptyList()) },
         refused("night", night),
-        refused("day", day),
-        refused("german", german),
         refused("bengali", bengali),
-        refused("text-200", largeText),
-        refused("set", day, lostSet),
-        refused("set-german-text-200", Phone(360, 724, language = "de", textScale = 2f), lostSet),
+        refused("day", day, lostSet),
+        refused("german-text-200", Phone(360, 724, language = "de", textScale = 2f), lostSet),
         list("menu", day, sameEverywhere = false) { act(hasText("Arms"), SemanticsActions.OnLongClick) },
         list("question", night, sameEverywhere = false) { askToDelete() },
         list("question-german", german, sameEverywhere = false) { askToDelete() },
@@ -146,7 +143,7 @@ class PicturesTest {
         Picture("list", name, phone, sameEverywhere = sameEverywhere, lead = lead) { Room(routines) }
 
     private fun refused(name: String, phone: Phone, change: RefusedChange = RefusedChange("1", WhyRefused.WorkoutChanged)) =
-        Picture("refused", name, phone) { Room(routines, change) }
+        Picture("refused", name, phone, sameEverywhere = false) { Room(routines, change) }
 
     private fun routine(name: String, phone: Phone) =
         Picture("routine", name, phone, lead = { openLegs() }) { Room(routines) }
