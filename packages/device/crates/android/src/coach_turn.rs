@@ -40,6 +40,11 @@ impl CoachTurn {
         }
     }
 
+    // Whether it has ended, which a change of account does without a word to whoever carries it.
+    pub fn is_over(&self) -> bool {
+        self.0.over().is_some()
+    }
+
     pub fn step(&self) -> TurnOut {
         TurnOut::from(&self.0.step())
     }
