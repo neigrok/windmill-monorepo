@@ -28,9 +28,9 @@ import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.theme.Space
 
 // Why the words above it are not kept yet, for as long as that is so. To try a page that is too long again would change
-// nothing, so that one says what does. It comes into sight by itself, but never moves the line being written.
+// nothing, so that one says what does. Where it `comesIntoSight` by itself, it moves the page to it.
 @Composable
-fun NotKept(trouble: Writing.Trouble, isWritten: Boolean, onTryAgain: () -> Unit) {
+fun NotKept(trouble: Writing.Trouble, comesIntoSight: Boolean, onTryAgain: () -> Unit = {}) {
     val place = remember { BringIntoViewRequester() }
     val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
     val sentence = when (trouble) {
@@ -39,8 +39,8 @@ fun NotKept(trouble: Writing.Trouble, isWritten: Boolean, onTryAgain: () -> Unit
         Writing.Trouble.NotBackedUp -> if (tablet) R.string.page_not_backed_up_on_device else R.string.page_not_backed_up
     }
 
-    LaunchedEffect(trouble, isWritten) {
-        if (!isWritten) place.bringIntoView()
+    LaunchedEffect(trouble, comesIntoSight) {
+        if (comesIntoSight) place.bringIntoView()
     }
 
     Column(Modifier.bringIntoViewRequester(place)) {

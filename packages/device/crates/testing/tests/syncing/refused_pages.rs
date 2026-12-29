@@ -60,8 +60,9 @@ impl<'s> Walk<'s> {
         page.document().body().to_owned()
     }
 
-    fn holds_refused(&self, phone: usize) -> bool {
-        self.phones[phone].device.journal_room().0.unwrap().shown().holds_refused()
+    fn refused_days(&self, phone: usize) -> Vec<String> {
+        let room = self.phones[phone].device.journal_room().0.unwrap();
+        room.shown().refused_days().iter().map(|day| day.text()).collect()
     }
 
     fn words(&self, phone: usize) -> Vec<String> {
@@ -229,12 +230,18 @@ fn a_refused_page_is_shown_whole_and_the_save_that_makes_it_shorter_carries_it_o
     let second = format!("{start} {}", "b".repeat(60));
     assert!(walk.saves(0, &first, &start));
     assert!(walk.saves(1, &second, &start));
-    assert!(!walk.holds_refused(1));
+    let phone = &mut walk.phones[1];
+    let room = phone.device.journal_room().0.unwrap();
+    let next_day = Day::new("2026-01-02").unwrap();
+    let answer = phone.device.save_page(&room, TypedPage::new(next_day, "Small task", ""));
+    assert_eq!(answer.end(), &End::Done(()));
+    phone.follow(answer.turn().clone());
+    assert_eq!(walk.refused_days(1), [""; 0]);
 
     walk.phones[1].down = None;
     walk.syncs(1);
     let whole = walk.shown(1);
-    assert!(walk.holds_refused(1));
+    assert_eq!(walk.refused_days(1), ["2026-01-01"]);
     let both = |words: &str| words.contains(&"a".repeat(60)) && words.contains(&"b".repeat(60));
     assert!(both(&whole) && whole.len() > 131_072);
     assert_eq!(walk.shown(0), first);
@@ -245,7 +252,7 @@ fn a_refused_page_is_shown_whole_and_the_save_that_makes_it_shorter_carries_it_o
     assert!(walk.saves(1, &shorter, &whole));
     walk.syncs(0);
 
-    assert!(!walk.holds_refused(1));
+    assert_eq!(walk.refused_days(1), [""; 0]);
     assert!(both(&shorter));
     assert_eq!(walk.shown(0), shorter);
     assert_eq!(walk.shown(1), walk.shown(0));
@@ -276,7 +283,7 @@ fn refused_words_that_a_person_takes_out_do_not_come_back() {
 
     assert_eq!(answer.end(), &End::Done(()));
     assert_eq!(answer.turn().changed(), [Lane::Journal]);
-    assert!(!walk.holds_refused(1));
+    assert_eq!(walk.refused_days(1), [""; 0]);
     walk.syncs(1);
     assert_eq!(walk.shown(1), first);
     assert_eq!(walk.shown(0), first);
@@ -301,7 +308,7 @@ fn a_page_that_is_deleted_goes_with_the_words_that_were_refused() {
     phone.follow(answer.turn().clone());
     walk.syncs(0);
 
-    assert!(!walk.holds_refused(1));
+    assert_eq!(walk.refused_days(1), [""; 0]);
     assert_eq!([walk.shown(0), walk.shown(1)], ["", ""]);
 }
 
@@ -326,10 +333,10 @@ fn refused_words_stay_in_sight_where_their_page_is_deleted_elsewhere() {
     walk.syncs(1);
     let left = walk.shown(1);
     assert_eq!(left.trim(), refused);
-    assert!(walk.holds_refused(1));
+    assert_eq!(walk.refused_days(1), ["2026-01-01"]);
 
     assert!(walk.saves(1, &format!("{left} more"), &left));
     walk.syncs(0);
-    assert!(!walk.holds_refused(1));
+    assert_eq!(walk.refused_days(1), [""; 0]);
     assert_eq!(walk.shown(0), format!("{left} more"));
 }
