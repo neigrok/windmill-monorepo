@@ -10,6 +10,7 @@ use sync_replica_sqlite::function::WritingDesk;
 use crate::catalogue::{Catalogue, FormerNames};
 use crate::errors::{DraftError, Refused};
 use crate::movement_edit::{HeldMovements, NewMovement};
+use crate::not_taken::acts::NotTakenAct;
 use crate::records::{GymScope, HeldGym};
 use crate::routine_save::HeldRoutines;
 use crate::routines::Routines;
@@ -51,10 +52,7 @@ impl WorkoutAct {
         desk: &mut WritingDesk<'_, '_>,
     ) -> Result<Draft, DraftError> {
         let now = WorkoutAct::now(desk);
-        let id = WorkoutAct::mint(desk, GymScope::WORKOUT)?;
-        let Ok(id) = WorkoutId::new(&id) else {
-            unreachable!("the registry mints a workout's id by the pattern the id is held to");
-        };
+        let id = WorkoutAct::mint_workout(desk)?;
 
         let gym = HeldGym::read(desk.store())?;
         let log = HeldLog::shown(&gym, now)?;
@@ -90,7 +88,12 @@ impl WorkoutAct {
                 let Ok(id) = SetId::new(&id) else {
                     unreachable!("the registry mints a set's id by the pattern the id is held to");
                 };
-                Ok(Some(set.draft(id, workout, &log, &catalogue()?, walk)?))
+                let catalogue = catalogue()?;
+                match log.drawn().find(workout) {
+                    Some(_) => Ok(Some(set.draft(id, workout, &log, &catalogue, walk)?)),
+                    None => NotTakenAct::logged_on(set, id, workout, &gym, &log, &catalogue, desk)
+                        .map(Some),
+                }
             }
             WorkoutAct::CorrectSet(fix) => Ok(SetBook::new(&log, &catalogue()?).correct(fix)?),
             WorkoutAct::DeleteSet(id) => Ok(SetBook::new(&log, &catalogue()?).deletion(id)),
@@ -115,6 +118,15 @@ impl WorkoutAct {
                 PlanKeeping::new(workout, &log).draft(&walk, &routines, &movements)
             }
         }
+    }
+
+    pub fn mint_workout(desk: &mut WritingDesk<'_, '_>) -> Result<WorkoutId, DraftError> {
+        let id = WorkoutAct::mint(desk, GymScope::WORKOUT)?;
+        let Ok(id) = WorkoutId::new(&id) else {
+            unreachable!("the registry mints a workout's id by the pattern the id is held to");
+        };
+
+        Ok(id)
     }
 
     fn mint(

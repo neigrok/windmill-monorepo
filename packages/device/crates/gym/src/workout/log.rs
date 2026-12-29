@@ -79,6 +79,12 @@ impl WorkoutLog {
         Ok(WorkoutLog::new(workouts, sets))
     }
 
+    fn with_workout(mut self, noted: &NotedWorkout) -> WorkoutLog {
+        self.workouts.push(StoredWorkout::new(noted.workout().clone(), None));
+        self.sets.insert(noted.id().clone(), noted.sets().to_vec());
+        self
+    }
+
     pub fn find(&self, id: &WorkoutId) -> Option<&StoredWorkout> {
         self.workouts.iter().find(|stored| stored.workout.id() == id)
     }
@@ -122,6 +128,17 @@ impl HeldLog {
         let stored = gym.undone().map(WorkoutLog::shown).transpose()?;
 
         Ok(HeldLog { drawn, stored, now })
+    }
+
+    // As if a workout that is held elsewhere stood in it.
+    pub fn with_workout(self, noted: &NotedWorkout) -> HeldLog {
+        let stored = self.stored().clone().with_workout(noted);
+
+        HeldLog {
+            drawn: self.drawn.with_workout(noted),
+            stored: Some(stored),
+            now: self.now,
+        }
     }
 
     pub fn now(&self) -> EpochMillis {
