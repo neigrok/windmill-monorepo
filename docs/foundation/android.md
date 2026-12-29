@@ -266,6 +266,8 @@ readers, and says what changed.
   sent stays in the old file. Where the *seat* was the broken one the phone is signed out, and the others leave with Keep.
   `phone.db` goes the same way without that sentence, and an answered sign-out may go with it: where the seat has left,
   the others leave with Keep, never with Discard.
+  Builds before this one laid the files beside `stores/`. One that lies there is not read, not moved and not deleted: the
+  app starts with an empty store, which the account fills. Nobody but us had such a build, so nothing moves them.
 - **The library brings its own SQLite** (`rusqlite` with SQLite compiled in). The system's differs from one Android to
   the next, 3.28 to 3.50 across the versions this app runs on [S4], and one of ours is the same in a test on the Mac.
   Its flags stand once, in `sqlite.toml` beside the crate, which the cargo configuration of `packages/sync` and of
