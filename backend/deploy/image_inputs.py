@@ -43,6 +43,7 @@ UNITS = {
         "packages/service/": True,
         "packages/products/Cargo.toml": True,
         "packages/products/crates/gym/": True,
+        "packages/products/crates/order/": True,
         "packages/api-contract/gym/sync/gym.registry.json": True,
         "packages/api-contract/gym/catalog-3.json": True,
         "packages/api-contract/gym/movements.json": True,
