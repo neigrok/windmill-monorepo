@@ -257,7 +257,9 @@ class StoredCoachTest {
             summary = "Fewer sets",
             author = Author.Agent("Big agent"),
             conversation = null,
+            madeAt = Instant.ofEpochSecond(2),
             settledAt = Instant.ofEpochSecond(1),
+            lastDoneAt = Instant.ofEpochSecond(3),
             countOfChanges = 8,
             changes = listOf(
                 Change(
@@ -303,7 +305,9 @@ class StoredCoachTest {
         isCoachS = false,
         agent = "Big agent",
         thread = null,
+        madeAtMs = 2000,
         settledAtMs = 1000,
+        lastDoneAtMs = 3000,
         changeCount = 8u,
         changes = listOf(GymChange(GymChangeKind.RETARGETED, "back-squat", values)),
         unchanged = 4u,

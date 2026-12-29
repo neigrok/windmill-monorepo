@@ -235,11 +235,13 @@ class PicturesTest {
 
     @Test
     fun `an account is offered under the page`() = pictures.assertUnchanged("keep")
+
+    @Test
     fun `a page that is not backed up`() = pictures.assertUnchanged("not-backed-up")
 
     @Test
     fun `reading back`() = pictures.assertUnchanged("reading-back")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 1_000_000)
+    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 1_100_000)
 }

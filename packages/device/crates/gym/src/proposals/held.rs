@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use device_kit::draft::Draft;
 use product_gym::errors::RecordRef;
@@ -8,9 +8,11 @@ use product_gym::movement::Seeds;
 use product_gym::proposal::{Outdated, Proposal, RoutineProposal, WorkoutProposal};
 use product_gym::routine::Routine;
 use product_gym::time::EpochMillis;
+use sync_core::id::RecordId;
 use sync_core::record::{Born, Register};
 use sync_core::row::Row;
 use sync_core::stamp::Stamp;
+use sync_replica::model::references::RecordName;
 use sync_replica::queries::arguments::{ScopeNames, ScopePart};
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::records::RecordsQuery;
@@ -30,6 +32,8 @@ pub struct HeldProposals {
     catalogue: Catalogue,
     // The routines as the account last answered them, before anything this phone has still to send.
     confirmed: BTreeMap<RoutineId, Routine>,
+    // When the account took each proposal, by its own clock.
+    taken: BTreeMap<RecordName, EpochMillis>,
     is_signed_out: bool,
     now: EpochMillis,
 }
@@ -47,7 +51,13 @@ impl HeldProposals {
         let gym = HeldGym::read(store)?;
         let former_names = FormerNames::read(store)?;
 
-        let names = gym.stored().names(GymScope::ROUTINE);
+        let types = [
+            GymScope::ROUTINE,
+            GymScope::ROUTINE_PROPOSAL,
+            GymScope::WORKOUT_PROPOSAL,
+        ];
+        let names = types.into_iter().flat_map(|name| gym.stored().names(name));
+        let names: BTreeSet<RecordName> = names.collect();
         let named = ScopeNames::new(GymScope::new()?.scope().clone(), names.clone());
         let records = store.read(&RecordsQuery::new(ScopePart::Named(named)))?;
         let rows = names.iter().filter_map(|name| records.row(name));
@@ -70,6 +80,7 @@ impl HeldProposals {
             gym,
             catalogue,
             confirmed: BTreeMap::new(),
+            taken: BTreeMap::new(),
             is_signed_out,
             now,
         })
@@ -77,8 +88,16 @@ impl HeldProposals {
 
     pub fn with_confirmed(self, rows: &[&Row]) -> Result<HeldProposals, Unreadable> {
         let mut confirmed = BTreeMap::new();
+        let mut taken = BTreeMap::new();
         for row in rows {
             let record = row.record();
+            let type_name = row.type_decl().name();
+            if type_name != GymScope::ROUTINE {
+                let name = RecordName::new(type_name, row.id().clone());
+                taken.insert(name, EpochMillis::new(row.rc().get()));
+                continue;
+            }
+
             let is_alive = record.lattices().life().is_some_and(|life| life.is_alive());
             let Some(id) = row.id().text().filter(|_| is_alive) else {
                 continue;
@@ -89,7 +108,11 @@ impl HeldProposals {
             confirmed.insert(routine.id().clone(), routine);
         }
 
-        Ok(HeldProposals { confirmed, ..self })
+        Ok(HeldProposals {
+            confirmed,
+            taken,
+            ..self
+        })
     }
 
     pub fn draft(&self, decision: &Decision) -> Result<Option<Draft>, DraftError> {
@@ -145,6 +168,30 @@ impl HeldProposals {
         let record = self.gym.stored().record(proposal.type_name(), proposal.text())?;
 
         record.lattices().born().copied().map(Born::stamp)
+    }
+
+    // When it was made, as a person is told it. None until the account has it, for the phone's clock may be wrong.
+    pub fn made_at(&self, proposal: &ProposalName) -> Option<EpochMillis> {
+        let name = RecordName::new(proposal.type_name(), RecordId::named(proposal.text()));
+
+        self.taken.get(&name).copied()
+    }
+
+    // When the last finished workout of each routine began, also of one that is gone since.
+    pub fn last_done(&self) -> Result<BTreeMap<RoutineId, EpochMillis>, Unreadable> {
+        let log = HeldLog::shown(&self.gym, self.now)?;
+
+        let mut last_done: BTreeMap<RoutineId, EpochMillis> = BTreeMap::new();
+        for noted in log.workouts() {
+            let workout = noted.workout();
+            let Some(routine) = workout.history_routine().filter(|_| !workout.is_open()) else {
+                continue;
+            };
+
+            let latest = last_done.entry(routine.clone()).or_insert(workout.started_at());
+            *latest = workout.started_at().max(*latest);
+        }
+        Ok(last_done)
     }
 
     fn routine_proposal(
@@ -269,7 +316,7 @@ mod tests {
     use sync_core::declarations::registry::Registry;
     use sync_core::id::ReplicaId;
     use sync_core::json::Json;
-    use sync_replica::model::confirmed_row::ConfirmedRow;
+    use sync_replica::model::confirmed_row::{ConfirmedRow, Kept};
     use sync_replica::queue::value::Queue;
     use sync_replica::store::key::{Handle, RowSet};
     use sync_replica::views::view::{View, ViewKind, ViewPart, ViewSource};
@@ -311,6 +358,13 @@ mod tests {
             let replica = ReplicaId::new(&format!("rp_{}", "0".repeat(32))).unwrap();
             let row_set = RowSet::new(Handle::new(&replica), gym.scope().clone(), 1);
             ConfirmedRow::new(row_set, &self.0, &Json::parse(row.as_bytes()).unwrap()).unwrap()
+        }
+
+        fn taken(row: &ConfirmedRow) -> &Row {
+            match row.kept() {
+                Kept::Read(row) => row,
+                Kept::Unread { .. } => panic!("it is written as it is read"),
+            }
         }
 
         fn routine(&self, name: &str, second: u32, more: &[(&str, &str, u32)]) -> ConfirmedRow {
@@ -607,5 +661,62 @@ mod tests {
 
         let gone = workout_proposal("proposal4");
         assert_eq!(decided(&held, &gone, Verdict::Apply), Ok(false));
+    }
+    #[test]
+    fn a_proposal_says_when_the_account_took_it_and_a_removal_when_its_routine_was_last_done() {
+        let records = Records::new();
+        let done = |id: &str, routine: &str, started: &str, more: &[(&str, &str, u32)]| {
+            let routine = format!(r#""{routine}""#);
+            let mut fields = vec![
+                ("historyRoutineId", routine.as_str(), 1),
+                ("startedAt", started, 1),
+            ];
+            fields.extend(more);
+            records.workout(id, 1, &fields)
+        };
+        let finished = [("finishedAt", "8000", 1)];
+        let removal = [("intent", r#""remove""#, 1), ("changes", "[]", 1)];
+        let rows = [
+            records.proposal("proposal1", "routine1", &[]),
+            records.proposal("proposal2", "routine1", &removal),
+            records.proposal("proposal3", "routine3", &removal),
+            records.workout_proposal("proposal4", "workout3", &[]),
+            done("workout1", "routine1", "3000", &finished),
+            done("workout2", "routine1", "2000", &finished),
+            done("workout3", "routine1", "5000", &[]),
+            done("workout4", "routine2", "6000", &finished),
+        ];
+        let told =
+            |held: &HeldProposals, is_whole: bool| -> Vec<(String, Option<u64>, Option<u64>)> {
+                let board = ProposalBoard::shown(held, is_whole).unwrap();
+                let cards = board.all().iter().map(|card| {
+                    let made_at = card.made_at().map(EpochMillis::millis);
+                    let last_done_at = card.last_done_at().map(EpochMillis::millis);
+                    (card.name().text().to_owned(), made_at, last_done_at)
+                });
+                cards.collect()
+            };
+        let line = |id: &str, made_at: Option<u64>, last_done_at: Option<u64>| {
+            (id.to_owned(), made_at, last_done_at)
+        };
+
+        let unsent = records.held(&rows, true);
+        let expected = [
+            line("proposal4", None, None),
+            line("proposal3", None, None),
+            line("proposal2", None, Some(3000)),
+            line("proposal1", None, None),
+        ];
+        assert_eq!(told(&unsent, true), expected);
+
+        let taken: Vec<&Row> = [&rows[1], &rows[3]].map(Records::taken).to_vec();
+        let sent = records.held(&rows, false).with_confirmed(&taken).unwrap();
+        let expected = [
+            line("proposal4", Some(1000), None),
+            line("proposal3", None, None),
+            line("proposal2", Some(1000), None),
+            line("proposal1", None, None),
+        ];
+        assert_eq!(told(&sent, false), expected);
     }
 }

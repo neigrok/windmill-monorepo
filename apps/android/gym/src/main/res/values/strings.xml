@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="a_connected_tool">A connected tool</string>
     <string name="a_removal">a removal</string>
     <string name="add">Add</string>
+    <string name="add_a_note">Add a note</string>
     <string name="add_movement">Add movement</string>
     <string name="add_set">Add set</string>
     <string name="added_to_plan">Added</string>
+    <string name="agents_read_notes">Any agent you connect to Gym can read these too.</string>
     <string name="all_movements">All movements</string>
     <string name="all_there_is">All</string>
     <string name="already_added">Already added</string>
+    <string name="already_answered_not_applied">This suggestion was already answered. Not applied.</string>
     <string name="answer_cut_short">Cut short. Ask Coach to go on.</string>
     <string name="answer_declined">Coach declined to answer this.</string>
     <string name="answer_failed">Coach couldn’t finish. Ask again.</string>
@@ -15,6 +19,9 @@
     <string name="answer_stopped">Stopped.</string>
     <string name="answering">Answering</string>
     <string name="answering_elsewhere">Answering on another device</string>
+    <string name="applied_removal">Applied · %1$s · routine removed</string>
+    <string name="applied_what">Applied · %1$s</string>
+    <string name="apply">Apply</string>
     <string name="barbell">Barbell</string>
     <string name="best_in_twelve_weeks">Best in 12 weeks: %1$s, from %2$s.</string>
     <string name="bodyweight">Bodyweight</string>
@@ -27,6 +34,8 @@
     <string name="change_already_exists">This change already exists.</string>
     <string name="change_not_accepted">Gym could not accept this change. Try again.</string>
     <string name="changed_elsewhere">This changed elsewhere. Review the latest version.</string>
+    <string name="changed_in_proposal">Changed</string>
+    <string name="changed_since_not_applied">%1$s changed after this suggestion. Not applied.</string>
     <string name="chart_window">Window</string>
     <string name="check_current_set">The workout changed. Check the current set.</string>
     <string name="check_load_and_reps">Check the weight and reps before logging.</string>
@@ -91,6 +100,8 @@
     </plurals>
     <string name="default_in_a_row">default</string>
     <string name="default_rest">Default</string>
+    <string name="delete_coach_note">Delete note</string>
+    <string name="delete_coach_note_question">Delete this note?</string>
     <string name="delete_conversation">Delete conversation</string>
     <string name="delete_conversation_question">Delete this conversation?</string>
     <string name="delete_routine">Delete routine</string>
@@ -137,6 +148,8 @@
     <string name="flip_the_sign">Flip the sign</string>
     <string name="four_reps_short">four short</string>
     <string name="free_workout">Free workout</string>
+    <string name="from_a_connected_tool">From a connected tool</string>
+    <string name="from_whom">From %1$s</string>
     <string name="gym_not_read">Gym could not be read from this phone</string>
     <string name="gym_not_read_on_device">Gym could not be read from this device</string>
     <string name="gym_not_saved">Gym could not save this change. Try again.</string>
@@ -160,6 +173,7 @@
     <string name="kg_total">kg total</string>
     <string name="kilograms">%1$s kilograms</string>
     <string name="last_ninety_days">90 days</string>
+    <string name="last_done">Last done</string>
     <string name="last_time">Last time</string>
     <string name="last_time_in_a_row">last</string>
     <string name="last_time_was">Last time %1$s</string>
@@ -177,6 +191,7 @@
     </plurals>
     <string name="log_today">Today</string>
     <string name="log_yesterday">Yesterday</string>
+    <string name="logged_since">You logged %1$s since this suggestion. Nothing was applied.</string>
     <plurals name="long_workout">
         <item quantity="one">%1$sh %2$sm</item>
         <item quantity="other">%1$sh %2$sm</item>
@@ -187,6 +202,10 @@
     <string name="max">Max</string>
     <string name="max_in_a_row">max</string>
     <string name="max_reps">Max reps</string>
+    <plurals name="more_changes">
+        <item quantity="one">%1$s more change</item>
+        <item quantity="other">%1$s more changes</item>
+    </plurals>
     <string name="more_reps">More reps</string>
     <string name="more_sets">More sets</string>
     <plurals name="most_movements">
@@ -197,6 +216,7 @@
     <string name="move_up">Move up</string>
     <string name="moved_in_plan">Moved</string>
     <string name="movement_already_logged">That movement already has a logged set.</string>
+    <string name="movement_logged_since">You logged a movement since this suggestion. Nothing was applied.</string>
     <string name="movement_logged_stays">A movement with a logged set stays in this workout.</string>
     <string name="movement_name">Name</string>
     <string name="movement_no_longer_available">This movement is no longer available.</string>
@@ -212,7 +232,12 @@
     <string name="new_movement">New movement</string>
     <string name="new_routine">New routine</string>
     <string name="next_movement">Next movement</string>
+    <string name="next_time">next time</string>
     <string name="no_app_opens_link">No app here opens this link.</string>
+    <plurals name="no_change_in">
+        <item quantity="one">No change: %1$s movement</item>
+        <item quantity="other">No change: %1$s movements</item>
+    </plurals>
     <string name="no_conversations_yet">No conversations yet</string>
     <string name="no_estimate_in_window">No eligible estimate in this window.</string>
     <string name="no_finished_workouts_yet">No finished workouts yet</string>
@@ -221,18 +246,25 @@
     <string name="no_movement_by_that_name">No movement by that name.</string>
     <string name="no_routines_yet">No routines yet</string>
     <string name="no_sets_in_workout">No sets in this workout.</string>
+    <string name="no_target">None</string>
     <string name="no_weigh_in_between">no weigh-in · %1$s – %2$s</string>
     <string name="no_weigh_in_lately">no weigh-in in the last 90 days</string>
     <string name="no_weigh_ins_yet">No weigh-ins yet</string>
     <string name="no_workout_between">no workout · %1$s – %2$s</string>
     <string name="no_workouts_yet">No workouts yet</string>
+    <string name="not_applied">Not applied.</string>
     <string name="not_in_plan">not in plan</string>
     <string name="not_started">Not started</string>
     <string name="note">Note</string>
+    <string name="note_is_gone">That note is no longer here.</string>
+    <string name="note_on_goal">What I am training for</string>
+    <string name="note_on_manner">How I want to be talked to</string>
     <string name="note_too_long">This note is too long. Shorten it to save.</string>
+    <string name="notes">Notes</string>
     <string name="nothing_logged">Nothing logged</string>
     <string name="nothing_logged_yet">Nothing logged yet</string>
     <string name="notification_off">Notification off</string>
+    <string name="now_in_workout">now</string>
     <string name="of_this_workout">%1$s · this workout</string>
     <string name="one">One</string>
     <string name="one_dumbbell">One dumbbell</string>
@@ -247,6 +279,7 @@
     <string name="open_workout">Open workout</string>
     <string name="other_equipment">Other</string>
     <string name="out_of_date">Out of date</string>
+    <string name="out_of_date_not_applied">This suggestion is out of date. Not applied.</string>
     <string name="over_plan">+%1$s over plan</string>
     <string name="past_best">Past %1$s from %2$s</string>
     <string name="past_workouts_stay">Your past %1$s workouts stay in the log.</string>
@@ -254,12 +287,17 @@
     <string name="photo">Photo</string>
     <string name="photo_unavailable">Photo unavailable</string>
     <string name="pick_movement_in_app">Pick a movement in the app.</string>
+    <string name="place_in_order">Order</string>
     <string name="plan_of">plan %1$s</string>
     <string name="planned_as">Planned %1$s</string>
+    <string name="proposal">Proposal</string>
     <string name="proposal_already_answered">This proposal has already been answered.</string>
     <string name="proposal_applied">Applied</string>
+    <string name="proposal_gone">That proposal is gone</string>
+    <string name="proposal_is_gone">That proposal is gone.</string>
     <string name="proposal_out_of_date">This suggestion is out of date. Nothing was applied.</string>
     <string name="proposal_rejected">Rejected</string>
+    <string name="proposal_was_replaced">A newer suggestion replaced this one. Nothing was applied.</string>
     <string name="proposed_routine_change">Wrote a proposal for one of your routines</string>
     <string name="proposed_routine_removal">Wrote a proposal to remove a routine</string>
     <string name="proposed_workout_change">Wrote a change to this workout</string>
@@ -281,10 +319,17 @@
     <string name="read_your_workouts">Read your workouts</string>
     <string name="receipt_done">Done</string>
     <string name="records">Records</string>
+    <string name="reject">Reject</string>
+    <string name="rejected_what">Rejected · %1$s</string>
+    <string name="remove">Remove</string>
+    <string name="remove_a_routine">Remove a routine</string>
     <string name="remove_from_workout">Remove from workout</string>
     <string name="remove_movement">Remove movement</string>
     <string name="remove_question">Remove %1$s?</string>
+    <string name="remove_routine">Remove routine</string>
     <string name="removed_from_plan">Removed</string>
+    <string name="renamed_in_proposal">Renamed</string>
+    <string name="replaced_not_applied">A newer suggestion replaced this one. Not applied.</string>
     <string name="report_answer">Report answer</string>
     <string name="report_needs_a_connection">Reporting needs a connection.</string>
     <string name="report_this_answer">Report this answer</string>
@@ -297,10 +342,14 @@
     </plurals>
     <string name="rest">Rest</string>
     <string name="rest_changed">Rest %1$s → %2$s</string>
+    <string name="rest_in_minutes">%1$s min</string>
+    <string name="rest_in_seconds">%1$s s</string>
     <string name="rest_of">rest %1$s</string>
     <string name="rest_target">Rest target %1$s</string>
+    <string name="review">Review</string>
     <string name="room_for">There is room for %1$s. Remove one before adding another.</string>
     <string name="routine">Routine</string>
+    <string name="routine_changed_after">%1$s changed after this suggestion. Nothing was applied.</string>
     <string name="routine_changed_since">%1$s changed since you started.</string>
     <string name="routine_created">Routine created</string>
     <string name="routine_gone">That routine is no longer in your program</string>
@@ -343,18 +392,29 @@
         <item quantity="other">%1$sm</item>
     </plurals>
     <string name="show">Show</string>
+    <string name="show_less">Show less</string>
     <string name="show_on_lock_screen_question">Show this workout on the lock screen?</string>
     <string name="since_last_set">Since last set</string>
+    <string name="spoken_change">%1$s, %2$s to %3$s</string>
     <string name="start">Start</string>
     <string name="start_named">Start %1$s</string>
     <string name="start_workout">Start workout</string>
     <string name="stopped">Stopped</string>
+    <plurals name="suggested_changes">
+        <item quantity="one">%1$s suggested change</item>
+        <item quantity="other">%1$s suggested changes</item>
+    </plurals>
+    <string name="suggested_this">%1$s suggested this. Your past %2$s workouts stay in the log.</string>
     <string name="swap_movement">Swap movement</string>
     <string name="swap_named">Swap %1$s</string>
+    <string name="target">Target</string>
+    <string name="target_at_load">%1$s × %2$s at %3$s</string>
     <string name="targets">Targets</string>
+    <string name="ten_notes_of_ten">10 of 10 notes. Delete one to add another.</string>
     <string name="the_log">The log</string>
     <string name="the_six">The six</string>
     <string name="this_workout">This workout</string>
+    <string name="this_workout_in_sentence">this workout</string>
     <string name="three_reps_short">three short</string>
     <string name="time_with_target">%1$s, target %2$s</string>
     <string name="today_in_a_row">today</string>
@@ -385,6 +445,8 @@
     <string name="workout">Workout</string>
     <string name="workout_already_finished">This workout has already finished.</string>
     <string name="workout_changed_elsewhere">This workout changed elsewhere. Review the latest version.</string>
+    <string name="workout_changed_since">This workout changed after this suggestion. Nothing was applied.</string>
+    <string name="workout_has_finished">This workout has finished. Nothing was applied.</string>
     <string name="workout_more">More</string>
     <string name="workout_no_longer_here">This workout is no longer here</string>
     <string name="workout_no_longer_open">This workout is no longer open</string>

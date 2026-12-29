@@ -3,7 +3,9 @@ package works.windmill.gym.routines
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -33,7 +35,7 @@ import works.windmill.design.theme.Space
 import works.windmill.gym.R
 
 // Every routine there is. A tap opens one, a finger held on it opens its menu, and a swipe to the left asks whether to
-// delete it. Without `onStart` there is no workout to start. Where none has come yet, nothing is said.
+// delete it. Rows that wait on the person stand `above`. Without `onStart` there is no workout to start. Where none has come yet, nothing is said.
 @Composable
 fun RoutineList(
     program: Program,
@@ -41,12 +43,13 @@ fun RoutineList(
     onDelete: (Routine) -> Unit,
     modifier: Modifier = Modifier,
     onStart: ((Routine) -> Unit)? = null,
+    above: List<@Composable () -> Unit> = emptyList(),
 ) {
     val routines = program.routines
     val scroll = rememberLazyListState()
     var held by rememberSaveable { mutableStateOf<String?>(null) }
 
-    if (routines.isEmpty() && program.isWhole) {
+    if (routines.isEmpty() && above.isEmpty() && program.isWhole) {
         Box(modifier.fillMaxSize(), Alignment.Center) {
             StatePage(Design.drawable.list_alt, stringResource(R.string.no_routines_yet))
         }
@@ -59,6 +62,9 @@ fun RoutineList(
         contentPadding = PaddingValues(Space.side, Space.close, Space.side, Space.side),
         verticalArrangement = Arrangement.spacedBy(RowGap),
     ) {
+        items(above.size) { above[it]() }
+        if (above.isNotEmpty()) item { Spacer(Modifier.height(Space.line)) }
+
         itemsIndexed(routines, key = { _, routine -> routine.id }) { at, routine ->
             val place = RowPlace.at(at, routines.size)
 
