@@ -229,8 +229,8 @@ mod tests {
 
     #[test]
     fn a_routine_s_history_is_its_latest_finished_workouts_and_untold_until_the_log_is_whole() {
-        let big_day = RoutineId::new("big-day").unwrap();
-        let small_day = RoutineId::new("small-day").unwrap();
+        let big_day = RoutineId::new("routine1").unwrap();
+        let small_day = RoutineId::new("routine2").unwrap();
         let began = |id: &str, at: u64, routine: &RoutineId| {
             Workout::new(WorkoutId::new(id).unwrap(), EpochMillis::new(at))
                 .with_routine(None, Some(routine.clone()))

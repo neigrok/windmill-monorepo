@@ -64,11 +64,13 @@ class DriverTest {
             driver.start()
             driver.hear(Heard.InFront)
 
+            // The answer that was lost is told of as well, before a page has come.
+            var words: String? = null
             withTimeout(30_000) {
-                while (told.receive() != LaneName.JOURNAL) continue
+                while (words != "Big task") {
+                    if (told.receive() == LaneName.JOURNAL) words = StoredJournal(second).read()?.words(LocalDate.parse("2026-01-01"))
+                }
             }
-            val journal = checkNotNull(StoredJournal(second).read())
-            assertEquals("Big task", journal.words(LocalDate.parse("2026-01-01")))
         }
     }
 
