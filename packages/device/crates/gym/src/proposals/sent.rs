@@ -222,6 +222,7 @@ mod tests {
             ("gym.finish".to_owned(), args("big-task")),
             ("gym.dismissProposal".to_owned(), args("small-task")),
             ("gym.applyWorkoutProposal".to_owned(), args("big-task")),
+            ("gym.dismissWorkoutProposal".to_owned(), args("small-task")),
         ];
         let sent = SentDecisions::new(&queued, &refusals);
 
@@ -230,11 +231,13 @@ mod tests {
                 sent.find(&routine("big-task")),
                 sent.find(&routine("small-task")),
                 sent.find(&workout("big-task")),
+                sent.find(&workout("small-task")),
             ],
             [
                 not_applied(NotApplied::Settled),
                 Some(SentDecision::Unanswered(Verdict::Dismiss)),
                 Some(SentDecision::Unanswered(Verdict::Apply)),
+                Some(SentDecision::Unanswered(Verdict::Dismiss)),
             ]
         );
     }

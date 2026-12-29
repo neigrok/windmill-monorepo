@@ -4,11 +4,13 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 
 use device_account::ai_answers::AiFeature;
+use device_ai::doors::DoorFault;
 use device_ai::passes::{PassNumber, PassSeat};
+use device_ai::refusals::PassRefusal;
 use device_app::account::Progress;
 use device_app::coach_turn::{CoachAsk, CoachTurn, TurnNext};
 use device_app::device::{Device, DeviceStart};
-use device_app::report::Cause;
+use device_app::report::{CallName, Cause, Report};
 use device_app::service_line::SentCall;
 use device_app::turn::Lane;
 use device_coach::end::TurnOver;
@@ -178,8 +180,8 @@ fn a_change_of_account_ends_the_turn_before_it_goes_on() {
     assert_eq!(process.product.held().told(), r#"interrupted "One ""#);
     assert!(!process.product.held().has_mark());
 
-    // What still comes of the answer is not listened to, and nobody goes on for the one who is leaving.
-    assert!(wire::hear(&turn, &rest[0]).0);
+    // The first byte that still comes of the answer is not listened to, and nobody goes on for the one who is leaving.
+    assert!(turn.hear_bytes(&rest[0][..1]).0);
     assert!(matches!(
         turn.next().0,
         TurnNext::Over(TurnOver::Recorded(_))
@@ -255,6 +257,40 @@ fn a_question_goes_back_to_its_field_once_coach_is_turned_off() {
     run(&turn, &process.life);
     assert_eq!(process.product.held().told(), "draft");
     assert_eq!(process.life.ledger(), ["sweep"]);
+}
+
+#[test]
+fn the_next_question_waits_until_the_pictures_that_nothing_names_are_let_go_of() {
+    let folder = Folder::new("sweeps");
+    let process = Process::new(&folder);
+    let left = process.take_up().unwrap();
+
+    left.step();
+    assert_eq!(left.over(), None);
+    assert!(process.ask().is_none());
+
+    left.step();
+    assert_eq!(left.over(), Some(TurnOver::Gone));
+    assert_eq!(process.life.ledger(), ["sweep"]);
+    assert!(process.ask().is_some());
+}
+
+#[test]
+fn a_pass_that_is_refused_through_a_fault_of_ours_is_reported_and_any_other_refusal_is_not() {
+    let told = [PassRefusal::InvalidRequest, PassRefusal::RateLimited].map(|refusal| {
+        let folder = Folder::new(refusal.code());
+        let process = Process::new(&folder);
+        run(&process.take_up().unwrap(), &process.life);
+        let turn = process.ask().unwrap();
+        while let TurnNext::Steps = turn.next().0 {
+            turn.step();
+        }
+
+        turn.hear_pass(Err(DoorFault::Refused(refusal))).reports().to_vec()
+    });
+
+    let fault = Report::new(CallName::new("coach.hear_pass"), Cause::word("ai-pass"));
+    assert_eq!(told, [vec![fault], vec![]]);
 }
 
 #[test]
