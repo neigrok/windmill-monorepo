@@ -176,8 +176,9 @@ fn the_time_it_takes_to_tell_what_is_unsent_beside_three_hundred_workouts_is_tol
     }
 
     for waiting in [0, 1, 300] {
-        let gone = phone.device.hear(Lane::Gym, Heard::NetworkGone);
-        phone.follow(gone);
+        phone.down = None;
+        phone.comes_to_the_front();
+        phone.down = Some(Lane::Gym);
         for _ in 0..waiting {
             trains_long(&mut phone);
         }
@@ -189,8 +190,5 @@ fn the_time_it_takes_to_tell_what_is_unsent_beside_three_hundred_workouts_is_tol
             let marked = unsent.iter().filter(|is_unsent| **is_unsent).count();
             println!("{waiting} wait, {marked} marked: the log and its marks in {told:?}");
         }
-
-        let back = phone.device.hear(Lane::Gym, Heard::NetworkBack);
-        phone.follow(back);
     }
 }

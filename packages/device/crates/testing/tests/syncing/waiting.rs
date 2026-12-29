@@ -228,7 +228,14 @@ fn what_a_person_writes_is_held_back_only_while_something_keeps_it_from_the_serv
     assert!(is_held_back(&phone));
     assert_eq!(phone.changes() - before, 1);
 
-    // The next is refused, and the one after it taken.
+    // The next is answered that the service serves nobody now, and the one after it is taken.
+    while !phone.is_asking() {
+        phone.run(1);
+    }
+    while phone.is_asking() {
+        phone.run(1);
+    }
+    assert!(is_held_back(&phone));
     phone.run(60 * 1_000);
     assert!(!is_held_back(&phone));
 }
