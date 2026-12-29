@@ -8,6 +8,20 @@
     <string name="add_to_your_account">Add to your account?</string>
     <string name="add_work">Add</string>
     <string name="address_unfinished">That address looks unfinished. Check the ending.</string>
+    <string name="ai_choice_not_saved">Your choice couldn’t be saved. Try again.</string>
+    <string name="ai_choice_only_here">Your account couldn’t save your choice for %1$s. It counts only on this phone.</string>
+    <string name="ai_coach">Coach</string>
+    <string name="ai_coach_shares">Chats, photos, roadmap, log, notes</string>
+    <string name="ai_coach_shares_asked">Chats and photos, with the roadmap, log or notes they’re about</string>
+    <string name="ai_echoes">Echoes</string>
+    <string name="ai_echoes_off_refused">Your account couldn’t save your choice for echoes. They may still be on there. Try again later.</string>
+    <string name="ai_echoes_on_refused">Your account couldn’t save your choice for echoes. They may still be off there. Try again later.</string>
+    <string name="ai_echoes_shares">Journal pages, after you save</string>
+    <string name="ai_not_now">Not now</string>
+    <string name="ai_off">Off</string>
+    <string name="ai_services">AI services</string>
+    <string name="ai_talk">Talk</string>
+    <string name="ai_talk_shares">Your voice, as you speak</string>
     <string name="all_stays_in_account">Your work stays in your account and leaves this phone.</string>
     <string name="appearance">Appearance</string>
     <string name="backed_up">Backed up</string>
@@ -103,6 +117,7 @@
     <string name="known_roadmaps">roadmaps</string>
     <string name="known_training">training</string>
     <string name="leave_broken">Not now</string>
+    <string name="leave_off">Leave off</string>
     <string name="light">Light</string>
     <string name="list_of_last">%1$s and %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -114,6 +129,7 @@
     <string name="next">Next</string>
     <string name="not_backed_up_yet">Not backed up yet</string>
     <string name="not_signed_in">Not signed in</string>
+    <string name="nothing_opens_policy">No app here opens this link.</string>
     <string name="only_on_this_phone">Only on this phone</string>
     <string name="opening_once_ready">Opening %1$s as soon as it’s ready.</string>
     <string name="page_of_four">Page %1$s of 4</string>
@@ -123,6 +139,7 @@
     </plurals>
     <string name="pick_up">Pick up where you left off</string>
     <string name="pick_up_words">Your pages and log come back to this phone.</string>
+    <string name="privacy_policy">Privacy policy</string>
     <string name="resend_code">Resend code</string>
     <string name="resend_code_in">Resend code in %1$s</string>
     <string name="roadmap">Roadmap</string>
@@ -147,6 +164,10 @@
     <string name="system">System</string>
     <string name="three_ways">Three ways to grow.</string>
     <string name="three_ways_words">A skill tree, a journal and a workout log under one roof. You can start without an account.</string>
+    <string name="turn_on">Turn on</string>
+    <string name="turn_on_coach">Turn on Coach?</string>
+    <string name="turn_on_echoes">Turn on echoes?</string>
+    <string name="turn_on_talk">Turn on Talk?</string>
     <plurals name="unsent_at_sign_out">
         <item quantity="one">%1$s change hasn’t been confirmed by your account yet. Keep it on this phone until you sign in again, or discard it from this phone.</item>
         <item quantity="other">%1$s changes haven’t been confirmed by your account yet. Keep them on this phone until you sign in again, or discard them from this phone.</item>
@@ -164,5 +185,6 @@
         <item quantity="one">%1$s of %2$s workout</item>
         <item quantity="other">%1$s of %2$s workouts</item>
     </plurals>
+    <string name="works_with_ai_service">It works with an AI service we use. Everything else works without it.</string>
     <string name="you">You</string>
 </resources>

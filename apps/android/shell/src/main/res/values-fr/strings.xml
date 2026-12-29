@@ -8,6 +8,20 @@
     <string name="add_to_your_account">Ajouter à ton compte ?</string>
     <string name="add_work">Ajouter</string>
     <string name="address_unfinished">L’adresse a l’air incomplète. Vérifie la fin.</string>
+    <string name="ai_choice_not_saved">Ton choix n’a pas pu être enregistré. Réessaie.</string>
+    <string name="ai_choice_only_here">Ton compte n’a pas pu enregistrer ton choix pour %1$s. Il ne vaut que sur ce téléphone.</string>
+    <string name="ai_coach">Coach</string>
+    <string name="ai_coach_shares">Discussions, photos, parcours, carnet, notes</string>
+    <string name="ai_coach_shares_asked">Discussions et photos, avec le parcours, le carnet ou les notes dont elles parlent</string>
+    <string name="ai_echoes">Échos</string>
+    <string name="ai_echoes_off_refused">Ton compte n’a pas pu enregistrer ton choix pour les échos. Ils y sont peut-être encore activés. Réessaie plus tard.</string>
+    <string name="ai_echoes_on_refused">Ton compte n’a pas pu enregistrer ton choix pour les échos. Ils y sont peut-être encore désactivés. Réessaie plus tard.</string>
+    <string name="ai_echoes_shares">Pages du journal, après l’enregistrement</string>
+    <string name="ai_not_now">Pas maintenant</string>
+    <string name="ai_off">Désactivé</string>
+    <string name="ai_services">Services d’IA</string>
+    <string name="ai_talk">Talk</string>
+    <string name="ai_talk_shares">Ta voix, pendant que tu parles</string>
     <string name="all_stays_in_account">Tout reste dans ton compte et s’en va seulement de ce téléphone.</string>
     <string name="appearance">Apparence</string>
     <string name="backed_up">Sauvegardé</string>
@@ -113,6 +127,7 @@
     <string name="known_roadmaps">des parcours</string>
     <string name="known_training">des données d’entraînement</string>
     <string name="leave_broken">Pas maintenant</string>
+    <string name="leave_off">Laisser désactivé</string>
     <string name="light">Clair</string>
     <string name="list_of_last">%1$s et %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -124,6 +139,7 @@
     <string name="next">Suivant</string>
     <string name="not_backed_up_yet">Pas encore sauvegardé</string>
     <string name="not_signed_in">Pas de compte connecté</string>
+    <string name="nothing_opens_policy">Aucune app ici n’ouvre ce lien.</string>
     <string name="only_on_this_phone">Uniquement sur ce téléphone</string>
     <string name="opening_once_ready">Ouverture de %1$s dès que ce sera prêt.</string>
     <string name="page_of_four">Page %1$s sur 4</string>
@@ -134,6 +150,7 @@
     </plurals>
     <string name="pick_up">Reprends là où tu en étais</string>
     <string name="pick_up_words">Tes pages et ton carnet reviennent sur ce téléphone.</string>
+    <string name="privacy_policy">Politique de confidentialité</string>
     <string name="resend_code">Renvoyer le code</string>
     <string name="resend_code_in">Renvoyer le code dans %1$s</string>
     <string name="roadmap">Parcours</string>
@@ -158,6 +175,10 @@
     <string name="system">Système</string>
     <string name="three_ways">Trois façons de grandir.</string>
     <string name="three_ways_words">Un arbre de compétences, un journal et un carnet d’entraînement sous un même toit. Tu peux commencer sans compte.</string>
+    <string name="turn_on">Activer</string>
+    <string name="turn_on_coach">Activer Coach ?</string>
+    <string name="turn_on_echoes">Activer les échos ?</string>
+    <string name="turn_on_talk">Activer Talk ?</string>
     <plurals name="unsent_at_sign_out">
         <item quantity="one">%1$s modification n’a pas encore été confirmée par ton compte. Garde-la sur ce téléphone jusqu’à ta prochaine connexion, ou supprime-la de ce téléphone.</item>
         <item quantity="many">%1$s de modifications n’ont pas encore été confirmées par ton compte. Garde-les sur ce téléphone jusqu’à ta prochaine connexion, ou supprime-les de ce téléphone.</item>
@@ -176,5 +197,6 @@
         <item quantity="many">%1$s sur %2$s de séances</item>
         <item quantity="other">%1$s sur %2$s séances</item>
     </plurals>
+    <string name="works_with_ai_service">Cela fonctionne avec un service d’IA que nous utilisons. Tout le reste fonctionne sans.</string>
     <string name="you">Profil</string>
 </resources>

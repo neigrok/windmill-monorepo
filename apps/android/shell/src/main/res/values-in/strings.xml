@@ -8,6 +8,20 @@
     <string name="add_to_your_account">Tambahkan ke akunmu?</string>
     <string name="add_work">Tambah</string>
     <string name="address_unfinished">Alamatnya sepertinya belum lengkap. Cek lagi bagian akhirnya.</string>
+    <string name="ai_choice_not_saved">Pilihanmu tidak bisa disimpan. Coba lagi.</string>
+    <string name="ai_choice_only_here">Pilihanmu untuk %1$s tidak bisa disimpan di akunmu. Pilihan ini hanya berlaku di ponsel ini.</string>
+    <string name="ai_coach">Coach</string>
+    <string name="ai_coach_shares">Obrolan, foto, roadmap, log, catatan</string>
+    <string name="ai_coach_shares_asked">Obrolan dan foto, beserta roadmap, log, atau catatan yang dibahas</string>
+    <string name="ai_echoes">Gema</string>
+    <string name="ai_echoes_off_refused">Pilihanmu untuk gema tidak bisa disimpan di akunmu. Di sana gema mungkin masih menyala. Coba lagi nanti.</string>
+    <string name="ai_echoes_on_refused">Pilihanmu untuk gema tidak bisa disimpan di akunmu. Di sana gema mungkin masih mati. Coba lagi nanti.</string>
+    <string name="ai_echoes_shares">Halaman jurnal, setelah kamu menyimpan</string>
+    <string name="ai_not_now">Jangan sekarang</string>
+    <string name="ai_off">Mati</string>
+    <string name="ai_services">Layanan AI</string>
+    <string name="ai_talk">Talk</string>
+    <string name="ai_talk_shares">Suaramu, saat kamu berbicara</string>
     <string name="all_stays_in_account">Semua punyamu tetap ada di akunmu, cuma hilang dari ponsel ini.</string>
     <string name="appearance">Tampilan</string>
     <string name="backed_up">Dicadangkan</string>
@@ -93,6 +107,7 @@
     <string name="known_roadmaps">roadmap</string>
     <string name="known_training">data latihan</string>
     <string name="leave_broken">Jangan sekarang</string>
+    <string name="leave_off">Biarkan mati</string>
     <string name="light">Terang</string>
     <string name="list_of_last">%1$s dan %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -104,6 +119,7 @@
     <string name="next">Berikutnya</string>
     <string name="not_backed_up_yet">Belum dicadangkan</string>
     <string name="not_signed_in">Belum masuk</string>
+    <string name="nothing_opens_policy">Tidak ada aplikasi di sini yang membuka tautan ini.</string>
     <string name="only_on_this_phone">Hanya di ponsel ini</string>
     <string name="opening_once_ready">Membuka %1$s segera setelah siap.</string>
     <string name="page_of_four">Halaman %1$s dari 4</string>
@@ -112,6 +128,7 @@
     </plurals>
     <string name="pick_up">Lanjutkan dari terakhir kali</string>
     <string name="pick_up_words">Halaman dan log kamu kembali ke ponsel ini.</string>
+    <string name="privacy_policy">Kebijakan privasi</string>
     <string name="resend_code">Kirim ulang kode</string>
     <string name="resend_code_in">Kirim ulang kode dalam %1$s</string>
     <string name="roadmap">Roadmap</string>
@@ -136,6 +153,10 @@
     <string name="system">Sistem</string>
     <string name="three_ways">Tiga cara untuk bertumbuh.</string>
     <string name="three_ways_words">Pohon keterampilan, jurnal, dan log latihan di bawah satu atap. Kamu bisa mulai tanpa akun.</string>
+    <string name="turn_on">Nyalakan</string>
+    <string name="turn_on_coach">Nyalakan Coach?</string>
+    <string name="turn_on_echoes">Nyalakan gema?</string>
+    <string name="turn_on_talk">Nyalakan Talk?</string>
     <plurals name="unsent_at_sign_out">
         <item quantity="other">%1$s perubahan belum dikonfirmasi oleh akunmu. Simpan di ponsel ini sampai kamu masuk lagi, atau buang dari ponsel ini.</item>
     </plurals>
@@ -150,5 +171,6 @@
     <plurals name="workouts_back">
         <item quantity="other">%1$s dari %2$s latihan</item>
     </plurals>
+    <string name="works_with_ai_service">Fitur ini bekerja dengan layanan AI yang kami gunakan. Semua yang lain tetap berfungsi tanpanya.</string>
     <string name="you">Kamu</string>
 </resources>

@@ -8,6 +8,20 @@
     <string name="add_to_your_account">আপনার অ্যাকাউন্টে যোগ করবেন?</string>
     <string name="add_work">যোগ করুন</string>
     <string name="address_unfinished">ঠিকানাটা পুরো হয়নি মনে হচ্ছে। শেষটা একবার দেখে নিন।</string>
+    <string name="ai_choice_not_saved">আপনার বাছাই সেভ করা যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="ai_choice_only_here">%1$s-এর জন্য আপনার বাছাই অ্যাকাউন্টে সেভ করা যায়নি। এটি শুধু এই ফোনেই চলবে।</string>
+    <string name="ai_coach">Coach</string>
+    <string name="ai_coach_shares">চ্যাট, ছবি, রোডম্যাপ, লগ, নোট</string>
+    <string name="ai_coach_shares_asked">চ্যাট ও ছবি, আর সেগুলো যে রোডম্যাপ, লগ বা নোট নিয়ে</string>
+    <string name="ai_echoes">প্রতিধ্বনি</string>
+    <string name="ai_echoes_off_refused">প্রতিধ্বনির জন্য আপনার বাছাই অ্যাকাউন্টে সেভ করা যায়নি। সেখানে এটি এখনও চালু থাকতে পারে। পরে আবার চেষ্টা করুন।</string>
+    <string name="ai_echoes_on_refused">প্রতিধ্বনির জন্য আপনার বাছাই অ্যাকাউন্টে সেভ করা যায়নি। সেখানে এটি এখনও বন্ধ থাকতে পারে। পরে আবার চেষ্টা করুন।</string>
+    <string name="ai_echoes_shares">জার্নালের পাতা, সেভ করার পরে</string>
+    <string name="ai_not_now">এখন নয়</string>
+    <string name="ai_off">বন্ধ</string>
+    <string name="ai_services">এআই পরিষেবা</string>
+    <string name="ai_talk">Talk</string>
+    <string name="ai_talk_shares">আপনার কণ্ঠ, আপনি বলার সাথে সাথে</string>
     <string name="all_stays_in_account">আপনার সব কাজ আপনার অ্যাকাউন্টেই থাকবে, শুধু এই ফোন থেকে সরে যাবে।</string>
     <string name="appearance">চেহারা</string>
     <string name="backed_up">ব্যাকআপ হয়েছে</string>
@@ -103,6 +117,7 @@
     <string name="known_roadmaps">রোডম্যাপ</string>
     <string name="known_training">ট্রেনিংয়ের ডেটা</string>
     <string name="leave_broken">এখন নয়</string>
+    <string name="leave_off">বন্ধ রাখুন</string>
     <string name="light">লাইট</string>
     <string name="list_of_last">%1$s ও %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -114,6 +129,7 @@
     <string name="next">পরবর্তী</string>
     <string name="not_backed_up_yet">এখনো ব্যাকআপ হয়নি</string>
     <string name="not_signed_in">সাইন ইন করা নেই</string>
+    <string name="nothing_opens_policy">এখানে কোনো অ্যাপ এই লিংক খোলে না।</string>
     <string name="only_on_this_phone">শুধু এই ফোনে</string>
     <string name="opening_once_ready">প্রস্তুত হলেই %1$s খোলা হবে।</string>
     <string name="page_of_four">4টির মধ্যে %1$s নম্বর পাতা</string>
@@ -123,6 +139,7 @@
     </plurals>
     <string name="pick_up">যেখানে থেমেছিলেন, সেখান থেকে শুরু করুন</string>
     <string name="pick_up_words">আপনার পাতা আর লগ এই ফোনে ফিরে আসে।</string>
+    <string name="privacy_policy">গোপনীয়তা নীতি</string>
     <string name="resend_code">আবার কোড পাঠান</string>
     <string name="resend_code_in">%1$s পরে আবার কোড পাঠান</string>
     <string name="roadmap">রোডম্যাপ</string>
@@ -147,6 +164,10 @@
     <string name="system">সিস্টেম</string>
     <string name="three_ways">বেড়ে ওঠার তিনটি পথ।</string>
     <string name="three_ways_words">স্কিল ট্রি, জার্নাল আর ওয়ার্কআউট লগ, এক ছাদের নিচে। অ্যাকাউন্ট ছাড়াও শুরু করতে পারেন।</string>
+    <string name="turn_on">চালু করুন</string>
+    <string name="turn_on_coach">Coach চালু করবেন?</string>
+    <string name="turn_on_echoes">প্রতিধ্বনি চালু করবেন?</string>
+    <string name="turn_on_talk">Talk চালু করবেন?</string>
     <plurals name="unsent_at_sign_out">
         <item quantity="one">%1$sটি পরিবর্তন এখনো আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। আবার সাইন ইন না করা পর্যন্ত এটি এই ফোনে রাখুন, অথবা এই ফোন থেকে বাদ দিন।</item>
         <item quantity="other">%1$sটি পরিবর্তন এখনো আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। আবার সাইন ইন না করা পর্যন্ত এগুলো এই ফোনে রাখুন, অথবা এই ফোন থেকে বাদ দিন।</item>
@@ -163,5 +184,6 @@
         <item quantity="one">%2$sটি ওয়ার্কআউটের মধ্যে %1$sটি</item>
         <item quantity="other">%2$sটি ওয়ার্কআউটের মধ্যে %1$sটি</item>
     </plurals>
+    <string name="works_with_ai_service">এটি আমাদের ব্যবহৃত একটি এআই পরিষেবার সাথে কাজ করে। বাকি সবকিছু এটি ছাড়াই চলে।</string>
     <string name="you">আপনি</string>
 </resources>

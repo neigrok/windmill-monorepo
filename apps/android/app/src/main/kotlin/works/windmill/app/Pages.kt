@@ -48,6 +48,10 @@ sealed interface Page {
     @SerialName("account")
     data object Account : Page
 
+    @Serializable
+    @SerialName("ai-services")
+    data object AiServices : Page
+
     // The code that went to the address is typed here.
     @Serializable
     @SerialName("email-code")
@@ -94,6 +98,7 @@ class Pages private constructor(private val stack: SnapshotStateList<Page>) {
                 Page.You,
                 Page.AboutWindmill,
                 Page.Account,
+                Page.AiServices,
                 -> false
             }
         }

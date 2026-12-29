@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_unread">Das Konto ließ sich nicht lesen. Deine Arbeit bleibt auf diesem Gerät. Versuch es noch einmal.</string>
+    <string name="ai_choice_only_here">Dein Konto konnte deine Auswahl für %1$s nicht speichern. Sie gilt nur auf diesem Gerät.</string>
     <string name="all_stays_in_account">Alles bleibt in deinem Konto und verschwindet nur von diesem Gerät.</string>
     <string name="discards_it">Es wird von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.</string>
     <string name="discards_them">Sie werden von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.</string>

@@ -198,6 +198,8 @@ pub struct AiTurnOut {
     pub is_changed: bool,
     // The features whose answer waited for somebody who is signed in no more.
     pub dropped: Vec<AiFeatureIo>,
+    // The features whose answer the account will not take.
+    pub refused: Vec<AiFeatureIo>,
     // Why the account's door did not do what was asked.
     pub failure: Option<ApiFailure>,
     pub turn: TurnOut,
@@ -215,6 +217,7 @@ impl AiTurnOut {
                 answers: None,
                 is_changed: false,
                 dropped: Vec::new(),
+                refused: Vec::new(),
                 failure: None,
                 turn,
             };
@@ -225,6 +228,7 @@ impl AiTurnOut {
             answers: Some(AiAnswersOut::from(standing.answers)),
             is_changed,
             dropped: standing.dropped.into_iter().map(AiFeatureIo::from).collect(),
+            refused: standing.refused.into_iter().map(AiFeatureIo::from).collect(),
             failure,
             turn,
         }
