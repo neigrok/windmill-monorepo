@@ -209,13 +209,14 @@ impl Device {
 
     // Only a workout that is under way has sets to mark, and a gym that nobody can say this of is shown all the same.
     fn with_unsent_sets(&self, gym: Held<GymPicture>) -> (Held<GymPicture>, Turn) {
-        let Ok(Some(_)) = gym.shown().workout() else {
+        let Ok(Some(open)) = gym.shown().workout() else {
             return (gym, Turn::default());
         };
 
         let call = CallName::new("gym.unsent_sets");
-        let (unsent, turn) =
-            self.gym.read(call, |gym| Ok(gym.unsent_workouts(&self.app_version)?.ok()));
+        let (unsent, turn) = self.gym.read(call, |gym| {
+            gym.unsent_sets(&self.app_version, open).map(Some)
+        });
         match unsent {
             Some(unsent) => (gym.with_shown(|picture| picture.with_unsent(unsent)), turn),
             None => (gym, turn),

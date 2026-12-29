@@ -168,6 +168,8 @@ request at a time: what is sent, a hello or a push, and what is pulled. Neither 
   held back, so nothing flickers while a set is sent. Signed out there is no account to be missing from. A gym then marks
   the workouts of which the account lacks the workout itself or a set (`UnsentWorkouts`), and reads for it only then. It
   asks the queue what is pending, so beside 300 workouts one that waits costs under a millisecond on an M-series Mac.
+  The sets of the workout under way are marked at every drawing of the gym, so for them (`UnsentSets`) it reads what waits
+  of those sets and nothing else of the queue.
 - No screen says that it opens a roadmap (`Subscribe`): the replica follows every roadmap of the person's own by itself,
   and no other can be opened here yet. The door for a roadmap somebody shares has to say it.
 - **An answer to a request that is not out is let go of.** One that is out is given up once its time is over, once its
@@ -323,6 +325,9 @@ The Coach engine of [coach-engine.md](../../docs/foundation/coach-engine.md) §5
   the id it is about and the place of the change at fault. The model reads all three, beside the profile's sentence.
 - **InputSchema** (`schema.rs`): what an ability takes, read from its schema in a catalog. The engine never asks it: a room
   answers the rule of the shape with it. A schema with a word it does not know is none, so no rule of one is passed over.
+- **PhoneCatalog** (`catalog.rs`): a product's shared catalog as the library carries it. `build.rs` of the gym and of the
+  roadmap cuts the file with it: no ability the catalog withholds from Coach, and of the others only what a turn is built
+  from. So a member a phone comes to read is named here first, and what the model is told stays the file's word for word.
 - **Profile, Gate, Conversation**: the product's plain data, checked once; what a turn's calls have used up; and what the
   service is told, which lives in memory alone.
 - **TurnOver, Access, Told**: how a turn ended and what is left of it, what a person can do about it, and what it tells

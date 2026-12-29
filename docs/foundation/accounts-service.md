@@ -5,7 +5,7 @@ reviews, code and roadmap nodes can cite them.
 
 ## §0 Status and scope
 
-**Status:** Being built (§5): sign-in by mail, sessions and the profile are written, and nothing of it is deployed. The
+**Status:** Being built (§5): sign-in by mail, by Apple and by Google, sessions, the profile, keys and OAuth are written, and nothing of it is deployed. The
 owner asked on 2026-12-29 for the last C++ to go. Merging one account into another
 was removed the same day, ahead of this.
 
@@ -54,8 +54,8 @@ needs it. `vendors` implements them, `actions` never names it, and only `server`
 | `account` | `Account`: its address, its name, whether it stands, is closing or is final. `close`, `revive`, `rename` |
 | `sign_in` | the mailed link and its code as one `SignInMail`; `spend_link`, `try_code`; the store reviewer's code |
 | `session` | `Session`: rolled forward once a minute at most, revoked, the replica each product last pushed for |
-| `door` | `Door`, an Apple or Google identity that opens an account; `AppleTicket`, its question while it waits |
-| `agent` | an agent's key, and the OAuth client, code, grant and token; the scopes and the resources they name |
+| `door` | `Door`, an Apple or Google identity that opens an account; `AppleTicket`, its question while it waits; `GoogleNonce`, what a phone's Google statement is good for once |
+| `tool_scope`, `agent_key`, `agent_client`, `consent`, `connection` | what an agent may open and the address its tokens are bound to; a person's own key; the OAuth client, code, grant and tokens |
 | `owed` | `OwedCall`: what a service is owed, its lanes, its waits, its verdicts. `claim`, `finish`, `retry` |
 | `membership` | Windmill One as the platform copies it, and the grants of a paid period |
 | `ai` | the answer about AI services, an installation, and the pass signed for one |
@@ -122,14 +122,20 @@ Each step lands by itself, and the server works after each.
    server today and the Rust service after. *Done*, in `services/accounts/tests/wire`. The mail service and the products
    are played by a local server. Apple and Google are not, since the C++ server names their addresses itself: the tests
    begin at the ticket Apple's door leaves, and end where Google's door sends the browser. The Rust service takes both
-   addresses as settings, so step 4 adds the exchange itself, held to what the C++ suites say of it today.
+   addresses as settings, so `provider_exchange_test.py` judges the exchange itself, on that service alone.
 3. **`service_web`** (D-3). *Done.* The products keep their behaviour; their tests say so.
 4. **Build**, in this order, each with its routes: sign-in and sessions; doors; keys and OAuth; the internal doors and
    owed calls; the close and its erasure; Windmill One; AI answers, installations and passes; telemetry.
-   *Sign-in by mail, sessions and the profile are done*; `.github/workflows/accounts.yml` names the pinned tests the
-   service keeps so far, and each part adds its own. A sign-in that follows a roadmap waits for the owed calls.
+   The retention sweeps come with the close, and the nonces no phone brought back are among what they take.
+   *Sign-in by mail, by Apple and by Google, sessions, the profile, keys and OAuth are done*; `.github/workflows/accounts.yml`
+   names the pinned tests the service keeps so far, and each part adds its own. What reads a key or a token comes with the
+   internal doors. A sign-in that follows a roadmap waits for the owed calls.
    Apple in the browser, which the Android app needs (D-16 of `docs/foundation/android.md`, on the branch
-   `android-app`), is written here and never in C++.
+   `android-app`), is written here and never in C++. So is Google on a phone, *done* (`/v1/auth/google/nonce` and
+   `/native`): a nonce taken once, an identity token made out to `GOOGLE_CLIENT_ID` with that nonce as it was given, and
+   `identity-taken` naming its provider. A credential whose session has ended is refused there. Apple's doors still
+   take it for signed out, as the C++ server does, and may open another account: to be decided once the iPhone's review
+   is over. A nonce that is spent or old and a token that proves nobody are two codes.
 5. **Swap** (§6).
 6. **Remove.** `backend/platform`, its tests, CMake, Drogon, the image and the C++ jobs of CI. `backend/db` and
    `backend/AUTH.md` move into the service, `backend/deploy` to `deploy/`. The receipt's table is dropped.
@@ -140,8 +146,9 @@ Each step lands by itself, and the server works after each.
   the same names, on the same database. The service is down for the seconds between.
 - **D-7 The first migration takes the schema as it stands.** It creates every table an empty database lacks and changes
   nothing where they exist, as `schema.sql` does on each deploy. The second adds `version`, `not null default 1`,
-  since 0 is an entity no row holds yet, and numbers an address's mails. Both only add, so the C++ image still runs on
-  the database after them.
+  since 0 is an entity no row holds yet, and numbers an address's mails; the third does the same for doors and Apple's
+  tickets, the fourth for keys, grants and tokens, and the fifth makes the table of Google's nonces. All only add, so the
+  C++ image still runs on the database after them.
 - **D-8 Going back is the old image.** Tokens, codes and seals have the same form in both, so a session made by one is
   good in the other. This holds until step 6, which therefore waits a week after the swap.
 - **The order on the day:** a backup by hand; the pinned tests green against the Rust image; the swap; then a sign-in by

@@ -1,4 +1,5 @@
 use std::rc::Rc;
+use std::time::Instant;
 
 use device_kit::syncing::orders::Heard;
 use device_testing::line::Fate;
@@ -339,4 +340,36 @@ fn an_answer_that_was_read_before_its_account_left_is_not_taken_for_the_next_one
         service.records()[0],
         r#"acct:Jane Doe/journal page "2026-01-01""#
     );
+}
+
+#[test]
+#[ignore = "it measures, and only a release build tells anything"]
+fn the_time_a_push_and_a_pull_of_two_years_of_pages_take_is_told() {
+    let days = (2023..2025).flat_map(|year| {
+        (1..=12).flat_map(move |month| (1..=28).map(move |day| (year, month, day)))
+    });
+    let days: Vec<String> =
+        days.map(|(year, month, day)| format!("{year}-{month:02}-{day:02}")).collect();
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+
+    let pushing_folder = Folder::new("measured_pushing");
+    let mut pushing = pushing_folder.phone(&service);
+    for day in &days {
+        pushing.writes_page(day);
+    }
+    pushing.signs_in("John Doe");
+    let started = Instant::now();
+    pushing.run(60_000);
+    println!("{} pages pushed in {:?}", days.len(), started.elapsed());
+    assert_eq!(service.records().len(), days.len());
+
+    for round in 0..20 {
+        let pulling_folder = Folder::new(&format!("measured_pulling_{round}"));
+        let mut pulling = pulling_folder.phone(&service);
+        pulling.signs_in("John Doe");
+        let started = Instant::now();
+        pulling.run(60_000);
+        println!("and pulled in {:?}", started.elapsed());
+        assert_eq!(pulling.days().len(), days.len());
+    }
 }

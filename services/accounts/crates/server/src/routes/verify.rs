@@ -36,6 +36,7 @@ pub async fn verify(
             &account,
             &token,
             typed.session_transport.as_deref(),
+            None,
         )),
         SignInOutcome::Refused => {
             Err(
@@ -48,13 +49,20 @@ pub async fn verify(
 }
 
 // The session goes in the cookie, and in the body too for an app that keeps it itself.
-pub fn signed_in(app: &App, account: &Account, token: &Token, transport: Option<&str>) -> Response {
+pub fn signed_in(
+    app: &App,
+    account: &Account,
+    token: &Token,
+    transport: Option<&str>,
+    apple_attached: Option<bool>,
+) -> Response {
     let body = SignedInOut {
         user: UserOut::from(account),
         session: (transport == Some("bearer")).then(|| token.as_str().to_owned()),
+        apple_attached,
     };
 
     let mut response = Json(body).into_response();
-    app.cookies.set(response.headers_mut(), token);
+    app.cookies.set_session(response.headers_mut(), token);
     response
 }

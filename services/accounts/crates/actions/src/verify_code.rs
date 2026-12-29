@@ -1,7 +1,7 @@
-use domain::account::{AccountId, Email};
-use domain::arrival::{Arrival, Opening};
+use domain::account::Email;
+use domain::arrival::Opening;
 use domain::batch::Batch;
-use domain::session::{SessionId, UserAgent};
+use domain::session::UserAgent;
 use domain::sign_in::CodeTry;
 
 use crate::action::{Action, AttemptError, Workbench};
@@ -28,14 +28,10 @@ impl Action for VerifyCode {
     type Outcome = SignInOutcome;
 
     async fn attempt(&self, typed: &TypedCode) -> Result<SignInOutcome, AttemptError> {
-        let Workbench {
-            database,
-            clock,
-            mint,
-        } = &self.workbench;
+        let database = &self.workbench.database;
         let mailbox = database.sign_in_mails().find_mailbox(&typed.email).await?;
 
-        let now = clock.now();
+        let now = self.workbench.clock.now();
         let spent = match mailbox.try_code(&typed.code, now) {
             CodeTry::Right(spent) => spent,
             CodeTry::Wrong(tried) => {
@@ -48,16 +44,9 @@ impl Action for VerifyCode {
         };
 
         let found = database.accounts().find_by_email(spent.email()).await?;
-        let token = mint.token();
-        let arrival = Arrival {
-            email: spent.email().clone(),
-            fork_source: spent.fork_source().cloned(),
-            user_agent: typed.user_agent.clone(),
-            new_account: AccountId::new(mint.id()),
-            session: SessionId::new(mint.id()),
-            token: token.clone(),
-        };
-        match arrival.open(found, now) {
+        let arrival = self.workbench.arrival(&typed.user_agent, spent.fork_source());
+        let token = arrival.token.clone();
+        match arrival.open(spent.email().clone(), found, now) {
             Opening::SignedIn { account, mut batch } => {
                 batch.save_mail(spent);
                 database.commit(&batch, now).await?;

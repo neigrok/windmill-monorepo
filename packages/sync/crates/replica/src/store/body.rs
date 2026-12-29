@@ -278,7 +278,7 @@ mod tests {
 
         assert_eq!(
             format!("{draft:?}"),
-            "Body { key: Key { table: DeviceMeta, parts: [] }, bytes: 12 }"
+            "Body { key: Key { bytes: [1], table: DeviceMeta, parts: [] }, bytes: 12 }"
         );
     }
 }

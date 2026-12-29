@@ -30,7 +30,8 @@ server -> sync_server'
 # The crates from outside the table the domain may depend on outside its tests, one per line. Each addition is a reviewed
 # decision.
 DOMAIN_CRATES='domain'
-DOMAIN_ALLOWED_CRATES='sha2
+DOMAIN_ALLOWED_CRATES='base64
+sha2
 uuid'
 
 # The library's one-line comment rule, which the service's sources keep as the library's do.
