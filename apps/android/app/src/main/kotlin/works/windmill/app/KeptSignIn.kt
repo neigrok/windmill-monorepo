@@ -1,6 +1,7 @@
 package works.windmill.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -279,7 +280,12 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages, methods: SignInMethodsKeeper
         }
     }
 
-    if (methods != null && !person.isPaused) LaunchedEffect(person.account) { methods.open(person.account) }
+    if (methods != null && !person.isPaused) {
+        DisposableEffect(methods, person.account) {
+            methods.open(person.account)
+            onDispose(methods::leave)
+        }
+    }
 
     AccountPage(
         SignInWays(

@@ -357,14 +357,20 @@ class SignInTest {
         }
 
     @Test
-    fun `Apple goes only by the answer to its question, and what is missing is offered`() =
+    fun `Apple goes only by the answer to its question, over which no newer app is asked for, and what is missing is offered`() =
         played(Page.InRoom(Room.Journal)) { app, pages ->
             val withApple = """{"kind":"apple","email":"john@example.net","relay":true}"""
             app.server.methods = """{"signInMethods":[{"kind":"email","email":"john@example.com"},$withApple]}"""
             signIn(app, pages)
             runOnIdle { pages.open(Page.Account) }
             tap("Hide My Email")
+            app.signIn.update.refuseSignIn()
+            waitUntilSo { app.signIn.update.isAsked }
+            waitForIdle()
+            assertEquals(0, count("Update required"))
+
             tap("Cancel")
+            tap("Keep working on this phone")
             tap("Hide My Email")
             tap("Remove Apple")
 
