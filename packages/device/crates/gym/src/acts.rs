@@ -17,6 +17,7 @@ use sync_replica_sqlite::function::{Drafted, WritingDesk, WritingFunction};
 use crate::errors::{DraftError, ReadError, Refused, Unreadable};
 use crate::history::weigh_ins::{WeighInSave, WeighIns};
 use crate::movement_edit::{HeldMovements, MovementEdit, NewMovement};
+use crate::not_taken::acts::NotTakenAct;
 use crate::notes::{HeldNotes, NoteSave, Notes};
 use crate::proposals::decision::{Decision, ProposalName};
 use crate::proposals::held::HeldProposals;
@@ -38,6 +39,10 @@ pub enum GymAct {
     // After a routine, or with nothing planned. One workout is open at a time.
     StartWorkout(Option<RoutineId>),
     InWorkout(WorkoutId, WorkoutAct),
+    // To a workout that the account has not taken.
+    ToNotTaken(WorkoutId, NotTakenAct),
+    // The next of the finished workouts that were refused only for another one that was open.
+    SendNotTaken,
     SaveWeighIn(WeighInSave),
     DeleteWeighIn(LocalDay),
     SaveNote(NoteSave),
@@ -80,6 +85,8 @@ impl GymAct {
             }
             GymAct::StartWorkout(routine) => Ok(Some(WorkoutAct::start(routine.as_ref(), desk)?)),
             GymAct::InWorkout(workout, act) => act.draft(workout, desk, seeds),
+            GymAct::ToNotTaken(workout, act) => act.draft(workout, desk, seeds),
+            GymAct::SendNotTaken => NotTakenAct::sent_by_itself(desk, seeds),
             GymAct::SaveWeighIn(save) => Ok(Some(save.draft(WorkoutAct::now(desk)))),
             GymAct::DeleteWeighIn(day) => Ok(WeighIns::read(desk.store())?.deletion(*day)),
             GymAct::SaveNote(save) => {
