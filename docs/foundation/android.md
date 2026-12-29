@@ -809,8 +809,8 @@ On 2026-12-29 the library is 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a pani
 Of the code SQLite is 0.7 MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so
 much:
 
-- a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store, beside what it
-  decides;
+- a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the
+  most of what it decides;
 - a type that is sorted, or collected into an ordered map or set, 4.4 KB, and mostly between 3.5 and 7: the standard
   library writes its sort out for each type, and for a map once more for each kind of iterator it is collected from;
 - a record of a product 6 to 31 KB in the seven that were counted, most of it the sorts it is put through.
