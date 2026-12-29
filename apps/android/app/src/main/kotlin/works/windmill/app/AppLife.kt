@@ -42,6 +42,7 @@ class AppLife(
 
     fun comeToFront() {
         hear(Heard.InFront)
+        signIn.arrivals.hearFront(isInFront = true)
         account.endSessions()
         events.begin()
     }
@@ -49,6 +50,7 @@ class AppLife(
     fun goBehind() {
         events.end()
         hear(Heard.Behind)
+        signIn.arrivals.hearFront(isInFront = false)
     }
 
     fun networkIsBack() {

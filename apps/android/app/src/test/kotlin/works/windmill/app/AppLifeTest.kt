@@ -20,10 +20,14 @@ import works.windmill.app.account.SignInKeeper
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.ai.AiPasses
 import works.windmill.app.events.EventKeeper
+import works.windmill.app.syncing.Driver
+import works.windmill.app.syncing.ServicesOnLoopback
 import works.windmill.core.AppBuild
 import works.windmill.core.AppEvent
+import works.windmill.core.Device
 import works.windmill.core.Heard
 import works.windmill.system.Credential
+import works.windmill.system.Holding
 import works.windmill.system.Network
 import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
@@ -86,7 +90,7 @@ class AppLifeTest {
         val aiAnswers = AiAnswersKeeper(phone, phone.Lane(), server, vault, { }, scope)
         private val aiPasses = AiPasses(phone, phone.Lane(), server, vault, { }, scope)
         private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), { }, { }, scope)
-        val signIn = SignInKeeper(AccountDoors(server) { }, account, UpdateKeeper(phone, NoTraining(), { }, scope), { }, scope)
+        val signIn = SignInKeeper(AccountDoors(server) { }, account, UpdateKeeper(phone, NoTraining(), { }, scope), ArrivalKeeper(StoredArrival(phone), { }, scope), { }, scope)
         val life = AppLife(stores, account, signIn, aiAnswers, aiPasses, events, scope)
     }
 
@@ -116,14 +120,40 @@ class AppLifeTest {
             app.life.comeToFront()
             app.life.networkIsGone()
             app.life.networkIsBack()
+            assertEquals(true, app.signIn.arrivals.isInFront)
             app.life.goBehind()
+            assertEquals(false, app.signIn.arrivals.isInFront)
             delay(500)
             assertEquals(emptyList<String>(), app.stores.words)
 
             app.seal.isThere.countDown()
             until { app.stores.words.size == 5 }
             assertEquals(listOf("start", "InFront", "NetworkGone", "NetworkBack", "Behind"), app.stores.words)
+
+            app.life.comeToFront()
+            assertEquals(true, app.signIn.arrivals.isInFront)
         }
+
+    @Test
+    fun `an update that a service asked an earlier process for is known as the app starts`() = runBlocking {
+        ServicesOnLoopback(listOf(folder.root)).close()
+        val refusing = object : Network by Server() {
+            override suspend fun send(request: ServiceRequest) = ServiceAnswer(426, """{"error":"upgrade-required"}""".toByteArray())
+        }
+        val earlier = phoneDevice(folder.root)
+        val driver = Driver(earlier, refusing, { account -> Holding.Kept(Credential("session of $account")) }, { }, this)
+        driver.start()
+        driver.hear(Heard.InFront)
+        val lane = earlier.Lane()
+        withTimeout(20_000) { while (lane.ask(Device::needsUpdate).needsUpdate != true) delay(20) }
+        coroutineContext.job.cancelChildren()
+
+        val app = App(this)
+        app.seal.isThere.countDown()
+        app.life.start()
+        until { app.signIn.update.isNeeded }
+        coroutineContext.job.cancelChildren()
+    }
 
     @Test
     fun `a session that is owed is ended as the app comes to the front`() = played { app ->

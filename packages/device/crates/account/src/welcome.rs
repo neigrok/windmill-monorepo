@@ -1,8 +1,8 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, ProductName};
-use sync_replica::sender::server_answer::ServerAnswer;
+use sync_replica::sender::server_answer::{ServerAnswer, Tally};
 
 // Why a sign-in does not go on by itself. It stays where it is, and is taken up again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,8 +18,12 @@ pub enum Waiting {
 // What a service said to a hello of an account that is not signed in here yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Welcome {
-    // The products it holds records of the account's in.
-    Known(BTreeSet<ProductName>),
+    Known {
+        // The products it holds records of the account's in.
+        products: BTreeSet<ProductName>,
+        // How much of those it counts.
+        tallies: BTreeMap<ProductName, Tally>,
+    },
     Unknown(Waiting),
 }
 
@@ -44,7 +48,10 @@ impl Welcome {
         }
 
         match answer.holds_records() {
-            Some(products) => Welcome::Known(products),
+            Some(products) => Welcome::Known {
+                products,
+                tallies: answer.holdings(),
+            },
             None => Welcome::Unknown(Waiting::Service),
         }
     }
@@ -52,7 +59,7 @@ impl Welcome {
     // Whether the account holds records of a product. It counts as if it did where the service did not say: nothing joins an account unasked on a guess.
     pub fn holds(&self, product: &ProductName) -> bool {
         match self {
-            Welcome::Known(products) => products.contains(product),
+            Welcome::Known { products, .. } => products.contains(product),
             Welcome::Unknown(_) => true,
         }
     }
@@ -76,8 +83,9 @@ mod tests {
             Welcome::new(Some(&answer), &account, &registry)
         };
         let journal = ProductName::new("journal").unwrap();
-        let known = |products: &[&ProductName]| {
-            Welcome::Known(products.iter().map(|product| (*product).clone()).collect())
+        let known = |products: &[&ProductName], tally: Option<Tally>| Welcome::Known {
+            products: products.iter().map(|product| (*product).clone()).collect(),
+            tallies: tally.map(|tally| (journal.clone(), tally)).into_iter().collect(),
         };
 
         let hello = |of: &str, registry: &str, least: u64, holds: &str| {
@@ -87,11 +95,37 @@ mod tests {
         };
         assert_eq!(
             welcome(200, &hello("John Doe", "journal", 0, "true")),
-            known(&[&journal])
+            known(&[&journal], None)
         );
         assert_eq!(
             welcome(200, &hello("John Doe", "journal", 0, "false")),
-            known(&[])
+            known(&[], None)
+        );
+
+        let counted = |holdings: &str| {
+            format!(
+                r#"{{"as":"John Doe","registry":"journal","minSchema":0,"holdsRecords":{{"journal":true}},"holdings":{holdings}}}"#
+            )
+        };
+        assert_eq!(
+            [
+                welcome(
+                    200,
+                    &counted(r#"{"journal":{"count":142,"lastWrittenAt":9000}}"#)
+                ),
+                welcome(
+                    200,
+                    &counted(r#"{"journal":{"count":142,"lastWrittenAt":null}}"#)
+                ),
+                welcome(200, &counted(r#"{"journal":{"count":-1}}"#)),
+                welcome(200, &counted("7")),
+            ],
+            [
+                known(&[&journal], Some(Tally::new(142, Some(9000)))),
+                known(&[&journal], Some(Tally::new(142, None))),
+                known(&[&journal], None),
+                known(&[&journal], None),
+            ]
         );
 
         let unknown = [
@@ -106,7 +140,7 @@ mod tests {
             Welcome::new(None, &account, &registry),
         ];
         let why = unknown.map(|welcome| match welcome {
-            Welcome::Known(_) => panic!("the service said nothing of John Doe"),
+            Welcome::Known { .. } => panic!("the service said nothing of John Doe"),
             Welcome::Unknown(waiting) => waiting,
         });
         assert_eq!(

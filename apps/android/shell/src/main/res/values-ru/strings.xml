@@ -25,6 +25,7 @@
     <string name="all_stays_in_account">Всё твоё останется в аккаунте и исчезнет только с этого телефона.</string>
     <string name="appearance">Оформление</string>
     <string name="backed_up">В резервной копии</string>
+    <string name="bringing_it_back">Возвращаем данные</string>
     <string name="broken_pages">Не удалось открыть страницы твоего дневника</string>
     <string name="broken_roadmaps">Не удалось открыть твои карты</string>
     <string name="broken_settings">Не удалось открыть настройки приложения</string>
@@ -150,7 +151,14 @@
     <string name="not_signed_in">Вход не выполнен</string>
     <string name="nothing_opens_policy">Здесь нет приложения, которое откроет эту ссылку.</string>
     <string name="only_on_this_phone">Только на этом телефоне</string>
+    <string name="opening_once_ready">Откроем «%1$s», как только всё будет готово.</string>
     <string name="page_of_four">Страница %1$s из 4</string>
+    <plurals name="pages_back">
+        <item quantity="one">%1$s из %2$s страницы</item>
+        <item quantity="few">%1$s из %2$s страниц</item>
+        <item quantity="many">%1$s из %2$s страниц</item>
+        <item quantity="other">%1$s из %2$s страницы</item>
+    </plurals>
     <string name="pick_up">Продолжи с того же места</string>
     <string name="pick_up_words">Твои страницы и журнал вернутся на этот телефон.</string>
     <string name="privacy_policy">Политика конфиденциальности</string>
@@ -169,6 +177,7 @@
     <string name="sign_in_with_email">Войти по почте</string>
     <string name="sign_out">Выйти</string>
     <string name="sign_out_question">Выйти?</string>
+    <string name="signed_in_with_email">ВХОД ПО ПОЧТЕ</string>
     <string name="signing_in">Входим…</string>
     <string name="six_digit_code">Код из 6 цифр</string>
     <string name="skip">Пропустить</string>
@@ -195,6 +204,12 @@
     <string name="we_send_a_code">Мы отправим код из шести цифр.</string>
     <string name="where_to_start">С чего начать?</string>
     <string name="where_to_start_words">Твоя карта, дневник и тренировки — без аккаунта.</string>
+    <plurals name="workouts_back">
+        <item quantity="one">%1$s из %2$s тренировки</item>
+        <item quantity="few">%1$s из %2$s тренировок</item>
+        <item quantity="many">%1$s из %2$s тренировок</item>
+        <item quantity="other">%1$s из %2$s тренировки</item>
+    </plurals>
     <string name="works_with_ai_service">Работает с ИИ-сервисом, которым мы пользуемся. Всё остальное работает и без него.</string>
     <string name="you">Профиль</string>
 </resources>

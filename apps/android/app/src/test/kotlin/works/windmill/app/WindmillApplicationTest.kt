@@ -1,0 +1,109 @@
+package works.windmill.app
+
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.v2.runEmptyComposeUiTest
+import java.io.File
+import kotlinx.coroutines.async
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import works.windmill.app.account.Whose
+import works.windmill.app.outside.Way
+import works.windmill.core.AccountProgress
+import works.windmill.core.LeaveAnswer
+import works.windmill.gym.GymWay
+import works.windmill.gym.workout.Outcome
+import works.windmill.pictures.waitUntilSo
+import works.windmill.system.Credential
+import works.windmill.system.Network
+import works.windmill.system.Seal
+import works.windmill.system.ServiceAnswer
+import works.windmill.system.ServiceRequest
+import works.windmill.system.ServiceSocket
+
+// The application as Android starts it, and what it ties together itself.
+@RunWith(RobolectricTestRunner::class)
+@Config(application = PlayedApplication::class)
+@OptIn(ExperimentalTestApi::class)
+class WindmillApplicationTest {
+    private val app = RuntimeEnvironment.getApplication() as WindmillApplication
+
+    private fun ComposeUiTest.signIn() {
+        app.signIn.typeCode("john@example.com", "123456")
+        waitUntilSo { app.account.whose is Whose.Persons && app.account.progress == AccountProgress.Rests }
+    }
+
+    @Test
+    fun `a newer app that a store hears of is asked for, but never over a workout`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
+        waitUntilSo { app.remembered.firstPage != null }
+        signIn()
+        waitUntilSo { app.signIn.update.isAsked }
+
+        val started = app.scope.async {
+            app.gym.readOnce()
+            (checkNotNull(app.gym.gym?.workouts).work.store.start(routine = null) as Outcome.Made).workout
+        }
+        waitUntilSo { started.isCompleted }
+        phone.newIntent(Way.InGym(GymWay.OpenWorkout(checkNotNull(app.gym.gym?.workouts?.open).id)).intent(app))
+        waitUntilSo { app.gym.isWorkoutInFront }
+
+        assertEquals(listOf(true, false), listOf(app.signIn.update.isNeeded, app.signIn.update.isAsked))
+
+        phone.newIntent(Way.WriteTonight.intent(app))
+        waitUntilSo { !app.gym.isWorkoutInFront }
+        phone.close()
+    }
+
+    @Test
+    fun `whoever leaves takes along what they typed for Coach and the photo they took for it`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
+        waitUntilSo { app.remembered.firstPage != null }
+        signIn()
+        val photo = File(app.cacheDir, "taken-photos/photo.jpg")
+        photo.parentFile?.mkdirs()
+        photo.writeText("A bar.")
+
+        val typed = app.scope.async {
+            app.gym.readOnce()
+            checkNotNull(app.gym.gym?.coach).work.question(null)
+        }
+        waitUntilSo { typed.isCompleted }
+
+        val leaving = app.scope.async { app.account.askToLeave("John Doe") }
+        waitUntilSo { leaving.isCompleted || app.account.progress is AccountProgress.AsksToLeave }
+        app.account.answer(LeaveAnswer.DISCARD)
+        waitUntilSo { app.account.whose == Whose.Phones && !app.account.hasLeft }
+        waitUntilSo { !photo.exists() }
+        assertEquals(null, checkNotNull(app.gym.gym?.coach).work.begunQuestion(null))
+        phone.close()
+    }
+}
+
+// Its services sign anybody in, and take only a newer app after that.
+class PlayedApplication : WindmillApplication(NewerServices(), NoSeal) {
+    private class NewerServices : Network {
+        override suspend fun send(request: ServiceRequest): ServiceAnswer {
+            val opened = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"first-token"}"""
+
+            return when (request.path) {
+                "/v1/auth/verify-code" -> ServiceAnswer(200, opened.toByteArray())
+                "/v1/auth/logout" -> ServiceAnswer(204, ByteArray(0))
+                else -> ServiceAnswer(426, """{"error":"upgrade-required"}""".toByteArray())
+            }
+        }
+
+        override suspend fun open(path: String, credential: Credential): ServiceSocket? = null
+    }
+
+    private object NoSeal : Seal {
+        override fun close(bytes: ByteArray) = bytes
+
+        override fun open(closed: ByteArray) = closed
+    }
+}

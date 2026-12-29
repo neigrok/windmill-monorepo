@@ -1,6 +1,7 @@
 use std::sync::PoisonError;
 
 use device_account::account_desk::{AccountDesk, Standstill};
+use device_account::arrival::{ArrivalStep, Arriving};
 use device_account::phone_stores::{PhoneStores, SignedIn};
 use device_kit::errors::StoreError;
 use sync_core::id::{AccountId, ProductName};
@@ -131,10 +132,21 @@ impl Device {
         })
     }
 
+    // What the last sign-in brings back and how far it came, or none where nothing comes or a store does not say.
+    pub fn look_at_arrival(&self) -> (Option<(Vec<Arriving>, ArrivalStep)>, Turn) {
+        let now = self.moment();
+
+        let (looked, turn) = self.read_stores(CallName::new("account.look_at_arrival"), |stores| {
+            let mut desk = self.account.lock().unwrap_or_else(PoisonError::into_inner);
+            desk.look_at_arrival(stores, &now)
+        });
+        (looked.flatten(), turn)
+    }
+
     fn read_stores<T>(
         &self,
         call: CallName,
-        read: fn(&PhoneStores<'_>) -> Result<T, StoreError>,
+        read: impl FnOnce(&PhoneStores<'_>) -> Result<T, StoreError>,
     ) -> (Option<T>, Turn) {
         let opened = || {
             Ok((

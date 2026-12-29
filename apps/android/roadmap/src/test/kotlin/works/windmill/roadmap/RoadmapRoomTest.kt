@@ -686,6 +686,7 @@ class RoadmapRoomTest {
         store = RoadmapFake(emptyList(), awaits = Awaits.Answers)
         inRoom {
             assertEquals(emptyList<String>() to true, told())
+            onNodeWithText("Still syncing").assertIsDisplayed()
 
             store.wait(Awaits.Network)
             assertEquals(listOf("Needs a connection") to false, told())

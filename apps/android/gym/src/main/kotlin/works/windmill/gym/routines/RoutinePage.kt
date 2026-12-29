@@ -69,7 +69,13 @@ fun RoutinePage(
     ) { inside ->
         if (routine == null) {
             Box(Modifier.fillMaxSize().padding(inside), Alignment.Center) {
-                StatePage(StateSymbol.Gone, stringResource(R.string.routine_gone), words = stringResource(R.string.in_the_log_still))
+                if (program.isWhole) {
+                    StatePage(StateSymbol.Gone, stringResource(R.string.routine_gone), words = stringResource(R.string.in_the_log_still))
+                } else {
+                    // It comes by itself. Who has no connection reads what it waits for.
+                    val waits = listOf(R.string.routine_may_still_come, R.string.history_needs_a_connection).map { stringResource(it) }
+                    StatePage(Design.drawable.sync, stringResource(R.string.routine_not_on_phone), words = waits.joinToString(" "))
+                }
             }
             return@PageColumn
         }

@@ -2,13 +2,14 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use device_account::account_desk::{FirstHello, Standstill};
+use device_account::arrival::{ArrivalStep, Arriving};
 use device_account::phone_stores::SignedIn;
 use device_account::questions::{CountedWork, UnsentCount};
 use device_account::welcome::Waiting;
 use device_app::account::Progress;
 use device_app::report::{CallName, Cause, Report};
 use device_app::turn::{Lane, Turn};
-use sync_core::id::AccountId;
+use sync_core::id::{AccountId, ProductName};
 use sync_core::limits::{REQUEST_TIMEOUT, SIGNOUT_FLUSH};
 use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
@@ -119,6 +120,16 @@ impl Device {
         }
     }
 
+    // Asked again and again after a sign-in, until it says none.
+    pub fn look_at_arrival(&self) -> ArrivalTurnOut {
+        let (looked, turn) = self.0.look_at_arrival();
+
+        ArrivalTurnOut {
+            arrival: looked.map(|(rows, step)| ArrivalOut::new(&rows, &step)),
+            turn: TurnOut::from(&turn),
+        }
+    }
+
     // None where a store does not say.
     pub fn needs_update(&self) -> NeedsUpdateTurnOut {
         let (needs_update, turn) = self.0.needs_update();
@@ -144,6 +155,78 @@ pub struct NeedsUpdateTurnOut {
     // Whether a service takes only a newer app.
     pub needs_update: Option<bool>,
     pub turn: TurnOut,
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "ArrivalTurn")]
+pub struct ArrivalTurnOut {
+    pub arrival: Option<ArrivalOut>,
+    pub turn: TurnOut,
+}
+
+// What a sign-in brings back, as far as it came.
+#[derive(uniffi::Record)]
+#[uniffi(name = "Arrival")]
+pub struct ArrivalOut {
+    pub rows: Vec<ArrivingOut>,
+    pub step: ArrivalStepOut,
+}
+
+impl ArrivalOut {
+    fn new(rows: &[Arriving], step: &ArrivalStep) -> ArrivalOut {
+        ArrivalOut {
+            rows: rows.iter().map(ArrivingOut::from).collect(),
+            step: ArrivalStepOut::from(step),
+        }
+    }
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "Arriving")]
+pub struct ArrivingOut {
+    pub lane: LaneIo,
+    pub landed: u64,
+    pub total: u64,
+    pub is_whole: bool,
+}
+
+impl From<&Arriving> for ArrivingOut {
+    fn from(arriving: &Arriving) -> Self {
+        ArrivingOut {
+            lane: Lane::serving(arriving.product()).into(),
+            landed: arriving.landed(),
+            total: arriving.total(),
+            is_whole: arriving.is_whole(),
+        }
+    }
+}
+
+// Each names the room that opens first.
+#[derive(uniffi::Enum)]
+#[uniffi(name = "ArrivalStep")]
+pub enum ArrivalStepOut {
+    Waits { opening: LaneIo },
+    Opens { opening: LaneIo },
+    // Every room that is counted is whole.
+    Whole { opening: LaneIo },
+}
+
+impl From<&ArrivalStep> for ArrivalStepOut {
+    fn from(step: &ArrivalStep) -> Self {
+        let lane = |product: &ProductName| Lane::serving(product).into();
+
+        match step {
+            ArrivalStep::Waits(product) => ArrivalStepOut::Waits {
+                opening: lane(product),
+            },
+            ArrivalStep::Opens(product) => ArrivalStepOut::Opens {
+                opening: lane(product),
+            },
+            ArrivalStep::Whole(product) => ArrivalStepOut::Whole {
+                opening: lane(product),
+            },
+        }
+    }
 }
 
 #[derive(uniffi::Record)]

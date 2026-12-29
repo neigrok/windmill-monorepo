@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import works.windmill.app.ArrivalKeeper
 import works.windmill.app.Page
 import works.windmill.app.UpdateKeeper
 import works.windmill.core.AccountProgress
@@ -34,6 +35,7 @@ class SignInKeeper(
     private val doors: AccountDoors,
     val account: AccountKeeper,
     val update: UpdateKeeper,
+    val arrivals: ArrivalKeeper,
     val tell: (AppEvent) -> Unit,
     private val scope: CoroutineScope,
 ) {

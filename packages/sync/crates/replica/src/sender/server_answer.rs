@@ -167,6 +167,21 @@ impl ServerAnswer {
         Some(holds.into_iter().filter(|(_, holds)| *holds).map(|(product, _)| product).collect())
     }
 
+    // The tally of each product whose records a hello counts for the account that asked; none of one it says nothing readable of.
+    pub fn holdings(&self) -> BTreeMap<ProductName, Tally> {
+        let holdings = self.body.get("holdings").filter(|_| self.status == 200);
+        let Some(holdings) = holdings.and_then(Json::as_object) else {
+            return BTreeMap::new();
+        };
+
+        let read = holdings.members().iter().filter_map(|(product, holding)| {
+            let count = |member: &str| holding.get(member)?.as_number()?.safe_count();
+            let tally = Tally::new(count("count")?, count("lastWrittenAt"));
+            Some((ProductName::new(product).ok()?, tally))
+        });
+        read.collect()
+    }
+
     // How long the server asked for no push, where it did: of a push it could not take now, or of the rest of one.
     pub fn retry_after_ms(&self) -> Option<u64> {
         let asked = match self.status {
@@ -218,6 +233,30 @@ impl ServerAnswer {
         }
 
         Ok(PushResults { last_n, results })
+    }
+}
+
+// How many records an account holds of a product's headline type, and when the server took the last change to one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tally {
+    count: u64,
+    last_written_at: Option<u64>,
+}
+
+impl Tally {
+    pub fn new(count: u64, last_written_at: Option<u64>) -> Self {
+        Self {
+            count,
+            last_written_at,
+        }
+    }
+
+    pub fn count(&self) -> u64 {
+        self.count
+    }
+
+    pub fn last_written_at(&self) -> Option<u64> {
+        self.last_written_at
     }
 }
 
