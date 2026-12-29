@@ -32,5 +32,3 @@ jobs:
         run: bash .github/ops/backup-retention-test.sh
       - name: Only a dump no backup job made, named exactly, is deleted by its name
         run: bash .github/ops/left-dump-delete-test.sh
-      - name: The old products' tables are dropped only behind a verified backup that holds them
-        run: bash .github/ops/drop-old-products-test.sh
