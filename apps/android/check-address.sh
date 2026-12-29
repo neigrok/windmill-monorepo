@@ -18,7 +18,7 @@ SHRUNK='release probe'
 
 # The pages of the site that the app opens for a person, each written whole. Whatever else names the host is taken for a
 # service's address.
-PAGES=''
+PAGES='https://windmill.works/privacy.html#processors'
 
 # What a text of an app's code may hold between two of its own marks.
 TEXT='[^[:cntrl:][:space:]"]*'

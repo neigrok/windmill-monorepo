@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_unread">No se pudo leer la cuenta. Tu trabajo se queda en este dispositivo. Vuelve a intentarlo.</string>
+    <string name="ai_choice_only_here">Tu cuenta no pudo guardar tu elección para %1$s. Solo vale en este dispositivo.</string>
     <string name="all_stays_in_account">Todo lo tuyo se queda en tu cuenta y solo se quita de este dispositivo.</string>
     <string name="discards_it">Se elimina de este dispositivo. No se puede deshacer.</string>
     <string name="discards_them">Se eliminan de este dispositivo. No se puede deshacer.</string>

@@ -186,6 +186,17 @@ impl AiExchange {
         Ok(None)
     }
 
+    // The features whose answer the phone holds and the door will not take.
+    pub fn refused_features(&self, phone: &PhoneFile) -> Result<Vec<AiFeature>, StoreError> {
+        let Some(account) = phone.ai_account()? else {
+            return Ok(Vec::new());
+        };
+
+        let waiting = phone.ai_copy()?.writes(&account);
+        let refused = waiting.into_iter().filter(|write| self.refused.contains(write));
+        Ok(refused.map(AiWrite::feature).collect())
+    }
+
     // The features whose answer waited for somebody else and was let go, each told once.
     pub fn take_dropped(&mut self) -> Vec<AiFeature> {
         mem::take(&mut self.dropped)
@@ -319,6 +330,10 @@ mod tests {
                 let answer = door.hears(&request);
                 assert_eq!(self.hears(&request, Some((200, &answer))), None);
             }
+        }
+
+        fn refused_features(&self) -> Vec<AiFeature> {
+            self.exchange.refused_features(&self.file).unwrap()
         }
 
         // Of Coach, Talk and Echoes: on, off, or never asked.
@@ -500,9 +515,44 @@ mod tests {
         );
         assert_eq!(phone.next(), None);
         assert_eq!(phone.stands(), [Some(true), Some(true), None]);
+        assert_eq!(
+            phone.refused_features(),
+            [AiFeature::Coach, AiFeature::Talk]
+        );
 
         phone.starts_again();
         assert_eq!(phone.next(), Some(coach));
+    }
+
+    #[test]
+    fn a_feature_turned_off_that_the_door_refuses_stays_off_and_is_named_until_it_is_answered_again()
+     {
+        let door = Door::default();
+        let mut phone = Phone::new("turned_off");
+        phone.seats(Some("John Doe"));
+        phone.exchanges(&door);
+        phone.answers(AiFeature::Coach, true, 10);
+        phone.exchanges(&door);
+
+        phone.answers(AiFeature::Coach, false, 20);
+        assert_eq!(phone.refused_features(), []);
+        let off = phone.next().unwrap();
+        phone.hears(&off, Some((400, b"{}")));
+        phone.exchange.read_again();
+        phone.exchanges(&door);
+        assert_eq!(phone.stands(), [Some(false), None, None]);
+        assert_eq!(phone.refused_features(), [AiFeature::Coach]);
+
+        phone.answers(AiFeature::Coach, true, 30);
+        phone.answers(AiFeature::Coach, false, 40);
+        phone.exchanges(&door);
+        assert_eq!(phone.refused_features(), []);
+
+        phone.answers(AiFeature::Coach, true, 50);
+        let on = phone.next().unwrap();
+        phone.hears(&on, Some((400, b"{}")));
+        phone.seats(None);
+        assert_eq!(phone.refused_features(), []);
     }
 
     #[test]

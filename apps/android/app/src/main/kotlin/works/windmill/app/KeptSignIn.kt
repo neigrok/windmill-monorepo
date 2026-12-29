@@ -19,6 +19,7 @@ import works.windmill.app.account.Person
 import works.windmill.app.account.Reached
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.Whose
+import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.core.AccountAction
 import works.windmill.core.AccountProgress
 import works.windmill.core.AccountScreen
@@ -29,6 +30,7 @@ import works.windmill.core.LeaveAnswer
 import works.windmill.core.UnsentCount
 import works.windmill.shell.AccountPage
 import works.windmill.shell.AddressPage
+import works.windmill.shell.AiServicesDoor
 import works.windmill.shell.Appearance
 import works.windmill.shell.BrokenStoreQuestion
 import works.windmill.shell.CodePage
@@ -178,7 +180,13 @@ fun KeptCodePage(address: String, signIn: SignInKeeper, pages: Pages) {
 }
 
 @Composable
-fun KeptYou(signIn: SignInKeeper, pages: Pages, appearance: Appearance, onAppearance: (Appearance) -> Unit) {
+fun KeptYou(
+    signIn: SignInKeeper,
+    pages: Pages,
+    appearance: Appearance,
+    onAppearance: (Appearance) -> Unit,
+    aiAnswers: AiAnswersKeeper? = null,
+) {
     val account = signIn.account
     val stand = account.standsBeforeItsEnd
     val context = LocalContext.current
@@ -240,6 +248,8 @@ fun KeptYou(signIn: SignInKeeper, pages: Pages, appearance: Appearance, onAppear
                 },
             )
         },
+        // Signed out nothing here works with an AI service yet.
+        aiServices = aiAnswers?.let { AiServicesDoor(it.answers) { pages.open(Page.AiServices) } }.takeIf { account.person != null },
     )
 }
 

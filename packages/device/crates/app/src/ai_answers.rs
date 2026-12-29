@@ -16,6 +16,8 @@ pub struct AiStanding<Came> {
     pub answers: AiAnswers,
     // The features whose answer waited for somebody who is signed in no more.
     pub dropped: Vec<AiFeature>,
+    // The features whose answer the account will not take.
+    pub refused: Vec<AiFeature>,
     pub came: Came,
 }
 
@@ -93,6 +95,7 @@ impl Device {
             Ok(AiStanding {
                 answers,
                 dropped: exchange.take_dropped(),
+                refused: exchange.refused_features(phone)?,
                 came,
             })
         })

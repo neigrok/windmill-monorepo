@@ -43,6 +43,10 @@ class AiAnswersKeeper(
     var answers by mutableStateOf<AiAnswers?>(null)
         private set
 
+    // The features whose answer the account will not take.
+    var refused by mutableStateOf(emptyList<AiFeature>())
+        private set
+
     // The app has started, the account has changed, or the network is back.
     fun readAgain() {
         scope.launch {
@@ -124,6 +128,7 @@ class AiAnswersKeeper(
         said.dropped.forEach { tell(AppEvent.AiConsentDropped(it)) }
 
         answers = said.answers
+        refused = said.refused
     }
 
     private companion object {
