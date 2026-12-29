@@ -345,6 +345,11 @@ nonisolated final class PageHeights: Sendable {
     if !YearProbe.wrong.contains("wrong=unwatched") { Task { await endsItsWay() } }
   }
 
+  func letsGo() {
+    guard isHeld, let finger = ground?.scroll?.panGestureRecognizer else { return }
+    finger.isEnabled = false; finger.isEnabled = true
+  }
+
   // Returns once the canvas is on no way: neither on one it was sent on, nor on one of the system's own, let go of by a finger or
   // taken by the clock or a key, by the scroll view's word. The ground is laid out for every frame, and only there a way of ours is
   // found to be over: before the layout the journal's pages may have changed and stand elsewhere. A glide that has not set out

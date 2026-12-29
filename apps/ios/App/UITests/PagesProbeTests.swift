@@ -10,7 +10,7 @@ import XCTest
 
   override func setUp() async throws { continueAfterFailure = true; executionTimeAllowance = 3_000 }
 
-  var faults: String?, echo = "yes"
+  var faults: String?, today: String?, echo = "yes"
   func opened(_ days: String, film: String, restores: Bool, before: Bool = false, commits: Bool = false) {
     log = NSTemporaryDirectory() + "pages-\(UUID().uuidString).log"
     app = XCUIApplication()
@@ -27,6 +27,7 @@ import XCTest
     if asked["who"] != nil { app.launchArguments += ["-year-who", "yes"] }
     if asked["pool"] != nil { app.launchEnvironment["LIBDISPATCH_COOPERATIVE_POOL_STRICT"] = "1" }
     if let faults { app.launchEnvironment["WM_PROBE"] = faults }
+    if let today { app.launchArguments += ["-year-today", today] }
     if let wrong = asked["wrong"] { app.launchEnvironment["WM_PROBE"] = "wrong=\(wrong)" }
     app.launch()
   }
@@ -324,6 +325,41 @@ import XCTest
     for kind in Set(kinds).sorted() { for side in sides { print("COUNT write, in sight: \(kind), \(side.0) \(inSight["\(kind), \(side.0)"] ?? 0) of \(times["\(kind), \(side.0)"] ?? 0) asked, \(unasked["\(kind), \(side.0)"] ?? 0) not asked") } }
   }
 
+  // A plain Write from two screens up, today's page empty or of fourteen lines, 1.0 and the new one by turns: where the caret's line stands.
+  func testWriteShowsTheCaretsLine() {
+    let rounds = Int(asked["rounds"] ?? "") ?? 2
+    for page in ["empty", "fourteen"] {
+      today = page
+      var read: [String: Int] = [:]
+      for round in 0..<(rounds * 2) {
+        for before in round % 2 == 0 ? [true, false] : [false, true] {
+          let side = before ? "1.0" : "ends", what = "caret, \(page), \(side) \(round + 1)"
+          guard read[side, default: 0] < rounds else { continue }
+          opened("90", film: "none", restores: false, before: before)
+          XCTAssertTrue(waits(400) { self.text().contains("QUIET opening") })
+          let write = app.buttons["write-today"], done = app.buttons["done-writing"], keyboard = app.keyboards.firstMatch
+          XCTAssertTrue(write.waitForExistence(timeout: 30))
+          for _ in 0..<2 { drag(420, in: 0.2); rest(1.5) }
+          let at = CGPoint(x: write.frame.midX, y: write.frame.midY)
+          fingers([[(at, 0.0), (at, 0.06)]])
+          let told = waits(40) { self.text().contains("WRITE stood") }
+          if alertLies(what, opens: { opened("90", film: "none", restores: true, before: before) }) { print("COUNT \(what): NOT READ, the phone's own alert lay over it"); continue }
+
+          let said = text().split(separator: "\n").last { $0.hasPrefix("CARET") }.map(String.init) ?? "", places = said.split(separator: " ").compactMap { Double($0) }
+          guard told, places.count == 5, done.exists, keyboard.exists else { XCTFail("\(what): nothing told, Done \(done.exists), keyboard \(keyboard.exists)"); app.terminate(); continue }
+          read[side, default: 0] += 1
+          let free = min(done.frame.minY, keyboard.frame.minY), whole = places[0] >= places[2] && places[1] <= free
+          print("COUNT \(what): the caret's line from \(places[0]) to \(places[1]), \(whole ? "whole" : "NOT WHOLE") between the title's foot at \(places[2]) and Done at \(done.frame.minY), the keyboard at \(keyboard.frame.minY), the canvas's room ends at \(places[3]), \(places[4]) short of the end, it \(said.contains("doesn't") ? "doesn't write" : "writes")")
+          if !before { XCTAssertTrue(whole, what) }
+          try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/year-caret-\(page)-\(before ? "old" : "new")-\(round + 1).png"))
+          app.terminate()
+        }
+      }
+      XCTAssertEqual(read["ends"], rounds, "\(page): so many turns of ours were read")
+    }
+    today = nil
+  }
+
   // From a page twelve above today's to one next to it and to one fifty further, each a short and a long page, by the sheet at its middle size,
   // at its large one, and from the keyboard: 1.0 and the new one by turns.
   func testEchoToAPassage() {
@@ -355,7 +391,14 @@ import XCTest
           // By a snapshot, for a page that has gone since it was asked about ends the test.
           func place() -> CGRect? { (try? count.snapshot())?.frame }
           func stands() -> Bool { place().map { $0.midY > 140 && $0.maxY < foot } ?? false }
-          for _ in 0..<40 where !stands() { drag(place().map { max(60, min(300, 260 - $0.midY)) } ?? 300, in: 0.5); rest(0.6) }
+          // Without a throw, and back up once the count has gone by below the foot: on a slow Mac a throw took it past the screen for good.
+          var past = false, drags = 0
+          while drags < 40, !stands() {
+            let to = place().map { 380 - $0.midY } ?? (past ? -300 : 300)
+            past = to < 0; drags += 1
+            drag(past ? max(-300, min(-40, to)) : min(300, max(40, to)), in: 0.4, holds: 0.2); rest(0.6)
+          }
+          print("COUNT place, \(side): the count stands at \(place().map { Int($0.midY) } ?? -1) after \(drags) drags")
           guard stands() else { XCTFail("\(side): the count never stood on the screen"); app.terminate(); continue }
 
           rest(1); count.tap()

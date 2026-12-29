@@ -150,7 +150,7 @@ jobs:
             [ -z "\$lives" ] || { kill \$lives || true; wait \$lives 2> /dev/null || true; }
             [ \$code = 0 ] || [ \$from = hosted ] || { xcrun simctl spawn "$phone" log show --last 10m --style compact --predicate 'process IN {"SpringBoard", "backboardd", "runningboardd", "Windmill"}' 2> /dev/null | tail -c 4000000 > "$OUT/\$1-phone.log" || true; }
             [ \$(sort -u "$OUT/\$1-phone.txt" 2> /dev/null | wc -l) -le 2 ] || { echo "\$1: a process of the phone's own is another"; cat "$OUT/\$1-phone.txt"; }
-            case "\$4" in *PagesProbeTests/test[FCWEI]*) ;; *) rm -f "$OUT/\$1.mp4" ;; esac
+            case "\$4" in *testEchoToAPassage*|*testWriteShowsTheCaretsLine*) rm -f "$OUT/\$1.mp4" ;; *PagesProbeTests/test[FCWEI]*) ;; *) rm -f "$OUT/\$1.mp4" ;; esac
             echo "== \$1 ends with \$code"
             case "\$1 \$code" in *" 142"|canvas-tests\ [1-9]*|rooms-*\ [1-9]*) echo "\$1 ended with \$code" >> "$RUNNER_TEMP/cut-off" ;; esac
             # A hosted test that was asked for by name and skipped is no answer.
@@ -159,10 +159,23 @@ jobs:
           }
           EOF
 
+      - name: Today's last line after Write, and its reds
+        run: |
+          source "$RUNNER_TEMP/walk.sh"
+          one="WindmillTests/JournalCanvasTests/aWayEndsAFingersHold()"
+          for time in 1 2; do walk shows-hold-$time 600 "days=3" "$one"; done
+          for red in stays nowhere held; do walk shows-$red 600 "wrong=$red" "$one"; done
+
       - name: An echo opened to a passage in the middle of the journal, 1.0's room and the new one by turns
         run: |
           source "$RUNNER_TEMP/walk.sh"
           for round in 1 2; do walk passages-$round 2700 "round=$round motion=on" WindmillUITests/PagesProbeTests/testEchoToAPassage; done
+
+      - name: Where the caret's line stands once Write is through, today's page empty and of fourteen lines
+        if: matrix.system == 'iOS-26-5'
+        run: |
+          source "$RUNNER_TEMP/walk.sh"
+          walk write-caret 1500 "rounds=2" WindmillUITests/PagesProbeTests/testWriteShowsTheCaretsLine
 
       - name: Every plain round is green, and none was cut off
         if: ${{ !cancelled() }}

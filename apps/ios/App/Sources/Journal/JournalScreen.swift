@@ -224,6 +224,8 @@ struct JournalScreen: View {
     model.dismissTalkBand()
     writeRequest += 1
     let request = writeRequest
+    if YearProbe.wrong.contains("wrong=stays") { focused = true; return }
+    if YearProbe.wrong.contains("wrong=nowhere") { canvas.letsGo(); focused = true; return }
     bring(.today, to: .bottom, by: scroll, .easeOut(duration: 0.48)) {
       YearProbe.write("arrived", writeRequest == request, model.writable, canvas.isHeld)
       if writeRequest == request && model.writable { focused = true }

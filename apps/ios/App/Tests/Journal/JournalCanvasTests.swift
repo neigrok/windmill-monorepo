@@ -246,10 +246,21 @@ import WindmillPlatform
       return page.convert(page.caretRect(for: start), to: window)
     }
 
-    // The middle of the canvas a reader sees, between the bars.
-    func middle() throws -> CGFloat {
+    // Where today's words end, in the window.
+    func lastLine() throws -> CGRect {
+      let today = try #require(pages.last)
+      return today.convert(today.caretRect(for: today.endOfDocument), to: window)
+    }
+
+    // What a reader sees of the canvas, from the title down to whatever covers the foot.
+    func freeRoom() throws -> ClosedRange<CGFloat> {
       let covered = try scroll().adjustedContentInset
-      return (covered.top + window.bounds.height - covered.bottom) / 2
+      return covered.top...window.bounds.height - covered.bottom
+    }
+
+    func middle() throws -> CGFloat {
+      let room = try freeRoom()
+      return (room.lowerBound + room.upperBound) / 2
     }
 
     // Writing begins, on a film that ends well after the bar and the page have changed for it.
@@ -1207,7 +1218,13 @@ import WindmillPlatform
       try #require(canvas.controls(below: foot).first as? UIControl).performPrimaryAction()
     }
     #expect(journal.editing)
-    #expect(abs(try canvas.fromTheEnd()) < 1)
+
+    // The keyboard comes once the canvas has arrived, and iOS then brings the caret into sight, not always the canvas's end (iOS 26.5).
+    for _ in 0..<1_000 where scroll.adjustedContentInset.bottom == covered { try await Task.sleep(for: .milliseconds(10)) }
+    try await canvas.rest()
+    let line = try canvas.lastLine(), room = try canvas.freeRoom()
+    print("COUNT LAST LINE from \(line.minY) to \(line.maxY), the room from \(room.lowerBound) to \(room.upperBound), \(try canvas.fromTheEnd()) short of the end")
+    #expect(room.contains(line.minY) && room.contains(line.maxY), "Today's last line stands from \(line.minY) to \(line.maxY), the room is \(room)")
 
     // As the tap on an echo count does, before a sheet stands to open the echo from.
     let from = Date.now, frames = Task { [scroll] in

@@ -154,8 +154,8 @@ import UIKit
                  "John Doe called about the big task and we moved it to Friday. ", "It rained for an hour and then the light came back. ",
                  "I read two chapters before sleep. "]
     var length = 0
-    for offset in (value("blank") == nil ? 0 : 1)..<days {
-      let body = !uneven.isEmpty ? "Earlier page \(offset)." + String(repeating: " Then it rained for an hour.", count: uneven[offset % uneven.count] / 2) + (value("echo")?.hasPrefix("to-") == true ? " The passage of page \(offset)." : "") + String(repeating: " Then it rained for an hour.", count: uneven[offset % uneven.count] - uneven[offset % uneven.count] / 2) : (0..<parts).map { part in (0..<3).map { lines[(offset * 3 + part * 2 + $0) % lines.count] }.joined() }.joined(separator: "\n\n")
+    for offset in (value("blank") == nil && value("today") != "empty" ? 0 : 1)..<days {
+      let body = offset == 0 && value("today") == "fourteen" ? (1...14).map { "Line \($0)." }.joined(separator: "\n") : !uneven.isEmpty ? "Earlier page \(offset)." + String(repeating: " Then it rained for an hour.", count: uneven[offset % uneven.count] / 2) + (value("echo")?.hasPrefix("to-") == true ? " The passage of page \(offset)." : "") + String(repeating: " Then it rained for an hour.", count: uneven[offset % uneven.count] - uneven[offset % uneven.count] / 2) : (0..<parts).map { part in (0..<3).map { lines[(offset * 3 + part * 2 + $0) % lines.count] }.joined() }.joined(separator: "\n\n")
       let saved = try runtime.journalRunner(daysAgo: offset).run(SavePage(day: model.journal.today.adding(days: -offset), document: PageDocument(body: body), typedOver: PageDocument()))
       guard saved.refusal == nil else { throw AppFailure(message: "page \(offset) refused") }
       length += body.count
@@ -426,6 +426,11 @@ import UIKit
       say("PATH \(path.count) commits, \(zip(wide, wide.dropFirst()).filter { $0 * $1 < 0 }.count) back again, keyboard\(keyboard.isEmpty ? " none" : keyboard): " + way.prefix(90).joined(separator: " "))
       say(gap)
       say("LIFT longest gap \(Int(longest.ms)) ms at \(Int(longest.at)), at last \(Int(scroll.contentOffset.y)) of \(Int(scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)): " + lift.joined(separator: " "))
+      if let editor = page as? UITextView {
+        let line = editor.convert(editor.caretRect(for: editor.selectedTextRange?.end ?? editor.endOfDocument), to: window), covered = scroll.adjustedContentInset
+        say(String(format: "CARET %.1f %.1f %.1f %.1f %.1f %@", line.minY, line.maxY, covered.top, window.bounds.height - covered.bottom,
+                   scroll.contentSize.height + covered.bottom - scroll.bounds.height - scroll.contentOffset.y, editor.isFirstResponder ? "writes" : "doesn't write"))
+      }
       say("WRITE stood \(Int(held)) \(lifted.map { Int($0) } ?? -1) \(Int(last)) lifted after \(Int(liftedAt))")
     }
   }
