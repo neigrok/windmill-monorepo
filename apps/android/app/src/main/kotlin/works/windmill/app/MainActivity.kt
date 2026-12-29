@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
                 gym = { menu -> KeptGym(app.gym, app.notice, app.outside, menu, (way as? Way.InGym)?.way, onArrived = { way = null }) },
                 roadmap = { menu -> KeptRoadmap(app.roadmap, menu) },
                 way,
+                app.signIn,
             )
         }
     }

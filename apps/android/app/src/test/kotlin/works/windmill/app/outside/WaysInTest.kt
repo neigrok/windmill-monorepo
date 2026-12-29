@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
-import android.os.Looper
 import android.provider.Settings
 import android.service.quicksettings.Tile
 import androidx.compose.ui.test.ComposeUiTest
@@ -36,6 +35,8 @@ import works.windmill.gym.routines.RoutineSave
 import works.windmill.gym.routines.SetTarget
 import works.windmill.gym.workout.Outcome
 import works.windmill.gym.workout.Workout
+import works.windmill.pictures.waitFor
+import works.windmill.pictures.waitUntilSo
 
 // The app itself, opened and used from outside it.
 @RunWith(RobolectricTestRunner::class)
@@ -47,26 +48,19 @@ class WaysInTest {
     private fun ComposeUiTest.begin(intent: Intent, kept: Bundle? = null): ActivityController<MainActivity> {
         val start = Robolectric.buildActivity(MainActivity::class.java, intent)
         val phone = if (kept == null) start.setup() else start.setup(kept)
-        waitUntil { app.remembered.firstPage != null }
+        waitUntilSo { app.remembered.firstPage != null }
         waitForIdle()
 
         return phone
     }
 
-    private fun ComposeUiTest.waitFor(words: String) = waitUntil(timeoutMillis = 5_000) {
-        onAllNodes(hasText(words, substring = true) or hasContentDescription(words, substring = true)).fetchSemanticsNodes().isNotEmpty()
-    }
-
-    // With no page of the app on the screen nothing else lets the main thread go on.
-    private fun ComposeUiTest.soon(isSo: () -> Boolean) = waitUntil(timeoutMillis = 5_000) {
-        shadowOf(Looper.getMainLooper()).idle()
-        isSo()
-    }
+    private fun ComposeUiTest.waitFor(words: String) =
+        waitFor(hasText(words, substring = true) or hasContentDescription(words, substring = true))
 
     // The main thread goes on meanwhile, as on a phone: what is asked may wait for what the app has begun there.
     private fun <Answer> ComposeUiTest.answered(ask: suspend () -> Answer): Answer {
         val asked = app.scope.async { ask() }
-        soon { asked.isCompleted }
+        waitUntilSo { asked.isCompleted }
 
         return asked.getCompleted()
     }
@@ -121,9 +115,9 @@ class WaysInTest {
         val first = answered { start() }
         phone.newIntent(Way.InGym(GymWay.OpenWorkout(first)).intent(app))
         waitFor(question)
-        waitUntil { !app.notice.asksIn("another workout") }
+        waitUntilSo { !app.notice.asksIn("another workout") }
         onNode(hasContentDescription("Close")).performClick()
-        waitUntil { !isAsked() }
+        waitUntilSo { !isAsked() }
 
         val second = answered {
             checkNotNull(app.gym.gym?.workouts).work.store.finish(first)
@@ -184,7 +178,7 @@ class WaysInTest {
 
         fun drawn(): List<Any?> {
             tile.onStartListening()
-            soon { app.outside.tileFace?.run { label == tile.qsTile.label && subtitle == tile.qsTile.subtitle } == true }
+            waitUntilSo { app.outside.tileFace?.run { label == tile.qsTile.label && subtitle == tile.qsTile.subtitle } == true }
 
             return tile.qsTile.run { listOf(label, subtitle, state) }
         }
@@ -204,17 +198,17 @@ class WaysInTest {
         lock.setLocked(true)
         tile.qsTile.subtitle = "70 × 5"
         tile.onClick()
-        soon { tile.qsTile.subtitle == "80 × 5" }
+        waitUntilSo { tile.qsTile.subtitle == "80 × 5" }
         assertEquals(0, workout?.countOfSets)
 
         tile.onClick()
-        soon { workout?.countOfSets == 1 }
+        waitUntilSo { workout?.countOfSets == 1 }
         assertEquals(true, tile.isLocked)
 
         locks(isShown = true, isWhole = false)
         assertEquals(listOf("Log set", "Big day", Tile.STATE_ACTIVE), drawn())
         tile.onClick()
-        soon { !tile.isLocked }
+        waitUntilSo { !tile.isLocked }
     }
 
     @Test
@@ -224,7 +218,7 @@ class WaysInTest {
         val shown = shadowOf(manager).allNotifications.single()
 
         shown.deleteIntent.send()
-        soon { app.notice.isOffIn(id) }
+        waitUntilSo { app.notice.isOffIn(id) }
         assertEquals(id, workout?.id)
     }
 }

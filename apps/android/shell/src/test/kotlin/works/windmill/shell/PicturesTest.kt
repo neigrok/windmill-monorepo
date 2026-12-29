@@ -7,16 +7,22 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTextReplacement
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import works.windmill.core.CountedWork
+import works.windmill.core.LaneName
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
@@ -54,13 +60,22 @@ class PicturesTest {
                 you("on-a-narrow-phone", Phone(320, 640)),
                 you("on-a-tablet", wide),
                 you("text-200", Phone(412, 839, textScale = 2f)),
+                signedIn("signed-in", Phone(412, 839)),
+                unfinished("sign-in-waits", Phone(412, 839), SignInStand.NoAnswer),
+                unfinished("sign-in-waits-for-the-update", Phone(412, 839, night = true), SignInStand.NewerAppAlone),
+                unfinished("sign-in-waits-text-200", Phone(360, 724, language = "de", textScale = 2f), SignInStand.NoConnection),
                 shut("day", Phone(412, 839)),
                 shut("night", Phone(412, 839, night = true)),
                 shut("german-in-a-room", Phone(360, 724, language = "de")) { Menu() },
                 shut("bengali-in-a-room", Phone(360, 724, language = "bn", night = true)) { Menu() },
                 shut("text-200-in-a-room", Phone(360, 724, language = "pt-rBR", textScale = 2f)) { Menu() },
                 shut("on-its-side-in-a-room", Phone(712, 320)) { Menu() },
-            ),
+            ) +
+            emailWayIn("day", Phone(412, 839), SignInOffer.entries) +
+            emailWayIn("night", Phone(412, 839, night = true), SignInOffer.entries) +
+            emailWayIn("bn", Phone(360, 724, language = "bn")) +
+            emailWayIn("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
+            emailWayIn("on-its-side", Phone(712, 320)),
     )
 
     // The second page of the introduction has the most to say, and the first one Windmill's name.
@@ -96,7 +111,52 @@ class PicturesTest {
 
     // While this phone holds work of its own. No room keeps any so far, so the app does not say it yet.
     private fun you(name: String, phone: Phone) = Picture("you", name, phone) {
-        Shell { YouPage(Appearance.System, onAppearance = {}, onAbout = {}, onBack = {}, kept = "35 workouts") }
+        Shell { YouPage(Appearance.System, onAppearance = {}, onAbout = {}, onBack = {}, owner = Owner.Phone("35 workouts")) }
+    }
+
+    private fun signedIn(name: String, phone: Phone) = Picture("you", name, phone) {
+        Shell { YouPage(Appearance.System, {}, {}, {}, Owner.Person("John", "john@example.com")) }
+    }
+
+    private fun unfinished(name: String, phone: Phone, stand: SignInStand) = Picture("you", name, phone) {
+        Shell { YouPage(Appearance.System, {}, {}, {}, unfinished = UnfinishedSignIn(stand, isUnderWay = false, {}, {}, {})) }
+    }
+
+    // The reasons for an account, the two pages with what may go wrong on them, and the question with its second half.
+    // The reasons differ in their words alone, so one of them stands for all where the words are long or the room short.
+    private fun emailWayIn(
+        folder: String,
+        phone: Phone,
+        offers: List<SignInOffer> = listOf(SignInOffer.KeepPages),
+    ): List<Picture> {
+        val address = "john@example.com"
+        val asked = listOf(CountedWork(LaneName.GYM, mapOf("session" to 2uL, "routine" to 1uL), drafts = 0uL))
+        val joining = listOf(CountedWork(LaneName.JOURNAL, mapOf("page" to 3uL), drafts = 0uL))
+        fun shown(name: String, sameEverywhere: Boolean = true, lead: ComposeUiTest.() -> Unit = {}, content: @Composable () -> Unit) =
+            Picture("sign-in-$folder", name, phone, sameEverywhere = sameEverywhere, lead = lead) { Shell(content) }
+        fun code(name: String, resendsIn: Int, isChecking: Boolean, refusal: SignInRefusal?) =
+            shown(name, lead = { onNode(hasSetTextAction()).performTextReplacement("123456") }) {
+                CodePage(address, resendsIn, isChecking, refusal, {}, {}, {}, {}, {})
+            }
+        // The corners of a dialog lie over a scrim.
+        fun question(name: String, isDiscarding: Boolean) = shown(name, sameEverywhere = false) {
+            JoinQuestion(asked, joining, isDiscarding, {}, {}, {}, {})
+        }
+
+        return offers.map { offer ->
+            shown("offer-${offer.name.lowercase()}") {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Offer(offer, isOffline = offer == SignInOffer.PickUp, onEmail = {})
+                }
+            }
+        } + listOf(
+            shown("address") { AddressPage(isSending = false, refusal = null, {}, {}) },
+            shown("address-too-many-codes") { AddressPage(isSending = false, SignInRefusal.TooManyCodes, {}, {}) },
+            code("code-is-checked", resendsIn = 9, isChecking = true, refusal = null),
+            code("code-is-wrong", resendsIn = 0, isChecking = false, SignInRefusal.WrongCode),
+            question("question", isDiscarding = false),
+            question("question-discards", isDiscarding = true),
+        )
     }
 
     private fun shut(name: String, phone: Phone, menu: (@Composable () -> Unit)? = null) =
@@ -176,6 +236,21 @@ class PicturesTest {
     fun `a store that cannot be opened says one thing, alone and in a room's place`() = pictures.assertUnchanged("store-shut")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 1600 KB`() =
-        pictures.assertComplete(heaviest = 1_600_000)
+    fun `signing in looks as in its pictures by day`() = pictures.assertUnchanged("sign-in-day")
+
+    @Test
+    fun `signing in looks as in its pictures by night`() = pictures.assertUnchanged("sign-in-night")
+
+    @Test
+    fun `signing in looks as in its pictures in Bengali`() = pictures.assertUnchanged("sign-in-bn")
+
+    @Test
+    fun `signing in looks as in its pictures in German at the largest text`() = pictures.assertUnchanged("sign-in-text-200")
+
+    @Test
+    fun `signing in looks as in its pictures on a phone's side`() = pictures.assertUnchanged("sign-in-on-its-side")
+
+    @Test
+    fun `there is a picture of each and of nothing else, and together they weigh less than 2500 KB`() =
+        pictures.assertComplete(heaviest = 2_500_000)
 }

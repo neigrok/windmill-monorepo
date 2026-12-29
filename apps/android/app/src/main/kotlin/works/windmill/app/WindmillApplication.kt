@@ -4,9 +4,11 @@ import android.app.Application
 import android.content.res.Configuration
 import java.io.File
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.SignInKeeper
+import works.windmill.app.account.Whose
 import works.windmill.app.events.EventKeeper
 import works.windmill.app.outside.NoticeKeeper
 import works.windmill.app.outside.Outside
@@ -15,10 +17,10 @@ import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.FrontWatch
 import works.windmill.core.AppBuild
 import works.windmill.core.Cause
-import works.windmill.core.Heard
 import works.windmill.core.LaneName
 import works.windmill.core.Report
 import works.windmill.core.maxPageBytes
+import works.windmill.shell.SignInOffer
 import works.windmill.system.KeystoreSeal
 import works.windmill.system.NetworkWatch
 import works.windmill.system.OkHttpNetwork
@@ -35,9 +37,6 @@ class WindmillApplication : Application() {
     val journal = JournalKeeper(StoredJournal(phone), scope) { maxPageBytes().toInt() }
     val notice = NoticeKeeper(phone, phoneFile)
     val outside = Outside(this, LibraryRules, notice, phone::now)
-    val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope)
-    val outsideActs = OutsideActs(gym, outside, notice)
-    val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 
     private val network = OkHttpNetwork(BuildConfig.SERVICES)
     private val vault = SessionVault({ File(noBackupFilesDir, "sessions") }, KeystoreSeal("sessions")) { fault -> failures.send(told(fault)) }
@@ -49,47 +48,40 @@ class WindmillApplication : Application() {
     )
     val events = EventKeeper(phone, network, vault, build, scope)
     val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, events::tell, scope)
+    val signIn = SignInKeeper(AccountDoors(network, events::tell), account, events::tell, scope)
+
+    val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
+    val outsideActs = OutsideActs(gym, outside, notice)
+    val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
+
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
+    private val life = AppLife(driver, account, signIn, events, scope)
 
     override fun onCreate() {
         super.onCreate()
         failures.start(this, BuildConfig.SENTRY_DSN)
         remembered.read()
 
-        // Nothing is asked of a service before the stores know whether an account is leaving. What they order waits.
-        val resumed = scope.async { account.resume() }
-        scope.launch {
-            resumed.await()
-            driver.start()
-        }
-        fun hear(heard: Heard) = scope.launch {
-            resumed.await()
-            driver.hear(heard)
-        }
-
-        val watch = NetworkWatch(
-            this,
-            onBack = {
-                hear(Heard.NetworkBack)
-                account.endSessions()
-            },
-            onGone = { hear(Heard.NetworkGone) },
-        )
+        life.start()
+        val watch = NetworkWatch(this, onBack = life::networkIsBack, onGone = life::networkIsGone)
         registerActivityLifecycleCallbacks(
             FrontWatch(
                 onFront = {
-                    hear(Heard.InFront)
-                    account.endSessions()
-                    events.begin()
+                    life.comeToFront()
                     watch.start()
                 },
                 onBehind = {
                     watch.stop()
-                    events.end()
-                    hear(Heard.Behind)
+                    life.goBehind()
                 },
             ),
         )
+    }
+
+    // Whoever is signed in keeps it already.
+    private fun wayToKeep(): (() -> Unit)? = when (account.whose) {
+        Whose.Phones, null -> ({ signIn.offer(SignInOffer.KeepLog) })
+        is Whose.Persons -> null
     }
 
     private suspend fun readAgain(lane: LaneName) = when (lane) {

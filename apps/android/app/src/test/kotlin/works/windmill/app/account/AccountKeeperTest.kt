@@ -24,6 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.rules.Timeout
+import works.windmill.app.PhoneDevice
 import works.windmill.app.StoredJournal
 import works.windmill.app.WriteEnd
 import works.windmill.app.phoneDevice
@@ -115,8 +116,12 @@ class AccountKeeperTest {
     }
 
     // The app of one process, without its screens.
-    private inner class App(network: Network, private val scope: CoroutineScope, seal: Seal = NoSeal) {
-        private val phone = phoneDevice(folder.root)
+    private inner class App(
+        network: Network,
+        private val scope: CoroutineScope,
+        seal: Seal = NoSeal,
+        private val phone: PhoneDevice = phoneDevice(folder.root),
+    ) {
         val cleared = mutableListOf<LaneName>()
         val told = mutableListOf<AppEvent>()
         val readAgain = mutableSetOf<LaneName>()
@@ -435,6 +440,23 @@ class AccountKeeperTest {
     }
 
     @Test
+    fun `a sign-in that a shut store held up can be tried again, and begins once the store opens`() = played { _, server ->
+        val gym = File(folder.newFolder("backed_up"), "gym.db")
+        gym.writeText("Original entity ".repeat(100))
+        val app = App(server, this, phone = phoneDevice(folder.root) { })
+        val shut = AccountProgress.Shut(listOf(LaneName.GYM))
+        app.starts()
+        assertEquals(shut, app.rests())
+        assertEquals(shut, app.signsIn("John Doe"))
+        assertTrue(app.account.isJoining)
+
+        assertTrue(gym.delete())
+        app.account.tryAgain()
+        assertEquals(AccountProgress.Rests, app.rests())
+        assertEquals(Whose.Persons(Person("John", "john@example.com", isPaused = false)), app.account.whose)
+    }
+
+    @Test
     fun `nobody signs in whose credential cannot be written, and the session is ended`() = played { _, server ->
         val app = App(server, this)
         app.starts()
@@ -464,7 +486,7 @@ class AccountKeeperTest {
 
         app.writes("Small task")
         app.signsIn("John Doe")
-        app.account.turnAway("John Doe")
+        app.account.turnAway()
         app.rests()
         app.signsIn("John Doe")
         app.account.answer(JoinChoice.ADD)
