@@ -1,11 +1,14 @@
+use std::mem;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use device_account::ai_answers::AiFeature;
+use device_account::event_queue::Event;
 use device_ai::asking::Asking;
 use device_ai::doors::DoorFault;
 use device_ai::passes::{PassDesk, PassNumber, PassSeat, PassUse};
 use device_ai::service::ServiceHeard;
+use device_ai::wire::allowance::Allowance;
 use device_coach::end::TurnOver;
 use device_coach::product::{Abilities, TurnRecords};
 use device_coach::profile::Profile;
@@ -29,8 +32,8 @@ pub trait CoachProduct: TurnRecords + Abilities + Send {
     // Whether its store was written and has something to do by itself.
     fn is_kicked(&self) -> bool;
 
-    // What the turn told of itself, for the product's own figures.
-    fn hear_told(&mut self, told: &Told);
+    // What the turn told of itself, as an event of the product's, where it has one for that.
+    fn hear_told(&mut self, told: &Told) -> Option<Event>;
 
     // What went wrong since this was asked last.
     fn take_reports(&mut self) -> Vec<Report>;
@@ -118,6 +121,8 @@ struct Standing {
     carried: Option<Carried>,
     // Whether the pictures that nothing names are still to be let go of, once the turn is over.
     sweeps: bool,
+    // What it told of itself, until that is recorded.
+    events: Vec<Event>,
 }
 
 impl Standing {
@@ -171,10 +176,7 @@ impl CoachTurn {
             profile,
             seat,
         } = ask;
-        let seat_kind = match seat {
-            PassSeat::Account(_) => SeatKind::Bound,
-            PassSeat::Installation => SeatKind::Anon,
-        };
+        let seat_kind = SeatKind::from(&seat);
 
         CoachTurn {
             lane: product.lane(),
@@ -186,6 +188,7 @@ impl CoachTurn {
                 product,
                 carried: None,
                 sweeps: false,
+                events: Vec::new(),
             }),
             clock,
         }
@@ -322,6 +325,16 @@ impl CoachTurn {
         })
     }
 
+    // What the service said is left to the person, beside its last answer or refusal.
+    pub fn allowance(&self) -> Option<Allowance> {
+        self.standing().line.allowance()
+    }
+
+    // What it told of itself since this was asked last, for our figures.
+    pub fn take_events(&self) -> Vec<Event> {
+        mem::take(&mut self.standing().events)
+    }
+
     fn standing(&self) -> MutexGuard<'_, Standing> {
         self.standing.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -345,7 +358,8 @@ impl CoachTurn {
         let mut standing = self.standing();
         let mut reports: Vec<Report> = ran.err().into_iter().collect();
         for told in standing.engine.take_told() {
-            standing.product.hear_told(&told);
+            let event = standing.product.hear_told(&told);
+            standing.events.extend(event);
             match told {
                 Told::Fault(fault) => reports.push(Report::new(call, Cause::word(fault.name()))),
                 Told::Ability { .. } | Told::Turn(_) => {}

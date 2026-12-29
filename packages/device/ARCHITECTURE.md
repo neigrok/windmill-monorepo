@@ -81,10 +81,12 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   deleted. It is made of what the picture already holds, so it stands on the same moment as the rack and asks the store
   nothing, and only when somebody opens the log. A set of a finished workout is fixed and deleted by the workout's own acts.
 - **Coach's calls in the gym** (`gym_coach.rs`): the readings of its room, what is typed there, a conversation deleted, its
-  first words answered and a proposal decided. None of them starts a turn. The first reading in a process that shows a
-  conversation, the list or a field also runs `RecoverTurn`, so no screen can forget it: it lets go of the round that an
-  earlier process left, tells only what went wrong, and is tried again by the next reading until it is done. What is typed is
-  kept over the `ChatField` it was typed in, so it goes to nobody but the person whose field that was.
+  first words answered and a proposal decided. What is typed is kept over the `ChatField` it was typed in, so it goes to
+  nobody but the person whose field that was.
+- **Coach's turns in the gym** (`gym_turn.rs`): `GymTurn` as a `CoachProduct`, and its two beginnings. `ask_gym_coach` sends
+  what stands in a field, for the person the field was opened as, and `take_up_gym_coach` ends what an earlier process left.
+  What a turn tells of itself becomes `coach_turn` and `coach_ability` here: a name or a code outside our own lists goes by
+  one word for all of them, so nothing a model wrote is in a figure. `CoachTurn` keeps the events until `record_turn`.
 - **The notes' calls** (`notes.rs`): the notes, and one saved, moved or deleted. A `TypedNote` is one text, which the
   products' `NoteText` takes apart, and says whether it is new, as a `TypedRoutine` does.
 - **The roadmaps' calls** (`roadmap.rs`): the list, one roadmap, what a delete takes with it, and the acts. The ids of a new
@@ -494,7 +496,10 @@ What Coach or a connected agent asked to change, and what a person said to it. A
   date is refused with its reason, and nothing is written.
 - **Decision** (`decision.rs`): the server's command with the settled proposal; an Apply predicts the routine or the plan too.
 - **ProposedLines** (`lines.rs`): the lines of a change, the loads they may ask for, and the blocks a card lists, as typed
-  values that the app words. **ProposalBoard** (`board.rs`): the cards, the newest first. One that removes a routine
+  values that the app words. **SentDecisions** (`sent.rs`): with an account, what became of each decision this phone sent: it
+  waits for its answer (`Unanswered`), or came back `NotApplied` with why, out of the commands that wait and the refusals
+  that nobody has let go of. A card says it beside its standing, which stays the records' own.
+  **ProposalBoard** (`board.rs`): the cards, the newest first. One that removes a routine
   says when that was last done, only where the whole log is here.
 
 ### `coach/`
@@ -535,7 +540,7 @@ What the model may read and write of the gym, and the turn that keeps it.
   the field as it is opened free (`BringForward`), and never into an open one, where the next letter would take its place.
   `SetupPicture` tells a gym nobody has
   used; that the person answered Coach's first words there is a row of `PhoneFile`. A turn that an earlier process left still
-  bears the phone's mark: the readings pass over what it left, and `device_app` runs `RecoverTurn` with the first of them.
+  bears the phone's mark: the readings show its answer as one that is worked on, until `take_up_gym_coach` ends it.
   A conversation, the list of them, the proposals and the notes each say whether all is here (`is_whole`); until it is, no
   screen may say that there is none or that one is gone. The setup waits for more, that no later write is known to be missing.
 

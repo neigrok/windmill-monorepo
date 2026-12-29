@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use device_account::event_queue::Event;
 use device_ai::ids::CallId;
 use device_ai::words::Words;
 use device_app::coach_turn::CoachProduct;
@@ -242,7 +243,9 @@ impl CoachProduct for KeptProduct {
         self.store.is_kicked()
     }
 
-    fn hear_told(&mut self, _: &Told) {}
+    fn hear_told(&mut self, _: &Told) -> Option<Event> {
+        None
+    }
 
     fn take_reports(&mut self) -> Vec<Report> {
         vec![]

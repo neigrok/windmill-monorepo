@@ -840,7 +840,7 @@ impl Turn {
         self.told.push(Told::Turn(TurnTold {
             state: end.state(),
             seat: self.seat,
-            code: end.code().map(|code| code.text().into()),
+            code: end.code().cloned(),
             rounds: self.rounds,
             runs: self.gate.runs(),
             refusals: self.refusals,

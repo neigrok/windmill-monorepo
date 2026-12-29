@@ -83,6 +83,8 @@ word of the library's own list or a number (`device_android/src/events.rs`), so 
 | `ai_consent_answered` | feature; answer: turn_on, not_now, dismissed, leave_off | something is chosen in it, whether or not it could be kept |
 | `ai_consent_changed` | feature; to: on, off; where: ask, settings | a feature was turned on or off, and the phone has kept it |
 | `ai_consent_dropped` | feature | an answer that waited for one account was let go as another signed in |
+| `coach_turn` | state: completed, declined, failed, stopped, interrupted; seat: anon, bound; code, where it failed: our own word for why; rounds, ability_calls, refusals, answer_bytes, duration_ms | a turn of Coach is over |
+| `coach_ability` | name: an ability of the catalog, or `unoffered`; outcome: ok, or the code it was refused with | with the turn it was called in |
 
 **Signed out and signed in are never joined.** `privacy.html` says so for Android, so this differs from the iPhone, which has
 one id for both. Events made signed out go under one random id and without a credential. Those of a person go under another,

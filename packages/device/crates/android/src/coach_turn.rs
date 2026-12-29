@@ -1,8 +1,12 @@
 use std::sync::Arc;
 
-use device_ai::passes::PassNumber;
+use device_ai::passes::{PassNumber, PassSeat};
+use device_ai::wire::allowance::Allowance;
 use device_app::coach_turn::{self, TurnNext};
-use device_coach::end::{TurnEnd, TurnOver};
+use device_app::turn::Turn;
+use device_coach::end::{Access, EndCode, EndState, TurnEnd, TurnOver};
+use device_gym::coach::records::record_refusal::RecordRefusal;
+use sync_core::id::AccountId;
 
 use crate::ai_call::CallRequest;
 use crate::ai_passes::PassUseIo;
@@ -34,7 +38,9 @@ impl CoachTurn {
                     request: Arc::new(CallRequest::new(sent)),
                 },
                 TurnNext::Waits => TurnNextOut::Waits,
-                TurnNext::Over(over) => TurnNextOut::Over { over: over.into() },
+                TurnNext::Over(over) => TurnNextOut::Over {
+                    over: TurnOverOut::new(&over, self.0.allowance()),
+                },
             },
             left_millis,
         }
@@ -108,28 +114,132 @@ pub enum TurnNextOut {
     },
 }
 
-// Where a person finds how it ended. The code is that of what went wrong, if anything did.
-#[derive(uniffi::Enum)]
+// Where a person finds how it ended, and why there is no answer, where a refusal or a failure kept it from them.
+#[derive(Debug, PartialEq, uniffi::Enum)]
 #[uniffi(name = "TurnOver")]
 pub enum TurnOverOut {
-    Recorded { code: Option<String> },
+    Recorded { refusal: Option<TurnRefusalOut> },
     // The question is in its field again.
-    Withdrawn { code: Option<String> },
+    Withdrawn { refusal: Option<TurnRefusalOut> },
     // The store took no end, and the next start of the app writes one.
-    Unrecorded { code: Option<String> },
+    Unrecorded { refusal: Option<TurnRefusalOut> },
     // There was none, or it is no longer this person's.
     Gone,
 }
 
-impl From<TurnOver> for TurnOverOut {
-    fn from(over: TurnOver) -> Self {
-        let code = |end: &TurnEnd| end.code().map(|code| code.text().to_owned());
+impl TurnOverOut {
+    fn new(over: &TurnOver, allowance: Option<Allowance>) -> TurnOverOut {
+        let refusal = |end: &TurnEnd| TurnRefusalOut::new(end, allowance);
 
         match over {
-            TurnOver::Recorded(end) => TurnOverOut::Recorded { code: code(&end) },
-            TurnOver::Withdrawn { why, .. } => TurnOverOut::Withdrawn { code: code(&why) },
-            TurnOver::Unrecorded(end) => TurnOverOut::Unrecorded { code: code(&end) },
+            TurnOver::Recorded(end) => TurnOverOut::Recorded {
+                refusal: refusal(end),
+            },
+            TurnOver::Withdrawn { why, .. } => TurnOverOut::Withdrawn {
+                refusal: refusal(why),
+            },
+            TurnOver::Unrecorded(end) => TurnOverOut::Unrecorded {
+                refusal: refusal(end),
+            },
             TurnOver::Gone => TurnOverOut::Gone,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "TurnRefusal")]
+pub struct TurnRefusalOut {
+    pub why: CoachAccessOut,
+    // When what is used up is there again, where the service said it.
+    pub returns_at_ms: Option<i64>,
+}
+
+impl TurnRefusalOut {
+    // None of a turn that ended as its person or the model meant it to.
+    fn new(end: &TurnEnd, allowance: Option<Allowance>) -> Option<TurnRefusalOut> {
+        let why = match end.state() {
+            EndState::Completed | EndState::Declined | EndState::Stopped => return None,
+            EndState::Failed | EndState::Interrupted => {
+                CoachAccessOut::new(end.code(), allowance.as_ref())
+            }
+        };
+
+        let returns_at = allowance.and_then(|allowance| allowance.returns_at());
+        Some(TurnRefusalOut {
+            why,
+            returns_at_ms: returns_at.and_then(|at| i64::try_from(at).ok()),
+        })
+    }
+}
+
+// What a person can do about a question that has no answer.
+#[derive(Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "CoachAccess")]
+pub enum CoachAccessOut {
+    AllowanceUsed,
+    // Something is left, and this question needs more, or nobody said how much is left.
+    AllowanceLacksRoom,
+    CapacityUsed,
+    Busy,
+    SignIn,
+    Update,
+    SwitchedOff,
+    Offline,
+    // The log of the gym is not all here yet, and Coach answers over nothing less.
+    LogArriving,
+    DidNotAnswer,
+}
+
+impl CoachAccessOut {
+    fn new(code: Option<&EndCode>, allowance: Option<&Allowance>) -> CoachAccessOut {
+        if code.is_some_and(|code| code.text() == RecordRefusal::LogArriving.name()) {
+            return CoachAccessOut::LogArriving;
+        }
+
+        match Access::new(code, allowance) {
+            Access::AllowanceUsed => CoachAccessOut::AllowanceUsed,
+            Access::AllowanceLacksRoom => CoachAccessOut::AllowanceLacksRoom,
+            Access::CapacityUsed => CoachAccessOut::CapacityUsed,
+            Access::Busy => CoachAccessOut::Busy,
+            Access::SignIn => CoachAccessOut::SignIn,
+            Access::Update => CoachAccessOut::Update,
+            Access::SwitchedOff => CoachAccessOut::SwitchedOff,
+            Access::Offline => CoachAccessOut::Offline,
+            Access::DidNotAnswer => CoachAccessOut::DidNotAnswer,
+        }
+    }
+}
+
+// What became of sending a question.
+#[derive(uniffi::Record)]
+#[uniffi(name = "BegunCoach")]
+pub struct BegunCoachOut {
+    // None where nothing was begun.
+    pub coach: Option<Arc<CoachTurn>>,
+    pub turn: TurnOut,
+}
+
+impl BegunCoachOut {
+    // Nothing is begun for what is no account's id.
+    pub(crate) fn seated(
+        account: Option<String>,
+        begin: impl FnOnce(PassSeat) -> (Option<Arc<coach_turn::CoachTurn>>, Turn),
+    ) -> BegunCoachOut {
+        let seat = match account.as_deref().map(AccountId::new) {
+            None => PassSeat::Installation,
+            Some(Ok(account)) => PassSeat::Account(account),
+            Some(Err(_)) => {
+                return BegunCoachOut {
+                    coach: None,
+                    turn: TurnOut::from(&Turn::default()),
+                };
+            }
+        };
+
+        let (coach, turn) = begin(seat);
+        BegunCoachOut {
+            coach: coach.map(|coach| Arc::new(CoachTurn(coach))),
+            turn: TurnOut::from(&turn),
         }
     }
 }
