@@ -97,7 +97,8 @@ class AppLifeTest {
         coroutineContext.job.cancelChildren()
     }
 
-    private suspend fun until(isSo: () -> Boolean) = withTimeout(30_000) {
+    // Shorter than the time between two posts of a standing app, so that the next of those is not taken for what is awaited.
+    private suspend fun until(isSo: () -> Boolean) = withTimeout(20_000) {
         while (!isSo()) delay(20)
     }
 
