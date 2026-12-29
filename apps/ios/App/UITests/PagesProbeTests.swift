@@ -332,7 +332,7 @@ import XCTest
   func testPassagesWithAStandstill() {
     echoes = true; echo = "to-14-45"
     let holds = (asked["holds"] ?? "none,tapped,asked,commit,sheet,late").split(separator: ",").map(String.init)
-    let sizes = (asked["sizes"] ?? "large-16,medium-16,large-45").split(separator: ",").map(String.init), all = [(true, String?.none), (false, nil), (false, "again")]
+    let sizes = (asked["sizes"] ?? "large-16,medium-16,medium-15").split(separator: ",").map(String.init), all = [(true, String?.none), (false, nil), (false, "again")]
     for round in 0..<(Int(asked["rounds"] ?? "") ?? 2) {
       for turn in 0..<3 {
         let side = all[(round + turn) % 3]

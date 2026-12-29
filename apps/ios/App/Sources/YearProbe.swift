@@ -130,7 +130,7 @@ import UIKit
       let way = (value("echo") ?? "").split(separator: "-").compactMap { Int($0) }, today = model.journal.today, back = way.count == 2 ? way[1] : days - 1, first = today.adding(days: -back)
       if way.count == 2 { aim = (first.text, "The passage of page \(back).") }
       let match = JournalEchoMatch(day: first.text, text: aim?.text ?? "Earlier page \(back).", isSelf: true, source: "typed", useful: false, occurrenceHint: 0)
-      let both = [16, 45].map { JournalEchoMatch(day: today.adding(days: -$0).text, text: "The passage of page \($0).", isSelf: true, source: "typed", useful: false, occurrenceHint: 0) }
+      let both = [15, 16, 45].map { JournalEchoMatch(day: today.adding(days: -$0).text, text: "The passage of page \($0).", isSelf: true, source: "typed", useful: false, occurrenceHint: 0) }
       let response = value("passages") != nil ? JournalEchoResponse(pages: [JournalEchoPage(day: today.adding(days: -14).text, matches: both)], pagesWritten: days, floorWaived: false, firstEchoEver: false) : JournalEchoResponse(pages: [JournalEchoPage(day: today.text, matches: [match])] + (value("echo") == "yes" ? [] : [JournalEchoPage(day: today.adding(days: -(way.first ?? 1)).text, matches: [match])]), pagesWritten: days, floorWaived: false, firstEchoEver: false)
       model.journal.echoes = JournalEchoes(service: JournalEchoFixtureService(response: response), preferences: model.preferences, telemetry: model.telemetry)
       model.refresh()
@@ -880,6 +880,15 @@ nonisolated enum Asked {
 
   static func note(_ what: @autoclosure () -> String) { if from > 0, events.count < 160 { through(); events.append("\(Int(YearProbe.now() - from)): \(what())") } }
   // Steps of one maker in a row are one line.
+  // Where the canvas stood in each frame, and how far it went against the way it took in the end.
+  static var frames: [CGFloat] = []
+  static func back() -> Int {
+    guard let first = frames.first, let last = frames.last else { return 0 }
+    let way: CGFloat = last < first ? -1 : 1
+    var furthest = -CGFloat.infinity, back: CGFloat = 0
+    for frame in frames { furthest = max(furthest, way * frame); back = max(back, furthest - way * frame) }
+    return Int(back)
+  }
   static var run: (maker: String, begins: Int, ends: Int, from: CGFloat, to: CGFloat, steps: Int)?
   static func through() {
     guard let run else { return }
@@ -1007,7 +1016,9 @@ nonisolated enum Asked {
 
     (events, steps, ours, way, last) = ([], 0, 0, "", scroll.contentOffset.y)
     (stall, armed, foot, from) = (takers ? "" : parts[0], true, tells(), YearProbe.now())
-    note("Open, \(foot), the canvas at \(Int(last))")
+    note("Open, \(foot), the canvas at \(Int(last)), \(stands(aim))")
+    frames = [scroll.contentOffset.y]
+    Task { await Ticks.run { frames.append(scroll.contentOffset.y); return from > 0 } }
     let isLow = parts[1] == "low", late = takers ? isLow ? 0 : 5_000 : parts[0] == "late" ? 700 : 0
     glide = takers && parts[1] != "rest" ? 3 : 0.35
     if echoes.walk(from: trigger, to: match) {
@@ -1032,7 +1043,7 @@ nonisolated enum Asked {
     }
     try? await Task.sleep(for: .milliseconds(3_000))
     let rest = scroll.contentOffset.y
-    YearProbe.say("AIM \(side) \(one): \(stands(aim)); at rest \(made()); the sheet from \(Int(sheetTop()))")
+    YearProbe.say("AIM \(side) \(one): \(stands(aim)); at rest \(made()); the sheet from \(Int(sheetTop())); turned back \(back())")
     through(); glide = 0.35
     for event in events { YearProbe.say("AIM| \(side) \(one) | \(event)") }
     from = 0

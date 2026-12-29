@@ -172,7 +172,7 @@ jobs:
       - name: Echoes opened by the app itself with the main thread held, 1.0, the new one and the new one with the candidate by turns
         run: |
           source "$RUNNER_TEMP/walk.sh"
-          for size in large-16 medium-16 large-45; do walk held-$size 1500 "rounds=2 motion=on sizes=$size" WindmillUITests/PagesProbeTests/testPassagesWithAStandstill; done
+          for size in large-16 medium-16 medium-15; do walk held-$size 1500 "rounds=2 motion=on sizes=$size" WindmillUITests/PagesProbeTests/testPassagesWithAStandstill; done
 
       - name: Who takes the canvas on an echo's way, with the candidate
         run: |
