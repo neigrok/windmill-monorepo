@@ -89,10 +89,14 @@ abstract class CargoTask @Inject constructor(private val processes: ExecOperatio
             ),
         )
 
-        // JNA looks up all that a class declares, and no phone's library exports a checksum (phone-linker.sh).
+        // JNA looks up all that a class declares, and no phone's library exports a checksum (phone-linker.sh): one that
+        // stayed declared would end the app at its start, and no test of this machine's library would say so.
         val checksum = Regex(""" *external fun uniffi_device_android_checksum_\w+\(\s*\): Int\n""")
         val written = folder.walk().single(File::isFile)
-        written.writeText(written.readText().replace(checksum, ""))
+        val declared = written.readText()
+        val kept = declared.replace(checksum, "")
+        check(kept != declared && "uniffi_device_android_checksum_" !in kept) { "UniFFI declares its checksums in another way: $written" }
+        written.writeText(kept)
     }
 
     protected fun featureArguments(features: List<String>): List<String> =

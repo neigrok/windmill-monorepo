@@ -15,6 +15,7 @@ for argument; do
 done
 [ -f "$exports" ] || { echo "phone-linker.sh: rustc names no file of what the library exports" >&2; exit 1; }
 
+# The file is rustc's own, written for this link alone and thrown away after it.
 grep -v -e UNIFFI_META_ -e uniffi_device_android_checksum_ "$exports" >"$exports.phone"
 mv "$exports.phone" "$exports"
 
