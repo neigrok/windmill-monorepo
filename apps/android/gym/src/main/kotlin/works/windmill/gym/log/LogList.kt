@@ -43,6 +43,7 @@ import works.windmill.design.rows.SwipedRow
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.design.theme.isTablet
 import works.windmill.design.theme.largeText
 import works.windmill.gym.R
 import works.windmill.gym.routines.Numbers
@@ -189,6 +190,7 @@ private fun TrainedRow(row: LogRow.Trained, place: RowPlace, dates: LogDates, ac
             place = place,
             acts = RowActs(onTap = { acts.onWorkout(workout) }, onHold = { isHeld = true }),
             lead = { Icon(painterResource(Design.drawable.exercise), contentDescription = null) },
+            metaSymbol = if (workout.isUnsent) ({ OnThisPhone() }) else null,
             trail = if (row.isBest) ({ Medal(stringResource(R.string.new_best)) }) else null,
         )
     }
@@ -212,6 +214,12 @@ private fun TrainedRow(row: LogRow.Trained, place: RowPlace, dates: LogDates, ac
             destroys = true,
         )
     }
+}
+
+@Composable
+private fun OnThisPhone() {
+    val symbol = if (isTablet) Design.drawable.tablet_android else Design.drawable.smartphone
+    Icon(painterResource(symbol), onThisPhone, Modifier.size(16.dp))
 }
 
 internal val PastWorkout.shownName: String

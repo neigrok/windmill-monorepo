@@ -219,8 +219,9 @@ purchase sheet, or ask what it holds. Every condition ("only in the front", "not
 before the order is made (sync-client.md C-10).
 
 - **D-7 A credential is named, not carried.** An order says *as the account*, *as this installation* or *with this
-  pass*, and the driver adds the header from its vault. Rust sees a session's token once, in the answer that brings
-  it, as a type that has no text form, and hands it straight to the vault.
+  pass*, and the driver adds the header from its vault. Rust never sees a session's token: Kotlin asks the server's
+  own doors for it and hands it straight to the vault, as a type that has no text form. An account whose credential
+  the vault does not hold hears a `401` at once, as its service would answer.
 - **D-8 A list crosses as a frozen picture read in windows.** The Board of 5,000 steps, the log and a transcript are
   objects that never change: the list asks one for its count, for the keys and rows of the window it draws, and for
   the place of a row. A change makes a new object, and the old one is let go. So what crosses is what a screen shows,
@@ -257,6 +258,16 @@ readers, and says what changed.
   introduction was seen, the appearance, the last room, the signed-out answers about AI, a sign-out that was answered
   and has not ended, events not yet sent, a purchase not yet handed over. It is a plain keyed table that
   `sync_replica_sqlite` opens and `account` owns.
+- **Each lies in a folder of its own**, `stores/<name>`, with all that SQLite keeps beside it. A file that is *broken* is
+  set aside by its person's word: only where another try has said so, and never for a full disk, a busy file or a newer
+  app's. The store is closed, its guard is removed, and one rename takes the folder to `set_aside/<name>-<n>`, which no
+  backup copies and no build looks into. So whoever dies on the way leaves the old file or none, and never a mixture. A new
+  store stands in its place, and the account fills it. Nothing is deleted, and the sheet says the cost: work that was never
+  sent stays in the old file. Where the *seat* was the broken one the phone is signed out, and the others leave with Keep.
+  `phone.db` goes the same way without that sentence, and an answered sign-out may go with it: where the seat has left,
+  the others leave with Keep, never with Discard.
+  Builds before this one laid the files beside `stores/`. One that lies there is not read, not moved and not deleted: the
+  app starts with an empty store, which the account fills. Nobody but us had such a build, so nothing moves them.
 - **The library brings its own SQLite** (`rusqlite` with SQLite compiled in). The system's differs from one Android to
   the next, 3.28 to 3.50 across the versions this app runs on [S4], and one of ours is the same in a test on the Mac.
   Its flags stand once, in `sqlite.toml` beside the crate, which the cargo configuration of `packages/sync` and of
@@ -458,7 +469,9 @@ What Android does, and what the design makes of it:
   below.
 - What a sign-in does to work already on the phone is engine.md §7.10, with its two questions (SH-22, SH-23).
 - The session's token and the AI installation's credential lie in one file under a key of the Android Keystore,
-  outside every backup. A key the system lost means signing in again, never a crash.
+  outside every backup. A key the system lost means signing in again, never a crash; one that is out of reach for a
+  moment changes nothing. The token of an account that left stays in the file, owed, until the server has ended its
+  session, so a sign-out without a network is made good later.
 
 **The walk to Apple and back.**
 
@@ -729,8 +742,8 @@ its name and its certificates, which stay.
 Its size against the budget; that it holds nothing of the probe, neither its page nor its calls nor a byte of the shared
 cases; 16 KB alignment; the list of permissions, exactly (the network; its state, by which the driver
 hears that there is one again and sends at once what waited; notifications and their promoted form; microphone;
-billing); no cleartext traffic; all eight languages; symbols kept; and that the library
-names no folder of the machine that built it. What the app cannot hold yet is checked from the step of §12 that brings
+billing); no cleartext traffic; that it speaks to the real services, which no other build may name (`check-address.sh`);
+all eight languages; symbols kept; and that the library names no folder of the machine that built it. What the app cannot hold yet is checked from the step of §12 that brings
 it, whose row says so.
 
 - **A panic's words never leave, whatever they say.** No search through the library and no rule of wording can promise
@@ -795,13 +808,27 @@ of §11.3, on the release build.
 | Frames late while scrolling the Board, the log or an answer that arrives | 1 in 100 | steps 13, 14, 27 |
 | Memory after an hour of use | no growth between the second and the tenth pass through the rooms | step 20 |
 
-The library is built small, and what a person waits for over 5,000 steps is built fast: `device_roadmap`,
-`product_roadmap` and `sync_core`, each named in `packages/device/Cargo.toml` with the figure it holds. The slow phone
-has to confirm two figures of that build first: the Board after a mark, and the Graph as it is first seated. Where the
-library passes its budget again, there is a reserve, at a price: all of it at `z` but for those three, and SQLite and the
-Graph at `s`, takes 0.58 MB less and 18 to 31 % more of the processor's cycles on the Board, the Graph, a page typed and
-a year of the gym; a push and a pull were not measured. The sorts look larger than they are to be had: some 0.7 MB, but
-one copy for each of 121 types that is sorted or collected into an ordered map, and only 0.1 MB of it a second copy.
+The library is built small, and what a person waits for over 5,000 steps is built fast: `product_roadmap` and
+`sync_core`, each named in `packages/device/Cargo.toml` with the figure it holds. The binding only hands over what the
+others made, and is built smallest. `device_roadmap` was built fast until 2026-12-29. Small, it takes 0.23 MB less, and
+the programs that measure the Board, the Graph and the calls over 5,000 steps take at most 1.01 of the instructions they
+took; the Board asked for again takes 0.02 ms more on an M-series Mac. The slow phone has to confirm two figures first:
+the Board after a mark, and the Graph as it is first seated.
+
+On 2026-12-29 the library is 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants.
+Of the code SQLite is 0.7 MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so
+much:
+
+- a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the
+  most of what it decides;
+- a type that is sorted, or collected into an ordered map or set, 4.4 KB, and mostly between 3.5 and 7: the standard
+  library writes its sort out for each type, and for a map once more for each kind of iterator it is collected from;
+- a record of a product 6 to 31 KB in the seven that were counted, most of it the sorts it is put through.
+
+Where the library passes its budget again, there is a reserve, at a price. On 2026-12-28 all of it at `z`, but for the
+two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
+processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The
+binding is a part of it that is spent.
 
 SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
 push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
@@ -812,7 +839,7 @@ The budget was 7 MB until step 18, whose driver brings the whole of the sync cli
 | The library with the driver, for one processor, stripped | Raw | gzip |
 |---|---|---|
 | All of it built fast, as before | 7.99 MB | 4.06 MB |
-| Built small but for the three above and SQLite | 6.96 MB | 3.57 MB |
+| Built small but for `device_roadmap`, `product_roadmap`, `sync_core` and SQLite | 6.96 MB | 3.57 MB |
 | The same with pulling, the live connection and forgetting, *estimated* from what they add to the web's module | 7.3 MB | 3.7 MB |
 
 So 7.4 MB leaves step 18 a tenth of a megabyte beyond the estimate and no more.
@@ -856,19 +883,19 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 14 | **Roadmap: the Board.** Titles, lists, marks, swipes, several at once, New Step, a pasted plan, Set Aside. | The largest list there is, at 5,000 steps, against its budget. | 6, 8, client 5 | RM-001 to RM-014, RM-016, RM-025 to RM-029, RM-031 to RM-034, RM-053 to RM-056, RM-089 to RM-091 |
 | 15 | **Roadmap: the step, kinds, the guide, Details, export.** | Editing text, notes, subtasks, links, requirements; the words of an unsaved step after a kill. | 14 | RM-039 to RM-043, RM-045 to RM-052, RM-058 to RM-062, RM-081 |
 | 16 | **Roadmap: the Graph.** | The layout's vectors bit for bit in Rust; drawing 5,000 steps under a finger. | 14 | RM-020 to RM-024 |
-| 17 | **Roadmap: roadmaps inside roadmaps.** | Openings, outlines, ways back, steps completed elsewhere. A roadmap is attached to a step and detached again. One made under a step waits for the client's scoped commands, and until rows are received none stands on a phone. | 15 | RM-063, RM-064, RM-066, RM-067, RM-070 to RM-074, RM-076 |
+| 17 | **Roadmap: roadmaps inside roadmaps.** | Openings, outlines, ways back, steps completed elsewhere. A roadmap is attached to a step and detached again. Making one under a step is left out, as on the iPhone (docs/design/ios/roadmap.md): no board has a door to it. A device could make one only once a `Draft` of the kit can call and predict in more than one scope; the client reads such commands already. | 15 | RM-063, RM-064, RM-066, RM-067, RM-070 to RM-074, RM-076 |
 
 **The account.** Needs the whole client.
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
 | 18 | **The driver and the network.** Push, pull, the live connection, leaving, the job behind, against the local stack with a session given by the test. `android` joins the surfaces of roadmap's and journal's registries. The driver relies on the live cookie coming first in an answer, or that rule and its test go (Appendix A). | Two phones in one test; a kill between every order and its answer; no network, bad network, a frozen process. | client 8; one room of 9, 11, 14 | JO-10, RM-017, RM-018, RM-030 |
-| 19a | **Signing in and out, by email.** The two questions, You and Account signed in, syncing paused, the update asked for. **Before anybody can sign in,** the probe and the debug builds, and so the emulators of CI, get an address of their own for the services: `BuildConfig.SERVICES` is production in every build until then, which they must never reach. | The lineage rules over three stores, and every cut-short sign-in taken up again. That no build but the release names production. | 18 | SH-13 to SH-15, SH-18 to SH-25, SH-28 to SH-30, SH-32 to SH-37, SH-40 to SH-42, SH-44, SH-45, GY-14 |
+| 19a | **Signing in and out, by email.** The two questions, You and Account signed in, syncing paused, the update asked for. The probe and the debug builds, and so the emulators of CI, already have an address of their own for the services, and `check-address.sh` holds every built app to it. | The lineage rules over three stores, and every cut-short sign-in taken up again. That no build but the release names production. | 18 | SH-13 to SH-15, SH-18 to SH-25, SH-28 to SH-30, SH-32 to SH-37, SH-40 to SH-42, SH-44, SH-45, GY-14 |
 | 19b | **The door with Google**, with its two doors on the backend. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
-| 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. | 19a | SH-96 |
-| 22 | **Deleting the account,** by the recoverable request of `backend/AUTH.md`, which waits for this step (§7.3, Appendix A). | The answer lost on the way, and the phone that asks again; both states that prove nothing closed, and what stays unconfirmed. | 19a | SH-47 to SH-52 |
+| 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
+| 22 | **Deleting the account,** by the recoverable request of `backend/AUTH.md`, which waits for this step (§7.3, Appendix A). | The answer lost on the way, and the phone that asks again; both states that prove nothing closed, and what stays unconfirmed. **Open:** what becomes of the files that were set aside (§5.1). They go with the account, but one may hold another person's unsent work too, and nobody can tell them apart: this step's words have to say so. The Account page has no *Delete account* before this step can carry it out, and the public release at Google Play waits for it. | 19a | SH-47 to SH-52 |
 | 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 
@@ -892,7 +919,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 33 | **The sale.** | A purchase with a test card killed at every step and found again. | 4, 31, 32; **the choice of D-29: whose account sells** | SH-72 to SH-79, SH-81, SH-87 to SH-90 |
 | 34 | **Connected tools**, once the iPhone and the server have them. | — | 19a | SH-60 to SH-69 |
 | 35 | **Google Play's papers and the listing.** The declarations first, the health one before all, since the closed test opens only with them; at the end the pictures from the final build and the texts of our own pages that speak of Android. | Every declaration of §10 filed; the reviewer's account tried by somebody else; the round by ear (§11.3) made before the closed test opens. | 24 for the declarations; all that ships for the rest | — |
-| 36 | **The closed test, then the public version.** More than twelve people for fourteen days in a row, what they found mended, Google's questions answered; then a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people; the round by ear made again before the public version. | the declarations of 35 to open it, its rest to go public; the people of D-29 | — |
+| 36 | **The closed test, then the public version.** Before the first build goes to the store, Gradle's dependency verification is switched on, with SHA-256: until then nothing checks what Maven Central, its mirror or Google send. More than twelve people for fourteen days in a row, what they found mended, Google's questions answered; then a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people; the round by ear made again before the public version. | the declarations of 35 to open it, its rest to go public; the people of D-29 | — |
 
 - **What can begin before the Rust client is done:** steps 1 to 6, step 16's layout, step 26's turn, step 32, the
   products' new reads and Coach's abilities as pure functions over given records, and every screen, drawn from scenes.

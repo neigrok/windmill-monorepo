@@ -62,7 +62,7 @@ class PlainNetwork(private val origin: String, private var lostAnswers: Int) : N
     private fun answered(request: ServiceRequest): ServiceAnswer? = try {
         val connection = URI(origin + request.path).toURL().openConnection() as HttpURLConnection
         request.headers.forEach(connection::setRequestProperty)
-        connection.setRequestProperty("Authorization", "Bearer ${request.credential.token}")
+        request.credential?.let { connection.setRequestProperty("Authorization", "Bearer ${it.token}") }
         connection.connectTimeout = 10_000
         connection.readTimeout = 10_000
         request.body?.let {
@@ -71,7 +71,7 @@ class PlainNetwork(private val origin: String, private var lostAnswers: Int) : N
         }
 
         val body = if (connection.responseCode < 400) connection.inputStream else connection.errorStream
-        ServiceAnswer(connection.responseCode, body.readBytes())
+        ServiceAnswer(connection.responseCode, body?.readBytes() ?: ByteArray(0))
     } catch (_: IOException) {
         null
     }
@@ -93,7 +93,7 @@ class SilentNetwork : Network {
     }
 
     override suspend fun open(path: String, credential: Credential): ServiceSocket? {
-        met.trySend("opens $path")
+        met.trySend("opens $path, ${credential.token}")
         try {
             awaitCancellation()
         } finally {

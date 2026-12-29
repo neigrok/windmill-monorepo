@@ -17,6 +17,8 @@ use crate::turn::{Answer, Lane, Turn};
 
 impl Opened for Journal {
     const OPENING: CallName = CallName::new("journal.open");
+    const SETTING_ASIDE: CallName = CallName::new("journal.set_aside");
+    const FILES: &'static str = "journal";
 
     fn open(place: &DataPlace, presence: Presence) -> Result<Journal, StoreError> {
         Journal::new(place, presence)
@@ -76,7 +78,7 @@ impl<'w> TypedPage<'w> {
     fn edit(&self, room: &Room) -> Result<PageEdit, Violation> {
         let shown = room.page(self.day);
         let typed = shown.with_body(self.words.to_owned())?;
-        let typed_over = shown.with_body(self.typed_over.to_owned())?;
+        let typed_over = shown.with_joined_body(self.typed_over.to_owned());
 
         Ok(PageEdit::new(typed, typed_over))
     }
@@ -88,6 +90,30 @@ impl Device {
         self.journal.read(CallName::new("journal.room"), |journal| {
             Ok(journal.room()?.into_parts().0.ok())
         })
+    }
+
+    // Whether the journal offers to keep its pages in an account, which whoever has one is not offered. A phone that cannot say whether the offer was sent away does not make it.
+    pub fn offers_keep(&self, room: &Held<Room>) -> (bool, Turn) {
+        let seat = room.binding().filter(|binding| binding.account().is_none());
+        let Some(seat) = seat.filter(|_| room.shown().offers_keep(false)) else {
+            return (false, Turn::default());
+        };
+
+        let call = CallName::new("phone.keep_declined");
+        let (is_declined, asked) =
+            self.phone.ask(call, |phone| phone.is_keep_declined(seat.handle().as_str()));
+
+        (room.shown().offers_keep(is_declined.unwrap_or(true)), asked)
+    }
+
+    // The person sent that offer away. Whoever begins a journal on this phone after them is made it anew.
+    pub fn decline_keep(&self, room: &Held<Room>) -> Turn {
+        let Some(seat) = room.binding() else {
+            return Turn::default();
+        };
+
+        let call = CallName::new("phone.decline_keep");
+        self.phone.ask(call, |phone| phone.decline_keep(seat.handle().as_str())).1
     }
 
     // A page is saved to the journal its room was read from, and to no other.
@@ -115,6 +141,8 @@ mod tests {
 
     use product_journal::errors::{Breach, Field};
     use product_journal::page::Page;
+    use sync_core::id::AccountId;
+    use sync_replica_sqlite::asked::AskedRequest;
 
     use super::*;
     use crate::device::DeviceStart;
@@ -170,6 +198,66 @@ mod tests {
     }
 
     #[test]
+    fn an_account_is_offered_from_the_first_page_on_until_that_is_declined() {
+        let phone = Phone::new("keep");
+        let offered = || phone.device.offers_keep(&phone.room());
+        assert_eq!(offered(), (false, Turn::default()));
+
+        let day = Day::new("2026-10-04").unwrap();
+        phone.device.save_page(&phone.room(), TypedPage::new(day, "Big task", ""));
+        assert_eq!(offered(), (true, Turn::default()));
+
+        assert_eq!(phone.device.decline_keep(&phone.room()), Turn::default());
+        assert_eq!(offered(), (false, Turn::default()));
+    }
+
+    #[test]
+    fn whoever_has_an_account_is_not_offered_one() {
+        let phone = Phone::new("kept");
+        let day = Day::new("2026-10-04").unwrap();
+        phone.device.save_page(&phone.room(), TypedPage::new(day, "Big task", ""));
+
+        let sign_in = || AskedRequest::SignIn {
+            account: AccountId::new("John Doe").unwrap(),
+            holds_records: Default::default(),
+            answers: Default::default(),
+            asks: false,
+        };
+        let journal = Journal::new(
+            &DataPlace::new(&phone.root, &phone.root),
+            Presence::new(true),
+        );
+        journal.unwrap().store().change_account(sign_in).unwrap();
+
+        let room = phone.room();
+        assert_eq!(room.shown().page(day).document().body(), "Big task");
+        assert_eq!(phone.device.offers_keep(&room), (false, Turn::default()));
+    }
+
+    #[test]
+    fn no_account_is_offered_where_the_phone_cannot_say_whether_that_was_declined() {
+        let root = env::temp_dir().join(format!("app_keep_unknown_{}", process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let place = DataPlace::new(&root, &root);
+        fs::write(
+            place.made_store("phone").unwrap(),
+            "Original entity ".repeat(100),
+        )
+        .unwrap();
+        let start = DeviceStart::new(Presence::new(true), "first boot", "1.0.0", &root);
+        let phone = Phone {
+            device: Device::new(&place, &start),
+            root,
+        };
+
+        let day = Day::new("2026-10-04").unwrap();
+        phone.device.save_page(&phone.room(), TypedPage::new(day, "Big task", ""));
+
+        assert!(phone.room().shown().offers_keep(false));
+        assert!(!phone.device.offers_keep(&phone.room()).0);
+    }
+
+    #[test]
     fn a_page_too_long_is_refused_and_the_one_before_it_stands() {
         let phone = Phone::new("too_long");
         let day = Day::new("2026-10-04").unwrap();
@@ -194,6 +282,7 @@ mod tests {
         let typed = TypedPage::new(day, "Big task", "");
         let room = other.room();
         let file = DataPlace::new(&phone.root, &phone.root).store("journal");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
 
         let shut = phone.device.save_page(&room, typed);

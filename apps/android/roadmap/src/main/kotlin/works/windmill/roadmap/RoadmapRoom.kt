@@ -12,7 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -21,10 +20,13 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
+import works.windmill.design.acts.ButtonSize
+import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.bars.TopBar
 import works.windmill.design.over.SnackbarPlace
 import works.windmill.design.pages.PageStack
 import works.windmill.design.state.StatePage
+import works.windmill.roadmap.aside.SetAsidePage
 import works.windmill.roadmap.board.BoardFrame
 import works.windmill.roadmap.board.BoardPage
 import works.windmill.roadmap.board.BoardReading
@@ -37,30 +39,30 @@ import works.windmill.roadmap.details.GuidePage
 import works.windmill.roadmap.details.KindPage
 import works.windmill.roadmap.details.KindsPage
 import works.windmill.roadmap.details.RoadmapDetails
-import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Deletion
-import works.windmill.roadmap.kept.LinkedSide
 import works.windmill.roadmap.kept.Listing
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.Opening
-import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.Plan
+import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.RoadmapStore
 import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.areComing
+import works.windmill.roadmap.kept.asideCount
 import works.windmill.roadmap.lists.ListActs
 import works.windmill.roadmap.lists.NewRoadmapPage
 import works.windmill.roadmap.lists.RoadmapDraft
 import works.windmill.roadmap.lists.RoadmapListPage
 import works.windmill.roadmap.lists.copiedText
-import works.windmill.roadmap.steps.AttachRoadmap
-import works.windmill.roadmap.steps.LinkedSteps
+import works.windmill.roadmap.steps.DraftedStep
 import works.windmill.roadmap.steps.NewStepSheet
 import works.windmill.roadmap.steps.PasteStepsSheet
 import works.windmill.roadmap.steps.PastedText
+import works.windmill.roadmap.steps.StandingStep
 import works.windmill.roadmap.steps.StepDetails
 import works.windmill.roadmap.steps.StepHistory
-import works.windmill.roadmap.steps.StepLinks
+import works.windmill.roadmap.steps.StepListPage
 import works.windmill.roadmap.steps.StepScreen
 
 // The pages of the room, one on another. A roadmap that a step opens lies on the one it was opened from.
@@ -77,6 +79,11 @@ private sealed interface RoomPlace {
 
     data class Beside(val roadmap: String, val step: String, val list: StepList) : RoomPlace
 
+    // The same list of a step that is still to be made.
+    data class Placing(val list: StepList) : RoomPlace
+
+    data object Details : RoomPlace
+
     data object Guide : RoomPlace
 
     data object Kinds : RoomPlace
@@ -84,6 +91,8 @@ private sealed interface RoomPlace {
     data object Kind : RoomPlace
 
     data object AllRoadmaps : RoomPlace
+
+    data object SetAside : RoomPlace
 
     data object NewRoadmap : RoomPlace
 }
@@ -140,6 +149,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             stack.keys.takeWhile { it != id }.map { above -> Listing(above, opened(above)?.title, opened(above)?.counts) }
         },
         onList = pages::openList,
+        onSetAside = pages::openSetAside,
         onPaste = { into ->
             scope.launch {
                 val text = copiedText(context, clipboard)
@@ -159,6 +169,8 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 if (of.isHistoryOpen) add(RoomPlace.History(id, of.trail.last()))
                 of.details?.run { list?.let { add(RoomPlace.Beside(id, step, it)) } }
             }
+            open.step?.list?.let { add(RoomPlace.Placing(it)) }
+            if (open.areDetailsOpen) add(RoomPlace.Details)
             when (open.about?.page) {
                 AboutPage.Guide -> add(RoomPlace.Guide)
                 AboutPage.Kinds -> add(RoomPlace.Kinds)
@@ -166,14 +178,17 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             }
             if (open.about?.kind != null) add(RoomPlace.Kind)
             if (open.isListOpen) add(RoomPlace.AllRoadmaps)
+            if (open.isSetAsideOpen) add(RoomPlace.SetAside)
             if (open.roadmap != null) add(RoomPlace.NewRoadmap)
         },
         onBack = {
             when {
                 open.roadmap != null -> pages.closeRoadmap()
+                open.isSetAsideOpen -> pages.closeSetAside()
                 open.isListOpen -> pages.closeList()
                 open.about?.kind != null -> pages.closeKind()
                 open.about != null -> pages.closeAboutPage()
+                open.step?.list != null -> pages.closePlace()
                 open.details?.list != null -> pages.closeStepList()
                 open.isHistoryOpen -> pages.closeHistory()
                 open.trail.isNotEmpty() -> pages.leaveStep()
@@ -183,7 +198,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
         },
     ) { place ->
         when (place) {
-            RoomPlace.NoRoadmap -> NoRoadmap(menu, roadmap.roadmaps.awaits, onNew = nameRoadmap, snackbar)
+            RoomPlace.NoRoadmap -> NoRoadmap(menu, roadmap.roadmaps, onNew = nameRoadmap, onSetAside = pages::openSetAside, snackbar)
 
             is RoomPlace.Board -> {
                 val reading = remember { readings.getOrPut(place.roadmap, ::BoardReading) }
@@ -200,13 +215,19 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             is RoomPlace.History -> whileOpen(opened(place.roadmap))?.let { StepHistory(place.step, it, roadmap.clock, pages::closeHistory) }
 
             is RoomPlace.Beside -> whileOpen(opened(place.roadmap))?.let { opened ->
-                when (place.list) {
-                    StepList.Requires -> LinkedSteps(place.step, LinkedSide.Requires, opened, work, pages::closeStepList, snackbar)
-                    StepList.Opens -> LinkedSteps(place.step, LinkedSide.Opens, opened, work, pages::closeStepList, snackbar)
-                    StepList.Links -> StepLinks(place.step, opened, work, pages::closeStepList, snackbar)
-                    StepList.Roadmap ->
-                        AttachRoadmap(place.step, opened, roadmap.roadmaps.areComing, work, pages::closeStepList, snackbar)
+                val step = StandingStep(place.step, opened.id, work)
+                StepListPage(place.list, step, opened, work, roadmap.roadmaps.areComing, pages::closeStepList, snackbar)
+            }
+
+            is RoomPlace.Placing -> whileOpen(open.step)?.let { draft ->
+                whileOpen(opened(draft.step.roadmap))?.let { opened ->
+                    val step = DraftedStep(draft, pages)
+                    StepListPage(place.list, step, opened, work, roadmap.roadmaps.areComing, pages::closePlace, snackbar)
                 }
+            }
+
+            RoomPlace.Details -> AboutOpen(shown, about) { opened, now ->
+                RoadmapDetails(opened, now, work, pages, onPaste = { frame.onPaste(opened.id) }, snackbar)
             }
 
             RoomPlace.Guide -> AboutOpen(shown, about) { opened, now -> GuidePage(opened, now, work, pages, snackbar) }
@@ -238,16 +259,15 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 )
             }
 
+            RoomPlace.SetAside -> SetAsidePage(roadmap.roadmaps, work, pages::closeSetAside, snackbar)
+
             RoomPlace.NewRoadmap -> whileOpen(open.roadmap)?.let { draft ->
                 NewRoadmapPage(draft, work, onChange = pages::change, onClose = pages::closeRoadmap, onNoText = { tell(noText) }, snackbar)
             }
         }
     }
 
-    if (shown != null) {
-        StepSheets(shown, work, pages)
-        if (about != null) RoadmapDetails(shown, about, work, pages, onPaste = { frame.onPaste(shown.id) })
-    }
+    if (shown != null) StepSheets(shown, work, pages)
 }
 
 // What the open roadmap says of itself, once it is asked for, and again after each change.
@@ -294,11 +314,14 @@ private fun StepSheets(opened: OpenRoadmap, work: RoadmapWork, pages: RoadmapPag
     pages.open.step?.let { draft ->
         NewStepSheet(
             draft,
+            isOpen = draft.list == null && pages.open.about == null,
             opened,
             work.store.limits,
             work.isBusy,
             onChange = pages::change,
-            onCreate = { work.create(draft.made) },
+            onCreate = { work.create(draft.step.trimmed) },
+            onList = pages::openPlace,
+            onKinds = { pages.openAbout(AboutPage.Kinds) },
             onClose = pages::closeStep,
         )
     }
@@ -380,9 +403,18 @@ private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> 
     }
 }
 
-// There is none only once all of them would be listed.
+// There is none only once all of them would be listed. What was set aside is reached from here, where no title has a menu.
 @Composable
-private fun NoRoadmap(menu: @Composable () -> Unit, awaits: Awaits?, onNew: () -> Unit, snackbar: @Composable () -> Unit) {
+private fun NoRoadmap(
+    menu: @Composable () -> Unit,
+    roadmaps: Roadmaps,
+    onNew: () -> Unit,
+    onSetAside: () -> Unit,
+    snackbar: @Composable () -> Unit,
+) {
+    val awaits = roadmaps.awaits
+    val setAside = roadmaps.asideCount
+
     RoomPage(bar = { TopBar(lead = menu) }, snackbar = snackbar) { inside ->
         Middle(inside) {
             if (awaits != null) {
@@ -394,7 +426,12 @@ private fun NoRoadmap(menu: @Composable () -> Unit, awaits: Awaits?, onNew: () -
                 Design.drawable.map,
                 stringResource(R.string.no_roadmaps_yet),
                 words = stringResource(R.string.a_goal_as_steps),
-            ) { Button(stringResource(R.string.new_roadmap), onNew) }
+            ) {
+                Button(stringResource(R.string.new_roadmap), onNew)
+                if (setAside > 0) {
+                    Button(counted(R.plurals.set_aside, setAside), onSetAside, style = ButtonStyle.Text, size = ButtonSize.Small)
+                }
+            }
         }
     }
 }

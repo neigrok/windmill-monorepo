@@ -145,6 +145,8 @@
     </plurals>
     <string name="description">Descrição</string>
     <string name="deselect_all">Desmarcar tudo</string>
+    <string name="discard_draft">Descartar</string>
+    <string name="discard_draft_question">Descartar rascunho?</string>
     <string name="discard_step">Descartar etapa</string>
     <string name="discard_step_question">Descartar etapa?</string>
     <string name="steps_done">Concluídas</string>
@@ -161,6 +163,7 @@
     <string name="gold">Dourado</string>
     <string name="graph">Mapa</string>
     <string name="it_goes">Também exclui: %1$s.</string>
+    <string name="keep_writing">Continuar editando</string>
     <string name="keeps_one_starting_step">Um roteiro mantém uma etapa inicial</string>
     <string name="lands_in_locked">Vai para Bloqueadas · Precisa de %1$s</string>
     <plurals name="lands_in_locked_after">
@@ -332,6 +335,7 @@
         <item quantity="other">%1$s a seguir</item>
     </plurals>
     <string name="yesterday">Ontem</string>
+    <string name="your_roadmaps">Seus roteiros</string>
     <string name="your_first_step">Sua primeira etapa</string>
     <string name="added">Adicionado</string>
     <string name="changed_to_elsewhere">Agora está “%1$s”. Salve de novo para usar seu texto.</string>
@@ -355,7 +359,6 @@
     <string name="fold_steps">Mostrar menos</string>
     <string name="history">Histórico</string>
     <string name="kind">Tipo</string>
-    <string name="link_address">URL</string>
     <string name="link_title">Título</string>
     <string name="links">Links</string>
     <string name="make_a_link">Transformar em link</string>
@@ -375,7 +378,6 @@
     </plurals>
     <string name="new_link">Novo link</string>
     <string name="new_subtask">Nova subtarefa</string>
-    <string name="no_address">Isso não é um endereço da web.</string>
     <string name="none">Nenhum</string>
     <string name="step_note">Nota</string>
     <string name="nothing_opens_link">Nenhum app aqui abre este link.</string>
@@ -419,6 +421,7 @@
     <string name="edit_guide">Editar</string>
     <string name="edit_kinds">Editar tipos…</string>
     <string name="edit_kinds_list">Editar</string>
+    <string name="earlier">Antes</string>
     <string name="export">Exportar</string>
     <string name="file_not_saved">Não deu para salvar o arquivo.</string>
     <string name="from_above">%1$s · de cima</string>
@@ -461,4 +464,29 @@
     <string name="opened_roadmap">Roteiro</string>
     <string name="opens_this_roadmap">Abre este roteiro</string>
     <string name="stays_and_is_ordinary">%1$s continua existindo. Esta etapa vira uma etapa comum.</string>
+    <string name="access_ended">O acesso para editar acabou.</string>
+    <string name="copy_change">Copiar</string>
+    <string name="deleted_elsewhere">O roteiro foi excluído em outro lugar.</string>
+    <string name="discard_change">Descartar</string>
+    <string name="discard_all">Descartar tudo</string>
+    <plurals name="discard_set_aside_question">
+        <item quantity="one">Descartar %1$s alteração?</item>
+        <item quantity="many">Descartar %1$s de alterações?</item>
+        <item quantity="other">Descartar %1$s alterações?</item>
+    </plurals>
+    <string name="guide_edited">Guia editado</string>
+    <string name="kind_edited">Tipo editado</string>
+    <string name="link_edited">Link editado</string>
+    <string name="new_kind">Novo tipo</string>
+    <string name="note_edited">Nota editada</string>
+    <string name="combined_note_too_long">A nota combinada ficou longa demais.</string>
+    <string name="reached_its_limit">O roteiro chegou ao limite.</string>
+    <string name="one_removed_from_device">Isso é removido deste dispositivo.</string>
+    <string name="one_removed_from_phone">Isso é removido deste celular.</string>
+    <string name="removed_from_device">Isso é removido deste dispositivo.</string>
+    <string name="removed_from_phone">Isso é removido deste celular.</string>
+    <string name="roadmap_renamed">Roteiro renomeado</string>
+    <string name="set_aside_title">Deixadas de lado</string>
+    <string name="step_edited">Etapa editada</string>
+    <string name="subtask_edited">Subtarefa editada</string>
 </resources>

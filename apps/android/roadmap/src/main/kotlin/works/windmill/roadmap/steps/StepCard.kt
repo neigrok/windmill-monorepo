@@ -1,10 +1,12 @@
 package works.windmill.roadmap.steps
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -15,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -26,6 +27,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
@@ -34,7 +36,6 @@ import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuItem
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
-import works.windmill.design.rows.RowGap
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
@@ -45,6 +46,7 @@ import works.windmill.design.theme.largeText
 import works.windmill.roadmap.R
 import works.windmill.roadmap.board.StepActs
 import works.windmill.roadmap.board.openedLine
+import works.windmill.roadmap.counted
 import works.windmill.roadmap.kept.LineTarget
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.OpenedState
@@ -53,7 +55,6 @@ import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepLink
 import works.windmill.roadmap.kept.StepPage
 import works.windmill.roadmap.kept.Subtask
-import works.windmill.roadmap.counted
 import works.windmill.roadmap.progress
 import works.windmill.roadmap.roadmapTitle
 import works.windmill.roadmap.stepTitle
@@ -61,7 +62,7 @@ import works.windmill.roadmap.stepTitle
 private const val NOTE_LINES = 4
 
 // A pasted address is tidied before it is kept, so more than the store takes may be typed.
-private const val LONGEST_ADDRESS = 4_096
+internal const val LONGEST_ADDRESS = 4_096
 
 // What stands on the card, from the top down.
 private sealed interface CardItem {
@@ -108,7 +109,7 @@ internal fun LazyListScope.stepCard(
         val place = RowPlace.at(at, card.size)
         val change = { change: StepChange -> acts.change(page.step.row.id, change) }
 
-        Column(Modifier.animateItem().then(Modifier.padding(top = if (at == 0) Space.group else RowGap))) {
+        Column(Modifier.animateItem().padding(top = if (at == 0) Space.group else 0.dp).cardGround(at, card.size)) {
             when (val item = card[at]) {
                 CardItem.Note -> NoteRow(page, writing, acts, place, onDeleteNote)
 
@@ -134,6 +135,21 @@ internal fun LazyListScope.stepCard(
             }
         }
     }
+}
+
+// The lines of the card lie on one ground, without a joint between them.
+@Composable
+private fun Modifier.cardGround(at: Int, count: Int): Modifier {
+    val round = MaterialTheme.shapes.large
+    val none = CornerSize(0.dp)
+    val shape = round.copy(
+        topStart = if (at == 0) round.topStart else none,
+        topEnd = if (at == 0) round.topEnd else none,
+        bottomEnd = if (at == count - 1) round.bottomEnd else none,
+        bottomStart = if (at == count - 1) round.bottomStart else none,
+    )
+
+    return background(MaterialTheme.colorScheme.surfaceContainerLow, shape)
 }
 
 // A line of the card at rest, with what a held finger and a swipe do.
@@ -188,10 +204,9 @@ internal fun ActedRow(place: RowPlace, acts: List<LineAct>, row: @Composable (Ho
 private fun NoteRow(page: StepPage, writing: StepWriting, acts: StepActs, place: RowPlace, onDeleteNote: () -> Unit) {
     val edit = writing.edit
     val says = stringResource(R.string.step_note)
-    val symbol = @Composable { CardSymbol(Design.drawable.sticky_note_2, MaterialTheme.colorScheme.onSurface, says) }
 
     if (writing.focus.isEditing(StepField.Note) || edit.note.typed != null) {
-        ListRow(place, voice = RowVoice.Body, lead = symbol) {
+        ListRow(place, voice = RowVoice.Body) {
             OpenField(
                 edit.note.field,
                 says,
@@ -209,7 +224,7 @@ private fun NoteRow(page: StepPage, writing: StepWriting, acts: StepActs, place:
 
     ActedRow(place, listOf(delete)) { hold ->
         val start = { writing.focus.start(StepField.Note) }
-        ListRow(place, hold.spoken, RowVoice.Body, RowActs(start, hold.says, hold.act), lead = symbol) {
+        ListRow(place, hold.spoken.semantics { stateDescription = says }, RowVoice.Body, RowActs(start, hold.says, hold.act)) {
             FoldedText(words, lines = if (isOpen) null else NOTE_LINES, onOpen = { isOpen = true })
         }
     }
@@ -240,8 +255,8 @@ private fun SubtaskRow(subtask: Subtask, place: RowPlace, onTap: () -> Unit, hol
 
 // Stands as far from the words that a row sets itself as from the others.
 @Composable
-private fun CardSymbol(symbol: Int, tint: Color, says: String? = null) {
-    Icon(painterResource(symbol), says, Modifier.padding(end = if (largeText) 0.dp else Space.hair), tint)
+internal fun CardSymbol(symbol: Int, tint: Color) {
+    Icon(painterResource(symbol), contentDescription = null, Modifier.padding(end = if (largeText) 0.dp else Space.hair), tint)
 }
 
 // A link by its name, or by the site it leads to.
@@ -269,8 +284,10 @@ private fun LineRow(writing: StepWriting, place: RowPlace) {
         LineTarget.NewLink -> R.string.new_link to LONGEST_ADDRESS
         is LineTarget.OfOwnLink -> R.string.link_title to limits.linkTitle
     }
+    val isWritten = writing.focus.isEditing(StepField.Line) || edit.line.typed != null
     val symbol = when (edit.target) {
-        LineTarget.NewSubtask, is LineTarget.OfSubtask -> Design.drawable.check_box_outline_blank
+        LineTarget.NewSubtask -> if (isWritten) Design.drawable.check_box_outline_blank else Design.drawable.check_box_dotted
+        is LineTarget.OfSubtask -> Design.drawable.check_box_outline_blank
         LineTarget.NewLink, is LineTarget.OfOwnLink -> Design.drawable.link
     }
 

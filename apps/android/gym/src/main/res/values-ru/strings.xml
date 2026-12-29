@@ -39,16 +39,20 @@
     <string name="cancel_deletion">Отмена</string>
     <string name="cannot_undo">%1$s, %2$s — это нельзя отменить.</string>
     <string name="cannot_undo_this">Это нельзя отменить.</string>
+    <string name="change_already_exists">Такое изменение уже есть.</string>
+    <string name="change_not_accepted">Не удалось принять это изменение. Попробуй ещё раз.</string>
     <string name="changed_elsewhere">Это изменилось в другом месте. Посмотри последнюю версию.</string>
     <string name="changed_in_proposal">Изменено</string>
     <string name="changed_since_not_applied">После этого предложения изменилось: %1$s. Не применено.</string>
     <string name="chart_window">Период</string>
     <string name="check_current_set">Тренировка изменилась. Проверь текущий подход.</string>
     <string name="check_load_and_reps">Проверь вес и повторения перед записью.</string>
+    <string name="check_start_and_finish">Проверь время начала и окончания тренировки.</string>
     <string name="check_target">Проверь эту цель.</string>
     <string name="choose_file">Выбрать файл</string>
     <string name="choose_first_movement">Выбери первое упражнение</string>
     <string name="choose_supported_photo">Выбери фото в поддерживаемом формате.</string>
+    <string name="choose_today_or_earlier">Выбери сегодня или более ранний день.</string>
     <string name="closed_after_four_hours">Закрыта после четырёх часов без подходов</string>
     <string name="coach">Coach</string>
     <string name="coach_builds">%1$s — программа по скриншоту или твоему описанию.</string>
@@ -199,7 +203,6 @@
     <string name="interrupted">Прервано</string>
     <string name="jump_to_latest">К последнему</string>
     <string name="keep_editing">Продолжить</string>
-    <string name="keep_it">Оставить</string>
     <string name="kettlebell">Гиря</string>
     <string name="kg">кг</string>
     <string name="kg_added">кг доп.</string>
@@ -216,6 +219,7 @@
     <string name="last_twelve_weeks">12 недель</string>
     <string name="later_weigh_in">Следующее взвешивание</string>
     <string name="later_workout">Следующая тренировка</string>
+    <string name="line_not_closed">Не удалось скрыть это сообщение. Попробуй ещё раз.</string>
     <string name="load">Вес</string>
     <string name="load_not_under_zero">Вес — от 0.</string>
     <string name="load_too_big">Вес — до %1$s.</string>
@@ -259,14 +263,17 @@
     <string name="move_down">Переместить ниже</string>
     <string name="move_up">Переместить выше</string>
     <string name="moved_in_plan">Перемещено</string>
+    <string name="movement_already_logged">В этом упражнении уже есть записанный подход.</string>
     <string name="movement_logged_since">После этого предложения в тренировке записано упражнение. Ничего не применено.</string>
     <string name="movement_logged_stays">Упражнение с записанным подходом остаётся в тренировке.</string>
     <string name="movement_name">Название</string>
+    <string name="movement_no_longer_available">Это упражнение больше недоступно.</string>
     <string name="movement_options">Действия с упражнением</string>
     <string name="movement_unavailable">Упражнение недоступно</string>
     <string name="movements">Упражнения</string>
     <string name="name_and_equipment_apply_everywhere">Название и оборудование меняются везде. Цели остаются в этом комплексе.</string>
     <string name="name_it_to_save_it">Дай название, чтобы сохранить.</string>
+    <string name="never_trained">ещё не было тренировок</string>
     <string name="new_best">Новый рекорд</string>
     <string name="new_best_in">Новый рекорд · %1$s</string>
     <string name="new_chat">Новый чат</string>
@@ -287,6 +294,7 @@
     <string name="no_estimate_in_window">За этот период нет подходящей оценки.</string>
     <string name="no_finished_workouts_yet">Завершённых тренировок пока нет</string>
     <string name="no_load_yet">веса пока нет</string>
+    <string name="no_longer_available">Это больше недоступно.</string>
     <string name="no_movement_by_that_name">Упражнения с таким названием нет.</string>
     <string name="no_routines_yet">Комплексов пока нет</string>
     <string name="no_sets_in_workout">В этой тренировке нет подходов.</string>
@@ -310,6 +318,8 @@
     <string name="notification_off">Уведомление выключено</string>
     <string name="now_in_workout">сейчас</string>
     <string name="of_this_workout">%1$s · эта тренировка</string>
+    <string name="on_this_device">На этом устройстве</string>
+    <string name="on_this_phone">На этом телефоне</string>
     <string name="one">Одна</string>
     <string name="one_dumbbell">Одна гантель</string>
     <string name="one_mark_only">Только один десятичный разделитель.</string>
@@ -337,9 +347,11 @@
     <string name="planned_as">По плану %1$s</string>
     <string name="preparing_photo">Готовим фото</string>
     <string name="proposal">Предложение</string>
+    <string name="proposal_already_answered">На это предложение уже есть ответ.</string>
     <string name="proposal_applied">Применено</string>
     <string name="proposal_gone">Этого предложения больше нет</string>
     <string name="proposal_is_gone">Этого предложения больше нет.</string>
+    <string name="proposal_out_of_date">Это предложение устарело. Ничего не применено.</string>
     <string name="proposal_rejected">Отклонено</string>
     <string name="proposal_was_replaced">Это предложение заменено более новым. Ничего не применено.</string>
     <string name="proposed_routine_change">Написано предложение для одного из комплексов</string>
@@ -402,6 +414,7 @@
     <string name="rest_of">отдых %1$s</string>
     <string name="rest_target">Отдых по плану %1$s</string>
     <string name="review">Посмотреть</string>
+    <string name="room_for">Максимум: %1$s. Удали одно, прежде чем добавлять новое.</string>
     <string name="routine">Комплекс</string>
     <string name="routine_changed_after">После этого предложения изменилось: %1$s. Ничего не применено.</string>
     <string name="routine_changed_since">После начала тренировки изменилось: %1$s.</string>
@@ -409,6 +422,7 @@
     <string name="routine_gone">Этого комплекса больше нет в твоей программе</string>
     <string name="routine_gone_meanwhile">Этого комплекса больше нет в твоей программе.</string>
     <string name="routine_gone_not_started">Комплекс не найден. Тренировка не начата.</string>
+    <string name="routine_history">История</string>
     <string name="routine_name">Название комплекса</string>
     <string name="routine_needs_a_movement">В комплексе должно быть хотя бы одно упражнение.</string>
     <string name="routine_not_deleted">Не удалось удалить комплекс. Попробуй ещё раз.</string>
@@ -429,6 +443,13 @@
         <item quantity="few">Подход %1$s, записан, %2$s кг, %3$s повторения</item>
         <item quantity="many">Подход %1$s, записан, %2$s кг, %3$s повторений</item>
         <item quantity="other">Подход %1$s, записан, %2$s кг, %3$s повторения</item>
+    </plurals>
+    <string name="set_not_sent">%1$s: не отправлено. %2$s</string>
+    <plurals name="set_not_sent_no_room">
+        <item quantity="one">%1$s: не отправлено. Помещается не больше %2$s подхода — удали один.</item>
+        <item quantity="few">%1$s: не отправлено. Помещается не больше %2$s подходов — удали один.</item>
+        <item quantity="many">%1$s: не отправлено. Помещается не больше %2$s подходов — удали один.</item>
+        <item quantity="other">%1$s: не отправлено. Помещается не больше %2$s подхода — удали один.</item>
     </plurals>
     <string name="set_number">Подход %1$s</string>
     <string name="set_of_all">Подход %1$s из %2$s</string>
@@ -482,10 +503,12 @@
     <string name="three_reps_short">не хватило трёх</string>
     <string name="time_with_target">%1$s, цель %2$s</string>
     <string name="today_in_a_row">сегодня</string>
+    <string name="trained_when">последний раз %1$s</string>
     <string name="trained_every_week">Тренировки каждую неделю · %1$s</string>
     <string name="two">Две</string>
     <string name="two_reps_short">не хватило двух</string>
     <string name="under_plan">%1$s ниже плана</string>
+    <string name="unknown_movement">Упражнение</string>
     <string name="use_date">Выбрать дату</string>
     <string name="used_in_order">Что Coach использует, по порядку</string>
     <string name="used_to_be">раньше: «%1$s»</string>
@@ -505,15 +528,17 @@
     <string name="what_coach_read">Что прочитал Coach</string>
     <string name="what_is_wrong">Что не так? (можно не писать)</string>
     <string name="workout">Тренировка</string>
+    <string name="workout_already_finished">Эта тренировка уже завершена.</string>
     <string name="workout_changed_elsewhere">Тренировка изменилась в другом месте. Посмотри последнюю версию.</string>
     <string name="workout_changed_since">Тренировка изменилась после этого предложения. Ничего не применено.</string>
     <string name="workout_has_finished">Тренировка уже завершена. Ничего не применено.</string>
     <string name="workout_more">Ещё</string>
     <string name="workout_no_longer_here">Этой тренировки больше нет</string>
     <string name="workout_no_longer_open">Эта тренировка больше не открыта</string>
+    <string name="workout_not_on_account">На этом телефоне, но ещё не в аккаунте.</string>
+    <string name="workout_not_on_account_on_device">На этом устройстве, но ещё не в аккаунте.</string>
     <string name="workout_not_read">Не удалось загрузить тренировку.</string>
-    <string name="workout_only_on_device">Только на этом устройстве</string>
-    <string name="workout_only_on_phone">Только на этом телефоне</string>
+    <string name="workout_overlaps">Эта тренировка пересекается с другой.</string>
     <string name="workout_time">Время тренировки</string>
     <string name="workout_unavailable">Тренировка недоступна</string>
     <string name="yesterday_in_a_row">вчера</string>

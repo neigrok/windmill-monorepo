@@ -50,8 +50,11 @@ class OkHttpNetwork internal constructor(private val origin: String, connections
         waiting.invokeOnCancellation { opening.cancel() }
     }
 
-    private fun addressed(path: String, credential: Credential) =
-        Request.Builder().url(origin + path).header("Authorization", "Bearer ${credential.token}")
+    private fun addressed(path: String, credential: Credential?): Request.Builder {
+        val addressed = Request.Builder().url(origin + path)
+
+        return if (credential == null) addressed else addressed.header("Authorization", "Bearer ${credential.token}")
+    }
 
     private fun addressed(request: ServiceRequest): Request {
         val addressed = addressed(request.path, request.credential)

@@ -144,6 +144,13 @@ data class TypedAddress(val address: String, val isWhole: Boolean)
 
 enum class LinkedSide { Requires, Opens }
 
+// The step whose two sides are chosen from: one that stands, or one that is still to be made.
+sealed interface LinkedStep {
+    data class Standing(val step: String) : LinkedStep
+
+    data class New(val step: NewStep) : LinkedStep
+}
+
 // The steps that one can be linked to, as words narrow them, and those that would close a loop. They are frozen.
 interface StepChoices {
     val offered: Rows<ChoiceStep>

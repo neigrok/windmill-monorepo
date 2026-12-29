@@ -252,11 +252,11 @@ class CoachFieldTest {
         rig.calls = CoachCalls(onKeepRoutines = { kept += 1 })
         inCoach(rig) {
             openTalk()
-            assertGone("Only on this phone · Keep it")
+            assertGone("Only on this phone · Keep\u00A0it")
 
             rig.talks.tell("big", answer("a1", "Your routine is ready.", "2030-06-15T10:00:10", made = listOf(made)))
             waitForIdle()
-            tap("Only on this phone · Keep it")
+            tap("Only on this phone · Keep\u00A0it")
             assertEquals(1, kept)
         }
     }

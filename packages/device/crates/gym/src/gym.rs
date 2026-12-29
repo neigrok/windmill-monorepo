@@ -20,6 +20,7 @@ use crate::coach::room::conversation_list::{ConversationList, ReadConversations}
 use crate::coach::room::setup::{ReadSetup, SetupPicture};
 use crate::coach::room::typed::{ChatField, ReadSentPicture, ReadTyped};
 use crate::errors::{Refused, Unreadable};
+use crate::history::unsent::{ReadUnsent, UnsentWorkouts};
 use crate::notes::{Notes, ReadNotes};
 use crate::own_rows::GymRows;
 use crate::picture::{GymPicture, ReadGym};
@@ -56,6 +57,18 @@ impl Gym {
         now: EpochMillis,
     ) -> Result<Observed<Result<Held<GymPicture>, Unreadable>>, StoreError> {
         self.store.read(ReadGym::new(&self.seeds, now))
+    }
+
+    // The workouts that something keeps on this phone. While nothing does, no record is read for it.
+    pub fn unsent_workouts(
+        &self,
+        app_version: &str,
+    ) -> Result<Result<UnsentWorkouts, Unreadable>, StoreError> {
+        if !self.store.is_held_back(app_version)? {
+            return Ok(Ok(UnsentWorkouts::default()));
+        }
+
+        Ok(self.store.read(ReadUnsent)?.into_parts().0)
     }
 
     pub fn notes(&self) -> Result<Observed<Result<Held<Notes>, Unreadable>>, StoreError> {
@@ -215,7 +228,7 @@ mod tests {
     use crate::notes::NoteSave;
     use crate::proposals::decision::{ProposalName, ProposalStanding};
     use crate::routine_save::{RoutineSave, StagedMovement};
-    use crate::routines::Program;
+    use crate::routines::{LastTrained, Program};
     use crate::workout::acts::WorkoutAct;
     use crate::workout::edit::WorkoutEdit;
     use crate::workout::open::OpenWorkout;
@@ -271,6 +284,17 @@ mod tests {
             let save = RoutineSave::new(None, routine.clone(), vec![]);
             assert_eq!(self.act(GymAct::SaveRoutine(save)), Outcome::Done(()));
             routine
+        }
+
+        // To an account whose log has yet to come.
+        fn sign_in(&self) {
+            let request = || AskedRequest::SignIn {
+                account: AccountId::new("John Doe").unwrap(),
+                holds_records: Default::default(),
+                answers: Default::default(),
+                asks: false,
+            };
+            self.gym.store().change_account(request).unwrap();
         }
 
         fn start(&self, routine: Option<&Routine>) -> WorkoutId {
@@ -592,13 +616,7 @@ mod tests {
         phone.start(Some(&routine));
         assert!(phone.open_workout().unwrap().movements()[0].last_time().is_some());
 
-        let sign_in = || AskedRequest::SignIn {
-            account: AccountId::new("John Doe").unwrap(),
-            holds_records: Default::default(),
-            answers: Default::default(),
-            asks: false,
-        };
-        phone.gym.store().change_account(sign_in).unwrap();
+        phone.sign_in();
 
         assert!(phone.open_workout().unwrap().movements()[0].last_time().is_none());
         assert!(!phone.held().shown().logbook().unwrap().is_whole());
@@ -865,6 +883,61 @@ mod tests {
         let delete = WorkoutAct::DeleteSet(logged);
         assert_eq!(phone.in_workout(&id, delete), Outcome::Done(()));
         assert_eq!(next(&phone)[0], (1, 80.0, 5));
+    }
+
+    // The start of a workout is no training yet, and one that is deleted was none. An account may hold a later one, which is still on its way.
+    #[test]
+    fn a_routine_goes_to_the_front_of_the_list_when_its_workout_is_finished() {
+        let mut phone = Phone::new("listed");
+        let listed = |phone: &Phone| -> Vec<(String, LastTrained)> {
+            let gym = phone.held();
+            let listed = gym.shown().listed_routines().into_iter();
+            listed
+                .map(|listed| {
+                    let name = listed.routine().name().as_str().to_owned();
+                    (name, listed.last_trained())
+                })
+                .collect()
+        };
+        let small = phone.add_routine("Small day", 0);
+        let big = phone.add_routine("Big day", 1);
+        let never = [
+            ("Small day".to_owned(), LastTrained::Never),
+            ("Big day".to_owned(), LastTrained::Never),
+        ];
+        assert_eq!(listed(&phone), never);
+
+        let began = phone.now;
+        let workout = phone.start(Some(&big));
+        assert_eq!(listed(&phone), never);
+        phone.now += 60_000;
+        let finish = |phone: &Phone, id: &WorkoutId| phone.in_workout(id, WorkoutAct::Finish);
+        assert_eq!(finish(&phone, &workout), Outcome::Done(()));
+        let big_first = [
+            (
+                "Big day".to_owned(),
+                LastTrained::At(EpochMillis::new(began)),
+            ),
+            ("Small day".to_owned(), LastTrained::Never),
+        ];
+        assert_eq!(listed(&phone), big_first);
+
+        let later = phone.start(Some(&small));
+        phone.now += 60_000;
+        assert_eq!(finish(&phone, &later), Outcome::Done(()));
+        assert_eq!(listed(&phone)[0].0, "Small day");
+        let discard = phone.in_workout(&later, WorkoutAct::Discard);
+        assert_eq!(discard, Outcome::Done(()));
+        assert_eq!(listed(&phone), big_first);
+
+        phone.sign_in();
+        assert_eq!(
+            listed(&phone),
+            [
+                ("Small day".to_owned(), LastTrained::NotKnown),
+                ("Big day".to_owned(), LastTrained::NotKnown),
+            ]
+        );
     }
 
     #[test]
@@ -1515,13 +1588,14 @@ mod tests {
         let mut phone = Phone::new("measured");
         let tables = ZoneTables::open(Path::new("/usr/share/zoneinfo")).unwrap();
         let berlin = tables.zone("Europe/Berlin").unwrap();
-        for _ in 0..300 {
+        let days = ["Small day", "Big day"].map(|name| phone.add_routine(name, 0));
+        for round in 0..300 {
             phone.now += 29 * 3_600_000;
             let day = berlin.day(History::instant(EpochMillis::new(phone.now))).unwrap();
             let weigh_in = WeighInSave::new(day, 80.0, day).unwrap();
             assert_eq!(phone.act(GymAct::SaveWeighIn(weigh_in)), Outcome::Done(()));
 
-            let past = phone.start(None);
+            let past = phone.start(days.get(round % 3));
             let added = phone
                 .gym
                 .store
@@ -1562,7 +1636,30 @@ mod tests {
         }
 
         for _ in 0..5 {
+            let started = Instant::now();
             let held = phone.held();
+            let read = started.elapsed();
+            let started = Instant::now();
+            assert_eq!(held.shown().listed_routines().len(), 2);
+            println!(
+                "the gym read in {read:?}, its routines listed in {:?}",
+                started.elapsed()
+            );
+
+            let logbook = held.shown().logbook().unwrap();
+            let started = Instant::now();
+            assert_eq!(logbook.last_sets().len(), 1);
+            let last_sets = started.elapsed();
+            let started = Instant::now();
+            assert_eq!(logbook.trainings(days[0].id()).len(), 20);
+            let trainings = started.elapsed();
+            let started = Instant::now();
+            assert!(phone.gym.store.read(ReadUnsent).unwrap().into_parts().0.is_ok());
+            println!(
+                "every last set in {last_sets:?}, a routine's history in {trainings:?}, what is unsent in {:?}",
+                started.elapsed()
+            );
+
             let zone = tables.zone("Europe/Berlin").unwrap();
 
             let started = Instant::now();

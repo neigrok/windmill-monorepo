@@ -1,4 +1,6 @@
+pub mod account;
 pub mod device;
+pub mod events;
 pub mod graph;
 pub mod gym;
 pub mod gym_coach;
@@ -11,8 +13,10 @@ pub mod probe;
 pub mod roadmap;
 pub mod roadmap_details;
 mod roadmap_openable;
+mod roadmap_set_aside;
 mod roadmap_step;
 pub mod shell;
+pub mod store_on_phone;
 pub mod sync;
 #[cfg(test)]
 mod testing;

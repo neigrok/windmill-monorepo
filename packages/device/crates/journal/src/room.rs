@@ -1,4 +1,5 @@
 use device_kit::acts::Held;
+use device_kit::refusals::Refusals;
 use product_journal::day::Day;
 use product_journal::errors::Violation;
 use product_journal::first_run::{FirstRun, Invitation};
@@ -12,6 +13,7 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
 use crate::drawn::{DrawnRecord, JournalScope};
 use crate::earlier::EarlierPages;
+use crate::refused::RefusedSave;
 
 // Whether this phone holds all that the account has. Until it does, a page it lacks may still be on its way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +28,7 @@ pub struct Room {
     pages: Vec<Page>,
     first_run: FirstRun,
     reach: Reach,
+    refused_days: Vec<Day>,
 }
 
 impl Room {
@@ -34,7 +37,25 @@ impl Room {
             pages,
             first_run,
             reach,
+            refused_days: vec![],
         }
+    }
+
+    // The same journal with the words in it that the account did not take, each on its own day.
+    pub fn with_refused(mut self, saves: &[RefusedSave]) -> Room {
+        for save in saves {
+            let joined = save.joined_to(&self.page(save.day()));
+            self.pages.retain(|page| page.day() != save.day());
+            self.pages.push(joined);
+        }
+        self.refused_days = saves.iter().map(RefusedSave::day).collect();
+
+        self
+    }
+
+    // The days with words that the account did not take, so this phone alone keeps them.
+    pub fn refused_days(&self) -> &[Day] {
+        &self.refused_days
     }
 
     pub fn page(&self, day: Day) -> Page {
@@ -61,11 +82,20 @@ impl Room {
         EarlierPages::new(self.pages.clone(), today)
     }
 
+    // Once the first page is kept there is something to keep an account for. Whether that offer was sent away is the phone's to know.
+    pub fn offers_keep(&self, is_declined: bool) -> bool {
+        self.first_run.first_page() == Invitation::Retired && self.has_writing() && !is_declined
+    }
+
     // Nobody has written in this journal yet, on this phone or on another one of the person's.
     fn is_first_open(&self) -> bool {
         self.reach == Reach::Whole
             && self.first_run.first_page() == Invitation::Pending
-            && !self.pages.iter().any(|page| page.document().has_writing())
+            && !self.has_writing()
+    }
+
+    fn has_writing(&self) -> bool {
+        self.pages.iter().any(|page| page.document().has_writing())
     }
 }
 
@@ -81,6 +111,8 @@ impl ReadingFunction for ReadRoom {
         let first_run_name = journal.first_run();
         let whole = ScopePart::Whole(journal.scope().clone());
         let view = store.read(&ViewQuery::new(whole, ViewKind::Drawn))?;
+
+        let refused = RefusedSave::all(&Refusals::read(store, JournalScope::PRODUCT)?);
 
         // Signed in, all the account has is here once its first pull ended.
         let binding = store.read(&BindingQuery)?;
@@ -103,7 +135,7 @@ impl ReadingFunction for ReadRoom {
         let pages: Result<Vec<Page>, Violation> = pages.collect();
 
         Ok(pages.and_then(|pages| {
-            let room = Room::new(pages, first_run?, reach);
+            let room = Room::new(pages, first_run?, reach).with_refused(&refused);
             Ok(Held::new(binding, room))
         }))
     }
@@ -231,6 +263,24 @@ mod tests {
             FirstRun::default(),
             Reach::Whole
         )));
+    }
+
+    #[test]
+    fn an_account_is_offered_to_a_journal_that_was_begun_and_holds_a_page_until_that_is_declined() {
+        let begun = FirstRun::new(&WrittenFirstRun {
+            first_page: Some("retired".to_owned()),
+            ..WrittenFirstRun::default()
+        })
+        .unwrap();
+        let room = |words: &str, first_run: FirstRun| {
+            Room::new(vec![page("2026-10-01", words)], first_run, Reach::Whole)
+        };
+
+        assert!(room("Big task", begun).offers_keep(false));
+        assert!(!room("Big task", begun).offers_keep(true));
+        assert!(!room("Big task", FirstRun::default()).offers_keep(false));
+        assert!(!room(" ", begun).offers_keep(false));
+        assert!(!Room::new(vec![], begun, Reach::Whole).offers_keep(false));
     }
 
     #[test]

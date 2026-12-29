@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,9 +35,11 @@ import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
+import works.windmill.design.rows.RowGap
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
+import works.windmill.design.rows.chosenGround
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
@@ -50,21 +53,19 @@ import works.windmill.roadmap.kept.ChoiceStep
 import works.windmill.roadmap.kept.LinkedSide
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.PlacedStep
-import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.stepTitle
 
 // Past this many steps the foot has a search.
 private const val FIND_IS_NEEDED = 8
 
-// The steps that this one can follow, or that can follow it, each ticked where it does. A tap links it or takes that back at
-// once. Those that would close a loop are folded away, and only told of.
+// The steps that this one can follow, or that can follow it, each ticked where it does. A tap links it or takes that back.
+// Those that would close a loop are folded away, and only told of.
 @Composable
 fun LinkedSteps(
-    step: String,
+    step: ListedStep,
     side: LinkedSide,
     roadmap: OpenRoadmap,
-    work: RoadmapWork,
     onBack: () -> Unit,
     snackbar: @Composable () -> Unit,
 ) {
@@ -78,15 +79,15 @@ fun LinkedSteps(
     var offered by remember { mutableStateOf<Windows<ChoiceStep>?>(null) }
     var looping by remember { mutableStateOf<Windows<PlacedStep>?>(null) }
 
-    LaunchedEffect(roadmap, words) {
-        val page = roadmap.page(step) ?: return@LaunchedEffect onBack()
+    LaunchedEffect(roadmap, step, words) {
+        val page = step.page(roadmap) ?: return@LaunchedEffect onBack()
         val first = leading ?: when (side) {
             LinkedSide.Requires -> page.requires
             LinkedSide.Opens -> page.opens
         }.map { it.row.id }
         leading = first
 
-        roadmap.choices(step, side, words, first)?.let {
+        roadmap.choices(step.linked, side, words, first)?.let {
             offered = Windows(it.offered)
             looping = Windows(it.looping)
         }
@@ -101,7 +102,7 @@ fun LinkedSteps(
             LinkedSide.Requires -> StepChange.Require(other, isLinked)
             LinkedSide.Opens -> StepChange.Open(other, isLinked)
         }
-        work.change(roadmap.id, step, change)
+        step.change(change)
     }
 
     RoomPage(
@@ -121,12 +122,13 @@ fun LinkedSteps(
         LazyColumn(
             Modifier.fillMaxSize().padding(inside).fade(scroll),
             scroll,
-            contentPadding = PaddingValues(start = Space.side, end = Space.side, bottom = Space.side),
-            verticalArrangement = Arrangement.Top,
+            contentPadding = PaddingValues(Space.side, Space.close, Space.side, Space.side),
+            verticalArrangement = Arrangement.spacedBy(RowGap),
         ) {
             items(steps.count, key = { steps.row(it).step.row.id }) { at ->
                 val choice = steps.row(at)
-                ChoiceStepRow(choice, onTap = { tick(choice.step.row.id, !choice.isLinked) }, Modifier.animateItem())
+                val place = RowPlace.at(at, steps.count)
+                ChoiceStepRow(choice, place, onTap = { tick(choice.step.row.id, !choice.isLinked) }, Modifier.animateItem())
             }
 
             if (loops.count > 0) {
@@ -144,7 +146,7 @@ fun LinkedSteps(
 }
 
 @Composable
-private fun ChoiceStepRow(choice: ChoiceStep, onTap: () -> Unit, modifier: Modifier) {
+private fun ChoiceStepRow(choice: ChoiceStep, place: RowPlace, onTap: () -> Unit, modifier: Modifier) {
     val row = choice.step.row
 
     ListRow(
@@ -154,8 +156,9 @@ private fun ChoiceStepRow(choice: ChoiceStep, onTap: () -> Unit, modifier: Modif
             toggleableState = ToggleableState(choice.isLinked)
         },
         voice = RowVoice.Body,
-        place = RowPlace.Bare,
+        place = place,
         acts = RowActs(onTap),
+        ground = chosenGround(choice.isLinked),
         lead = { StateSymbol(choice.step.state, row.kind.hue.colour) },
         trail = if (!choice.isLinked) null else ({
             Icon(painterResource(Design.drawable.check), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -165,15 +168,14 @@ private fun ChoiceStepRow(choice: ChoiceStep, onTap: () -> Unit, modifier: Modif
 
 @Composable
 private fun LoopsRow(words: String, isUnfolded: Boolean, onTap: () -> Unit) {
-    val turn by animateFloatAsState(if (isUnfolded) 90f else 0f, label = "the fold's arrow")
+    val turn by animateFloatAsState(if (isUnfolded) 180f else 0f, label = "the fold's arrow")
 
     ListRow(
-        RowWords(words),
+        RowPlace.Bare,
         voice = RowVoice.Quiet,
-        place = RowPlace.Bare,
         acts = RowActs(onTap),
-        trail = { Icon(painterResource(Design.drawable.chevron_right), contentDescription = null, Modifier.rotate(turn)) },
-    )
+        trail = { Icon(painterResource(Design.drawable.keyboard_arrow_down), contentDescription = null, Modifier.rotate(turn)) },
+    ) { Text(words, style = MaterialTheme.typography.bodyMedium) }
 }
 
 @Composable

@@ -71,7 +71,7 @@ fun RoutineList(
             Box(Modifier.animateItem()) {
                 SwipedRow(place, onAway = { onDelete(routine) }, comesBack = true) {
                     ListRow(
-                        RowWords(routine.name, counted(R.plurals.count_of_movements, routine.lines.size)),
+                        RowWords(routine.name, routineLine(routine, program.lastTrained(routine.id))),
                         voice = RowVoice.Body,
                         place = place,
                         acts = RowActs(
@@ -106,6 +106,18 @@ fun RoutineList(
                 }
             }
         }
+    }
+}
+
+// 5 movements · trained 3 days ago
+@Composable
+private fun routineLine(routine: Routine, lastTrained: LastTrained): String {
+    val movements = counted(R.plurals.count_of_movements, routine.lines.size)
+
+    return when (lastTrained) {
+        LastTrained.NotKnown -> movements
+        LastTrained.Never -> "$movements · ${stringResource(R.string.never_trained)}"
+        is LastTrained.DaysAgo -> "$movements · ${stringResource(R.string.trained_when, daysAgo(lastTrained.days))}"
     }
 }
 

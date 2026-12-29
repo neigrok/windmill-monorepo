@@ -1,4 +1,5 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::mem;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use device_kit::acts::{Acted, Held, Outcome, Unwritten};
@@ -30,6 +31,7 @@ use crate::own_rows::RoadmapRows;
 use crate::reading::{
     ReadList, ReadOpenable, ReadRoadmap, ReadRoadmapLosses, ReadStepLosses, ReadUnfinished,
 };
+use crate::set_aside::known_names::KnownNames;
 
 // What an Apply came to: how the proposal stands, or why it was not applied, and what of its parts or of an earlier act's is not written yet.
 pub struct Applied {
@@ -52,6 +54,10 @@ pub struct Roadmaps {
     store: ProductStore,
     // The notes whose next part was not taken since the app started, each by its key and as it stood. One is tried again when it says something else, or at the next start.
     stuck: Mutex<BTreeMap<Box<str>, Json>>,
+    // What the roadmaps read since the app started were called, one that is gone by now among them.
+    names: Mutex<KnownNames>,
+    // The refusals no person brings about that were told already.
+    told: Mutex<BTreeSet<String>>,
 }
 
 impl Roadmaps {
@@ -67,8 +73,12 @@ impl Roadmaps {
             Arc::new(RoadmapRows),
         )?;
 
-        let stuck = Mutex::new(BTreeMap::new());
-        Ok(Roadmaps { store, stuck })
+        Ok(Roadmaps {
+            store,
+            stuck: Mutex::new(BTreeMap::new()),
+            names: Mutex::new(KnownNames::default()),
+            told: Mutex::new(BTreeSet::new()),
+        })
     }
 
     pub fn store(&self) -> &ProductStore {
@@ -81,8 +91,25 @@ impl Roadmaps {
         app_version: &str,
     ) -> Result<Observed<Result<Held<RoadmapList>, Unreadable>>, StoreError> {
         let awaits = self.store.awaits(app_version)?;
+        let read = self.store.read(ReadList::new(awaits))?;
 
-        self.store.read(ReadList::new(awaits))
+        Ok(read.map(|read| {
+            let read = read?;
+            let binding = read.binding().cloned();
+            let read = read.into_shown();
+
+            let mut names = self.names.lock().unwrap_or_else(PoisonError::into_inner);
+            *names = mem::take(&mut *names).followed_by(read.names().clone());
+            Ok(Held::new(binding, read.into_list(&names)))
+        }))
+    }
+
+    // Whether a list holds a refusal that no person brings about and that was not told since the app started.
+    pub fn first_met_unexpected(&self, list: &RoadmapList) -> bool {
+        let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
+        let met = list.set_aside().unexpected().iter();
+
+        met.filter(|refusal| told.insert((*refusal).clone())).count() > 0
     }
 
     pub fn open(
@@ -93,6 +120,18 @@ impl Roadmaps {
         let awaits = self.store.awaits(app_version)?;
 
         self.store.read(ReadRoadmap::new(tree, awaits))
+    }
+
+    // The same with the roadmap that a step still to be made is to open, which no step of it opens yet.
+    pub fn open_with(
+        &self,
+        tree: TreeId,
+        opening: Option<TreeId>,
+        app_version: &str,
+    ) -> Result<Observed<Result<Asked, Unreadable>>, StoreError> {
+        let awaits = self.store.awaits(app_version)?;
+
+        self.store.read(ReadRoadmap::new(tree, awaits).with_opening(opening))
     }
 
     pub fn step_losses(
@@ -280,15 +319,17 @@ mod tests {
     use crate::acts::save_beside::SaveBeside;
     use crate::acts::save_step::SaveStep;
     use crate::acts::write_guide::WriteGuide;
-    use crate::board::{Board, BoardQuery};
+    use crate::board::{Board, BoardQuery, BoardRow};
     use crate::errors::ReadingError;
     use crate::held_kind::KindWords;
     use crate::losses::Beside;
     use crate::made_note::MadeNote;
     use crate::open::OpenRoadmap;
+    use crate::opened_roadmap::OpenedRoadmap;
     use crate::read_plan::ReadPlan;
     use crate::reading::RoadmapReading;
     use crate::step::draft::{DraftLine, LineTarget, Saving, StepDraft, StepDrafts, Typed};
+    use crate::step::new_step::NewStep;
     use crate::step::page::StepPage;
     use crate::step::workspace::{OwnLink, Subtask, Workspace};
     use crate::words::StepWords;
@@ -427,6 +468,7 @@ mod tests {
     struct AskBelow<'a> {
         account: &'a Account,
         tree: TreeId,
+        opening: BTreeSet<TreeId>,
     }
 
     impl ReadingFunction for AskBelow<'_> {
@@ -435,7 +477,7 @@ mod tests {
         fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
             let asked = RoadmapReading::new(store).and_then(|mut reading| {
                 let loses_words = reading.loses_words(self.account, &[self.tree])?;
-                let names = reading.names(self.account, self.tree)?;
+                let names = reading.names(self.account, self.tree, &self.opening)?;
                 Ok((loses_words, names.is_shared("Own")))
             });
             Ok(ReadingError::answered(asked)?.unwrap())
@@ -641,6 +683,70 @@ mod tests {
             labels(&board, StepState::Available),
             ["Second small task", "Revived small task"]
         );
+    }
+
+    #[test]
+    fn a_step_is_made_in_all_its_places_though_the_app_died_as_it_was_made() {
+        let mut phone = Phone::new("places");
+        let id = |step: &str| StepId::new(step).unwrap();
+        let tree = TreeId::new("t_000000000000000a").unwrap();
+        let other = TreeId::new("t_000000000000000b").unwrap();
+        let steps = vec![
+            step("small", "Small task", "a0"),
+            step("big", "Big task", "a1"),
+            step("last", "Last task", "a2"),
+            link("small", "big"),
+            link("big", "last"),
+        ];
+        phone.make(5000, "t_000000000000000a", "Original roadmap", steps);
+        let upper = vec![step("upper", "Upper task", "a0")];
+        phone.make(6000, "t_000000000000000b", "Other roadmap", upper);
+
+        let words = || StepWords::default().with_label("New task").unwrap();
+        let act = |follows: &str| CreateStep::new(tree, words(), vec![id(follows)]);
+
+        for follower in ["small", "big"] {
+            let looping = act("big").with_followers(vec![id(follower)]);
+            let refused = Outcome::Refused(Refusal::ClosesLoop(id(follower)));
+            assert_eq!(phone.act(7000, looping).outcome(), refused);
+        }
+        let missing = act("big").with_followers(vec![id("missing")]);
+        let refused = Outcome::Refused(Refusal::Gone(id("missing")));
+        assert_eq!(phone.act(7000, missing).outcome(), refused);
+        let itself = Refusal::LeadsBack {
+            tree,
+            reason: LeadsBack::This,
+        };
+        let refused = phone.act(7000, act("big").opening(Some(tree))).outcome();
+        assert_eq!(refused, Outcome::Refused(itself));
+        assert_eq!(phone.open("t_000000000000000a").shown().rows().len(), 3);
+
+        let typed = NewStep::new(id("new")).with_roadmap(Some(other));
+        let read = phone.roadmaps.open_with(tree, typed.roadmap(), "1.0.0").unwrap();
+        let Asked::Open(read) = read.into_parts().0.unwrap() else {
+            panic!("the roadmap is not open");
+        };
+        let page = read.shown().new_page(&typed);
+        assert_eq!(
+            page.row().opens().and_then(OpenedRoadmap::title),
+            Some("Other roadmap")
+        );
+
+        let new = act("small").with_followers(vec![id("last"), id("last")]);
+        let new = new.opening(Some(other)).with_id(id("new"));
+        assert_eq!(phone.act(8000, new).outcome(), Outcome::Done(id("new")));
+        phone.restart();
+        assert_eq!(phone.finish(9000), []);
+
+        let page = phone.page("t_000000000000000a", "new");
+        let names = |rows: &[Arc<BoardRow>]| -> Vec<String> {
+            rows.iter().map(|row| row.label().to_owned()).collect()
+        };
+        assert_eq!(names(page.requires()), ["Small task"]);
+        assert_eq!(names(page.opens()), ["Last task"]);
+        let opened = page.row().opens().map(|opened| opened.tree());
+        assert_eq!(opened, Some(other));
+        assert_eq!(phone.left("t_000000000000000a"), None);
     }
 
     #[test]
@@ -1595,15 +1701,15 @@ mod tests {
             let tree = names.id(name).unwrap().text();
             phone.make(5000, &tree, title, vec![step("last", "Last task", "a0")]);
         }
-        let asks = |name: &str| {
-            let tree = names.id(name).unwrap();
+        let asks = |name: &str, opening: Option<&str>| {
             let ask = AskBelow {
                 account: &account,
-                tree,
+                tree: names.id(name).unwrap(),
+                opening: opening.map(|name| names.id(name).unwrap()).into_iter().collect(),
             };
             phone.roadmaps.store().read(ask).unwrap().into_parts().0
         };
-        assert_eq!(asks("Own"), (false, false));
+        assert_eq!(asks("Own", None), (false, false));
 
         let words = Typed::new("Not saved".to_owned(), String::new());
         let draft = StepDraft::default().with_note(Some(words));
@@ -1613,8 +1719,10 @@ mod tests {
             draft,
         );
         assert!(phone.act(7000, keep).has_written());
-        assert_eq!(asks("Own"), (true, false));
-        assert_eq!(asks("Other"), (false, true));
+        assert_eq!(asks("Own", None), (true, false));
+        assert_eq!(asks("Other", None), (false, true));
+        assert_eq!(asks("Deep", None), (true, false));
+        assert_eq!(asks("Deep", Some("Own")), (true, true));
     }
 
     #[test]

@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import works.windmill.gym.Gym
 import works.windmill.gym.coach.Coach
@@ -35,6 +36,7 @@ class GymKeeper(
     weightLimits: () -> WeightLimits,
     outside: GymOutside,
     private val scope: CoroutineScope,
+    private val onKeep: () -> (() -> Unit)? = { null },
 ) : ProgramStore, ProgramRules by rules {
     private val newest = NewestGym(store, outside)
     private val workouts = WorkoutKeeper(newest, workoutRules)
@@ -44,11 +46,19 @@ class GymKeeper(
     private val coach = CoachKeeper(coachStore, newest, workoutRules::now)
     private val coachWork = CoachWork(coach, scope)
 
-    // None until the gym is read for the first time. Nobody can sign in yet, so nothing leads to an account.
+    // None until the gym is read for the first time. `onKeep` leads to an account for as long as nobody is signed in.
     val gym: Gym? by derivedStateOf {
         newest.moment?.let { now ->
-            val workouts = Workouts(newest.workout, workoutWork, newest.isWorkoutRead, onKeep = null)
-            Gym(now.program, work, workouts, Logs(newest.log, logWork), coach.talks?.let { Coach(it, coachWork) })
+            val workouts = Workouts(newest.workout, workoutWork, newest.isWorkoutRead, onKeep())
+            Gym(
+                now.program,
+                work,
+                workouts,
+                Logs(newest.log, logWork),
+                coach.talks?.let { Coach(it, coachWork) },
+                now.refused,
+                closeRefused = { closeRefused(now) },
+            )
         }
     }
 
@@ -73,6 +83,9 @@ class GymKeeper(
         return newest.moment != null
     }
 
+    // Whoever was signed in has left, and what was typed for Coach goes from the screen with them.
+    fun forgetQuestions() = coachWork.forgetQuestions()
+
     // For what stands outside the app, which may be the first to ask in this process.
     suspend fun readOnce() {
         if (newest.moment == null) newest.read()
@@ -83,6 +96,13 @@ class GymKeeper(
 
         return workouts.logOutside(workout, set)
     }
+
+    // What `told` tells, as the person read it there: a newer one is not closed with it. It outlives the page it was closed on.
+    private suspend fun closeRefused(told: GymMoment): Boolean = scope.async {
+        val end = newest.write({ told.closeRefused() }) { _, now -> now.refused?.id != told.refused?.id }
+
+        end == GymEnd.Done
+    }.await()
 
     override suspend fun newRoutineId() = newest.moment?.newRoutineId()
 

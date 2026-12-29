@@ -1,23 +1,26 @@
 use std::sync::PoisonError;
 
 use device_account::account_desk::{AccountDesk, Standstill};
-use device_account::phone_stores::PhoneStores;
+use device_account::phone_stores::{PhoneStores, SignedIn};
+use device_kit::errors::StoreError;
 use sync_core::id::{AccountId, ProductName};
 use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
 use sync_replica::sender::server_answer::ServerAnswer;
+use sync_replica_sqlite::entropy::SystemEntropy;
 
 use crate::device::Device;
 use crate::door::Unanswered;
 use crate::report::{CallName, Cause, Report};
+use crate::store_on_phone::StoreOnPhone;
 use crate::turn::{Lane, Turn};
 
 // How far a change of account came.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Progress {
     Stands(Standstill),
-    // These stores do not open, so what they hold is not known, and nothing was changed in any.
-    Shut(Vec<Lane>),
+    // These do not open, so what they hold is not known, and nothing was changed in any.
+    Shut(Vec<StoreOnPhone>),
     // A store failed on the way. Every store holds what it held or what was asked of it, and the change is taken up again from there.
     Failed,
 }
@@ -44,12 +47,14 @@ impl Device {
     pub fn hear_first_hellos(
         &self,
         account: &AccountId,
-        answers: &[(ProductName, Option<ServerAnswer>)],
+        answers: &[(Lane, Option<ServerAnswer>)],
         credentials: &[AccountId],
     ) -> (Progress, Turn) {
         let call = CallName::new("account.hear_first_hellos");
+        let answers = answers.iter().map(|(lane, answer)| (lane.product_name(), answer.clone()));
+        let answers: Vec<(ProductName, Option<ServerAnswer>)> = answers.collect();
         self.change_account(call, credentials, |desk, stores| {
-            desk.welcomed(stores, account, answers);
+            desk.welcomed(stores, account, &answers);
         })
     }
 
@@ -97,14 +102,60 @@ impl Device {
         self.change_account(call, credentials, |desk, _| desk.chosen_to_leave(answer))
     }
 
-    // Nothing of the product is shown outside the app any more.
-    pub fn clear_showings(
-        &self,
-        product: ProductName,
-        credentials: &[AccountId],
-    ) -> (Progress, Turn) {
+    // Nothing of the lane's product is shown outside the app any more.
+    pub fn clear_showings(&self, lane: Lane, credentials: &[AccountId]) -> (Progress, Turn) {
         let call = CallName::new("account.clear_showings");
-        self.change_account(call, credentials, |desk, _| desk.cleared(product))
+        self.change_account(call, credentials, |desk, _| {
+            desk.cleared(lane.product_name())
+        })
+    }
+
+    // Who is signed in, or none where a store does not say.
+    pub fn signed_in(&self) -> (Option<SignedIn>, Turn) {
+        self.read_stores(CallName::new("account.signed_in"), |stores| {
+            stores.signed_in()
+        })
+    }
+
+    // Whether the account has all that was made on this phone, or none where a store does not say.
+    pub fn is_backed_up(&self) -> (Option<bool>, Turn) {
+        self.read_stores(CallName::new("account.is_backed_up"), |stores| {
+            stores.is_backed_up()
+        })
+    }
+
+    fn read_stores<T>(
+        &self,
+        call: CallName,
+        read: fn(&PhoneStores<'_>) -> Result<T, StoreError>,
+    ) -> (Option<T>, Turn) {
+        let opened = || {
+            Ok((
+                self.roadmap.held_open()?,
+                self.journal.held_open()?,
+                self.gym.held_open()?,
+                self.phone.held_open()?,
+            ))
+        };
+        let (roadmap, journal, gym, phone) = match opened() {
+            Ok(opened) => opened,
+            Err(told) => return (None, told),
+        };
+
+        let answered = self.entry.run(call, || {
+            let beside = vec![journal.store(), gym.store()];
+            read(&PhoneStores::new(
+                &self.app_version,
+                &phone,
+                roadmap.store(),
+                beside,
+            ))
+        });
+        match answered {
+            Ok(Ok(answer)) => (Some(answer), Turn::default()),
+            Ok(Err(error)) => (None, Unanswered::failed(call, &error).turn()),
+            Err(report) => (None, Turn::default().with_report(report)),
+        }
     }
 
     // Says a thing to the desk and lets it go on. All three stores open first: one that does not is told of, and holds up the change and nothing else.
@@ -128,14 +179,15 @@ impl Device {
                 let shut = shut.into_iter().filter_map(|(lane, told)| Some((lane, told?)));
                 let (lanes, told): (Vec<Lane>, Vec<Turn>) = shut.unzip();
                 let turn = told.into_iter().fold(Turn::default(), Turn::followed_by);
-                return (Progress::Shut(lanes), turn);
+                let stores = lanes.into_iter().map(StoreOnPhone::Product).collect();
+                return (Progress::Shut(stores), turn);
             }
         };
 
         // An answered sign-out may stand in it, so nothing goes on before it is read.
         let phone = match self.phone.held_open() {
             Ok(phone) => phone,
-            Err(told) => return (Progress::Failed, told),
+            Err(told) => return (Progress::Shut(vec![StoreOnPhone::Phone]), told),
         };
 
         let went_on = self.entry.run(call, || {
@@ -148,11 +200,22 @@ impl Device {
             );
             say(&mut desk, &stores);
             let went_on = desk.go_on(&stores, credentials);
-            (went_on, desk.take_told())
+
+            // A phone whose change is over knows whose events come from now on. Where that cannot be kept, only they go wrong.
+            let seated = match &went_on {
+                Ok(Standstill::Rests) => stores
+                    .signed_in()
+                    .and_then(|signed_in| phone.events().seat(signed_in.account(), &SystemEntropy)),
+                Ok(_) | Err(_) => Ok(()),
+            };
+            (went_on, seated, desk.take_told())
         });
         let (progress, turn) = match went_on {
-            Ok((went_on, words)) => {
-                let told = words.into_iter().fold(Turn::default(), |turn, word| {
+            Ok((went_on, seated, words)) => {
+                let unseated = seated
+                    .err()
+                    .map(|error| Unanswered::failed(CallName::new("events.seat"), &error).turn());
+                let told = words.into_iter().fold(unseated.unwrap_or_default(), |turn, word| {
                     turn.with_report(Report::new(call, Cause::word(word)))
                 });
                 match went_on {

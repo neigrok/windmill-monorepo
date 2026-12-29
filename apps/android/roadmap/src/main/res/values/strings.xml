@@ -123,6 +123,8 @@
     </plurals>
     <string name="description">Description</string>
     <string name="deselect_all">Deselect all</string>
+    <string name="discard_draft">Discard</string>
+    <string name="discard_draft_question">Discard draft?</string>
     <string name="discard_step">Discard step</string>
     <string name="discard_step_question">Discard step?</string>
     <string name="steps_done">Done</string>
@@ -139,6 +141,7 @@
     <string name="gold">Gold</string>
     <string name="graph">Graph</string>
     <string name="it_goes">Its %1$s goes with it.</string>
+    <string name="keep_writing">Keep editing</string>
     <string name="keeps_one_starting_step">A roadmap keeps one starting step</string>
     <string name="lands_in_locked">Lands in Locked · Needs %1$s</string>
     <plurals name="lands_in_locked_after">
@@ -290,6 +293,7 @@
         <item quantity="other">%1$s up next</item>
     </plurals>
     <string name="yesterday">Yesterday</string>
+    <string name="your_roadmaps">Your roadmaps</string>
     <string name="your_first_step">Your first step</string>
     <string name="added">Added</string>
     <string name="changed_to_elsewhere">This is now “%1$s”. Save again to use your words.</string>
@@ -311,7 +315,6 @@
     <string name="fold_steps">Show less</string>
     <string name="history">History</string>
     <string name="kind">Kind</string>
-    <string name="link_address">URL</string>
     <string name="link_title">Title</string>
     <string name="links">Links</string>
     <string name="make_a_link">Make this a link</string>
@@ -329,7 +332,6 @@
     </plurals>
     <string name="new_link">New link</string>
     <string name="new_subtask">New subtask</string>
-    <string name="no_address">This isn’t a web address.</string>
     <string name="none">None</string>
     <string name="step_note">Note</string>
     <string name="nothing_opens_link">No app here opens this link.</string>
@@ -368,6 +370,7 @@
     <string name="edit_guide">Edit</string>
     <string name="edit_kinds">Edit kinds…</string>
     <string name="edit_kinds_list">Edit</string>
+    <string name="earlier">Earlier</string>
     <string name="export">Export</string>
     <string name="file_not_saved">The file couldn’t be saved.</string>
     <string name="from_above">%1$s · from above</string>
@@ -408,4 +411,28 @@
     <string name="opened_roadmap">Roadmap</string>
     <string name="opens_this_roadmap">Opens this roadmap</string>
     <string name="stays_and_is_ordinary">%1$s stays. This step becomes ordinary.</string>
+    <string name="access_ended">Editing access ended.</string>
+    <string name="copy_change">Copy</string>
+    <string name="deleted_elsewhere">The roadmap was deleted elsewhere.</string>
+    <string name="discard_change">Discard</string>
+    <string name="discard_all">Discard all</string>
+    <plurals name="discard_set_aside_question">
+        <item quantity="one">Discard %1$s change?</item>
+        <item quantity="other">Discard %1$s changes?</item>
+    </plurals>
+    <string name="guide_edited">Guide edited</string>
+    <string name="kind_edited">Kind edited</string>
+    <string name="link_edited">Link edited</string>
+    <string name="new_kind">New kind</string>
+    <string name="note_edited">Note edited</string>
+    <string name="combined_note_too_long">The combined note is too long.</string>
+    <string name="reached_its_limit">The roadmap reached its limit.</string>
+    <string name="one_removed_from_device">It’s removed from this device.</string>
+    <string name="one_removed_from_phone">It’s removed from this phone.</string>
+    <string name="removed_from_device">They’re removed from this device.</string>
+    <string name="removed_from_phone">They’re removed from this phone.</string>
+    <string name="roadmap_renamed">Roadmap renamed</string>
+    <string name="set_aside_title">Set aside</string>
+    <string name="step_edited">Step edited</string>
+    <string name="subtask_edited">Subtask edited</string>
 </resources>

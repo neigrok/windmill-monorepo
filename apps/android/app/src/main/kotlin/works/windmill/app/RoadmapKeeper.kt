@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import works.windmill.roadmap.Roadmap
+import works.windmill.roadmap.kept.AsideGroup
 import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.Choice
@@ -55,6 +56,7 @@ interface ListMoment {
     val listed: List<Listing>
     val first: String?
     val awaits: Awaits?
+    val setAside: List<AsideGroup>
 
     fun find(words: String): List<Listing>
 
@@ -65,6 +67,8 @@ interface ListMoment {
     suspend fun deletion(roadmap: String): Ended<Deletion.OfRoadmap>
 
     suspend fun delete(roadmap: String): RoadmapEnd<Unit>
+
+    suspend fun discard(changes: Set<String>): RoadmapEnd<Unit>
 }
 
 sealed interface Asked {
@@ -263,6 +267,10 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
     override suspend fun create(roadmap: NewRoadmap) =
         changeList({ it.create(roadmap) }) { now -> now.listed.any { it.id == roadmap.id } }
 
+    // Of the list that the person was shown, whatever was read since.
+    override suspend fun discard(from: Roadmaps, changes: Set<String>) =
+        changeList({ (from as Moment).list.discard(changes) }) { now -> now.setAside.flatMap { it.changes }.none { it.id in changes } }
+
     // The list shows the name, and nothing else of what a roadmap says of itself.
     override suspend fun change(roadmap: String, change: RoadmapChange): Ended<Unit> {
         val ended = change(roadmap, { it.change(change) }) { now -> now.shows(change) }
@@ -360,9 +368,7 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
         override val listed get() = list.listed
         override val first get() = list.first
         override val awaits get() = list.awaits
-
-        // Only a sync sets anything aside, and the page that shows it is still to be built.
-        override val setAside = 0
+        override val setAside get() = list.setAside
 
         override fun find(words: String) = list.find(words)
 

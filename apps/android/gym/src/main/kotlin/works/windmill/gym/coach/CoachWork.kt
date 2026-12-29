@@ -38,6 +38,9 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
     // For a drawing: none until somebody has begun it.
     fun begunQuestion(conversation: String?): TypedQuestion? = questions[conversation]
 
+    // Whoever typed them has left. What was kept of them stays with that person's gym, and is read again only there.
+    fun forgetQuestions() = questions.clear()
+
     fun tooLongBy(question: TypedQuestion): Int = maxOf(0, question.words.text.toString().toByteArray().size - questionBytes)
 
     val questionBytes: Int get() = store.questionBytes

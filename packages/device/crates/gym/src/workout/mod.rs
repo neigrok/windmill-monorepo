@@ -1,4 +1,5 @@
 pub mod acts;
+pub mod discards;
 pub mod edit;
 pub mod ending;
 pub mod log;

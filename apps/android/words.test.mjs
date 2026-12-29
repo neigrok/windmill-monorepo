@@ -19,12 +19,13 @@ const named = (english, word) => {
 };
 
 // An app of two modules, whose English is given, beside an iPhone that says what is given.
-function app({ gym = {}, shell = {}, iphone, differing = [] }) {
+function app({ gym = {}, shell = {}, wide = {}, iphone, differing = [] }) {
   const folder = mkdtempSync(join(tmpdir(), 'windmill-words-'));
   folders.push(folder);
 
-  for (const [module, sentences] of Object.entries({ gym, shell })) {
-    const english = join(folder, module, 'src/main/res/values');
+  const written = [['gym', 'values', gym], ['shell', 'values', shell], ['shell', 'values-sw600dp', wide]];
+  for (const [module, values, sentences] of written) {
+    const english = join(folder, module, 'src/main/res', values);
     const lines = Object.entries(sentences).map(([name, words]) => {
       if (typeof words === 'string') return `    <string name="${name}">${words}</string>\n`;
       const forms = Object.entries(words).map(([form, text]) => `        <item quantity="${form}">${text}</item>\n`);
@@ -107,6 +108,19 @@ test('a sentence that counts has the forms of each language, and English those o
   });
   assert.deepEqual(menu.run(), []);
   assert.deepEqual(menu.spoken('gym', 'in'), { other: '%1$s id' });
+
+  const own = app({
+    gym: { sets: { one: '%1$s set', other: '%1$s sets' } },
+    iphone: { '%lld sets': sets },
+    differing: [{ android: '%lld sets', iphone: '%lld sets', why: 'It names an iPhone', words: { de: { one: '%lld Satz', other: '%lld Sätze' } } }],
+  });
+  assert.deepEqual(own.run(), []);
+  assert.deepEqual(own.spoken('gym', 'de'), { one: '%1$s Satz', other: '%1$s Sätze' });
+  assert.deepEqual(own.spoken('gym', 'in'), { other: '%1$s id' });
+
+  const named = { localizations: { ...sets.localizations, de: counted({ other: '%lld auf dem iPhone' }) } };
+  const iphones = app({ gym: { sets: { one: '%1$s set', other: '%1$s sets' } }, iphone: { '%lld sets': named } });
+  assert.deepEqual(iphones.run(), ['words.mjs: "%1$s sets" names an iPhone in de: %1$s auf dem iPhone']);
 
   const other = app({ gym: { sets: { one: 'A set', other: '%1$s sets' } }, iphone: { '%lld sets': sets } });
   assert.deepEqual(new Set(other.run()), new Set(['words.mjs: "%1$s sets" does not count as the iPhone does']));
@@ -216,6 +230,23 @@ test('a sentence that differs on purpose takes its own words, and the iPhone\'s 
     next: 'next, de',
   });
   assert.deepEqual(it.spoken('shell', 'ru'), { only_device: 'device, ru', only_phone: 'phone, ru', next: 'next, ru' });
+});
+
+test('a sentence that names the phone has another for a wide window, in every language', () => {
+  const device = { android: 'On this device', iphone: 'On this phone', why: 'A tablet is no phone' };
+  const it = app({
+    shell: { here: 'On this phone', you: 'You' },
+    wide: { here: 'On this device' },
+    iphone: { 'On this phone': said((language) => `phone, ${language}`), You: said((language) => language) },
+    differing: [{ ...device, words: Object.fromEntries(LANGUAGES.map((language) => [language, `device, ${language}`])) }],
+  });
+
+  assert.deepEqual(it.run(), []);
+  assert.deepEqual(it.spoken('shell', 'de'), { here: 'phone, de', you: 'de' });
+  assert.deepEqual(it.spoken('shell', 'de-sw600dp'), { here: 'device, de' });
+
+  const alone = app({ wide: { here: 'On this phone' }, iphone: { 'On this phone': said(() => 'phone') } });
+  assert.deepEqual(alone.run(), ['words.mjs: shell says here in a wide window alone']);
 });
 
 test('whatever would leave a language empty, wrong or naming an iPhone is told, and nothing is written', () => {

@@ -8,10 +8,12 @@ use sync_core::declarations::registry::Registry;
 use sync_core::id::{ProductName, ScopeRef};
 use sync_core::json::Json;
 use sync_replica::clock::ClockReading;
+use sync_replica::decisions::dismiss::Dismiss;
 use sync_replica::errors::FrameFault;
 use sync_replica::hooks::questions::Hook;
 use sync_replica::instance::presence::Presence;
 use sync_replica::model::device_meta::ForkGuard;
+use sync_replica::model::notice::ReadNotice;
 use sync_replica::puller::pull_answer::PullAnswer;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
 use sync_replica::replica::Replica;
@@ -48,8 +50,49 @@ impl DataPlace {
         }
     }
 
+    // Each store lies in a folder of its own, with all that SQLite keeps beside it, so one rename takes it away whole.
+    fn folder(&self, product: &str) -> PathBuf {
+        self.backed_up.join("stores").join(product)
+    }
+
     pub fn store(&self, product: &str) -> PathBuf {
-        self.backed_up.join(format!("{product}.db"))
+        self.folder(product).join(format!("{product}.db"))
+    }
+
+    // The same path, once its folder is there.
+    pub fn made_store(&self, product: &str) -> Result<PathBuf, StoreError> {
+        let made = fs::create_dir_all(self.folder(product));
+        made.map_err(|error| StoreError::Folder(error.kind()))?;
+
+        Ok(self.store(product))
+    }
+
+    // Takes a store that nothing holds open to where no backup copies it and no build looks for it, and the next opening makes another in its place. The guard goes first: beside a new store it would pass that one for a restored one, and an old store that lacks it is only named anew. A process that dies on the way leaves the old store whole or none.
+    pub fn set_aside(&self, product: &str) -> Result<(), StoreError> {
+        let aside = self.left_out.join("set_aside");
+        let moved = || -> io::Result<()> {
+            fs::create_dir_all(&aside)?;
+            match fs::remove_file(self.guard(product)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+            File::open(&self.left_out)?.sync_all()?;
+
+            let mut count = 1;
+            while aside.join(format!("{product}-{count}")).exists() {
+                count += 1;
+            }
+            fs::rename(
+                self.folder(product),
+                aside.join(format!("{product}-{count}")),
+            )?;
+
+            File::open(&aside)?.sync_all()?;
+            File::open(self.backed_up.join("stores"))?.sync_all()
+        };
+
+        moved().map_err(|error| StoreError::Folder(error.kind()))
     }
 
     // A store that was restored finds no copy of its guard here, or another's, and so knows itself for a copy.
@@ -239,7 +282,7 @@ impl ProductStore {
         let registry = Json::parse(registry.as_bytes()).map_err(StoreError::RegistryText)?;
         let registry = Registry::load(&registry).map_err(StoreError::Registry)?;
         let opening = Opening {
-            store: place.store(product.as_str()),
+            store: place.made_store(product.as_str())?,
             guard: GuardFile::new(place.guard(product.as_str())),
             registry,
             product,
@@ -350,6 +393,14 @@ impl ProductStore {
         })
     }
 
+    // What its account refused is told no more, by itself and not as something else is written. One that is gone already is let go of as well, and what came to one since it was read is told on.
+    pub fn let_go(&self, refusals: &[ReadNotice]) -> Result<Settled, StoreError> {
+        let dismiss = Dismiss::new(refusals.to_vec())
+            .map_err(|fault| StoreError::Call(CallError::Failed(fault.into())))?;
+
+        self.call(|engine| engine.decide(AskedRequest::Dismiss(dismiss.clone())))
+    }
+
     // Whether it holds anything that its service is asked to take and has not answered. One whose credential fails, or whose service refuses this app, asks nothing.
     pub fn owes(&self, app_version: &str) -> Result<bool, StoreError> {
         let due = self.read(ReadDue::new(app_version))?;
@@ -384,6 +435,16 @@ impl ProductStore {
         let due = self.read(ReadDue::new(app_version))?.into_parts().0;
 
         Ok(Awaits::new(due.silence(), self.syncing().has_network()))
+    }
+
+    // Whether something keeps here what a person made, longer than a request takes: no network, a service that takes nothing now, a session that ended or an app too old. What is merely on its way is not kept, and with nobody signed in there is no account it could go to.
+    pub fn is_held_back(&self, app_version: &str) -> Result<bool, StoreError> {
+        let due = self.read(ReadDue::new(app_version))?.into_parts().0;
+        let syncing = self.syncing();
+        let is_cut_off = !syncing.has_network() || syncing.is_failing();
+
+        // A store that asks nothing cannot say whether it owes anything.
+        Ok(due.silence().is_some() || (due.owes() && is_cut_off))
     }
 
     // Reads an answer to one of the requests that are out. That of a pull may take a while, and no step waits for it. Nothing is read of one that nobody waits for.
@@ -531,6 +592,23 @@ mod tests {
             let moment = ClockReading::new(5000, 1000, "first boot");
             self.write(WritePlan::new(binding.clone(), moment), WritePage(day))
         }
+    }
+
+    // Beside a new store the old guard would pass that one for a restored one.
+    #[test]
+    fn a_store_that_is_set_aside_leaves_neither_a_file_nor_a_guard_in_its_place() {
+        let root = env::temp_dir().join(format!("device_kit_aside_{}", process::id()));
+        let place = DataPlace::new(&root.join("backed_up"), &root.join("left_out"));
+        fs::create_dir_all(root.join("left_out")).unwrap();
+        fs::write(place.made_store("journal").unwrap(), "Original entity").unwrap();
+        fs::write(place.guard("journal"), "its guard").unwrap();
+
+        place.set_aside("journal").unwrap();
+
+        let stays = [place.store("journal"), place.guard("journal")].map(|file| file.exists());
+        let aside = root.join("left_out/set_aside/journal-1/journal.db");
+        assert_eq!((stays, aside.exists()), ([false; 2], true));
+        fs::remove_dir_all(&root).unwrap();
     }
 
     // The disk fails the next sync of the log where a file of this name lies beside it, as the calls of `failing_calls.c` have it.

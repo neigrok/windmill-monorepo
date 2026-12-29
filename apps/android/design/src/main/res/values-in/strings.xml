@@ -4,5 +4,7 @@
     <string name="clear">Hapus</string>
     <string name="close">Tutup</string>
     <string name="dismiss">Tutup</string>
+    <string name="keep_it">Simpan</string>
+    <string name="only_here">Hanya di ponsel ini</string>
     <string name="try_again">Coba lagi</string>
 </resources>

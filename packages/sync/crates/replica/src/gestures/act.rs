@@ -102,6 +102,13 @@ impl Act {
             ));
         }
 
+        if self.hold && !gesture.let_go().is_empty() {
+            return Err(FrameFault::shape(
+                "args.opts.letGo",
+                "none in an act an Undo may take back",
+            ));
+        }
+
         self.gestures.push(gesture.with_hold(self.hold));
         Ok(self)
     }

@@ -47,7 +47,7 @@ import works.windmill.gym.coach.proposal.QuietProposalLine
 import works.windmill.gym.log.LogDates
 import works.windmill.gym.routines.counted
 import works.windmill.gym.routines.equipmentName
-import works.windmill.gym.workout.KeepLine
+import works.windmill.design.acts.KeepLine
 
 private val WidestQuestion = 316.dp
 

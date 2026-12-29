@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import java.time.Clock
 import java.time.Instant
@@ -46,6 +47,10 @@ import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
 import works.windmill.pictures.waitFor
+import works.windmill.roadmap.kept.AsideChange
+import works.windmill.roadmap.kept.AsideDeed
+import works.windmill.roadmap.kept.AsideGroup
+import works.windmill.roadmap.kept.AsideReason
 import works.windmill.roadmap.kept.Belongings
 import works.windmill.roadmap.kept.Beside
 import works.windmill.roadmap.kept.Counts
@@ -213,6 +218,19 @@ class PicturesTest {
         notes = 3,
     )
 
+    private val setAside = listOf(
+        AsideGroup(
+            "Paint the boat",
+            AsideReason.RoadmapDeleted,
+            listOf(
+                AsideChange("1", "Sand the hull", AsideDeed.NewStep, "Sand the hull"),
+                AsideChange("2", "Choose a colour that will still look good after ten summers", AsideDeed.NoteEdited, "Not white."),
+            ),
+        ),
+        AsideGroup("Build a small house", AsideReason.StepDeleted, listOf(AsideChange("3", "Ask the neighbours", AsideDeed.StepEdited, "On Sunday."))),
+        AsideGroup(null, AsideReason.AccessEnded, listOf(AsideChange("4", "example.com", AsideDeed.LinkEdited, "example.com"))),
+    )
+
     private val permit = "Ask for the permit"
     private val copied = "# Learn to sail"
     private val inGerman = mapOf(
@@ -228,6 +246,12 @@ class PicturesTest {
         "Roadmap details" to "Roadmap-Details",
         "Guides" to "Leitfäden",
         "Kinds" to "Kategorien",
+        "Discard all" to "Alle verwerfen",
+        "Opens" to "Schaltet frei",
+    )
+    private val inBengali = mapOf(
+        "Add next step" to "পরের ধাপ যোগ করুন",
+        "Opens" to "খোলে",
     )
 
     private val night = Phone(412, 839, night = true)
@@ -329,8 +353,17 @@ class PicturesTest {
             picture("new-roadmap", "plan-german", german, emptyList()) { newRoadmap(); paste() } +
             picture("new-roadmap", "plan-text-200", largeText, emptyList()) { newRoadmap(); paste() } +
             picture("new-roadmap", "nothing-to-paste", day, emptyList()) { newRoadmap(); pasteNothing() } +
+            overlaid("new-roadmap", "question", day, emptyList()) { leaveNewRoadmap() } +
+            overlaid("new-roadmap", "question-night", night, emptyList()) { leaveNewRoadmap() } +
+            overlaid("new-roadmap", "question-german", german, emptyList()) { leaveNewRoadmap() } +
+            overlaid("new-roadmap", "question-text-200", largeText, emptyList()) { leaveNewRoadmap() } +
 
             overlaidEverywhere("new-step") { nameStep() } +
+            overlaid("new-step", "places", day) { placeStep() } +
+            overlaid("new-step", "places-night", night) { placeStep() } +
+            overlaid("new-step", "places-german", german) { placeStep() } +
+            overlaid("new-step", "places-bengali", bengali) { placeStep() } +
+            overlaid("new-step", "places-text-200", largeText) { placeStep() } +
             overlaid("new-step", "empty", day) { tapSymbol("New step") } +
             overlaid("new-step", "refused", day) { nameStep(); refuse(Refusal.Full) { tap("Create") } } +
 
@@ -375,17 +408,38 @@ class PicturesTest {
             picture("step-details", "requires-night", night, listOf(furnished)) { openRequires() } +
             picture("step-details", "requires-text-200", largeText, listOf(furnished)) { openRequires() } +
             picture("step-details", "links", day, listOf(furnished)) { openDetails(); tap("Links") } +
-            overlaid("step-details", "new-link", day, listOf(furnished)) { openDetails(); tap("Links"); tap("New link") } +
+            picture("step-details", "new-link", day, listOf(furnished)) { typeLink() } +
+            picture("step-details", "new-link-text-200", largeText, listOf(furnished)) { typeLink() } +
 
-            overlaidEverywhere("details", listOf(furnished)) { openAbout() } +
+            everywhere("details", listOf(furnished)) { openAbout() } +
             overlaid("details", "order", day, listOf(furnished)) { openAbout(); tap("Order") } +
             everywhere("kinds", listOf(furnished)) { openKinds() } +
             picture("kinds", "edited", day, listOf(furnished)) { openKinds(); tap("Edit") } +
+            picture("kinds", "worn", day, listOf(furnished)) {
+                openKinds()
+                onNode(hasText("Build") and hasClickAction()).performTouchInput { swipeLeft() }
+            } +
             everywhere("kind", listOf(furnished)) { openKinds(); tap("Build") } +
             everywhere("guide", listOf(furnished)) { openGuide() } +
             picture("guide", "none", day, listOf(house)) { openGuide() } +
             picture("guide", "written", day, listOf(furnished)) { writeGuide("Build it room by room.") } +
             picture("guide", "over", night, listOf(furnished)) { writeGuide("Build it room by room. ".repeat(44)) } +
+
+            everywhere("set-aside") { openSetAside() } +
+            picture("set-aside", "bengali", bengali) { openSetAside() } +
+            picture("set-aside", "no-roadmap", day, emptyList(), setAside) { } +
+            picture("set-aside", "no-roadmap-night", night, emptyList(), setAside) { } +
+            picture("set-aside", "no-roadmap-german-text-200", Phone(360, 724, language = "de", textScale = 2f), emptyList(), setAside) { } +
+            overlaid("set-aside", "menu", day) { openSetAside(); tapMore() } +
+            overlaid("set-aside", "menu-night", night) { openSetAside(); tapMore() } +
+            overlaid("set-aside", "discard", day) { openSetAside(); tapMore(); tap("Discard") } +
+            overlaid("set-aside", "discard-all", night) { openSetAside(); tap("Discard all") } +
+            overlaid("set-aside", "discard-all-german", german) { openSetAside(); tap("Discard all") } +
+            overlaid("set-aside", "discard-all-text-200", largeText) {
+                openSetAside()
+                onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Discard all"))
+                tap("Discard all")
+            } +
 
             overlaidEverywhere("deletion") { askToDeleteGarden() } +
             overlaid("deletion", "steps", day) { choose(); tap("Delete 2 steps") } +
@@ -414,8 +468,9 @@ class PicturesTest {
         name: String,
         phone: Phone,
         shown: List<FakeRoadmap> = roadmaps,
+        aside: List<AsideGroup> = if (shown.isEmpty()) emptyList() else setAside,
         lead: ComposeUiTest.() -> Unit,
-    ) = listOf(Picture(folder, name, phone, lead = lead) { Room(shown) })
+    ) = listOf(Picture(folder, name, phone, lead = lead) { Room(shown, aside) })
 
     // A window over another, and the shade under a sheet, may be a step off on another machine.
     private fun overlaid(
@@ -427,10 +482,10 @@ class PicturesTest {
     ) = listOf(Picture(folder, name, phone, sameEverywhere = false, lead = lead) { Room(shown) })
 
     private fun everywhere(folder: String, shown: List<FakeRoadmap> = roadmaps, lead: ComposeUiTest.() -> Unit) =
-        everyPhone.flatMap { (name, phone) -> picture(folder, name, phone, shown, lead) }
+        everyPhone.flatMap { (name, phone) -> picture(folder, name, phone, shown, lead = lead) }
 
     private fun overlaidEverywhere(folder: String, shown: List<FakeRoadmap> = roadmaps, lead: ComposeUiTest.() -> Unit) =
-        everyPhone.flatMap { (name, phone) -> overlaid(folder, name, phone, shown, lead) }
+        everyPhone.flatMap { (name, phone) -> overlaid(folder, name, phone, shown, lead = lead) }
 
     // Acts as TalkBack does. A finger leaves a ripple, which fades by the clock on the wall.
     private fun ComposeUiTest.act(on: SemanticsMatcher, what: SemanticsPropertyKey<AccessibilityAction<() -> Boolean>>) {
@@ -438,7 +493,7 @@ class PicturesTest {
         waitForIdle()
     }
 
-    private fun said(english: String) = listOfNotNull(english, inGerman[english]).map { hasText(it) }.reduce(SemanticsMatcher::or)
+    private fun said(english: String) = listOfNotNull(english, inGerman[english], inBengali[english]).map { hasText(it) }.reduce(SemanticsMatcher::or)
 
     private fun ComposeUiTest.tap(words: String?) = act(said(words.orEmpty()), SemanticsActions.OnClick)
 
@@ -536,7 +591,20 @@ class PicturesTest {
         tap("All roadmaps…")
     }
 
+    private fun ComposeUiTest.openSetAside() {
+        tap(house.title)
+        act(hasText("4", substring = true) and (hasText("set aside", substring = true) or hasText("zurückgestellt", substring = true) or hasText("সরিয়ে", substring = true)), SemanticsActions.OnClick)
+    }
+
+    private fun ComposeUiTest.tapMore() = act(hasContentDescription("More"), SemanticsActions.OnClick)
+
     private fun ComposeUiTest.newRoadmap() = tap("New roadmap")
+
+    private fun ComposeUiTest.leaveNewRoadmap() {
+        newRoadmap()
+        type("Bake bread")
+        act(hasContentDescription("Close") or hasContentDescription("Schließen"), SemanticsActions.OnClick)
+    }
 
     private fun copy(words: String) {
         val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
@@ -567,6 +635,15 @@ class PicturesTest {
         tap("Add next step")
         type("Hang the front door")
         type("Oak, and painted green on the outside.", field = 1)
+    }
+
+    // Between the permit and the garden.
+    private fun ComposeUiTest.placeStep() {
+        nameStep()
+        act(hasClickAction(), SemanticsActions.Expand)
+        tap("Opens")
+        tap("Plan the garden")
+        act(listOf("Back", "Zurück", "ফিরে যান").map { hasContentDescription(it) }.reduce(SemanticsMatcher::or), SemanticsActions.OnClick)
     }
 
     private fun ComposeUiTest.askToDeleteGarden() {
@@ -605,6 +682,13 @@ class PicturesTest {
         tap("Edit")
     }
 
+    private fun ComposeUiTest.typeLink() {
+        openDetails()
+        tap("Links")
+        tap("New link")
+        type("https://example.com/permit")
+    }
+
     private fun ComposeUiTest.openAbout() {
         act(hasText(house.title.orEmpty()), SemanticsActions.OnClick)
         tap("Roadmap details")
@@ -622,7 +706,7 @@ class PicturesTest {
 
     private fun ComposeUiTest.writeGuide(words: String) {
         openGuide()
-        tap("Edit")
+        act(hasContentDescription("Edit"), SemanticsActions.OnClick)
         type(words)
     }
 
@@ -632,10 +716,10 @@ class PicturesTest {
     }
 
     @Composable
-    private fun Room(shown: List<FakeRoadmap>) {
+    private fun Room(shown: List<FakeRoadmap>, aside: List<AsideGroup> = setAside) {
         val scope = rememberCoroutineScope()
         val roadmap = remember {
-            store = RoadmapFake(shown, setAside = 2)
+            store = RoadmapFake(shown, aside)
             store.plans[copied] = plan
             store.deletions["garden"] = Deletion.OfStep(
                 "house",
@@ -659,7 +743,6 @@ class PicturesTest {
     // As the room will be once every page has come.
     private val everyDoor = RoadmapDoors(
         onCoach = { _, _ -> },
-        onSetAside = { },
     )
 
     @Test
@@ -714,8 +797,11 @@ class PicturesTest {
     fun `copied steps`() = pictures.assertUnchanged("paste-steps")
 
     @Test
+    fun `what was set aside`() = pictures.assertUnchanged("set-aside")
+
+    @Test
     fun `the questions before a deletion`() = pictures.assertUnchanged("deletion")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 6_600_000)
+    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 6_800_000)
 }

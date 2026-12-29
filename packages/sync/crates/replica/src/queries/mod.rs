@@ -12,6 +12,7 @@ pub mod head;
 pub mod kept_view;
 pub mod last_place;
 pub mod notices;
+pub mod pending_records;
 pub mod pulled;
 pub mod queued_commands;
 pub mod record_id;

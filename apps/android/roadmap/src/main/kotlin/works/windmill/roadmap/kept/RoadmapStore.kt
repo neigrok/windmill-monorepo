@@ -49,6 +49,9 @@ interface RoadmapStore {
     // Takes just what was asked about. What is gone already is deleted.
     suspend fun delete(deletion: Deletion): Ended<Unit>
 
+    // Takes the changes set aside that these roadmaps show, by their ids, and nothing that came to them since.
+    suspend fun discard(from: Roadmaps, changes: Set<String>): Ended<Unit>
+
     suspend fun create(roadmap: NewRoadmap): Ended<Unit>
 
     suspend fun change(roadmap: String, change: RoadmapChange): Ended<Unit>
@@ -72,8 +75,6 @@ data class Limits(
     val kindName: Int,
     val kindDescription: Int,
 )
-
-data class NewStep(val id: String, val roadmap: String, val title: String, val description: String, val after: String?)
 
 // Without a plan it begins with one step, named as the roadmap.
 data class NewRoadmap(val id: String, val title: String, val plan: Plan?)
@@ -103,8 +104,9 @@ sealed interface Ended<out T> {
 // Full holds as many steps as a roadmap may. ChangedElsewhere is a step or a roadmap that is not as it was, or is gone.
 // Overtaken is a line that another one has taken the place of since it was typed over. Unfit is what no roadmap can hold.
 // IsThisRoadmap, HoldsThisRoadmap and OpensThisRoadmap are ways in which a roadmap that a step would open leads back to it.
-// NothingOpens is a link that no app on the phone takes, and NotExported a file that could not be written.
-enum class Refusal { Full, KeepsOneStart, ChangedElsewhere, Overtaken, Unfit, IsThisRoadmap, HoldsThisRoadmap, OpensThisRoadmap, NothingOpens, NotExported, Other }
+// NothingOpens is a link that no app on the phone takes, NotExported a file that could not be written, and KindIsWorn
+// a kind that cannot be deleted while steps wear it.
+enum class Refusal { Full, KeepsOneStart, ChangedElsewhere, Overtaken, Unfit, IsThisRoadmap, HoldsThisRoadmap, OpensThisRoadmap, NothingOpens, NotExported, KindIsWorn, Other }
 
 // What a person is asked about, and what goes with it.
 sealed interface Deletion {

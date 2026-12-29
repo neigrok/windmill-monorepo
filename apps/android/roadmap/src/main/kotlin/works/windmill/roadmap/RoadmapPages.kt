@@ -76,11 +76,15 @@ data class OpenPages(
     val pasted: PastedText? = null,
     val isListOpen: Boolean = false,
     val listWords: String = "",
+    val isSetAsideOpen: Boolean = false,
     val roadmap: RoadmapDraft? = null,
     val about: OpenAbout? = null,
 ) {
     // From the outermost roadmap to the one that is seen.
     val way: List<OpenPages> get() = generateSequence(this, OpenPages::beneath).toList().reversed()
+
+    // The kinds can be opened from a step too, and then no Details of the roadmap lie beneath them.
+    val areDetailsOpen get() = about != null && details == null && step == null
 
     // A roadmap that leads here is not gone into again, since Back goes there.
     fun leadsHere(roadmap: String) = way.any { it.shown == roadmap }
@@ -147,7 +151,7 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
         val seen = open
         goOutTo(roadmap)
-        open = open.left().copy(isListOpen = seen.isListOpen, listWords = seen.listWords, roadmap = seen.roadmap)
+        open = open.left().copy(isListOpen = seen.isListOpen, listWords = seen.listWords, isSetAsideOpen = seen.isSetAsideOpen, roadmap = seen.roadmap)
     }
 
     // With a step it opens on that one, over whose page it may have been asked for.
@@ -271,9 +275,9 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
         open = open.copy(about = OpenAbout(page))
     }
 
-    // Back to the Details it was opened from, which may be a step's.
+    // Back to the Details it was opened from, which may be a step's, or to a step that is still to be made.
     fun closeAboutPage() {
-        open = open.copy(about = OpenAbout().takeIf { open.details == null })
+        open = open.copy(about = OpenAbout().takeIf { open.about?.page != null && open.areDetailsOpen })
     }
 
     fun closeAbout() {
@@ -304,6 +308,14 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
         if (open.step != null) open = open.copy(step = draft)
     }
 
+    fun openPlace(list: StepList) {
+        open = open.copy(step = open.step?.copy(list = list))
+    }
+
+    fun closePlace() {
+        open = open.copy(step = open.step?.copy(list = null))
+    }
+
     fun closeStep() {
         open = open.copy(step = null)
     }
@@ -332,6 +344,14 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
     fun closeList() {
         open = open.copy(isListOpen = false, listWords = "")
+    }
+
+    fun openSetAside() {
+        open = open.copy(isSetAsideOpen = true)
+    }
+
+    fun closeSetAside() {
+        open = open.copy(isSetAsideOpen = false)
     }
 
     fun startRoadmap(draft: RoadmapDraft) {

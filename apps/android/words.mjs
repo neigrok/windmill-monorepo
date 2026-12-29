@@ -6,11 +6,12 @@
 //
 // English is written by hand, and is the iPhone's sentence to the letter. words.json holds every one that differs on
 // purpose: what Android says, which sentence of the iPhone's catalog it stands for, why, and its words in the languages
-// where the iPhone's do not serve. With a name it is about that one sentence, where English says two things alike. Whatever would leave a language empty, wrong or naming an iPhone stops it.
+// where the iPhone's do not serve, by their forms for a sentence that counts. With a name it is about that one sentence, where English says two things alike. Whatever would leave a language empty, wrong or naming an iPhone stops it.
 // A sentence may have parts to fill in, which each language puts where its grammar wants them. One that counts stands in
 // <plurals>, and each language brings the forms that it has. One that counts two things stands in a <string> with a
 // place for each, and what counts stands beside it in <plurals> of its own, under its name and the iPhone's for the part:
 // for a sentence named "left" that counts steps, "left_steps".
+// A sentence that names the phone has another for a wide window, under the same name in values-sw600dp/strings.xml.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -27,7 +28,8 @@ const LANGUAGES = {
   ru: 'values-ru',
 };
 const RESOURCES = 'src/main/res';
-const ENGLISH = 'values/strings.xml';
+// The words of every window, and those that a wide one says otherwise: a tablet is no phone.
+const WINDOWS = ['', '-sw600dp'];
 
 const { values: asked } = parseArgs({
   options: {
@@ -72,8 +74,10 @@ ${sentences.map(element).join('')}</resources>
 
 // A module's English, one sentence to a line, and one that counts on a line for each form. What is not to be translated
 // is no sentence.
-function englishSentences(module) {
-  const path = join(module, RESOURCES, ENGLISH);
+function englishSentences(module, window) {
+  const path = join(module, RESOURCES, `values${window}`, 'strings.xml');
+  if (!existsSync(join(asked.app, path))) return [];
+
   const lines = readFileSync(join(asked.app, path), 'utf8')
     .split('\n')
     .filter((line) => line.startsWith('    ') && !line.includes('translatable="false"'));
@@ -148,15 +152,17 @@ function formsOf(key, language) {
 }
 
 function translatedForms(english, language) {
-  const key = sources.get(english.other)?.key;
-  if (!key || JSON.stringify(english).toLowerCase() !== JSON.stringify(formsOf(key, 'en')).toLowerCase()) {
+  const source = sources.get(english.other);
+  const own = source?.words[language];
+  if (!own && (!source?.key || JSON.stringify(english).toLowerCase() !== JSON.stringify(formsOf(source.key, 'en')).toLowerCase())) {
     fail(`"${english.other}" does not count as the iPhone does`);
     return {};
   }
 
-  const forms = formsOf(key, language);
+  const forms = own ? Object.fromEntries(Object.entries(own).map(([form, text]) => [form, written(text)])) : formsOf(source.key, language);
   if (!forms.other) fail(`"${english.other}" is not counted in ${language}`);
   for (const text of Object.values(forms)) {
+    if (/iPhone|iPad|iOS/.test(text)) fail(`"${english.other}" names an iPhone in ${language}: ${text}`);
     if (parts(text) !== parts(english.other)) fail(`"${english.other}" has other parts to fill in in ${language}: ${text}`);
   }
   return forms;
@@ -212,25 +218,31 @@ function checked(name, english, words, language) {
 const files = new Map();
 const owners = new Map();
 const spoken = new Set();
-for (const module of readdirSync(asked.app).filter((name) => existsSync(join(asked.app, name, RESOURCES, ENGLISH)))) {
-  const sentences = englishSentences(module);
+for (const module of readdirSync(asked.app).filter((name) => existsSync(join(asked.app, name, RESOURCES, 'values/strings.xml')))) {
+  const everywhere = new Map(englishSentences(module, ''));
 
-  // Android puts the names of all modules into one list, where the second of two alike would win without a word.
-  for (const [name, english] of sentences) {
-    if (owners.has(name)) fail(`${owners.get(name)} and ${module} both have a sentence named ${name}`);
-    owners.set(name, module);
-    spoken.add(name).add(english.other ?? english);
-  }
+  for (const window of WINDOWS) {
+    const sentences = englishSentences(module, window);
 
-  const joinedHere = joinedSentences(sentences);
-  for (const [language, folder] of Object.entries(sentences.length > 0 ? LANGUAGES : {})) {
-    const words = sentences.map(([name, english]) => [
-      name,
-      joinedHere.has(name)
-        ? checked(name, english, joinedHere.get(name)(language), language)
-        : typeof english === 'string' ? translated(name, english, language) : translatedForms(english, language),
-    ]);
-    files.set(join(module, RESOURCES, folder, 'strings.xml'), file(words));
+    // Android puts the names of all modules into one list, where the second of two alike would win without a word.
+    for (const [name, english] of sentences) {
+      const inWindow = name + window;
+      if (owners.has(inWindow)) fail(`${owners.get(inWindow)} and ${module} both have a sentence named ${name}`);
+      if (!everywhere.has(name)) fail(`${module} says ${name} in a wide window alone`);
+      owners.set(inWindow, module);
+      spoken.add(name).add(english.other ?? english);
+    }
+
+    const joinedHere = joinedSentences(sentences);
+    for (const [language, folder] of Object.entries(sentences.length > 0 ? LANGUAGES : {})) {
+      const words = sentences.map(([name, english]) => [
+        name,
+        joinedHere.has(name)
+          ? checked(name, english, joinedHere.get(name)(language), language)
+          : typeof english === 'string' ? translated(name, english, language) : translatedForms(english, language),
+      ]);
+      files.set(join(module, RESOURCES, folder + window, 'strings.xml'), file(words));
+    }
   }
 }
 

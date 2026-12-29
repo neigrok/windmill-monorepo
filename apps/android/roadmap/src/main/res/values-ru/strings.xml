@@ -167,6 +167,8 @@
     </plurals>
     <string name="description">Описание</string>
     <string name="deselect_all">Снять выделение</string>
+    <string name="discard_draft">Удалить</string>
+    <string name="discard_draft_question">Удалить черновик?</string>
     <string name="discard_step">Не сохранять шаг</string>
     <string name="discard_step_question">Не сохранять шаг?</string>
     <string name="steps_done">Готово</string>
@@ -183,6 +185,7 @@
     <string name="gold">Золотой</string>
     <string name="graph">Граф</string>
     <string name="it_goes">Вместе с ним удалится: %1$s.</string>
+    <string name="keep_writing">Продолжить</string>
     <string name="keeps_one_starting_step">У карты остаётся один начальный шаг</string>
     <string name="lands_in_locked">Попадёт в «Заблокировано» · Требует «%1$s»</string>
     <plurals name="lands_in_locked_after">
@@ -374,6 +377,7 @@
         <item quantity="other">На очереди: %1$s</item>
     </plurals>
     <string name="yesterday">Вчера</string>
+    <string name="your_roadmaps">Твои карты</string>
     <string name="your_first_step">Твой первый шаг</string>
     <string name="added">Добавлено</string>
     <string name="changed_to_elsewhere">Теперь здесь «%1$s». Сохрани ещё раз, чтобы остался твой текст.</string>
@@ -399,7 +403,6 @@
     <string name="fold_steps">Свернуть</string>
     <string name="history">История</string>
     <string name="kind">Тип</string>
-    <string name="link_address">URL</string>
     <string name="link_title">Название</string>
     <string name="links">Ссылки</string>
     <string name="make_a_link">Сделать ссылкой</string>
@@ -421,7 +424,6 @@
     </plurals>
     <string name="new_link">Новая ссылка</string>
     <string name="new_subtask">Новая подзадача</string>
-    <string name="no_address">Это не веб-адрес.</string>
     <string name="none">Нет</string>
     <string name="step_note">Заметка</string>
     <string name="nothing_opens_link">Здесь нет приложения, которое откроет эту ссылку.</string>
@@ -470,6 +472,7 @@
     <string name="edit_guide">Изменить</string>
     <string name="edit_kinds">Изменить типы…</string>
     <string name="edit_kinds_list">Изменить</string>
+    <string name="earlier">Раньше</string>
     <string name="export">Экспорт</string>
     <string name="file_not_saved">Не получилось сохранить файл.</string>
     <string name="from_above">%1$s · уровнем выше</string>
@@ -514,4 +517,30 @@
     <string name="opened_roadmap">Карта</string>
     <string name="opens_this_roadmap">Открывает эту карту</string>
     <string name="stays_and_is_ordinary">Карта «%1$s» остаётся. Этот шаг станет обычным.</string>
+    <string name="access_ended">Доступ к редактированию закрыт.</string>
+    <string name="copy_change">Копировать</string>
+    <string name="deleted_elsewhere">Карту удалили в другом месте.</string>
+    <string name="discard_change">Удалить</string>
+    <string name="discard_all">Удалить всё</string>
+    <plurals name="discard_set_aside_question">
+        <item quantity="one">Удалить %1$s изменение?</item>
+        <item quantity="few">Удалить %1$s изменения?</item>
+        <item quantity="many">Удалить %1$s изменений?</item>
+        <item quantity="other">Удалить %1$s изменения?</item>
+    </plurals>
+    <string name="guide_edited">Инструкция изменена</string>
+    <string name="kind_edited">Тип отредактирован</string>
+    <string name="link_edited">Ссылка изменена</string>
+    <string name="new_kind">Новый тип</string>
+    <string name="note_edited">Заметка изменена</string>
+    <string name="combined_note_too_long">Объединённая заметка слишком длинная.</string>
+    <string name="reached_its_limit">Карта достигла предела.</string>
+    <string name="one_removed_from_device">Оно удалится с этого устройства.</string>
+    <string name="one_removed_from_phone">Оно удалится с этого телефона.</string>
+    <string name="removed_from_device">Они удаляются с этого устройства.</string>
+    <string name="removed_from_phone">Они удаляются с этого телефона.</string>
+    <string name="roadmap_renamed">Карта переименована</string>
+    <string name="set_aside_title">Отложено</string>
+    <string name="step_edited">Шаг отредактирован</string>
+    <string name="subtask_edited">Подзадача изменена</string>
 </resources>

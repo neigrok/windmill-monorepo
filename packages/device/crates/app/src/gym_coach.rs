@@ -540,12 +540,14 @@ mod tests {
         let used = Phone::new("setup_used");
         used.conversation("big-talk");
         // Nothing is asked of the phone's own store about a gym that is used, so one that is broken is not told of.
-        fs::write(used.root.join("phone.db"), "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
+        let place = DataPlace::new(&used.root, &used.root);
+        fs::write(place.made_store("phone").unwrap(), "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
         assert!(!read(used.device.gym_setup()).shown());
 
         // A phone that cannot say whether it was answered is not asked again and again.
         let shut = Phone::new("setup_shut");
-        fs::write(shut.root.join("phone.db"), "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
+        let place = DataPlace::new(&shut.root, &shut.root);
+        fs::write(place.made_store("phone").unwrap(), "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
         let (setup, turn) = shut.device.gym_setup();
         assert_eq!((*setup.unwrap().shown(), turn.reports().len()), (false, 1));
     }
@@ -600,7 +602,8 @@ mod tests {
     #[test]
     fn a_gym_that_does_not_open_shows_nothing_of_coach_and_says_so_once() {
         let phone = Phone::new("shut");
-        fs::write(phone.root.join("gym.db"), "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
+        let place = DataPlace::new(&phone.root, &phone.root);
+        fs::write(place.made_store("gym").unwrap(), "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
 
         let (list, turn) = phone.device.gym_conversations();
         assert_eq!((list.is_none(), turn.reports().len()), (true, 1));

@@ -31,10 +31,6 @@ codegen-units = 1
 debug = "line-tables-only"
 opt-level = "s"
 
-# The Board as it is asked for again: 1.12, and 1.22 where this too is small.
-[profile.release.package.device_roadmap]
-opt-level = 3
-
 # A roadmap opened after a mark: 1.03, and 1.16 where this too is small.
 [profile.release.package.product_roadmap]
 opt-level = 3
@@ -42,3 +38,13 @@ opt-level = 3
 # A push of a full queue taken in: 1.04, and 1.09 where this too is small.
 [profile.release.package.sync_core]
 opt-level = 3
+
+# The binding and the calls it makes only hand over what the crates below them made, once for each of some two hundred calls. They are built smallest.
+[profile.release.package.device_android]
+opt-level = "z"
+
+[profile.release.package.device_app]
+opt-level = "z"
+
+[profile.release.package.uniffi_core]
+opt-level = "z"

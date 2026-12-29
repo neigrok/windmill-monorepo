@@ -17,12 +17,20 @@ use crate::turn::{FailureOut, TurnOut};
 #[uniffi::export]
 impl Device {
     pub fn journal(&self) -> JournalReadOut {
-        let (room, turn) = self.0.journal_room();
+        let (room, read) = self.0.journal_room();
+        let (offers_keep, asked) =
+            room.as_ref().map_or((false, Turn::default()), |room| self.0.offers_keep(room));
 
         JournalReadOut {
             room: room.map(|room| Arc::new(HeldJournal(room))),
-            turn: TurnOut::from(&turn),
+            offers_keep,
+            turn: TurnOut::from(&read.followed_by(asked)),
         }
+    }
+
+    // The person sent away the offer to keep these pages in an account.
+    pub fn decline_keep(&self, room: Arc<HeldJournal>) -> TurnOut {
+        TurnOut::from(&self.0.decline_keep(&room.0))
     }
 
     // The words as they were typed, over those the field held before them.
@@ -55,6 +63,8 @@ pub fn max_page_bytes() -> u32 {
 pub struct JournalReadOut {
     // None where the journal could not be read.
     pub room: Option<Arc<HeldJournal>>,
+    // Whether to offer an account that keeps its pages.
+    pub offers_keep: bool,
     pub turn: TurnOut,
 }
 
@@ -78,6 +88,13 @@ impl HeldJournal {
             let today = Day::new(&today).ok()?;
 
             Some(Arc::new(HeldPages(self.0.shown().earlier(today))))
+        })
+    }
+
+    // The days with words that the account did not take, so this phone alone keeps them.
+    pub fn refused_days(&self) -> Result<Vec<String>, FailureOut> {
+        FailureOut::or_read("journal.refused_days", || {
+            self.0.shown().refused_days().iter().map(|day| day.text()).collect()
         })
     }
 

@@ -101,6 +101,8 @@
     </plurals>
     <string name="description">Deskripsi</string>
     <string name="deselect_all">Batalkan semua pilihan</string>
+    <string name="discard_draft">Buang</string>
+    <string name="discard_draft_question">Buang draf?</string>
     <string name="discard_step">Buang langkah</string>
     <string name="discard_step_question">Buang langkah?</string>
     <string name="steps_done">Selesai</string>
@@ -117,6 +119,7 @@
     <string name="gold">Emas</string>
     <string name="graph">Grafik</string>
     <string name="it_goes">Ikut terhapus: %1$s.</string>
+    <string name="keep_writing">Lanjut mengedit</string>
     <string name="keeps_one_starting_step">Roadmap menyimpan satu langkah awal</string>
     <string name="lands_in_locked">Masuk ke Terkunci · Perlu %1$s</string>
     <plurals name="lands_in_locked_after">
@@ -248,6 +251,7 @@
         <item quantity="other">%1$s berikutnya</item>
     </plurals>
     <string name="yesterday">Kemarin</string>
+    <string name="your_roadmaps">Roadmap kamu</string>
     <string name="your_first_step">Langkah pertamamu</string>
     <string name="added">Ditambahkan</string>
     <string name="changed_to_elsewhere">Sekarang jadi “%1$s”. Simpan lagi untuk memakai tulisanmu.</string>
@@ -267,7 +271,6 @@
     <string name="fold_steps">Lebih sedikit</string>
     <string name="history">Riwayat</string>
     <string name="kind">Jenis</string>
-    <string name="link_address">URL</string>
     <string name="link_title">Judul</string>
     <string name="links">Tautan</string>
     <string name="make_a_link">Jadikan tautan</string>
@@ -283,7 +286,6 @@
     </plurals>
     <string name="new_link">Tautan baru</string>
     <string name="new_subtask">Subtugas baru</string>
-    <string name="no_address">Ini bukan alamat web.</string>
     <string name="none">Tidak ada</string>
     <string name="step_note">Catatan</string>
     <string name="nothing_opens_link">Tidak ada aplikasi di sini yang membuka tautan ini.</string>
@@ -317,6 +319,7 @@
     <string name="edit_guide">Edit</string>
     <string name="edit_kinds">Edit jenis…</string>
     <string name="edit_kinds_list">Edit</string>
+    <string name="earlier">Sebelumnya</string>
     <string name="export">Ekspor</string>
     <string name="file_not_saved">File-nya nggak bisa disimpan.</string>
     <string name="from_above">%1$s · dari atas</string>
@@ -355,4 +358,27 @@
     <string name="opened_roadmap">Roadmap</string>
     <string name="opens_this_roadmap">Membuka roadmap ini</string>
     <string name="stays_and_is_ordinary">%1$s tetap ada. Langkah ini menjadi langkah biasa.</string>
+    <string name="access_ended">Akses pengeditan berakhir.</string>
+    <string name="copy_change">Salin</string>
+    <string name="deleted_elsewhere">Roadmap ini dihapus di tempat lain.</string>
+    <string name="discard_change">Buang</string>
+    <string name="discard_all">Buang semua</string>
+    <plurals name="discard_set_aside_question">
+        <item quantity="other">Buang %1$s perubahan?</item>
+    </plurals>
+    <string name="guide_edited">Panduan diedit</string>
+    <string name="kind_edited">Jenis diedit</string>
+    <string name="link_edited">Tautan diedit</string>
+    <string name="new_kind">Jenis baru</string>
+    <string name="note_edited">Catatan diedit</string>
+    <string name="combined_note_too_long">Gabungan catatan terlalu panjang.</string>
+    <string name="reached_its_limit">Roadmap mencapai batasnya.</string>
+    <string name="one_removed_from_device">Ini dihapus dari perangkat ini.</string>
+    <string name="one_removed_from_phone">Ini dihapus dari ponsel ini.</string>
+    <string name="removed_from_device">Semuanya dihapus dari perangkat ini.</string>
+    <string name="removed_from_phone">Semuanya dihapus dari ponsel ini.</string>
+    <string name="roadmap_renamed">Nama roadmap diganti</string>
+    <string name="set_aside_title">Disisihkan</string>
+    <string name="step_edited">Langkah diedit</string>
+    <string name="subtask_edited">Subtugas diedit</string>
 </resources>

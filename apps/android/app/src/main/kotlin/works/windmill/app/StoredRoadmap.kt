@@ -1,6 +1,9 @@
 package works.windmill.app
 
 import java.time.Instant
+import works.windmill.core.AsideDeed as StoredDeed
+import works.windmill.core.AsideGroup as StoredAside
+import works.windmill.core.AsideReason as StoredReason
 import works.windmill.core.AskedRoadmap
 import works.windmill.core.Awaits as StoredAwaits
 import works.windmill.core.BesideChange
@@ -23,7 +26,10 @@ import works.windmill.core.LaneName
 import works.windmill.core.LeadsBack
 import works.windmill.core.LinkChange
 import works.windmill.core.LinkedSide as StoredSide
+import works.windmill.core.LinkedStep as StoredLinked
 import works.windmill.core.ListedRoadmap
+import works.windmill.core.NewLink
+import works.windmill.core.NewStep as StoredNewStep
 import works.windmill.core.OpenedRoadmap as StoredOpening
 import works.windmill.core.OpenedRoadmapState
 import works.windmill.core.PlanCounts
@@ -44,6 +50,10 @@ import works.windmill.core.readPlan as readText
 import works.windmill.core.roadmapLimits
 import works.windmill.core.typedAddress as readAddress
 import works.windmill.journal.wellFormed
+import works.windmill.roadmap.kept.AsideChange
+import works.windmill.roadmap.kept.AsideDeed
+import works.windmill.roadmap.kept.AsideGroup
+import works.windmill.roadmap.kept.AsideReason
 import works.windmill.roadmap.kept.Belongings
 import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Board
@@ -64,6 +74,7 @@ import works.windmill.roadmap.kept.Landing
 import works.windmill.roadmap.kept.LegendKind
 import works.windmill.roadmap.kept.Limits
 import works.windmill.roadmap.kept.LinkedSide
+import works.windmill.roadmap.kept.LinkedStep
 import works.windmill.roadmap.kept.Listing
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
@@ -81,6 +92,7 @@ import works.windmill.roadmap.kept.RoadmapFile
 import works.windmill.roadmap.kept.Rows
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepChoices
+import works.windmill.roadmap.kept.StepPage
 import works.windmill.roadmap.kept.StepRow
 import works.windmill.roadmap.kept.StepState
 import works.windmill.roadmap.kept.StepWords
@@ -119,7 +131,8 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         val first = lane.ask { it.firstRoadmap(held) }
         phone.tell(first.turn)
 
-        return ReadList(held, lane.ask { held.listed(words = "") }.map(::shownListing), first.id)
+        val listed = lane.ask { held.listed(words = "") }.map(::shownListing)
+        return ReadList(held, listed, first.id, lane.ask { held.setAside() }.map(::shownAside))
     }
 
     override suspend fun open(roadmap: String): Asked {
@@ -153,6 +166,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         private val held: HeldRoadmaps,
         override val listed: List<Listing>,
         override val first: String?,
+        override val setAside: List<AsideGroup>,
     ) : ListMoment {
         override val awaits = held.awaits()?.let(::shownAwaits)
 
@@ -176,6 +190,8 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         }
 
         override suspend fun delete(roadmap: String) = done { it.deleteRoadmap(held, roadmap) }
+
+        override suspend fun discard(changes: Set<String>) = done { it.discardSetAside(held, changes.toList()) }
     }
 
     private inner class ReadRoadmap(val held: HeldRoadmap) : RoadmapMoment {
@@ -200,9 +216,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         }
 
         override suspend fun create(step: NewStep) = done { device ->
-            val follows = listOfNotNull(step.after)
-            val typed = TypedStep(step.id, wellFormed(step.title), wellFormed(step.description), held.landing(follows).hue, follows)
-            device.createStep(held, typed)
+            device.createStep(held, TypedStep(storedStep(step), wellFormed(step.title), wellFormed(step.description)))
         }
 
         override suspend fun recolour(steps: Set<String>, hue: Hue) = done { it.recolorSteps(held, steps.toList(), storedHue(hue)) }
@@ -347,18 +361,30 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
 
         override suspend fun page(step: String) = lane.ask { held.stepPage(step)?.let { shownPage(it, kindByHue) } }
 
+        override suspend fun page(step: NewStep): StepPage? {
+            val read = lane.ask { it.newStepPage(held, storedStep(step)) }
+            phone.tell(read.turn)
+
+            return read.page?.let { shownPage(it, kindByHue) }
+        }
+
         override suspend fun about() = lane.ask { held.details()?.let(::shownAbout) }
 
         override suspend fun exported(shownName: String) =
             lane.ask { held.exported(wellFormed(shownName))?.let { RoadmapFile(it.name, it.text) } }
 
-        override suspend fun choices(step: String, side: LinkedSide, words: String, leading: List<String>): StepChoices? {
+        override suspend fun choices(step: LinkedStep, side: LinkedSide, words: String, leading: List<String>): StepChoices? {
             val stored = when (side) {
                 LinkedSide.Requires -> StoredSide.REQUIRES
                 LinkedSide.Opens -> StoredSide.OPENS
             }
 
-            return lane.ask { held.choices(step, stored, wellFormed(words), leading)?.let { StoredChoices(it, kindByHue) } }
+            val linked = when (step) {
+                is LinkedStep.Standing -> StoredLinked.Standing(step.step)
+                is LinkedStep.New -> StoredLinked.New(storedStep(step.step))
+            }
+
+            return lane.ask { held.choices(linked, stored, wellFormed(words), leading)?.let { StoredChoices(it, kindByHue) } }
         }
 
         override suspend fun graph(earlier: Graph?): Graph? {
@@ -379,9 +405,9 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
             return read.roadmaps?.let { StoredOpenable(it, lane) }
         }
 
-        override suspend fun landing(after: String?): Landing {
-            val landing = lane.ask { held.landing(listOfNotNull(after)) }
-            return Landing(shownState(landing.column), shownHue(landing.hue), landing.waits.size, landing.waits.singleOrNull()?.ifBlank { null })
+        override suspend fun landing(requires: List<String>): Landing {
+            val landing = lane.ask { held.landing(requires) }
+            return Landing(shownState(landing.column), landing.waits.size, landing.waits.singleOrNull()?.ifBlank { null })
         }
     }
 }
@@ -461,6 +487,31 @@ private fun storedQuery(query: BoardQuery) = StoredQuery(
     isDoneExpanded = query.isDoneUnfolded,
     revealed = query.revealed,
 )
+
+private fun shownAside(held: StoredAside) =
+    AsideGroup(held.roadmap, shownReason(held.reason), held.changes.map { AsideChange(it.id, it.title, shownDeed(it.deed), it.words) })
+
+internal fun shownReason(reason: StoredReason) = when (reason) {
+    StoredReason.ROADMAP_DELETED -> AsideReason.RoadmapDeleted
+    StoredReason.ROADMAP_FULL -> AsideReason.RoadmapFull
+    StoredReason.ACCESS_ENDED -> AsideReason.AccessEnded
+    StoredReason.NOTE_TOO_LONG -> AsideReason.NoteTooLong
+    StoredReason.STEP_DELETED -> AsideReason.StepDeleted
+}
+
+internal fun shownDeed(deed: StoredDeed) = when (deed) {
+    StoredDeed.NEW_STEP -> AsideDeed.NewStep
+    StoredDeed.STEP_EDITED -> AsideDeed.StepEdited
+    StoredDeed.NEW_KIND -> AsideDeed.NewKind
+    StoredDeed.KIND_EDITED -> AsideDeed.KindEdited
+    StoredDeed.ROADMAP_RENAMED -> AsideDeed.RoadmapRenamed
+    StoredDeed.GUIDE_EDITED -> AsideDeed.GuideEdited
+    StoredDeed.NEW_SUBTASK -> AsideDeed.NewSubtask
+    StoredDeed.SUBTASK_EDITED -> AsideDeed.SubtaskEdited
+    StoredDeed.NEW_LINK -> AsideDeed.NewLink
+    StoredDeed.LINK_EDITED -> AsideDeed.LinkEdited
+    StoredDeed.NOTE_EDITED -> AsideDeed.NoteEdited
+}
 
 private fun shownListing(held: ListedRoadmap) =
     Listing(held.id, held.title?.ifBlank { null }, held.counts?.let(::shownCounts), held.isOnItsWay)
@@ -547,6 +598,15 @@ internal fun shownHue(hue: RoadmapHue): Hue = when (hue) {
     RoadmapHue.SKY -> Hue.Sky
     RoadmapHue.PLUM -> Hue.Plum
 }
+
+private fun storedStep(step: NewStep) = StoredNewStep(
+    step.id,
+    step.hue?.let(::storedHue),
+    step.requires,
+    step.opens,
+    step.opened,
+    step.links.map { NewLink(it.url, wellFormed(it.title)) },
+)
 
 private fun storedHue(hue: Hue): RoadmapHue = when (hue) {
     Hue.Terracotta -> RoadmapHue.TERRACOTTA

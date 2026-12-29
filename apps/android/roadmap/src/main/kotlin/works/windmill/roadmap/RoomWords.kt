@@ -43,6 +43,10 @@ internal fun roadmapTitle(title: String?, isOnItsWay: Boolean = false): String =
     title ?: stringResource(if (isOnItsWay) R.string.still_syncing else R.string.untitled_roadmap)
 
 @Composable
+@ReadOnlyComposable
+internal fun isPhone() = LocalConfiguration.current.smallestScreenWidthDp < 600
+
+@Composable
 internal fun progress(counts: Counts): String {
     if (counts.total == 0) return stringResource(R.string.no_steps_yet)
 
@@ -114,5 +118,6 @@ internal fun refusalWords(why: Refusal): String = when (why) {
     Refusal.OpensThisRoadmap -> stringResource(R.string.opens_this_roadmap)
     Refusal.NothingOpens -> stringResource(R.string.nothing_opens_link)
     Refusal.NotExported -> stringResource(R.string.file_not_saved)
+    Refusal.KindIsWorn -> stringResource(R.string.worn_kinds_stay)
     Refusal.Other -> stringResource(R.string.not_saved)
 }

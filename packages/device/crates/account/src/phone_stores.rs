@@ -55,6 +55,24 @@ impl Joining {
     }
 }
 
+// Who is signed in on a phone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SignedIn {
+    Nobody,
+    Account(AccountId),
+    // The account signs in again before its stores send or take anything.
+    Paused(AccountId),
+}
+
+impl SignedIn {
+    pub fn account(&self) -> Option<&AccountId> {
+        match self {
+            SignedIn::Nobody => None,
+            SignedIn::Account(account) | SignedIn::Paused(account) => Some(account),
+        }
+    }
+}
+
 // The stores of a phone that one account holds together, by the names of their products, the seat first: it alone remembers a sign-in under way. The phone's own file, beside them, holds an answered sign-out until it ends.
 pub struct PhoneStores<'s> {
     app_version: &'s str,
@@ -98,6 +116,23 @@ impl<'s> PhoneStores<'s> {
             beside.collect::<Result<Vec<StandingStore>, StoreError>>()?,
             credentials.to_vec(),
         ))
+    }
+
+    // Who the phone is signed in as. One store whose service takes the credential no more is enough to be paused.
+    pub fn signed_in(&self) -> Result<SignedIn, StoreError> {
+        let seat = self.seat.read(ReadStanding)?.into_parts().0;
+        let Some(account) = seat.account().cloned() else {
+            return Ok(SignedIn::Nobody);
+        };
+
+        let mut is_paused = seat.is_paused();
+        for store in &self.beside {
+            is_paused |= store.read(ReadStanding)?.into_parts().0.is_paused();
+        }
+        Ok(match is_paused {
+            true => SignedIn::Paused(account),
+            false => SignedIn::Account(account),
+        })
     }
 
     pub fn store(&self, name: &StoreName) -> &'s ProductStore {
@@ -177,6 +212,18 @@ impl<'s> PhoneStores<'s> {
             Some(DecidedAnswer::SignedOut(counted)) => Ok(counted.work().clone()),
             Some(_) | None => unreachable!("a store that is asked of a sign-out answers so"),
         }
+    }
+
+    // Whether the services have all that was made here. A text that is only typed is no record yet, and is not asked for.
+    pub fn is_backed_up(&self) -> Result<bool, StoreError> {
+        for store in [self.seat].into_iter().chain(self.beside.iter().copied()) {
+            let unsent = self.unsent_work(&StoreName::new(store.product().as_str()))?;
+            if unsent.queued() + unsent.refused() > 0 {
+                return Ok(false);
+            }
+        }
+
+        Ok(true)
     }
 
     // Whether the account left it: where it did not, the store holds other work than a Discard names. Whoever leaves owes the phone a clean-up, by a name of its own.

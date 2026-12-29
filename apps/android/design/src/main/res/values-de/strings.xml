@@ -4,5 +4,7 @@
     <string name="clear">Löschen</string>
     <string name="close">Schließen</string>
     <string name="dismiss">Ausblenden</string>
+    <string name="keep_it">Behalten</string>
+    <string name="only_here">Nur auf diesem Smartphone</string>
     <string name="try_again">Erneut versuchen</string>
 </resources>

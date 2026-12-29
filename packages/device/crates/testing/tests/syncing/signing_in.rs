@@ -4,6 +4,7 @@ use device_account::account_desk::Standstill;
 use device_account::questions::{CountedWork, JoinQuestion};
 use device_account::welcome::Waiting;
 use device_app::account::Progress;
+use device_app::store_on_phone::StoreOnPhone;
 use device_app::turn::Lane;
 use device_gym::coach::records::chat::Chat;
 use sync_core::id::AccountId;
@@ -145,13 +146,23 @@ fn whoever_turns_away_keeps_what_they_made_and_the_phone_keeps_no_credential_of_
 fn a_store_that_does_not_open_is_named_and_no_store_changes_hands() {
     let services = Services::new();
     let folder = Folder::new("shut_gym");
-    WholePhone::new(&folder, &services).writes_page("2026-01-01");
-    fs::write(folder.path().join("gym.db"), "Original entity ".repeat(100)).unwrap();
+    let mut before = WholePhone::new(&folder, &services);
+    before.writes_page("2026-01-01");
+    before.gym();
+    drop(before);
+    fs::write(
+        folder.path().join("stores/gym/gym.db"),
+        "Original entity ".repeat(100),
+    )
+    .unwrap();
 
     let phone = WholePhone::new(&folder, &services);
     let account = AccountId::new("John Doe").unwrap();
     let (progress, turn) = phone.device.begin_sign_in(account.clone(), &[account]);
-    assert_eq!(progress, Progress::Shut(vec![Lane::Gym]));
+    assert_eq!(
+        progress,
+        Progress::Shut(vec![StoreOnPhone::Product(Lane::Gym)])
+    );
     assert_eq!(turn.reports().len(), 1);
     assert_eq!(turn.changed(), []);
 }

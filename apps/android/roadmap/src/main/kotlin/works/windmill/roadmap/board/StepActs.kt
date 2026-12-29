@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import works.windmill.roadmap.RoadmapDoors
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.StepList
+import works.windmill.roadmap.kept.NewStep
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.Refusal
@@ -73,7 +74,7 @@ class StepActs(
 
         scope.launch {
             val id = work.minted { newStepId(roadmap.id) } ?: return@launch
-            pages.startStep(StepDraft(id, roadmap.id, after, title))
+            pages.startStep(StepDraft(NewStep(id, roadmap.id, title, requires = listOfNotNull(after))))
         }
     }
 

@@ -56,6 +56,7 @@ use crate::queries::freshness::FreshnessQuery;
 use crate::queries::head::HeadQuery;
 use crate::queries::last_place::LastPlaceQuery;
 use crate::queries::notices::NoticesQuery;
+use crate::queries::pending_records::PendingRecordsQuery;
 use crate::queries::pulled::PulledQuery;
 use crate::queries::queued_commands::QueuedCommandsQuery;
 use crate::queries::record_id::RecordIdQuery;
@@ -376,6 +377,7 @@ pub enum Query {
     Notices(NoticesQuery),
     UnsentWrites(UnsentWritesQuery),
     QueuedCommands(QueuedCommandsQuery),
+    PendingRecords(PendingRecordsQuery),
     UndoOffers(UndoOffersQuery),
     AnonCount(AnonCountQuery),
     CleanupOwed(CleanupOwedQuery),
@@ -414,6 +416,7 @@ impl Query {
             NoticesQuery::NAME => Self::Notices(NoticesQuery::decode(registry, args)?),
             UnsentWritesQuery::NAME => Self::UnsentWrites(UnsentWritesQuery::decode(args)?),
             QueuedCommandsQuery::NAME => Self::QueuedCommands(QueuedCommandsQuery::decode(args)?),
+            PendingRecordsQuery::NAME => Self::PendingRecords(PendingRecordsQuery::decode(args)?),
             UndoOffersQuery::NAME => Self::UndoOffers(UndoOffersQuery::decode(args)?),
             AnonCountQuery::NAME => Self::AnonCount(AnonCountQuery::decode(args)?),
             CleanupOwedQuery::NAME => Self::CleanupOwed(CleanupOwedQuery::decode(args)?),
@@ -450,6 +453,7 @@ impl TypedQuery for Query {
             Self::Notices(_) => NoticesQuery::NAME,
             Self::UnsentWrites(_) => UnsentWritesQuery::NAME,
             Self::QueuedCommands(_) => QueuedCommandsQuery::NAME,
+            Self::PendingRecords(_) => PendingRecordsQuery::NAME,
             Self::UndoOffers(_) => UndoOffersQuery::NAME,
             Self::AnonCount(_) => AnonCountQuery::NAME,
             Self::CleanupOwed(_) => CleanupOwedQuery::NAME,
@@ -478,6 +482,7 @@ impl TypedQuery for Query {
             Self::Notices(query) => query.basis(),
             Self::UnsentWrites(query) => query.basis(),
             Self::QueuedCommands(query) => query.basis(),
+            Self::PendingRecords(query) => query.basis(),
             Self::UndoOffers(query) => query.basis(),
             Self::AnonCount(query) => query.basis(),
             Self::CleanupOwed(query) => query.basis(),
@@ -513,6 +518,9 @@ impl TypedQuery for Query {
             Self::UnsentWrites(query) => query.answer(registry, reader).map(Answer::UnsentWrites),
             Self::QueuedCommands(query) => {
                 query.answer(registry, reader).map(Answer::QueuedCommands)
+            }
+            Self::PendingRecords(query) => {
+                query.answer(registry, reader).map(Answer::PendingRecords)
             }
             Self::UndoOffers(query) => query.answer(registry, reader).map(Answer::UndoOffers),
             Self::AnonCount(query) => query.answer(registry, reader).map(Answer::AnonCount),

@@ -22,9 +22,11 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -45,6 +47,10 @@ import org.robolectric.Shadows.shadowOf
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.pictures.waitFor
+import works.windmill.roadmap.kept.AsideChange
+import works.windmill.roadmap.kept.AsideDeed
+import works.windmill.roadmap.kept.AsideGroup
+import works.windmill.roadmap.kept.AsideReason
 import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.FakePlan
@@ -171,6 +177,113 @@ class RoadmapRoomTest {
         val made = store.steps("big").last()
         assertEquals(listOf("step 1", "New task", "With a description"), listOf(made.id, made.title, made.description))
         assertEquals(5, store.steps("big").size)
+    }
+
+    @Test
+    fun `a new step is given its places before it is made, and keeps them after Android has ended the app`() = inRoom { restoration ->
+        tapSymbol("New step")
+        type("New task", "Name this step")
+        onNodeWithText("Requires").assertDoesNotExist()
+
+        tap("Lands in Up next")
+        tap("Kind")
+        tap("Milestone")
+        tap("Requires")
+        tap("First task")
+        restoration.emulateSaveAndRestore()
+        waitForIdle()
+        onNodeWithText("Second task").assertIsDisplayed()
+        goBack()
+        onNodeWithText("Lands in Locked · Needs First task").assertIsDisplayed()
+
+        tap("Opens")
+        onNodeWithText("1 comes before this").assertIsDisplayed()
+        tap("Second task")
+        tap("Third task")
+        tap("Second task")
+        goBack()
+        tap("Roadmap")
+        tap("Small roadmap")
+        assertEquals(4, store.steps("big").size)
+        onNodeWithText("New task").assertIsDisplayed()
+        tap("Create")
+
+        val made = store.steps("big").last()
+        assertEquals(listOf("New task", Hue.Gold, setOf("one"), "small"), listOf(made.title, made.hue, made.after, made.opens?.id))
+        assertEquals(setOf("one", made.id), store.steps("big").single { it.id == "three" }.after)
+        assertEquals(emptySet<String>(), store.steps("big").single { it.id == "two" }.after)
+    }
+
+    @Test
+    fun `links are added to a new step, renamed and deleted before it is made`() = inRoom {
+        tapSymbol("New step")
+        type("New task", "Name this step")
+        tap("Lands in Up next")
+        tap("Links")
+        for (name in listOf("Shop", "Map")) {
+            tap("New link")
+            type("https://example.com/$name", "New link")
+            tapSymbol("Save")
+        }
+        onAllNodes(hasText("example.com") and hasClickAction()).onLast().performCustomAccessibilityActionWithLabel("Delete")
+        waitForIdle()
+        does("Rename", "example.com")
+        type("Store", "Title")
+        tapSymbol("Save")
+
+        goBack()
+        tap("Create")
+        assertEquals(listOf("Store" to "https://example.com/Shop"), store.steps("big").last().links.map { it.title to it.url })
+    }
+
+    @Test
+    fun `a new step goes without a word until a link was typed for it, and then asks`() = inRoom {
+        tapSymbol("New step")
+        type("New task", "Name this step")
+        tap("Lands in Up next")
+        tap("Kind")
+        tap("Milestone")
+        closeSheet()
+        onNodeWithText("Discard step?").assertDoesNotExist()
+        onNodeWithText("New task").assertDoesNotExist()
+
+        tapSymbol("New step")
+        tap("Lands in Up next")
+        tap("Links")
+        tap("New link")
+        type("https://example.com/shop", "New link")
+        tapSymbol("Save")
+        goBack()
+        closeSheet()
+        onNodeWithText("Discard step?").assertIsDisplayed()
+        tap("Cancel")
+        onNode(hasText("Links") and hasText("1")).assertIsDisplayed()
+
+        closeSheet()
+        tap("Discard step")
+        onNodeWithText("Links").assertDoesNotExist()
+        assertEquals(4, store.steps("big").size)
+    }
+
+    @Test
+    fun `the kinds are edited from a new step, which is there again afterwards`() = inRoom {
+        tapSymbol("New step")
+        type("New task", "Name this step")
+        tap("Lands in Up next")
+        tap("Kind")
+        tap("Edit kinds…")
+        onNodeWithText("New task").assertDoesNotExist()
+
+        goBack()
+        onNodeWithText("New task").assertIsDisplayed()
+        onNodeWithText("Requires").assertIsDisplayed()
+        tap("Lands in Up next")
+        onNodeWithText("Requires").assertDoesNotExist()
+
+        tap("Lands in Up next")
+        onNodeWithText("Requires").assertExists()
+        type("Big task", "Name this step")
+        onNodeWithText("Requires").assertDoesNotExist()
     }
 
     @Test
@@ -307,6 +420,39 @@ class RoadmapRoomTest {
     }
 
     @Test
+    fun `a new roadmap that holds a name or a plan asks before it goes, and an empty one does not`() {
+        store = RoadmapFake(emptyList())
+        store.plans["# Learn to sail"] = FakePlan(null, listOf(PlannedStep("Tie a knot", Hue.Olive, StepState.UpNext)))
+
+        inRoom { restoration ->
+            tap("New roadmap")
+            tapSymbol("Close")
+            onNodeWithText("No roadmaps yet").assertIsDisplayed()
+
+            tap("New roadmap")
+            type("Bake bread", "Name your roadmap")
+            goBack()
+            restoration.emulateSaveAndRestore()
+            waitForIdle()
+            onNodeWithText("Discard draft?").assertIsDisplayed()
+            tap("Keep editing")
+            onNodeWithText("Bake bread").assertIsDisplayed()
+            tapSymbol("Close")
+            tap("Discard")
+            onNodeWithText("No roadmaps yet").assertIsDisplayed()
+
+            tap("New roadmap")
+            copy("# Learn to sail")
+            tap("A copied plan")
+            waitFor(hasText("Tie a knot"))
+            tapSymbol("Close")
+            tap("Discard")
+            onNodeWithText("No roadmaps yet").assertIsDisplayed()
+            assertEquals(emptyList<String>(), store.moment.roadmaps.map { it.title })
+        }
+    }
+
+    @Test
     fun `copied steps are read back before they are added`() {
         store.plans["- Buy paint"] = FakePlan(null, listOf(PlannedStep("Buy paint", Hue.Gold, StepState.UpNext)))
 
@@ -345,6 +491,119 @@ class RoadmapRoomTest {
         store.change { roadmaps -> roadmaps.filter { it.id != "small" } }
         waitForIdle()
         onNodeWithText("Big roadmap").assertIsDisplayed()
+    }
+
+    // The dialog was open while more came to one of its changes. What the person was asked about goes, and the rest stays.
+    @Test
+    fun `what was set aside is copied whole or discarded, after a question about what was on the screen`() {
+        val renamed = AsideChange("1", "Big task", AsideDeed.StepEdited, "Big task\n\nBring the ladder")
+        val noted = AsideChange("2", "Small task", AsideDeed.NoteEdited, "Two at a time.")
+        val more = noted.copy(words = "Two at a time.\n\nOr three.")
+        val lost = { changes: List<AsideChange> -> listOf(AsideGroup("Lost roadmap", AsideReason.RoadmapDeleted, changes)) }
+        store = RoadmapFake(listOf(big, small), setAside = lost(listOf(renamed, noted)))
+
+        inRoom { restoration ->
+            tap("Big roadmap")
+            tap("2 set aside")
+            restoration.emulateSaveAndRestore()
+            waitForIdle()
+            onNodeWithText("Lost roadmap").assertIsDisplayed()
+            onNodeWithText("The roadmap was deleted elsewhere.").assertIsDisplayed()
+
+            onAllNodes(hasContentDescription("More"))[0].performClick()
+            tap("Copy")
+            val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
+            assertEquals("Big task\n\nBring the ladder", clipboard.primaryClip?.getItemAt(0)?.text.toString())
+
+            onAllNodes(hasContentDescription("More"))[1].performClick()
+            tap("Discard")
+            tap("Cancel")
+            assertEquals(emptyList<AsideChange>(), store.discarded)
+            tap("Discard all")
+            onNodeWithText("Discard 2 changes?").assertIsDisplayed()
+            onNodeWithText("They’re removed from this phone.").assertIsDisplayed()
+            tap("Cancel")
+
+            onAllNodes(hasContentDescription("More"))[0].performClick()
+            tap("Discard")
+            onNodeWithText("Discard 1 change?").assertIsDisplayed()
+            onNodeWithText("It’s removed from this phone.").assertIsDisplayed()
+            tap("Discard")
+            assertEquals(listOf(renamed), store.discarded)
+
+            tap("Discard all")
+            store.setAside(lost(listOf(more)))
+            waitForIdle()
+            tap("Discard")
+            assertEquals(listOf(renamed, noted), store.discarded)
+            onNodeWithText("Small task").assertIsDisplayed()
+
+            tap("Discard all")
+            tap("Discard")
+            assertEquals(listOf(renamed, noted, more), store.discarded)
+            onNodeWithText("Up next").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `every reason and every kind of change that is set aside has its words`() {
+        val reasons = mapOf(
+            AsideReason.RoadmapDeleted to "The roadmap was deleted elsewhere.",
+            AsideReason.RoadmapFull to "The roadmap reached its limit.",
+            AsideReason.AccessEnded to "Editing access ended.",
+            AsideReason.NoteTooLong to "The combined note is too long.",
+            AsideReason.StepDeleted to "The step was deleted elsewhere.",
+        )
+        val deeds = mapOf(
+            AsideDeed.NewStep to "New step",
+            AsideDeed.StepEdited to "Step edited",
+            AsideDeed.NewKind to "New kind",
+            AsideDeed.KindEdited to "Kind edited",
+            AsideDeed.RoadmapRenamed to "Roadmap renamed",
+            AsideDeed.GuideEdited to "Guide edited",
+            AsideDeed.NewSubtask to "New subtask",
+            AsideDeed.SubtaskEdited to "Subtask edited",
+            AsideDeed.NewLink to "New link",
+            AsideDeed.LinkEdited to "Link edited",
+            AsideDeed.NoteEdited to "Note edited",
+        )
+        assertEquals(AsideReason.entries.toSet() to AsideDeed.entries.toSet(), reasons.keys to deeds.keys)
+        val change = AsideChange("1", "Big task", AsideDeed.StepEdited, "Big task")
+        store = RoadmapFake(emptyList(), setAside = listOf(AsideGroup("Lost roadmap", AsideReason.RoadmapDeleted, listOf(change))))
+
+        inRoom {
+            tap("1 set aside")
+
+            for ((reason, words) in reasons) {
+                store.setAside(listOf(AsideGroup("Lost roadmap", reason, listOf(change))))
+                waitForIdle()
+                onNodeWithText(words).assertIsDisplayed()
+            }
+            for ((deed, words) in deeds) {
+                store.setAside(listOf(AsideGroup("Lost roadmap", AsideReason.RoadmapDeleted, listOf(change.copy(deed = deed)))))
+                waitForIdle()
+                onNodeWithText(words).assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    fun `what was set aside is reached where no roadmap is left, and the page closes once it is discarded`() {
+        val change = AsideChange("1", "Big task", AsideDeed.StepEdited, "Big task")
+        store = RoadmapFake(emptyList(), setAside = listOf(AsideGroup("Lost roadmap", AsideReason.RoadmapDeleted, listOf(change))))
+
+        inRoom {
+            tap("1 set aside")
+            onNodeWithText("Lost roadmap").assertIsDisplayed()
+            goBack()
+            tap("1 set aside")
+            tap("Discard all")
+            tap("Discard")
+
+            onNodeWithText("No roadmaps yet").assertIsDisplayed()
+            onNodeWithText("New roadmap").assertIsDisplayed()
+            onNodeWithText("set aside", substring = true).assertDoesNotExist()
+        }
     }
 
     @Test

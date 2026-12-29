@@ -467,7 +467,20 @@ fn signed_out_a_record_is_answered_the_gestures_whose_own_deltas_write_it_oldest
         ]
     );
 
-    // A record is asked in three rounds: the replicas, the entries that touch it in its scope, then the other half of each of the six. A scope's commands are asked as its whole view asks its queue: all nine entries that write it.
+    // What is pending is every record an entry draws in the scope asked, by a write, a prediction or from another scope, whether it was sent or not.
+    let pending = [
+        read(StepCall::pending_records(&own)),
+        read(StepCall::pending_records(&tree)),
+    ];
+    assert_eq!(
+        pending,
+        [
+            r#"[["card","card0001"],["card","card0002"],["card","card0003"],["run","run00001"]]"#,
+            r#"[["tag","ash"]]"#,
+        ]
+    );
+
+    // A record is asked in three rounds: the replicas, the entries that touch it in its scope, then the other half of each of the six. A scope's commands are asked as its whole view asks its queue: all nine entries that write it. So is what is pending, and no row is.
     let first_card = StepCall::unsent_writes(&own, &names(&cards[..1]));
     assert_eq!(
         rounds(&replica, &by_calls, &first_card),
@@ -485,6 +498,30 @@ fn signed_out_a_record_is_answered_the_gestures_whose_own_deltas_write_it_oldest
             vec!["9 by key of OutboxEntry"],
         ]
     );
+    assert_eq!(
+        rounds(&replica, &by_calls, &StepCall::pending_records(&own)),
+        rounds(&replica, &by_calls, &StepCall::queued_commands(&own)),
+    );
+}
+
+// An older app keeps what a newer one queued under a type it does not know: no view draws that, so nothing is said to be pending under it.
+#[test]
+fn what_is_queued_under_a_type_the_registry_does_not_declare_is_not_pending() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let ready = r#""state":"ready","lineage":"anon""#;
+    let ghost =
+        r#"{"t":"ghost","id":"ghost001","f":{"title":["Old ghost","5000:0:r_aaaaaaaaaaaa"]}}"#;
+    let deltas = format!(r#","d":[{},{ghost}]"#, card("card0001", "Big task"));
+    let device = device(
+        None,
+        &[entry("g_save/0", "self/probe", 1, ready, &deltas, "")],
+    );
+
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&device)).unwrap();
+    let own = ScopeRef::new("self/probe").unwrap();
+    let pending = host.query(&StepCall::pending_records(&own)).unwrap();
+    assert_eq!(pending.into_string(), r#"[["card","card0001"]]"#);
 }
 
 // Once an account holds the replica nothing of its queue was never sent for good: it goes to the server, so a save replaces nothing, and is told so after the replicas alone, whatever the queue holds. A command says whether the server took it, and none may be superseded.

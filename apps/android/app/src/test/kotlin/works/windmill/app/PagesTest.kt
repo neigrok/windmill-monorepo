@@ -34,11 +34,23 @@ class PagesTest {
     }
 
     @Test
+    fun `the pages of the way in are gone with it, and what was beneath them stands there again`() {
+        pages.open(Page.You)
+        pages.open(Page.EmailAddress)
+        pages.open(Page.EmailCode("john@example.com"))
+
+        pages.leaveSignIn()
+
+        assertEquals(listOf(Page.InRoom(Room.Journal), Page.You), pages.all)
+    }
+
+    @Test
     fun `what Android kept gives the same pages, and nothing where a page is gone from the app`() {
         pages.replaceAll(Page.InRoom(Room.Roadmap))
         pages.open(Page.You)
+        pages.open(Page.EmailCode("john@example.com"))
         val kept = with(Pages.Saver) { SaverScope { true }.save(pages) }!!
-        assertEquals(listOf(Page.InRoom(Room.Roadmap), Page.You), Pages.Saver.restore(kept)?.all)
+        assertEquals(listOf(Page.InRoom(Room.Roadmap), Page.You, Page.EmailCode("john@example.com")), Pages.Saver.restore(kept)?.all)
 
         val older = savedState {
             putInt("size", 1)

@@ -86,44 +86,38 @@ internal fun EditBar(edit: StepEdit, isOnLine: Boolean, onLetGo: () -> Unit, onS
             )
         }
 
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            IconButton(Design.drawable.close, stringResource(R.string.let_changes_go), onLetGo, style = IconButtonStyle.Neutral)
-
-            if (isNewLine) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.close)) {
-                    if (!hasNote) {
-                        IconButton(
-                            Design.drawable.sticky_note_2,
-                            stringResource(R.string.make_a_note),
-                            onNote,
-                            style = IconButtonStyle.Neutral,
-                        )
-                    }
-                    if (edit.target == LineTarget.NewLink) {
-                        IconButton(
-                            Design.drawable.check_box_outline_blank,
-                            stringResource(R.string.new_subtask),
-                            edit::turnLine,
-                            style = IconButtonStyle.Neutral,
-                        )
-                    } else {
-                        IconButton(
-                            Design.drawable.link,
-                            stringResource(R.string.make_a_link),
-                            edit::turnLine,
-                            style = IconButtonStyle.Neutral,
-                        )
-                    }
-                }
-            }
-
-            IconButton(
-                Design.drawable.check,
-                stringResource(R.string.save_words),
-                onSave,
-                style = IconButtonStyle.Main,
-                enabled = edit.isReady && !edit.isSaving,
-            )
+        EndOfWriting(onLetGo, onSave, isReady = edit.isReady && !edit.isSaving) {
+            if (isNewLine) TurnsOfLine(edit, hasNote, onNote)
         }
+    }
+}
+
+// What a new line can become instead.
+@Composable
+private fun TurnsOfLine(edit: StepEdit, hasNote: Boolean, onNote: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.close)) {
+        if (!hasNote) {
+            IconButton(Design.drawable.sticky_note_2, stringResource(R.string.make_a_note), onNote, style = IconButtonStyle.Neutral)
+        }
+        if (edit.target == LineTarget.NewLink) {
+            IconButton(
+                Design.drawable.check_box_outline_blank,
+                stringResource(R.string.new_subtask),
+                edit::turnLine,
+                style = IconButtonStyle.Neutral,
+            )
+        } else {
+            IconButton(Design.drawable.link, stringResource(R.string.make_a_link), edit::turnLine, style = IconButtonStyle.Neutral)
+        }
+    }
+}
+
+// Under a thumb: the cross that lets go of what is written, and the tick that saves it.
+@Composable
+internal fun EndOfWriting(onLetGo: () -> Unit, onSave: () -> Unit, isReady: Boolean, between: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        IconButton(Design.drawable.close, stringResource(R.string.let_changes_go), onLetGo, style = IconButtonStyle.Neutral)
+        between()
+        IconButton(Design.drawable.check, stringResource(R.string.save_words), onSave, style = IconButtonStyle.Main, enabled = isReady)
     }
 }

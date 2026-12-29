@@ -16,7 +16,7 @@ required-features = ["bindgen"]
 [features]
 bindgen = ["uniffi/cargo-metadata", "uniffi/cli"]
 # What ARCHITECTURE.md calls the probe: off, so that no library we ship holds it.
-probe = ["dep:product_vectors", "dep:sync_core"]
+probe = ["dep:product_vectors"]
 
 [dependencies]
 device_account = { path = "../account" }
@@ -30,12 +30,11 @@ product_gym = { path = "../../../products/crates/gym" }
 product_journal = { path = "../../../products/crates/journal" }
 product_roadmap = { path = "../../../products/crates/roadmap" }
 product_vectors = { path = "../../../products/crates/vectors", optional = true }
-sync_core = { path = "../../../sync/crates/core", optional = true }
+sync_core = { path = "../../../sync/crates/core" }
 sync_replica = { path = "../../../sync/crates/replica" }
 uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
 
 [dev-dependencies]
-sync_core = { path = "../../../sync/crates/core" }
 sync_replica_sqlite = { path = "../../../sync/crates/replica_sqlite" }
 
 [lints]

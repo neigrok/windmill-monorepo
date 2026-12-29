@@ -1,6 +1,7 @@
 package works.windmill.app.syncing
 
 import java.time.LocalDate
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,9 +13,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.rules.Timeout
 import works.windmill.app.PhoneDevice
 import works.windmill.app.StoredJournal
 import works.windmill.app.WriteEnd
@@ -26,11 +29,15 @@ import works.windmill.core.SyncRequest
 import works.windmill.core.SyncSocket
 import works.windmill.core.Turn
 import works.windmill.system.Credential
+import works.windmill.system.Holding
 import works.windmill.system.Network
 
 class DriverTest {
     @get:Rule
     val folder = TemporaryFolder()
+
+    @get:Rule
+    val limit: Timeout = Timeout.builder().withTimeout(2, TimeUnit.MINUTES).withLookingForStuckThread(true).build()
 
     @Test
     fun `two phones send what was written, and what broke off on the way goes again`() = driven {
@@ -64,11 +71,13 @@ class DriverTest {
             driver.start()
             driver.hear(Heard.InFront)
 
+            // The answer that was lost is told of as well, before a page has come.
+            var words: String? = null
             withTimeout(30_000) {
-                while (told.receive() != LaneName.JOURNAL) continue
+                while (words != "Big task") {
+                    if (told.receive() == LaneName.JOURNAL) words = StoredJournal(second).read()?.words(LocalDate.parse("2026-01-01"))
+                }
             }
-            val journal = checkNotNull(StoredJournal(second).read())
-            assertEquals("Big task", journal.words(LocalDate.parse("2026-01-01")))
         }
     }
 
@@ -137,7 +146,7 @@ class DriverTest {
         Driver(phone, network, everybody, nobody, this).start()
 
         phone.tell(ordered(Order.OpenLive(LaneName.GYM, SyncSocket(1u, "/gym/v1/sync/live?schema=17", "John Doe"))))
-        assertEquals("opens /gym/v1/sync/live?schema=17", network.next())
+        assertEquals("opens /gym/v1/sync/live?schema=17, session of John Doe", network.next())
         phone.tell(ordered(Order.CloseLive(LaneName.JOURNAL, 1u), Order.CloseLive(LaneName.GYM, 2u)))
         delay(200)
         assertEquals(null, network.met.tryReceive().getOrNull())
@@ -214,11 +223,70 @@ class DriverTest {
     fun `nothing leaves for an account without a session`() = driven {
         val network = SilentNetwork()
         val phone = phoneDevice(folder.root)
-        Driver(phone, network, { null }, nobody, this).start()
+        val holdings = ArrayDeque(listOf(Holding.Nothing, Holding.Unknown, Holding.Nothing, Holding.Unknown))
+        Driver(phone, network, { holdings.removeFirst() }, nobody, this).start()
 
-        phone.tell(ordered(Order.Send(LaneName.GYM, hello(ask = 1u))))
+        for (ask in listOf(1uL, 2uL)) phone.tell(ordered(Order.Send(LaneName.GYM, hello(ask))))
+        for (socket in listOf(1uL, 2uL)) {
+            phone.tell(ordered(Order.OpenLive(LaneName.GYM, SyncSocket(socket, "/gym/v1/sync/live?schema=17", "John Doe"))))
+        }
         delay(200)
 
+        assertEquals(emptyList<Holding>(), holdings.toList())
+        assertEquals(null, network.met.tryReceive().getOrNull())
+    }
+
+    // A store may still speak for the account that is leaving while another speaks for the next one.
+    @Test
+    fun `a socket opens as the account that asked for it, whoever was asked for last`() = driven {
+        val network = SilentNetwork()
+        val phone = phoneDevice(folder.root)
+        Driver(phone, network, everybody, nobody, this).start()
+        fun opens(ask: ULong, account: String) =
+            ordered(Order.OpenLive(LaneName.GYM, SyncSocket(ask, "/gym/v1/sync/live?schema=17", account)))
+
+        phone.tell(opens(1u, "John Doe"))
+        assertEquals("opens /gym/v1/sync/live?schema=17, session of John Doe", network.next())
+        phone.tell(opens(2u, "Jane Doe"))
+        assertEquals("opens /gym/v1/sync/live?schema=17, session of Jane Doe", network.next())
+        phone.tell(opens(3u, "John Doe"))
+        assertEquals("opens /gym/v1/sync/live?schema=17, session of John Doe", network.next())
+    }
+
+    @Test
+    fun `a session that cannot be read just now is looked for again, and the stores ask once it can`() = driven {
+        ServicesOnLoopback(listOf(folder.root)).close()
+        val network = SilentNetwork()
+        var isInReach = false
+        val sessions = Sessions { account -> if (isInReach) everybody.holding(account) else Holding.Unknown }
+        val driver = Driver(phoneDevice(folder.root), network, sessions, nobody, this)
+        driver.start()
+        driver.hear(Heard.InFront)
+
+        delay(1_000)
+        assertEquals(null, network.met.tryReceive().getOrNull())
+        isInReach = true
+        withTimeout(60_000) { network.met.receive() }
+    }
+
+    @Test
+    fun `an account without a session asks for nothing once it has paused`() = driven {
+        ServicesOnLoopback(listOf(folder.root)).close()
+        val network = SilentNetwork()
+        var lookedFor = 0
+        val nobodys = Sessions {
+            lookedFor += 1
+            Holding.Nothing
+        }
+        val driver = Driver(phoneDevice(folder.root), network, nobodys, nobody, this)
+        driver.start()
+        driver.hear(Heard.InFront)
+
+        delay(3_000)
+        val soon = lookedFor
+        assertTrue("$soon", soon in 3..9)
+        delay(3_000)
+        assertEquals(soon, lookedFor)
         assertEquals(null, network.met.tryReceive().getOrNull())
     }
 
@@ -240,7 +308,7 @@ class DriverTest {
     // Shows nothing of any store.
     private val nobody = Shown { }
 
-    private val everybody = Sessions { account -> Credential("session of $account") }
+    private val everybody = Sessions { account -> Holding.Kept(Credential("session of $account")) }
 
     private fun ordered(vararg orders: Order) =
         Turn(changed = emptyList(), more = emptyList(), orders = orders.toList(), reports = emptyList())

@@ -34,6 +34,19 @@ sealed interface Page {
     @Serializable
     @SerialName("about-windmill")
     data object AboutWindmill : Page
+
+    @Serializable
+    @SerialName("email-address")
+    data object EmailAddress : Page
+
+    @Serializable
+    @SerialName("account")
+    data object Account : Page
+
+    // The code that went to the address is typed here.
+    @Serializable
+    @SerialName("email-code")
+    data class EmailCode(val address: String) : Page
 }
 
 // The pages one on another. At the foot stands a room, or the way in before one is chosen, and Back from it leaves the
@@ -52,7 +65,7 @@ class Pages private constructor(private val stack: SnapshotStateList<Page>) {
 
     // Nothing of what stood before stays under it.
     fun replaceAll(page: Page) {
-        if (all == listOf(page)) return
+        if (stack.toList() == listOf(page)) return
 
         stack.clear()
         stack += page
@@ -60,6 +73,16 @@ class Pages private constructor(private val stack: SnapshotStateList<Page>) {
 
     fun back() {
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
+    // The pages of the way in are done with, and what a person came from stands there again.
+    fun leaveSignIn() {
+        stack.removeAll { page ->
+            when (page) {
+                Page.EmailAddress, is Page.EmailCode -> true
+                Page.Introduction, Page.WhereToStart, is Page.InRoom, Page.You, Page.AboutWindmill, Page.Account -> false
+            }
+        }
     }
 
     companion object {

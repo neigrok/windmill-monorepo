@@ -25,12 +25,13 @@ class DeviceTest {
 
     @Test
     fun `a store that does not open is told by a word of ours`() {
-        val folder = phone.newFolder("no_folder").resolve("missing")
+        val backedUp = phone.newFolder("backed_up")
+        backedUp.resolve("stores/journal/journal.db").mkdirs()
 
-        val shut = device(folder, folder).use(Device::journal)
+        val shut = device(backedUp, phone.newFolder("left_out")).use(Device::journal)
 
         val report = Report("journal.open", Cause.Failure("store.failed", CANNOT_OPEN))
-        assertEquals(JournalRead(room = null, Turn(changed = emptyList(), more = emptyList(), orders = emptyList(), reports = listOf(report))), shut)
+        assertEquals(JournalRead(room = null, offersKeep = false, Turn(changed = emptyList(), more = emptyList(), orders = emptyList(), reports = listOf(report))), shut)
     }
 
     @Test
@@ -90,12 +91,13 @@ class DeviceTest {
         device(backedUp, leftOut).use { device ->
             val program = device.program()
             val expected = HeldMovement(press, "Big press", MovementPattern.PRESS, MovementLoading.ONE_DUMBBELL, formerNames = emptyList())
-            assertEquals(listOf(routine), program.routines())
+            assertEquals(listOf(ListedRoutine(routine, LastTrained.Never)), program.routines())
             assertEquals(listOf(expected), program.movements("big"))
 
             val typed = TypedRoutine(routine.id, isNew = false, "Bigger day", routine.lines, movements = emptyList())
             assertEquals(GymAnswer(GymEnd.Done, written), device.saveRoutine(program, typed))
-            assertEquals(listOf(routine.copy(name = "Bigger day")), device.program().routines())
+            val renamed = routine.copy(name = "Bigger day")
+            assertEquals(listOf(ListedRoutine(renamed, LastTrained.Never)), device.program().routines())
         }
     }
 
@@ -165,8 +167,17 @@ class DeviceTest {
             )
             assertEquals(listOf(PlanOffer.SAVE, 1u, true), listOf(receipt.offer, receipt.minutes, receipt.isFirst))
             assertEquals(written, device.keepPlan(device.program(), workout))
-            val kept = device.program().routines().single { it.id == routine }
+            val (kept, lastTrained) = device.program().routines().single { it.routine.id == routine }
             assertEquals(rack.movements.map { it.id }, kept.lines.map { it.movement })
+            assertEquals(LastTrained.At(rack.startedAtMs), lastTrained)
+
+            val program = device.program()
+            val lastSets = listOf(
+                LastSet("back-squat", loadKg = 82.5, reps = 5u, rack.startedAtMs),
+                LastSet("pull-up", loadKg = -20.0, reps = 8u, rack.startedAtMs),
+            )
+            assertEquals(lastSets, program.lastSets().sortedBy { it.movement })
+            assertEquals(listOf(Training(workout, rack.startedAtMs, setCount = 3u, movementCount = 2u)), program.trainings(routine))
 
             assertEquals(written, device.discardWorkout(device.program(), workout))
             assertEquals(ReceiptState.NoneEnded, device.receipt(workout).state)
@@ -192,8 +203,8 @@ class DeviceTest {
             val opened = device.board(made.id)
             val start = opened.steps(BoardColumnName.UP_NEXT).single()
             val step = device.mintStepId(opened).made() as RoadmapMade.Steps
-            val typed = TypedStep(step.ids.single(), " Small task ", "Its words", RoadmapHue.SKY, follows = listOf(start.id))
-            assertEquals(step, device.createStep(opened, typed).made())
+            val placed = NewStep(step.ids.single(), RoadmapHue.SKY, requires = listOf(start.id), opens = listOf(), roadmap = null, links = listOf())
+            assertEquals(step, device.createStep(opened, TypedStep(placed, " Small task ", "Its words")).made())
             assertEquals(RoadmapAnswer(RoadmapEnd.Done(nothing), written), device.markStep(opened, start.id, StepMark.COMPLETE))
             val refused = RoadmapEnd.Refused(RoadmapRefusal.KeepsStart)
             assertEquals(refused, device.deleteSteps(opened, listOf(start.id)).end)

@@ -3,12 +3,16 @@ package works.windmill.gym.routines
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.time.LocalDate
 
 // A program in memory, with limits that are easy to reach.
 class ProgramFake(
     routines: List<Routine>,
     private val foremost: List<String> = emptyList(),
     private var isWhole: Boolean = true,
+    private val lastTrained: Map<String, LastTrained> = emptyMap(),
+    private val trainings: Map<String, List<Training>> = emptyMap(),
+    private val lastSets: Map<String, LastSet> = emptyMap(),
 ) : ProgramStore {
     val squat = Movement("back-squat", "Back Squat", Equipment.Barbell)
     val press = Movement("dumbbell-press", "Dumbbell Press", Equipment.Dumbbell)
@@ -65,7 +69,14 @@ class ProgramFake(
 
     private inner class Shown(override val routines: List<Routine>, override val movements: List<Movement>) : Program {
         override val isWhole = this@ProgramFake.isWhole
+        override val today: LocalDate = LocalDate.of(2026, 10, 23)
         override val foremost = this@ProgramFake.foremost.mapNotNull(::movement)
+
+        override fun lastTrained(routine: String) = this@ProgramFake.lastTrained[routine] ?: LastTrained.NotKnown
+
+        override fun trainings(routine: String) = this@ProgramFake.trainings[routine].orEmpty()
+
+        override fun lastSet(movement: String) = lastSets[movement]
 
         override fun movement(id: String) = movements.find { it.id == id }
 

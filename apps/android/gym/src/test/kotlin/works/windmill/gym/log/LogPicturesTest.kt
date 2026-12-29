@@ -48,14 +48,14 @@ class LogPicturesTest {
     private val wide = Phone(840, 900)
 
     internal val all = listOf(
-        log("night", night),
-        log("day", day),
-        log("german", german),
-        log("bengali", bengali),
-        log("text-200", largeText),
-        log("small", small),
+        log("night", night, unsent("upper")),
+        log("day", day, unsent("upper")),
+        log("german", german, unsent("upper")),
+        log("bengali", bengali, unsent("upper")),
+        log("text-200", largeText, unsent("upper")),
+        log("small", small, unsent("upper")),
         log("on-its-side", onItsSide),
-        log("wide", wide),
+        log("wide", wide, unsent("upper")),
         log("empty", day, LogFake(ProgramFake(emptyList()), isEmpty = true)),
         log("unread", night, before = LogFake::lose),
         log("workout-menu", night, sameEverywhere = false) { act(hasText("Lower B"), SemanticsActions.OnLongClick) },
@@ -69,10 +69,10 @@ class LogPicturesTest {
             act(hasText("Delete weigh-in"))
         },
 
-        workout("night", night),
+        workout("night", night, unsent("legs")),
         workout("day", day),
-        workout("german", german),
-        workout("text-200", largeText),
+        workout("german", german, unsent("legs")),
+        workout("text-200", largeText, unsent("legs")),
         workout("small", small),
         workout("on-its-side", onItsSide),
         workout("menu", day, sameEverywhere = false) { act(says("More")) },
@@ -125,6 +125,8 @@ class LogPicturesTest {
     )
     private val pictures = Pictures(all)
 
+    private fun unsent(workout: String) = LogFake(ProgramFake(emptyList()), unsent = setOf(workout))
+
     private fun log(
         name: String,
         phone: Phone,
@@ -162,10 +164,11 @@ class LogPicturesTest {
     private fun workout(
         name: String,
         phone: Phone,
+        store: LogFake = LogFake(ProgramFake(emptyList())),
         of: String = "Lower B",
         sameEverywhere: Boolean = true,
         lead: ComposeUiTest.() -> Unit = {},
-    ) = log(name, phone, folder = "workout", sameEverywhere = sameEverywhere) {
+    ) = log(name, phone, store, folder = "workout", sameEverywhere = sameEverywhere) {
         act(hasText(of))
         lead()
     }

@@ -567,6 +567,9 @@ yes or no. They run in the host, inside the writer's transaction, before the one
   entries that carries a command, as committed: the gesture, the command, whether a supersede may take it, and
   whether the server took it, which a replica an account holds answers too. It loads every entry that writes
   the scope, as the scope's whole view does: the queue keeps no key for a command.
+- **`pendingRecords`** takes a scope and answers the names of its records an entry of the queue still draws, each
+  once: those `records` calls pending, by one rule. It loads the same entries and no row, so a product that asks
+  what its account has not yet pays for what waits and not for all the scope holds.
 - **A product's notices stand** (step 5's N). `notices` takes a product and answers what engine.md §7.6 says
   it is told: every notice of the active replica whose scope is one of the product's, whole, in the order they
   were written, but a dismissed one; and `unread`, how many notices that replica holds that do not decode,
@@ -649,8 +652,15 @@ because another one wrote. A chunk of a pulled page takes 64 rows and a slice of
 names them, whether the active replica holds it (engine.md D-17): true for one it holds, dismissed already or
 not, and false for one it does not hold or that does not decode, which is no failure. It writes the notices it
 newly dismisses and nothing else, in one transaction, and reads no binding: another replica's notice is one the
-active replica does not hold. A notice named twice is a fault of the call. The corpus's step names one, which
-is a list of one. Content that folds into a dismissed notice shows it again: the fold clears the mark (step 6's A).
+active replica does not hold. A notice named twice is a fault of the call. The corpus's step names one, which is
+a list of one. Content that folds into a dismissed notice shows it again: the fold clears the mark (step 6's A),
+and the store keeps beside the notice how many of its dependents the dismissal had met, so
+`Notice::undismissed_content` answers only what came since. A notice may also be named as it was read
+(`Notice::as_read`), by its id and how many dependents it held: what a push's answer folded in between the
+reading and the dismissal nobody was told of, so it stays and is told alone. A person's discard is named so, and
+`letGo` takes nothing else; an id alone, the corpus's form, dismisses all that the notice holds. A commit whose
+gesture names notices in `letGo` dismisses them in its own transaction (engine.md §7.1), by the same
+`Dismissal`.
 
 **Sending** (as built, step 6's A). Three requests and one thing heard, and the law's loop (engine.md §7.4) is a
 host's loop over them. The replica decides everything of it: what goes, in which order and under which number, what
@@ -2921,7 +2931,7 @@ said and has no vector yet.
   *Try again*, a new gesture of its own. The product builds it from the notice's content through its own actions, as if
   the person had typed it, so today's rules and today's record decide, and a card that was deleted since is made anew or
   said to be gone. In the turn that commits the new gesture the old notice is dismissed, so nothing is there
-  twice. The replica would need one call, a commit that dismisses a notice, and no new state. Sending the old entries
+  twice. The replica has the call it needs, a commit that lets go of a notice (engine.md §7.1, `letGo`). Sending the old entries
   again as they were is no way: their stamps are old, their ids may be taken, and one that is truly malformed would
   come straight back. Nothing of it is built.
 

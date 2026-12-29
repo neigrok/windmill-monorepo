@@ -113,7 +113,6 @@ class ProposalPicturesTest {
         card("text-200", largeText),
         card("wide", wide),
         card("opened", day) { act(hasText("2 more changes")) },
-        card("applied", night, heavy.copy(standing = ProposalStanding.Decided(Verdict.Apply))),
         card("rejected", day, heavy.copy(standing = ProposalStanding.Decided(Verdict.Dismiss))),
         card("out-of-date", day, heavy.copy(standing = ProposalStanding.Outdated(OutdatedBy.RoutineChanged))),
         card("removal", day, removal),

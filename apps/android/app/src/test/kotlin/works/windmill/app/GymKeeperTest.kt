@@ -14,6 +14,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import works.windmill.core.RefusedWhy
+import works.windmill.gym.RefusedChange
+import works.windmill.gym.WhyRefused
 import works.windmill.gym.routines.Equipment
 import works.windmill.gym.routines.Kept
 import works.windmill.gym.routines.Limits
@@ -180,6 +183,35 @@ class GymKeeperTest {
         assertTrue(keeper.delete(kept.id))
     }
 
+    // The newest is told, and closing it closes what its own moment told.
+    private class RefusedGym(private val store: GymStore) : GymStore by store {
+        val refusals = mutableListOf(RefusedChange("1", WhyRefused.Gone))
+
+        override suspend fun read() = store.read()?.let { Moment(it, refusals.lastOrNull()) }
+
+        inner class Moment(moment: GymMoment, override val refused: RefusedChange?) : GymMoment by moment {
+            override suspend fun closeRefused(): GymEnd<Refusal> {
+                refusals.remove(refused)
+
+                return GymEnd.NotKnown
+            }
+        }
+    }
+
+    @Test
+    fun `closing a line closes what was read there, and not what was refused meanwhile`() = runBlocking {
+        val store = RefusedGym(store())
+        val keeper = keeper(store)
+        val told = checkNotNull(keeper.gym)
+
+        store.refusals += RefusedChange("2", WhyRefused.ThereAlready)
+        keeper.readAgain()
+        assertTrue(told.closeRefused())
+
+        assertEquals(listOf("2"), store.refusals.map { it.id })
+        assertEquals("2", checkNotNull(keeper.gym).refused?.id)
+    }
+
     @Test
     fun `a gym that could not be read is opened when a person asks again, and stays when it cannot be read later`() = runBlocking {
         val store = store()
@@ -211,5 +243,15 @@ class GymKeeperTest {
 
         assertFalse(LibraryRules.takesAssistance(Equipment.Dumbbell, isPair = true))
         assertTrue(LibraryRules.takesAssistance(Equipment.Dumbbell, isPair = false))
+    }
+
+    @Test
+    fun `why the library says a change was refused is shown under the same name`() {
+        val stored = RefusedWhy::class.java.declaredClasses.filter { RefusedWhy::class.java.isAssignableFrom(it) }
+        val whys = stored.map { if (it == RefusedWhy.Full::class.java) RefusedWhy.Full(100u) else it.getField("INSTANCE").get(null) as RefusedWhy }
+
+        assertEquals(15, whys.size)
+        assertEquals(stored.map { it.simpleName }, whys.map { shownWhy(it).javaClass.simpleName })
+        assertEquals(WhyRefused.Full(100), shownWhy(RefusedWhy.Full(100u)))
     }
 }

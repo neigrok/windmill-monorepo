@@ -6,6 +6,7 @@ use sync_core::json::Json;
 use sync_replica::account_change::answered_sign_out::AnsweredSignOut;
 use sync_replica_sqlite::keyed_table::{Entry, EntryWrite, KeyedTable};
 
+use crate::event_queue::EventQueue;
 use crate::shell::{Appearance, Room, Shell};
 use crate::shut_door::ShutDoor;
 use crate::workout_notice::{NoticeQuestion, WorkoutNotice};
@@ -41,6 +42,7 @@ impl PhoneFile {
 
     // One row for each seat: the handle of its replica follows.
     const COACH_SETUP: &'static str = "gym/coach_setup/";
+    const KEEP_DECLINED: &'static str = "journal/keep_declined/";
 
     const ANSWERED_SIGN_OUT: &'static [u8] = b"account/answered_sign_out";
 
@@ -154,6 +156,20 @@ impl PhoneFile {
         Ok(self.table.write(&[EntryWrite::Put(answered)])?)
     }
 
+    // Whether a person of this seat sent away the offer to keep their pages in an account.
+    pub fn is_keep_declined(&self, seat: &str) -> Result<bool, StoreError> {
+        let kept = self.table.value(format!("{}{seat}", PhoneFile::KEEP_DECLINED).as_bytes())?;
+
+        Ok(kept.is_some())
+    }
+
+    pub fn decline_keep(&self, seat: &str) -> Result<(), StoreError> {
+        let key = format!("{}{seat}", PhoneFile::KEEP_DECLINED);
+        let declined = Entry::new(key.as_bytes(), PhoneFile::SEEN);
+
+        Ok(self.table.write(&[EntryWrite::Put(declined)])?)
+    }
+
     // The last answer that signed-out AI is switched off. One that cannot be read is none, so the door is asked.
     pub fn shut_door(&self) -> Result<Option<ShutDoor>, StoreError> {
         let kept = self.table.value(PhoneFile::SHUT_DOOR)?;
@@ -189,14 +205,20 @@ impl PhoneFile {
         Ok(self.table.write(&[EntryWrite::Delete { key }])?)
     }
 
-    // What names a person's own things goes as they leave. How the phone looks stays, and so does what was answered under a seat's handle, which is there again when they return.
+    pub fn events(&self) -> EventQueue<'_> {
+        EventQueue::new(&self.table)
+    }
+
+    // What names a person's own things goes as they leave, the room they were in, and the events of theirs that were not sent. How the phone looks stays, and so does what was answered under a seat's handle, which is there again when they return.
     pub fn forget_person(&self) -> Result<(), StoreError> {
         let theirs = [
+            PhoneFile::LAST_ROOM,
             PhoneFile::LAST_ROADMAP,
             PhoneFile::NOTICE_ASKED_IN,
             PhoneFile::NOTICE_OFF_IN,
         ];
-        let forgotten = theirs.map(|key| EntryWrite::Delete { key: key.to_vec() });
+        let mut forgotten = self.events().forgotten_person()?;
+        forgotten.extend(theirs.map(|key| EntryWrite::Delete { key: key.to_vec() }));
 
         self.table.write(&forgotten)?;
         Ok(self.table.empty_log()?)

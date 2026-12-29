@@ -14,7 +14,10 @@ runs:
         distribution: temurin
         java-version: '21'
 
+    # By itself it keeps a cache for the default branch alone, which this app is not on yet, so every run fetched all of it.
     - uses: gradle/actions/setup-gradle@v5
+      with:
+        cache-read-only: ${{ github.event_name == 'pull_request' }}
 
     # With no argument, rustup installs the toolchain rust-toolchain.toml pins.
     - name: Rust, with the target
@@ -28,3 +31,4 @@ runs:
       with:
         workspaces: packages/device
         key: ${{ inputs.rust-target }}
+        save-if: ${{ github.event_name != 'pull_request' }}

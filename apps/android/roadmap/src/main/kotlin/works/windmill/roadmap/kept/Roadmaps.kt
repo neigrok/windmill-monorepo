@@ -12,8 +12,8 @@ interface Roadmaps {
     // The one to show before a person has chosen: the last that was open, or else the last changed. None where there is none.
     val first: String?
 
-    // How many changes wait for the person since a sync could not place them.
-    val setAside: Int
+    // The changes that wait for the person since no roadmap holds them.
+    val setAside: List<AsideGroup>
 
     // What the rest of them waits for. None where all are listed, so that only then a list with nothing in it is empty.
     val awaits: Awaits?
@@ -26,6 +26,8 @@ interface Roadmaps {
 
 // Whether a roadmap or its name may still come, so that nobody can say that none goes by some words.
 internal val Roadmaps.areComing get() = awaits != null || listed.any(Listing::isOnItsWay)
+
+internal val Roadmaps.asideCount get() = setAside.sumOf { it.changes.size }
 
 // Without a title it is yet to be named, unless it is still on its way here.
 data class Listing(val id: String, val title: String?, val counts: Counts?, val isOnItsWay: Boolean = false)
@@ -79,6 +81,9 @@ interface OpenRoadmap {
     // None of a step that is not there.
     suspend fun page(step: String): StepPage?
 
+    // The page that a step still to be made would have. A step it was linked to that is gone since is left out.
+    suspend fun page(step: NewStep): StepPage?
+
     // What it says of itself beside its steps. None where that was not read.
     suspend fun about(): RoadmapAbout?
 
@@ -86,13 +91,13 @@ interface OpenRoadmap {
     suspend fun exported(shownName: String): RoadmapFile?
 
     // The steps that can be linked to one, the `leading` ones first. None of a step that is not there.
-    suspend fun choices(step: String, side: LinkedSide, words: String, leading: List<String>): StepChoices?
+    suspend fun choices(step: LinkedStep, side: LinkedSide, words: String, leading: List<String>): StepChoices?
 
     // The roadmaps that one of its steps may open, and those that lead back here. None where they cannot be read.
     suspend fun openable(): Openable?
 
-    // Where a new step would stand, made after this one or on its own.
-    suspend fun landing(after: String?): Landing
+    // Where a new step would stand that follows these.
+    suspend fun landing(requires: List<String>): Landing
 }
 
 @Serializable
@@ -201,4 +206,4 @@ interface Chosen {
 }
 
 // `needs` is the title of the one step it would wait for, and `waitsFor` how many there are.
-data class Landing(val state: StepState, val hue: Hue, val waitsFor: Int = 0, val needs: String? = null)
+data class Landing(val state: StepState, val waitsFor: Int = 0, val needs: String? = null)

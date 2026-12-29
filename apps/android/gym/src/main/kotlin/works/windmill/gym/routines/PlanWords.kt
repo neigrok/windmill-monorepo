@@ -1,8 +1,12 @@
 package works.windmill.gym.routines
 
+import android.icu.text.DisplayContext
 import android.icu.text.MeasureFormat
+import android.icu.text.RelativeDateTimeFormatter
+import android.icu.text.RelativeDateTimeFormatter.RelativeDateTimeUnit
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
+import android.icu.util.ULocale
 import androidx.annotation.DrawableRes
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
@@ -10,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import java.util.Locale
 import works.windmill.design.R as Design
 import works.windmill.gym.R
 
@@ -42,6 +47,30 @@ internal fun planWords(line: PlanLine, movement: Movement?, numbers: Numbers): P
 
 @Composable
 internal fun counted(@PluralsRes sentence: Int, count: Int): String = pluralStringResource(sentence, count, count.toString())
+
+// today, yesterday, 3 days ago: as the phone's language says it inside a sentence, and in Latin digits.
+@Composable
+internal fun daysAgo(days: Int): String {
+    val language = LocalConfiguration.current.locales[0]
+    val latin = Locale.Builder().setLocale(language).setUnicodeLocaleKeyword("nu", "latn").build()
+    val format = RelativeDateTimeFormatter.getInstance(
+        ULocale.forLocale(latin),
+        null,
+        RelativeDateTimeFormatter.Style.LONG,
+        DisplayContext.CAPITALIZATION_FOR_MIDDLE_OF_SENTENCE,
+    )
+
+    return format.format(-days.toDouble(), RelativeDateTimeUnit.DAY)
+}
+
+// 100 × 5 · 8 days ago, and 8 reps · today where nothing but the body was lifted. No line's end takes the set apart.
+@Composable
+internal fun LastSet.words(equipment: Equipment, numbers: Numbers): String {
+    val isBodyAlone = equipment == Equipment.Bodyweight && loadKg == 0.0
+    val lifted = if (isBodyAlone) repsWords(reps) else "${numbers.load(loadKg)} × $reps"
+
+    return "${lifted.replace(' ', '\u00A0')} · ${daysAgo(trained.days)}"
+}
 
 @Composable
 internal fun repsWords(reps: Int?): String =

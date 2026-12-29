@@ -1,3 +1,5 @@
+use std::slice;
+
 use device_kit::acts::Undrafted;
 use device_kit::day::LocalDay;
 use device_kit::draft::Draft;
@@ -6,6 +8,7 @@ use product_gym::movement::Seeds;
 use product_gym::proposal::Verdict;
 use product_gym::values::RestSeconds;
 use sync_core::id::RecordId;
+use sync_replica::model::notice::ReadNotice;
 use sync_replica::queries::arguments::ScopeType;
 use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::errors::TurnError;
@@ -45,6 +48,8 @@ pub enum GymAct {
     DecideProposal(ProposalName, Verdict),
     // How long to rest where a movement has no rest of its own, none for not at all.
     SetRest(Option<RestSeconds>),
+    // What the account did not take has been read, and is told no more.
+    CloseRefused(ReadNotice),
 }
 
 impl GymAct {
@@ -99,6 +104,7 @@ impl GymAct {
                 let held = RestPreference::read(desk.store())?;
                 Ok(RestPreference::new(*rest, held.has_sound()).draft(&held))
             }
+            GymAct::CloseRefused(read) => Ok(Some(Draft::new().letting_go(slice::from_ref(read)))),
         }
     }
 }

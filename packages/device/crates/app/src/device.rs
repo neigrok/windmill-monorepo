@@ -3,6 +3,7 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
 use device_account::account_desk::AccountDesk;
+use device_account::event_post::EventPost;
 use device_account::phone_file::PhoneFile;
 use device_gym::gym::Gym;
 use device_journal::journal::Journal;
@@ -57,6 +58,7 @@ pub struct Device {
     pub(crate) phone: Door<PhoneFile>,
     // Locked through each change of account, so no two of them run at once.
     pub(crate) account: Mutex<AccountDesk>,
+    pub(crate) events: Mutex<EventPost>,
     pub(crate) clock: PhoneClock,
     pub(crate) entry: Entry,
     // Whether Coach's room in the gym was read in this process.
@@ -84,6 +86,7 @@ impl Device {
             roadmap: Door::new(place, start.presence),
             phone: Door::new(place, start.presence),
             account: Mutex::new(AccountDesk::new()),
+            events: Mutex::new(EventPost::new()),
             clock: PhoneClock::new(&start.boot),
             entry,
             has_gym_coach_begun: AtomicBool::new(false),
@@ -334,7 +337,7 @@ mod tests {
             let held = held.map(|file| file.unwrap().file_name().into_string().unwrap());
             held.collect::<Vec<_>>()
         });
-        assert_eq!(held, [["journal.db"], ["journal.guard"]]);
+        assert_eq!(held, [["stores"], ["journal.guard"]]);
     }
 
     #[test]
@@ -393,7 +396,7 @@ mod tests {
     #[test]
     fn a_file_that_is_no_store_is_told_and_left_as_it_was() {
         let phone = Phone::new("no_store");
-        let file = phone.place.store("journal");
+        let file = phone.place.made_store("journal").unwrap();
         fs::write(&file, "a page of John Doe's journal, and more of it than a header holds, so that SQLite reads it").unwrap();
         let before = fs::read(&file).unwrap();
 
@@ -409,7 +412,7 @@ mod tests {
     #[test]
     fn a_gym_that_does_not_open_shuts_no_journal_and_opens_once_it_can() {
         let phone = Phone::new("damaged_gym");
-        let file = phone.place.store("gym");
+        let file = phone.place.made_store("gym").unwrap();
         fs::write(&file, "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
 
         let device = phone.open();

@@ -26,6 +26,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import works.windmill.gym.RefusedChange
+import works.windmill.gym.RefusedSet
+import works.windmill.gym.WhyRefused
 import works.windmill.gym.coach.Author
 import works.windmill.gym.coach.Change
 import works.windmill.gym.coach.ChangeKind
@@ -44,6 +47,7 @@ import works.windmill.gym.coach.heavier
 import works.windmill.gym.coach.moment
 import works.windmill.gym.coach.proposal
 import works.windmill.gym.routines.SetTarget
+import works.windmill.gym.workout.Lift
 
 @RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalTestApi::class)
@@ -152,6 +156,23 @@ class ProposalTest {
             assertEquals(listOf(heavyId to Verdict.Apply), rig.talks.decisions)
             assertGone("From Coach", "Reject", "Review")
             assertShows("Applied · Legs")
+        }
+    }
+
+    @Test
+    fun `a set that the account did not take is named over a proposal's review, and still once it is decided`() {
+        val lost = RefusedChange("1", WhyRefused.WorkoutFinished, RefusedSet("Back Squat", Lift(102.5, 5)))
+        val rig = CoachRig(listOf(heavy), refused = lost)
+        inTalk(rig) {
+            tap("Review")
+            onNodeWithText("Back Squat 102.5 × 5 not sent. This workout has already finished.").assertIsDisplayed()
+
+            tap("Apply")
+            assertEquals(listOf(heavyId to Verdict.Apply), rig.talks.decisions)
+
+            // What the decision says passes first.
+            mainClock.advanceTimeBy(11_000)
+            onNodeWithText("Back Squat 102.5 × 5 not sent. This workout has already finished.").assertIsDisplayed()
         }
     }
 

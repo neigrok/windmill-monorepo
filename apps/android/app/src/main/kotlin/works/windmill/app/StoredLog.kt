@@ -141,6 +141,7 @@ private fun shownPast(past: StoredPast) = PastWorkout(
     Instant.ofEpochMilli(past.finishedAtMs),
     past.minutes.toInt(),
     past.setCount.toInt(),
+    past.isUnsent,
 )
 
 private fun shownWeight(weight: StoredWeight) =

@@ -25,6 +25,12 @@ interface JournalStore {
 
 // The journal as it stood when it was read. After a write another one is read.
 interface JournalMoment {
+    // An account would keep these pages, and nobody has sent that offer away.
+    val offersKeep: Boolean
+
+    // The days with words that the account did not take, so this phone alone keeps them.
+    val refusedDays: Set<LocalDate>
+
     fun tonight(today: LocalDate): Tonight
 
     fun earlier(before: LocalDate): EarlierPages
@@ -34,6 +40,8 @@ interface JournalMoment {
     suspend fun save(day: LocalDate, words: String, over: String): WriteEnd
 
     suspend fun delete(day: LocalDate): WriteEnd
+
+    suspend fun declineKeep()
 }
 
 enum class WriteEnd { Written, StoodAlready, TooLong, NotWritten, NotKnown }
@@ -51,12 +59,16 @@ class JournalKeeper(private val store: JournalStore, private val scope: Coroutin
     var isShut by mutableStateOf(false)
         private set
 
+    val offersKeep get() = moment?.offersKeep == true
+
     inner class Open(tonight: Tonight) {
         val writing = Writing(tonight, pages, scope)
         val deletion = Deletion(pages, scope)
 
         // Before the day on the page, which goes on past midnight for as long as it is written.
         val earlier: EarlierPages by derivedStateOf { checkNotNull(moment).earlier(writing.given.day) }
+
+        val refusedDays: Set<LocalDate> by derivedStateOf { checkNotNull(moment).refusedDays }
     }
 
     private val pages = object : Pages {
@@ -100,6 +112,14 @@ class JournalKeeper(private val store: JournalStore, private val scope: Coroutin
             } else {
                 open.writing.arrived(DayPage(today, tonight.page.words))
             }
+        }
+    }
+
+    fun declineKeep() {
+        val declined = moment ?: return
+        scope.launch {
+            declined.declineKeep()
+            read()
         }
     }
 

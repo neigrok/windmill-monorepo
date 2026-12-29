@@ -83,6 +83,7 @@ impl AskingHost<'_> {
 
         for scope in Shown::scopes(&device) {
             questions.push(StepCall::queued_commands(&scope));
+            questions.push(StepCall::pending_records(&scope));
             questions.push(StepCall::undo_offers(&scope));
             questions.extend(kinds.map(|kind| StepCall::view(&scope, kind)));
 
@@ -224,6 +225,7 @@ fn over_every_step_of_the_corpus_an_answer_that_moved_was_made_from_what_the_ste
             "deviceRows",
             "lastPlace",
             "notices",
+            "pendingRecords",
             "queuedCommands",
             "records",
             "referring",
@@ -291,8 +293,10 @@ fn each_query_says_all_it_was_made_from() {
 
     let unsent_writes = said(StepCall::unsent_writes(&own, named));
     let queued_commands = said(StepCall::queued_commands(&own));
+    let pending_records = said(StepCall::pending_records(&own));
     let undo_offers = said(StepCall::undo_offers(&own));
     assert_eq!(unsent_writes, made_from(vec![BasisPart::Store]));
     assert_eq!(queued_commands, made_from(vec![BasisPart::Store]));
+    assert_eq!(pending_records, made_from(vec![queue.clone()]));
     assert_eq!(undo_offers, made_from(vec![queue]));
 }
