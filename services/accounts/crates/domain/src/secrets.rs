@@ -8,6 +8,9 @@ use uuid::Uuid;
 pub struct Token(String);
 
 impl Token {
+    // Thirty-two random bytes in base64url.
+    pub const LETTERS: usize = 43;
+
     pub fn new(token: String) -> Self {
         Self(token)
     }

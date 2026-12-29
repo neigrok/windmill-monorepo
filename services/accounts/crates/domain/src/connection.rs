@@ -169,6 +169,8 @@ pub struct TokenPair {
 impl TokenPair {
     pub const ACCESS_LIFETIME: Duration = Duration::from_secs(60 * 60);
     pub const REFRESH_LIFETIME: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+    // A spent pair is kept this long, to know a copied refresh token by.
+    pub const SPENT_KEPT: Duration = Duration::from_secs(48 * 60 * 60);
     const RETRIED_WITHIN: Duration = Duration::from_secs(30);
 
     pub fn new(

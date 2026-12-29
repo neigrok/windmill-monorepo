@@ -1,6 +1,8 @@
 use std::future::Future;
 use std::time::Duration;
 
+use uuid::Uuid;
+
 use crate::account::AccountId;
 use crate::clock::EpochMillis;
 use crate::mail::ForkDescription;
@@ -198,6 +200,16 @@ impl OwedCall {
 
     pub fn target(&self) -> &str {
         &self.target
+    }
+
+    // Whose the call is, where its target is an account.
+    pub fn account(&self) -> Option<AccountId> {
+        match self.kind {
+            CallKind::PutAccount | CallKind::PutEchoes | CallKind::EraseAccount => {
+                Uuid::parse_str(&self.target).ok().map(AccountId::new)
+            }
+            CallKind::RevokeCredential | CallKind::PlantSignupFork => None,
+        }
     }
 
     pub fn body(&self) -> &str {

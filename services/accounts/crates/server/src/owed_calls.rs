@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use actions::action::{Action, ActionError, Workbench};
+use actions::complete_erasures::CompleteErasures;
 use actions::complete_revocations::CompleteRevocations;
 use actions::tell_call::{TellCall, ToldCall};
 use domain::account::AccountId;
@@ -64,7 +65,17 @@ impl OwedCalls {
 
         match lane {
             Lane::Prompt => CompleteRevocations::new(self.workbench.clone()).run(&()).await,
-            Lane::Plants | Lane::Erasures => Ok(()),
+            Lane::Erasures => {
+                let erased = CompleteErasures::new(self.workbench.clone()).run(&()).await?;
+                if erased > 0 {
+                    tracing::info!(
+                        erased,
+                        "accounts are erased everywhere, and their addresses free"
+                    );
+                }
+                Ok(())
+            }
+            Lane::Plants => Ok(()),
         }
     }
 

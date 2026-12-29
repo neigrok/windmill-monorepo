@@ -1,4 +1,5 @@
 use domain::batch::Batch;
+use domain::owed_call::CallKind;
 
 use crate::action::{Action, AttemptError, Workbench};
 
@@ -21,7 +22,10 @@ impl Action for CompleteRevocations {
 
     async fn attempt(&self, _: &()) -> Result<(), AttemptError> {
         let database = &self.workbench.database;
-        let heard = database.owed_calls().find_heard_revocations(Self::MOST_AT_ONCE).await?;
+        let heard = database
+            .owed_calls()
+            .find_heard(CallKind::RevokeCredential, Self::MOST_AT_ONCE)
+            .await?;
         if heard.is_empty() {
             return Ok(());
         }

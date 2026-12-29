@@ -18,22 +18,28 @@ use sync_server::threads::EngineThreads;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio_util::sync::CancellationToken;
+use vendors::amplitude::Amplitude;
 use vendors::apple::Apple;
 use vendors::google::Google;
 use vendors::product_doors::ProductClient;
 use vendors::resend::Resend;
 use vendors::system::System;
 
+use crate::ai_access::AiAccess;
 use crate::app::App;
 use crate::apple_revokes::AppleRevokes;
 use crate::errors::StartError;
+use crate::event_teller::{EventTeller, UntoldEvents};
 use crate::internal;
 use crate::internal::routes::InternalApp;
-use crate::limits::SignInLimits;
+use crate::limits::DoorLimits;
 use crate::owed_calls::OwedCalls;
 use crate::page_policy::PagePolicy;
 use crate::routes;
 use crate::settings::Settings;
+use crate::sweep::Sweep;
+use crate::upkeep::Upkeep;
+use crate::windmill_one::WindmillOne;
 
 // The service, its database migrated and its listeners bound: one for the edge, one for the product services.
 pub struct Service {
@@ -46,6 +52,10 @@ pub struct Service {
     owed_calls: OwedCalls,
     // None where Apple opens no door.
     apple_revokes: Option<AppleRevokes>,
+    upkeep: Upkeep,
+    windmill_one: Option<Arc<WindmillOne>>,
+    event_teller: Option<Arc<EventTeller>>,
+    untold_events: Option<UntoldEvents>,
 }
 
 impl Service {
@@ -71,10 +81,13 @@ impl Service {
             clock: Arc::new(System),
             mint: Arc::new(System),
         };
+        let owners = Arc::new(settings.owners);
+        let ai = Arc::new(AiAccess::new(settings.passes, settings.signed_out));
         let internal_app = InternalApp {
             workbench: workbench.clone(),
             mcp: mcp.clone(),
-            owners: Arc::new(settings.owners),
+            owners: Arc::clone(&owners),
+            ai: Arc::clone(&ai),
             askers: Arc::new(settings.askers),
         };
         let doors = ProductClient::new(settings.products).map_err(StartError::Client)?;
@@ -83,6 +96,23 @@ impl Service {
         let apple = settings.apple.map(Apple::new).transpose().map_err(StartError::Client)?;
         let apple = apple.map(Arc::new);
         let apple_revokes = apple.clone().map(|apple| AppleRevokes::new(workbench.clone(), apple));
+        let upkeep = Upkeep::new(workbench.clone(), settings.retention);
+        let windmill_one = settings
+            .windmill_one
+            .map(|addresses| WindmillOne::new(workbench.clone(), addresses))
+            .transpose()
+            .map_err(StartError::Client)?
+            .map(Arc::new);
+        if windmill_one.is_none() {
+            tracing::warn!(
+                "no ledger of subscriptions is followed, so nobody can buy Windmill One"
+            );
+        }
+        let analytics = settings.analytics.map(Amplitude::new).transpose();
+        let analytics = analytics.map_err(StartError::Client)?.map(Arc::new);
+        let event_teller = analytics.clone().map(EventTeller::new).map(Arc::new);
+        let untold_events =
+            analytics.map(|analytics| UntoldEvents::new(workbench.clone(), analytics));
         let app = App {
             workbench,
             doors,
@@ -97,8 +127,13 @@ impl Service {
             mcp,
             api_origin,
             cookies: settings.cookies,
-            limits: SignInLimits::new(),
+            limits: DoorLimits::new(),
             addresses: addresses.clone(),
+            owners,
+            ai,
+            event_teller: event_teller.clone(),
+            paid_line: settings.paid_line,
+            windmill_one: windmill_one.clone(),
         };
         let cors = Cors::new(settings.origins);
         let layer = PublicLayer::new(App::NAME, cors, RateLimit::new(), addresses);
@@ -113,6 +148,10 @@ impl Service {
             engine,
             owed_calls,
             apple_revokes,
+            upkeep,
+            windmill_one,
+            event_teller,
+            untold_events,
         })
     }
 
@@ -154,9 +193,25 @@ impl Service {
             public.serve(self.listener, self.routes, stop.clone()),
             internal.serve(self.internal_listener, self.internal_routes, stop.clone()),
             self.owed_calls.sweep(stop.clone()),
+            self.upkeep.sweep(stop.clone()),
             async {
                 if let Some(revokes) = self.apple_revokes {
-                    revokes.sweep(stop).await;
+                    revokes.sweep(stop.clone()).await;
+                }
+            },
+            async {
+                if let Some(teller) = &self.event_teller {
+                    teller.run(stop.clone()).await;
+                }
+            },
+            async {
+                if let Some(untold_events) = self.untold_events {
+                    untold_events.sweep(stop.clone()).await;
+                }
+            },
+            async {
+                if let Some(windmill_one) = &self.windmill_one {
+                    windmill_one.run(stop.clone()).await;
                 }
             },
         );

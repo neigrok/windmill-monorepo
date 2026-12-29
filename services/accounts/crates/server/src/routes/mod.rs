@@ -1,15 +1,21 @@
 use std::sync::Arc;
 
 use axum::Router;
+use axum::http::header::CACHE_CONTROL;
 use axum::middleware;
-use axum::routing::{delete, get, post};
+use axum::response::Response;
+use axum::routing::{delete, get, post, put};
 
 use crate::app::App;
 use crate::request_line::RequestLine;
 
+pub mod answer_ai_feature;
 pub mod apple;
 pub mod apple_native;
 pub mod authorize;
+pub mod bind_installation;
+pub mod claim_purchase;
+pub mod close_account;
 pub mod create_apple_account;
 pub mod decide_consent;
 pub mod end_agent_key;
@@ -20,6 +26,7 @@ pub mod google_callback;
 pub mod google_native;
 pub mod google_nonce;
 pub mod google_start;
+pub mod issue_installation;
 pub mod issue_tokens;
 pub mod list_agent_keys;
 pub mod list_connections;
@@ -29,11 +36,17 @@ pub mod magic_link;
 pub mod me;
 pub mod mint_agent_key;
 pub mod oauth_metadata;
+pub mod read_ai_answers;
 pub mod read_client;
+pub mod read_installation;
+pub mod read_subscription;
+pub mod record_events;
 pub mod register_client;
 pub mod remove_apple;
 pub mod remove_google;
 pub mod rename;
+pub mod send_feedback;
+pub mod sign_pass;
 pub mod verify;
 pub mod verify_code;
 
@@ -48,6 +61,30 @@ pub fn router(app: Arc<App>) -> Router {
     let metadata = documents.into_iter().fold(Router::new(), |routes, document| {
         routes.route(document, get(oauth_metadata::oauth_metadata))
     });
+
+    // Whom a pass or an answer is for is kept by no cache on its way, and neither is a refusal.
+    let ai = Router::new()
+        .route("/v1/me/ai-services", get(read_ai_answers::read_ai_answers))
+        .route(
+            "/v1/me/ai-services/{feature}",
+            put(answer_ai_feature::answer_ai_feature),
+        )
+        .route(
+            "/v1/ai/installations",
+            post(issue_installation::issue_installation),
+        )
+        .route(
+            "/v1/ai/installations/current",
+            get(read_installation::read_installation),
+        )
+        .route(
+            "/v1/ai/installations/bind",
+            post(bind_installation::bind_installation),
+        )
+        .route("/v1/ai/passes", post(sign_pass::sign_pass))
+        .layer(middleware::map_response(|answer: Response| async {
+            ([(CACHE_CONTROL, "no-store")], answer)
+        }));
 
     Router::new()
         .route("/v1/auth/magic-link", post(magic_link::magic_link))
@@ -71,7 +108,10 @@ pub fn router(app: Arc<App>) -> Router {
             delete(remove_google::remove_google),
         )
         .route("/v1/auth/logout", post(log_out::log_out))
-        .route("/v1/me", get(me::me).patch(rename::rename))
+        .route(
+            "/v1/me",
+            get(me::me).patch(rename::rename).delete(close_account::close_account),
+        )
         .route(
             "/v1/me/sign-in-methods/apple",
             delete(remove_apple::remove_apple),
@@ -96,6 +136,17 @@ pub fn router(app: Arc<App>) -> Router {
             "/v1/oauth/grants/{client}",
             delete(end_connection::end_connection),
         )
+        .route(
+            "/v1/subscription",
+            get(read_subscription::read_subscription),
+        )
+        .route(
+            "/v1/subscription/app-store/claims",
+            post(claim_purchase::claim_purchase),
+        )
+        .route("/v1/events", post(record_events::record_events))
+        .route("/v1/feedback", post(send_feedback::send_feedback))
+        .merge(ai)
         .merge(metadata)
         .route_layer(middleware::from_fn_with_state(
             RequestLine::PUBLIC,

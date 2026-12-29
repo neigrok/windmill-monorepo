@@ -2,6 +2,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use crate::clock::EpochMillis;
+use crate::debt::Debt;
 use crate::secrets::SealedSecret;
 use crate::version::Version;
 
@@ -38,35 +39,18 @@ pub trait AppleRevoker: Send + Sync {
 pub struct AppleRevoke {
     id: i64,
     token: SealedSecret,
-    owed_since: EpochMillis,
-    attempts: i32,
-    next_at: Option<EpochMillis>,
-    reported_at: Option<EpochMillis>,
+    debt: Debt,
     version: Version,
 }
 
 impl AppleRevoke {
-    const FIRST_WAIT: Duration = Duration::from_secs(60);
-    const LONGEST_WAIT: Duration = Duration::from_secs(60 * 60);
-    // A short outage at Apple's raises nothing.
-    const QUIET: Duration = Duration::from_secs(5 * 60);
+    pub const GIVEN_UP_AFTER: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
-    pub fn stored(
-        id: i64,
-        token: SealedSecret,
-        owed_since: EpochMillis,
-        attempts: i32,
-        next_at: Option<EpochMillis>,
-        reported_at: Option<EpochMillis>,
-        version: Version,
-    ) -> Self {
+    pub fn stored(id: i64, token: SealedSecret, debt: Debt, version: Version) -> Self {
         Self {
             id,
             token,
-            owed_since,
-            attempts,
-            next_at,
-            reported_at,
+            debt,
             version,
         }
     }
@@ -79,55 +63,34 @@ impl AppleRevoke {
         &self.token
     }
 
-    pub fn attempts(&self) -> i32 {
-        self.attempts
-    }
-
-    pub fn next_at(&self) -> Option<EpochMillis> {
-        self.next_at
-    }
-
-    pub fn reported_at(&self) -> Option<EpochMillis> {
-        self.reported_at
+    pub fn debt(&self) -> &Debt {
+        &self.debt
     }
 
     pub fn version(&self) -> Version {
         self.version
     }
 
-    // Hourly once it was owed for a while. One that no key opens answers alike each time, so a person hears of it once.
+    // One that no key opens answers alike each time, so a person hears of it once.
     pub fn is_to_report(&self, answer: RevokeAnswer, now: EpochMillis) -> bool {
-        if now < self.owed_since.after(Self::QUIET) {
-            return false;
-        }
-
-        match (answer, self.reported_at) {
-            (RevokeAnswer::Settled, _) => false,
-            (RevokeAnswer::Refused(_) | RevokeAnswer::Unsealable, None) => true,
-            (RevokeAnswer::Refused(_), Some(last)) => now >= last.after(Self::LONGEST_WAIT),
-            (RevokeAnswer::Unsealable, Some(_)) => false,
+        match answer {
+            RevokeAnswer::Settled => false,
+            RevokeAnswer::Refused(_) => self.debt.is_to_report(now),
+            RevokeAnswer::Unsealable => {
+                self.debt.reported_at().is_none() && self.debt.is_to_report(now)
+            }
         }
     }
 
     // None once Apple has settled it.
     pub fn settle(self, answer: RevokeAnswer, now: EpochMillis) -> Option<Self> {
-        if answer == RevokeAnswer::Settled {
-            return None;
+        match answer {
+            RevokeAnswer::Settled => None,
+            RevokeAnswer::Refused(_) | RevokeAnswer::Unsealable => Some(Self {
+                debt: self.debt.after_attempt(now),
+                ..self
+            }),
         }
-
-        let doublings = u32::try_from(self.attempts).unwrap_or_default().min(6);
-        let wait = (Self::FIRST_WAIT * 2_u32.pow(doublings)).min(Self::LONGEST_WAIT);
-        let is_reported = self.is_to_report(answer, now);
-        Some(Self {
-            attempts: self.attempts.saturating_add(1),
-            next_at: Some(now.after(wait)),
-            reported_at: if is_reported {
-                Some(now)
-            } else {
-                self.reported_at
-            },
-            ..self
-        })
     }
 }
 
@@ -144,8 +107,8 @@ mod tests {
                 sealed: "sealed".to_owned(),
             };
             let owed_since = EpochMillis::new(0);
-            let mut revoke =
-                AppleRevoke::stored(1, token, owed_since, 0, None, None, Version::new(1));
+            let debt = Debt::new(owed_since);
+            let mut revoke = AppleRevoke::stored(1, token, debt, Version::new(1));
 
             let mut asked_at = Vec::new();
             let mut reported_at = Vec::new();
@@ -156,7 +119,7 @@ mod tests {
                     reported_at.push(now.get() / 60_000);
                 }
                 revoke = revoke.settle(answer, now).unwrap();
-                now = revoke.next_at.unwrap();
+                now = revoke.debt.next_at().unwrap();
             }
             (asked_at, reported_at)
         };

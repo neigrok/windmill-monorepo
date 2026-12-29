@@ -57,11 +57,12 @@ class Answer:
 
 # The mail service and the products' internal doors on one loopback port. Every request is kept; a mail is answered 200, a call
 # to a product 204, which acknowledges it, and either with the status `answers` holds for its method and path instead, or with
-# the status and the JSON.
+# the status and the JSON. A service with a state of its own is played by `play`, which answers whatever it knows of.
 class Outside:
     def __init__(self):
         self.requests = []
         self.answers = {}
+        self.play = lambda method, path, body: None
         self.lock = threading.Lock()
         outside = self
 
@@ -70,7 +71,8 @@ class Outside:
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
                 with outside.lock:
                     outside.requests.append((self.command, self.path, self.headers.get("Authorization", ""), body))
-                    status = outside.answers.get((self.command, self.path), 200 if self.path == "/emails" else 204)
+                    usual = 200 if self.path == "/emails" else 204
+                    status = outside.play(self.command, self.path, body) or outside.answers.get((self.command, self.path), usual)
                 status, said = status if isinstance(status, tuple) else (status, {})
                 self.send_response(status)
                 payload = b"" if status == 204 else json.dumps(said).encode()
@@ -118,6 +120,7 @@ class WireTest(unittest.TestCase):
 
         cls.outside = Outside()
         cls.closing.append(cls.outside.close)
+        cls.prepare()
         cls.port = free_port()
         cls.internal_port = free_port()
         cls.log = tempfile.NamedTemporaryFile(prefix="accounts-wire-", suffix=".log")
@@ -144,6 +147,11 @@ class WireTest(unittest.TestCase):
         cls.server = subprocess.Popen([program], stdout=cls.log, stderr=subprocess.STDOUT, env=environment)
         cls.closing.append(cls.stop)
         cls.wait(lambda: cls.listening(), "the server listens")
+
+    # What the outside plays from before the server's first call.
+    @classmethod
+    def prepare(cls):
+        pass
 
     @classmethod
     def close_all(cls):
