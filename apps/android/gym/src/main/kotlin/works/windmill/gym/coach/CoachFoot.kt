@@ -90,5 +90,5 @@ private fun FootOf(conversation: String?, newest: Standing?, place: CoachPlace) 
 }
 
 // None where it cannot be read, or where a question waits for one.
-private val Conversation.newestAnswer: Message.Answer?
+internal val Conversation.newestAnswer: Message.Answer?
     get() = window(maxOf(0, count - 1), minOf(1, count))?.lastOrNull() as? Message.Answer
