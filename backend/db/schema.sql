@@ -291,18 +291,13 @@ end $$;
 -- The order every owed name carries, drawn each time a name is owed and shared by every service it is owed to, so each
 -- keeps the latest name of an account whichever PUT lands last.
 create sequence if not exists roadmap_name_orders;
--- The order a link's fences and their releases all carry, drawn once a link and shared by every service, so none lets a
--- late fence or release undo a later link's.
-create sequence if not exists roadmap_fence_orders;
 
 -- The calls the backend owes each product service that is configured (roadmap-service.md §8.5, gym-service.md §8.4,
 -- journal-service.md §8.4), one row a service, each written in the transaction of the change that owes it: an account's
 -- name on sign-up and rename (`put-account`, its `body` the JSON the door takes, its `order` drawn from
 -- roadmap_name_orders), an account's erasure (`erase-account`), a revoked credential's revocation (`revoke-credential`, its
--- `target` the credential's id), the release of the fence a link asked (`release-fence`, its `body` `{"order":N}`, the
--- order the link's fences carry, drawn from roadmap_fence_orders; owed in a transaction of its own before the link asks a
--- fence, due after a hold, and again at once by every end of the link but the drop that owes the erasure in its place), to
--- roadmap alone the plant of a fork a sign-in followed (`plant-signup-fork`, owed with the sign-in's session, its `target`
+-- `target` the credential's id), to roadmap alone the plant of a fork a sign-in followed (`plant-signup-fork`, owed with
+-- the sign-in's session, its `target`
 -- `<account>/<source>` and its `body` the JSON the door takes), and to journal alone the account's answer about Echoes
 -- (`put-echoes`, its `body` the JSON the door takes, not due while the account's name is owed to journal).
 -- `target` is otherwise the account's or the credential's id; one owed call of each kind per service and target, so one
@@ -321,8 +316,7 @@ create table if not exists owed_service_calls (
                constraint owed_service_calls_service_check check (service in ('roadmap', 'gym', 'journal')),
   kind         text not null
                constraint owed_service_calls_kind_check
-               check (kind in ('put-account', 'erase-account', 'revoke-credential', 'plant-signup-fork', 'release-fence',
-                               'put-echoes')),
+               check (kind in ('put-account', 'erase-account', 'revoke-credential', 'plant-signup-fork', 'put-echoes')),
   target       text not null,
   body         text not null default '',
   attempts     integer not null default 0 check (attempts >= 0),
@@ -334,6 +328,18 @@ create table if not exists owed_service_calls (
 );
 create index if not exists owed_service_calls_due on owed_service_calls (service, next_at_ms, id)
   where next_at_ms is not null;
+
+-- Accounts merged once, and a merge owed the services the release of its fence. None is owed or drawn an order any more.
+do $$ begin
+  if exists (select 1 from pg_constraint
+             where conname = 'owed_service_calls_kind_check' and pg_get_constraintdef(oid) like '%release-fence%') then
+    delete from owed_service_calls where kind = 'release-fence';
+    alter table owed_service_calls drop constraint owed_service_calls_kind_check;
+    alter table owed_service_calls add constraint owed_service_calls_kind_check
+      check (kind in ('put-account', 'erase-account', 'revoke-credential', 'plant-signup-fork', 'put-echoes'));
+  end if;
+end $$;
+drop sequence if exists roadmap_fence_orders;
 
 -- Append-only. A client batch's session_key is the client-minted per-browser id and its user_id is
 -- resolved server-side, never trusted from the body, null for a ghost. An event the server records

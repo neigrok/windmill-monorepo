@@ -27,8 +27,7 @@ struct ClosureHttp {
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  FakeAccountFootprint footprint;
-  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(repo, email, tokens, clock, footprint, "https://windmill.works");
+  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(repo, email, tokens, clock, "https://windmill.works");
   AuthApi api{auth, nullptr, false, SessionCookieScopes{"", ""}};
   UserId account{"e1000000-0000-4000-8000-000000000001"};
   Json::Value input{Json::objectValue};

@@ -8,12 +8,11 @@ use service_mcp::tools::CatalogueError;
 use service_process::environment::{ListenAddress, VariableError};
 use sync_core::errors::{AccountNameError, IdError, StampError};
 use sync_core::limits::ByteCount;
-use sync_core::seq::FenceOrder;
 use sync_http::errors::ShareRefusal;
 use sync_postgres::errors::{MigrateError, ServeError};
 use sync_server::errors::{
-    AdapterReport, BindingError, CredentialsFault, EngineRefusal, FenceError, PutAccountError,
-    StoreFault, TransientCause,
+    AdapterReport, BindingError, CredentialsFault, EngineRefusal, PutAccountError, StoreFault,
+    TransientCause,
 };
 use tokio::task::JoinError;
 
@@ -458,12 +457,11 @@ impl From<UnservedRead> for Failure {
     }
 }
 
-// Why a name was not kept: the threads were full, no store keeps the name, the account is fenced or erased, or a fault.
+// Why a name was not kept: the threads were full, no store keeps the name, the account is erased, or a fault.
 #[derive(Debug)]
 pub enum PutAccountFailure {
     Threads(EngineRefusal),
     Name(AccountNameError),
-    Fenced,
     Erased,
     Store(StoreFault),
 }
@@ -473,9 +471,6 @@ impl fmt::Display for PutAccountFailure {
         match self {
             Self::Threads(refusal) => write!(formatter, "{refusal}"),
             Self::Name(error) => write!(formatter, "the account is not named: {error}"),
-            Self::Fenced => formatter.write_str(
-                "the account is fenced: it is named no more until its fence is released",
-            ),
             Self::Erased => formatter.write_str("the account is erased: it is named no more"),
             Self::Store(fault) => write!(formatter, "{fault}"),
         }
@@ -494,54 +489,13 @@ impl From<PutAccountError> for PutAccountFailure {
     fn from(error: PutAccountError) -> Self {
         match error {
             PutAccountError::Name(error) => Self::Name(error),
-            PutAccountError::Fenced => Self::Fenced,
             PutAccountError::Erased => Self::Erased,
             PutAccountError::Store(fault) => Self::Store(fault),
         }
     }
 }
 
-// Why a fence was not asked: the threads took no more, a link drew a later order first, or the store failed.
-#[derive(Debug)]
-pub enum FenceFailure {
-    Threads(EngineRefusal),
-    Superseded { sent: FenceOrder, kept: FenceOrder },
-    Store(StoreFault),
-}
-
-impl fmt::Display for FenceFailure {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Threads(refusal) => write!(formatter, "{refusal}"),
-            Self::Superseded { sent, kept } => write!(
-                formatter,
-                "the fence of order {} is not raised: the account's fence was raised or released at order {} already",
-                sent.get(),
-                kept.get()
-            ),
-            Self::Store(fault) => write!(formatter, "{fault}"),
-        }
-    }
-}
-
-impl Error for FenceFailure {}
-
-impl From<EngineRefusal> for FenceFailure {
-    fn from(refusal: EngineRefusal) -> Self {
-        Self::Threads(refusal)
-    }
-}
-
-impl From<FenceError> for FenceFailure {
-    fn from(error: FenceError) -> Self {
-        match error {
-            FenceError::Superseded { sent, kept } => Self::Superseded { sent, kept },
-            FenceError::Store(fault) => Self::Store(fault),
-        }
-    }
-}
-
-// Why an erasure, a footprint or a release did not answer: too many erasures, full threads, or the store failed.
+// Why an erasure did not answer: too many erasures, full threads, or the store failed.
 #[derive(Debug)]
 pub enum EngineFailure {
     Crowded { most: usize },
@@ -584,9 +538,7 @@ pub enum InternalError {
     Unread(UnreadBody),
     Body(serde_json::Error),
     NameOrder(u64),
-    FenceOrder(u64),
     Put(PutAccountFailure),
-    Fence(FenceFailure),
     Engine(EngineFailure),
 }
 
@@ -605,12 +557,7 @@ impl fmt::Display for InternalError {
                 formatter,
                 "the name's order {order} is outside 1 to 2^53 - 1, the orders a name is sent with"
             ),
-            Self::FenceOrder(order) => write!(
-                formatter,
-                "the fence's order {order} is outside 1 to 2^53 - 1, the orders a link draws"
-            ),
             Self::Put(failure) => write!(formatter, "{failure}"),
-            Self::Fence(failure) => write!(formatter, "{failure}"),
             Self::Engine(failure) => write!(formatter, "{failure}"),
         }
     }
@@ -627,12 +574,6 @@ impl From<BytesRejection> for InternalError {
 impl From<PutAccountFailure> for InternalError {
     fn from(failure: PutAccountFailure) -> Self {
         Self::Put(failure)
-    }
-}
-
-impl From<FenceFailure> for InternalError {
-    fn from(failure: FenceFailure) -> Self {
-        Self::Fence(failure)
     }
 }
 
@@ -658,23 +599,14 @@ impl From<InternalError> for Failure {
             ),
             InternalError::Body(_)
             | InternalError::NameOrder(_)
-            | InternalError::FenceOrder(_)
             | InternalError::Put(PutAccountFailure::Name(_)) => {
                 Self::refused(StatusCode::BAD_REQUEST, "invalid", &error)
-            }
-            InternalError::Fence(FenceFailure::Superseded { .. }) => {
-                Self::refused(StatusCode::CONFLICT, "fence-superseded", &error)
             }
             InternalError::Put(PutAccountFailure::Erased) => {
                 Self::refused(StatusCode::GONE, "erased", &error)
             }
             InternalError::Put(
-                PutAccountFailure::Threads(_)
-                | PutAccountFailure::Fenced
-                | PutAccountFailure::Store(StoreFault::Transient(_)),
-            )
-            | InternalError::Fence(
-                FenceFailure::Threads(_) | FenceFailure::Store(StoreFault::Transient(_)),
+                PutAccountFailure::Threads(_) | PutAccountFailure::Store(StoreFault::Transient(_)),
             )
             | InternalError::Engine(
                 EngineFailure::Crowded { .. }
@@ -682,7 +614,6 @@ impl From<InternalError> for Failure {
                 | EngineFailure::Store(StoreFault::Transient(_)),
             ) => Self::busy(&error),
             InternalError::Put(PutAccountFailure::Store(StoreFault::Fault(_)))
-            | InternalError::Fence(FenceFailure::Store(StoreFault::Fault(_)))
             | InternalError::Engine(EngineFailure::Store(StoreFault::Fault(_))) => {
                 Self::fault(&error)
             }

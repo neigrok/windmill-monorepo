@@ -19,8 +19,7 @@ struct Harness {
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  FakeAccountFootprint footprint;
-  AuthService service{repo, email, tokens, clock, footprint, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, "https://windmill.works"};
 
   AuthService::RequestResult requestLink(
       const std::string& email, const std::string& forkSource = "",
@@ -171,8 +170,7 @@ TEST(authenticated_refresh_logs_only_a_committed_update_or_failure) {
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  FakeAccountFootprint footprint;
-  AuthService service{repo, email, tokens, clock, footprint, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, "https://windmill.works"};
   const User user = repo.createUser(*parseEmail("private@example.com"), "PRIVATE_ACCOUNT_NAME");
   repo.insertSession("d1", user.id, sessionExpiry(clock.now), "", clock.now);
 
@@ -335,14 +333,14 @@ TEST(a_subject_only_apple_identity_opens_only_its_existing_binding) {
   CHECK_EQ(signIn->signedIn.user.id.str(), account.str());
   CHECK_FALSE(signIn->created);
   CHECK(signIn->privateEmail);
-  CHECK(h.service.attachIdentity(account, returning).outcome == AuthService::AttachOutcome::alreadyMine);
+  CHECK(h.service.attachIdentity(account, returning) == AuthService::AttachOutcome::alreadyMine);
   ProviderIdentity unverified = appleId("a-1", kRelay);
   unverified.emailVerified = false;
   CHECK_FALSE(completed(h.service.completeProvider(unverified)).has_value());
-  CHECK(h.service.attachIdentity(account, unverified).outcome == AuthService::AttachOutcome::refused);
+  CHECK(h.service.attachIdentity(account, unverified) == AuthService::AttachOutcome::refused);
   returning.subject = "unknown";
   CHECK_FALSE(completed(h.service.completeProvider(returning)).has_value());
-  CHECK(h.service.attachIdentity(account, returning).outcome == AuthService::AttachOutcome::refused);
+  CHECK(h.service.attachIdentity(account, returning) == AuthService::AttachOutcome::refused);
   CHECK_EQ(h.repo.usersById.size(), std::size_t{1});
 }
 
@@ -363,117 +361,14 @@ TEST(a_provider_sign_in_while_signed_in_attaches_rather_than_resolving) {
   h.requestLink("sam@example.com");
   const UserId account = completed(h.service.completeLink("s1")).signedIn->user.id;
 
-  CHECK(h.service.attachIdentity(account, appleId("a-1", kRelay)).outcome == AuthService::AttachOutcome::attached);
+  CHECK(h.service.attachIdentity(account, appleId("a-1", kRelay)) == AuthService::AttachOutcome::attached);
   CHECK_EQ(h.repo.usersById.size(), 1u);
   CHECK_EQ(h.repo.findIdentity(Provider::apple, "a-1")->str(), account.str());
 
-  CHECK(h.service.attachIdentity(account, appleId("a-1", kRelay)).outcome == AuthService::AttachOutcome::alreadyMine);
+  CHECK(h.service.attachIdentity(account, appleId("a-1", kRelay)) == AuthService::AttachOutcome::alreadyMine);
   const UserId other = completed(h.service.completeProvider(googleId("g-9", "other@example.com")))->signedIn.user.id;
-  h.footprint.withData.insert(account.str());
-  CHECK(h.service.attachIdentity(other, appleId("a-1", kRelay)).outcome == AuthService::AttachOutcome::takenByAnother);
+  CHECK(h.service.attachIdentity(other, appleId("a-1", kRelay)) == AuthService::AttachOutcome::takenByAnother);
   CHECK_EQ(h.repo.findIdentity(Provider::apple, "a-1")->str(), account.str());
-}
-
-TEST(linking_moves_the_doors_and_deletes_the_empty_account) {
-  Harness h;
-  h.requestLink("sam@example.com");
-  const UserId web = completed(h.service.completeLink("s1")).signedIn->user.id;
-  const AuthService::SignedIn phoneSignIn = completed(h.service.completeProvider(appleId("a-1", kRelay)))->signedIn;
-  const UserId phone = phoneSignIn.user.id;
-  CHECK_EQ(h.repo.usersById.size(), 2u);
-
-  h.requestLink("sam@example.com");  // s3/d3
-  AuthService::LinkResult result = h.service.linkAccount(phone, h.lastLinkSecret());
-  CHECK(result.outcome == AuthService::LinkOutcome::linked);
-  REQUIRE(result.signedIn.has_value());
-  CHECK_EQ(result.signedIn->user.id.str(), web.str());
-
-  CHECK_EQ(h.repo.usersById.size(), 1u);
-  CHECK_FALSE(h.repo.findUserById(phone).has_value());
-  CHECK_EQ(h.repo.findIdentity(Provider::apple, "a-1")->str(), web.str());
-  CHECK_FALSE(h.service.revalidate(h.service.digestOf(phoneSignIn.sessionSecret)).has_value());
-  CHECK_EQ(completed(h.service.completeProvider(appleId("a-1", kRelay)))->signedIn.user.id.str(), web.str());
-}
-
-TEST(a_fold_that_finds_data_under_its_locks_is_refused_and_the_caller_keeps_its_session) {
-  Harness h;
-  h.requestLink("sam@example.com");
-  completed(h.service.completeLink("s1"));
-  const AuthService::SignedIn phone = completed(h.service.completeProvider(appleId("a-1", kRelay)))->signedIn;
-
-  h.requestLink("sam@example.com");
-  h.repo.refuseFold = true;
-  const AuthService::LinkResult result = h.service.linkAccount(phone.user.id, h.lastLinkSecret());
-
-  CHECK(result.outcome == AuthService::LinkOutcome::notEmpty);
-  CHECK(h.service.revalidate(h.service.digestOf(phone.sessionSecret)).has_value());
-  CHECK_EQ(h.repo.findIdentity(Provider::apple, "a-1")->str(), phone.user.id.str());
-}
-
-TEST(a_link_whose_caller_a_concurrent_link_folded_first_answers_the_caller_gone_and_folds_nothing) {
-  Harness h;
-  h.requestLink("sam@example.com");
-  const UserId web = completed(h.service.completeLink("s1")).signedIn->user.id;
-  const UserId phone = completed(h.service.completeProvider(appleId("a-1", kRelay)))->signedIn.user.id;
-  h.requestLink("sam@example.com");
-  REQUIRE(h.service.linkAccount(phone, h.lastLinkSecret()).outcome == AuthService::LinkOutcome::linked);
-
-  h.requestLink("sam@example.com");
-  const AuthService::LinkResult late = h.service.linkAccount(phone, h.lastLinkSecret());
-
-  CHECK(late.outcome == AuthService::LinkOutcome::callerGone);
-  CHECK_FALSE(late.signedIn.has_value());
-  CHECK_EQ(h.repo.findIdentity(Provider::apple, "a-1")->str(), web.str());
-}
-
-TEST(linking_is_refused_when_the_callers_account_holds_data) {
-  Harness h;
-  h.requestLink("sam@example.com");
-  const UserId web = completed(h.service.completeLink("s1")).signedIn->user.id;
-  const UserId phone = completed(h.service.completeProvider(appleId("a-1", kRelay)))->signedIn.user.id;
-  h.footprint.withData.insert(phone.str());
-
-  h.requestLink("sam@example.com");
-  const std::string secret = h.lastLinkSecret();
-  AuthService::LinkResult result = h.service.linkAccount(phone, secret);
-  CHECK(result.outcome == AuthService::LinkOutcome::notEmpty);
-  CHECK_FALSE(result.signedIn.has_value());
-  CHECK_EQ(h.repo.usersById.size(), 2u);
-  CHECK(h.repo.findUserById(phone).has_value());
-  CHECK_EQ(h.repo.findIdentity(Provider::apple, "a-1")->str(), phone.str());
-
-  CHECK_FALSE(h.repo.findLink(h.service.digestOf(secret))->consumed);
-  h.footprint.withData.clear();
-  CHECK(h.service.linkAccount(phone, secret).outcome == AuthService::LinkOutcome::linked);
-}
-
-TEST(linking_to_the_account_you_are_already_on_is_a_no_op) {
-  Harness h;
-  h.requestLink("sam@example.com");
-  const UserId account = completed(h.service.completeLink("s1")).signedIn->user.id;
-
-  h.requestLink("sam@example.com");
-  AuthService::LinkResult result = h.service.linkAccount(account, h.lastLinkSecret());
-  CHECK(result.outcome == AuthService::LinkOutcome::sameAccount);
-  CHECK_FALSE(result.signedIn.has_value());
-  CHECK_EQ(h.repo.usersById.size(), 1u);
-  CHECK(h.repo.findUserById(account).has_value());
-}
-
-TEST(linking_refuses_a_spent_or_unknown_link) {
-  Harness h;
-  h.requestLink("sam@example.com");
-  const UserId web = completed(h.service.completeLink("s1")).signedIn->user.id;
-  const UserId phone = completed(h.service.completeProvider(appleId("a-1", kRelay)))->signedIn.user.id;
-
-  CHECK(h.service.linkAccount(phone, "s1").outcome == AuthService::LinkOutcome::badLink);
-  CHECK(h.service.linkAccount(phone, "s-never").outcome == AuthService::LinkOutcome::badLink);
-
-  h.requestLink("sam@example.com");
-  h.clock.now += AuthPolicy::linkLifetimeMs;
-  CHECK(h.service.linkAccount(phone, h.lastLinkSecret()).outcome == AuthService::LinkOutcome::badLink);
-  CHECK_EQ(h.repo.usersById.size(), 2u);
-  CHECK_EQ(h.repo.findIdentity(Provider::apple, "a-1")->str(), phone.str());
 }
 
 TEST(a_fork_request_sends_the_fork_mail_naming_the_source) {
@@ -549,8 +444,7 @@ TEST(complete_link_loses_the_race_when_a_concurrent_verify_already_spent_it) {
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  FakeAccountFootprint footprint;
-  AuthService service{repo, email, tokens, clock, footprint, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, "https://windmill.works"};
   repo.insertLink("d1", "", Email{"sam@example.com"}, clock.now, clock.now + AuthPolicy::linkLifetimeMs, "");
 
   AuthService::Completion done = completed(service.completeLink("s1"));  // digestOf("s1") == "d1"
@@ -603,8 +497,7 @@ TEST(revalidate_declines_a_session_signed_out_between_its_read_and_its_touch) {
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  FakeAccountFootprint footprint;
-  AuthService service{repo, email, tokens, clock, footprint, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, "https://windmill.works"};
 
   const User sam = repo.createUser(Email{"sam@example.com"}, "Sam");
   repo.insertSession("d-session", sam.id, clock.now + 1'000'000, "", clock.now);
@@ -923,7 +816,6 @@ TEST(apple_past_the_grace_finds_no_account_and_hands_back_a_ticket) {
 TEST(a_sign_in_that_meets_an_owed_erasure_is_refused_and_spends_nothing_it_came_with) {
   Harness h;
   const UserId closed = completed(h.service.completeProvider(googleId("g-1", "sam@example.com")))->signedIn.user.id;
-  const UserId phone = completed(h.service.completeProvider(appleId("a-2", kRelay)))->signedIn.user.id;
   h.service.closeAccount(closed);
   h.clock.now += AuthPolicy::closeGraceMs;
   h.repo.erasureOwed = true;
@@ -936,7 +828,6 @@ TEST(a_sign_in_that_meets_an_owed_erasure_is_refused_and_spends_nothing_it_came_
   h.requestLink("sam@example.com");
   const std::string link = h.lastLinkSecret();
   CHECK(std::holds_alternative<AuthService::AccountErasing>(h.service.completeLink(link)));
-  CHECK(h.service.linkAccount(phone, link).outcome == AuthService::LinkOutcome::erasing);
   CHECK_FALSE(h.repo.findLink(h.service.digestOf(link))->consumed);
 
   CHECK(std::holds_alternative<AuthService::AccountErasing>(h.service.completeProvider(googleId("g-1", "sam@example.com"))));
@@ -955,7 +846,6 @@ TEST(a_sign_in_that_meets_an_owed_erasure_is_refused_and_spends_nothing_it_came_
 TEST(a_sign_in_late_to_a_final_close_is_refused_as_one_that_meets_it_and_spends_nothing_it_came_with) {
   Harness h;
   const UserId closed = completed(h.service.completeProvider(googleId("g-1", "sam@example.com")))->signedIn.user.id;
-  const UserId phone = completed(h.service.completeProvider(appleId("a-2", kRelay)))->signedIn.user.id;
   h.service.closeAccount(closed);
   h.clock.now += AuthPolicy::closeGraceMs;
   h.repo.erasureOwed = true;
@@ -973,7 +863,6 @@ TEST(a_sign_in_late_to_a_final_close_is_refused_as_one_that_meets_it_and_spends_
   h.requestLink("sam@example.com");
   const std::string link = h.lastLinkSecret();
   CHECK(std::holds_alternative<AuthService::AccountErasing>(h.service.completeLink(link)));
-  CHECK(h.service.linkAccount(phone, link).outcome == AuthService::LinkOutcome::erasing);
   CHECK_FALSE(h.repo.findLink(h.service.digestOf(link))->consumed);
 
   CHECK(std::holds_alternative<AuthService::AccountErasing>(h.service.completeProvider(googleId("g-1", "sam@example.com"))));
@@ -1032,8 +921,7 @@ TEST(an_account_that_will_not_erase_is_reported_once_and_holds_back_no_other) {
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  FakeAccountFootprint footprint;
-  AuthService service{repo, email, tokens, clock, footprint, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, "https://windmill.works"};
   const UserId stuck = repo.createUser(Email{"stuck@example.com"}, "").id;
   const UserId gone = repo.createUser(Email{"gone@example.com"}, "").id;
   repo.stuck = stuck.str();
@@ -1095,7 +983,7 @@ TEST(the_app_door_mails_the_code_and_any_other_door_mails_the_link) {
 
 TEST(the_reviewers_address_is_sent_nothing_and_signs_in_with_its_own_code_every_time) {
   Harness h;
-  AuthService service{h.repo, h.email, h.tokens, h.clock, h.footprint, "https://windmill.works",
+  AuthService service{h.repo, h.email, h.tokens, h.clock, "https://windmill.works",
                       ReviewerSignIn{Email{"reviewer@example.com"}, "123456"}};
   const auto request = [&service](const std::string& email, const std::string& door) {
     std::optional<AuthService::RequestResult> verdict;
@@ -1121,7 +1009,7 @@ TEST(the_reviewers_address_is_sent_nothing_and_signs_in_with_its_own_code_every_
 
 TEST(the_reviewers_code_dies_after_its_attempts_and_its_budget_as_any_other) {
   Harness h;
-  AuthService service{h.repo, h.email, h.tokens, h.clock, h.footprint, "https://windmill.works",
+  AuthService service{h.repo, h.email, h.tokens, h.clock, "https://windmill.works",
                       ReviewerSignIn{Email{"reviewer@example.com"}, "123456"}};
   std::vector<AuthService::RequestResult> answers;
   const auto request = [&] {
@@ -1244,8 +1132,7 @@ TEST(complete_code_loses_the_race_when_a_concurrent_verify_already_spent_the_row
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  FakeAccountFootprint footprint;
-  AuthService service{repo, email, tokens, clock, footprint, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, "https://windmill.works"};
   repo.insertLink("d1", "d83201", Email{"sam@example.com"}, clock.now,
                   clock.now + AuthPolicy::linkLifetimeMs, "");
 

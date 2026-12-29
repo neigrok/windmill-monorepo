@@ -12,7 +12,7 @@ use sync_memory::clock::MemoryClock;
 use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::clock::Clock;
 use sync_server::ports::store::{
-    AccountState, Batch, Epoch, Footprint, Removals, RequestPart, RequestState, Store, TableWrite,
+    AccountState, Batch, Epoch, Removals, RequestPart, RequestState, Store, TableWrite,
     WriteTransaction,
 };
 
@@ -182,10 +182,6 @@ impl<W: WriteTransaction> WriteTransaction for CutWrite<W> {
         = W::Requests<'t>
     where
         Self: 't;
-    type Fences<'t>
-        = W::Fences<'t>
-    where
-        Self: 't;
 
     fn accounts(&mut self) -> Self::Accounts<'_> {
         self.transaction.accounts()
@@ -215,19 +211,11 @@ impl<W: WriteTransaction> WriteTransaction for CutWrite<W> {
         self.transaction.requests()
     }
 
-    fn fences(&mut self) -> Self::Fences<'_> {
-        self.transaction.fences()
-    }
-
     async fn find_account_state(
         &mut self,
         account: &AccountId,
     ) -> Result<AccountState, StoreFault> {
         self.transaction.find_account_state(account).await
-    }
-
-    async fn find_footprint(&mut self, account: &AccountId) -> Result<Footprint, StoreFault> {
-        self.transaction.find_footprint(account).await
     }
 
     fn product_storage(&mut self) -> &mut W::ProductStorage {

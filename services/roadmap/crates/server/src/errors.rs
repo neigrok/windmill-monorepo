@@ -596,9 +596,7 @@ impl From<ForkFailure> for ApiError {
                 CallFailure::Declined
                 | CallFailure::Unserved(_)
                 | CallFailure::Exchanges { .. }
-                | CallFailure::Call(
-                    CallError::Transient(StoreFault::Transient(_)) | CallError::Fenced,
-                ),
+                | CallFailure::Call(CallError::Transient(StoreFault::Transient(_))),
             )
             | ForkFailure::Store(StoreFault::Transient(_))
             | ForkFailure::Account(StoredAccountError::Store(StoreFault::Transient(_))) => {

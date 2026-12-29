@@ -49,9 +49,9 @@ impl WriteFailure {
             | Self::Call(CallError::Transient(_))
             | Self::Unserved(_)
             | Self::Exchanges { .. } => true,
-            Self::Account(_)
-            | Self::Admission(_)
-            | Self::Call(CallError::Unrecorded { .. } | CallError::Fenced) => false,
+            Self::Account(_) | Self::Admission(_) | Self::Call(CallError::Unrecorded { .. }) => {
+                false
+            }
         }
     }
 }

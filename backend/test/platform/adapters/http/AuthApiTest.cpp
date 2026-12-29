@@ -92,9 +92,8 @@ struct Harness {
   FakeEmail email;
   FakeTokens tokens;
   std::shared_ptr<FakeClock> clock = std::make_shared<FakeClock>();
-  FakeAccountFootprint footprint;
   std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(
-      authRepo, email, tokens, *clock, footprint, kApp);
+      authRepo, email, tokens, *clock, kApp);
   std::shared_ptr<FakeSignupFork> fork = std::make_shared<FakeSignupFork>();
   std::shared_ptr<GoogleOAuthClient> google;
   std::shared_ptr<AuthApi> api;
@@ -234,9 +233,6 @@ TEST(auth_every_account_endpoint_refuses_a_caller_with_no_session) {
   CHECK_EQ(call(h, &AuthApi::signOutEverywhere, request(drogon::Delete, "/v1/sessions"))
                ->getStatusCode(),
            drogon::k401Unauthorized);
-  CHECK_EQ(call(h, &AuthApi::link, request(drogon::Post, "/v1/auth/link", R"({"token":"t"})"))
-               ->getStatusCode(),
-           drogon::k401Unauthorized);
   CHECK_EQ(revoke(h, "", "sess1")->getStatusCode(), drogon::k401Unauthorized);
 
   CHECK_EQ(getMe(h, {"Cookie: wm_session=s-forged"})->getStatusCode(), drogon::k401Unauthorized);
@@ -267,7 +263,7 @@ TEST(auth_the_identity_probe_refuses_with_an_empty_body_and_every_other_route_ex
            std::string("sign in to revoke a device"));
 }
 
-TEST(auth_a_spent_link_is_gone_and_a_non_empty_account_is_a_conflict) {
+TEST(auth_a_spent_or_unknown_link_is_gone_and_a_request_without_one_is_refused) {
   Harness h;
   const std::string token = h.linkFor("sam@example.com");
 
@@ -294,23 +290,6 @@ TEST(auth_a_spent_link_is_gone_and_a_non_empty_account_is_a_conflict) {
   CHECK_EQ(call(h, &AuthApi::verify, request(drogon::Post, "/v1/auth/verify", "not json"))
                ->getStatusCode(),
            drogon::k400BadRequest);
-
-  const UserId caller = h.signIn("s-live", "ada@example.com");
-  h.footprint.withData.insert(caller.str());
-  const std::string second = h.linkFor("sam@example.com");
-  const drogon::HttpResponsePtr conflict = call(
-      h, &AuthApi::link, request(drogon::Post, "/v1/auth/link", kVerified + second + "\"}", "s-live"));
-  CHECK_EQ(conflict->getStatusCode(), drogon::k409Conflict);
-  CHECK_EQ((*conflict->getJsonObject())["code"].asString(), std::string("account-not-empty"));
-}
-
-TEST(auth_the_link_door_refuses_a_request_carrying_no_token_before_it_spends_anything) {
-  Harness h;
-  h.signIn("s-live");
-  const drogon::HttpResponsePtr response =
-      call(h, &AuthApi::link, request(drogon::Post, "/v1/auth/link", "{}", "s-live"));
-  CHECK_EQ(response->getStatusCode(), drogon::k400BadRequest);
-  CHECK_EQ((*response->getJsonObject())["error"].asString(), std::string("missing token"));
 }
 
 TEST(auth_signing_in_mints_the_session_cookie_with_every_flag_it_needs) {
@@ -394,83 +373,13 @@ TEST(auth_a_host_only_deployment_that_retired_a_domain_sets_the_host_only_cookie
                                      "wm_session=; Max-Age=0; Domain=windmill.works; Path=/; SameSite=Lax; HttpOnly"}));
 }
 
-TEST(auth_the_link_door_signs_the_surviving_account_in_across_both_cookie_scopes) {
-  Harness h;
-  h.signIn("s-live", "ada@example.com");
-  const std::string token = h.linkFor("sam@example.com");
-  const drogon::HttpResponsePtr linked =
-      call(h, &AuthApi::link, request(drogon::Post, "/v1/auth/link", kVerified + token + "\"}", "s-live"));
-  CHECK_EQ(linked->getStatusCode(), drogon::k200OK);
-  CHECK((*linked->getJsonObject())["linked"].asBool());
-  checkSessionCookies(linked, true, kDomain, 7776000);
-}
-
-TEST(auth_a_link_whose_caller_another_tab_folded_first_asks_it_to_sign_in_again) {
-  Harness h;
-  h.signIn("s-live", "ada@example.com");
-  const std::string token = h.linkFor("sam@example.com");
-  h.authRepo.foldedFirst = true;
-
-  const drogon::HttpResponsePtr late =
-      call(h, &AuthApi::link, request(drogon::Post, "/v1/auth/link", kVerified + token + "\"}", "s-live"));
-
-  CHECK_EQ(late->getStatusCode(), drogon::k401Unauthorized);
-  CHECK_EQ((*late->getJsonObject())["error"].asString(), std::string("sign in to link this account"));
-}
-
-// A fold whose fence release moved before it committed answers a retryable 503 worded from how it moved, naming no
-// order, and spends nothing, so the same link links after; so does a footprint kept elsewhere that gave no answer.
-TEST(auth_a_link_whose_fence_release_moved_or_whose_footprint_gave_no_answer_answers_503_and_links_after) {
-  Harness h;
-  h.signIn("s-live", "ada@example.com");
-  const std::string token = h.linkFor("sam@example.com");
-  const auto link = [&] {
-    return call(h, &AuthApi::link, request(drogon::Post, "/v1/auth/link", kVerified + token + "\"}", "s-live"));
-  };
-
-  h.authRepo.releaseMoved = AuthRepository::HoldOutlasted{30'000};
-  const drogon::HttpResponsePtr outlasted = link();
-  h.authRepo.releaseMoved = AuthRepository::OvertakenByLink{FenceOrder{7}};
-  const drogon::HttpResponsePtr overtaken = link();
-  h.authRepo.releaseMoved = AuthRepository::ReleaseAnswered{};
-  const drogon::HttpResponsePtr answered = link();
-  h.authRepo.releaseMoved = AuthRepository::ErasureOwed{};
-  const drogon::HttpResponsePtr erasing = link();
-  h.authRepo.releaseMoved = std::nullopt;
-  h.footprint.unanswered = "the roadmap service did not answer the footprint: timeout";
-  const drogon::HttpResponsePtr unanswered = link();
-  h.footprint.unanswered = std::nullopt;
-  const drogon::HttpResponsePtr linked = link();
-
-  const auto answer = [](const drogon::HttpResponsePtr& response) {
-    return std::to_string(response->getStatusCode()) + " retry=" + response->getHeader("Retry-After") + " " +
-           (*response->getJsonObject())["code"].asString() + ": " + (*response->getJsonObject())["error"].asString();
-  };
-  CHECK_EQ(answer(outlasted), std::string("503 retry=1 unavailable: this request held this account for longer than "
-                                          "30 s and was rolled back; try again"));
-  CHECK_EQ(answer(overtaken), std::string("503 retry=1 unavailable: a later request for this account overtook this "
-                                          "one, so this one was rolled back; try again in a moment"));
-  CHECK_EQ(answer(answered), std::string("503 retry=1 unavailable: the roadmap service let this account go before this "
-                                         "request finished, so it was rolled back; try again"));
-  CHECK_EQ(answer(erasing), std::string("503 retry=1 unavailable: this account is being erased, so this request "
-                                        "was rolled back; try again in a moment"));
-  CHECK_EQ(answer(unanswered),
-           std::string("503 retry=1 unavailable: the roadmap service did not answer the footprint: timeout; try again "
-                       "in a moment"));
-  CHECK_EQ(linked->getStatusCode(), drogon::k200OK);
-  CHECK((*linked->getJsonObject())["linked"].asBool());
-}
-
 // The answer a final close gives a sign-in that meets it is the one it gives a sign-in whose clock read it as not yet
 // final, once the account's erasure is owed: every door's, retryable, its link and code still good.
 TEST(auth_a_sign_in_late_to_a_final_close_answers_as_one_that_meets_it_does) {
   Harness h;
   const UserId closed = h.signIn("s-closed");
-  h.signIn("s-live", "ada@example.com");
   h.auth->closeAccount(closed);
   h.clock->now += AuthPolicy::closeGraceMs;
-  h.authRepo.insertSession(h.tokens.digestOf("s-live"), h.authRepo.findUserByEmail(Email{"ada@example.com"})->id,
-                           h.clock->now + 1'000'000, "", h.clock->now);
   h.authRepo.erasureOwed = true;
   const std::string token = h.linkFor("sam@example.com");
   h.clock->now += 1;  // the code the later request, so the live one
@@ -488,8 +397,6 @@ TEST(auth_a_sign_in_late_to_a_final_close_answers_as_one_that_meets_it_does) {
   const std::string late = answer(verify());
   const std::string lateCode = answer(call(h, &AuthApi::verifyCode, request(drogon::Post, "/v1/auth/verify-code",
       R"({"email":"sam@example.com","code":")" + code + "\"}")));
-  const std::string lateLink = answer(call(h, &AuthApi::link, request(drogon::Post, "/v1/auth/link",
-      kVerified + token + "\"}", "s-live")));
   h.clock->now += 2;
   h.authRepo.erasureOwed = false;
   const drogon::HttpResponsePtr erased = verify();
@@ -497,7 +404,6 @@ TEST(auth_a_sign_in_late_to_a_final_close_answers_as_one_that_meets_it_does) {
   CHECK_EQ(met, std::string("503 retry=1 account-erasing: the account at this address is still being erased"));
   CHECK_EQ(late, met);
   CHECK_EQ(lateCode, met);
-  CHECK_EQ(lateLink, met);
   CHECK_EQ(erased->getStatusCode(), drogon::k200OK);
 }
 
@@ -1017,7 +923,7 @@ TEST(auth_native_apple_returns_a_bearer_session_and_uses_the_stable_identity_bin
   CHECK_EQ((*getMe(h, {"Authorization: Bearer " + returning["session"].asString()})->getJsonObject())["user"], out["user"]);
 }
 
-TEST(auth_native_apple_attaches_to_the_bearer_caller_and_preserves_an_account_with_data) {
+TEST(auth_native_apple_attaches_to_the_bearer_caller_and_leaves_an_id_that_opens_another_account) {
   Harness h;
   const UserId caller = h.signIn("s-caller", "web@example.com");
   auto verifier = std::make_shared<FakeAppleVerifier>();
@@ -1031,7 +937,6 @@ TEST(auth_native_apple_attaches_to_the_bearer_caller_and_preserves_an_account_wi
   CHECK_EQ((*attached->getJsonObject())["user"]["id"].asString(), caller.str());
   CHECK_FALSE((*attached->getJsonObject()).isMember("session"));
   CHECK_EQ(h.authRepo.findIdentity(Provider::apple, "apple-subject")->str(), caller.str());
-  h.footprint.withData.insert(caller.str());
   h.signIn("s-other", "other@example.com");
   auto other = request(drogon::Post, "/v1/auth/apple/native", R"({"identityToken":"t","nonce":"n"})");
   other->addHeader("Authorization", "Bearer s-other");
@@ -1039,34 +944,6 @@ TEST(auth_native_apple_attaches_to_the_bearer_caller_and_preserves_an_account_wi
   CHECK_EQ(refused->getStatusCode(), drogon::k409Conflict);
   CHECK_EQ((*refused->getJsonObject())["code"].asString(), std::string("identity-taken"));
   CHECK_EQ(h.authRepo.findIdentity(Provider::apple, "apple-subject")->str(), caller.str());
-}
-
-// An Apple door whose takeover met its fence release moving answers a retryable 503 and moves nothing.
-TEST(auth_native_apple_a_takeover_whose_fence_release_moved_answers_503_and_moves_nothing) {
-  Harness h;
-  const UserId first = h.signIn("s-first", "web@example.com");
-  auto verifier = std::make_shared<FakeAppleVerifier>();
-  h.api = std::make_shared<AuthApi>(h.auth, h.fork, true, SessionCookieScopes{kDomain, ""}, nullptr,
-                                  kApp, nullptr, verifier);
-  auto bind = request(drogon::Post, "/v1/auth/apple/native", R"({"identityToken":"t","nonce":"n"})");
-  bind->addHeader("Authorization", "Bearer s-first");
-  REQUIRE_EQ(call(h, &AuthApi::appleNative, bind)->getStatusCode(), drogon::k200OK);
-  h.signIn("s-second", "other@example.com");
-  h.authRepo.releaseMoved = AuthRepository::OvertakenByLink{FenceOrder{9}};
-
-  auto takeover = request(drogon::Post, "/v1/auth/apple/native", R"({"identityToken":"t","nonce":"n"})");
-  takeover->addHeader("Authorization", "Bearer s-second");
-  const auto busy = call(h, &AuthApi::appleNative, takeover);
-
-  Json::Value expected(Json::objectValue);
-  expected["error"] = "a later request for the account that Apple ID opens overtook this one, so this one was rolled "
-                      "back; try again in a moment";
-  expected["code"] = "unavailable";
-  CHECK_EQ(busy->getStatusCode(), drogon::k503ServiceUnavailable);
-  CHECK_EQ(busy->getHeader("Retry-After"), std::string("1"));
-  CHECK_EQ(*busy->getJsonObject(), expected);
-  CHECK_EQ(h.authRepo.findIdentity(Provider::apple, "apple-subject")->str(), first.str());
-  CHECK(h.authRepo.findUserById(first).has_value());
 }
 
 TEST(auth_native_apple_keeps_the_sealed_token_a_code_brings_for_the_signed_subject_and_the_newest_one_after) {

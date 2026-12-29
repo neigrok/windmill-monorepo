@@ -64,8 +64,7 @@ struct InstallationHarness {
   FakeTokens authTokens;
   OpenSslTokenGenerator installationTokens;
   FakeClock clock;
-  FakeAccountFootprint footprint;
-  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(accounts, email, authTokens, clock, footprint,
+  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(accounts, email, authTokens, clock,
                                                                     "https://windmill.works");
   FakeAiInstallationRepository rows;
   std::shared_ptr<InstallationFailures> failures = std::make_shared<InstallationFailures>();

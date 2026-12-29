@@ -348,8 +348,7 @@ snapshot link froze. Tokens are copied, so every link sent keeps working.
 
 ### §8.4 Internal doors
 
-Roadmap's, with their wires (roadmap-service.md §8.5): put an account, erase it, its footprint, the fence, and revoke a
-credential. An account's deletion completes only when every service has acknowledged it.
+Roadmap's, with their wires (roadmap-service.md §8.5): put an account, erase it, and revoke a credential. An account's deletion completes only when every service has acknowledged it.
 
 ## §9 The copy
 

@@ -31,8 +31,8 @@ use sync_server::ports::clock::{Clock, ClockFloor};
 use sync_server::ports::product::NothingElsewhere;
 use sync_server::ports::publisher::Publisher;
 use sync_server::ports::store::{
-    Account, AccountState, BootPosition, Epoch, FeedMark, FeedPage, Footprint, OwnedRows,
-    ReadTransaction, RowAddress, ScopeHead, Store, Tally,
+    Account, AccountState, BootPosition, Epoch, FeedMark, FeedPage, OwnedRows, ReadTransaction,
+    RowAddress, ScopeHead, Store, Tally,
 };
 use sync_server::refusal::{Refusal, RefusalCode};
 use sync_server::runtimes::InlineRuntime;
@@ -276,11 +276,6 @@ impl<R: ReadTransaction> ReadTransaction for RecordedRead<R> {
     async fn find_scopes(&mut self, keys: &[ScopeKey]) -> Result<Vec<ScopeHead>, StoreFault> {
         self.log.record("find_scopes");
         self.read.find_scopes(keys).await
-    }
-
-    async fn find_footprint(&mut self, account: &AccountId) -> Result<Footprint, StoreFault> {
-        self.log.record("find_footprint");
-        self.read.find_footprint(account).await
     }
 
     async fn find_clock_floor(&mut self) -> Result<ClockFloor, StoreFault> {

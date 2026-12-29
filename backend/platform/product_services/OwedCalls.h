@@ -3,7 +3,6 @@
 #include "platform/domain/Auth.h"  // UnixMs
 #include "platform/domain/Ids.h"
 #include "platform/domain/ProductService.h"
-#include "platform/ports/AccountFootprint.h"  // FenceOrder
 
 #include <array>
 #include <cstdint>
@@ -15,7 +14,7 @@
 namespace wm::product_services {
 
 // The doors on a product service the backend owes a call to (roadmap-service.md §8.5, journal-service.md §8.4).
-enum class CallKind { putAccount, eraseAccount, revokeCredential, plantSignupFork, releaseFence, putEchoes };
+enum class CallKind { putAccount, eraseAccount, revokeCredential, plantSignupFork, putEchoes };
 
 std::string_view kindName(CallKind kind);
 std::optional<CallKind> kindFrom(std::string_view name);
@@ -26,7 +25,7 @@ enum class Lane { prompt, plants, erasures };
 inline constexpr std::array kLanes{Lane::prompt, Lane::plants, Lane::erasures};
 
 // The kinds `lane` calls on `service`, none where the service takes none of the lane's: every service takes an account's
-// name, erasure and fence release and a credential's revocation, roadmap alone the sign-up plant and journal alone the
+// name and erasure and a credential's revocation, roadmap alone the sign-up plant and journal alone the
 // answer about Echoes. Over the lanes they are every kind this backend calls on the service.
 std::vector<CallKind> calledKinds(ProductService service, Lane lane);
 
@@ -63,8 +62,6 @@ struct OwedCall {
   static constexpr std::int64_t kLeaseSlackMs = 10'000;
   // A plant's whole exchange, which a sign-in waits on at most.
   static constexpr std::int64_t kPlantDeadlineMs = 5'000;
-  // How long after a link owes its fence's release the release comes due: past the commit of every healthy link.
-  static constexpr std::int64_t kFenceHoldMs = 30'000;
 
   std::int64_t id = 0;
   ProductService service = ProductService::roadmap;
@@ -82,14 +79,8 @@ struct OwedCall {
   static std::string plantTarget(const UserId& account, const std::string& source);
   // What every plant target into `account` starts with, `<account>/`.
   static std::string plantTargetPrefix(const UserId& account);
-  // The body of a link's fence and of its release at `order`, `{"order":N}`; every attempt of the release sends it as owed.
-  static std::string fenceBody(FenceOrder order);
-
   // The body of the answer about Echoes, `{"answeredAt":T,"on":B}`.
   static std::string echoesBody(bool on, UnixMs answeredAtMs);
-
-  // The order a fence's release carries in its body.
-  FenceOrder fenceOrder() const;
 
   // The whole exchange's deadline: 30 s for an erasure's three acts a tree, 5 s for a plant, 2 s for every other.
   std::int64_t deadlineMs() const;

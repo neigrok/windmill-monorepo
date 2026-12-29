@@ -16,8 +16,8 @@ use crate::ports::principal::{Credentials, Session, SessionReplicas};
 use crate::ports::product::{Commands, Elsewhere, Projection, Rules};
 use crate::ports::runtime::Runtime;
 use crate::ports::store::{
-    AccountState, Batch, Bound, Epoch, Replica, ReplicaRepository, ResultKey, ResultRepository,
-    Store, WriteTransaction,
+    Batch, Bound, Epoch, Replica, ReplicaRepository, ResultKey, ResultRepository, Store,
+    WriteTransaction,
 };
 use crate::push::{PushAnswer, PushIntent, PushRequest, Retry};
 use crate::refusal::{Refusal, RefusalCode};
@@ -136,21 +136,12 @@ where
             return refused(ErrorCode::AccountMismatch);
         }
 
-        let closed = |state: AccountState| {
-            tracing::info!(
-                state = state.name(),
-                "a push is refused: its account is closed"
-            );
-            Ok(Answer::refused(
-                ErrorCode::Unauthenticated,
-                epoch,
-                server_now,
-            ))
-        };
         let bound = match self.bind(served, request.replica(), server_now).await {
             Ok(bound) => bound,
-            Err(OpenError::Fenced) => return closed(AccountState::Fenced),
-            Err(OpenError::Erased) => return closed(AccountState::Erased),
+            Err(OpenError::Erased) => {
+                tracing::info!("a push is refused: its account is erased");
+                return refused(ErrorCode::Unauthenticated);
+            }
             Err(OpenError::Store(fault @ StoreFault::Transient(_))) => {
                 tracing::warn!(%fault, "a push took no intent: binding its replica failed");
                 return refused(ErrorCode::Unavailable);
@@ -251,7 +242,6 @@ where
         };
         let locked = match self.lock(bound).await {
             Ok(locked) => locked,
-            Err(OpenError::Fenced) => return answer.stopped(n, &AdmitError::Fenced),
             Err(OpenError::Erased) => return answer.stopped(n, &AdmitError::Erased),
             Err(OpenError::Store(fault)) => {
                 tracing::warn!(n = n.get(), %fault, "a push did not read whether an intent it left is next");
@@ -291,7 +281,7 @@ where
         let unbound = async {
             let mut transaction = match self.engine.write(bound.account()).await {
                 Ok(transaction) => transaction,
-                Err(OpenError::Fenced | OpenError::Erased) => return Ok(()),
+                Err(OpenError::Erased) => return Ok(()),
                 Err(OpenError::Store(fault)) => return Err(fault),
             };
             let locked = transaction.replicas().lock(bound.id()).await?;
@@ -327,7 +317,7 @@ where
         let pruned = async {
             let transaction = match self.engine.write(replica.account()).await {
                 Ok(transaction) => transaction,
-                Err(OpenError::Fenced | OpenError::Erased) => return Ok(()),
+                Err(OpenError::Erased) => return Ok(()),
                 Err(OpenError::Store(fault)) => return Err(fault),
             };
             let mut batch = Batch::new();

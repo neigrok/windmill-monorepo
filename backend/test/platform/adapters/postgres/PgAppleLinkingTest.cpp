@@ -13,8 +13,7 @@ using namespace wm;
 
 namespace {
 struct Fixture {
-  PgAuthRepository repo{pgTestPool(), std::make_shared<PgAccountFootprint>(pgTestPool(),
-      std::vector<OwnedTable>{{"feedback", "user_id"}, {"mcp_keys", "user_id"}})};
+  PgAuthRepository repo{pgTestPool()};
   User mine;
   User other;
   UnixMs now = 1'700'000'000'000;
@@ -159,46 +158,6 @@ TEST(pg_apple_distinct_tickets_cannot_bind_one_subject_to_different_accounts_con
   CHECK_EQ(f.repo.listSessions(f.mine.id).size() + f.repo.listSessions(f.other.id).size(), std::size_t{1});
 }
 
-TEST(pg_apple_takeover_deletes_an_empty_account_and_ends_its_sessions_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  Fixture f;
-  CHECK(f.repo.tryBindIdentity(f.identity, f.other.id));
-  f.repo.insertSession("pg-apple-old", f.other.id, sessionExpiry(f.now), "", f.now);
-  f.repo.insertSession("pg-apple-mine", f.mine.id, sessionExpiry(f.now), "", f.now);
-  auto changed = f.identity;
-  changed.email = Email{"changed@example.com"}; changed.relayEmail = false;
-  const auto revoked = f.repo.takeOverIdentity(changed, f.other.id, f.mine.id, f.now);
-  REQUIRE(std::holds_alternative<AuthRepository::Folded>(revoked));
-  CHECK(!f.repo.findUserById(f.other.id));
-  CHECK(!f.repo.findSession("pg-apple-old"));
-  CHECK(f.repo.findSession("pg-apple-mine"));
-  CHECK_EQ(f.repo.findIdentity(Provider::apple, f.identity.subject), std::optional<UserId>{f.mine.id});
-  const auto methods = f.repo.signInMethods(f.mine.id);
-  REQUIRE_EQ(methods.size(), std::size_t{1});
-  CHECK_EQ(methods[0].email, f.identity.email.value);
-  CHECK(methods[0].relay);
-}
-
-TEST(pg_apple_takeover_rechecks_every_footprint_and_never_deletes_data) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  for (const int state : {0, 1}) {
-    Fixture f;
-    CHECK(f.repo.tryBindIdentity(f.identity, f.other.id));
-    f.repo.insertSession("pg-apple-old", f.other.id, sessionExpiry(f.now), "", f.now);
-    {
-      PgLease lease{*pgTestPool()}; pqxx::work txn{*lease};
-      if (state == 0) txn.exec_params("INSERT INTO feedback(user_id,message) VALUES($1::uuid,'Feedback')", f.other.id.str());
-      if (state == 1) txn.exec_params("INSERT INTO mcp_keys(token_hash,user_id,scope,created_ms) VALUES('pg-apple-key',$1::uuid,'gym:read',1)", f.other.id.str());
-      txn.commit();
-    }
-    CHECK(std::holds_alternative<AuthRepository::FoldRefused>(
-        f.repo.takeOverIdentity(f.identity, f.other.id, f.mine.id, f.now)));
-    CHECK(f.repo.findUserById(f.other.id));
-    CHECK(f.repo.findSession("pg-apple-old"));
-    CHECK_EQ(f.repo.findIdentity(Provider::apple, f.identity.subject), std::optional<UserId>{f.other.id});
-  }
-}
-
 TEST(pg_apple_unbind_is_scoped_and_preserves_account_sessions_and_other_providers) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
   Fixture f;
@@ -319,64 +278,6 @@ TEST(pg_apple_create_never_reuses_an_account_that_appeared_at_the_ticket_email) 
   CHECK(!f.repo.findSession("pg-apple-session"));
 }
 
-namespace {
-void preservesFootprint(const std::string& table, const std::string& insert) {
-  Fixture f;
-  auto footprint = std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{table,"user_id"}});
-  PgAuthRepository repo{pgTestPool(), footprint};
-  CHECK(repo.tryBindIdentity(f.identity, f.other.id));
-  repo.insertSession("pg-apple-old", f.other.id, sessionExpiry(f.now), "", f.now);
-  CHECK(!footprint->anyData(f.other.id));
-  {
-    PgLease lease{*pgTestPool()}; pqxx::work txn{*lease};
-    txn.exec_params(insert, f.other.id.str());
-    txn.commit();
-  }
-  CHECK(footprint->anyData(f.other.id));
-  CHECK(std::holds_alternative<AuthRepository::FoldRefused>(repo.takeOverIdentity(f.identity, f.other.id, f.mine.id, f.now)));
-  CHECK(repo.findUserById(f.other.id));
-  CHECK(repo.findSession("pg-apple-old"));
-  CHECK_EQ(repo.findIdentity(Provider::apple, f.identity.subject), std::optional<UserId>{f.other.id});
-  PgLease lease{*pgTestPool()}; pqxx::work txn{*lease};
-  CHECK_EQ(txn.exec_params("SELECT count(*) FROM " + table + " WHERE user_id=$1::uuid", f.other.id.str())[0][0].as<int>(), 1);
-}
-}
-
-TEST(pg_apple_takeover_preserves_feedback_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("feedback", R"(INSERT INTO feedback(user_id,message) VALUES($1::uuid,'Feedback'))");
-}
-
-TEST(pg_apple_takeover_preserves_oauth_codes_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("oauth_codes", R"(INSERT INTO oauth_codes(code_hash,client_id,user_id,redirect_uri,code_challenge,resource,scope,expires_ms) VALUES('pg-apple-code','client',$1::uuid,'https://client.test','challenge','resource','gym:read',1))");
-}
-
-TEST(pg_apple_takeover_preserves_oauth_tokens_alone) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  preservesFootprint("oauth_tokens", R"(INSERT INTO oauth_tokens(token_hash,refresh_hash,client_id,user_id,resource,scope,expires_ms,refresh_expires_ms) VALUES('pg-apple-access','pg-apple-refresh','client',$1::uuid,'resource','gym:read',1,2))");
-}
-
-TEST(pg_apple_takeover_waits_for_a_first_write_then_rechecks_the_committed_footprint) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  Fixture f;
-  CHECK(f.repo.tryBindIdentity(f.identity, f.other.id));
-  std::future<AuthRepository::TakeOverOutcome> takeover;
-  {
-    PgLease lease{*pgTestPool()}; pqxx::work txn{*lease};
-    txn.exec_params("SELECT id FROM users WHERE id=$1::uuid FOR KEY SHARE", f.other.id.str());
-    txn.exec_params("INSERT INTO feedback(user_id,message) VALUES($1::uuid,'Feedback')", f.other.id.str());
-    takeover = std::async(std::launch::async, [&] {
-      return f.repo.takeOverIdentity(f.identity, f.other.id, f.mine.id, f.now);
-    });
-    CHECK(takeover.wait_for(std::chrono::milliseconds(100)) == std::future_status::timeout);
-    txn.commit();
-  }
-  CHECK(std::holds_alternative<AuthRepository::FoldRefused>(takeover.get()));
-  CHECK(f.repo.findUserById(f.other.id));
-  CHECK_EQ(f.repo.findIdentity(Provider::apple, f.identity.subject), std::optional<UserId>{f.other.id});
-}
-
 TEST(pg_apple_a_door_keeps_the_newest_sealed_token_and_a_sign_in_that_brings_none_keeps_what_it_has) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
   Fixture f;
@@ -462,17 +363,13 @@ TEST(pg_apple_spending_a_subjects_tickets_fills_a_door_holding_none_keeps_one_ho
                                               "pg-apple-older spent -", "pg-apple-other live other-box"}));
 }
 
-TEST(pg_apple_a_door_deleted_holding_a_token_owes_its_revoke_once_and_a_door_moved_or_holding_none_owes_nothing) {
+TEST(pg_apple_a_door_deleted_holding_a_token_owes_its_revoke_once_and_one_holding_none_owes_nothing) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
   Fixture f;
-  auto moved = f.identity;
-  moved.subject = "pg-apple-moved";
-  moved.appleRefreshToken = SealedSecret{"pg-apple-key", "moved-box"};
   auto bare = f.identity;
   bare.subject = "pg-apple-bare";
   f.identity.appleRefreshToken = SealedSecret{"pg-apple-key", "unbound-box"};
   CHECK(f.repo.tryBindIdentity(f.identity, f.mine.id));
-  CHECK(f.repo.tryBindIdentity(moved, f.other.id));
   CHECK(f.repo.tryBindIdentity(bare, f.other.id));
 
   CHECK(f.repo.unbindIdentity(Provider::apple, f.mine.id));
@@ -483,11 +380,7 @@ TEST(pg_apple_a_door_deleted_holding_a_token_owes_its_revoke_once_and_a_door_mov
     txn.exec("DELETE FROM user_identities WHERE subject='pg-apple-bare'");
     txn.commit();
   }
-  const auto revoked = f.repo.takeOverIdentity(moved, f.other.id, f.mine.id, f.now);
 
   CHECK_EQ(afterUnbind, (std::vector<std::string>{"pg-apple-key/unbound-box attempts=0"}));
-  REQUIRE(std::holds_alternative<AuthRepository::Folded>(revoked));
-  CHECK(!f.repo.findUserById(f.other.id));
-  CHECK_EQ(Fixture::kept("pg-apple-moved"), std::string("pg-apple-key/moved-box"));
   CHECK_EQ(Fixture::owed(), (std::vector<std::string>{"pg-apple-key/unbound-box attempts=0"}));
 }

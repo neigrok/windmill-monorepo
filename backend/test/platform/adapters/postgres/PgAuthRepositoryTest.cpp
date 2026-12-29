@@ -1,7 +1,6 @@
 #include "platform/adapters/crypto/OpenSslTokenGenerator.h"
 #include "platform/adapters/http/AuthApi.h"
 #include "platform/adapters/json/JsonText.h"
-#include "platform/adapters/postgres/PgAccountFootprint.h"
 #include "platform/adapters/postgres/PgAuthRepository.h"
 
 #include "test/DrogonLoopback.h"
@@ -80,33 +79,6 @@ TEST(pg_auth_a_session_is_ended_by_its_id_or_with_the_others_and_only_by_its_own
   CHECK_EQ(standing(), (std::vector<std::string>{"pgtest-sam-2", "pgtest-eve-1"}));
 }
 
-// Folded again, as a second link of the same caller from another tab reaches it, the account is gone: nothing changes.
-TEST(pg_auth_folding_an_account_moves_its_doors_and_ends_its_sessions) {
-  if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
-  reset();
-  auto footprint = std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{"feedback", "user_id"}});
-  PgAuthRepository repo{pgTestPool(), footprint};
-  for (const std::string digest : {"pgtest-fold-1", "pgtest-fold-2"}) repo.insertSession(digest, UserId{kFold}, 9'000'000'000'000, "", 1);
-  repo.insertSession("pgtest-eve-1", UserId{kEve}, 9'000'000'000'000, "", 1);
-  repo.bindIdentity(Provider::google, "pgtest-fold-door", UserId{kFold}, "fold-pgtest@example.com");
-  for (const std::string digest : {"pgtest-fold-link-1", "pgtest-fold-link-2"})
-    repo.insertLink(digest, digest + "-code", Email{"eve-pgtest@example.com"}, 1, 9'000'000'000'000, "");
-
-  const AuthRepository::FoldOutcome folded = repo.foldAccount(UserId{kFold}, UserId{kEve}, "pgtest-fold-link-1", 2);
-  const AuthRepository::FoldOutcome spent = repo.foldAccount(UserId{kFold}, UserId{kEve}, "pgtest-fold-link-1", 3);
-  const AuthRepository::FoldOutcome again = repo.foldAccount(UserId{kFold}, UserId{kEve}, "pgtest-fold-link-2", 3);
-
-  REQUIRE(std::holds_alternative<AuthRepository::Folded>(folded));
-  CHECK(std::holds_alternative<AuthRepository::FoldLinkSpent>(spent));
-  CHECK(std::holds_alternative<AuthRepository::FoldedAccountGone>(again));
-  CHECK(!repo.findLink("pgtest-fold-link-2")->consumed);
-  CHECK_FALSE(repo.findUserById(UserId{kFold}).has_value());
-  CHECK_FALSE(repo.findSession("pgtest-fold-1").has_value());
-  CHECK_FALSE(repo.findSession("pgtest-fold-2").has_value());
-  CHECK(repo.findSession("pgtest-eve-1").has_value());
-  CHECK_EQ(repo.findIdentity(Provider::google, "pgtest-fold-door"), std::optional<UserId>{UserId{kEve}});
-}
-
 TEST(pg_auth_refresh_answers_whether_the_session_row_was_updated) {
   if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
   reset();
@@ -125,9 +97,8 @@ TEST(pg_auth_a_session_keeps_the_user_agent_its_requests_send_and_never_the_addr
   fake::FakeEmail email;
   OpenSslTokenGenerator tokens;
   fake::FakeClock clock;
-  fake::FakeAccountFootprint footprint;
   const auto auth =
-      std::make_shared<AuthService>(repo, email, tokens, clock, footprint, "https://windmill.works");
+      std::make_shared<AuthService>(repo, email, tokens, clock, "https://windmill.works");
   AuthApi api{auth, nullptr, false, SessionCookieScopes{"", ""}};
   const auto storedRow = [](const std::string& digest) {
     PgLease c{*pgTestPool()};
@@ -242,7 +213,7 @@ int count(const std::string& sql) {
 TEST(pg_auth_erasing_a_closed_account_leaves_no_row_the_platform_keys_to_it) {
   if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
   int toldErased = 0;
-  PgAuthRepository repo{pgTestPool(), nullptr, [&toldErased] { ++toldErased; }};
+  PgAuthRepository repo{pgTestPool(), [&toldErased] { ++toldErased; }};
   eraseLeftovers(repo);
   toldErased = 0;
   // Kept on purpose: the AI relations keep an opaque account id with no address or content (AUTH.md); sign-in
