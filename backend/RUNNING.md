@@ -539,6 +539,17 @@ log.
 path is spelled; the internal one answers `404` to `GET /v1/me`; one resolution and one
 replica report land, and a report for a gone session logs below WARN. No line names the session, its id, the replica or
 the secret. With three services' secrets, each opens its own replica door and no other's, and journal's alone the pass door.
+The wire the server keeps for the apps, the website, agents and the product services is held by
+`services/accounts/tests/wire`, which starts the program `ACCOUNTS_SERVER` names, each file on a database of its own that
+it drops again. From the repository root, with `psql` and OpenSSL 3 installed:
+
+```sh
+ACCOUNTS_SERVER="$PWD/backend/build/windmill_server" \
+  python3 -m unittest discover -s services/accounts/tests/wire -p '*_test.py'
+```
+
+`ACCOUNTS_TEST_DATABASE_URL` names the PostgreSQL to make them on, `postgresql:///postgres?host=/tmp` when unset.
+
 `service_calls` runs only under `WM_PG_TEST`: it starts `windmill_server` with `ROADMAP_INTERNAL_URL` naming a played
 roadmap service on loopback and signs a session out. The session reads as gone at once and stays in its row, revoked;
 the service is asked to revoke it with `ROADMAP_INTERNAL_SECRET` and the session's id and answers `503`, so the call

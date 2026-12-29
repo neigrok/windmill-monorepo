@@ -113,10 +113,13 @@ Each was found reading the C++ code. None changes an answer a correct client get
 
 Each step lands by itself, and the server works after each.
 
-1. **Cut.** Merging and its fence. *Done, waiting to be merged.*
+1. **Cut.** Merging and its fence. *Done.*
 2. **Pin.** Tests in Python that start a real program and speak HTTP to it: each sign-in, sessions, keys, the OAuth
    walk, the close and its end, the internal doors. They take the program's path, so the same tests judge the C++
-   server today and the Rust service after. The vendors are played by local servers.
+   server today and the Rust service after. *Done*, in `services/accounts/tests/wire`. The mail service and the products
+   are played by a local server. Apple and Google are not, since the C++ server names their addresses itself: the tests
+   begin at the ticket Apple's door leaves, and end where Google's door sends the browser. The Rust service takes both
+   addresses as settings, so step 4 adds the exchange itself, held to what the C++ suites say of it today.
 3. **`service_web`** (D-3). The products keep their behaviour; their tests say so.
 4. **Build**, in this order, each with its routes: sign-in and sessions; doors; keys and OAuth; the internal doors and
    owed calls; the close and its erasure; Windmill One; AI answers, installations and passes; telemetry.
