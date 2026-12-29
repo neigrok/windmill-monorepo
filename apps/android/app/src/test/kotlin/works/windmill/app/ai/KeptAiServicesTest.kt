@@ -3,15 +3,19 @@ package works.windmill.app.ai
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -175,7 +179,7 @@ class KeptAiServicesTest {
     }
 
     @Test
-    fun `Back puts Coach's question away, and leaves the app from the one that the journal waits under`() {
+    fun `Back or a tap beside it puts Coach's question away, and the one that the journal waits under stays and does not move`() {
         val coach = AiAsk(AiFeature.COACH, isBlocking = false)
         val echoes = AiAsk(AiFeature.ECHOES, isBlocking = true)
         val chosen = mutableListOf<AiChoice>()
@@ -193,9 +197,33 @@ class KeptAiServicesTest {
             waitUntilSo { isShown("Turn on echoes?") }
             pressBack()
             waitUntilSo { shadowOf(app.activity.get()).isTaskMovedToBack }
+            tapBeside()
+            val question = onNode(hasText("Turn on echoes?"))
+            val stood = question.fetchSemanticsNode().boundsInRoot
+            question.performTouchInput {
+                down(center)
+                repeat(4) { moveBy(Offset(0f, 100f)) }
+            }
+            waitForIdle()
+            assertEquals(stood, question.fetchSemanticsNode().boundsInRoot)
+            question.performTouchInput { up() }
+
             assertTrue(isShown("Turn on echoes?"))
             assertEquals(emptyList<AiChoice>(), chosen)
         }
+        chosen.clear()
+
+        played({ WindmillTheme(Palette.Shell) { KeptAiAsk(it.ai, AiUse.SEND_TO_COACH, coach, chosen::add) } }) { _, _ ->
+            waitUntilSo { isShown("Turn on Coach?") }
+            tapBeside()
+            waitUntilSo { !isShown("Turn on Coach?") }
+            assertEquals(listOf(AiChoice.DISMISSED), chosen)
+        }
+    }
+
+    private fun ComposeUiTest.tapBeside() {
+        onNode(isDialog()).performTouchInput { click(Offset(centerX, 1f)) }
+        waitForIdle()
     }
 
     // A sheet has a window of its own, and Android sends Back to the one in front.
