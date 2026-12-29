@@ -1,4 +1,4 @@
-use product_gym::ids::{MovementId, WorkoutId};
+use product_gym::ids::{MovementId, SetId, WorkoutId};
 use product_gym::movement::Movement;
 use product_gym::plan::{Plan, PlanEntry, Targets};
 use product_gym::reads::last_time::LastTime;
@@ -10,6 +10,7 @@ use sync_replica_sqlite::function::LentStore;
 
 use crate::catalogue::Catalogue;
 use crate::errors::ReadError;
+use crate::history::unsent::UnsentWorkouts;
 use crate::records::HeldGym;
 use crate::rest::RestPreference;
 use crate::workout::log::HeldLog;
@@ -203,6 +204,7 @@ pub struct OpenWorkout {
     selected: Option<MovementId>,
     is_hidden: bool,
     last_set: Option<LoggedSet>,
+    unsent: UnsentWorkouts,
 }
 
 impl OpenWorkout {
@@ -250,7 +252,13 @@ impl OpenWorkout {
             selected: walk.selected().cloned(),
             is_hidden: walk.is_hidden(),
             last_set: workout.sets().last().map(|noted| noted.set().clone()),
+            unsent: UnsentWorkouts::default(),
         }
+    }
+
+    // With the sets marked that something keeps on this phone.
+    pub fn with_unsent(self, unsent: UnsentWorkouts) -> OpenWorkout {
+        OpenWorkout { unsent, ..self }
     }
 
     pub fn id(&self) -> &WorkoutId {
@@ -285,6 +293,14 @@ impl OpenWorkout {
         let last_activity = self.resting_since().unwrap_or(self.workout.started_at());
 
         last_activity.after(Workout::STALE_AFTER)
+    }
+
+    // The sets of it that the account does not have as they stand here, in the order of its movements.
+    pub fn unsent_sets(&self) -> Vec<&SetId> {
+        let sets = self.movements.iter().flat_map(WorkoutMovement::sets);
+        let ids = sets.map(|noted| noted.set().id());
+
+        ids.filter(|id| self.unsent.holds_set(id)).collect()
     }
 
     // Whether they have put it out of their sight, which ends nothing.

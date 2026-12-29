@@ -131,14 +131,14 @@ private fun shownWorkout(rack: Rack) = Workout(
     Instant.ofEpochMilli(rack.startedAtMs),
     rack.restingSinceMs?.let(Instant::ofEpochMilli),
     Instant.ofEpochMilli(rack.closesAtMs),
-    rack.movements.map(::shownMovement),
+    rack.movements.map { shownMovement(it, rack.unsentSets) },
     Place(rack.selected, rack.isHidden),
 )
 
-private fun shownMovement(held: RackMovement) = WorkoutMovement(
+private fun shownMovement(held: RackMovement, unsent: List<String>) = WorkoutMovement(
     // One that the gym no longer has is left with its id.
     movement = held.movement?.let(::shownMovement) ?: Movement(held.id, held.id, Equipment.Other),
-    logged = held.sets.mapIndexed { at, set -> shownSet(at + 1, set) },
+    logged = held.sets.mapIndexed { at, set -> shownSet(at + 1, set, isSent = set.id !in unsent) },
     ahead = held.ahead.map { SetAhead(it.number.toInt(), it.aim?.let(::shownAim)) },
     plannedSets = held.plannedSets?.toInt(),
     isDone = held.isDone,
@@ -148,8 +148,9 @@ private fun shownMovement(held: RackMovement) = WorkoutMovement(
     mayChange = held.mayChange,
 )
 
-// Nobody can sign in yet, so no set waits for an account and none is marked.
-internal fun shownSet(number: Int, held: StoredSet) = LoggedSet(held.id, number, shownLift(held), held.note, isSent = true)
+// Only the rack marks a set by itself. The log marks its workout.
+internal fun shownSet(number: Int, held: StoredSet, isSent: Boolean = true) =
+    LoggedSet(held.id, number, shownLift(held), held.note, isSent)
 
 private fun shownLift(held: StoredSet) = Lift(held.loadKg, held.reps.toInt())
 

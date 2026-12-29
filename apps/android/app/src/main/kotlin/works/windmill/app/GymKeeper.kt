@@ -13,6 +13,8 @@ import works.windmill.gym.coach.CoachWork
 import works.windmill.gym.log.LogWork
 import works.windmill.gym.log.Logs
 import works.windmill.gym.log.WeightLimits
+import works.windmill.gym.nottaken.NotTaken
+import works.windmill.gym.nottaken.NotTakenWork
 import works.windmill.gym.routines.Kept
 import works.windmill.gym.routines.MovementChange
 import works.windmill.gym.routines.Program
@@ -43,6 +45,7 @@ class GymKeeper(
     private val work = ProgramWork(this, scope)
     private val workoutWork = WorkoutWork(workouts, scope)
     private val logWork = LogWork(LogKeeper(newest, weightLimits), scope)
+    private val notTakenWork = NotTakenWork(NotTakenKeeper(newest), scope)
     private val coach = CoachKeeper(coachStore, newest, workoutRules::now)
     private val coachWork = CoachWork(coach, scope)
 
@@ -56,6 +59,7 @@ class GymKeeper(
                 workouts,
                 Logs(newest.log, logWork),
                 coach.talks?.let { Coach(it, coachWork) },
+                NotTaken(now.notTaken.workouts, now.notTaken::trouble, notTakenWork),
                 now.refused,
                 closeRefused = { closeRefused(now) },
             )

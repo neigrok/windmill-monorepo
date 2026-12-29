@@ -27,6 +27,14 @@ impl<S> Held<S> {
     pub fn into_shown(self) -> S {
         self.shown
     }
+
+    // What else is shown of the same person's.
+    pub fn with_shown(self, shown: impl FnOnce(S) -> S) -> Held<S> {
+        Held {
+            shown: shown(self.shown),
+            ..self
+        }
+    }
 }
 
 // Why an act drafted nothing.

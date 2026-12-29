@@ -71,6 +71,8 @@ class RowWords(
     val second: String? = null,
     val meta: String? = null,
     val shortened: Boolean = false,
+    // Whether the second line stands whole under a title that is cut, as numbers have to.
+    val secondWhole: Boolean = false,
     val marked: IntRange? = null,
 )
 
@@ -146,7 +148,7 @@ fun ListRow(
 private fun Words(words: RowWords, voice: RowVoice) {
     Column {
         Title(words, voice)
-        words.second?.let { Second(it, words.shortened, words.marked) }
+        words.second?.let { Second(it, words.shortened && !words.secondWhole, words.marked) }
     }
 }
 

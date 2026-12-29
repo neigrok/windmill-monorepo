@@ -176,8 +176,54 @@ impl TypedRoutine {
 
 // Each act is done on the gym it was asked from, and goes to nobody else's.
 impl Device {
-    // The gym as it stands, or none where it could not be read. Where the workout or the log alone could not be, that is told beside the rest.
+    // The gym as it stands, or none where it could not be read.
     pub fn gym_picture(&self) -> (Option<Held<GymPicture>>, Turn) {
+        let (gym, turn) = self.read_gym();
+        let Some(gym) = gym else {
+            return (None, turn);
+        };
+
+        let (gym, sent) = self.with_not_taken_sent(gym);
+        let turn = turn.followed_by(sent);
+        let Some(gym) = gym else {
+            return (None, turn);
+        };
+
+        let (gym, told) = self.with_unsent_sets(gym);
+        (Some(gym), turn.followed_by(told))
+    }
+
+    // What goes again by itself goes as it is first seen here, before a person is told of it: one after the other, each in a write that lets go of its refusal. Only a start that was refused goes so, and it goes as an import, so one that is refused again waits for the person.
+    fn with_not_taken_sent(&self, gym: Held<GymPicture>) -> (Option<Held<GymPicture>>, Turn) {
+        let going = gym.shown().not_taken().count_going_by_themselves();
+        if going == 0 {
+            return (Some(gym), Turn::default());
+        }
+
+        let sent = (0..going).fold(Turn::default(), |turn, _| {
+            turn.followed_by(self.send_not_taken(&gym).turn().clone())
+        });
+        let (gym, read) = self.read_gym();
+        (gym, sent.followed_by(read))
+    }
+
+    // Only a workout that is under way has sets to mark, and a gym that nobody can say this of is shown all the same.
+    fn with_unsent_sets(&self, gym: Held<GymPicture>) -> (Held<GymPicture>, Turn) {
+        let Ok(Some(_)) = gym.shown().workout() else {
+            return (gym, Turn::default());
+        };
+
+        let call = CallName::new("gym.unsent_sets");
+        let (unsent, turn) =
+            self.gym.read(call, |gym| Ok(gym.unsent_workouts(&self.app_version)?.ok()));
+        match unsent {
+            Some(unsent) => (gym.with_shown(|picture| picture.with_unsent(unsent)), turn),
+            None => (gym, turn),
+        }
+    }
+
+    // Where the workout or the log alone could not be read, that is told beside the rest.
+    fn read_gym(&self) -> (Option<Held<GymPicture>>, Turn) {
         let call = CallName::new("gym.picture");
         let now = EpochMillis::new(self.clock.now().wall());
         let (gym, turn) = self.gym.read(call, |gym| Ok(gym.picture(now)?.into_parts().0.ok()));

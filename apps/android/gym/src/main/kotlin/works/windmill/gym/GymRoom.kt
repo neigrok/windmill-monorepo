@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.bars.Tab
+import works.windmill.design.bars.TabBadge
 import works.windmill.design.bars.TabBar
 import works.windmill.design.bars.TabRail
 import works.windmill.design.bars.TopBar
@@ -81,6 +82,15 @@ import works.windmill.gym.log.OverTheLog
 import works.windmill.gym.log.WeighInButton
 import works.windmill.gym.log.logDates
 import works.windmill.gym.log.readLog
+import works.windmill.gym.nottaken.FixWorkoutPage
+import works.windmill.gym.nottaken.NotTaken
+import works.windmill.gym.nottaken.NotTakenAnswers
+import works.windmill.gym.nottaken.NotTakenList
+import works.windmill.gym.nottaken.NotTakenPages
+import works.windmill.gym.nottaken.NotTakenPickerPage
+import works.windmill.gym.nottaken.NotTakenPlace
+import works.windmill.gym.nottaken.NotTakenWorkoutPage
+import works.windmill.gym.nottaken.notTakenRows
 import works.windmill.gym.routines.DeletionQuestion
 import works.windmill.gym.routines.EditorActs
 import works.windmill.gym.routines.MovementForm
@@ -117,6 +127,7 @@ class Gym(
     val workouts: Workouts? = null,
     val logs: Logs? = null,
     val coach: Coach? = null,
+    val notTaken: NotTaken? = null,
     val refused: RefusedChange? = null,
     val closeRefused: suspend () -> Boolean = { true },
 )
@@ -132,7 +143,8 @@ private enum class GymTab(@StringRes val title: Int, @DrawableRes val symbol: In
 }
 
 private enum class GymPage {
-    Tabs, LogWorkout, Bodyweight, Record, LogForm, Routine, Editor, Picker, Form, Rack, Sets, NextMovement, WorkoutForm, Receipt,
+    Tabs, LogWorkout, Bodyweight, Record, LogForm, NotTakenList, NotTakenWorkout, FixWorkout, NotTakenPicker, Routine, Editor, Picker,
+    Form, Rack, Sets, NextMovement, WorkoutForm, Receipt,
     CoachOverWorkout, CoachHistory, CoachReview, CoachNotes, CoachNote, CoachPhoto,
 }
 
@@ -158,6 +170,7 @@ fun GymRoom(
     val choose = { tab: GymTab -> kept = tab.ordinal }
     val workoutPages = rememberSaveable(saver = WorkoutPages.Saver) { WorkoutPages() }
     val logPages = rememberSaveable(saver = LogPages.Saver) { LogPages() }
+    val notTakenPages = rememberSaveable(saver = NotTakenPages.Saver) { NotTakenPages() }
     val logScroll = rememberLazyListState()
     val coachPages = rememberSaveable(saver = CoachPages.Saver) { CoachPages() }
 
@@ -211,6 +224,7 @@ fun GymRoom(
             GymWay.Routines -> {
                 choose(GymTab.Routines)
                 while (logPages.isAnyOpen) logPages.goBack()
+                while (notTakenPages.isAnyOpen) notTakenPages.goBack()
             }
             null -> return@LaunchedEffect
         }
@@ -225,6 +239,13 @@ fun GymRoom(
         LogPlace(read, gym.logs.work, logPages, gym.program, gym.work, workouts.work.store, workouts.open != null, snackbar)
     }
     log?.let { LogAnswers(it, snacks) }
+
+    val notTaken = if (workouts == null || gym.notTaken == null) {
+        null
+    } else {
+        NotTakenPlace(gym.notTaken, notTakenPages, gym.program, gym.work.store, workouts.work.store, snackbar)
+    }
+    notTaken?.let { NotTakenAnswers(it, snacks) }
 
     // A routine that Coach made opens over the room, for which a workout steps aside. None opens over one that is being edited.
     val leaveCoach = {
@@ -277,6 +298,10 @@ fun GymRoom(
             GymPage.Bodyweight.takeIf { log?.open?.isBodyweight == true },
             GymPage.Record.takeIf { log?.open?.record != null },
             GymPage.LogForm.takeIf { log?.open?.form != null },
+            GymPage.NotTakenList.takeIf { notTaken?.open?.isList == true },
+            GymPage.NotTakenWorkout.takeIf { notTaken?.open?.workout != null },
+            GymPage.FixWorkout.takeIf { notTaken?.open?.fix != null },
+            GymPage.NotTakenPicker.takeIf { notTaken?.open?.fix?.picking != null },
             GymPage.Routine.takeIf { open.routine != null },
             GymPage.Editor.takeIf { open.draft != null },
             GymPage.Picker.takeIf { open.isPicking },
@@ -297,6 +322,7 @@ fun GymRoom(
                 open.isPicking -> pages.closePicker()
                 open.draft != null -> pages.closeEditor()
                 open.routine != null -> pages.closeAll()
+                notTakenPages.isAnyOpen -> notTakenPages.goBack()
                 logPages.isAnyOpen -> logPages.goBack()
             }
         },
@@ -314,6 +340,7 @@ fun GymRoom(
                 foot = { if (it == GymTab.Coach) coach?.let { coach -> CoachFoot(coach, talk) } },
                 coachActs = { coach?.let { CoachBarActs(it) } },
                 button = { if (it == GymTab.Log) log?.let { log -> WeighInButton(log, logScroll) } },
+                countInLog = notTaken?.notTaken?.workouts?.size ?: 0,
                 underWay = place?.takeIf { it.isUnderWay }?.let { { UnderWayBar(it.workouts, onOpen = it::show) } },
             ) { tab ->
                 when (tab) {
@@ -325,7 +352,7 @@ fun GymRoom(
                             onStart = start,
                             above = coach?.let { proposalRows(it, isInSight = chosen == tab) }.orEmpty(),
                         )
-                    GymTab.Log -> log?.let { LogTab(it, logScroll) }
+                    GymTab.Log -> log?.let { LogTab(it, logScroll, above = notTaken?.let { notTakenRows(it) }.orEmpty()) }
                     GymTab.Coach -> coach?.let { CoachTab(it, talk) }
                 }
             }
@@ -334,6 +361,11 @@ fun GymRoom(
             GymPage.Bodyweight -> log?.let { LogBodyweightPage(it) }
             GymPage.Record -> log?.let { LogRecordPage(it) }
             GymPage.LogForm -> log?.let { LogFormPage(it) }
+
+            GymPage.NotTakenList -> notTaken?.let { NotTakenList(it) }
+            GymPage.NotTakenWorkout -> notTaken?.let { NotTakenWorkoutPage(it) }
+            GymPage.FixWorkout -> notTaken?.let { FixWorkoutPage(it) }
+            GymPage.NotTakenPicker -> notTaken?.let { NotTakenPickerPage(it) }
 
             GymPage.Routine -> whileOpen(open.routine)?.let { id ->
                 val kept = gym.program.routines.find { it.id == id }
@@ -486,10 +518,12 @@ private fun Tabs(
     foot: @Composable (GymTab) -> Unit = {},
     coachActs: @Composable RowScope.() -> Unit = {},
     button: @Composable (GymTab) -> Unit = {},
+    countInLog: Int = 0,
     underWay: (@Composable () -> Unit)? = null,
     content: @Composable (GymTab) -> Unit = {},
 ) {
-    val named = tabs.map { Tab(stringResource(it.title), it.symbol, it.filledSymbol) }
+    val waiting = if (countInLog == 0) null else TabBadge(countInLog, counted(R.plurals.need_you, countInLog))
+    val named = tabs.map { Tab(stringResource(it.title), it.symbol, it.filledSymbol, waiting.takeIf { _ -> it == GymTab.Log }) }
     val wide = wideWindow
 
     Row {

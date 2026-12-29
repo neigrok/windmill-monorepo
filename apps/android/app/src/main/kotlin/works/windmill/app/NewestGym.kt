@@ -9,6 +9,10 @@ import kotlinx.coroutines.sync.withLock
 import works.windmill.gym.RefusedChange
 import works.windmill.gym.log.History
 import works.windmill.gym.log.Log
+import works.windmill.gym.nottaken.NotTakenAct
+import works.windmill.gym.nottaken.NotTakenWorkout
+import works.windmill.gym.nottaken.WhyNotTaken
+import works.windmill.gym.nottaken.WorkoutDraft
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.MovementChange
 import works.windmill.gym.routines.PlanLine
@@ -37,6 +41,8 @@ interface GymMoment {
     val program: Program
     val workout: WorkoutMoment
     val log: LogMoment
+
+    val notTaken: NotTakenMoment
 
     // The one that was trained last, or the first there is. None without a routine.
     val routineAtHand: Routine?
@@ -95,6 +101,16 @@ interface LogMoment : Log {
     suspend fun weigh(day: LocalDate, kg: Double): GymEnd<WorkoutRefusal>
 
     suspend fun deleteWeighIn(day: LocalDate): GymEnd<WorkoutRefusal>
+}
+
+// The workouts in it that the account has not taken.
+interface NotTakenMoment {
+    val workouts: List<NotTakenWorkout>
+
+    // What the account would refuse one for once it is mended so, none where the phone sees nothing.
+    fun trouble(draft: WorkoutDraft): WhyNotTaken?
+
+    suspend fun perform(workout: String, act: NotTakenAct): GymEnd<WorkoutRefusal>
 }
 
 // What shows of the gym outside the app: a notification, a tile, a shortcut.
