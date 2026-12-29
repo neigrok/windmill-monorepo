@@ -1,6 +1,6 @@
 use sync_core::id::ScopeRef;
 use sync_core::json::Json;
-use sync_replica::model::intent::RecordDelta;
+use sync_replica::model::intent::{Cmd, RecordDelta};
 use sync_replica::model::notice::{Notice, NoticeContent, ReadNotice};
 use sync_replica::model::references::{RecordName, Reference};
 use sync_replica::queries::notices::NoticesQuery;
@@ -37,6 +37,38 @@ impl RefusedRecord {
     }
 }
 
+// What a refused change asked the account to do by a rule of its own, and with what.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RefusedCall {
+    name: Box<str>,
+    args: Json,
+}
+
+impl RefusedCall {
+    fn new(command: &Cmd) -> RefusedCall {
+        RefusedCall {
+            name: command.name().into(),
+            args: command.to_json().get("args").cloned().unwrap_or(Json::Null),
+        }
+    }
+
+    // The one the change made, and then those of what hung on it, in the order they came to.
+    fn all_of(content: &NoticeContent) -> Vec<RefusedCall> {
+        let own = content.cmd().map(RefusedCall::new);
+        let hanging = content.dependents().iter().flat_map(RefusedCall::all_of);
+
+        own.into_iter().chain(hanging).collect()
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn args(&self) -> &Json {
+        &self.args
+    }
+}
+
 // A change the account did not take. It stands in no record any more, and nowhere but here.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Refusal {
@@ -46,6 +78,7 @@ pub struct Refusal {
     detail: Option<Json>,
     subject: Option<RecordName>,
     records: Vec<RefusedRecord>,
+    calls: Vec<RefusedCall>,
 }
 
 impl Refusal {
@@ -57,6 +90,7 @@ impl Refusal {
         let written = content.deltas().first().map(RecordDelta::name);
         let called = content.cmd().and_then(|cmd| cmd.touched().first()).map(Reference::name);
         let records = contents.iter().flat_map(|content| RefusedRecord::all_of(content, scope));
+        let calls = contents.iter().flat_map(|content| RefusedCall::all_of(content));
 
         Some(Refusal {
             read: notice.as_read(),
@@ -65,6 +99,7 @@ impl Refusal {
             detail: notice.detail().cloned(),
             subject: written.or(called).cloned(),
             records: records.collect(),
+            calls: calls.collect(),
         })
     }
 
@@ -94,6 +129,10 @@ impl Refusal {
 
     pub fn records(&self) -> &[RefusedRecord] {
         &self.records
+    }
+
+    pub fn calls(&self) -> &[RefusedCall] {
+        &self.calls
     }
 }
 

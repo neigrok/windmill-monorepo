@@ -12,8 +12,10 @@ use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
 use crate::catalogue::{Catalogue, FormerNames};
-use crate::errors::{ReadError, Unreadable};
+use crate::errors::{ReadError, Refused, Unreadable};
 use crate::history::logbook::Logbook;
+use crate::not_taken::fix::WorkoutFix;
+use crate::not_taken::workouts::{NotTakenWorkout, NotTakenWorkouts, WhyNotTaken};
 use crate::records::{GymScope, HeldGym};
 use crate::refused_change::RefusedChange;
 use crate::routines::{ListedRoutine, Program};
@@ -28,6 +30,7 @@ pub struct GymPicture {
     workout: Result<Option<OpenWorkout>, Unreadable>,
     logbook: Result<Logbook, Unreadable>,
     refused: Option<RefusedChange>,
+    not_taken: NotTakenWorkouts,
     is_whole: bool,
 }
 
@@ -45,7 +48,7 @@ impl GymPicture {
         let refusals = Refusals::read(store, GymScope::PRODUCT)?;
         let refused = RefusedChange::newest(&refusals, &Discards::read(store)?, &catalogue);
 
-        let (workout, logbook) = match HeldLog::shown(&gym, now) {
+        let (workout, logbook, not_taken) = match HeldLog::shown(&gym, now) {
             Ok(log) => {
                 let workouts: Arc<[NotedWorkout]> = log.workouts().into();
                 // Until the whole log is here nobody can say which time was the last.
@@ -55,9 +58,15 @@ impl GymPicture {
                 };
                 let open = OpenWorkout::read(store, &gym, &log, beside, &catalogue);
                 let logbook = Logbook::shown(gym.drawn(), workouts, now, is_whole);
-                (ReadError::answered(open)?, logbook)
+                let not_taken = NotTakenWorkouts::read(store, &gym, &log, &catalogue)?;
+                (ReadError::answered(open)?, logbook, not_taken)
             }
-            Err(unreadable) => (Err(unreadable), Err(unreadable)),
+            // Beside a log that nobody can read, nobody can say what of it is missing.
+            Err(unreadable) => (
+                Err(unreadable),
+                Err(unreadable),
+                NotTakenWorkouts::default(),
+            ),
         };
 
         Ok(GymPicture {
@@ -65,6 +74,7 @@ impl GymPicture {
             workout,
             logbook,
             refused,
+            not_taken,
             is_whole,
         })
     }
@@ -82,6 +92,26 @@ impl GymPicture {
     // What the account did not take, and nobody has closed.
     pub fn refused(&self) -> Option<&RefusedChange> {
         self.refused.as_ref()
+    }
+
+    // The workouts the account has not taken, which stand nowhere but here.
+    pub fn not_taken(&self) -> &NotTakenWorkouts {
+        &self.not_taken
+    }
+
+    // What a workout that was not taken would be refused for once it is mended so, none where the phone sees nothing.
+    pub fn trouble(
+        &self,
+        not_taken: &NotTakenWorkout,
+        fix: &WorkoutFix,
+    ) -> Result<Option<WhyNotTaken>, Refused> {
+        let catalogue = self.program.catalogue();
+        let mended = fix.applied_to(not_taken, catalogue)?;
+        let Ok(logbook) = &self.logbook else {
+            return Ok(None);
+        };
+
+        Ok(mended.trouble(logbook.workouts(), logbook.now(), catalogue))
     }
 
     pub fn program(&self) -> &Program {

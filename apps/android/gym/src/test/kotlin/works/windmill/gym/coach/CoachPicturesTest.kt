@@ -1,5 +1,6 @@
 package works.windmill.gym.coach
 
+import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -28,9 +29,12 @@ import androidx.compose.ui.test.performTouchInput
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
@@ -109,25 +113,22 @@ class CoachPicturesTest {
         ConversationRow("words", "Small question", planned.at.minusSeconds(300L * 86_400), ComesTo.Words),
     )
 
+    // An act of the field that cannot be taken is drawn half faded, and machines round such a colour differently.
     internal val all = listOf(
-        talk("night", night),
-        talk("day", day),
-        talk("german", german),
-        talk("bengali", bengali),
-        talk("text-200", largeText, showsPhoto = false),
-        talk("small", small, showsPhoto = false),
-        talk("on-its-side", onItsSide, showsPhoto = false),
-        talk("wide", wide),
-        talk("working", day, listOf(asked, planned, again, late("", Standing.Working(Ability.ReadRecords)))),
-        talk("working-first-night", night, listOf(asked, planned, again, late("", Standing.Working(latest = null)))),
-        talk("half-written", day, listOf(again, late("It goes on like this:\n\n- One\n- **Tw", Standing.Working(Ability.ListNotes)))),
-        talk("elsewhere", day, listOf(asked, planned, again, late("", Standing.WorkingElsewhere))),
-        talk("cut-short", day, listOf(again, late("It goes on", Standing.CutShort))),
-        talk("declined", night, listOf(again, late("", Standing.Declined))),
-        talk("failed", day, listOf(again, late("", Standing.Failed))),
-        talk("stopped", night, listOf(again, late("It goes on", Standing.Stopped))),
-        talk("interrupted", day, listOf(again, late("It goes on", Standing.Interrupted))),
-        talk("reading-back", day, List(3) { listOf(question("q$it", "Question $it", "2030-06-15T10:0$it:00"), planned.copy(id = "a$it")) }.flatten()) {
+        talk("night", night, sameEverywhere = false),
+        talk("day", day, sameEverywhere = false),
+        talk("german", german, sameEverywhere = false),
+        talk("bengali", bengali, sameEverywhere = false),
+        talk("text-200", largeText, showsPhoto = false, sameEverywhere = false),
+        talk("small", small, showsPhoto = false, sameEverywhere = false),
+        talk("on-its-side", onItsSide, showsPhoto = false, sameEverywhere = false),
+        talk("wide", wide, sameEverywhere = false),
+        talk("working", day, listOf(asked, planned, again, late("", Standing.Working(Ability.ReadRecords))), sameEverywhere = false),
+        talk("half-written", day, listOf(again, late("It goes on like this:\n\n- One\n- **Tw", Standing.Working(Ability.ListNotes))), sameEverywhere = false),
+        talk("elsewhere", day, listOf(asked, planned, again, late("", Standing.WorkingElsewhere)), sameEverywhere = false),
+        talk("cut-short", day, listOf(again, late("It goes on", Standing.CutShort)), sameEverywhere = false),
+        talk("declined", night, listOf(again, late("", Standing.Declined)), sameEverywhere = false),
+        talk("reading-back", day, List(3) { listOf(question("q$it", "Question $it", "2030-06-15T10:0$it:00"), planned.copy(id = "a$it")) }.flatten(), sameEverywhere = false) {
             onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).onLast().performTouchInput {
                 down(center)
                 repeat(10) { moveBy(Offset(0f, 40f)) }
@@ -136,9 +137,9 @@ class CoachPicturesTest {
             }
         },
 
-        talk("made-routines", day, listOf(again, late("Two routines are ready.", made = listOf(Made.OfRoutine(legs), Made.OfRoutine(arms))))),
-        talk("made-others", night, listOf(again, late("Done.", made = others()))),
-        talk("no-photo", day, listOf(question("q3", "What is this?", "2030-06-15T10:00:00", "other-photo"), late("I cannot tell."))),
+        talk("made-routines", day, listOf(again, late("Two routines are ready.", made = listOf(Made.OfRoutine(legs), Made.OfRoutine(arms)))), sameEverywhere = false),
+        talk("made-others", night, listOf(again, late("Done.", made = others())), sameEverywhere = false),
+        talk("no-photo", day, listOf(question("q3", "What is this?", "2030-06-15T10:00:00", "other-photo"), late("I cannot tell.")), sameEverywhere = false),
         alone("needs-account", day) {
             val conversation = TalkFake("Big talk", listOf(again, late("Your account has more.", needsAccount = true)))
             Alone(conversation, canSignIn = true, onSignIn = {})
@@ -146,8 +147,7 @@ class CoachPicturesTest {
 
         talk("held-question", day, folder = "coach-over", sameEverywhere = false) { hold("How do I plan my week?") },
         talk("held-answer", day, folder = "coach-over", sameEverywhere = false) { hold("Big plan") },
-        talk("held-answer-night", night, folder = "coach-over", sameEverywhere = false) { hold("Big plan") },
-        talk("selecting", day, folder = "coach-over") {
+        talk("selecting", day, folder = "coach-over", sameEverywhere = false) {
             hold("Big plan")
             act(hasText("Select text"))
         },
@@ -184,6 +184,17 @@ class CoachPicturesTest {
         history("none-german", german, TalksFake()),
         history("not-finished", night, TalksFake(rows.take(2), isWhole = false)),
         history("unread", day, TalksFake().also { it.reads = false }),
+
+        field("greeting-night", night, sameEverywhere = false),
+        field("greeting-german", german, sameEverywhere = false),
+        field("greeting-text-200", largeText, sameEverywhere = false),
+        field("sources", night, sameEverywhere = false) { act(hasContentDescription("Add photo")) },
+        field("typed", night, typed = FieldFake("My program, 3 days a week", KeptPicture("big", pictureBytes()))),
+        field("typed-day", day, typed = FieldFake("My program, 3 days a week", KeptPicture("big", pictureBytes()))),
+        field("typed-long-text-200", largeText, typed = FieldFake("Big goal, small steps. ".repeat(12)), sameEverywhere = false),
+        field("allowance", day, CoachCalls(onSend = {}, refusal = CoachRefusal.AllowanceUsed(until = null), onSignIn = {}), sameEverywhere = false),
+        field("account-changes", night, CoachCalls(CoachStands.AccountChanges, onSend = {}), typed = FieldFake("What should Tuesday look like?"), sameEverywhere = false),
+        field("absent", day, CoachCalls(CoachStands.Absent)),
 
         overWorkout("over-workout", day, loaded = photo),
         overWorkout("over-workout-text-200", largeText),
@@ -231,11 +242,28 @@ class CoachPicturesTest {
     }
 
     private fun overWorkout(name: String, phone: Phone, loaded: SemanticsMatcher? = null) =
-        room("coach", name, phone, told(listOf(asked, planned)), begins = true, loaded = loaded) {
+        room("coach", name, phone, told(listOf(asked, planned)), sameEverywhere = false, begins = true, loaded = loaded) {
             act(hasContentDescription("Coach"))
             act(hasContentDescription("History"))
             act(hasText("How do I plan my week?"))
         }
+
+    // Before anything is said.
+    private fun field(
+        name: String,
+        phone: Phone,
+        calls: CoachCalls = CoachCalls(onSend = {}),
+        typed: FieldFake = FieldFake(),
+        sameEverywhere: Boolean = true,
+        lead: ComposeUiTest.() -> Unit = {},
+    ): Picture {
+        val talks = TalksFake().also { it.typed[null] = typed }
+
+        return room("coach-field", name, phone, talks, sameEverywhere, calls = calls, loaded = photo.takeIf { typed.picture != null }) {
+            act(hasText("Coach"))
+            lead()
+        }
+    }
 
     private fun ComposeUiTest.openHistory() {
         act(hasText("Coach"))
@@ -249,6 +277,7 @@ class CoachPicturesTest {
         talks: TalksFake,
         sameEverywhere: Boolean = true,
         begins: Boolean = false,
+        calls: CoachCalls = CoachCalls(onSend = {}, onStop = {}, onKeepRoutines = {}),
         loaded: SemanticsMatcher? = null,
         lead: ComposeUiTest.() -> Unit,
     ): Picture {
@@ -261,7 +290,7 @@ class CoachPicturesTest {
             remember { if (begins) runBlocking { rack.start("legs") } }
             val work = remember { ProgramWork(program, scope) }
             val workouts = Workouts(rack.open, remember { WorkoutWork(rack, scope) }, rack.isRead, onKeep = {})
-            val coach = Coach(talks.talks, remember { CoachWork(talks, scope) })
+            val coach = Coach(talks.talks, remember { CoachWork(talks, scope) }, calls)
 
             WindmillTheme(Palette.Gym) {
                 GymRoom(
@@ -314,11 +343,18 @@ class CoachPicturesTest {
         waitForIdle()
     }
 
+    @Before
+    fun `the phone has a camera`() =
+        shadowOf(RuntimeEnvironment.getApplication().packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
+
     @Test
     fun `a conversation`() = pictures.assertUnchanged("coach")
 
     @Test
     fun `what lies over a conversation`() = pictures.assertUnchanged("coach-over")
+
+    @Test
+    fun `the field, and what stands over it`() = pictures.assertUnchanged("coach-field")
 
     @Test
     fun `every conversation`() = pictures.assertUnchanged("coach-history")

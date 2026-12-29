@@ -69,6 +69,8 @@ class AccountKeeper(
     private val shown: Shown,
     val stores: BrokenStores,
     private val tell: (AppEvent) -> Unit,
+    // It is known whose the phone is, and nothing of the account is under way.
+    private val rested: () -> Unit,
     private val scope: CoroutineScope,
 ) {
     private val lane = phone.Lane()
@@ -270,6 +272,7 @@ class AccountKeeper(
         is AccountProgress.Rests -> {
             if (isSigningIn) tell(AppEvent.AuthSignedIn(SignInOutcome.OK))
             isSigningIn = false
+            rested()
         }
         is AccountProgress.Shut, is AccountProgress.Failed -> {
             if (leaving != null) {

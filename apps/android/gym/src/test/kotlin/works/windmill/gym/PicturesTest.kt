@@ -278,6 +278,6 @@ class PicturesTest {
     fun `every picture of the gym is taken and none is left over`() {
         val ofCoach = CoachPicturesTest().all + ProposalPicturesTest().all + NotesPicturesTest().all
 
-        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + ofCoach).assertComplete(heaviest = 7_250_000)
+        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + ofCoach).assertComplete(heaviest = 7_500_000)
     }
 }

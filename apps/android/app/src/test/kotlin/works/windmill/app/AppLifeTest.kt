@@ -17,6 +17,7 @@ import org.junit.rules.Timeout
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.SignInKeeper
+import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.events.EventKeeper
 import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.ServicesOnLoopback
@@ -85,9 +86,10 @@ class AppLifeTest {
         private val vault = SessionVault({ File(folder.root, "sessions") }, seal) { throw AssertionError(it.word) }
         private val build = AppBuild(version = "1.0.0", build = "1", release = "android-1.0.0-1", environment = "development")
         val events = EventKeeper(phone, server, vault, build, scope)
-        private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), { }, scope)
+        val aiAnswers = AiAnswersKeeper(phone, phone.Lane(), server, vault, { }, scope)
+        private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), { }, { }, scope)
         val signIn = SignInKeeper(AccountDoors(server) { }, account, UpdateKeeper(phone, NoTraining(), { }, scope), ArrivalKeeper(phone, { }, scope), { }, scope)
-        val life = AppLife(stores, account, signIn, events, scope)
+        val life = AppLife(stores, account, signIn, aiAnswers, events, scope)
     }
 
     // A session of somebody who has left, which its server is still to end.
@@ -169,6 +171,17 @@ class AppLifeTest {
         app.life.networkIsBack()
         assertEquals(false, app.signIn.isOffline)
         until { "/v1/auth/logout" in app.server.asked }
+    }
+
+    @Test
+    fun `the answers about AI services are read as the network comes back, once it is known who is there`() = played { app ->
+        app.life.networkIsBack()
+        delay(500)
+        assertEquals(null, app.aiAnswers.answers)
+
+        app.seal.isThere.countDown()
+        app.life.start()
+        until { app.aiAnswers.answers != null }
     }
 
     @Test

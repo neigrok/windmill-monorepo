@@ -26,6 +26,7 @@ import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
 import works.windmill.gym.coach.Ability
 import works.windmill.gym.coach.Coach
+import works.windmill.gym.coach.AskedPicture
 import works.windmill.gym.coach.CoachWork
 import works.windmill.gym.coach.ComesTo
 import works.windmill.gym.coach.Conversation
@@ -43,6 +44,7 @@ import works.windmill.gym.coach.Standing
 import works.windmill.gym.coach.TalkStore
 import works.windmill.gym.coach.Talks
 import works.windmill.gym.coach.Verdict
+import works.windmill.gym.coach.field.QuestionField
 
 // The gym with Coach in it, and there one conversation of two hundred messages, which its History opens. What the cable
 // asks for while it is open: one more answer that arrives word by word, as `arrives`.
@@ -120,6 +122,19 @@ class CoachActivity : ComponentActivity() {
         override suspend fun deleteNote(note: String) = Ended.NotWritten
 
         override fun length(note: String) = NoteLength(note.length, most = 500, fits = true)
+
+        override suspend fun question(conversation: String?) = object : QuestionField {
+            override val text = ""
+            override val picture = null
+
+            override suspend fun keep(text: String, picture: AskedPicture?) = true
+        }
+
+        override val questionBytes = 8_000
+
+        override suspend fun offersSetup() = false
+
+        override suspend fun keepSetupAnswered() = Unit
 
         override suspend fun readAgain() = Unit
     }

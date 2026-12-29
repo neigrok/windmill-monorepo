@@ -77,8 +77,12 @@ word of the library's own list or a number (`device_android/src/events.rs`), so 
 | `client_update_required` | trigger; state, with status 426; action: update, keep; outcome: failed | the page about a newer app |
 | `first_run_screen_viewed` | screen | a screen of the account is shown |
 | `first_run_choice` | screen; action | something is chosen there |
-| `api_request_failed` | method, route, operation, failure_kind, status, duration_ms | a door of the account did not do what was asked |
+| `api_request_failed` | method, route, operation, failure_kind, status, duration_ms | a door of the account did not do what was asked, the one for the answers about AI included |
 | `client_error` | operation, failure_kind | the phone could not keep what an account needs |
+| `ai_consent_shown` | feature: coach, talk, echoes | a question about an AI service is shown |
+| `ai_consent_answered` | feature; answer: turn_on, not_now, dismissed, leave_off | something is chosen in it, whether or not it could be kept |
+| `ai_consent_changed` | feature; to: on, off; where: ask, settings | a feature was turned on or off, and the phone has kept it |
+| `ai_consent_dropped` | feature | an answer that waited for one account was let go as another signed in |
 
 **Signed out and signed in are never joined.** `privacy.html` says so for Android, so this differs from the iPhone, which has
 one id for both. Events made signed out go under one random id and without a credential. Those of a person go under another,

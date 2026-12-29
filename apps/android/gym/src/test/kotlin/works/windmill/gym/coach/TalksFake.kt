@@ -12,6 +12,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import works.windmill.gym.coach.field.QuestionField
 
 class TalkFake(
     override val title: String?,
@@ -161,6 +162,21 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
 
     override fun length(note: String) = NoteLength(note.length, most = 100, fits = note.length <= 100)
 
+    // The fields by their conversation, and all that was kept in them, in turn.
+    val typed = mutableMapOf<String?, FieldFake>()
+
+    override suspend fun question(conversation: String?): QuestionField? = typed.getOrPut(conversation, ::FieldFake).takeIf { reads }
+
+    override val questionBytes = 40
+
+    var offersSetup = false
+
+    override suspend fun offersSetup() = offersSetup
+
+    override suspend fun keepSetupAnswered() {
+        offersSetup = false
+    }
+
     override suspend fun readAgain() {
         reads = true
     }
@@ -191,6 +207,26 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
         override suspend fun notes(): Notes? = NotesFake(written, isWhole).takeIf { reads }
 
         override suspend fun sentPicture(id: String): SentPicture = pictures[id]?.let(SentPicture::Here) ?: SentPicture.Elsewhere
+    }
+}
+
+class FieldFake(override var text: String = "", override var picture: KeptPicture? = null) : QuestionField {
+    var writes = true
+    val slowly = Mutex()
+    val writings = mutableListOf<String>()
+
+    override suspend fun keep(text: String, picture: AskedPicture?): Boolean {
+        slowly.withLock {}
+        if (!writes) return false
+
+        this.text = text
+        this.picture = when (picture) {
+            null -> null
+            is AskedPicture.Kept -> this.picture?.also { check(it.id == picture.id) }
+            is AskedPicture.Chosen -> KeptPicture(picture.id, picture.original)
+        }
+        writings += listOfNotNull(text, picture?.let { "${it::class.simpleName} ${it.id}" }).joinToString(" + ")
+        return true
     }
 }
 

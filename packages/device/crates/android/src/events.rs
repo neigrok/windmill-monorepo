@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use device_account::event_queue::{Event, EventBatch, EventSeat, EventSource, EventValue};
 
+use crate::ai_answers::{AiChoiceIn, AiFeatureIo};
 use crate::device::Device;
 use crate::sync::LaneIo;
 use crate::turn::TurnOut;
@@ -124,6 +125,29 @@ pub enum AppEvent {
     ClientError {
         operation: ClientOperation,
     },
+    AiConsentShown {
+        feature: AiFeatureIo,
+    },
+    AiConsentAnswered {
+        feature: AiFeatureIo,
+        choice: AiChoiceIn,
+    },
+    AiConsentChanged {
+        feature: AiFeatureIo,
+        is_on: bool,
+        place: AiChangePlace,
+    },
+    // An answer that waited for somebody who is signed in no more.
+    AiConsentDropped {
+        feature: AiFeatureIo,
+    },
+}
+
+// Where a person changed whether a feature is on.
+#[derive(uniffi::Enum)]
+pub enum AiChangePlace {
+    Ask,
+    Settings,
 }
 
 #[derive(uniffi::Enum)]
@@ -197,6 +221,8 @@ pub enum ApiOperation {
     VerifyCode,
     Logout,
     Hello,
+    ReadAiAnswers,
+    WriteAiAnswer,
 }
 
 #[derive(uniffi::Enum)]
@@ -289,9 +315,9 @@ impl From<AppEvent> for Event {
                 status,
                 duration_millis,
             } => {
-                let (route, operation) = operation.words();
+                let (method, route, operation) = operation.words();
                 let mut failed = vec![
-                    label("method", "POST"),
+                    label("method", method),
                     label("route", route),
                     label("operation", operation),
                     label("failure_kind", failure.word()),
@@ -307,6 +333,35 @@ impl From<AppEvent> for Event {
                     label("failure_kind", failure),
                 ];
                 Event::new("client_error", failed)
+            }
+            AppEvent::AiConsentShown { feature } => {
+                Event::new("ai_consent_shown", vec![label("feature", feature.name())])
+            }
+            AppEvent::AiConsentAnswered { feature, choice } => Event::new(
+                "ai_consent_answered",
+                vec![
+                    label("feature", feature.name()),
+                    label("answer", choice.word()),
+                ],
+            ),
+            AppEvent::AiConsentChanged {
+                feature,
+                is_on,
+                place,
+            } => {
+                let place = match place {
+                    AiChangePlace::Ask => "ask",
+                    AiChangePlace::Settings => "settings",
+                };
+                let changed = vec![
+                    label("feature", feature.name()),
+                    label("to", if is_on { "on" } else { "off" }),
+                    label("where", place),
+                ];
+                Event::new("ai_consent_changed", changed)
+            }
+            AppEvent::AiConsentDropped { feature } => {
+                Event::new("ai_consent_dropped", vec![label("feature", feature.name())])
             }
         }
     }
@@ -369,12 +424,14 @@ impl AccountAction {
 }
 
 impl ApiOperation {
-    fn words(&self) -> (&'static str, &'static str) {
+    fn words(&self) -> (&'static str, &'static str, &'static str) {
         match self {
-            ApiOperation::RequestCode => ("/v1/auth", "auth_request_code"),
-            ApiOperation::VerifyCode => ("/v1/auth", "auth_verify_code"),
-            ApiOperation::Logout => ("/v1/auth", "auth_logout"),
-            ApiOperation::Hello => ("/v1/sync", "sync_hello"),
+            ApiOperation::RequestCode => ("POST", "/v1/auth", "auth_request_code"),
+            ApiOperation::VerifyCode => ("POST", "/v1/auth", "auth_verify_code"),
+            ApiOperation::Logout => ("POST", "/v1/auth", "auth_logout"),
+            ApiOperation::Hello => ("POST", "/v1/sync", "sync_hello"),
+            ApiOperation::ReadAiAnswers => ("GET", "/v1/me", "ai_services_read"),
+            ApiOperation::WriteAiAnswer => ("PUT", "/v1/me", "ai_services_write"),
         }
     }
 }
@@ -397,5 +454,53 @@ impl ClientOperation {
             ClientOperation::Restore => ("auth_restore", "storage"),
             ClientOperation::KeepSession => ("keychain_save", "storage"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_events_about_ai_services_say_what_the_list_of_events_says() {
+        let label = |name: &'static str, value: &'static str| (name, EventValue::Label(value));
+        let feature = AiFeatureIo::Echoes;
+
+        let shown = Event::from(AppEvent::AiConsentShown { feature });
+        let expected = Event::new("ai_consent_shown", vec![label("feature", "echoes")]);
+        assert_eq!(shown, expected);
+
+        let choice = AiChoiceIn::LeaveOff;
+        let answered = Event::from(AppEvent::AiConsentAnswered { feature, choice });
+        let said = vec![label("feature", "echoes"), label("answer", "leave_off")];
+        assert_eq!(answered, Event::new("ai_consent_answered", said));
+
+        let changed = Event::from(AppEvent::AiConsentChanged {
+            feature,
+            is_on: false,
+            place: AiChangePlace::Settings,
+        });
+        let said = vec![
+            label("feature", "echoes"),
+            label("to", "off"),
+            label("where", "settings"),
+        ];
+        assert_eq!(changed, Event::new("ai_consent_changed", said));
+
+        let failed = Event::from(AppEvent::ApiRequestFailed {
+            operation: ApiOperation::WriteAiAnswer,
+            failure: ApiFailure::Http,
+            status: Some(503),
+            duration_millis: 10,
+        });
+        let said = vec![
+            label("method", "PUT"),
+            label("route", "/v1/me"),
+            label("operation", "ai_services_write"),
+            label("failure_kind", "http"),
+            ("duration_ms", EventValue::Number(10)),
+            ("status", EventValue::Number(503)),
+        ];
+        assert_eq!(failed, Event::new("api_request_failed", said));
     }
 }

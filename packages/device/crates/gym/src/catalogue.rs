@@ -4,7 +4,7 @@ use device_kit::draft::Draft;
 use product_gym::ids::MovementId;
 use product_gym::movement::{Aliases, Movement, MovementOverride, Movements, OwnMovement, Seeds};
 use product_gym::reads::volume::{LoadsMoved, SetVolume};
-use product_gym::values::Name;
+use product_gym::values::{HeldLoad, Name};
 use product_gym::workout::LoggedSet;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_replica::model::device_row::DeviceRow;
@@ -12,7 +12,7 @@ use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
 use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::function::LentStore;
 
-use crate::errors::{ReadError, Unreadable};
+use crate::errors::{ReadError, Refused, Unreadable};
 use crate::records::{AliasList, GymScope, GymView, StoredRecord};
 
 // The names movements went by, as this phone keeps them: a search by an old name finds its movement before the account has answered the rename.
@@ -135,6 +135,21 @@ impl Catalogue {
 
     pub fn movements(&self) -> &[Movement] {
         &self.0
+    }
+
+    // Whether a set of a movement may have a load.
+    pub fn refuse_load(&self, movement: &MovementId, load: HeldLoad) -> Result<(), Refused> {
+        let load = load.in_cents();
+        if load.is_past_bound() {
+            return Err(Refused::SetLoadBound);
+        }
+
+        let movement = self.find(movement);
+        let takes_assistance = movement.is_none_or(|movement| movement.takes_assistance());
+        match load.kg() < 0.0 && !takes_assistance {
+            true => Err(Refused::SetLoadFloor),
+            false => Ok(()),
+        }
     }
 
     pub fn find(&self, id: &MovementId) -> Option<&Movement> {

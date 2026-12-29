@@ -2,14 +2,20 @@
 <resources>
     <string name="a_connected_tool">Ein verbundenes Tool</string>
     <string name="a_removal">eine Entfernung</string>
+    <string name="account_is_changing">Dein Konto wird gerade geändert</string>
     <string name="add">Hinzufügen</string>
     <string name="add_a_note">Notiz hinzufügen</string>
     <string name="add_movement">Übung hinzufügen</string>
+    <string name="add_photo">Foto hinzufügen</string>
+    <string name="add_screenshot">Screenshot hinzufügen</string>
     <string name="add_set">Satz hinzufügen</string>
     <string name="added_to_plan">Hinzugefügt</string>
     <string name="agents_read_notes">Jeder Agent, den du mit Training verbindest, kann sie auch lesen.</string>
     <string name="all_movements">Alle Übungen</string>
     <string name="all_there_is">Alle</string>
+    <string name="allowance_used">Du hast dein gesamtes KI-Kontingent aufgebraucht.</string>
+    <string name="allowance_used_sign_in">Du hast dein gesamtes KI-Kontingent aufgebraucht. Melde dich an, um fortzufahren.</string>
+    <string name="allowance_used_until">Du hast dein gesamtes KI-Kontingent aufgebraucht. Es erneuert sich am %1$s.</string>
     <string name="already_added">Bereits hinzugefügt</string>
     <string name="already_answered_not_applied">Dieser Vorschlag wurde bereits beantwortet. Nicht übernommen.</string>
     <string name="answer_cut_short">Abgebrochen. Bitte Coach, weiterzumachen.</string>
@@ -22,11 +28,13 @@
     <string name="applied_removal">Übernommen · %1$s · Routine entfernt</string>
     <string name="applied_what">Übernommen · %1$s</string>
     <string name="apply">Übernehmen</string>
+    <string name="ask_about_training">Frag etwas zu deinem Training</string>
     <string name="barbell">Langhantel</string>
     <string name="best_in_twelve_weeks">Bestwert in 12 Wochen: %1$s, aus %2$s.</string>
     <string name="bodyweight">Körpergewicht</string>
     <string name="bodyweight_alone">Körpergewicht</string>
     <string name="bodyweight_chart">Körpergewichtsdiagramm</string>
+    <string name="build_my_own">Selbst erstellen</string>
     <string name="cable">Kabelzug</string>
     <string name="cancel_deletion">Abbrechen</string>
     <string name="cannot_undo">%1$s, %2$s – das lässt sich nicht rückgängig machen.</string>
@@ -41,12 +49,19 @@
     <string name="check_load_and_reps">Prüfe Gewicht und Wiederholungen vor dem Eintragen.</string>
     <string name="check_start_and_finish">Prüfe Start- und Endzeit des Trainings.</string>
     <string name="check_target">Prüfe diese Vorgabe.</string>
+    <string name="choose_file">Datei wählen</string>
     <string name="choose_first_movement">Wähle deine erste Übung</string>
+    <string name="choose_supported_photo">Wähle ein unterstütztes Foto.</string>
     <string name="choose_today_or_earlier">Wähle heute oder einen früheren Tag.</string>
     <string name="closed_after_four_hours">Nach vier Stunden ohne Satz beendet</string>
     <string name="coach">Coach</string>
+    <string name="coach_builds">%1$s — ein Programm aus einem Screenshot oder deinen eigenen Worten.</string>
+    <string name="coach_hello">Hallo, ich bin Coach. Dabei kann ich dir helfen:</string>
     <string name="coach_is_thinking">Coach denkt nach</string>
+    <string name="coach_plans">%1$s — erzähl mir deine Ziele, und ich plane dafür.</string>
+    <string name="coach_remembers">%1$s — ich speichere wichtige Fakten, etwa eine alte Verletzung.</string>
     <string name="coach_sign_in">Anmelden</string>
+    <string name="coach_suggests">%1$s — frag mich, und ich schlage Änderungen an deinen Routinen vor.</string>
     <string name="conversation">Unterhaltung</string>
     <string name="conversation_history">Verlauf</string>
     <string name="conversation_not_deleted">Diese Unterhaltung ließ sich nicht löschen. Versuch es noch einmal.</string>
@@ -150,6 +165,7 @@
     <string name="free_workout">Freies Training</string>
     <string name="from_a_connected_tool">Von einem verbundenen Tool</string>
     <string name="from_whom">Von %1$s</string>
+    <string name="get_windmill_one">Windmill One holen</string>
     <string name="gym_not_read">Das Protokoll ließ sich von diesem Smartphone nicht lesen</string>
     <string name="gym_not_read_on_device">Das Protokoll ließ sich von diesem Gerät nicht lesen</string>
     <string name="gym_not_saved">Diese Änderung ließ sich nicht speichern. Versuch es noch einmal.</string>
@@ -160,6 +176,7 @@
     <string name="help_one_dumbbell">Gib das Gewicht der Kurzhantel ein. Das Volumen zählt eine Kurzhantel.</string>
     <string name="help_two_dumbbells">Gib das Gewicht einer Kurzhantel ein. Das Volumen zählt beide.</string>
     <string name="hide_workout">Training ausblenden</string>
+    <string name="history_needs_a_connection">Dein vollständiger Trainingsverlauf braucht eine Verbindung, um fertig zu synchronisieren.</string>
     <string name="in_the_log_still">Alles, was du dafür eingetragen hast, ist noch im Protokoll.</string>
     <string name="interrupted">Unterbrochen</string>
     <string name="jump_to_latest">Zur neuesten Nachricht</string>
@@ -172,8 +189,8 @@
     <string name="kg_on">%1$s kg · %2$s</string>
     <string name="kg_total">kg gesamt</string>
     <string name="kilograms">%1$s Kilogramm</string>
-    <string name="last_ninety_days">90 Tage</string>
     <string name="last_done">Zuletzt erledigt</string>
+    <string name="last_ninety_days">90 Tage</string>
     <string name="last_time">Zuletzt</string>
     <string name="last_time_in_a_row">zuletzt</string>
     <string name="last_time_was">Letztes Mal %1$s</string>
@@ -189,6 +206,7 @@
         <item quantity="one">Satz eintragen, %1$s Kilogramm, %2$s Wiederholung</item>
         <item quantity="other">Satz eintragen, %1$s Kilogramm, %2$s Wiederholungen</item>
     </plurals>
+    <string name="log_still_readable">Dein Protokoll kannst du weiterhin lesen.</string>
     <string name="log_today">Heute</string>
     <string name="log_yesterday">Gestern</string>
     <string name="logged_since">Du hast seit diesem Vorschlag %1$s eingetragen. Nichts wurde übernommen.</string>
@@ -233,11 +251,13 @@
     <string name="new_routine">Neue Routine</string>
     <string name="next_movement">Nächste Übung</string>
     <string name="next_time">beim nächsten Mal</string>
+    <string name="no_app_for_that">Dafür gibt es hier keine App.</string>
     <string name="no_app_opens_link">Hier öffnet keine App diesen Link.</string>
     <plurals name="no_change_in">
         <item quantity="one">Keine Änderung: %1$s Übung</item>
         <item quantity="other">Keine Änderung: %1$s Übungen</item>
     </plurals>
+    <string name="no_coach_here">In dieser Windmill-Version gibt es Coach nicht</string>
     <string name="no_conversations_yet">Noch keine Unterhaltungen</string>
     <string name="no_estimate_in_window">Keine gültige Schätzung in diesem Zeitraum.</string>
     <string name="no_finished_workouts_yet">Noch keine beendeten Trainings</string>
@@ -287,11 +307,13 @@
     <string name="past_workouts_stay">Deine bisherigen Trainings (%1$s) bleiben im Protokoll.</string>
     <string name="personal_record">Persönlicher Rekord</string>
     <string name="photo">Foto</string>
+    <string name="photo_library">Fotomediathek</string>
     <string name="photo_unavailable">Foto nicht verfügbar</string>
     <string name="pick_movement_in_app">Wähle eine Übung in der App.</string>
     <string name="place_in_order">Reihenfolge</string>
     <string name="plan_of">Plan %1$s</string>
     <string name="planned_as">Geplant %1$s</string>
+    <string name="preparing_photo">Foto wird vorbereitet</string>
     <string name="proposal">Vorschlag</string>
     <string name="proposal_already_answered">Dieser Vorschlag wurde bereits beantwortet.</string>
     <string name="proposal_applied">Übernommen</string>
@@ -303,6 +325,10 @@
     <string name="proposed_routine_change">Vorschlag für eine deiner Routinen geschrieben</string>
     <string name="proposed_routine_removal">Vorschlag geschrieben, eine Routine zu entfernen</string>
     <string name="proposed_workout_change">Änderung für dieses Training geschrieben</string>
+    <string name="question_is_kept">Deine Frage bleibt hier gespeichert.</string>
+    <string name="question_not_kept">Dein Entwurf konnte nicht gespeichert werden. Versuch es noch einmal.</string>
+    <string name="question_not_read">Dein Entwurf ließ sich nicht lesen.</string>
+    <string name="question_too_long">Um %1$s Zeichen zu lang. Die Grenze liegt bei %2$s.</string>
     <string name="read_bodyweight">Dein Körpergewicht gelesen</string>
     <string name="read_last_time">Das letzte Mal bei einer Übung gelesen</string>
     <string name="read_last_times">Das letzte Mal bei jeder Übung gelesen</string>
@@ -320,6 +346,8 @@
     </plurals>
     <string name="read_your_workouts">Deine Trainings gelesen</string>
     <string name="receipt_done">Fertig</string>
+    <string name="record_needs_a_connection">Dein vollständiges Trainingsprotokoll braucht eine Verbindung, um fertig zu synchronisieren.</string>
+    <string name="record_still_syncing">Synchronisiert noch</string>
     <string name="records">Rekorde</string>
     <string name="reject">Ablehnen</string>
     <string name="rejected_what">Abgelehnt · %1$s</string>
@@ -327,6 +355,7 @@
     <string name="remove_a_routine">Eine Routine entfernen</string>
     <string name="remove_from_workout">Aus dem Training entfernen</string>
     <string name="remove_movement">Übung entfernen</string>
+    <string name="remove_photo">Foto entfernen</string>
     <string name="remove_question">%1$s entfernen?</string>
     <string name="remove_routine">Routine entfernen</string>
     <string name="removed_from_plan">Entfernt</string>
@@ -372,6 +401,7 @@
     <string name="search_movements">Übungen durchsuchen</string>
     <string name="select_text">Text auswählen</string>
     <string name="send">Senden</string>
+    <string name="send_to_coach">Coach fragen</string>
     <string name="set_current">Satz %1$s, aktuell, %2$s</string>
     <string name="set_gone">Dieser Satz ist nicht mehr da.</string>
     <plurals name="set_logged">
@@ -404,6 +434,7 @@
     <string name="start">Starten</string>
     <string name="start_named">%1$s starten</string>
     <string name="start_workout">Training starten</string>
+    <string name="stop_response">Antwort stoppen</string>
     <string name="stopped">Gestoppt</string>
     <plurals name="suggested_changes">
         <item quantity="one">%1$s vorgeschlagene Änderung</item>
@@ -412,10 +443,15 @@
     <string name="suggested_this">%1$s hat das vorgeschlagen. Deine bisherigen Trainings (%2$s) bleiben im Protokoll.</string>
     <string name="swap_movement">Übung tauschen</string>
     <string name="swap_named">%1$s tauschen</string>
+    <string name="take_photo">Foto aufnehmen</string>
     <string name="target">Vorgabe</string>
     <string name="target_at_load">%1$s × %2$s mit %3$s</string>
     <string name="targets">Vorgaben</string>
     <string name="ten_notes_of_ten">10 von 10 Notizen. Lösche eine, um eine neue hinzuzufügen.</string>
+    <string name="term_build">Aufbau</string>
+    <string name="term_changes">Änderungen</string>
+    <string name="term_goals">Ziele</string>
+    <string name="term_notes">Notizen</string>
     <string name="the_log">Protokoll</string>
     <string name="the_six">Die sechs</string>
     <string name="this_workout">Dieses Training</string>
@@ -462,7 +498,4 @@
     <string name="workout_time">Trainingszeit</string>
     <string name="workout_unavailable">Training nicht verfügbar</string>
     <string name="yesterday_in_a_row">gestern</string>
-    <string name="history_needs_a_connection">Dein vollständiger Trainingsverlauf braucht eine Verbindung, um fertig zu synchronisieren.</string>
-    <string name="record_needs_a_connection">Dein vollständiges Trainingsprotokoll braucht eine Verbindung, um fertig zu synchronisieren.</string>
-    <string name="record_still_syncing">Synchronisiert noch</string>
 </resources>

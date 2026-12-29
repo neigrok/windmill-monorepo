@@ -47,6 +47,7 @@ import works.windmill.gym.coach.proposal.QuietProposalLine
 import works.windmill.gym.log.LogDates
 import works.windmill.gym.routines.counted
 import works.windmill.gym.routines.equipmentName
+import works.windmill.design.acts.KeepLine
 
 private val WidestQuestion = 316.dp
 
@@ -64,6 +65,7 @@ internal fun TalkPart(item: TalkItem, talks: Talks, dates: LogDates, acts: Trans
         is TalkItem.Foot -> AnswerFoot(item.answer, acts)
         is TalkItem.NeedsAccount -> acts.onSignIn?.let { Button(stringResource(R.string.coach_sign_in), it, size = ButtonSize.Small) }
         is TalkItem.Routines -> MadeRoutines(item.made, acts.onRoutine)
+        is TalkItem.OnlyHere -> acts.onKeep?.let { Box(Modifier.fillMaxWidth(), Alignment.Center) { KeepLine(it) } }
         is TalkItem.SavedNote -> SavedNote(item.note, acts.onNote)
         is TalkItem.MadeMovement -> MadeMovement(item.made)
         is TalkItem.Proposed -> acts.proposals.run { ProposalCard(item.proposal, reader, isWorkoutOpen, this.acts) }

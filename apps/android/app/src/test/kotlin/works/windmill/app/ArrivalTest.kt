@@ -86,7 +86,7 @@ class ArrivalTest {
         val told = mutableListOf<AppEvent>()
         private val phone = phoneDevice(root)
         private val vault = SessionVault({ File(root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
-        val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, scope)
+        val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, { }, scope)
         private val update = UpdateKeeper(phone, NoTraining(), told::add, scope)
         val signIn = SignInKeeper(AccountDoors(server, told::add), account, update, ArrivalKeeper(phone, told::add, scope), told::add, scope)
         val driver = Driver(phone, server, vault::holding, { }, scope)
@@ -181,6 +181,7 @@ class ArrivalTest {
         make = { phone ->
             val keeper = RoadmapKeeper(StoredRoadmap(phone), this)
             keeper.look()
+            coroutineContext.job.children.forEach { it.join() }
             keeper.create(NewRoadmap(checkNotNull(keeper.newRoadmapId()), "Big roadmap", plan = null))
         },
     ) { app, pages ->

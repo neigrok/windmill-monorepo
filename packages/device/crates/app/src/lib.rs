@@ -1,4 +1,5 @@
 pub mod account;
+pub mod ai_answers;
 pub mod device;
 mod door;
 pub mod entry;
@@ -7,6 +8,7 @@ pub mod gym;
 pub mod gym_coach;
 pub mod history;
 pub mod journal;
+pub mod not_taken;
 pub mod notes;
 pub mod report;
 pub mod roadmap;
