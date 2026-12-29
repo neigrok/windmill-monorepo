@@ -173,11 +173,14 @@ class PicturesTest {
     // The row in You, the switches, and the questions. By day also what stands there after an answer that could not be kept.
     // Coach's question is the longest, so it stands for the others where the words are long.
     private fun aiServices(folder: String, phone: Phone, isWhole: Boolean = false): List<Picture> {
-        fun shown(name: String, content: @Composable () -> Unit) = Picture("ai-services-$folder", name, phone) { Shell(content) }
+        fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
+            Picture("ai-services-$folder", name, phone, sameEverywhere = sameEverywhere) { Shell(content) }
         val some = AiAnswers(isCoachOn = true, isTalkOn = true, isEchoesOn = false)
         val none = AiAnswers(isCoachOn = false, isTalkOn = false, isEchoesOn = false)
         val john = Owner.Person("John", "john@example.com", isBackedUp = true, onAccount = {})
-        fun question(name: String, feature: AiFeature, isUnkept: Boolean = false) = shown(name) {
+
+        // Its text fades out over the answers, and a letter that is half there is a step of colour off on another machine.
+        fun question(name: String, feature: AiFeature, isUnkept: Boolean = false) = shown(name, sameEverywhere = false) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) { AiQuestion(feature, isUnkept) {} }
         }
 
