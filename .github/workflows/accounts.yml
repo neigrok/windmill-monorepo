@@ -1,9 +1,10 @@
 name: Accounts CI
 
-# The accounts service (services/accounts), which takes the place of the C++ server under backend/ and is not deployed
-# yet: the dependency rule, formatting, Clippy with warnings denied, the tests on PostgreSQL, and the wire the C++ server
-# answers today, judged by the same tests (docs/foundation/accounts-service.md §5). It builds against the crates every
-# service shares in packages/service and the sync-server library's listener in packages/sync.
+# The accounts service (services/accounts), which took the place of the C++ server under backend/: the dependency rule,
+# formatting, Clippy with warnings denied, the tests on PostgreSQL, and the wire the C++ server answered, judged by the
+# same tests (docs/foundation/accounts-service.md §5); then the image, built and run once beside a Postgres. Backend CI
+# publishes the image as the server's once every job passes. It builds against the crates every service shares in
+# packages/service and the sync-server library's listener in packages/sync.
 
 on:
   push:
@@ -28,9 +29,12 @@ on:
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
   workflow_dispatch:
+  workflow_call:
 
+# A called workflow reads the caller's github context, so the group names the workflow that runs it: a caller's
+# call and a run of its own on the same push never share a group, and neither cancels the other.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-accounts-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -71,6 +75,10 @@ jobs:
       - name: The dependency rule
         run: ./check-dependencies.sh
 
+      # The C++ server's image, which a rollback runs, and the analytics reader's tests build their database from the first.
+      - name: The first migration is the schema as the C++ server knew it
+        run: cmp ../../backend/db/schema.sql migrations/0001_schema.sql
+
       - name: Formatting
         run: cargo fmt --check
 
@@ -88,3 +96,99 @@ jobs:
         run: |
           ACCOUNTS_SERVER="$GITHUB_WORKSPACE/services/accounts/target/debug/windmill-accounts" \
             python3 -m unittest discover -v -p '*_test.py'
+
+  # The image from services/accounts/Dockerfile, built for Linux in release mode with the packages as its named contexts.
+  # Run beside a Postgres, it names a setting it cannot start on, makes its tables in an empty database, becomes
+  # healthy, trusts the authority that vouches for Google, stops with exit code 0 and starts again on the database it
+  # left; then the wire tests judge it as they judge the binary.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      ACCOUNTS_TEST_DATABASE_URL: postgresql://postgres:ci@127.0.0.1:5432/postgres
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: services/accounts
+          build-contexts: |
+            sync=packages/sync
+            service=packages/service
+          load: true
+          tags: windmill-accounts:ci
+          build-args: SENTRY_RELEASE=${{ github.sha }}
+          cache-from: type=gha,scope=accounts
+          cache-to: type=gha,scope=accounts,mode=max
+
+      - name: Drive the container
+        run: |
+          psql "$ACCOUNTS_TEST_DATABASE_URL" -c 'create database empty'
+          cat > settings.env <<'EOF'
+          DATABASE_URL=postgresql://postgres:ci@127.0.0.1:5432/empty
+          WINDMILL_INTERNAL_ADDRESS=127.0.0.1:8081
+          WINDMILL_APP_URL=https://windmill.works
+          WINDMILL_API_URL=https://windmill.works
+          GOOGLE_CLIENT_ID=ci
+          GOOGLE_CLIENT_SECRET=ci
+          ROADMAP_INTERNAL_URL=http://127.0.0.1:9
+          ROADMAP_INTERNAL_SECRET=roadmap-internal
+          ROADMAP_PLATFORM_SECRET=roadmap-platform
+          GYM_INTERNAL_URL=http://127.0.0.1:9
+          GYM_INTERNAL_SECRET=gym-internal
+          GYM_PLATFORM_SECRET=gym-platform
+          JOURNAL_INTERNAL_URL=http://127.0.0.1:9
+          JOURNAL_INTERNAL_SECRET=journal-internal
+          JOURNAL_PLATFORM_SECRET=journal-platform
+          EOF
+          docker run --rm --env-file settings.env windmill-accounts:ci windmill-accounts --check-settings
+          if refused=$(docker run --rm --env-file settings.env -e GYM_PLATFORM_SECRET=gym-internal \
+               windmill-accounts:ci windmill-accounts --check-settings 2>&1); then exit 1; fi
+          grep GYM_PLATFORM_SECRET <<< "$refused"
+
+          docker run -d --name accounts --network host --env-file settings.env windmill-accounts:ci
+          await_ready() {
+            for _ in $(seq 1 30); do
+              curl -s -o /dev/null http://127.0.0.1:8080/ && break
+              sleep 1
+            done
+            test "$(curl -fsS http://127.0.0.1:8081/health)" = '{"status":"serving"}'
+          }
+          await_ready
+          # A statement nobody signed is refused once Google's keys are read, so 503 here would be a call that failed.
+          part() { printf '%s' "$1" | base64 -w0 | tr '+/' '-_' | tr -d '='; }
+          statement="$(part '{"alg":"RS256","kid":"nobody"}').$(part '{}').$(part nothing)"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+            -d "{\"identityToken\":\"$statement\"}" http://127.0.0.1:8080/v1/auth/google/native)" = 401
+
+          docker stop accounts
+          test "$(docker inspect -f '{{.State.ExitCode}}' accounts)" = 0
+          docker start accounts
+          await_ready
+          docker stop accounts
+
+      - name: Judge the image by its wire
+        run: |
+          cat > accounts-server <<'EOF'
+          #!/bin/bash
+          mapfile -t told < <(compgen -e | grep -vxE 'PATH|HOME|PWD|OLDPWD|SHLVL|_' | sed 's/^/--env=/')
+          exec docker run --rm --network host "${told[@]}" windmill-accounts:ci
+          EOF
+          chmod +x accounts-server
+          ACCOUNTS_SERVER="$PWD/accounts-server" \
+            python3 -m unittest discover -v -s services/accounts/tests/wire -p '*_test.py'

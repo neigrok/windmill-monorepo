@@ -29,12 +29,11 @@ either, on the run of the last merge that touched the web, re-run its failed job
 newer one has deployed: nothing holds a re-run behind a newer release, and its build would land over the newer one.
 
 ```
- push to main ─▶ build (the builder image, compiled once)
-                   └▶ test (ctest in that image), postgres and schema (against it)
+ push to main ─▶ every service's own checks, and the C++ server's while a rollback may need it
                         └▶ build-and-push (server, embedder and every service's image ─▶ ghcr.io)
                              └▶ deploy.yml, automatically, on that run's success
 
- (or by hand) run deploy.yml ─▶ render ~/windmill/.env ─▶ ship compose + Caddyfile ─▶ prune + pull + up + migrate
+ (or by hand) run deploy.yml ─▶ render ~/windmill/.env ─▶ ship compose + Caddyfile ─▶ prune + pull + up
 
  VPS
  ┌──────────────────── docker compose (private network) ────────────────────┐
@@ -52,7 +51,6 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
  │       │              roadmap :8087, gym :8089, journal :8091 and          │
  │       │              server :8081 (internal-doors only)                   │
  │       │              embedder :8081  (journal's vectors; model mount)     │
- │       │              migrate (one-shot: applies db/schema.sql)            │
  │       │              subscriptions-db, ai-db, analytics-db, roadmap-db,   │
  │       │              gym-db, journal-db (one-shots, one database each)    │
  │       │              db     :5432   postgres 16  (volume: pgdata)         │
@@ -64,7 +62,8 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 
 | Piece | File |
 | --- | --- |
-| Build (Drogon + libpqxx, compile, `ctest`) | `backend/Dockerfile` |
+| The server's image, the accounts service, and its own checks | `/services/accounts/Dockerfile`, `/.github/workflows/accounts.yml` |
+| The C++ server a rollback may go back to (Drogon + libpqxx, compile, `ctest`); published by no run any more | `backend/Dockerfile` |
 | Build + test + publish the images (on push to `main`) | `/.github/workflows/backend.yml` |
 | The AI service image and its own checks | `/services/ai/Dockerfile`, `/.github/workflows/ai.yml` |
 | The subscription service's image and its own checks | `/services/subscriptions/Dockerfile`, `/.github/workflows/subscriptions.yml` |
@@ -240,10 +239,11 @@ must be public.
   fires once for each limit`) refuses a ledger that has applied it:
   rolled back to, it exits at start and restarts in a loop, and `/v1/calls/*` answers 502; dispatch
   with that commit or a newer one ([services/ai/RUNBOOK.md](../../services/ai/RUNBOOK.md)). Only the images go back: the run renders `.env` and ships `docker-compose.yml`, the Caddyfile and
-  `deploy-production.sh` from the branch it is dispatched on (`main` only), and `migrate` applies the
-  selected image's own `db/schema.sql`. Nothing refuses a commit too old for those files. One whose
-  server still held roadmap, gym and journal goes back to no product: Caddy sends the server none of their paths, and its
-  `migrate` makes their old tables again.
+  `deploy-production.sh` from the branch it is dispatched on (`main` only). Nothing refuses a commit too old for those
+  files. One from before the accounts service runs the C++ server on the same database: the service's migrations only add
+  to the tables, and sessions, codes and seals have one form in both
+  ([accounts-service.md](../../docs/foundation/accounts-service.md) D-8). One whose
+  server still held roadmap, gym and journal goes back to no product: Caddy sends the server none of their paths.
   One from before agents had one address (`accounts · one address for agents, and every scope written out by name`)
   shuts them out: its products answer no `/mcp` on their internal listeners, and its server tells them of no token bound
   to that address. It also meets tables that take no empty scope ("Migrations", below), so it answers `500` to every new
@@ -253,14 +253,12 @@ must be public.
   It has no `agents-gateway-<sha>` either, so the gateway keeps the image it is pinned to. A deploy makes a new service's
   container before it touches the backend, and that holds the image through the prune, so the way back stands even where the
   deploy ended before the gateway's turn, as one whose server never turned healthy.
-- **Migrations**: `db/schema.sql` is idempotent and re-applied on every deploy by the `migrate`
-  one-shot, a plain `psql`.
-  The step `scopes_written_out` runs once, on the first deploy that carries it: a personal key, connection, code or token
-  with an empty scope is given roadmap and gym by name, and from then on none of the four tables takes an empty one
-  ([agents-gateway.md](../../docs/foundation/agents-gateway.md) D-9). The old server has stopped before it begins and the
-  new one starts once it is done. How many rows it wrote is a `NOTICE` reading `scopes: roadmap and gym written into …`
-  in the one-shot's log, on the host alone: `docker compose logs migrate`. A deploy prints no line of that log, whether
-  the schema applied or failed, since a run's output is public.
+- **Migrations**: the server migrates its own database as it starts, from the numbered files in
+  `services/accounts/migrations` that its binary carries, each once and in one transaction, and listens once they are
+  done. The old server has stopped by then. One that fails ends the start, so the container never turns healthy and the
+  run turns red; the cause is in `docker compose logs server`, on the host alone, since a run's output is public.
+  Since the step `scopes_written_out` no key, connection, code or token holds an empty scope
+  ([agents-gateway.md](../../docs/foundation/agents-gateway.md) D-9).
 - **Native Apple sign-in**: the identity-token exchange defaults off (`APPLE_NATIVE_ENABLED=0`);
   [AUTH.md](../AUTH.md) names its audience and app configuration.
 - **Backup**: the dispatch-only `gym-backup.yml` (Actions → Production backup) writes a custom-format dump of
@@ -540,7 +538,7 @@ No function depends on a column, so a backend migration that drops or renames a 
 backend reading of the analytics service then fails until `reader.sql` matches the schema, and so does the reader's
 step, at the definer's grant on the column that went. A column dropped and added again is a new column without the
 definer's grant: the functions that read it fail until `analytics-db` runs again, as every deploy runs it after
-`migrate`, and the step passes by the catalog row a dropped column leaves behind. Analytics CI's
+the server has turned healthy, and the step passes by the catalog row a dropped column leaves behind. Analytics CI's
 `backend-reader` job builds a database from `backend/db/schema.sql` and calls every function as the reader, so the pull
 request that changes the column fails first; it changes `reader.sql` with it. Once the reader's block stands in
 `pg_hba.conf`, a `provision.sh` that does not know `windmill_analytics_reader` fails every ledger's one-shot on that
@@ -635,6 +633,10 @@ One with tools for agents also takes an entry in the gateway's `AGENTS_GATEWAY_S
   ```
 - **A deploy was cut off and left the server `Created`:** `docker compose up -d --no-deps --pull never server`, then
   deploy again.
+- **`FAIL the server does not start on these settings; nothing was deployed`:** the server refuses a setting it cannot
+  read rather than start without what it stands for, so the deploy asks the candidate first, with `windmill-accounts
+  --check-settings` in a container that ends at once. The line above it names the setting and never its value. Correct
+  it in GitHub and dispatch again.
 - **`FAIL no container starts on this host with the kernel settings of …`:** the deploy tries each service's `sysctls` on a
   container of its own before it changes anything, and the host's kernel refused one; Docker's line above says which. What was
   live is as it was. Linux takes `net.ipv4.tcp_rmem` and `tcp_wmem` in a container from 4.15 on. Correct the setting in
@@ -693,7 +695,7 @@ so the deploy decides what to replace from what each image is built from. Eight 
 
 | Unit | Its images | Built from |
 | --- | --- | --- |
-| backend | the server's, which `migrate` runs too, and `embedder-<sha>`; every other image its services run, `caddy:2` among them, is pulled on every deploy, and PostgreSQL's is pinned ("The database") | `backend/` but `deploy/` and `test/deploy/`; `services/embedder/`; `packages/api-contract/`, which `backend/Dockerfile` copies whole |
+| backend | the server's and `embedder-<sha>`; every other image its services run, `caddy:2` among them, is pulled on every deploy, and PostgreSQL's is pinned ("The database") | `services/accounts/`, `packages/sync/`, `packages/service/`; `services/embedder/` |
 | subscription service | `subscriptions-<sha>` | `services/subscriptions/` |
 | AI service | `ai-<sha>` | `services/ai/` |
 | analytics service, while `ANALYTICS_DB_PASSWORD` is set | `analytics-<sha>` | `services/analytics/` |
@@ -727,7 +729,7 @@ Every deploy still runs `docker compose up` for every service it deploys, and ev
 Compose recreates a container whose resolved configuration changed, on the image it is pinned to:
 a secret or variable a kept unit reads that changed in GitHub, or a change to its own definition in
 `docker-compose.yml`, recreates that unit's container, which the run then verifies like any other; one
-it does not read leaves it running. The one-shots `migrate`, `subscriptions-db`, `ai-db` and each `<product>-db` run again, and
+it does not read leaves it running. The one-shots `subscriptions-db`, `ai-db` and each `<product>-db` run again, and
 `analytics-db` while `ANALYTICS_DB_PASSWORD` is set, and Caddy
 follows the rule below. An empty `ANALYTICS_DB_PASSWORD` leaves the analytics unit out of all of this: no pin, no pull,
 no `up` ([The analytics service](#the-analytics-service)).
@@ -746,30 +748,11 @@ a deploy on a stand-in server, probing the edge every 0.2 s, saw about 2 s of 50
 of refused connections.
 
 When `docker compose up -d` replaces the server's container, Docker sends it `SIGTERM`, waits
-`stop_grace_period`, then sends `SIGKILL`. Two numbers decide whether the server gets to finish, and
-they are kept together:
-
-| What | Value | Where |
-| --- | --- | --- |
-| The server's deadline for everything still running after the signal | 5 s | `ProcessStop::kStopBudget` |
-| The time Docker gives the container to stop | 10 s | `stop_grace_period` of `server` in `docker-compose.yml` |
-
-At the signal the server takes no new write on any door: a new connection is refused, an open one
-is closed once the request on it has been answered, and a request that still reaches it is answered
-a bare `503`, with no body. A request being served at the signal is answered as it would be. A stop
-that is over inside the 5 s ends by itself. One that is not is cut there, whatever is still running —
-a request, a sweep, a statement: the server logs
-`server_stop outcome=cut-at-deadline budget_ms=5000`, and a request cut there was never answered, while what it had
-already stored is stored. Either way it writes out its log and its failure reports within 3 s more
-(`ProcessStop::kExitFlushLimit`), leaving reports it cannot send by then, and exits 0
-(`platform/application/ProcessStop.h`, `platform/infra/main.cpp`).
-The 10 s is that deadline, the 3 s, and room to spare, rounded up; a stop cut at the deadline
-with no report left to send measures 5.0 to 5.1 s. Compose's own default, were the line removed, is also 10 s, and stating it
-is what keeps the two numbers together: a server killed at the end of the grace period ends without
-its log and its failure reports, so the deadline may be raised only
-with the grace period, and the `deploy_stop_grace` check in ctest fails when the grace no longer
-covers both. The first deploy that carries a new `stop_grace_period` stops the old container under
-the grace that container was created with, so a changed value holds from the deploy after.
+`stop_grace_period`, 15 s in `docker-compose.yml`, then sends `SIGKILL`. At the signal the server takes no new
+connection, answers what is under way for 5 s at most (`Connections::STOP`), closes its database and sends Sentry what
+is left within 2 s more (`Telemetry::FLUSH`), and exits 0. A sweep's pass is cut where it stands: what it had stored is
+stored, and what it had not is due again after the start. The first deploy that carries a new `stop_grace_period` stops
+the old container under the grace that container was created with, so a changed value holds from the deploy after.
 
 ## The database
 
@@ -795,12 +778,11 @@ before replacing the database.
 set -eu
 RESTORE_DUMP="$PWD/backups/<backup>.dump"
 docker compose stop caddy
-docker compose stop server migrate analytics
+docker compose stop server analytics
 docker compose exec -T db dropdb -U windmill windmill
 docker compose exec -T db createdb -U windmill -O windmill windmill
 docker compose exec -T db pg_restore -U windmill -d windmill \
   --single-transaction --exit-on-error --no-owner --no-acl < "$RESTORE_DUMP"
-docker compose run --rm migrate
 ANALYTICS_STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 if docker compose run --rm --no-deps -T analytics-db; then
   docker compose up -d --no-deps analytics
@@ -891,8 +873,7 @@ alone, and 404s every other path; no App Store Connect setting sends notificatio
 
 The subscription service keeps its ledger in `windmill_subscriptions`, a database of its own in this
 cluster, owned by a role of the same name. The `subscriptions-db` one-shot provisions the database on
-every `docker compose up`, so on every deploy and against the existing volume, as `migrate` applies the
-schema. It runs `deploy/subscriptions-db/provision.sh` with the ledger's name, the variable holding its
+every `docker compose up`, so on every deploy and against the existing volume. It runs `deploy/subscriptions-db/provision.sh` with the ledger's name, the variable holding its
 role's password and its rules; `ai-db` runs the same script for `windmill_ai`, each product's one-shot for its
 `windmill_<product>`, and `analytics-db` for `windmill_analytics`, with three more for its reader ([The reader of the backend's
 database](#the-reader-of-the-backends-database)). The script lives in the folder every ledger one-shot mounts, among those the deploy ships
@@ -1132,28 +1113,19 @@ each one until the service takes it: soon after the page, then every minute whil
 doubles from one minute to an hour for a grant the service did not answer. The service decides by its own rules
 ([subscriptions.md](../../docs/foundation/subscriptions.md) §6.3): it keeps every period as its Fund states it, beside
 any other grant of the account, and never refuses a Close or a Reopen. A Fund of a period whose reference the service
-holds under another account or another period answers `conflict`: the line `subscription.grant.deliver` `conflict`
-and a Sentry warning of that name say a paid period is left unfunded in the AI service, and the sweep asks again each
-day. A grant the service stored before its `0004_grant_requested_start_and_legs.sql` may start later than the period
-it was paid for; a replayed Fund records that start only on a service that carries that migration. The first deploy
-whose `migrate` meets the schema step `period_grants_owed_for_ai_grant_starts` owes every running period's grant to the
-service once more: the `migrate` one-shot's log holds a `NOTICE` reading `period_grants: N grants of running periods
-owed to the AI service again`, and the sweep's passes that follow, 20 grants a minute, write one
-`subscription.grant.deliver` line for each, `funded` with `step=reopen code=ok` for an open grant and `closed` or
-`unchanged` for a closed one. The server can start before the deploy replaces the AI container, so those passes may
-reach a service without `0004`, which answers `replay` and records nothing; what records every start is the daily
-re-check, which sends each open grant of a running period again within 24 h. The service logs each start it records
-on its `grant.fund` line as `recorded_start`, and its [RUNBOOK](../../services/ai/RUNBOOK.md) has a read-only query
-counting the grants of running periods whose start is still unrecorded. A grant still owed five minutes on is an Issue under `subscription.grant.deliver`,
-outcome `owed`, tagged with the step and the door's answer (`401` is a funding secret the two containers do not
-share). With
-`AI_INTERNAL_URL` and `AI_FUNDING_SECRET` unset the server says at start that the grants door is off; that, or the
-sweep's lock held by another session, files an Issue `unattempted` with the count of grants owed past five minutes,
-then hourly. An erasure keeps the account's rows without it until the service has taken each one's Close.
+holds under another account or another period answers `conflict`: an ERROR line `accounts.owed ai grant` `conflict`, and
+the Issue of that name, say a paid period is left unfunded in the AI service, and the sweep asks again each day. An open
+grant of a running period is sent again within 24 h of the last time, so a start the service had not recorded is
+recorded then. The service logs each start it records on its `grant.fund` line as `recorded_start`, and its
+[RUNBOOK](../../services/ai/RUNBOOK.md) has a read-only query counting the grants of running periods whose start is still
+unrecorded. A grant still owed five minutes on is an Issue under `accounts.owed ai grant`, outcome `owed`, with the step
+and the door's answer among its fields (`401` is a funding secret the two containers do not share). The server refuses
+to start with `AI_INTERNAL_URL` and `AI_FUNDING_SECRET` set and the subscription service's two not, or the other way
+round. An erasure keeps the account's rows without it until the service has taken each one's Close.
 
 The amount a paid period funds is the AI service's `one` amount in `services/ai/config/tiers.toml`; the backend
-quotes it on the buy sheet from `platform/ai_service/AiTiers.h`, which `test/deploy/ai_infrastructure_test.py`
-holds equal to it. Where the grants stand:
+quotes it on the buy sheet from `PaidLine::AI_ALLOWANCE_USD` of `services/accounts`, which
+`test/deploy/ai_infrastructure_test.py` holds equal to it. Where the grants stand:
 
 ```sh
 docker compose exec db psql -U windmill windmill -c \
@@ -1166,8 +1138,7 @@ from zero, every consumer being idempotent: `UPDATE subscription_feed_cursor SET
 A sandbox purchase counts for every account (§6.2), so no setting names testers. `SUBSCRIPTIONS_PURCHASABLE_STORES`,
 a variable empty when unset, names the stores the paid line is open on (`app_store`, `play_store`), the one switch that
 lets a surface offer a buy control (INV-12); empty keeps it closed on every store. The deploy refuses to render a value that names anything but
-those two, `paddle` included, before anything reaches the host; a server given one all the same keeps that name closed, serves, and
-logs and reports it at start (`subscription.paid_line`).
+those two, `paddle` included, before anything reaches the host, and the server does not start on one.
 
 In production both come from one GitHub secret, `SUBSCRIPTIONS_INTERNAL_TOKEN`: 64 lowercase hex
 characters (`openssl rand -hex 32`), which the deploy refuses in any other non-empty form. The deploy
@@ -1177,9 +1148,9 @@ internal doors ask for it as a bearer. Compose sets the server's `SUBSCRIPTIONS_
 containers get the variables as empty strings: the server reads an empty `SUBSCRIPTIONS_INTERNAL_URL` and
 `SUBSCRIPTIONS_INTERNAL_TOKEN` as unset, so the follower stays off, and every internal door answers 401. The
 deploy after the secret is set turns the follower on, and it reads the feed from zero. That deploy starts the
-server before it replaces the subscription container, so until it does the follower writes `subscription follow:
-the feed is unavailable (401)`; a later deploy that replaces the container leaves the read that meets it gone
-to write `(unreachable)` once. The follower reads again 30 s after either, and files a stall Issue only past 60 s
+server before it replaces the subscription container, so until it does the follower writes a line `accounts.ledger`
+`waiting` with the fault `401`; a later deploy that replaces the container leaves the read that meets it gone to write
+`unreachable` once. The follower reads again 30 s after either, and files a stall Issue only past 60 s
 without progress.
 
 The subscription service reads Apple's App Store Server API with the in-app purchase key an App Store Connect
@@ -1198,16 +1169,13 @@ renewal, refund or purchase reaches the copy. The way out is a fix on the servic
 the backend's side moves the cursor past such a page. Only what decides access stops it: the shape of a
 page and an entry's `environment`. A word the contract does not name yet, an event type, a store or an
 offer, does not: the entry still reaches the copy, later consumers skip an event they do not know, and
-the follower writes `subscription follow: the feed names a word the backend does not know (type=…)`
-and files one `subscription.follow.unknown_word` Issue per word per process. Teach the backend the word.
+the follower writes one ERROR line `accounts.ledger` `unknown word` per word per process, which is an Issue. Teach the
+service the word.
 
-To see the cause, read the server's log, which Sentry Logs also holds: each attempt writes
-`subscription follow: the feed is unavailable (<answer>)`, and once the cursor has not moved for 60 s
-the follower writes `subscription follow: the cursor has stalled (cause=…)` and files a
-`subscription.follow.stalled` Issue, at most once per 5 minutes. The Issue carries no detail, so the
-line is where the cause is. The answer is a bounded word: `malformed` (an entry the contract does not
-describe), `out-of-order`, `epoch-changed` or `behind` (pages that do not chain), `timeout`,
-`unreachable`, `network`, `tls` or `bad-reply` (the transport), or an HTTP status such as `401` (a
+To see the cause, read the server's log: each reading that fails writes a line `accounts.ledger` `waiting` with its
+`fault`, and once the copy has not moved for 60 s an ERROR line `accounts.ledger` `stalled`, which is an Issue, at most
+once per 5 minutes. The fault is a bounded word: `malformed` (an entry the contract does not describe, or pages that do
+not chain), `timeout`, `unreachable`, `network`, `cut` or `too-large` (the call), or an HTTP status such as `401` (a
 token the service does not take). Where the copy stands:
 
 ```sh
@@ -1233,8 +1201,8 @@ embedder's mount is empty and its `/health` reports the missing path.
 
 ## Notes
 
-- `windmill_server` has no health route, so its container health check only confirms the port answers
-  HTTP.
+- The server's container is healthy once its port answers HTTP, which it does with its database migrated. Its
+  internal listener has `/health`, which compose does not ask: an image from before the accounts service has none.
 - **The embedder** is called by the journal service alone, for Echoes
   ([journal-service.md](../../docs/foundation/journal-service.md) §7).
 

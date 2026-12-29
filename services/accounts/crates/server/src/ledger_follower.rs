@@ -40,6 +40,7 @@ pub struct LedgerFollower {
 }
 
 impl LedgerFollower {
+    const OPERATION: &str = "accounts.ledger";
     const PERIOD: Duration = Duration::from_secs(5);
     const RETRY: Duration = Duration::from_secs(30);
     const STALLED_AFTER: Duration = Duration::from_secs(60);
@@ -116,6 +117,8 @@ impl LedgerFollower {
         for word in &reading.unknown_words {
             if known_words.insert(word.clone()) {
                 tracing::error!(
+                    operation = Self::OPERATION,
+                    outcome = "unknown word",
                     word,
                     "the subscriptions' ledger says a word that is not known here"
                 );
@@ -156,7 +159,7 @@ impl LedgerFollower {
     }
 
     fn log(read: &Result<LedgerReading, FollowError>, is_stalled: bool) {
-        let operation = "accounts.ledger";
+        let operation = Self::OPERATION;
         let fault = match read {
             Ok(reading) => match reading.step {
                 LedgerStep::CaughtUp | LedgerStep::Overtaken => return,

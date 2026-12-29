@@ -17,7 +17,7 @@ on:
       - 'services/gym/**'
       - 'services/journal/**'
       - 'services/agents-gateway/**'
-      - 'services/accounts/tests/**'
+      - 'services/accounts/**'
       - 'packages/sync/**'
       - 'packages/service/**'
       - 'packages/api-contract/ai/**'
@@ -37,6 +37,7 @@ on:
       - '.github/workflows/gym.yml'
       - '.github/workflows/journal.yml'
       - '.github/workflows/agents-gateway.yml'
+      - '.github/workflows/accounts.yml'
       - '!backend/**/*.md'
       - '!services/embedder/**/*.md'
       - '!services/subscriptions/**/*.md'
@@ -47,6 +48,7 @@ on:
       - '!services/gym/**/*.md'
       - '!services/journal/**/*.md'
       - '!services/agents-gateway/**/*.md'
+      - '!services/accounts/**/*.md'
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
@@ -61,7 +63,7 @@ on:
       - 'services/gym/**'
       - 'services/journal/**'
       - 'services/agents-gateway/**'
-      - 'services/accounts/tests/**'
+      - 'services/accounts/**'
       - 'packages/sync/**'
       - 'packages/service/**'
       - 'packages/api-contract/ai/**'
@@ -82,6 +84,7 @@ on:
       - '.github/workflows/gym.yml'
       - '.github/workflows/journal.yml'
       - '.github/workflows/agents-gateway.yml'
+      - '.github/workflows/accounts.yml'
       - '!backend/**/*.md'
       - '!services/embedder/**/*.md'
       - '!services/subscriptions/**/*.md'
@@ -92,6 +95,7 @@ on:
       - '!services/gym/**/*.md'
       - '!services/journal/**/*.md'
       - '!services/agents-gateway/**/*.md'
+      - '!services/accounts/**/*.md'
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
@@ -365,8 +369,11 @@ jobs:
   agents-gateway:
     uses: ./.github/workflows/agents-gateway.yml
 
+  accounts:
+    uses: ./.github/workflows/accounts.yml
+
   build-and-push:
-    needs: [check, test, postgres, period-grants-on-windmill-ai, schema, subscriptions-db, subscriptions, ai, analytics, roadmap, gym, journal, agents-gateway]
+    needs: [check, test, postgres, period-grants-on-windmill-ai, schema, subscriptions-db, subscriptions, ai, analytics, roadmap, gym, journal, agents-gateway, accounts]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -385,17 +392,20 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # The server: the accounts service, under the names the C++ server's image had.
       - uses: docker/build-push-action@v7
         with:
-          context: backend
-          build-contexts: contract=packages/api-contract
-          target: runtime
+          context: services/accounts
+          build-contexts: |
+            sync=packages/sync
+            service=packages/service
+          build-args: SENTRY_RELEASE=${{ github.sha }}
           push: true
           tags: |
             ${{ env.IMAGE }}:${{ github.sha }}
             ${{ env.IMAGE }}:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=accounts
+          cache-to: type=gha,mode=max,scope=accounts
       # The model is not in this image: the compose file mounts the deployed web root's weights.
       - uses: docker/build-push-action@v7
         with:

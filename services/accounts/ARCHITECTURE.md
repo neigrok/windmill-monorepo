@@ -9,7 +9,7 @@ its decisions and what is still to be built are in
 | Crate | Holds | Depends on |
 |---|---|---|
 | `domain` | what an account, a session, a sign-in mail, a door, an Apple ticket, a nonce of Google's, an agent's key and its connection are, who holds Windmill One and what a paid month funds, what a service or Apple is owed, and what may be done to them; the traits of what is outside | nothing of ours |
-| `storage` | one repository a table, `Database::commit`, the migrations | `domain` |
+| `storage` | one repository a table, `Database::commit`, the migrations, which begin with the whole schema | `domain` |
 | `vendors` | Apple, Google, the seal of Apple's tokens, the mail service, our other services' own doors, the machine's clock and randomness | `domain` |
 | `actions` | one file an action: load, decide, write | `domain`, `storage` |
 | `server` | the routes of both listeners, the sweeps, the follower of the subscriptions' ledger, the settings, the binary `windmill-accounts` | all of them |
@@ -171,5 +171,6 @@ cd ../.. && ACCOUNTS_SERVER="$PWD/services/accounts/target/debug/windmill-accoun
   python3 -m unittest discover -s services/accounts/tests/wire -p 'provider_*_test.py'
 ```
 
-Without the variable the PostgreSQL tests are not built. `tests/wire` starts the program it is given and judges it by HTTP
+Without the variable the PostgreSQL tests are not built. `windmill-accounts --check-settings` reads the settings, names
+one the service does not start on, and ends; a deploy asks it before it replaces anything. `tests/wire` starts the program it is given and judges it by HTTP
 and by the rows other programs read. It judges the C++ server and this service by the same cases.
