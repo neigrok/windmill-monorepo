@@ -116,7 +116,7 @@ private fun Ways(ways: SignInWays) {
                 RowWords(stringResource(R.string.email), second = ways.email),
                 voice = RowVoice.Body,
                 place = RowPlace.at(0, count),
-                lead = { Icon(painterResource(Design.drawable.mail), contentDescription = null) },
+                lead = { Icon(painterResource(Design.drawable.mail), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
             )
             ways.google?.let { address ->
                 ListRow(
@@ -170,7 +170,12 @@ private fun Refused(@StringRes words: Int) = Text(
 // Apple's own artwork, which stands on no grid of ours.
 @Composable
 private fun AppleMark() = Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-    Icon(painterResource(Design.drawable.apple_mark), contentDescription = null, Modifier.size(width = 14.75.dp, height = 18.dp))
+    Icon(
+        painterResource(Design.drawable.apple_mark),
+        contentDescription = null,
+        Modifier.size(width = 14.75.dp, height = 18.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 // Asked before a provider goes. The mail still opens the account.
