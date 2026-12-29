@@ -574,7 +574,7 @@ class AccountKeeperTest {
     }
 
     @Test
-    fun `a sign-out whose credential cannot be let go is told as refused`() = played { _, server ->
+    fun `a sign-out whose credential cannot be let go is told as refused, until it is tried again`() = played { _, server ->
         val seal = FailingSeal()
         val app = App(server, this, seal)
         app.starts()
@@ -592,6 +592,11 @@ class AccountKeeperTest {
             AppEvent.AuthSignOutRefused,
         )
         assertEquals(moments, app.told)
+        assertTrue(app.account.couldNotLeave)
+
+        seal.isInReach = true
+        app.leaves("John Doe")
+        assertFalse(app.account.couldNotLeave)
     }
 
     private companion object {
