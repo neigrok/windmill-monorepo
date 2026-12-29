@@ -1,0 +1,584 @@
+use std::collections::BTreeMap;
+use std::mem;
+
+use device_kit::errors::StoreError;
+use device_kit::syncing::orders::{AskId, Question as Asking, Request};
+use sync_core::id::{AccountId, ProductName};
+use sync_replica::account_change::answered_sign_out::AnsweredSignOut;
+use sync_replica::account_change::change::{AccountChange, Question, SignOutAnswer};
+use sync_replica::account_change::step::{AccountStep, Leaving, Otherwise};
+use sync_replica::account_change::stores::StoreName;
+use sync_replica::decisions::lifecycle::sign_in::{SignInAnswer, SignInChoice};
+use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
+use sync_replica::lineage::signed_out_work::SignedOutWork;
+use sync_replica::model::session::SignInAs;
+use sync_replica::sender::server_answer::ServerAnswer;
+
+use crate::phone_file::KeptSignOut;
+use crate::phone_stores::{Joining, PhoneStores};
+use crate::questions::{CountedWork, JoinQuestion, SignOutQuestion};
+use crate::signing_out::SigningOut;
+use crate::welcome::{Waiting, Welcome};
+
+// A hello to the service of one product, as an account that is not signed in yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FirstHello {
+    product: ProductName,
+    request: Request,
+}
+
+impl FirstHello {
+    pub fn new(product: ProductName, account: AccountId, schema: u64) -> FirstHello {
+        let request = Request::new(AskId::new(0), Asking::Hello, account, schema);
+
+        FirstHello { product, request }
+    }
+
+    pub fn product(&self) -> &ProductName {
+        &self.product
+    }
+
+    pub fn request(&self) -> &Request {
+        &self.request
+    }
+}
+
+// What the stores cannot give themselves, and a change of account waits for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Standstill {
+    // Nothing is left to do.
+    Rests,
+    // The phone asks all of these side by side, and `welcomed` hears what came.
+    Greets(Vec<FirstHello>),
+    // The phone deletes the credential it keeps of the account, and goes on.
+    Forgets(AccountId),
+    // The person says what becomes of it, by `chosen`, or turns away.
+    Asks(JoinQuestion),
+    // The services take what the stores still hold. The phone goes on after each step of theirs, and by `stop_sending` once it waited `SIGNOUT_FLUSH` since the first such word.
+    Sends,
+    // The person says whether they leave and what becomes of it, by `chosen_to_leave`, or stays, by `resume`.
+    AsksToLeave(SignOutQuestion),
+    // The phone takes down whatever it shows of a product outside the app, and says so by `cleared`.
+    Clears(ProductName),
+    // The sign-in stays begun, and `resume` takes it up again.
+    Waits(Waiting),
+    // Somebody else is signed in, who signs out first by their own word.
+    Taken(AccountId),
+}
+
+// A sign-in as far as it came in this process. None of it is on the disk, so whoever comes back to one that was cut short is asked again, and no answer to a question outlives the process it was given in.
+#[derive(Clone, Debug)]
+struct SigningIn {
+    account: AccountId,
+    welcomes: BTreeMap<ProductName, Welcome>,
+    // The work of each store the question was put for, as it was counted then.
+    asked: Vec<(StoreName, SignedOutWork)>,
+    choice: Option<SignInChoice>,
+    question: Option<Question>,
+}
+
+impl SigningIn {
+    fn new(account: AccountId) -> SigningIn {
+        SigningIn {
+            account,
+            welcomes: BTreeMap::new(),
+            asked: vec![],
+            choice: None,
+            question: None,
+        }
+    }
+
+    // Asked again of all there is: what was answered was an answer to something else.
+    fn unanswered(&mut self) {
+        self.asked = vec![];
+        self.choice = None;
+        self.question = None;
+    }
+
+    fn holds(&self, product: &ProductName) -> bool {
+        self.welcomes.get(product).is_none_or(|welcome| welcome.holds(product))
+    }
+
+    // The work of a store that its account is asked about.
+    fn work(
+        &self,
+        stores: &PhoneStores<'_>,
+        name: &StoreName,
+    ) -> Result<Option<SignedOutWork>, StoreError> {
+        let work = stores.signed_out_work(name)?;
+
+        Ok(work.filter(|work| self.holds(work.product())))
+    }
+
+    // Every store is asked what the sign-in would cost or bring it, once its service said what the account holds.
+    fn ask(
+        &mut self,
+        stores: &PhoneStores<'_>,
+        names: &[StoreName],
+    ) -> Result<Option<Standstill>, StoreError> {
+        let unheard = names.iter().map(|name| stores.store(name));
+        let unheard = unheard.filter(|store| !self.welcomes.contains_key(store.product()));
+        let hellos = unheard.map(|store| {
+            let schema = store.registry().version();
+            FirstHello::new(store.product().clone(), self.account.clone(), schema)
+        });
+        let hellos: Vec<FirstHello> = hellos.collect();
+        if !hellos.is_empty() {
+            return Ok(Some(Standstill::Greets(hellos)));
+        }
+
+        let refused = Welcome::Unknown(Waiting::Credential);
+        if self.welcomes.values().any(|welcome| *welcome == refused) {
+            return Ok(Some(Standstill::Waits(Waiting::Credential)));
+        }
+
+        let mut asked = vec![];
+        let mut counted = vec![];
+        let mut joining = vec![];
+        for name in names {
+            let store = stores.store(name);
+            let Some(work) = stores.signed_out_work(name)? else {
+                continue;
+            };
+            if let Some(Welcome::Unknown(waiting)) = self.welcomes.get(store.product()) {
+                return Ok(Some(Standstill::Waits(*waiting)));
+            }
+
+            let count = CountedWork::new(&work, store.drafts()?);
+            if !self.holds(store.product()) {
+                joining.push(count);
+                continue;
+            }
+            counted.push(count);
+            asked.push((name.clone(), work));
+        }
+
+        self.question = Some(Question::answered(names.to_vec()));
+        if asked.is_empty() {
+            return Ok(None);
+        }
+        self.asked = asked;
+        Ok(Some(Standstill::Asks(JoinQuestion::new(counted, joining))))
+    }
+
+    // Whether what was counted is what is there still. What came since is asked about with the rest.
+    fn check(&mut self, stores: &PhoneStores<'_>, names: &[StoreName]) -> Result<(), StoreError> {
+        let mut found = vec![];
+        for name in names {
+            if let Some(work) = self.work(stores, name)? {
+                found.push((name.clone(), work));
+            }
+        }
+
+        if found != self.asked {
+            self.unanswered();
+            return Ok(());
+        }
+        self.question = self.question.take().map(Question::standing);
+        Ok(())
+    }
+
+    // One store binds, with what was said of the work that was counted in it.
+    fn join(
+        &mut self,
+        stores: &PhoneStores<'_>,
+        name: &StoreName,
+        asks: bool,
+    ) -> Result<(), StoreError> {
+        let asked = self.asked.iter().filter(|(store, _)| store == name);
+        let answers = asked.filter_map(|(_, work)| {
+            let answer = SignInAnswer::new(self.choice?, Some(work.counted().clone()));
+            Some((work.product().clone(), answer))
+        });
+        let is_known = self.holds(stores.store(name).product());
+        let joining = Joining::new(self.account.clone(), is_known, answers.collect(), asks);
+
+        if !stores.sign_in(name, &joining)? {
+            self.unanswered();
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+enum Wish {
+    // What was begun before goes on.
+    #[default]
+    Resume,
+    SignIn(SigningIn),
+    Cancel(AccountId),
+    SignOut(SigningOut),
+}
+
+impl Wish {
+    fn change(&self) -> AccountChange {
+        match self {
+            Wish::Resume => AccountChange::Resume,
+            Wish::SignIn(signing_in) => {
+                let is_answered = signing_in.asked.is_empty() || signing_in.choice.is_some();
+                let question = signing_in.question.clone().filter(|_| is_answered);
+                AccountChange::SignIn {
+                    signing_in: SignInAs::Account(signing_in.account.clone()),
+                    question,
+                }
+            }
+            Wish::Cancel(account) => AccountChange::CancelSignIn {
+                turned_away: SignInAs::Account(account.clone()),
+                asked: vec![],
+            },
+            Wish::SignOut(signing_out) => signing_out.change(),
+        }
+    }
+}
+
+// Where a phone's one change of account at a time is made. It says each next step from what the stores hold, so a process that died anywhere goes on by the same steps. A sign-out that was answered goes before whatever is wished, by the answer the phone's file keeps.
+#[derive(Debug, Default)]
+pub struct AccountDesk {
+    wish: Wish,
+    // The product whose showings the phone took down.
+    cleared: Option<ProductName>,
+    // What went wrong and held up nothing.
+    told: Vec<&'static str>,
+}
+
+impl AccountDesk {
+    pub fn new() -> AccountDesk {
+        AccountDesk::default()
+    }
+
+    // A person signs in, whose credential the phone has just saved.
+    pub fn begin(&mut self, account: AccountId) {
+        self.wish = Wish::SignIn(SigningIn::new(account));
+    }
+
+    // Asked as the app starts, and where a sign-in waited. Whatever was answered before is asked again.
+    pub fn resume(&mut self) {
+        self.wish = Wish::Resume;
+    }
+
+    // What came of the hellos to the services, none of one that brought no answer. A word to an account that no longer signs in is let go of.
+    pub fn welcomed(
+        &mut self,
+        stores: &PhoneStores<'_>,
+        account: &AccountId,
+        answers: &[(ProductName, Option<ServerAnswer>)],
+    ) {
+        let Wish::SignIn(signing_in) = &mut self.wish else {
+            return;
+        };
+        if signing_in.account != *account {
+            return;
+        }
+
+        for (product, answer) in answers {
+            let name = StoreName::new(product.as_str());
+            let registry = stores.store(&name).registry();
+            let welcome = Welcome::new(answer.as_ref(), account, registry);
+            signing_in.welcomes.insert(product.clone(), welcome);
+        }
+    }
+
+    // What the person said to the question, which is let go of where no question stands.
+    pub fn chosen(&mut self, choice: SignInChoice) {
+        match &mut self.wish {
+            Wish::SignIn(signing_in) if !signing_in.asked.is_empty() => {
+                signing_in.choice = Some(choice);
+            }
+            Wish::SignIn(_) | Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) => {}
+        }
+    }
+
+    // The person turns away from a sign-in. One that is over is not undone by it.
+    pub fn cancel(&mut self, account: AccountId) {
+        self.wish = Wish::Cancel(account);
+    }
+
+    // A person asks to leave. Nothing changes hands before they are asked and answer.
+    pub fn begin_sign_out(&mut self, account: AccountId) {
+        self.wish = Wish::SignOut(SigningOut::new(account));
+    }
+
+    // The phone waited for its services long enough.
+    pub fn stop_sending(&mut self) {
+        match &mut self.wish {
+            Wish::SignOut(signing_out) => signing_out.stop_waiting(),
+            Wish::SignIn(_) | Wish::Resume | Wish::Cancel(_) => {}
+        }
+    }
+
+    pub fn chosen_to_leave(&mut self, answer: SignOutAnswer) {
+        match &mut self.wish {
+            Wish::SignOut(signing_out) => signing_out.choose(answer),
+            Wish::SignIn(_) | Wish::Resume | Wish::Cancel(_) => {}
+        }
+    }
+
+    pub fn cleared(&mut self, product: ProductName) {
+        self.cleared = Some(product);
+    }
+
+    // What there is to report that no answer says, once.
+    pub fn take_told(&mut self) -> Vec<&'static str> {
+        mem::take(&mut self.told)
+    }
+
+    // Every step until one is not the stores' to take.
+    pub fn go_on(
+        &mut self,
+        stores: &PhoneStores<'_>,
+        credentials: &[AccountId],
+    ) -> Result<Standstill, StoreError> {
+        loop {
+            if let Some(standstill) = self.step(stores, credentials)? {
+                return Ok(standstill);
+            }
+        }
+    }
+
+    // The next step, or what the change stands still for. The credentials are the accounts whose own the phone keeps.
+    pub fn step(
+        &mut self,
+        stores: &PhoneStores<'_>,
+        credentials: &[AccountId],
+    ) -> Result<Option<Standstill>, StoreError> {
+        let answered = match stores.phone().answered_sign_out()? {
+            KeptSignOut::Answered(answered) => Some(answered),
+            KeptSignOut::Nothing => None,
+            KeptSignOut::Unreadable => {
+                stores.phone().forget_answered_sign_out()?;
+                self.told.push("account.unreadable_answer");
+                None
+            }
+        };
+        let Some(answered) = answered else {
+            let step = stores.standing(credentials)?.next_step(&self.wish.change());
+            if let Some(may_ask) = AccountDesk::may_ask(&step) {
+                stores.let_ask(may_ask);
+            }
+            return self.take(step, stores, None);
+        };
+
+        // The seat leaves first, and the stores after it are the account's still: nothing of theirs goes out against the answer.
+        stores.let_ask(false);
+
+        // Somebody may sign in meanwhile, whose credential was just saved and is no stray one.
+        let signing_in = match &self.wish {
+            Wish::SignIn(signing_in) => Some(&signing_in.account),
+            Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) => None,
+        };
+        let known = credentials.iter().filter(|kept| Some(*kept) != signing_in);
+        let known: Vec<AccountId> = known.cloned().collect();
+        let step = stores.standing(&known)?.next_step(&answered.change());
+        self.take(step, stores, Some(&answered))
+    }
+
+    // Whether the services may be asked while the step is taken. None may for an account that is let go of, be it one that a person has just turned away from, nor while its unsent work is counted: `BeginSignOut` tells itself when that begins.
+    fn may_ask(step: &AccountStep) -> Option<bool> {
+        match step {
+            AccountStep::CancelSignIn { .. }
+            | AccountStep::ForgetCredential(_)
+            | AccountStep::SignOut { .. }
+            | AccountStep::CheckSignOut(_) => Some(false),
+            AccountStep::BeginSignOut(_) => None,
+            AccountStep::Clear { .. }
+            | AccountStep::BeginSignIn { .. }
+            | AccountStep::AskSignIn { .. }
+            | AccountStep::CheckSignIn { .. }
+            | AccountStep::SignIn { .. }
+            | AccountStep::DiscardUnsent { .. }
+            | AccountStep::EndSession { .. }
+            | AccountStep::SignedIn(_)
+            | AccountStep::SignOutOpen(_)
+            | AccountStep::Overtaken
+            | AccountStep::Done => Some(true),
+        }
+    }
+
+    fn take(
+        &mut self,
+        step: AccountStep,
+        stores: &PhoneStores<'_>,
+        answered: Option<&AnsweredSignOut>,
+    ) -> Result<Option<Standstill>, StoreError> {
+        match step {
+            AccountStep::BeginSignIn { store, account } => {
+                stores.begin_sign_in(&store, &account)?;
+                Ok(None)
+            }
+            AccountStep::AskSignIn {
+                account,
+                stores: names,
+            } => {
+                let standstill = self.signing_in(account).ask(stores, &names)?;
+                if let Some(Standstill::Waits(_)) = &standstill {
+                    self.resume();
+                }
+                Ok(standstill)
+            }
+            AccountStep::CheckSignIn {
+                account,
+                stores: names,
+            } => {
+                self.signing_in(account).check(stores, &names)?;
+                Ok(None)
+            }
+            AccountStep::SignIn {
+                store,
+                account,
+                asks,
+            } => {
+                self.signing_in(account).join(stores, &store, asks)?;
+                Ok(None)
+            }
+            AccountStep::CancelSignIn {
+                store,
+                turned_away: SignInAs::Account(account),
+            } => {
+                stores.cancel_sign_in(&store, &account)?;
+                Ok(None)
+            }
+            AccountStep::SignOut {
+                store,
+                leaving: Leaving::Keep,
+            } => {
+                stores.sign_out(&store, &SignOutChoice::Keep)?;
+                Ok(None)
+            }
+            AccountStep::SignOut {
+                store,
+                leaving: Leaving::Discard(otherwise),
+            } => {
+                let Some(answered) = answered else {
+                    unreachable!("a Discard is kept before the first store leaves");
+                };
+                self.discard(stores, &store, otherwise, answered)?;
+                Ok(None)
+            }
+            AccountStep::BeginSignOut(names) => {
+                let signing_out = self.signing_out();
+                signing_out.release(stores, &names)?;
+                let is_sending = signing_out.is_sending(stores, &names)?;
+                stores.let_ask(is_sending);
+                if is_sending {
+                    return Ok(Some(Standstill::Sends));
+                }
+
+                let question = signing_out.count(stores, &names)?;
+                Ok(Some(Standstill::AsksToLeave(question)))
+            }
+            AccountStep::CheckSignOut(_) => {
+                let signing_out = self.signing_out();
+                let Some(answered) = signing_out.answered(stores)? else {
+                    *signing_out = signing_out.anew();
+                    return Ok(None);
+                };
+
+                stores.phone().keep_answered_sign_out(&answered)?;
+                self.resume();
+                Ok(None)
+            }
+            AccountStep::Clear { store, owed } => {
+                let product = stores.store(&store).product();
+                if self.cleared.take().as_ref() != Some(product) {
+                    return Ok(Some(Standstill::Clears(product.clone())));
+                }
+                stores.clear(&store, owed.token())?;
+                Ok(None)
+            }
+            AccountStep::ForgetCredential(account) => Ok(Some(Standstill::Forgets(account))),
+            AccountStep::SignedIn(account) => {
+                self.resume();
+                Ok(Some(Standstill::Taken(account)))
+            }
+            // Only now may somebody sign in, who could be signed out by an answer that was given before.
+            AccountStep::Done if answered.is_some() => {
+                stores.phone().forget_answered_sign_out()?;
+                Ok(None)
+            }
+            AccountStep::Done => {
+                self.resume();
+                Ok(Some(Standstill::Rests))
+            }
+            AccountStep::SignOut {
+                leaving: Leaving::DiscardAll,
+                ..
+            }
+            | AccountStep::DiscardUnsent { .. } => {
+                unreachable!("no account is deleted on this phone yet")
+            }
+            AccountStep::CancelSignIn {
+                turned_away: SignInAs::Session(_),
+                ..
+            }
+            | AccountStep::EndSession { .. }
+            | AccountStep::SignOutOpen(_)
+            | AccountStep::Overtaken => unreachable!("a phone's stores are of no session"),
+        }
+    }
+
+    // One store's work goes with its account, where it is the work the question counted. As long as the seat holds the account every store is looked at first, and what came since is asked about; after that it stays under the account's name.
+    fn discard(
+        &mut self,
+        stores: &PhoneStores<'_>,
+        name: &StoreName,
+        otherwise: Otherwise,
+        answered: &AnsweredSignOut,
+    ) -> Result<(), StoreError> {
+        let mut stands = true;
+        match otherwise {
+            Otherwise::Ask => {
+                for (store, counted) in answered.counted() {
+                    stands &= stores.unsent_work(store)?.counted() == counted;
+                }
+            }
+            Otherwise::Keep => {}
+        }
+
+        let mut counted = answered.counted().iter().filter(|(store, _)| store == name);
+        let counted = counted.next().map(|(_, counted)| counted.clone());
+        let Some(counted) = counted else {
+            unreachable!("a Discard is of a store that was asked about");
+        };
+        if stands && stores.sign_out(name, &SignOutChoice::Discard(Some(counted)))? {
+            return Ok(());
+        }
+
+        match otherwise {
+            Otherwise::Ask => {
+                stores.phone().forget_answered_sign_out()?;
+                self.wish = Wish::SignOut(SigningOut::new(answered.account().clone()));
+            }
+            Otherwise::Keep => {
+                stores.sign_out(name, &SignOutChoice::Keep)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn signing_out(&mut self) -> &mut SigningOut {
+        match &mut self.wish {
+            Wish::SignOut(signing_out) => signing_out,
+            Wish::Resume | Wish::SignIn(_) | Wish::Cancel(_) => {
+                unreachable!("an account leaves by a person's word alone")
+            }
+        }
+    }
+
+    // The sign-in a step is of: the one under way, or the one that an earlier process began.
+    fn signing_in(&mut self, account: AccountId) -> &mut SigningIn {
+        let is_under_way = match &self.wish {
+            Wish::SignIn(signing_in) => signing_in.account == account,
+            Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) => false,
+        };
+        if !is_under_way {
+            self.begin(account);
+        }
+
+        match &mut self.wish {
+            Wish::SignIn(signing_in) => signing_in,
+            Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) => {
+                unreachable!("a sign-in was begun above")
+            }
+        }
+    }
+}

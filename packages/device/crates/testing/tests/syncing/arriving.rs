@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use device_ai::ids::CallId;
 use device_coach::asked::ChatDraft;
@@ -13,6 +14,7 @@ use device_gym::coach::records::record_refusal::RecordRefusal;
 use device_gym::coach::records::run_call::{AskedCall, RanCall, RunCall};
 use device_gym::errors::ReadError;
 use device_gym::gym::Gym;
+use device_gym::own_rows::GymRows;
 use device_gym::proposals::board::ProposalCard;
 use device_kit::acts::Outcome;
 use device_kit::draft::{Draft, RecordWrite};
@@ -20,7 +22,7 @@ use device_kit::store::{DataPlace, ProductStore};
 use device_kit::syncing::orders::{Heard, Question, Request};
 use device_testing::line::Line;
 use device_testing::phone::Phone;
-use device_testing::service::{self, Service};
+use device_testing::service::{self, LiveService, Service};
 use product_gym::addresses::AppOrigin;
 use product_gym::ids::MessageId;
 use product_gym::time::EpochMillis;
@@ -74,6 +76,10 @@ impl Service for ReadAnew {
         (200, reset.into_bytes())
     }
 
+    fn live(&self) -> Option<&dyn LiveService> {
+        self.service.live()
+    }
+
     fn records(&self) -> Vec<String> {
         self.service.records()
     }
@@ -97,7 +103,13 @@ impl CoachRoom {
 
     fn phone(&self, service: &Rc<dyn Service>) -> Phone {
         let registry = include_str!("../../../../../api-contract/gym/sync/gym.registry.json");
-        let store = ProductStore::new(&self.place(), "gym", registry, Presence::new(true));
+        let store = ProductStore::new(
+            &self.place(),
+            "gym",
+            registry,
+            Presence::new(true),
+            Arc::new(GymRows),
+        );
 
         Phone::new(store.unwrap(), Line::new(service.clone()))
     }

@@ -8,6 +8,7 @@ pub mod gym;
 pub mod history;
 pub mod movement_edit;
 pub mod notes;
+pub mod own_rows;
 pub mod picture;
 pub mod proposals;
 pub mod records;

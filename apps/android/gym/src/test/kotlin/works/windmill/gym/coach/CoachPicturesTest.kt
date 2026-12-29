@@ -19,6 +19,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasNoClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
@@ -57,6 +58,7 @@ import works.windmill.gym.workout.Workouts
 import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
+import works.windmill.pictures.waitFor
 
 @RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalTestApi::class)
@@ -90,6 +92,7 @@ class CoachPicturesTest {
         1. Warm up with an empty bar.
         2. Add load in even steps, [as here](https://example.com).
     """.trimIndent()
+    private val photo = hasContentDescription("Photo") or hasContentDescription("Foto") or hasContentDescription("ছবি")
     private val asked = question("q1", "How do I plan my week?", "2030-06-15T10:00:00", "big-photo")
     private val planned = answer("a1", plan, "2030-06-15T10:00:10", read = ReadLine.Workouts(count = 12, weeks = 4))
     private val again = question("q2", "And after that?", "2030-06-15T10:10:00")
@@ -115,9 +118,9 @@ class CoachPicturesTest {
         talk("day", day),
         talk("german", german),
         talk("bengali", bengali),
-        talk("text-200", largeText),
-        talk("small", small),
-        talk("on-its-side", onItsSide),
+        talk("text-200", largeText, showsPhoto = false),
+        talk("small", small, showsPhoto = false),
+        talk("on-its-side", onItsSide, showsPhoto = false),
         talk("wide", wide),
         talk("working", day, listOf(asked, planned, again, late("", Standing.Working(Ability.ReadRecords)))),
         talk("half-written", day, listOf(again, late("It goes on like this:\n\n- One\n- **Tw", Standing.Working(Ability.ListNotes)))),
@@ -149,8 +152,12 @@ class CoachPicturesTest {
         },
         talk("read", day, folder = "coach-over", sameEverywhere = false) { act(hasText("Read 12 workouts · 4 weeks")) },
         talk("read-german", german, folder = "coach-over", sameEverywhere = false) { act(hasText("12 Trainings", substring = true)) },
-        talk("read-text-200", largeText, folder = "coach-over", sameEverywhere = false) { act(hasText("Read 12 workouts · 4 weeks")) },
-        talk("photo", night, folder = "coach-over") { act(hasContentDescription("Photo")) },
+        talk("read-text-200", largeText, folder = "coach-over", sameEverywhere = false, showsPhoto = false) { act(hasText("Read 12 workouts · 4 weeks")) },
+        talk("photo", night, folder = "coach-over", showsPhoto = false) {
+            waitFor(photo)
+            act(photo)
+            waitFor(photo and hasNoClickAction())
+        },
         alone("report", day) {
             ReportDialog(TextFieldState(), needsConnection = false, onSend = {}, onNo = {})
         },
@@ -188,7 +195,7 @@ class CoachPicturesTest {
         field("account-changes", night, CoachCalls(CoachStands.AccountChanges, onSend = {}), typed = FieldFake("What should Tuesday look like?")),
         field("absent", day, CoachCalls(CoachStands.Absent)),
 
-        overWorkout("over-workout", day),
+        overWorkout("over-workout", day, loaded = photo),
         overWorkout("over-workout-text-200", largeText),
     )
     private val pictures = Pictures(all)
@@ -214,8 +221,9 @@ class CoachPicturesTest {
         messages: List<Message> = listOf(asked, planned),
         folder: String = "coach",
         sameEverywhere: Boolean = true,
+        showsPhoto: Boolean = asked in messages,
         lead: ComposeUiTest.() -> Unit = {},
-    ) = room(folder, name, phone, told(messages), sameEverywhere) {
+    ) = room(folder, name, phone, told(messages), sameEverywhere, loaded = photo.takeIf { showsPhoto }) {
         openHistory()
         act(hasText("How do I plan my week?"))
         lead()
@@ -232,8 +240,8 @@ class CoachPicturesTest {
         lead()
     }
 
-    private fun overWorkout(name: String, phone: Phone) =
-        room("coach", name, phone, told(listOf(asked, planned)), begins = true) {
+    private fun overWorkout(name: String, phone: Phone, loaded: SemanticsMatcher? = null) =
+        room("coach", name, phone, told(listOf(asked, planned)), begins = true, loaded = loaded) {
             act(hasContentDescription("Coach"))
             act(hasContentDescription("History"))
             act(hasText("How do I plan my week?"))
@@ -247,10 +255,13 @@ class CoachPicturesTest {
         typed: FieldFake = FieldFake(),
         sameEverywhere: Boolean = true,
         lead: ComposeUiTest.() -> Unit = {},
-    ) = room("coach-field", name, phone, TalksFake().also { it.typed[null] = typed }, sameEverywhere, calls = calls) {
-        act(hasText("Coach"))
-        lead()
-        waitForIdle()
+    ): Picture {
+        val talks = TalksFake().also { it.typed[null] = typed }
+
+        return room("coach-field", name, phone, talks, sameEverywhere, calls = calls, loaded = photo.takeIf { typed.picture != null }) {
+            act(hasText("Coach"))
+            lead()
+        }
     }
 
     private fun ComposeUiTest.openHistory() {
@@ -266,13 +277,14 @@ class CoachPicturesTest {
         sameEverywhere: Boolean = true,
         begins: Boolean = false,
         calls: CoachCalls = CoachCalls(onSend = {}, onStop = {}, onKeepRoutines = {}),
+        loaded: SemanticsMatcher? = null,
         lead: ComposeUiTest.() -> Unit,
     ): Picture {
         val program = ProgramFake(listOf(legs, arms))
         val rack = WorkoutFake(program)
         rack.time = Instant.parse("2030-06-15T12:00:00Z")
 
-        return Picture(folder, name, phone, sameEverywhere = sameEverywhere, lead = lead) {
+        return Picture(folder, name, phone, sameEverywhere = sameEverywhere, loaded = loaded, lead = lead) {
             val scope = rememberCoroutineScope()
             remember { if (begins) runBlocking { rack.start("legs") } }
             val work = remember { ProgramWork(program, scope) }

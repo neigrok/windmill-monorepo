@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -48,6 +47,7 @@ import works.windmill.design.over.MenuItem
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
 import works.windmill.gym.R
+import works.windmill.gym.coach.Shown
 import works.windmill.gym.coach.decoded
 
 private val PhotoSide = 56.dp
@@ -182,8 +182,11 @@ private fun PhotoBeside(question: TypedQuestion, isOpen: Boolean) {
 @Composable
 private fun ChosenPhoto(photo: TypedPhoto.Here) {
     val side = with(LocalDensity.current) { PhotoSide.roundToPx() }
-    val shown by produceState<ImageBitmap?>(null, photo) { value = photo.bytes?.let { decoded(it, side) } }
+    val shown by produceState<Shown>(Shown.Waiting, photo) { value = photo.bytes?.let { decoded(it, side) } ?: Shown.Absent }
 
-    shown?.let { Image(it, stringResource(R.string.photo), Modifier.size(PhotoSide), contentScale = ContentScale.Crop) }
-        ?: Icon(painterResource(Design.drawable.photo_library), stringResource(R.string.photo))
+    when (val shown = shown) {
+        is Shown.Here -> Image(shown.picture, stringResource(R.string.photo), Modifier.size(PhotoSide), contentScale = ContentScale.Crop)
+        Shown.Absent -> Icon(painterResource(Design.drawable.photo_library), stringResource(R.string.photo))
+        Shown.Waiting -> {}
+    }
 }
