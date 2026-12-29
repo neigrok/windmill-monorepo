@@ -268,7 +268,8 @@ import SyncTesting
 
     let turn = try #require(try runner.run(GymDomain.OpenTurn(question: "Big question")).value)
     let call = AbilityRequest(callId: "big-call", name: "propose_workout_change", input: [
-      "id": "model-named", "sessionId": workout.json, "summary": "Squat today.", "entries": [["exerciseId": "back-squat"]], "removes": [],
+      "id": "model-named", "sessionId": workout.json, "summary": "Squat today.", "entries": [["exerciseId": "back-squat"]],
+      "removes": ["bench-press"],
     ])
     let outcome = try AbilityExecutor(runner: runner, appBaseUrl: "https://gym.invalid").run(call, on: turn.coach, seat: .bound)
     guard case .result? = outcome.value else { Issue.record("The proposal was refused: \(outcome)"); return }
