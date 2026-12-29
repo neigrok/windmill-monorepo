@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import works.windmill.design.R as Design
+import works.windmill.design.acts.ButtonSize
 import works.windmill.design.theme.Space
 
 // By Google's own rules (developers.google.com/identity/branding-guidelines): white, with its mark and its colours, by day
@@ -40,36 +41,39 @@ import works.windmill.design.theme.Space
 @Composable
 internal fun GoogleButton(isResting: Boolean, onTap: () -> Unit, modifier: Modifier = Modifier) = ProviderButton(
     R.string.continue_with_google,
+    ButtonSize.Small,
     isResting,
     onTap,
     ground = Color.White,
     ink = Color(0xFF1F1F1F),
     edge = BorderStroke(1.dp, Color(0xFF747775)),
     modifier,
-) { size -> GoogleMark(Modifier.size(size)) }
+) { square -> GoogleMark(Modifier.size(square)) }
 
 // By Apple's own rules (developer.apple.com/design/human-interface-guidelines/sign-in-with-apple): black by day and white
-// by night, its mark in the colour of the words, and no smaller than another provider's beside it.
+// by night, its mark in the colour of the words, and as high as whatever other way in stands beside it.
 @Composable
-internal fun AppleButton(isResting: Boolean, onTap: () -> Unit, modifier: Modifier = Modifier) {
+internal fun AppleButton(size: ButtonSize, isResting: Boolean, onTap: () -> Unit, modifier: Modifier = Modifier) {
     val isNight = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val ink = if (isNight) Color.Black else Color.White
 
     ProviderButton(
         R.string.continue_with_apple,
+        size,
         isResting,
         onTap,
         ground = if (isNight) Color.White else Color.Black,
         ink,
         edge = null,
         modifier,
-    ) { size -> AppleMark(size, ink) }
+    ) { square -> AppleMark(square, ink) }
 }
 
 // Mark and words grow together, so nothing here is of our palette or of our type.
 @Composable
 private fun ProviderButton(
     @StringRes words: Int,
+    size: ButtonSize,
     isResting: Boolean,
     onTap: () -> Unit,
     ground: Color,
@@ -80,6 +84,10 @@ private fun ProviderButton(
 ) {
     val growth = LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
     val unscaled = LocalDensity.current.fontScale
+    val (height, square, letters) = when (size) {
+        ButtonSize.Large -> Triple(56.dp, 24.dp, 16)
+        ButtonSize.Small -> Triple(40.dp, 20.dp, 14)
+    }
 
     Surface(
         onTap,
@@ -91,17 +99,17 @@ private fun ProviderButton(
         border = edge,
     ) {
         Row(
-            Modifier.heightIn(min = 40.dp * growth).padding(horizontal = Space.side, vertical = 4.dp),
+            Modifier.heightIn(min = height * growth).padding(horizontal = Space.side, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp * growth, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            mark(20.dp * growth)
+            mark(square * growth)
             Text(
                 stringResource(words),
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = (14 * growth / unscaled).sp,
-                    lineHeight = (20 * growth / unscaled).sp,
+                    fontSize = (letters * growth / unscaled).sp,
+                    lineHeight = ((letters + 6) * growth / unscaled).sp,
                     fontWeight = FontWeight.Medium,
                     letterSpacing = 0.sp,
                 ),

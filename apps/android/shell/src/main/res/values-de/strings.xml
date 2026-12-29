@@ -216,5 +216,5 @@
     </plurals>
     <string name="works_with_ai_service">Es arbeitet mit einem KI-Dienst, den wir nutzen. Alles andere funktioniert auch ohne.</string>
     <string name="you">Profil</string>
-    <string name="your_windmill_email">Deine Windmill-E-Mail-Adresse</string>
+    <string name="your_windmill_email">Deine E-Mail bei Windmill</string>
 </resources>
