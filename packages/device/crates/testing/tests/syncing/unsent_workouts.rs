@@ -3,8 +3,14 @@ use std::time::Instant;
 use device_account::account_desk::Standstill;
 use device_app::account::Progress;
 use device_app::turn::Lane;
+use device_gym::gym::Gym;
+use device_kit::store::DataPlace;
 use device_kit::syncing::orders::Heard;
+use rusqlite::Connection;
+use sync_replica::instance::presence::Presence;
+use sync_replica::store::key::Table;
 
+use crate::forgetting::bodies;
 use crate::pages::Folder;
 use crate::whole_phone::{Services, WholePhone};
 
@@ -154,6 +160,94 @@ fn a_workout_is_on_no_phone_alone_where_nobody_signed_in_and_on_this_one_where_t
     phone.is_let_in = false;
     trains(&mut phone);
     assert_eq!(phone.unsent_workouts(), [true]);
+}
+
+// How many bodies of the queue a gym reads for an answer: each that keeps it from answering while it is torn. A gym that met a torn one answers no more, so each is met by a new one.
+fn queued_bodies_read(folder: &Folder, answers: impl Fn(&Gym) -> bool) -> usize {
+    let place = DataPlace::new(folder.path(), folder.path());
+    let store = Connection::open(place.store("gym")).unwrap();
+    let write = |key: &[u8], value: &[u8]| {
+        let written = "UPDATE body SET value = ?2 WHERE place = ?1";
+        assert_eq!(store.execute(written, (key, value)).unwrap(), 1);
+    };
+
+    let queued = bodies(&store, Table::OutboxEntry).into_iter();
+    let read = queued.filter(|(key, value)| {
+        let gym = Gym::new(&place, Presence::new(true)).unwrap();
+        gym.store().hear(Heard::NetworkGone);
+        assert!(answers(&gym));
+
+        write(key, b"Dear diary");
+        let is_answered = answers(&gym);
+        write(key, value);
+        !is_answered
+    });
+    read.count()
+}
+
+// A set that waits is two bodies, how it stands and what it writes.
+#[test]
+fn the_sets_of_an_open_workout_are_marked_from_what_waits_of_them_however_much_else_waits() {
+    let services = Services::new();
+    let folder = Folder::new("unsent_rack");
+    let mut phone = WholePhone::signed_in(&folder, &services);
+    phone.comes_to_the_front();
+    phone.makes_routine("Big day");
+    phone.down = Some(Lane::Gym);
+
+    let mut read = Vec::new();
+    for others in [0, 1, 3] {
+        (0..others).for_each(|_| trains(&mut phone));
+        phone.starts_workout("Big day");
+        phone.logs_set();
+        phone.logs_set();
+
+        let shown = phone.gym();
+        let open = shown.shown().workout().unwrap().unwrap();
+        let for_the_rack =
+            queued_bodies_read(&folder, |gym| gym.unsent_sets("1.0.0", open).is_ok());
+        let for_the_log = queued_bodies_read(&folder, |gym| {
+            matches!(gym.unsent_workouts("1.0.0"), Ok(Ok(_)))
+        });
+        read.push((for_the_rack, for_the_log));
+        phone.finishes_workout();
+    }
+    assert_eq!(read, [(4, 6), (4, 20), (4, 46)]);
+}
+
+#[test]
+#[ignore = "it measures, and only a release build tells anything"]
+fn the_time_a_drawing_of_the_gym_takes_beside_what_waits_is_told() {
+    let services = Services::new();
+    for account in [None, Some("John Doe")] {
+        let folder = Folder::new("drawing_measured");
+        let mut phone = match account {
+            None => WholePhone::new(&folder, &services),
+            Some(_) => WholePhone::signed_in(&folder, &services),
+        };
+        phone.comes_to_the_front();
+        phone.makes_routine("Big day");
+        phone.down = Some(Lane::Gym);
+
+        for waiting in [0, 10, 90, 200] {
+            for _ in 0..waiting {
+                phone.starts_workout("Big day");
+                (0..20).for_each(|_| phone.logs_set());
+                phone.finishes_workout();
+            }
+
+            phone.starts_workout("Big day");
+            (0..20).for_each(|_| phone.logs_set());
+            let drawings = (0..20).map(|_| {
+                let started = Instant::now();
+                phone.gym();
+                started.elapsed()
+            });
+            let least = drawings.min().unwrap();
+            println!("account {account:?}, {waiting} more workouts wait: drawn in {least:?}");
+            phone.finishes_workout();
+        }
+    }
 }
 
 #[test]

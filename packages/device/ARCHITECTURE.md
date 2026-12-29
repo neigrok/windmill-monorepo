@@ -157,6 +157,8 @@ request at a time: what is sent, a hello or a push, and what is pulled. Neither 
   held back, so nothing flickers while a set is sent. Signed out there is no account to be missing from. A gym then marks
   the workouts of which the account lacks the workout itself or a set (`UnsentWorkouts`), and reads for it only then. It
   asks the queue what is pending, so beside 300 workouts one that waits costs under a millisecond on an M-series Mac.
+  The sets of the workout under way are marked at every drawing of the gym, so for them (`UnsentSets`) it reads what waits
+  of those sets and nothing else of the queue.
 - No screen says that it opens a roadmap (`Subscribe`): the replica follows every roadmap of the person's own by itself,
   and no other can be opened here yet. The door for a roadmap somebody shares has to say it.
 - **An answer to a request that is not out is let go of.** One that is out is given up once its time is over, once its

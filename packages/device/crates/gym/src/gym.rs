@@ -20,13 +20,14 @@ use crate::coach::room::conversation_list::{ConversationList, ReadConversations}
 use crate::coach::room::setup::{ReadSetup, SetupPicture};
 use crate::coach::room::typed::{ChatField, ReadSentPicture, ReadTyped};
 use crate::errors::{Refused, Unreadable};
-use crate::history::unsent::{ReadUnsent, UnsentWorkouts};
+use crate::history::unsent::{ReadUnsent, ReadUnsentSets, UnsentSets, UnsentWorkouts};
 use crate::notes::{Notes, ReadNotes};
 use crate::own_rows::GymRows;
 use crate::picture::{GymPicture, ReadGym};
 use crate::proposals::board::{ProposalBoard, ReadProposals};
 use crate::records::GymScope;
 use crate::seeds::SeedList;
+use crate::workout::open::OpenWorkout;
 use crate::workout::receipt::{ReadReceipt, WorkoutReceipt};
 
 // The gym of a phone: its routines, its movements and its workouts, over a store of their own.
@@ -69,6 +70,20 @@ impl Gym {
         }
 
         Ok(self.store.read(ReadUnsent)?.into_parts().0)
+    }
+
+    // The sets of the open workout that something keeps on this phone.
+    pub fn unsent_sets(
+        &self,
+        app_version: &str,
+        open: &OpenWorkout,
+    ) -> Result<UnsentSets, StoreError> {
+        if !self.store.is_held_back(app_version)? {
+            return Ok(UnsentSets::default());
+        }
+
+        let asked = ReadUnsentSets::new(open.set_ids().cloned().collect());
+        Ok(self.store.read(asked)?.into_parts().0)
     }
 
     pub fn notes(&self) -> Result<Observed<Result<Held<Notes>, Unreadable>>, StoreError> {
@@ -231,7 +246,6 @@ mod tests {
     use crate::routines::{LastTrained, Program};
     use crate::workout::acts::WorkoutAct;
     use crate::workout::edit::WorkoutEdit;
-    use crate::workout::open::OpenWorkout;
     use crate::workout::rack_set::RackSet;
     use crate::workout::receipt::LineRevision;
     use crate::workout::sets::{NewSet, SetFix, SetValues};
