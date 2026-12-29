@@ -1,4 +1,5 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::mem;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use device_kit::acts::{Acted, Held, Outcome, Unwritten};
@@ -30,6 +31,7 @@ use crate::own_rows::RoadmapRows;
 use crate::reading::{
     ReadList, ReadOpenable, ReadRoadmap, ReadRoadmapLosses, ReadStepLosses, ReadUnfinished,
 };
+use crate::set_aside::known_names::KnownNames;
 
 // What an Apply came to: how the proposal stands, or why it was not applied, and what of its parts or of an earlier act's is not written yet.
 pub struct Applied {
@@ -52,6 +54,10 @@ pub struct Roadmaps {
     store: ProductStore,
     // The notes whose next part was not taken since the app started, each by its key and as it stood. One is tried again when it says something else, or at the next start.
     stuck: Mutex<BTreeMap<Box<str>, Json>>,
+    // What the roadmaps read since the app started were called, one that is gone by now among them.
+    names: Mutex<KnownNames>,
+    // The refusals no person brings about that were told already.
+    told: Mutex<BTreeSet<String>>,
 }
 
 impl Roadmaps {
@@ -67,8 +73,12 @@ impl Roadmaps {
             Arc::new(RoadmapRows),
         )?;
 
-        let stuck = Mutex::new(BTreeMap::new());
-        Ok(Roadmaps { store, stuck })
+        Ok(Roadmaps {
+            store,
+            stuck: Mutex::new(BTreeMap::new()),
+            names: Mutex::new(KnownNames::default()),
+            told: Mutex::new(BTreeSet::new()),
+        })
     }
 
     pub fn store(&self) -> &ProductStore {
@@ -81,8 +91,25 @@ impl Roadmaps {
         app_version: &str,
     ) -> Result<Observed<Result<Held<RoadmapList>, Unreadable>>, StoreError> {
         let awaits = self.store.awaits(app_version)?;
+        let read = self.store.read(ReadList::new(awaits))?;
 
-        self.store.read(ReadList::new(awaits))
+        Ok(read.map(|read| {
+            let read = read?;
+            let binding = read.binding().cloned();
+            let read = read.into_shown();
+
+            let mut names = self.names.lock().unwrap_or_else(PoisonError::into_inner);
+            *names = mem::take(&mut *names).followed_by(read.names().clone());
+            Ok(Held::new(binding, read.into_list(&names)))
+        }))
+    }
+
+    // Whether a list holds a refusal that no person brings about and that was not told since the app started.
+    pub fn first_met_unexpected(&self, list: &RoadmapList) -> bool {
+        let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
+        let met = list.set_aside().unexpected().iter();
+
+        met.filter(|refusal| told.insert((*refusal).clone())).count() > 0
     }
 
     pub fn open(

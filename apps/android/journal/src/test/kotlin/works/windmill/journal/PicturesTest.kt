@@ -92,6 +92,15 @@ class PicturesTest {
             notSaved("text-200", Phone(412, 839, textScale = 2f)),
             notSaved("full", Phone(412, 839), Saved.Full),
 
+            notBackedUp("night", Phone(412, 839, night = true)),
+            notBackedUp("day", Phone(412, 839)),
+            notBackedUp("german", Phone(360, 724, language = "de")),
+            notBackedUp("bengali", Phone(360, 724, language = "bn", night = true)),
+            notBackedUp("text-200", Phone(412, 839, textScale = 2f)),
+            notBackedUp("wide", Phone(840, 852)),
+            earlierNotBackedUp("earlier-day", Phone(412, 839)),
+            earlierNotBackedUp("earlier-day-night", Phone(412, 839, night = true)),
+
             keep("night", Phone(412, 839, night = true)),
             keep("day", Phone(412, 839)),
             keep("german", Phone(360, 724, language = "de")),
@@ -148,6 +157,12 @@ class PicturesTest {
     private fun keep(name: String, phone: Phone) =
         Picture("keep", name, phone) { AtRest(tonight, emptyList(), onKeep = {}) }
 
+    private fun notBackedUp(name: String, phone: Phone) =
+        Picture("not-backed-up", name, phone) { AtRest(tonight, nights, refusedDays = setOf(tonight.day)) }
+
+    private fun earlierNotBackedUp(name: String, phone: Phone) =
+        Picture("not-backed-up", name, phone) { AtRest(tonight, nights, refusedDays = setOf(nights.last().day)) }
+
     // Up among the earlier pages, and from there down again.
     private fun readingBack(name: String, phone: Phone, distance: Float) = Picture(
         "reading-back",
@@ -181,6 +196,7 @@ class PicturesTest {
         isFirstOpen: Boolean = false,
         saved: Saved = Saved.NotWritten,
         typed: String = page.words,
+        refusedDays: Set<LocalDate> = emptySet(),
         onKeep: (() -> Unit)? = null,
     ) {
         val scope = rememberCoroutineScope()
@@ -193,7 +209,7 @@ class PicturesTest {
         val deletion = remember { Deletion(NoPages(), scope) }
 
         WindmillTheme(Palette.Journal) {
-            JournalPage(writing, deletion, Given(earlier), checkNotNull(LocalActivity.current).window, onKeep) {
+            JournalPage(writing, deletion, Given(earlier), checkNotNull(LocalActivity.current).window, refusedDays, onKeep) {
                 IconButton(R.drawable.book_2, "Journal", {})
             }
         }
@@ -219,6 +235,7 @@ class PicturesTest {
 
     @Test
     fun `an account is offered under the page`() = pictures.assertUnchanged("keep")
+    fun `a page that is not backed up`() = pictures.assertUnchanged("not-backed-up")
 
     @Test
     fun `reading back`() = pictures.assertUnchanged("reading-back")

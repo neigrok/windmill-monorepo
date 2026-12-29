@@ -49,6 +49,9 @@ interface RoadmapStore {
     // Takes just what was asked about. What is gone already is deleted.
     suspend fun delete(deletion: Deletion): Ended<Unit>
 
+    // Takes the changes set aside that these roadmaps show, by their ids, and nothing that came to them since.
+    suspend fun discard(from: Roadmaps, changes: Set<String>): Ended<Unit>
+
     suspend fun create(roadmap: NewRoadmap): Ended<Unit>
 
     suspend fun change(roadmap: String, change: RoadmapChange): Ended<Unit>

@@ -30,6 +30,7 @@ fun KeptJournal(
             open.deletion,
             open.earlier,
             window,
+            open.refusedDays,
             onKeep.takeIf { journal.offersKeep },
             asksToWrite,
             onAsked,

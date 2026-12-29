@@ -1,6 +1,5 @@
 package works.windmill.app.account
 
-import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.semantics.SemanticsActions
@@ -11,15 +10,16 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import java.io.File
-import java.time.Duration
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -31,7 +31,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import works.windmill.app.BrokenStores
 import works.windmill.app.JournalKeeper
 import works.windmill.app.Page
@@ -46,12 +45,16 @@ import works.windmill.core.AppEvent
 import works.windmill.gym.GymRoom
 import works.windmill.journal.JournalRoom
 import works.windmill.roadmap.RoadmapRoom
+import works.windmill.pictures.waitUntilSo
 import works.windmill.shell.Room
 import works.windmill.shell.SignInOffer
+import works.windmill.shell.SignInRefusal
+import works.windmill.system.Credential
 import works.windmill.system.Network
 import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
+import works.windmill.system.ServiceSocket
 import works.windmill.system.SessionVault
 
 // The way in as a person goes it, over the app's own stores.
@@ -65,9 +68,16 @@ class SignInTest {
     private class Server : Network {
         val asked = mutableListOf<String>()
 
+        // Until when an answer to a code stays out.
+        var answersAt: Job? = null
+        var isThere = true
+
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
+            if (!isThere) return null
+
             val body = request.body.orEmpty()
             asked += request.path
+            if (request.path == "/v1/auth/verify-code") answersAt?.join()
 
             return when {
                 request.path == "/v1/auth/magic-link" -> ServiceAnswer(200, ByteArray(0))
@@ -77,6 +87,8 @@ class SignInTest {
                 else -> ServiceAnswer(410, ByteArray(0))
             }
         }
+
+        override suspend fun open(path: String, credential: Credential): ServiceSocket? = null
     }
 
     private object NoSeal : Seal {
@@ -108,23 +120,16 @@ class SignInTest {
         activity.get().setContent {
             Windmill(pages, remembersNothing(), { JournalRoom(it) }, { GymRoom(it) }, { RoadmapRoom(it) }, signIn = app.signIn)
         }
-        until { app.account.progress != null }
+        waitUntilSo { app.account.progress != null }
 
         uses(app, pages)
         scope.cancel()
         activity.close()
     }
 
-    // What the stores answer comes to the main thread as a message, and the test's own wait reads none. The phone's clock
-    // goes on beside it, for whatever waits a while.
-    private fun ComposeUiTest.until(holds: () -> Boolean) = waitUntil(timeoutMillis = 30_000) {
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
-        holds()
-    }
-
     private fun ComposeUiTest.tap(words: String) {
         val button = hasText(words) and hasClickAction()
-        until { onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
+        waitUntilSo { onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
         onNode(button).performClick()
         waitForIdle()
     }
@@ -134,26 +139,74 @@ class SignInTest {
         tap("Send code")
     }
 
+    // The page checks a code by itself, once it has seen what was typed.
+    private fun ComposeUiTest.typeCode(code: String) {
+        onNode(hasSetTextAction()).performTextReplacement(code)
+        waitForIdle()
+    }
+
     @Test
     fun `an address, a wrong code and the right one lead back to where the person came from, signed in`() =
         played(Page.WhereToStart) { app, pages ->
             tap("Sign in")
             tap("Continue with email")
             typeAddress()
-            until { pages.all.last() == Page.EmailCode("john@example.com") }
+            waitUntilSo { pages.all.last() == Page.EmailCode("john@example.com") }
             waitForIdle()
 
-            onNode(hasSetTextAction()).performTextReplacement("654321")
-            until { app.signIn.refusal != null }
+            typeCode("654321")
+            waitUntilSo { app.signIn.refusal != null }
+            waitForIdle()
+            assertEquals(1, onAllNodes(hasText(WRONG)).fetchSemanticsNodes().size)
             assertEquals(listOf(Page.WhereToStart, Page.EmailAddress, Page.EmailCode("john@example.com")), pages.all.toList())
 
-            onNode(hasSetTextAction()).performTextReplacement("123456")
-            until { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+            typeCode("123456")
+            waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
             assertEquals(Whose.Persons(Person("John", "john@example.com", isPaused = false)), app.account.whose)
             assertEquals(0, onAllNodes(hasText("Sign in")).fetchSemanticsNodes().size)
 
             val screens = app.told.filterIsInstance<AppEvent.FirstRunScreenViewed>().map { it.screen }
             assertEquals(listOf(AccountScreen.KEEP, AccountScreen.ADDRESS, AccountScreen.CODE), screens)
+        }
+
+    @Test
+    fun `a code that is put right while the first is checked is checked next, and nothing is said of the first`() =
+        played(Page.WhereToStart) { app, pages ->
+            pages.open(Page.EmailCode("john@example.com"))
+            waitForIdle()
+            val answers = Job()
+            app.server.answersAt = answers
+            typeCode("654321")
+            waitUntilSo { app.server.asked == listOf("/v1/auth/verify-code") }
+
+            typeCode("123456")
+            assertEquals(0, onAllNodes(hasText(WRONG)).fetchSemanticsNodes().size)
+            answers.complete()
+            waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+            assertEquals(List(2) { "/v1/auth/verify-code" }, app.server.asked.filter { "verify" in it })
+        }
+
+    @Test
+    fun `what went wrong with a code is not said of the address, and Done asks again where nobody answered`() =
+        played(Page.WhereToStart) { app, pages ->
+            pages.open(Page.EmailAddress)
+            pages.open(Page.EmailCode("john@example.com"))
+            waitForIdle()
+            typeCode("654321")
+            waitUntilSo { onAllNodes(hasText(WRONG)).fetchSemanticsNodes().isNotEmpty() }
+            tap("Change")
+            waitUntilSo { pages.all.last() == Page.EmailAddress }
+            waitForIdle()
+            assertEquals(0, onAllNodes(hasText(WRONG)).fetchSemanticsNodes().size)
+
+            pages.open(Page.EmailCode("john@example.com"))
+            waitForIdle()
+            app.server.isThere = false
+            typeCode("123456")
+            waitUntilSo { app.signIn.refusal == SignInRefusal.NoConnection }
+            app.server.isThere = true
+            onNode(hasSetTextAction()).performImeAction()
+            waitUntilSo { app.account.whose is Whose.Persons }
         }
 
     @Test
@@ -163,17 +216,17 @@ class SignInTest {
             pages.open(Page.You)
             tap("Continue with email")
             typeAddress()
-            until { pages.all.last() is Page.EmailCode }
+            waitUntilSo { pages.all.last() is Page.EmailCode }
             waitForIdle()
-            onNode(hasSetTextAction()).performTextReplacement("123456")
+            typeCode("123456")
 
             tap("Try again")
             assertEquals(listOf(Page.InRoom(Room.Journal), Page.You), pages.all.toList())
             tap("Cancel sign-in")
-            until { onAllNodes(hasText("Continue with email")).fetchSemanticsNodes().isNotEmpty() }
+            waitUntilSo { onAllNodes(hasText("Continue with email")).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(Whose.Phones, app.account.whose)
             assertEquals("Big task", app.words())
-            until { "/v1/auth/logout" in app.server.asked }
+            waitUntilSo { "/v1/auth/logout" in app.server.asked }
 
             val choices = app.told.filterIsInstance<AppEvent.FirstRunChoice>().map { it.screen to it.action }
             val expected = listOf(
@@ -220,6 +273,7 @@ class SignInTest {
 
     private companion object {
         val DAY: LocalDate = LocalDate.parse("2026-01-01")
+        const val WRONG = "That code didn't work. Check the digits, or send a fresh one."
         const val OPENED = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"first-token"}"""
     }
 }

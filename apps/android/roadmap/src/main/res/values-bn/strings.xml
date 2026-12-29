@@ -123,6 +123,8 @@
     </plurals>
     <string name="description">বিবরণ</string>
     <string name="deselect_all">সব নির্বাচন বাতিল</string>
+    <string name="discard_draft">বাদ দিন</string>
+    <string name="discard_draft_question">খসড়া বাদ দেবেন?</string>
     <string name="discard_step">ধাপ বাদ দিন</string>
     <string name="discard_step_question">ধাপ বাদ দেবেন?</string>
     <string name="steps_done">সম্পন্ন</string>
@@ -139,6 +141,7 @@
     <string name="gold">সোনালি</string>
     <string name="graph">গ্রাফ</string>
     <string name="it_goes">এর সঙ্গে মুছে যাবে: %1$s।</string>
+    <string name="keep_writing">এডিট চালিয়ে যান</string>
     <string name="keeps_one_starting_step">রোডম্যাপে একটি শুরুর ধাপ থাকতেই হয়</string>
     <string name="lands_in_locked">‘লক করা’-তে যাবে · %1$s লাগবে</string>
     <plurals name="lands_in_locked_after">
@@ -408,4 +411,28 @@
     <string name="opened_roadmap">রোডম্যাপ</string>
     <string name="opens_this_roadmap">এই রোডম্যাপটি খোলে</string>
     <string name="stays_and_is_ordinary">%1$s থেকে যায়। এই ধাপটি সাধারণ ধাপ হয়ে যায়।</string>
+    <string name="access_ended">এডিট করার অনুমতি শেষ হয়ে গেছে।</string>
+    <string name="copy_change">কপি করুন</string>
+    <string name="deleted_elsewhere">রোডম্যাপটি অন্য কোথাও মুছে ফেলা হয়েছে।</string>
+    <string name="discard_change">বাদ দিন</string>
+    <string name="discard_all">সব বাদ দিন</string>
+    <plurals name="discard_set_aside_question">
+        <item quantity="one">%1$sটি পরিবর্তন বাদ দেবেন?</item>
+        <item quantity="other">%1$sটি পরিবর্তন বাদ দেবেন?</item>
+    </plurals>
+    <string name="guide_edited">গাইড এডিট হয়েছে</string>
+    <string name="kind_edited">ধরন এডিট হয়েছে</string>
+    <string name="link_edited">লিংক এডিট হয়েছে</string>
+    <string name="new_kind">নতুন ধরন</string>
+    <string name="note_edited">নোট এডিট হয়েছে</string>
+    <string name="combined_note_too_long">মিলিত নোটটি বেশি লম্বা।</string>
+    <string name="reached_its_limit">রোডম্যাপটি তার সীমায় পৌঁছেছে।</string>
+    <string name="one_removed_from_device">এটা এই ডিভাইস থেকে সরে যাবে।</string>
+    <string name="one_removed_from_phone">এটা এই ফোন থেকে সরে যাবে।</string>
+    <string name="removed_from_device">এগুলো এই ডিভাইস থেকে সরে যাবে।</string>
+    <string name="removed_from_phone">এগুলো এই ফোন থেকে সরে যাবে।</string>
+    <string name="roadmap_renamed">রোডম্যাপের নাম বদলেছে</string>
+    <string name="set_aside_title">সরিয়ে রাখা পরিবর্তন</string>
+    <string name="step_edited">ধাপ এডিট হয়েছে</string>
+    <string name="subtask_edited">সাবটাস্ক এডিট হয়েছে</string>
 </resources>

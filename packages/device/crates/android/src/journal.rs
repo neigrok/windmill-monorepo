@@ -91,6 +91,13 @@ impl HeldJournal {
         })
     }
 
+    // The days with words that the account did not take, so this phone alone keeps them.
+    pub fn refused_days(&self) -> Result<Vec<String>, FailureOut> {
+        FailureOut::or_read("journal.refused_days", || {
+            self.0.shown().refused_days().iter().map(|day| day.text()).collect()
+        })
+    }
+
     pub fn page(&self, day: String) -> Result<Option<PageOut>, FailureOut> {
         FailureOut::or_read("journal.page", || {
             let day = Day::new(&day).ok()?;

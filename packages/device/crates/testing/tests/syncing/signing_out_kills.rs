@@ -71,10 +71,7 @@ impl Process {
             if self.writes_after == Some(step) {
                 let whose = journal.store().read(WhoseItIs).unwrap().into_parts().0;
                 let moment = ClockReading::new(1_800_000_000_000, 0, "first boot");
-                let page = WritePage {
-                    day: "2026-01-03".to_owned(),
-                    is_held: false,
-                };
+                let page = WritePage::new("2026-01-03", false);
                 journal.store().write(WritePlan::new(whose, moment), page).unwrap();
             }
             if step == self.steps {
@@ -121,10 +118,7 @@ fn phone_with_unsent_work(folder: &Folder, services: &Services) {
     let journal = Journal::new(&place, Presence::new(true)).unwrap();
     let whose = journal.store().read(WhoseItIs).unwrap().into_parts().0;
     let moment = ClockReading::new(1_800_000_000_000, 0, "first boot");
-    let page = WritePage {
-        day: "2026-01-02".to_owned(),
-        is_held: false,
-    };
+    let page = WritePage::new("2026-01-02", false);
     journal.store().write(WritePlan::new(whose, moment), page).unwrap();
 
     let mut phone = WholePhone::new(folder, services);
@@ -309,10 +303,7 @@ fn nothing_is_held_any_more_once_somebody_asks_to_leave() {
 
     let whose = journal.store().read(WhoseItIs).unwrap().into_parts().0;
     let moment = ClockReading::new(1_800_000_000_000, 0, "first boot");
-    let page = WritePage {
-        day: "2026-01-02".to_owned(),
-        is_held: true,
-    };
+    let page = WritePage::new("2026-01-02", true);
     journal.store().write(WritePlan::new(whose, moment), page).unwrap();
     let first_hold = || journal.store().read(ReadDue).unwrap().into_parts().0.first_hold();
     assert!(first_hold().is_some());

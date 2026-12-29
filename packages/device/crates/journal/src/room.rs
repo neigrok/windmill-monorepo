@@ -1,4 +1,5 @@
 use device_kit::acts::Held;
+use device_kit::refusals::Refusals;
 use product_journal::day::Day;
 use product_journal::errors::Violation;
 use product_journal::first_run::{FirstRun, Invitation};
@@ -12,6 +13,7 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
 use crate::drawn::{DrawnRecord, JournalScope};
 use crate::earlier::EarlierPages;
+use crate::refused::RefusedSave;
 
 // Whether this phone holds all that the account has. Until it does, a page it lacks may still be on its way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +28,7 @@ pub struct Room {
     pages: Vec<Page>,
     first_run: FirstRun,
     reach: Reach,
+    refused_days: Vec<Day>,
 }
 
 impl Room {
@@ -34,7 +37,25 @@ impl Room {
             pages,
             first_run,
             reach,
+            refused_days: vec![],
         }
+    }
+
+    // The same journal with the words in it that the account did not take, each on its own day.
+    pub fn with_refused(mut self, saves: &[RefusedSave]) -> Room {
+        for save in saves {
+            let joined = save.joined_to(&self.page(save.day()));
+            self.pages.retain(|page| page.day() != save.day());
+            self.pages.push(joined);
+        }
+        self.refused_days = saves.iter().map(RefusedSave::day).collect();
+
+        self
+    }
+
+    // The days with words that the account did not take, so this phone alone keeps them.
+    pub fn refused_days(&self) -> &[Day] {
+        &self.refused_days
     }
 
     pub fn page(&self, day: Day) -> Page {
@@ -91,6 +112,8 @@ impl ReadingFunction for ReadRoom {
         let whole = ScopePart::Whole(journal.scope().clone());
         let view = store.read(&ViewQuery::new(whole, ViewKind::Drawn))?;
 
+        let refused = RefusedSave::all(&Refusals::read(store, JournalScope::PRODUCT)?);
+
         // Signed in, all the account has is here once its first pull ended.
         let binding = store.read(&BindingQuery)?;
         let reach = if store.is_whole(journal.scope())? {
@@ -112,7 +135,7 @@ impl ReadingFunction for ReadRoom {
         let pages: Result<Vec<Page>, Violation> = pages.collect();
 
         Ok(pages.and_then(|pages| {
-            let room = Room::new(pages, first_run?, reach);
+            let room = Room::new(pages, first_run?, reach).with_refused(&refused);
             Ok(Held::new(binding, room))
         }))
     }

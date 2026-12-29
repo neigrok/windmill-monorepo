@@ -1,5 +1,6 @@
 package works.windmill.roadmap.lists
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.compose.foundation.layout.Arrangement
@@ -17,10 +18,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -38,6 +42,8 @@ import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.bars.CloseButton
 import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
+import works.windmill.design.over.Answer
+import works.windmill.design.over.Dialog
 import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
@@ -77,6 +83,7 @@ fun NewRoadmapPage(
     val scroll = rememberScrollState()
     val title = rememberTextFieldState(draft.title)
     val name = remember { FocusRequester() }
+    var asks by rememberSaveable { mutableStateOf(false) }
 
     // The work holds what was read, so a page that comes back has it at once.
     val plan by produceState<Plan?>(null, draft.planText) {
@@ -93,9 +100,12 @@ fun NewRoadmapPage(
     // A plan names a roadmap that has no name yet, and takes that name with it.
     LaunchedEffect(draft.titleOfPlan) { if (title.text.toString() != draft.title) title.setTextAndPlaceCursorAtEnd(draft.title) }
 
+    val leave = { if (draft.holdsWords) asks = true else onClose() }
+    BackHandler(enabled = draft.holdsWords, onBack = leave)
+
     RoomPage(
         bar = {
-            TopBar(stringResource(R.string.new_roadmap), lead = { CloseButton(onClose) }) {
+            TopBar(stringResource(R.string.new_roadmap), lead = { CloseButton(leave) }) {
                 Button(
                     stringResource(R.string.create),
                     onClick = { work.create(draft.made(plan)) },
@@ -135,6 +145,15 @@ fun NewRoadmapPage(
                 StartFrom(draft, work, onChange = { change(it) }, onNoText)
             }
         }
+    }
+
+    if (asks) {
+        Dialog(
+            title = stringResource(R.string.discard_draft_question),
+            yes = Answer(stringResource(R.string.discard_draft), destroys = true, act = onClose),
+            onNo = { asks = false },
+            no = stringResource(R.string.keep_writing),
+        )
     }
 }
 

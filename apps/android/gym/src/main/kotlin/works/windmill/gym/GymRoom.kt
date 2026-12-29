@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -45,6 +46,15 @@ import works.windmill.design.pages.PageStack
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.wideWindow
+import works.windmill.gym.coach.Coach
+import works.windmill.gym.coach.CoachBarActs
+import works.windmill.gym.coach.CoachHistoryPage
+import works.windmill.gym.coach.CoachOverWorkout
+import works.windmill.gym.coach.CoachPages
+import works.windmill.gym.coach.CoachPhotoPage
+import works.windmill.gym.coach.CoachPlace
+import works.windmill.gym.coach.CoachTab
+import works.windmill.gym.coach.OverCoach
 import works.windmill.gym.log.LogAnswers
 import works.windmill.gym.log.LogBodyweightPage
 import works.windmill.gym.log.LogFormPage
@@ -71,6 +81,7 @@ import works.windmill.gym.routines.RoutineList
 import works.windmill.gym.routines.RoutinePage
 import works.windmill.gym.routines.RoutinePages
 import works.windmill.gym.routines.counted
+import works.windmill.gym.routines.numbers
 import works.windmill.gym.workout.Act
 import works.windmill.gym.workout.FinishedPage
 import works.windmill.gym.workout.NextMovementPage
@@ -85,8 +96,20 @@ import works.windmill.gym.workout.WorkoutPlace
 import works.windmill.gym.workout.Workouts
 
 // The program as it stands, and the work on it, which outlives the screen. Without `workouts` none can be started, and
-// without `logs` none that is over can be seen.
-class Gym(val program: Program, val work: ProgramWork, val workouts: Workouts? = null, val logs: Logs? = null)
+// without `logs` none that is over can be seen. What the account `refused` is told until it is closed.
+class Gym(
+    val program: Program,
+    val work: ProgramWork,
+    val workouts: Workouts? = null,
+    val logs: Logs? = null,
+    val coach: Coach? = null,
+    val refused: RefusedChange? = null,
+    val closeRefused: suspend () -> Boolean = { true },
+)
+
+// Coach's pages are built, and nothing sends a question yet. Step 25 of android.md §12 turns this one switch, and until
+// then the room has no way that leads to them.
+private const val COACH_IS_OPEN = false
 
 private enum class GymTab(@StringRes val title: Int, @DrawableRes val symbol: Int, @DrawableRes val filledSymbol: Int) {
     Routines(R.string.routines, Design.drawable.list_alt, Design.drawable.list_alt_filled),
@@ -95,10 +118,11 @@ private enum class GymTab(@StringRes val title: Int, @DrawableRes val symbol: In
 }
 
 private enum class GymPage {
-    Tabs, LogWorkout, Bodyweight, Record, LogForm, Routine, Editor, Picker, Form, Rack, Sets, NextMovement, WorkoutForm, Receipt
+    Tabs, LogWorkout, Bodyweight, Record, LogForm, Routine, Editor, Picker, Form, Rack, Sets, NextMovement, WorkoutForm, Receipt,
+    CoachOverWorkout, CoachHistory, CoachPhoto,
 }
 
-// The three places, and over them the pages of the log or a routine, its editor, the movements to choose from and a
+// The places, and over them the pages of the log or a routine, its editor, the movements to choose from and a
 // movement's form, and over all that the workout under way with pages of its own. Until there is a program its place is empty.
 // A `way` from outside the app is followed once there is one, and is told to have been.
 @Composable
@@ -107,36 +131,57 @@ fun GymRoom(
     gym: Gym? = null,
     notice: WorkoutNotice? = null,
     way: GymWay? = null,
+    hasCoach: Boolean = COACH_IS_OPEN,
     onArrived: () -> Unit = {},
 ) {
+    val tabs = GymTab.entries.filter { it != GymTab.Coach || hasCoach }
     val pages = rememberSaveable(saver = RoutinePages.Saver) { RoutinePages() }
     // Held above both, so the place a person is in stays as the program comes.
-    var chosen by rememberSaveable { mutableIntStateOf(GymTab.Routines.ordinal) }
+    var kept by rememberSaveable { mutableIntStateOf(GymTab.Routines.ordinal) }
+    // It may have been kept by a version that had another place there.
+    val chosen = tabs.getOrElse(kept) { GymTab.Routines }
+    val choose = { tab: GymTab -> kept = tab.ordinal }
     val workoutPages = rememberSaveable(saver = WorkoutPages.Saver) { WorkoutPages() }
     val logPages = rememberSaveable(saver = LogPages.Saver) { LogPages() }
     val logScroll = rememberLazyListState()
+    val coachPages = rememberSaveable(saver = CoachPages.Saver) { CoachPages() }
 
     if (gym == null) {
-        Tabs(chosen, onChoose = { chosen = it }, menu)
+        Tabs(tabs, chosen, choose, menu)
         return
     }
 
     val open = pages.open
     val snacks = remember { SnackbarHostState() }
-    val snackbar = @Composable { SnackbarPlace(snacks) }
+    val refusedLine = remember { SnackbarHostState() }
+    // What passes goes before what stands until it is closed.
+    val snackbar = @Composable { SnackbarPlace(if (snacks.currentSnackbarData != null) snacks else refusedLine) }
     val scope = rememberCoroutineScope()
 
     AnswersOf(gym, pages, snacks)
     DeletionQuestion(gym.work)
 
     val workouts = gym.workouts
-    val place = workouts?.let { WorkoutPlace(it, workoutPages, gym.program, gym.work, notice, snackbar) }
+    val place = workouts?.let {
+        WorkoutPlace(
+            it,
+            workoutPages,
+            gym.program,
+            gym.work,
+            notice,
+            snackbar,
+            onCoach = if (hasCoach && gym.coach != null) coachPages::openOverWorkout else null,
+        )
+    }
     val front = workoutPages.open
     val start = workouts?.let { { routine: Routine -> it.work.start(routine.id) } }
     place?.let { WorkoutAnswers(it, snacks, onStarted = { if (pages.open.draft == null) pages.closeAll() }) }
 
+    RefusedLine(gym.refused, numbers(gym.work.store.limits), refusedLine, snacks, gym.closeRefused)
+
     LaunchedEffect(way) {
         val under = workouts?.open
+        if (way != null) coachPages.closePages()
         when (way) {
             is GymWay.OpenWorkout -> if (under?.id == way.workout || workouts?.isRead == false) place?.show()
             is GymWay.Start -> when {
@@ -144,7 +189,7 @@ fun GymRoom(
                 gym.program.routines.any { it.id == way.routine } -> workouts?.work?.start(way.routine)
             }
             GymWay.Routines -> {
-                chosen = GymTab.Routines.ordinal
+                choose(GymTab.Routines)
                 while (logPages.isAnyOpen) logPages.goBack()
             }
             null -> return@LaunchedEffect
@@ -152,7 +197,7 @@ fun GymRoom(
         onArrived()
     }
 
-    val isLogInSight = place?.isInFront != true && (chosen == GymTab.Log.ordinal || logPages.isAnyOpen)
+    val isLogInSight = place?.isInFront != true && (chosen == GymTab.Log || logPages.isAnyOpen)
     val log = if (workouts == null || gym.logs == null) {
         null
     } else {
@@ -160,6 +205,16 @@ fun GymRoom(
         LogPlace(read, gym.logs.work, logPages, gym.program, gym.work, workouts.work.store, workouts.open != null, snackbar)
     }
     log?.let { LogAnswers(it, snacks) }
+
+    // A routine that Coach made opens over the room, for which a workout steps aside. None opens over one that is being edited.
+    val openMade = { id: String ->
+        if (coachPages.open.isOverWorkout) place?.hide()
+        coachPages.leaveWorkout()
+        pages.openRoutine(id)
+    }
+    val coach = gym.coach?.takeIf { hasCoach }?.let { CoachPlace(it, coachPages, snacks, snackbar, openMade.takeIf { open.draft == null }) }
+    val isOverWorkout = place?.isShown == true && coachPages.open.isOverWorkout
+    LaunchedEffect(place?.isShown) { if (place?.isShown != true) coachPages.leaveWorkout() }
 
     PageStack(
         pages = listOfNotNull(
@@ -172,9 +227,14 @@ fun GymRoom(
             GymPage.Editor.takeIf { open.draft != null },
             GymPage.Picker.takeIf { open.isPicking },
             GymPage.Form.takeIf { open.form != null },
-        ) + place?.pagesOver.orEmpty(),
+        ) + place?.pagesOver.orEmpty() + listOfNotNull(
+            GymPage.CoachOverWorkout.takeIf { coach != null && isOverWorkout },
+            GymPage.CoachHistory.takeIf { coach?.open?.isHistory == true },
+            GymPage.CoachPhoto.takeIf { coach?.open?.photo != null },
+        ),
         onBack = {
             when {
+                coach != null && coachPages.isAnyOpen -> coachPages.goBack()
                 place != null && place.pagesOver.isNotEmpty() -> place.goBack()
                 open.form != null -> pages.closeForm()
                 open.isPicking -> pages.closePicker()
@@ -187,12 +247,14 @@ fun GymRoom(
     ) { page ->
         when (page) {
             GymPage.Tabs -> Tabs(
+                tabs,
                 chosen,
-                onChoose = { chosen = it },
+                choose,
                 menu,
                 onNew = { scope.launch { gym.work.minted(ProgramStore::newRoutineId)?.let(pages::create) } },
                 // A sheet has it at its own foot.
                 snackbar = if (log?.open?.weighIn != null) ({}) else snackbar,
+                coachActs = { coach?.let { CoachBarActs(it) } },
                 button = { if (it == GymTab.Log) log?.let { log -> WeighInButton(log, logScroll) } },
                 underWay = place?.takeIf { it.isUnderWay }?.let { { UnderWayBar(it.workouts, onOpen = it::show) } },
             ) { tab ->
@@ -200,7 +262,7 @@ fun GymRoom(
                     GymTab.Routines ->
                         RoutineList(gym.program, onOpen = { pages.openRoutine(it.id) }, onDelete = gym.work::ask, onStart = start)
                     GymTab.Log -> log?.let { LogTab(it, logScroll) }
-                    GymTab.Coach -> Unit
+                    GymTab.Coach -> coach?.let { CoachTab(it, isInSight = chosen == tab && !isOverWorkout) }
                 }
             }
 
@@ -268,10 +330,17 @@ fun GymRoom(
             GymPage.NextMovement -> place?.let { NextMovementPage(it) }
             GymPage.WorkoutForm -> place?.let { WorkoutFormPage(it) }
             GymPage.Receipt -> place?.let { FinishedPage(it) }
+
+            GymPage.CoachOverWorkout -> if (coach != null && place != null) {
+                CoachOverWorkout(coach, place.workout, place.open.movement, place.work.store, numbers(gym.work.store.limits), isOverWorkout)
+            }
+            GymPage.CoachHistory -> coach?.let { CoachHistoryPage(it) }
+            GymPage.CoachPhoto -> coach?.let { CoachPhotoPage(it) }
         }
     }
 
     log?.let { OverTheLog(it) }
+    coach?.let { OverCoach(it) }
 }
 
 // The pages of the workout that are open, from the lowest up. A receipt stands alone.
@@ -336,24 +405,26 @@ private fun refusalWords(why: Refusal, store: ProgramStore): String = when (why)
     Refusal.Targets, Refusal.Other -> stringResource(R.string.routine_not_saved)
 }
 
-// The three places, named at the foot, or at the side of a wide window. The routines are the first: Back leads to them from
-// the other two, and from them out of the room. Coach comes with step 27 of android.md §12.
+// The places, named at the foot, or at the side of a wide window. The routines are the first: Back leads to them from
+// the others, and from them out of the room.
 @Composable
 private fun Tabs(
-    chosen: Int,
-    onChoose: (Int) -> Unit,
+    tabs: List<GymTab>,
+    chosen: GymTab,
+    onChoose: (GymTab) -> Unit,
     menu: @Composable () -> Unit,
     onNew: (() -> Unit)? = null,
     snackbar: @Composable () -> Unit = {},
+    coachActs: @Composable RowScope.() -> Unit = {},
     button: @Composable (GymTab) -> Unit = {},
     underWay: (@Composable () -> Unit)? = null,
     content: @Composable (GymTab) -> Unit = {},
 ) {
-    val tabs = GymTab.entries.map { Tab(stringResource(it.title), it.symbol, it.filledSymbol) }
+    val named = tabs.map { Tab(stringResource(it.title), it.symbol, it.filledSymbol) }
     val wide = wideWindow
 
     Row {
-        if (wide) TabRail(tabs, chosen, onChoose, header = menu)
+        if (wide) TabRail(named, tabs.indexOf(chosen), { onChoose(tabs[it]) }, header = menu)
 
         Column(Modifier.weight(1f)) {
             val besideTabs = if (wide) {
@@ -364,8 +435,8 @@ private fun Tabs(
             val overFoot = if (underWay == null) WindowInsets() else WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
 
             PageStack(
-                pages = listOf(GymTab.Routines, GymTab.entries[chosen]).distinct(),
-                onBack = { onChoose(GymTab.Routines.ordinal) },
+                pages = listOf(GymTab.Routines, chosen).distinct(),
+                onBack = { onChoose(GymTab.Routines) },
                 modifier = Modifier.weight(1f).consumeWindowInsets(besideTabs.union(overFoot)),
             ) { tab ->
                 Scaffold(
@@ -375,6 +446,7 @@ private fun Tabs(
                             if (tab == GymTab.Routines && onNew != null) {
                                 IconButton(Design.drawable.add, stringResource(R.string.new_routine), onNew)
                             }
+                            if (tab == GymTab.Coach) coachActs()
                         }
                     },
                     snackbarHost = snackbar,
@@ -392,7 +464,7 @@ private fun Tabs(
                         .padding(vertical = Space.close),
                 ) { bar() }
             }
-            if (!wide) TabBar(tabs, chosen, onChoose)
+            if (!wide) TabBar(named, tabs.indexOf(chosen), { onChoose(tabs[it]) })
         }
     }
 }

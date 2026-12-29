@@ -15,6 +15,7 @@ on:
       - '.claude/skills/verify/SKILL.md'
       - '.github/workflows/web.yml'
       - '.github/actions/browser-system-libraries/**'
+      - '!packages/device/**'
       - '!web/**/*.md'
       - 'web/emails/README.md'
   pull_request:
@@ -26,6 +27,7 @@ on:
       - '.claude/skills/verify/SKILL.md'
       - '.github/workflows/web.yml'
       - '.github/actions/browser-system-libraries/**'
+      - '!packages/device/**'
       - '!web/**/*.md'
       - 'web/emails/README.md'
   workflow_dispatch:

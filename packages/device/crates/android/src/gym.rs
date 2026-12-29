@@ -7,7 +7,9 @@ use device_app::report::CallName;
 use device_app::turn::{Answer, End, Turn};
 use device_gym::errors::Refused;
 use device_gym::picture::GymPicture;
+use device_gym::refused_change::{RefusedChange, RefusedSet, WhyRefused};
 use device_gym::routine_save::RoutineSave;
+use device_gym::routines::{LastTrained, ListedRoutine};
 use device_kit::acts::Held;
 use product_gym::errors::{RecordRef, ValueError};
 use product_gym::ids::{MovementId, RoutineId};
@@ -20,7 +22,7 @@ use product_gym::values::{HeldLoad, Load, Name, RestSeconds, TargetReps};
 use crate::device::Device;
 use crate::gym_proposals::{OutdatedBy, ProposalVerdict};
 use crate::turn::{FailureOut, TurnOut};
-use crate::workout::WorkoutStateOut;
+use crate::workout::{EpochOut, WorkoutStateOut};
 
 // What a routine may hold, for a form to say before it is handed back.
 #[derive(Debug, PartialEq, uniffi::Record)]
@@ -42,6 +44,87 @@ pub fn gym_limits() -> GymLimits {
         reps: *TargetReps::RANGE.end(),
         load_kg: Load::MAX_KG as u32,
         load_decimals: 2,
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "RefusedChange")]
+pub struct RefusedChangeOut {
+    pub id: String,
+    pub why: RefusedWhy,
+    // The set that no workout has, where it was one.
+    pub set: Option<RefusedSetOut>,
+}
+
+impl From<&RefusedChange> for RefusedChangeOut {
+    fn from(refused: &RefusedChange) -> Self {
+        RefusedChangeOut {
+            id: refused.as_read().id().to_owned(),
+            why: refused.why().into(),
+            set: refused.set().map(RefusedSetOut::from),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "RefusedSet")]
+pub struct RefusedSetOut {
+    // None of a movement that is no longer known.
+    pub movement: Option<String>,
+    pub load_kg: f64,
+    pub reps: u32,
+}
+
+impl From<&RefusedSet> for RefusedSetOut {
+    fn from(set: &RefusedSet) -> Self {
+        RefusedSetOut {
+            movement: set.movement().map(|name| name.as_str().to_owned()),
+            load_kg: set.load().kg(),
+            reps: set.reps().count(),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Enum)]
+pub enum RefusedWhy {
+    ChangedElsewhere,
+    Gone,
+    ThereAlready,
+    // As many of them as there may be are there.
+    Full { cap: u64 },
+    WeighInAhead,
+    WorkoutFinished,
+    WorkoutOpen,
+    // It crosses another workout.
+    WorkoutOverlap,
+    WorkoutChanged,
+    WorkoutUndated,
+    MovementGone,
+    MovementLogged,
+    ProposalSettled,
+    ProposalOutdated,
+    Other,
+}
+
+impl From<WhyRefused> for RefusedWhy {
+    fn from(why: WhyRefused) -> Self {
+        match why {
+            WhyRefused::ChangedElsewhere => RefusedWhy::ChangedElsewhere,
+            WhyRefused::Gone => RefusedWhy::Gone,
+            WhyRefused::ThereAlready => RefusedWhy::ThereAlready,
+            WhyRefused::Full { cap } => RefusedWhy::Full { cap },
+            WhyRefused::WeighInAhead => RefusedWhy::WeighInAhead,
+            WhyRefused::WorkoutFinished => RefusedWhy::WorkoutFinished,
+            WhyRefused::WorkoutOpen => RefusedWhy::WorkoutOpen,
+            WhyRefused::WorkoutOverlap => RefusedWhy::WorkoutOverlap,
+            WhyRefused::WorkoutChanged => RefusedWhy::WorkoutChanged,
+            WhyRefused::WorkoutUndated => RefusedWhy::WorkoutUndated,
+            WhyRefused::MovementGone => RefusedWhy::MovementGone,
+            WhyRefused::MovementLogged => RefusedWhy::MovementLogged,
+            WhyRefused::ProposalSettled => RefusedWhy::ProposalSettled,
+            WhyRefused::ProposalOutdated => RefusedWhy::ProposalOutdated,
+            WhyRefused::Other => RefusedWhy::Other,
+        }
     }
 }
 
@@ -108,20 +191,17 @@ impl Device {
         })
     }
 
-    // Every routine that is shown, in the order they now stand.
-    pub fn reorder_routines(&self, gym: Arc<HeldGym>, order: Vec<String>) -> GymAnswerOut {
-        GymAnswerOut::or_mistaken("gym.reorder_routines", || {
-            let order = order.iter().map(|id| RoutineId::new(id).ok()).collect::<Option<_>>()?;
-
-            Some(self.0.reorder_routines(&gym.0, order))
-        })
-    }
-
     pub fn delete_routine(&self, gym: Arc<HeldGym>, id: String) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.delete_routine", || {
             let id = RoutineId::new(&id).ok()?;
 
             Some(self.0.delete_routine(&gym.0, id))
+        })
+    }
+
+    pub fn close_refused_change(&self, gym: Arc<HeldGym>) -> GymAnswerOut {
+        GymAnswerOut::or_mistaken("gym.close_refused_change", || {
+            Some(self.0.close_refused_change(&gym.0))
         })
     }
 
@@ -179,15 +259,22 @@ impl HeldGym {
         })
     }
 
+    // A change that the account did not take, and nobody has closed.
+    pub fn refused_change(&self) -> Result<Option<RefusedChangeOut>, FailureOut> {
+        FailureOut::or_read("gym.refused_change", || {
+            self.0.shown().refused().map(RefusedChangeOut::from)
+        })
+    }
+
     // Whether all the person keeps in the gym is here. Until it is, nobody can say that they have no routine.
     pub fn is_whole(&self) -> Result<bool, FailureOut> {
         FailureOut::or_read("gym.is_whole", || self.0.shown().is_whole())
     }
 
-    // In the order the person put them.
-    pub fn routines(&self) -> Result<Vec<RoutineOut>, FailureOut> {
+    // The one trained last first, once the whole log is here.
+    pub fn routines(&self) -> Result<Vec<ListedRoutineOut>, FailureOut> {
         FailureOut::or_read("gym.routines", || {
-            self.0.shown().program().routines().all().iter().map(RoutineOut::from).collect()
+            self.0.shown().listed_routines().iter().map(ListedRoutineOut::from).collect()
         })
     }
 
@@ -243,6 +330,44 @@ impl From<&Routine> for RoutineOut {
             id: routine.id().as_str().to_owned(),
             name: routine.name().as_str().to_owned(),
             lines: routine.entries().iter().map(PlanLine::from).collect(),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "LastTrained")]
+pub enum LastTrainedOut {
+    // Until the whole log is here.
+    NotKnown,
+    Never,
+    At { started_at_ms: i64 },
+}
+
+impl From<LastTrained> for LastTrainedOut {
+    fn from(last_trained: LastTrained) -> Self {
+        match last_trained {
+            LastTrained::NotKnown => LastTrainedOut::NotKnown,
+            LastTrained::Never => LastTrainedOut::Never,
+            LastTrained::At(at) => LastTrainedOut::At {
+                started_at_ms: EpochOut::millis(at),
+            },
+        }
+    }
+}
+
+// A routine as the list of them shows it.
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "ListedRoutine")]
+pub struct ListedRoutineOut {
+    pub routine: RoutineOut,
+    pub last_trained: LastTrainedOut,
+}
+
+impl From<&ListedRoutine<'_>> for ListedRoutineOut {
+    fn from(listed: &ListedRoutine<'_>) -> Self {
+        ListedRoutineOut {
+            routine: RoutineOut::from(listed.routine()),
+            last_trained: LastTrainedOut::from(listed.last_trained()),
         }
     }
 }
@@ -819,6 +944,32 @@ mod tests {
         assert_eq!(
             refusal(&"a".repeat(61)),
             GymEndOut::Refused { refusal: too_long }
+        );
+    }
+
+    #[test]
+    fn each_reason_of_a_refusal_keeps_its_name() {
+        let whys = [
+            WhyRefused::ChangedElsewhere,
+            WhyRefused::Gone,
+            WhyRefused::ThereAlready,
+            WhyRefused::Full { cap: 100 },
+            WhyRefused::WeighInAhead,
+            WhyRefused::WorkoutFinished,
+            WhyRefused::WorkoutOpen,
+            WhyRefused::WorkoutOverlap,
+            WhyRefused::WorkoutChanged,
+            WhyRefused::WorkoutUndated,
+            WhyRefused::MovementGone,
+            WhyRefused::MovementLogged,
+            WhyRefused::ProposalSettled,
+            WhyRefused::ProposalOutdated,
+            WhyRefused::Other,
+        ];
+
+        assert_eq!(
+            whys.map(|why| format!("{:?}", RefusedWhy::from(why))),
+            whys.map(|why| format!("{why:?}"))
         );
     }
 }
