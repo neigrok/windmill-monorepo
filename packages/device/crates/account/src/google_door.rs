@@ -318,6 +318,8 @@ mod tests {
         let mut sheets = [SheetAnswer::Closed, SheetAnswer::Failed].map(|answer| {
             let mut door = GoogleDoor::new(GoogleWish::SignIn);
             door.hear_sheet(SheetAnswer::Statement(Secret::new("too early")));
+            assert_eq!(door.step(), &GoogleStep::AsksNonce);
+
             door.hear_call(AccountAnswer::new(Some((
                 201,
                 br#"{"nonce":"first-nonce"}"#,
