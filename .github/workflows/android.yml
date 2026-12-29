@@ -206,6 +206,11 @@ jobs:
         timeout-minutes: 15
         run: node drive/outside.mjs --built --abi x86_64
 
+      - name: Ask Coach and leave
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node drive/coach.mjs --built --abi x86_64
+
       - name: Keep what it saw
         if: always()
         uses: actions/upload-artifact@v4

@@ -12,6 +12,10 @@ import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.ai.AiLine
 import works.windmill.app.ai.AiPasses
+import works.windmill.app.ai.CoachTurns
+import works.windmill.app.ai.ProductCoach
+import works.windmill.app.ai.Staying
+import works.windmill.app.behind.WorkBehind
 import works.windmill.app.events.EventKeeper
 import works.windmill.app.outside.NoticeKeeper
 import works.windmill.app.outside.Outside
@@ -36,7 +40,7 @@ import works.windmill.system.VaultFault
 
 // Android makes it without a word. A test gives it a network and a seal of its own.
 open class WindmillApplication(private val network: Network, streams: StreamingNetwork, seal: Seal) : Application() {
-    private constructor(services: OkHttpNetwork) : this(services, services, KeystoreSeal("sessions"))
+    protected constructor(services: OkHttpNetwork) : this(services, services, KeystoreSeal("sessions"))
 
     constructor() : this(OkHttpNetwork(BuildConfig.SERVICES))
 
@@ -61,6 +65,8 @@ open class WindmillApplication(private val network: Network, streams: StreamingN
     val aiAnswers = AiAnswersKeeper(phone, phoneFile, network, vault, events::tell, scope)
     private val aiPasses = AiPasses(phone, phoneFile, network, vault, events::tell, scope)
     val aiLine = AiLine(phone, phoneFile, streams, aiPasses, scope)
+    val coachTurns = CoachTurns(phone, phoneFile, streams, aiPasses, ::coaches, StaysWithTurn(), scope)
+    val behind = WorkBehind(this, scope, ::finishBehind)
     val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope)
     val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
     val signIn = SignInKeeper(
@@ -76,6 +82,7 @@ open class WindmillApplication(private val network: Network, streams: StreamingN
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
     private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, events, scope)
+    private val watch by lazy { NetworkWatch(this, onBack = life::networkIsBack, onGone = life::networkIsGone) }
 
     override fun onCreate() {
         super.onCreate()
@@ -83,7 +90,6 @@ open class WindmillApplication(private val network: Network, streams: StreamingN
         remembered.read()
 
         life.start()
-        val watch = NetworkWatch(this, onBack = life::networkIsBack, onGone = life::networkIsGone)
         registerActivityLifecycleCallbacks(
             FrontWatch(
                 onFront = {
@@ -96,6 +102,15 @@ open class WindmillApplication(private val network: Network, streams: StreamingN
                 },
             ),
         )
+    }
+
+    // The products whose Coach this phone runs.
+    protected open fun coaches(): List<ProductCoach> = emptyList()
+
+    // What Android gives this process time for while nobody looks.
+    private suspend fun finishBehind() {
+        life.untilKnown()
+        coachTurns.finish()
     }
 
     // Whoever was signed in has left. The page that asked for a photo goes with them, and here goes all that it left behind.
@@ -117,6 +132,8 @@ open class WindmillApplication(private val network: Network, streams: StreamingN
         aiAnswers.readAgain()
         aiPasses.settle()
         aiLine.letGoOfOthers()
+        coachTurns.letGoOfOthers()
+        scope.launch { coachTurns.finish() }
     }
 
     private suspend fun readAgain(lane: LaneName) {
@@ -135,6 +152,19 @@ open class WindmillApplication(private val network: Network, streams: StreamingN
     }
 
     private fun told(fault: VaultFault) = Report(call = "sessions", cause = Cause.Failure(fault.word, code = null))
+
+    // A turn keeps the process at work, and needs to know of the network, whether or not the app is in front.
+    private inner class StaysWithTurn : Staying {
+        override fun begin() {
+            behind.ask()
+            watch.start()
+        }
+
+        override fun end() {
+            watch.stop()
+            behind.letGo()
+        }
+    }
 
     // Its words and its colours are the phone's, which may change while a workout is under way.
     override fun onConfigurationChanged(newConfig: Configuration) {

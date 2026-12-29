@@ -107,6 +107,14 @@ class OkHttpNetworkTest {
     }
 
     @Test
+    fun `without TLS nobody but this machine is spoken to`() {
+        val others = listOf("http://localhost:8972", "http://127.0.0.1.example.com", "http://127.0.0.1@example.com", "https://windmill.works")
+        assertEquals(others, others.filter { runCatching { OkHttpNetwork.withoutTls(it) }.isFailure })
+
+        OkHttpNetwork.withoutTls("http://127.0.0.1:8972")
+    }
+
+    @Test
     fun `the app's own network sends nothing without TLS`() = runBlocking {
         val request = push("{}", longest = 8)
 
