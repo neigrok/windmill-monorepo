@@ -486,6 +486,12 @@ mod tests {
                 wrote("node", "big-task", "description", "All of it."),
             ),
             notice(
+                "notice:g9/0",
+                "scope-dead",
+                tree,
+                wrote("node", "big-task", "label", "Bigger task"),
+            ),
+            notice(
                 "notice:g5/0",
                 "scope-dead",
                 overlay,
@@ -499,6 +505,12 @@ mod tests {
             ),
             notice("notice:g7/0", "too-large", overlay, note),
             notice("notice:g8/0", "scope-dead", "self/roadmap", json!([])),
+            notice(
+                "notice:g10/0",
+                "too-large",
+                tree,
+                wrote("meta", "meta", "guide", "Be kind."),
+            ),
         ]);
 
         let set_aside = SetAside::new(&refused, &[], &names);
@@ -519,11 +531,13 @@ mod tests {
                 "RoadmapDeleted GuideEdited Original roadmap",
                 "RoadmapDeleted KindEdited Water",
                 "RoadmapDeleted StepEdited Big task",
+                "RoadmapDeleted StepEdited Bigger task",
                 "RoadmapDeleted SubtaskEdited Small task",
                 "RoadmapDeleted LinkEdited https://example.com",
                 "NoteTooLong NoteEdited Big task",
             ]
         );
-        assert_eq!(set_aside.count(), 7);
+        assert_eq!(set_aside.count(), 8);
+        assert_eq!(set_aside.unexpected(), ["notice:g10/0"]);
     }
 }
