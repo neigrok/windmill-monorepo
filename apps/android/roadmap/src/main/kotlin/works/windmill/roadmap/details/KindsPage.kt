@@ -19,9 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
@@ -32,14 +29,14 @@ import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
+import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowGap
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
-import works.windmill.design.rows.Swipe
-import works.windmill.design.rows.SwipedRow
+import works.windmill.design.rows.SectionHead
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoadmapPages
@@ -49,15 +46,18 @@ import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.KindKey
 import works.windmill.roadmap.kept.LegendKind
 import works.windmill.roadmap.kept.OpenRoadmap
+import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kindName
 import works.windmill.roadmap.number
 import works.windmill.roadmap.roadmapTitle
+import works.windmill.roadmap.steps.ActedRow
+import works.windmill.roadmap.steps.LineAct
 
 // The kinds of a roadmap, each with how many steps wear it, and a page of its own. One that no step wears can be deleted,
-// by a swipe or while the list is edited.
+// by a swipe, from the menu of its row or while the list is edited.
 @Composable
 internal fun KindsPage(roadmap: OpenRoadmap, about: RoadmapAbout, work: RoadmapWork, pages: RoadmapPages, snackbar: @Composable () -> Unit) {
     val scroll = rememberLazyListState()
@@ -72,7 +72,7 @@ internal fun KindsPage(roadmap: OpenRoadmap, about: RoadmapAbout, work: RoadmapW
 
     RoomPage(
         bar = {
-            TopBar(stringResource(R.string.kinds), line = roadmapTitle(roadmap.title), lead = { BackButton(pages::closeAboutPage) }) {
+            TopBar(stringResource(R.string.kinds), lead = { BackButton(pages::closeAboutPage) }) {
                 if (isEditing) {
                     IconButton(Design.drawable.check, stringResource(R.string.stop_editing), onClick = { isEditing = false })
                 } else {
@@ -90,13 +90,14 @@ internal fun KindsPage(roadmap: OpenRoadmap, about: RoadmapAbout, work: RoadmapW
             contentPadding = PaddingValues(Space.side, Space.close, Space.side, Space.side),
             verticalArrangement = Arrangement.spacedBy(RowGap),
         ) {
+            item("roadmap") { SectionHead(roadmapTitle(roadmap.title), voice = HeadVoice.Quiet) }
             itemsIndexed(about.kinds, key = { _, kind -> kind.id ?: kind.kind.hue }) { at, kind ->
                 KindRow(
                     kind,
                     RowPlace.at(at, rows),
                     isEditing,
                     onOpen = { pages.openKind(kind.key) },
-                    onDelete = { asked = kind }.takeIf { kind.isRemovable },
+                    onDelete = { if (kind.isRemovable) asked = kind else work.refuse(Refusal.KindIsWorn) },
                 )
             }
             about.nextHue?.let { hue -> item("add") { AddRow(RowPlace.at(rows - 1, rows), onTap = { add(hue) }) } }
@@ -123,38 +124,36 @@ internal fun KindsPage(roadmap: OpenRoadmap, about: RoadmapAbout, work: RoadmapW
 }
 
 @Composable
-private fun KindRow(kind: LegendKind, place: RowPlace, isEditing: Boolean, onOpen: () -> Unit, onDelete: (() -> Unit)?) {
-    val delete = stringResource(R.string.delete_kind)
+private fun KindRow(kind: LegendKind, place: RowPlace, isEditing: Boolean, onOpen: () -> Unit, onDelete: () -> Unit) {
+    val delete = LineAct(stringResource(R.string.delete), Design.drawable.delete, destroys = true, act = onDelete)
 
-    SwipedRow(place, fromStart = null, fromEnd = onDelete?.let { Swipe(delete, Design.drawable.delete, destroys = true, act = it) }) {
+    ActedRow(place, listOf(delete)) { hold ->
         ListRow(
             RowWords(kindName(kind.kind), second = kind.description.ifEmpty { null }, meta = number(kind.steps)),
-            Modifier.semantics { customActions = listOfNotNull(onDelete?.let { CustomAccessibilityAction(delete) { it(); true } }) },
+            hold.spoken,
             voice = RowVoice.Body,
             place = place,
-            acts = RowActs(onOpen),
+            acts = RowActs(onOpen, hold.says, hold.act),
             lead = { Icon(painterResource(Design.drawable.disc), contentDescription = null, tint = kind.kind.hue.colour) },
-            trail = {
-                if (isEditing && onDelete != null) {
-                    IconButton(Design.drawable.delete, stringResource(R.string.delete_question, kindName(kind.kind)), onDelete)
-                } else {
-                    Icon(painterResource(Design.drawable.chevron_right), contentDescription = null)
-                }
-            },
+            trail = if (!isEditing || !kind.isRemovable) null else ({
+                IconButton(Design.drawable.delete, stringResource(R.string.delete_question, kindName(kind.kind)), onDelete)
+            }),
         )
     }
 }
 
 @Composable
 private fun AddRow(place: RowPlace, onTap: () -> Unit) {
-    val ink = MaterialTheme.colorScheme.primary
-
     ListRow(
-        place,
+        RowWords(stringResource(R.string.add_kind)),
         voice = RowVoice.Body,
+        place = place,
         acts = RowActs(onTap),
-        lead = { Icon(painterResource(Design.drawable.add), contentDescription = null, tint = ink) },
-    ) { Text(stringResource(R.string.add_kind), color = ink, style = MaterialTheme.typography.bodyLarge) }
+        lead = {
+            val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+            Icon(painterResource(Design.drawable.add), contentDescription = null, tint = quiet)
+        },
+    )
 }
 
 @Composable

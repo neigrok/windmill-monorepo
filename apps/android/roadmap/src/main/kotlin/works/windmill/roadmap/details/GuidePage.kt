@@ -1,11 +1,8 @@
 package works.windmill.roadmap.details
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -20,7 +17,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -30,10 +26,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
-import works.windmill.design.acts.ButtonSize
-import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.acts.IconButton
-import works.windmill.design.acts.IconButtonStyle
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.TopBar
@@ -55,6 +48,7 @@ import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.Typed
 import works.windmill.roadmap.roadmapTitle
+import works.windmill.roadmap.steps.EndOfWriting
 import works.windmill.roadmap.steps.OpenField
 
 // How near its limit a guide tells what is left, and how many times over it is still taken, for a person to shorten it.
@@ -71,10 +65,8 @@ internal fun GuidePage(roadmap: OpenRoadmap, about: RoadmapAbout, work: RoadmapW
     val title = if (about.above.isEmpty()) R.string.guide else R.string.guides
     RoomPage(
         bar = {
-            TopBar(stringResource(title), line = roadmapTitle(roadmap.title), lead = { BackButton(pages::closeAboutPage) }) {
-                if (about.guide.isNotBlank()) {
-                    Button(stringResource(R.string.edit_guide), write, style = ButtonStyle.Text, size = ButtonSize.Small)
-                }
+            TopBar(stringResource(title), lead = { BackButton(pages::closeAboutPage) }) {
+                if (about.guide.isNotBlank()) IconButton(Design.drawable.edit, stringResource(R.string.edit_guide), write)
             }
         },
         snackbar = snackbar,
@@ -143,19 +135,11 @@ private fun GuideEditor(
     BackHandler(onBack = leave)
 
     RoomPage(
-        bar = { TopBar(stringResource(R.string.guide), line = roadmapTitle(roadmap.title)) },
+        bar = { TopBar(stringResource(R.string.guide)) },
         foot = {
             Foot {
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    IconButton(Design.drawable.close, stringResource(R.string.let_changes_go), leave, style = IconButtonStyle.Neutral)
+                EndOfWriting(leave, save, isReady = isChanged && length <= longest && !isSaving) {
                     if (length >= longest - COUNTED_WITHIN) Count(longest - length)
-                    IconButton(
-                        Design.drawable.check,
-                        stringResource(R.string.save_words),
-                        save,
-                        style = IconButtonStyle.Main,
-                        enabled = isChanged && length <= longest && !isSaving,
-                    )
                 }
             }
         },

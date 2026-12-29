@@ -1,5 +1,6 @@
 package works.windmill.roadmap.details
 
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -11,12 +12,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import works.windmill.design.acts.Field
 import works.windmill.roadmap.kept.EditedText
 import works.windmill.roadmap.kept.Typed
-import works.windmill.roadmap.steps.OpenField
+import works.windmill.roadmap.steps.oneLine
 
 // How a field is written, and what to do once that has ended.
 typealias WriteWords = (words: String, onEnd: (isMade: Boolean) -> Unit) -> Unit
@@ -26,8 +29,7 @@ typealias WriteWords = (words: String, onEnd: (isMade: Boolean) -> Unit) -> Unit
 @Composable
 internal fun WrittenField(
     stands: String,
-    hint: String,
-    style: TextStyle,
+    label: String,
     longest: Int,
     modifier: Modifier = Modifier,
     mayBeBlank: Boolean = true,
@@ -53,16 +55,15 @@ internal fun WrittenField(
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { leave() }
     DisposableEffect(Unit) { onDispose { leave() } }
 
-    OpenField(
+    Field(
         words.field,
-        hint,
-        style,
-        longest,
+        label,
         modifier.onFocusChanged {
             if (isFocused && !it.isFocused) leave()
             isFocused = it.isFocused
         },
-        isName = true,
-        onNext = onNext,
+        inputTransformation = oneLine(longest),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+        onKeyboardAction = onNext,
     )
 }

@@ -4,8 +4,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.KeyboardActionHandler
@@ -19,29 +18,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import works.windmill.design.R as Design
-import works.windmill.design.over.BottomSheet
+import works.windmill.design.bars.BackButton
+import works.windmill.design.bars.TopBar
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuChoice
-import works.windmill.design.over.SheetHead
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
+import works.windmill.design.rows.RowGap
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
 import works.windmill.design.theme.Space
-import works.windmill.design.theme.largeText
 import works.windmill.roadmap.AboutPage
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoadmapPages
+import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.counted
 import works.windmill.roadmap.kept.BoardOrder
 import works.windmill.roadmap.kept.OpenRoadmap
@@ -58,63 +56,46 @@ internal fun RoadmapDetails(
     work: RoadmapWork,
     pages: RoadmapPages,
     onPaste: () -> Unit,
+    snackbar: @Composable () -> Unit,
 ) {
-    val open = pages.open
-    val isOpen = open.about != null && open.about.page == null && open.details == null
+    val focus = LocalFocusManager.current
+    val scroll = rememberScrollState()
     val export = roadmapExport(roadmap, work, onPlaced = pages::closeAbout)
 
-    BottomSheet(isOpen, onClose = pages::closeAbout) {
-        SheetHead(stringResource(R.string.roadmap_details))
-
-        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = Space.side)) {
+    RoomPage(bar = { TopBar(stringResource(R.string.roadmap_details), lead = { BackButton(pages::closeAboutPage) }) }, snackbar = snackbar) { inside ->
+        Column(
+            Modifier.fillMaxSize().padding(inside).verticalScroll(scroll).padding(Space.side, Space.close, Space.side, Space.side),
+            Arrangement.spacedBy(Space.side),
+        ) {
             if (!about.isOwned) {
-                NameRow(roadmap.title.orEmpty(), work.store.limits.roadmapTitle) { name, onEnd ->
-                    work.change(roadmap.id, RoadmapChange.Rename(name), onEnd)
+                WrittenField(
+                    roadmap.title.orEmpty(),
+                    stringResource(R.string.name),
+                    work.store.limits.roadmapTitle,
+                    mayBeBlank = false,
+                    onNext = KeyboardActionHandler { focus.clearFocus() },
+                ) { name, onEnd -> work.change(roadmap.id, RoadmapChange.Rename(name), onEnd) }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
+                GuideRow(about.above.size) { pages.openAbout(AboutPage.Guide) }
+                ActRow(R.string.kinds, Design.drawable.palette, RowPlace.Bottom) { pages.openAbout(AboutPage.Kinds) }
+            }
+
+            OrderRow(pages.open.order, pages::arrange)
+
+            Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
+                ActRow(R.string.paste_steps, Design.drawable.content_paste, RowPlace.Top) {
+                    pages.closeAbout()
+                    onPaste()
                 }
+                ActRow(R.string.export, Design.drawable.upload_file, RowPlace.Bottom, onTap = export)
             }
 
-            GuideRow(about.above.size) { pages.openAbout(AboutPage.Guide) }
-            ActRow(R.string.kinds, Design.drawable.palette, leads = true) { pages.openAbout(AboutPage.Kinds) }
-            OrderRow(open.order, pages::arrange)
-            ActRow(R.string.paste_steps, Design.drawable.content_paste) {
-                pages.closeAbout()
-                onPaste()
-            }
-            ActRow(R.string.export, Design.drawable.upload_file, onTap = export)
             if (!about.isOwned) {
-                ActRow(R.string.delete_roadmap, Design.drawable.delete, destroys = true) { work.askAboutRoadmap(roadmap.id) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NameRow(name: String, longest: Int, onWrite: WriteWords) {
-    val focus = LocalFocusManager.current
-    val label = @Composable { Text(stringResource(R.string.name), style = MaterialTheme.typography.bodyLarge) }
-    val field = @Composable { modifier: Modifier, align: TextAlign ->
-        WrittenField(
-            name,
-            stringResource(R.string.untitled_roadmap),
-            MaterialTheme.typography.bodyLarge.copy(textAlign = align),
-            longest,
-            modifier,
-            mayBeBlank = false,
-            onNext = KeyboardActionHandler { focus.clearFocus() },
-            onWrite = onWrite,
-        )
-    }
-
-    ListRow(RowPlace.Bare, voice = RowVoice.Body) {
-        if (largeText) {
-            Column {
-                label()
-                field(Modifier, TextAlign.Start)
-            }
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.side), verticalAlignment = Alignment.CenterVertically) {
-                label()
-                field(Modifier.weight(1f), TextAlign.End)
+                ActRow(R.string.delete_roadmap, Design.drawable.delete, RowPlace.Alone, destroys = true) {
+                    work.askAboutRoadmap(roadmap.id)
+                }
             }
         }
     }
@@ -123,34 +104,35 @@ private fun NameRow(name: String, longest: Int, onWrite: WriteWords) {
 // The guides of the roadmaps above hold here too, which TalkBack counts.
 @Composable
 private fun GuideRow(above: Int, onTap: () -> Unit) {
-    if (above == 0) return ActRow(R.string.guide, Design.drawable.book_2, leads = true, onTap = onTap)
+    if (above == 0) return ActRow(R.string.guide, Design.drawable.book_2, RowPlace.Top, onTap = onTap)
 
     val says = counted(R.plurals.guides_and_from_above, above)
-    ActRow(R.string.guides, Design.drawable.book_2, Modifier.semantics { contentDescription = says }, leads = true, onTap = onTap)
+    ActRow(R.string.guides, Design.drawable.book_2, RowPlace.Top, Modifier.semantics { contentDescription = says }, onTap = onTap)
 }
 
 @Composable
 private fun ActRow(
     title: Int,
     @DrawableRes symbol: Int,
+    place: RowPlace,
     modifier: Modifier = Modifier,
-    leads: Boolean = false,
     destroys: Boolean = false,
     onTap: () -> Unit,
 ) {
-    val ink = if (destroys) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    val colours = MaterialTheme.colorScheme
 
     ListRow(
-        RowPlace.Bare,
+        place,
         modifier,
         voice = RowVoice.Body,
         acts = RowActs(onTap),
-        lead = { Icon(painterResource(symbol), contentDescription = null, tint = ink) },
-        trail = if (leads) ({ Icon(painterResource(Design.drawable.chevron_right), contentDescription = null) }) else null,
+        lead = {
+            Icon(painterResource(symbol), contentDescription = null, tint = if (destroys) colours.error else colours.onSurfaceVariant)
+        },
     ) {
         Text(
             stringResource(title),
-            color = if (destroys) ink else LocalContentColor.current,
+            color = if (destroys) colours.error else LocalContentColor.current,
             style = MaterialTheme.typography.bodyLarge,
         )
     }
@@ -162,9 +144,9 @@ private fun OrderRow(order: BoardOrder, onPick: (BoardOrder) -> Unit) {
 
     Box {
         ListRow(
-            RowWords(stringResource(R.string.order), meta = stringResource(orderName(order))),
+            RowWords(stringResource(R.string.order), second = stringResource(orderName(order))),
             voice = RowVoice.Body,
-            place = RowPlace.Bare,
+            place = RowPlace.Alone,
             acts = RowActs(onTap = { isOpen = true }),
             trail = { Icon(painterResource(Design.drawable.unfold_more), contentDescription = null) },
         )

@@ -377,6 +377,7 @@
         <item quantity="other">На очереди: %1$s</item>
     </plurals>
     <string name="yesterday">Вчера</string>
+    <string name="your_roadmaps">Твои карты</string>
     <string name="your_first_step">Твой первый шаг</string>
     <string name="added">Добавлено</string>
     <string name="changed_to_elsewhere">Теперь здесь «%1$s». Сохрани ещё раз, чтобы остался твой текст.</string>
@@ -402,7 +403,6 @@
     <string name="fold_steps">Свернуть</string>
     <string name="history">История</string>
     <string name="kind">Тип</string>
-    <string name="link_address">URL</string>
     <string name="link_title">Название</string>
     <string name="links">Ссылки</string>
     <string name="make_a_link">Сделать ссылкой</string>
@@ -424,7 +424,6 @@
     </plurals>
     <string name="new_link">Новая ссылка</string>
     <string name="new_subtask">Новая подзадача</string>
-    <string name="no_address">Это не веб-адрес.</string>
     <string name="none">Нет</string>
     <string name="step_note">Заметка</string>
     <string name="nothing_opens_link">Здесь нет приложения, которое откроет эту ссылку.</string>
@@ -473,6 +472,7 @@
     <string name="edit_guide">Изменить</string>
     <string name="edit_kinds">Изменить типы…</string>
     <string name="edit_kinds_list">Изменить</string>
+    <string name="earlier">Раньше</string>
     <string name="export">Экспорт</string>
     <string name="file_not_saved">Не получилось сохранить файл.</string>
     <string name="from_above">%1$s · уровнем выше</string>
