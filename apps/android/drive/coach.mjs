@@ -88,9 +88,10 @@ try {
   const killed = running();
   phone(`su 0 kill -9 ${killed}`);
   await walk.say((await within(20_000, () => running() !== killed)) !== null, `the process ${killed} is dead while its answer comes`);
+  await walk.say(services.results.length === 0, `until its death nothing but the question was asked: ${services.sent.length} sent, ${services.results.length} read again`);
 
   const isRead = await within(RESTART, () => services.results.length > 0);
-  await walk.say(isRead !== null, 'Android starts the app again by itself, and it asks for the rest of the answer');
+  await walk.say(isRead !== null, `Android starts the app again by itself, as process ${running()}, and it asks for the rest of the answer`);
   if (isRead === null) console.log(phone(`dumpsys jobscheduler ${APP}`));
 
   const isLetGo = await within(20_000, () => !hasJob());
@@ -99,7 +100,9 @@ try {
   await open(PAGE);
   await walk.say(await walk.holds('Answer: Big answer'), 'the whole answer is there when the app is opened');
   await walk.say(await walk.holds('It is completed'), 'the turn is completed');
-  say(services.sent.length === 1, `the question was sent once: ${services.sent.length}`);
+  say(services.sent.length === 1, `the service counts one question: ${services.sent.length}`);
+  const isSame = services.results.length === 1 && services.results[0] === services.sent[0];
+  say(isSame, `and one reading of the same answer: ${services.results.length}`);
   await walk.keepPicture('answered');
 } finally {
   adb('reverse', '--remove', `tcp:${SERVICES_PORT}`);
