@@ -10,12 +10,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import works.windmill.app.GymEnd
 import works.windmill.app.PhoneDevice
 import works.windmill.app.RoadmapKeeper
 import works.windmill.app.StoredGym
 import works.windmill.app.StoredRoadmap
 import works.windmill.app.phoneDevice
 import works.windmill.core.Heard
+import works.windmill.gym.log.LogRow
 import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Opening
 import works.windmill.system.Credential
@@ -40,6 +42,42 @@ class StillComingTest {
         }
 
         return Told(gym.program.isWhole, checkNotNull(gym.log.read()).isWhole, list.awaits, list.open("t_0000000000000001"))
+    }
+
+    // Of every workout in the log, whether it is told to be on this phone alone.
+    private suspend fun StoredGym.unsent(): List<Boolean> {
+        val rows = checkNotNull(checkNotNull(read()).log.read()).page(1).days.flatMap { it.rows }
+
+        return rows.filterIsInstance<LogRow.Trained>().map { it.workout.isUnsent }
+    }
+
+    @Test
+    fun `a workout is told to be on this phone alone until a network lets it go`() = runBlocking {
+        ServicesOnLoopback(listOf(folder.root)).use { services ->
+            val phone = phoneDevice(folder.root)
+            val gym = StoredGym(phone)
+            val sessions = Sessions { account -> Credential("session of $account") }
+            val driver = Driver(phone, PlainNetwork(services.origin, lostAnswers = 0), sessions, { }, this)
+            driver.start()
+            driver.hear(Heard.InFront)
+            withTimeout(30_000) {
+                while (!checkNotNull(gym.read()).program.isWhole) delay(100)
+            }
+
+            driver.hear(Heard.NetworkGone)
+            assertEquals(GymEnd.Done, checkNotNull(gym.read()).workout.start(routine = null))
+            val open = checkNotNull(gym.read()).workout
+            assertEquals(GymEnd.Done, open.finish(checkNotNull(open.open).id))
+            withTimeout(30_000) {
+                while (gym.unsent() != listOf(true)) delay(100)
+            }
+
+            driver.hear(Heard.NetworkBack)
+            withTimeout(30_000) {
+                while (gym.unsent() != listOf(false)) delay(100)
+            }
+        }
+        coroutineContext.job.cancelChildren()
     }
 
     @Test

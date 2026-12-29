@@ -16,10 +16,6 @@ use crate::records::{GymScope, GymView, StoredRecord};
 pub struct UnsentWorkouts(BTreeSet<WorkoutId>);
 
 impl UnsentWorkouts {
-    pub fn new(unsent: BTreeSet<WorkoutId>) -> UnsentWorkouts {
-        UnsentWorkouts(unsent)
-    }
-
     // A change to a workout that is there, its finish among them, says nothing: what a person looks for on another device is found there.
     fn read(store: &mut LentStore<'_, '_>) -> Result<UnsentWorkouts, ReadError> {
         let gym = GymScope::new()?;
