@@ -3,23 +3,31 @@ use std::fmt;
 use std::str::FromStr;
 
 use domain::account::{Email, Owners};
+use domain::owed::ProductService;
 use domain::secrets::SignInCode;
 use domain::sign_in::Reviewer;
 use service_process::environment::{ListenAddress, VariableError, Variables};
 use service_process::telemetry::TelemetryConfig;
 use service_web::cors::AllowedOrigins;
+use service_web::secret::Secret;
 use sqlx::postgres::PgConnectOptions;
 use url::Url;
 use vendors::apple::{AppleConfig, AppleKey};
 use vendors::google::GoogleConfig;
+use vendors::product_doors::ProductAddress;
 use vendors::resend::ResendConfig;
 use vendors::seal::Seal;
 
 use crate::cookies::{CookieScopes, Cookies, DomainRefused};
+use crate::internal::askers::Askers;
 
 // All the service is told by its environment, read once as it starts.
 pub struct Settings {
     pub address: ListenAddress,
+    pub internal_address: ListenAddress,
+    pub askers: Askers,
+    pub products: Vec<ProductAddress>,
+    pub owners: Owners,
     pub database: PgConnectOptions,
     pub origins: AllowedOrigins,
     pub cookies: Cookies,
@@ -35,6 +43,7 @@ pub struct Settings {
 impl Settings {
     const ANY_HOST: &str = "0.0.0.0";
     const PORT: &str = "8080";
+    const INTERNAL_ADDRESS: &str = "127.0.0.1:8081";
     const RESEND: &str = "https://api.resend.com";
     const APPLE: &str = "https://appleid.apple.com";
     const GOOGLE: &str = "https://oauth2.googleapis.com";
@@ -46,6 +55,12 @@ impl Settings {
         let port = variables.optional("PORT")?.unwrap_or(Self::PORT);
         let address = ListenAddress::new(&format!("{host}:{port}"));
         let address = address.ok_or(SettingsError::Address)?;
+
+        let internal = variables.optional("WINDMILL_INTERNAL_ADDRESS")?;
+        let internal = ListenAddress::new(internal.unwrap_or(Self::INTERNAL_ADDRESS));
+        let internal_address = internal.ok_or(SettingsError::InternalAddress)?;
+
+        Self::check_secrets(variables)?;
 
         let database = PgConnectOptions::from_str(variables.required("DATABASE_URL")?);
         let database = database.map_err(|_| SettingsError::DatabaseUrl)?;
@@ -68,6 +83,10 @@ impl Settings {
 
         Ok(Self {
             address,
+            internal_address,
+            askers: Self::askers(variables)?,
+            products: Self::products(variables)?,
+            owners: Owners::new(variables.optional("WINDMILL_OWNER_EMAILS")?.unwrap_or_default()),
             database,
             origins,
             cookies,
@@ -79,6 +98,47 @@ impl Settings {
             api_url: variables.service_url("WINDMILL_API_URL")?,
             telemetry: TelemetryConfig::new(variables)?,
         })
+    }
+
+    // Where each product service is told what it is owed, and the secret it knows us by.
+    fn products(variables: &Variables) -> Result<Vec<ProductAddress>, SettingsError> {
+        let mut products = Vec::new();
+        for service in ProductService::ALL {
+            let prefix = service.name().to_ascii_uppercase();
+            products.push(ProductAddress {
+                service,
+                base_url: variables.service_url(&format!("{prefix}_INTERNAL_URL"))?,
+                secret: variables.required(&format!("{prefix}_INTERNAL_SECRET"))?.to_owned(),
+            });
+        }
+        Ok(products)
+    }
+
+    fn askers(variables: &Variables) -> Result<Askers, SettingsError> {
+        let mut secrets = Vec::new();
+        for service in ProductService::ALL {
+            let prefix = service.name().to_ascii_uppercase();
+            let secret = variables.required(&format!("{prefix}_PLATFORM_SECRET"))?;
+            secrets.push((service, Secret::new(secret)));
+        }
+        Ok(Askers::new(secrets))
+    }
+
+    // Each door opens to a secret of its own: one that two of them shared would open one service's to another.
+    fn check_secrets(variables: &Variables) -> Result<(), SettingsError> {
+        let mut known: Vec<&str> = Vec::new();
+        for service in ProductService::ALL {
+            for side in ["INTERNAL", "PLATFORM"] {
+                let variable = format!("{}_{side}_SECRET", service.name().to_ascii_uppercase());
+                let secret = variables.required(&variable)?;
+                let is_whole = secret.bytes().all(|byte| byte.is_ascii_graphic());
+                if !is_whole || known.contains(&secret) {
+                    return Err(SettingsError::ServiceSecret(variable));
+                }
+                known.push(secret);
+            }
+        }
+        Ok(())
     }
 
     // A code that never changes opens no account that matters, so an owner's address is refused.
@@ -163,6 +223,8 @@ impl Settings {
 pub enum SettingsError {
     Variable(VariableError),
     Address,
+    InternalAddress,
+    ServiceSecret(String),
     DatabaseUrl,
     CookieDomain(DomainRefused),
     Reviewer,
@@ -189,6 +251,13 @@ impl fmt::Display for SettingsError {
         match self {
             Self::Variable(error) => write!(formatter, "{error}"),
             Self::Address => formatter.write_str("WINDMILL_HOST and PORT are not a host and a port"),
+            Self::InternalAddress => formatter.write_str(
+                "WINDMILL_INTERNAL_ADDRESS is not a host and a port, such as server-internal:8081",
+            ),
+            Self::ServiceSecret(variable) => write!(
+                formatter,
+                "{variable} must be printed characters with no blank, and the secret of no other door"
+            ),
             Self::DatabaseUrl => formatter.write_str("DATABASE_URL is not a PostgreSQL URL"),
             Self::CookieDomain(refused) => write!(
                 formatter,

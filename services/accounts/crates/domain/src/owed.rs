@@ -18,6 +18,10 @@ pub enum ProductService {
 impl ProductService {
     pub const ALL: [Self; 3] = [Self::Roadmap, Self::Gym, Self::Journal];
 
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|service| service.name() == name)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Roadmap => "roadmap",

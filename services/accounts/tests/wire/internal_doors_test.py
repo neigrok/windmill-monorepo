@@ -62,3 +62,18 @@ class InternalDoorsTest(WireTest):
 
         self.wait(lambda: len({request[2] for request in self.outside.taken() if request[1] == path}) == 3,
                   "each service was told the session ended")
+        self.wait(lambda: self.sql(f"select count(*) from sessions where id = '{session}'") == "0", "its row is gone")
+        self.assertEqual(self.sql(f"select count(*) from owed_service_calls where target = '{session}'"), "0")
+
+    def test_a_service_that_is_away_hears_of_an_ended_key_once_it_is_back(self):
+        john = self.person()
+        key = self.ask("POST", "/v1/mcp-keys", {"name": "Laptop"}, bearer=john.session).json["id"]
+        path = f"/internal/credentials/{key}/revoke"
+        self.outside.answers["POST", path] = 503
+
+        self.ask("DELETE", f"/v1/mcp-keys/{key}", bearer=john.session)
+        self.wait(lambda: len([request for request in self.outside.taken() if request[1] == path]) >= 6, "each was asked twice")
+        self.assertEqual(self.sql(f"select count(*) from mcp_keys where id = '{key}'"), "1")
+
+        del self.outside.answers["POST", path]
+        self.wait(lambda: self.sql(f"select count(*) from mcp_keys where id = '{key}'") == "0", "its row is gone")

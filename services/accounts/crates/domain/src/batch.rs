@@ -1,12 +1,14 @@
 use crate::account::{Account, AccountId};
 use crate::agent_client::{AgentClient, ClientId};
 use crate::agent_key::AgentKey;
+use crate::apple_revoke::AppleRevoke;
 use crate::apple_ticket::AppleTicket;
 use crate::connection::{Connection, TokenPair};
 use crate::consent::Consent;
 use crate::door::Door;
 use crate::google_nonce::GoogleNonce;
 use crate::owed::Owing;
+use crate::owed_call::OwedCall;
 use crate::session::Session;
 use crate::sign_in::SignInMail;
 
@@ -32,6 +34,11 @@ pub struct Batch {
     forgotten_tokens: Vec<(AccountId, ClientId)>,
     token_pairs: Vec<TokenPair>,
     owings: Vec<Owing>,
+    apple_revokes: Vec<AppleRevoke>,
+    removed_apple_revokes: Vec<AppleRevoke>,
+    calls: Vec<OwedCall>,
+    removed_calls: Vec<OwedCall>,
+    dropped_credentials: Vec<String>,
 }
 
 impl Batch {
@@ -208,5 +215,45 @@ impl Batch {
 
     pub fn owings(&self) -> &[Owing] {
         &self.owings
+    }
+    pub fn save_apple_revoke(&mut self, revoke: AppleRevoke) {
+        self.apple_revokes.push(revoke);
+    }
+
+    pub fn remove_apple_revoke(&mut self, revoke: AppleRevoke) {
+        self.removed_apple_revokes.push(revoke);
+    }
+
+    pub fn save_call(&mut self, call: OwedCall) {
+        self.calls.push(call);
+    }
+
+    pub fn remove_call(&mut self, call: OwedCall) {
+        self.removed_calls.push(call);
+    }
+
+    // The row of an ended session, key or connection, by the id the services knew it by.
+    pub fn drop_credential(&mut self, id: String) {
+        self.dropped_credentials.push(id);
+    }
+
+    pub fn apple_revokes(&self) -> &[AppleRevoke] {
+        &self.apple_revokes
+    }
+
+    pub fn removed_apple_revokes(&self) -> &[AppleRevoke] {
+        &self.removed_apple_revokes
+    }
+
+    pub fn calls(&self) -> &[OwedCall] {
+        &self.calls
+    }
+
+    pub fn removed_calls(&self) -> &[OwedCall] {
+        &self.removed_calls
+    }
+
+    pub fn dropped_credentials(&self) -> &[String] {
+        &self.dropped_credentials
     }
 }

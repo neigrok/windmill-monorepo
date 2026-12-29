@@ -8,11 +8,11 @@ its decisions and what is still to be built are in
 
 | Crate | Holds | Depends on |
 |---|---|---|
-| `domain` | what an account, a session, a sign-in mail, a door, an Apple ticket, a nonce of Google's, an agent's key and its connection are, and what may be done to them; the traits of what is outside | nothing of ours |
+| `domain` | what an account, a session, a sign-in mail, a door, an Apple ticket, a nonce of Google's, an agent's key and its connection are, what a service or Apple is owed, and what may be done to them; the traits of what is outside | nothing of ours |
 | `storage` | one repository a table, `Database::commit`, the migrations | `domain` |
-| `vendors` | Apple, Google, the seal of Apple's tokens, the mail service, the machine's clock and randomness | `domain` |
+| `vendors` | Apple, Google, the seal of Apple's tokens, the mail service, the product services' own doors, the machine's clock and randomness | `domain` |
 | `actions` | one file an action: load, decide, write | `domain`, `storage` |
-| `server` | the routes, the settings, the binary `windmill-accounts` | all of them |
+| `server` | the routes of both listeners, the two sweeps, the settings, the binary `windmill-accounts` | all of them |
 
 `check-dependencies.sh` holds the table, and that `vendors` is named by `server` alone.
 
@@ -59,7 +59,8 @@ proven `Identity` opens the account its door was made for, and otherwise the one
 With neither, Google makes an account, and Apple leaves a ticket: its person says whether they have one already. Accounts
 never merge, so a door that opens another is refused.
 
-Apple's refresh token is kept sealed (`Seal`), in the boxes the C++ server writes, and is owed back when its door goes. Why a
+Apple's refresh token is kept sealed (`Seal`), in the boxes the C++ server writes. When its door goes, a
+trigger owes Apple the revoke (`AppleRevoke`), and `AppleRevokes` asks every ten seconds until Apple has forgotten it. Why a
 provider's answer proved nobody is in the request's line; the person is told only that it failed.
 
 ## Agents
@@ -75,6 +76,28 @@ gets a `TokenPair` under a `Connection`, of which an account has one for each cl
   connection's codes and tokens go at once.
 - Every id and challenge is checked for its spelling before it reaches the database, and a redirect is read one way or
   refused (`RedirectUri`).
+
+## The product services
+
+They ask on a second listener, `WINDMILL_INTERNAL_ADDRESS`, which the edge does not reach (`server/src/internal`). Each has a
+secret of its own, and all six, theirs and ours for them, must differ or the service does not start. A refusal is a bare
+status.
+
+- **Whose a credential is** (`ResolveCredential`): a session, a key, a connection's token, or unknown. A key or a token opens
+  `mcp` alone. That it was used is noted once a minute at most.
+- **What a session last pushed for** (`RecordReplica`), by its own product.
+
+What they must hear is an `OwedCall`, written in the transaction that made it true: a name, an end, an erasure, the copy of
+a followed roadmap. `OwedCalls` tells each service each second, in three lanes, so an erasure of half a minute holds up no
+sign-out. A call is claimed over its version, told, and settled over the version of the claim (`TellCall`):
+
+- a service that is away is asked again, after a second and then twice as long each time, five minutes at most;
+- an answer that would stay the same stops the call, and is logged as an error;
+- a teller that dies leaves the call to come due when its claim runs out, and every door takes a call twice as once;
+- an end stands until all three have heard, and only then does the credential's row go (`CompleteRevocations`).
+
+A sign-in that followed a roadmap tells its plant itself and waits five seconds for the copy. The sweep leaves that call
+alone for its first fifteen, and makes the copy later where the sign-in could not.
 
 A secret prints nowhere: `Token` and `SignInCode` have no text for a log, and only a digest is stored.
 

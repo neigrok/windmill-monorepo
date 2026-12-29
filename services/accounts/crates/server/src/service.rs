@@ -20,22 +20,32 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio_util::sync::CancellationToken;
 use vendors::apple::Apple;
 use vendors::google::Google;
+use vendors::product_doors::ProductClient;
 use vendors::resend::Resend;
 use vendors::system::System;
 
 use crate::app::App;
+use crate::apple_revokes::AppleRevokes;
 use crate::errors::StartError;
+use crate::internal;
+use crate::internal::routes::InternalApp;
 use crate::limits::SignInLimits;
+use crate::owed_calls::OwedCalls;
 use crate::page_policy::PagePolicy;
 use crate::routes;
 use crate::settings::Settings;
 
-// The service, its database migrated and its listener bound.
+// The service, its database migrated and its listeners bound: one for the edge, one for the product services.
 pub struct Service {
     database: Database,
     listener: TcpListener,
     routes: Router,
+    internal_listener: TcpListener,
+    internal_routes: Router,
     engine: Arc<EngineThreads>,
+    owed_calls: OwedCalls,
+    // None where Apple opens no door.
+    apple_revokes: Option<AppleRevokes>,
 }
 
 impl Service {
@@ -55,20 +65,36 @@ impl Service {
         database.migrate().await.map_err(StartError::Migrate)?;
 
         let api_origin = settings.api_url.origin().ascii_serialization();
+        let mcp = Arc::new(McpResource::new(format!("{api_origin}{}", Self::MCP_PATH)));
+        let workbench = Workbench {
+            database: database.clone(),
+            clock: Arc::new(System),
+            mint: Arc::new(System),
+        };
+        let internal_app = InternalApp {
+            workbench: workbench.clone(),
+            mcp: mcp.clone(),
+            owners: Arc::new(settings.owners),
+            askers: Arc::new(settings.askers),
+        };
+        let doors = ProductClient::new(settings.products).map_err(StartError::Client)?;
+        let doors = Arc::new(doors);
+        let owed_calls = OwedCalls::new(workbench.clone(), Arc::clone(&doors));
+        let apple = settings.apple.map(Apple::new).transpose().map_err(StartError::Client)?;
+        let apple = apple.map(Arc::new);
+        let apple_revokes = apple.clone().map(|apple| AppleRevokes::new(workbench.clone(), apple));
         let app = App {
-            workbench: Workbench {
-                database: database.clone(),
-                clock: Arc::new(System),
-                mint: Arc::new(System),
-            },
+            workbench,
+            doors,
+            owed_calls: owed_calls.clone(),
             postman: Arc::new(Resend::new(settings.mail).map_err(StartError::Client)?),
             reviewer: settings.reviewer,
-            apple: settings.apple.map(Apple::new).transpose().map_err(StartError::Client)?,
+            apple,
             serves_apple_tokens: settings.serves_apple_tokens,
             google: settings.google.map(Google::new).transpose().map_err(StartError::Client)?,
             pages: PagePolicy::new(settings.origins.clone()),
             app_origin: settings.origins.app().as_str().to_owned(),
-            mcp: Arc::new(McpResource::new(format!("{api_origin}{}", Self::MCP_PATH))),
+            mcp,
             api_origin,
             cookies: settings.cookies,
             limits: SignInLimits::new(),
@@ -82,7 +108,11 @@ impl Service {
             database,
             listener: Self::bind(settings.address).await?,
             routes,
+            internal_listener: Self::bind(settings.internal_address).await?,
+            internal_routes: internal::routes::router(internal_app),
             engine,
+            owed_calls,
+            apple_revokes,
         })
     }
 
@@ -118,7 +148,18 @@ impl Service {
     }
 
     pub async fn serve(self, stop: CancellationToken) {
-        Connections::new(self.engine).serve(self.listener, self.routes, stop).await;
+        let public = Connections::new(self.engine.clone());
+        let internal = Connections::new(self.engine);
+        tokio::join!(
+            public.serve(self.listener, self.routes, stop.clone()),
+            internal.serve(self.internal_listener, self.internal_routes, stop.clone()),
+            self.owed_calls.sweep(stop.clone()),
+            async {
+                if let Some(revokes) = self.apple_revokes {
+                    revokes.sweep(stop).await;
+                }
+            },
+        );
         self.database.close().await;
     }
 }
