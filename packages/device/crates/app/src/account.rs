@@ -11,14 +11,15 @@ use sync_replica_sqlite::entropy::SystemEntropy;
 use crate::device::Device;
 use crate::door::Unanswered;
 use crate::report::{CallName, Cause, Report};
+use crate::store_on_phone::StoreOnPhone;
 use crate::turn::{Lane, Turn};
 
 // How far a change of account came.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Progress {
     Stands(Standstill),
-    // These stores do not open, so what they hold is not known, and nothing was changed in any.
-    Shut(Vec<Lane>),
+    // These do not open, so what they hold is not known, and nothing was changed in any.
+    Shut(Vec<StoreOnPhone>),
     // A store failed on the way. Every store holds what it held or what was asked of it, and the change is taken up again from there.
     Failed,
 }
@@ -156,14 +157,15 @@ impl Device {
                 let shut = shut.into_iter().filter_map(|(lane, told)| Some((lane, told?)));
                 let (lanes, told): (Vec<Lane>, Vec<Turn>) = shut.unzip();
                 let turn = told.into_iter().fold(Turn::default(), Turn::followed_by);
-                return (Progress::Shut(lanes), turn);
+                let stores = lanes.into_iter().map(StoreOnPhone::Product).collect();
+                return (Progress::Shut(stores), turn);
             }
         };
 
         // An answered sign-out may stand in it, so nothing goes on before it is read.
         let phone = match self.phone.held_open() {
             Ok(phone) => phone,
-            Err(told) => return (Progress::Failed, told),
+            Err(told) => return (Progress::Shut(vec![StoreOnPhone::Phone]), told),
         };
 
         let went_on = self.entry.run(call, || {

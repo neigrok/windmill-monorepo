@@ -3,6 +3,7 @@ use std::fs;
 use device_account::account_desk::Standstill;
 use device_app::account::Progress;
 use device_app::report::Cause;
+use device_app::store_on_phone::{StoreOnPhone, Tried};
 use device_app::turn::{Lane, LaneOrder};
 use device_gym::coach::records::chat::Chat;
 use device_kit::syncing::orders::Order;
@@ -66,7 +67,7 @@ fn whoever_leaves_with_all_sent_leaves_nothing_the_next_person_sees_and_finds_it
     assert_eq!(routine_count(&phone), 0);
     let list = phone.device.roadmaps().0.unwrap();
     assert_eq!(list.shown().listings().len(), 0);
-    let table = KeyedTable::new(&folder.path().join("phone.db")).unwrap();
+    let table = KeyedTable::new(&folder.path().join("stores/phone/phone.db")).unwrap();
     assert_eq!(table.value(b"roadmap/last_open"), Ok(None));
 
     assert_eq!(phone.signs_in("Jane Doe"), rests);
@@ -137,7 +138,7 @@ fn a_discard_is_asked_again_where_more_was_made_since_and_then_stands_in_no_file
     assert_eq!(phone.answers_to_leave(SignOutAnswer::Discard), rests);
 
     for file in ["gym.db", "gym.db-wal"] {
-        let held = fs::read(folder.path().join(file)).unwrap();
+        let held = fs::read(folder.path().join("stores/gym").join(file)).unwrap();
         let words = b"Unsent".as_slice();
         assert!(
             !held.windows(words.len()).any(|held| held == words),
@@ -325,19 +326,40 @@ fn whoever_stays_after_all_stays_signed_in_and_goes_on_sending() {
 }
 
 #[test]
-fn a_store_that_does_not_open_is_named_and_nobody_leaves() {
+fn a_broken_store_is_named_and_once_it_is_set_aside_the_account_fills_a_new_one() {
     let services = Services::new();
     let folder = Folder::new("shut_as_one_leaves");
-    WholePhone::new(&folder, &services).signs_in("John Doe");
-    fs::write(folder.path().join("gym.db"), "Original entity ".repeat(100)).unwrap();
-    let _ = fs::remove_file(folder.path().join("gym.db-wal"));
+    let mut phone = WholePhone::new(&folder, &services);
+    phone.signs_in("John Doe");
+    phone.makes_routine("Big day");
+    drop(phone);
+    fs::write(
+        folder.path().join("stores/gym/gym.db"),
+        "Original entity ".repeat(100),
+    )
+    .unwrap();
+    let _ = fs::remove_file(folder.path().join("stores/gym/gym.db-wal"));
 
-    let phone = WholePhone::new(&folder, &services);
+    let mut phone = WholePhone::new(&folder, &services);
     let john = AccountId::new("John Doe").unwrap();
+    phone.credentials.push(john.clone());
     let (progress, turn) = phone.device.begin_sign_out(john.clone(), &[john]);
 
-    assert_eq!(progress, Progress::Shut(vec![Lane::Gym]));
+    assert_eq!(
+        progress,
+        Progress::Shut(vec![StoreOnPhone::Product(Lane::Gym)])
+    );
     assert_eq!(turn.reports().len(), 1);
+
+    let gym = StoreOnPhone::Product(Lane::Gym);
+    assert_eq!(phone.device.try_store(gym).0, Tried::Damaged);
+    assert_eq!(phone.device.set_store_aside(gym).0, Tried::Opens);
+    assert!(folder.path().join("set_aside/gym-1/gym.db").exists());
+
+    let rests = Progress::Stands(Standstill::Rests);
+    assert_eq!(phone.resumes(), rests);
+    phone.comes_to_the_front();
+    assert_eq!(routine_count(&phone), 1);
 }
 
 #[test]
@@ -347,7 +369,7 @@ fn an_answer_that_cannot_be_read_is_told_once_and_nobody_leaves_by_it() {
     let mut phone = WholePhone::new(&folder, &services);
     phone.signs_in("John Doe");
     phone.writes_page("2026-01-01");
-    let table = KeyedTable::new(&folder.path().join("phone.db")).unwrap();
+    let table = KeyedTable::new(&folder.path().join("stores/phone/phone.db")).unwrap();
     let unread = Entry::new(b"account/answered_sign_out", b"{\"account\":\"John Doe\"}");
     table.write(&[EntryWrite::Put(unread)]).unwrap();
 

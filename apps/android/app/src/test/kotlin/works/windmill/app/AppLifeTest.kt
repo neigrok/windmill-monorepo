@@ -81,7 +81,7 @@ class AppLifeTest {
         private val vault = SessionVault({ File(folder.root, "sessions") }, seal) { throw AssertionError(it.word) }
         private val build = AppBuild(version = "1.0.0", build = "1", release = "android-1.0.0-1", environment = "development")
         val events = EventKeeper(phone, server, vault, build, scope)
-        private val account = AccountKeeper(phone, server, vault, { }, { }, { }, scope)
+        private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), { }, scope)
         val signIn = SignInKeeper(AccountDoors(server) { }, account, { }, scope)
         val life = AppLife(stores, account, signIn, events, scope)
     }

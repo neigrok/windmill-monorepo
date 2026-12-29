@@ -8,6 +8,12 @@
     <string name="add_work">Add</string>
     <string name="address_unfinished">That address looks unfinished. Check the ending.</string>
     <string name="appearance">Appearance</string>
+    <string name="broken_pages">Couldn’t open your pages</string>
+    <string name="broken_roadmaps">Couldn’t open your roadmaps</string>
+    <string name="broken_settings">Couldn’t open the app’s settings</string>
+    <string name="broken_settings_words">The file is damaged. You can set it aside and start with new settings. Your work isn’t in it.</string>
+    <string name="broken_store_words">The file is damaged. You can set it aside and start with an empty one. What’s in your account comes back once you’re signed in. Nothing is deleted, but work that was never sent stays in the old file, and this app can’t show it now.</string>
+    <string name="broken_training">Couldn’t open your training</string>
     <string name="cancel_discarding">Cancel</string>
     <string name="cancel_sign_in">Cancel sign-in</string>
     <string name="change_address">Change</string>
@@ -85,6 +91,7 @@
     <string name="known_pages">journal pages</string>
     <string name="known_roadmaps">roadmaps</string>
     <string name="known_training">training</string>
+    <string name="leave_broken">Not now</string>
     <string name="light">Light</string>
     <string name="list_of_last">%1$s and %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -103,6 +110,7 @@
     <string name="resend_code_in">Resend code in %1$s</string>
     <string name="roadmap">Roadmap</string>
     <string name="send_code">Send code</string>
+    <string name="set_broken_aside">Set it aside</string>
     <string name="sign_in">Sign in</string>
     <string name="sign_in_again">Sign in again</string>
     <string name="sign_in_needs_connection">Sign-in needs a connection.</string>

@@ -8,6 +8,12 @@
     <string name="add_work">Tambah</string>
     <string name="address_unfinished">Alamatnya sepertinya belum lengkap. Cek lagi bagian akhirnya.</string>
     <string name="appearance">Tampilan</string>
+    <string name="broken_pages">Halaman jurnalmu tidak bisa dibuka</string>
+    <string name="broken_roadmaps">Roadmap-mu tidak bisa dibuka</string>
+    <string name="broken_settings">Pengaturan aplikasi tidak bisa dibuka</string>
+    <string name="broken_settings_words">File-nya rusak. Kamu bisa menyisihkannya dan mulai dengan pengaturan baru. Pekerjaanmu tidak ada di situ.</string>
+    <string name="broken_store_words">File-nya rusak. Kamu bisa menyisihkannya dan mulai dengan yang kosong. Yang ada di akunmu kembali begitu kamu masuk. Tidak ada yang dihapus, tapi pekerjaan yang belum pernah terkirim tetap di file lama, dan aplikasi ini tidak bisa menampilkannya sekarang.</string>
+    <string name="broken_training">Data latihanmu tidak bisa dibuka</string>
     <string name="cancel_discarding">Batal</string>
     <string name="cancel_sign_in">Batalkan masuk</string>
     <string name="change_address">Ubah</string>
@@ -75,6 +81,7 @@
     <string name="known_pages">halaman jurnal</string>
     <string name="known_roadmaps">roadmap</string>
     <string name="known_training">data latihan</string>
+    <string name="leave_broken">Jangan sekarang</string>
     <string name="light">Terang</string>
     <string name="list_of_last">%1$s dan %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -93,6 +100,7 @@
     <string name="resend_code_in">Kirim ulang kode dalam %1$s</string>
     <string name="roadmap">Roadmap</string>
     <string name="send_code">Kirim kode</string>
+    <string name="set_broken_aside">Sisihkan</string>
     <string name="sign_in">Masuk</string>
     <string name="sign_in_again">Masuk lagi</string>
     <string name="sign_in_needs_connection">Masuk memerlukan koneksi.</string>

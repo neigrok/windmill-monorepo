@@ -16,6 +16,7 @@ mod roadmap_openable;
 mod roadmap_set_aside;
 mod roadmap_step;
 pub mod shell;
+pub mod store_on_phone;
 pub mod sync;
 #[cfg(test)]
 mod testing;

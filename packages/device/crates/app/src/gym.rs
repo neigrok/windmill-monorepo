@@ -26,6 +26,8 @@ use crate::turn::{Answer, End, Lane, Turn};
 
 impl Opened for Gym {
     const OPENING: CallName = CallName::new("gym.open");
+    const SETTING_ASIDE: CallName = CallName::new("gym.set_aside");
+    const FILES: &'static str = "gym";
 
     fn open(place: &DataPlace, presence: Presence) -> Result<Gym, StoreError> {
         Gym::new(place, presence)

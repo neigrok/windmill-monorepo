@@ -8,6 +8,12 @@
     <string name="add_work">Добавить</string>
     <string name="address_unfinished">Похоже, адрес не дописан. Проверь, как он заканчивается.</string>
     <string name="appearance">Оформление</string>
+    <string name="broken_pages">Не удалось открыть страницы твоего дневника</string>
+    <string name="broken_roadmaps">Не удалось открыть твои карты</string>
+    <string name="broken_settings">Не удалось открыть настройки приложения</string>
+    <string name="broken_settings_words">Файл повреждён. Его можно убрать в сторону и начать с новыми настройками. Твоей работы в нём нет.</string>
+    <string name="broken_store_words">Файл повреждён. Его можно убрать в сторону и начать с пустого. То, что есть в аккаунте, вернётся, как только ты войдёшь. Ничего не удаляется, но то, что так и не отправилось, остаётся в старом файле, и показать его это приложение сейчас не может.</string>
+    <string name="broken_training">Не удалось открыть твои тренировки</string>
     <string name="cancel_discarding">Отмена</string>
     <string name="cancel_sign_in">Отменить вход</string>
     <string name="change_address">Изменить</string>
@@ -105,6 +111,7 @@
     <string name="known_pages">страницы дневника</string>
     <string name="known_roadmaps">карты</string>
     <string name="known_training">тренировки</string>
+    <string name="leave_broken">Не сейчас</string>
     <string name="light">Светлое</string>
     <string name="list_of_last">%1$s и %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -123,6 +130,7 @@
     <string name="resend_code_in">Отправить снова через %1$s</string>
     <string name="roadmap">Карта</string>
     <string name="send_code">Отправить код</string>
+    <string name="set_broken_aside">Убрать в сторону</string>
     <string name="sign_in">Войти</string>
     <string name="sign_in_again">Войти снова</string>
     <string name="sign_in_needs_connection">Для входа нужна связь.</string>
