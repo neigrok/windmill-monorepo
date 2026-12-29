@@ -4,7 +4,7 @@
     <string name="a_page_a_night_words">End the day with a line or a page, in your own words.</string>
     <string name="about_windmill">About Windmill</string>
     <string name="account">Account</string>
-    <string name="account_unread">Couldn\'t read the account. Your work stays on this phone. Try again.</string>
+    <string name="account_unread">Couldn’t read the account. Your work stays on this phone. Try again.</string>
     <string name="add_to_your_account">Add to your account?</string>
     <string name="add_work">Add</string>
     <string name="address_unfinished">That address looks unfinished. Check the ending.</string>
@@ -23,11 +23,11 @@
     <string name="change_address">Change</string>
     <string name="check_your_email">Check your email</string>
     <string name="code_lasts">It works once and lasts 15 minutes.</string>
-    <string name="code_refused">That code didn\'t work. Check the digits, or send a fresh one.</string>
+    <string name="code_refused">That code didn’t work. Check the digits, or send a fresh one.</string>
     <string name="code_sent_to">Sent to %1$s</string>
     <string name="codes_in_a_row">That’s a few codes in a row. Check your spam folder first, or try again in 10 minutes.</string>
     <string name="continue_with_email">Continue with email</string>
-    <string name="could_not_sign_out">Couldn\'t sign out. Try again.</string>
+    <string name="could_not_sign_out">Couldn’t sign out. Try again.</string>
     <string name="dark">Dark</string>
     <string name="dawn">A lifter raises a barbell from the floor at dawn.</string>
     <string name="deep_night">A writer at a table, writing by candlelight under the moon.</string>
@@ -126,7 +126,7 @@
     <string name="sign_in_needs_connection">Sign-in needs a connection.</string>
     <string name="sign_in_needs_connection_pages">Sign-in needs a connection. Your pages are saved on this phone.</string>
     <string name="sign_in_needs_connection_work">Sign-in needs a connection. Your work stays on this phone.</string>
-    <string name="sign_in_not_now">Can\'t complete sign-in right now. Your writing is still on this phone.</string>
+    <string name="sign_in_not_now">Can’t complete sign-in right now. Your writing is still on this phone.</string>
     <string name="sign_in_with_email">Sign in with email</string>
     <string name="sign_out">Sign out</string>
     <string name="sign_out_question">Sign out?</string>
@@ -144,7 +144,7 @@
     </plurals>
     <string name="update_finishes_sign_in">Your sign-in finishes once Windmill is updated.</string>
     <string name="update_to_sign_in">Update Windmill to sign in. Your work is saved on this phone.</string>
-    <string name="we_send_a_code">We\'ll send a six-digit code.</string>
+    <string name="we_send_a_code">We’ll send a six-digit code.</string>
     <string name="where_to_start">Where to start?</string>
     <string name="where_to_start_words">Your roadmap, journal and training, no account needed.</string>
     <string name="windmill" translatable="false">Windmill</string>

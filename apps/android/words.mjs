@@ -45,15 +45,16 @@ const broken = new Set();
 const fail = (reason) => broken.add(reason);
 
 // A text as a file of Android's holds it: a mark stands before what XML or Android's own reader would take otherwise,
-// and a part to fill in has its place, which the iPhone names only where a language changes the order. Every part is a
-// text, a number too: Android would write a number in the digits of the language, and Bengali has its own, while ours
-// are Latin everywhere.
+// an apostrophe is curly though the iPhone's catalog has straight ones too, and a part to fill in has its place, which
+// the iPhone names only where a language changes the order. Every part is a text, a number too: Android would write a
+// number in the digits of the language, and Bengali has its own, while ours are Latin everywhere.
 function written(text) {
   let place = 0;
 
   return text
     .replace(/%(?:(\d+)\$)?(?:lld|d|@)/g, (_, named) => `%${named ?? ++place}$s`)
-    .replace(/[\\'"]|^[?@]/g, '\\$&')
+    .replaceAll("'", '’')
+    .replace(/[\\"]|^[?@]/g, '\\$&')
     .replaceAll('\n', '\\n')
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;');
@@ -85,6 +86,7 @@ function englishSentences(module, window) {
   const sentences = [];
   let forms = null;
   for (const line of lines) {
+    if (line.includes("'")) fail(`${path} has a straight apostrophe: ${line.trim()}`);
     const sentence = /^ {4}<string name="(\w+)">(.+)<\/string>$/.exec(line);
     const counted = /^ {4}<plurals name="(\w+)">$/.exec(line);
     const form = /^ {8}<item quantity="(\w+)">(.+)<\/item>$/.exec(line);
@@ -108,7 +110,7 @@ for (const { android, name, iphone, why, words } of differing) {
 
   // A capital is English's own: the other languages write a menu like a sentence on the iPhone too.
   const english = said?.localizations?.en?.stringUnit?.value ?? iphone;
-  const alike = said && english.toLowerCase() === android.toLowerCase();
+  const alike = said && written(english).toLowerCase() === written(android).toLowerCase();
   const source = { key: alike ? iphone : null, words: words ?? {} };
   if (name) named.set(name, source);
   else sources.set(written(android), source);
