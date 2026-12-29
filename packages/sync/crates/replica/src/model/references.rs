@@ -33,6 +33,13 @@ impl RecordName {
         Some(Self::new(type_name.as_str()?, RecordId::new(id).ok()?))
     }
 
+    pub fn to_json(&self) -> Json {
+        Json::Array(Box::new([
+            Json::String(self.type_name.clone()),
+            self.id.to_json(),
+        ]))
+    }
+
     // The names a call lists, each once: one said twice is no list of names, since nothing a call says is dropped.
     pub fn decode_each_once(names: &Json) -> Option<BTreeSet<Self>> {
         let mut named = BTreeSet::new();

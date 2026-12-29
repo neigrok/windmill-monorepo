@@ -567,6 +567,9 @@ yes or no. They run in the host, inside the writer's transaction, before the one
   entries that carries a command, as committed: the gesture, the command, whether a supersede may take it, and
   whether the server took it, which a replica an account holds answers too. It loads every entry that writes
   the scope, as the scope's whole view does: the queue keeps no key for a command.
+- **`pendingRecords`** takes a scope and answers the names of its records an entry of the queue still draws, each
+  once: those `records` calls pending, by one rule. It loads the same entries and no row, so a product that asks
+  what its account has not yet pays for what waits and not for all the scope holds.
 - **A product's notices stand** (step 5's N). `notices` takes a product and answers what engine.md §7.6 says
   it is told: every notice of the active replica whose scope is one of the product's, whole, in the order they
   were written, but a dismissed one; and `unread`, how many notices that replica holds that do not decode,

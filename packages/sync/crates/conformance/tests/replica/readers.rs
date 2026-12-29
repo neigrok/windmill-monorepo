@@ -301,6 +301,7 @@ fn over_every_corpus_device_the_records_named_and_those_of_a_type_are_what_its_w
 
                 let answered = answered.get("records").and_then(Json::as_array).unwrap();
                 assert_eq!(answered.len(), expected.len(), "{place}");
+                let mut pending_names = Vec::new();
                 for (entry, mut expected) in answered.iter().zip(expected) {
                     let is_pending = entry.get("pending").and_then(Json::as_bool).unwrap();
                     expected.insert("pending".into(), Json::Bool(is_pending));
@@ -311,6 +312,7 @@ fn over_every_corpus_device_the_records_named_and_those_of_a_type_are_what_its_w
                     let named = Canonical::new(&name(entry.get("drawn").unwrap()));
                     if is_pending {
                         assert!(queued.contains(&named), "{place} · {}", named.as_str());
+                        pending_names.push(name(entry.get("drawn").unwrap()));
                         pending += 1;
                     } else {
                         let forms = ["confirmed", "drawn", "stored"].map(|form| entry.get(form));
@@ -319,6 +321,16 @@ fn over_every_corpus_device_the_records_named_and_those_of_a_type_are_what_its_w
                     }
                     by_name += 1;
                 }
+
+                // The names of those pending are told of the queue alone.
+                let pending_names = Canonical::new(&Json::Array(pending_names.into()));
+                let asked = StepCall::pending_records(&scope);
+                assert_eq!(by_calls.query(&asked).unwrap(), pending_names, "{place}");
+                assert_eq!(
+                    through_the_door.query(&asked).unwrap(),
+                    pending_names,
+                    "{place}"
+                );
 
                 // The records of each type the scope holds, as either view holds them.
                 let held = registry

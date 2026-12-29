@@ -27,12 +27,7 @@ impl NamedRecords {
         let drawn = View::new(registry, ViewKind::Drawn, &source, queue);
         let stored = View::new(registry, ViewKind::Stored, &source, queue);
 
-        // A record is pending by the deltas the drawn view joins: of its own name, under a type the registry declares.
-        let drawn_there = queue.entries().iter().flat_map(|entry| entry.drawn(source.scope()));
-        let joined = drawn_there.map(|(delta, _)| delta.name()).filter(|name| {
-            registry.type_decl(name.type_name()).is_some() && source.part().holds(registry, name)
-        });
-        let pending = joined.cloned().collect();
+        let pending = source.part().pending(registry, source.scope(), queue);
 
         let rows = source.into_rows().into_iter().map(|row| {
             let name = RecordName::new(row.type_name(), row.id().clone());

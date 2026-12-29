@@ -75,6 +75,21 @@ impl ViewPart {
         }
     }
 
+    // Those of them an entry of the queue still draws in a scope: by the deltas the drawn view joins, each of its own name, under a type the registry declares.
+    pub(crate) fn pending(
+        &self,
+        registry: &Registry,
+        scope: &ScopeRef,
+        queue: &Queue,
+    ) -> BTreeSet<RecordName> {
+        let drawn_there = queue.entries().iter().flat_map(|entry| entry.drawn(scope));
+        let joined = drawn_there.map(|(delta, _)| delta.name()).filter(|name| {
+            registry.type_decl(name.type_name()).is_some() && self.holds(registry, name)
+        });
+
+        joined.cloned().collect()
+    }
+
     // The rows of them in a row set: all of it, the one range of keys that a type's rows are, the part of such a range for each text its ids begin with, or the key of each record named.
     pub fn rows(&self, registry: &Registry, row_set: &RowSet) -> Vec<KeySet> {
         match self {
@@ -445,11 +460,7 @@ impl View {
 
         let mut visible = view.array("visible");
         for record in self.records.iter().filter(|record| record.is_visible()) {
-            let type_name = Json::String(record.name.type_name().into());
-            visible.json(&Json::Array(Box::new([
-                type_name,
-                record.name.id().to_json(),
-            ])));
+            visible.json(&record.name.to_json());
         }
         drop(visible);
 
