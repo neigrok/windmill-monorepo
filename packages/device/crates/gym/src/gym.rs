@@ -1651,7 +1651,7 @@ mod tests {
             assert_eq!(logbook.last_sets().len(), 1);
             let last_sets = started.elapsed();
             let started = Instant::now();
-            assert_eq!(logbook.trainings(&days[0]).len(), 20);
+            assert_eq!(logbook.trainings(days[0].id()).len(), 20);
             println!(
                 "every last set in {last_sets:?}, a routine's history in {:?}",
                 started.elapsed()
