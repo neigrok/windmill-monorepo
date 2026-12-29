@@ -275,7 +275,8 @@ of 2026-09-26 on its lifecycle; the entries below are where an app still differs
     and 1 weigh-in will join your account.* No board draws it (`productQuestions.js` `signInWords`).
 - **7g · Notes opens signed out (owner ruling, 2026-12-22).** Notes is for everyone, with no sign-in door on any surface;
   signed out the notes stay on the phone and join the account at sign-in. iOS builds it (Shell iOS S.10 `896:15385`), and
-  its Coach saves a note signed out too. Still to follow: Android's and the web's Notes, each with Coach's `save_note`, which
+  its Coach saves, changes and deletes a note signed out too. Still to follow: Android's and the web's Notes, each with
+    Coach's `save_note`, `edit_note` and `delete_note`, which
   `../foundation/mobile/gym_coach.md` Appendix C keeps `bound` until both do.
 - **7i · A weight at the bound.** Web and Android refuse 19.996 kg against the 20 kg minimum. Under
   the engine a commit rounds to the quantum (0.01) and admission checks the rounded value (A.2
@@ -608,8 +609,8 @@ and Android disagree.
     *Changed a movement* cannot land: `update_exercise` is withheld (B-1).
   - 08.31 (iOS `1217:8214`, Android `1254:38214`, both 🚀) draws *I need your account to change a routine. Sign in,
     then ask again.* over one Sign in. The catalog gives a signed-out turn `create_routine`, `create_exercise` and every
-    `propose_*`; only `save_note`, `share_session`, `share_log` and `revoke_share` need an account, and on iOS `save_note`
-    needs none (7g). On a phone turn the
+    `propose_*`; only the three writes of a note, `share_session`, `share_log` and `revoke_share` need an account, and on
+    iOS a note's need none (7g). On a phone turn the
     bubble is the model's words, and the product fixes only the Sign in under the answer, shown when a call recorded on
     it was refused `seat-required` (`coach/CoachAnswer.kt`, iOS `CoachMessages.swift`). Both phones now run the turn on the
     device, where a signed-out turn is not offered them (gym Coach on the AI service §3) and the engine refuses a call

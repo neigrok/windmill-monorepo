@@ -1,7 +1,7 @@
 use actions::reads::Reads;
 use actions::save_note::SaveNoteAction;
 use actions::writes::Writes;
-use domain::commands::save_note::{SaveNote as SaveNoteCommand, Saved};
+use domain::commands::save_note::SaveNote as SaveNoteCommand;
 use domain::ids::NoteId;
 use serde::Serialize;
 use service_mcp::arguments::Arguments;
@@ -10,6 +10,7 @@ use service_mcp::tools::Effect;
 use crate::account_gym::{AccountGym, ToolCall};
 use crate::arguments::GymArguments;
 use crate::refusals::Refusal;
+use crate::shapes::NoteOut;
 
 // `save_note`: something the person said, kept for Coach below the notes there are.
 pub struct SaveNote {
@@ -19,27 +20,7 @@ pub struct SaveNote {
 #[derive(Serialize)]
 pub struct SavedNoteOut {
     saved: bool,
-    note: KeptNoteOut,
-}
-
-#[derive(Serialize)]
-pub struct KeptNoteOut {
-    id: String,
-    position: usize,
-    title: String,
-    body: String,
-}
-
-impl From<&Saved> for KeptNoteOut {
-    fn from(saved: &Saved) -> Self {
-        let note = saved.note();
-        Self {
-            id: note.id().as_str().to_owned(),
-            position: saved.position(),
-            title: note.title().as_str().to_owned(),
-            body: note.body().to_owned(),
-        }
-    }
+    note: NoteOut,
 }
 
 impl ToolCall for SaveNote {
@@ -67,7 +48,7 @@ impl ToolCall for SaveNote {
 
         Ok(SavedNoteOut {
             saved: true,
-            note: KeptNoteOut::from(&saved),
+            note: NoteOut::new(saved.note(), saved.position()),
         })
     }
 }

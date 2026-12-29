@@ -1,6 +1,6 @@
 // @ts-check
 // §8.1 plans: the vocabulary a decision writes with. Every writing operation takes a Valid, a plan
-// runs at most one command, and a plan is held iff it removes a type whose removal is held.
+// runs at most one command, and a plan is held iff one of its removals is.
 
 import { uniqueInByteOrder } from './entities.js';
 import { isValid } from './validation.js';
@@ -24,7 +24,7 @@ import { ChoiceSpec, Path, TextSpec, Violation, firstNul, precondition } from '.
  * @typedef {{ op: 'create', named: readonly string[] | null, base: Record<string, Json> | null }
  *   | { op: 'insert', below: RecordID | null }
  *   | { op: 'update' | 'revive', named: readonly string[], base: Record<string, Json> | null, guarded: boolean }
- *   | { op: 'remove' } | { op: 'move', below: RecordID | null } | { op: 'guardRead', fields: readonly string[] }} OperationKind
+ *   | { op: 'remove', held: boolean } | { op: 'move', below: RecordID | null } | { op: 'guardRead', fields: readonly string[] }} OperationKind
  */
 
 // A programming fault in a plan (§8.3): it fails the run and any test reaching it.
@@ -261,9 +261,9 @@ export class Plan {
     return Object.freeze([...this.writing]);
   }
 
-  // Held iff it removes a type whose removal is held (§8.1).
+  // Held iff one of its removals is (§8.1).
   get isHeld() {
-    return this.writing.some((operation) => operation.kind.op === 'remove' && operation.entity.heldRemoval === true);
+    return this.writing.some((operation) => operation.kind.op === 'remove' && operation.kind.held);
   }
 
   /**
@@ -298,10 +298,12 @@ export class Plan {
     this.append({ op: 'revive', named: uniqueInByteOrder(fields), base: from ? from.fields() : null, guarded }, valid);
   }
 
-  /** @param {AnyId} id */
-  remove(id) {
+  // Held as the entity's removals are, unless the caller removes at once: such a removal has no Undo window, so it may
+  // stand beside other writes, as a Coach executor's stands beside the call's record.
+  /** @param {AnyId} id @param {{ held?: boolean }} [options] */
+  remove(id, { held = id.entity.heldRemoval === true } = {}) {
     precondition(id.entity.isRemovable, `${id.entity.type} is not Removable`);
-    this.writing.push(new Operation({ op: 'remove' }, id.entity, id.record));
+    this.writing.push(new Operation({ op: 'remove', held }, id.entity, id.record));
   }
 
   /**

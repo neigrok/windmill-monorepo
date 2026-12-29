@@ -11,7 +11,7 @@ import Testing
 // a running Coach message of this replica's turn, the result's canonical bytes and digest and the records it wrote compared
 // with the server's golden; then what the gym catalog offers each seat, and what its schemas admit.
 struct CoachAbilitiesTests {
-  static let files = ["create_exercise", "create_routine", "finish_session", "get_last_times", "get_session", "get_sessions", "get_stats",
+  static let files = ["create_exercise", "create_routine", "delete_note", "edit_note", "finish_session", "get_last_times", "get_session", "get_sessions", "get_stats",
                       "import_session", "last_time", "list_bodyweight", "list_exercises", "list_notes", "list_routines", "list_sessions", "log_set",
                       "log_sets", "propose_routine_change", "propose_routine_removal", "propose_workout_change", "revoke_share", "save_note",
                       "share_session", "start_session", "update_exercise"]
@@ -331,13 +331,13 @@ struct CoachAbilitiesTests {
     #expect(!Catalog.gym.abilities.contains { $0.description.isEmpty })
   }
 
-  // Every seat is offered what the contract gives it, but for `save_note`: the iPhone's Notes opens signed out, and so does
-  // Coach's note there (gym Coach Appendix C).
+  // Every seat is offered what the contract gives it, but for the writes of a note: the iPhone's Notes opens signed out, and
+  // so does Coach's hand on it there (gym Coach Appendix C).
   @Test func theCatalogOffersBySeat() {
     let bound = Catalog.gym.offered(seat: .bound).map(\.name)
     #expect(bound == ["list_routines", "list_exercises", "list_sessions", "get_session", "get_sessions", "last_time", "get_last_times", "get_stats",
-                      "list_notes", "list_bodyweight", "create_routine", "create_exercise", "save_note", "share_session",
-                      "propose_routine_change", "propose_routine_removal", "propose_workout_change", "revoke_share"])
+                      "list_notes", "list_bodyweight", "create_routine", "create_exercise", "save_note", "edit_note",
+                      "share_session", "propose_routine_change", "propose_routine_removal", "propose_workout_change", "revoke_share", "delete_note"])
     #expect(Catalog.gym.offered(seat: .anon).map(\.name) == bound.filter { !["share_session", "revoke_share"].contains($0) })
     #expect(Catalog.gym.ability(named: "log_set")?.agent == .withheld)
     #expect(Catalog.gym.ability(named: "get_record")?.declared == false)
@@ -352,7 +352,8 @@ struct CoachAbilitiesTests {
   @Test func aKeyOfARoutineReadBackThatNoWriteTakesIsNoInput() throws {
     let schema = JSONSchema(try #require(Catalog.gym.ability(named: "propose_routine_change")).input)
     let line: JSON.Object = ["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 60]], "restSeconds": 120]
-    let proposal: JSON.Object = ["id": "proposal-1", "routineId": "routine-1", "name": .null, "summary": .null, "entries": [.object(line)]]
+    let proposal: JSON.Object = ["id": "proposal-1", "routineId": "routine-1", "name": .null, "summary": .null, "entries": [.object(line)],
+                                 "removes": []]
     #expect(schema.fault(in: .object(proposal)) == nil)
 
     let readBack: [(String, JSON)] = [("revision", 1), ("lastTrainedAt", 1_790_000_000_000), ("pendingProposal", ["id": "proposal-2"])]

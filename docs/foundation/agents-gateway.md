@@ -99,7 +99,7 @@ agent ── Caddy ── agents-gateway ──┬── roadmap   (internal lis
 - **D-10 The person chooses the products.** Choosing one address was how a person gave an agent gym alone, and that
   must not be lost with it. The consent page has two switches, Roadmap and Gym, both on, each with one line on what it
   opens. There are no levels to choose. Allow sends the scopes of those left on, and needs one. A connection for gym
-  alone lists gym's 24 tools. The page opens only for a request that names a scope there is, or none (D-9).
+  alone lists gym's 26 tools. The page opens only for a request that names a scope there is, or none (D-9).
 - **D-11 The gateway serves the discovery document,** `/.well-known/oauth-protected-resource/mcp`, and puts its
   address on every `401`, its own or a service's. The document names no scopes. Clients then ask for none and the page
   offers all; one that wants less finds the words in the account server's metadata.

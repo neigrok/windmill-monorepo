@@ -43,7 +43,7 @@ provider's strict mode: `{"catalog": "catalog/3", "abilities": [...]}`, one entr
   numbers and holds no frozen plan: `movements` is one line per movement, in `exerciseId` order, with that
   movement's heaviest set and its own `topE1rm`; `topSet` names its `exerciseId`; and `routineName` is the
   name the workout went by, the display override else the frozen plan's routine.
-- `class`, `agent` and `seats` follow Appendix C, with `save_note` at `seats: "bound"`. A `read` is a
+- `class`, `agent` and `seats` follow Appendix C, with the three writes of a note at `seats: "bound"`. A `read` is a
   `read`-level tool, a `remove` a `delete`-level one, and only a `propose_*` tool `proposes`.
 - Each ability's `strict` says whether a device turn declares its tool strict to the provider:
   `create_routine`, `create_exercise` and the three `propose_*` writes are, and the model's own
@@ -72,7 +72,7 @@ ability Coach is offered (`agent` other than `withheld`), and one for each withh
 MCP, each an array of `{case, seat, now, zone, given, call: {name, input}, expect}`.
 
 - `given.records` are engine records as a page carries them (`engine.md` §9.1): `{t, id, seq, rc, ru,
-  born?, life?, f: {field: [value, stamp]}, v?}`, in the field names of `gym/sync/gym.registry.json`.
+  born?, life?, f?: {field: [value, stamp]}, v?}`, in the field names of `gym/sync/gym.registry.json`.
   `given.shares` lists workouts holding a live share link, a server record that only the server
   executor reads. `given.appBaseUrl` is the app origin an executor builds links on: every case of
   `propose_routine_change`, `propose_routine_removal` and `share_session` carries it, and an executor
@@ -93,8 +93,9 @@ MCP, each an array of `{case, seat, now, zone, given, call: {name, input}, expec
   answered in NFC (gym_coach.md §3.3), and a replay or duplicate is matched on that composed form,
   as the decomposed cases in `create_routine` and `save_note` pin.
 - A refusal's code is the server tool's outcome code: `refused` for a rule's refusal, `load-bound`
-  for a load past ±2,000 kg, `load-floor` for a target below its movement's load floor, `invalid-arguments`
-  for a malformed input. The files hold a refusal for each value just outside every bound that moved out of a
+  for a load past ±2,000 kg, `load-floor` for a target below its movement's load floor, `removes-differ`
+  for a proposal whose document takes out other movements than its `removes` names, `invalid-arguments` for a malformed
+  input. The files hold a refusal for each value just outside every bound that moved out of a
   schema into its description, and such a value is refused `invalid-arguments` before any rule reads the store,
   so a refusal case's records need not make the rest of the call succeed, though each case's do. They also hold
   a refusal just outside the load bound (±2,000 kg), which no schema states.

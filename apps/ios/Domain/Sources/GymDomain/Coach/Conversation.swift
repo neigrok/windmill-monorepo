@@ -257,6 +257,7 @@ public enum AbilityRefusal: String, Sendable, Equatable, CaseIterable {
   case refused
   case loadFloor = "load-floor"
   case loadBound = "load-bound"
+  case removesDiffer = "removes-differ"
   case resultTooLarge = "result-too-large"
   case volume = "coach-turn-volume"
 
@@ -264,12 +265,14 @@ public enum AbilityRefusal: String, Sendable, Equatable, CaseIterable {
   public static let notAdmitted: Set<AbilityRefusal> = [.notOffered, .seatRequired, .invalidInput]
 
   // What a rule refused, in the server tool's word: `load-floor` for a target below its movement's floor, `load-bound`
-  // for one past the load bound, `refused` for any other.
+  // for one past the load bound, `removes-differ` for a proposal that takes out other movements than its call named,
+  // `refused` for any other.
   public init(_ refusal: GymRefusal) {
     guard case .invalid(let violation) = refusal else { self = .refused; return }
     switch violation.rule {
     case RoutineRules.loadFloor: self = .loadFloor
     case RoutineRules.loadBound: self = .loadBound
+    case ProposalRules.removes: self = .removesDiffer
     default: self = .refused
     }
   }

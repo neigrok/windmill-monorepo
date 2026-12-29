@@ -3,6 +3,7 @@ use actions::read_workouts::WorkoutRead;
 use domain::addresses::AppOrigin;
 use domain::commands::log_sets::LoggedBatch;
 use domain::movement::Movement;
+use domain::note::Note;
 use domain::plan::{Plan, PlanEntry, SetTarget, Targets};
 use domain::proposal::{DiffLine, LineChange, ProposalSource, ProposalState, RoutineProposal};
 use domain::reads::estimate::Estimate;
@@ -32,6 +33,26 @@ impl Serialize for NumberOut {
         match self.0.fract() == 0.0 {
             true => serializer.serialize_i64(self.0 as i64),
             false => serializer.serialize_f64(self.0),
+        }
+    }
+}
+
+// A note as Coach reads it: the first on the page stands at 0 and wins where two disagree.
+#[derive(Serialize)]
+pub struct NoteOut {
+    id: String,
+    position: usize,
+    title: String,
+    body: String,
+}
+
+impl NoteOut {
+    pub fn new(note: &Note, position: usize) -> NoteOut {
+        NoteOut {
+            id: note.id().as_str().to_owned(),
+            position,
+            title: note.title().as_str().to_owned(),
+            body: note.body().to_owned(),
         }
     }
 }

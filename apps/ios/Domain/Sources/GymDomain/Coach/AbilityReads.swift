@@ -353,7 +353,7 @@ public struct CatalogueRead: Decider {
   }
 }
 
-// `list_notes`: precedence order, without the id and the instant the model has no use for.
+// `list_notes`: precedence order, without the instant the model has no use for.
 public struct NotesRead: Decider {
   public init() {}
   public var scope: ScopeRef { Gym.scope }
@@ -364,9 +364,7 @@ public struct NotesRead: Decider {
   }
 
   public func decide(_ loaded: (drawn: [Note], stored: [Note]), ids: IDSource) throws(Violation) -> Decision<AbilityAnswer, GymRefusal> {
-    let rows = loaded.drawn.map { note -> JSON in
-      ["position": JSON(Note.position(of: note.id, stored: loaded.stored) ?? 0), "title": .string(note.title), "body": .string(note.body)]
-    }
+    let rows = loaded.drawn.map { note in CoachDocuments.note(note, position: Note.position(of: note.id, stored: loaded.stored) ?? 0) }
     return .unchanged(AbilityAnswer(["notes": .array(rows)]))
   }
 }

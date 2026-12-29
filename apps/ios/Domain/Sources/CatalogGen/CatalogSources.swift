@@ -4,8 +4,8 @@ import SyncCore
 // and `<Product>AbilityName`, their names as an enum.
 struct CatalogSource: GeneratedSource {
   // Gym's turns speak `catalog/3`, the catalog written to the provider's strict mode (gym Coach on the AI service §3). The
-  // iPhone's Notes opens signed out, so its Coach saves a note there too (gym Coach Appendix C).
-  static let all = [CatalogSource(product: "gym", domain: "GymDomain", file: "catalog-3.json", opensSignedOut: ["save_note"]),
+  // iPhone's Notes opens signed out, so its Coach keeps notes there too (gym Coach Appendix C).
+  static let all = [CatalogSource(product: "gym", domain: "GymDomain", file: "catalog-3.json", opensSignedOut: ["save_note", "edit_note", "delete_note"]),
                     CatalogSource(product: "roadmap", domain: "RoadmapDomain", file: "catalog.json", opensSignedOut: [])]
   static let fields = ["name", "description", "input", "result", "class", "agent", "seats", "phrase", "ui"]
   static let classes = ["read", "add", "change", "remove"]
