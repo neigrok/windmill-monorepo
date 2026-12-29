@@ -1,0 +1,240 @@
+package works.windmill.app.account
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import works.windmill.app.PhoneDevice
+import works.windmill.app.syncing.Shown
+import works.windmill.core.AccountProgress
+import works.windmill.core.AccountTurn
+import works.windmill.core.AccountWaiting
+import works.windmill.core.Device
+import works.windmill.core.FirstHello
+import works.windmill.core.HelloAnswer
+import works.windmill.core.JoinChoice
+import works.windmill.core.LaneName
+import works.windmill.core.LeaveAnswer
+import works.windmill.core.TimedAnswer
+import works.windmill.system.Credential
+import works.windmill.system.Holding
+import works.windmill.system.Network
+import works.windmill.system.ServiceRequest
+import works.windmill.system.Session
+import works.windmill.system.SessionVault
+
+// Takes down what the phone shows of a product outside the app.
+fun interface OutsideApp {
+    suspend fun clear(lane: LaneName)
+}
+
+// Carries a change of account from one standstill to the next, does for the library what only the phone can, and shows where it waits for the person. It decides nothing.
+class AccountKeeper(
+    private val phone: PhoneDevice,
+    private val network: Network,
+    private val vault: SessionVault,
+    private val outside: OutsideApp,
+    private val shown: Shown,
+    private val scope: CoroutineScope,
+) {
+    private val lane = phone.Lane()
+    private val doors = AccountDoors(network)
+    private val ending = Mutex()
+    private var carrying: Job? = null
+    private var leaving: Leaving? = null
+
+    // Where the change of account came to rest, and none while it is under way.
+    var progress by mutableStateOf<AccountProgress?>(null)
+        private set
+
+    // What a process before this one left undone. It returns once the stores know whether they may ask anything, and the rest goes on beside the app.
+    suspend fun resume() {
+        val isKnown = CompletableDeferred<Unit>()
+        carry(isKnown) { device, kept -> device.resumeAccount(kept) }
+
+        isKnown.await()
+    }
+
+    // The credential is on the disk before any store hears of the account. Where it cannot be written nobody signs in, and the session is ended again.
+    suspend fun signIn(session: Session): Boolean {
+        if (!vault.keep(session)) {
+            scope.launch { doors.end(session.credential) }
+            return false
+        }
+
+        carry { device, kept -> device.beginSignIn(session.account, kept) }
+        return true
+    }
+
+    fun answer(choice: JoinChoice) = carry { device, kept -> device.answerJoinQuestion(choice, kept) }
+
+    fun turnAway(account: String) = carry { device, kept -> device.cancelSignIn(account, kept) }
+
+    // Held for as long as the person sees that they are asked, and over with their answer. While the question stands no store asks a service for anything, so whoever goes without a word stays signed in, and the stores go on. An answer that was given goes on too.
+    suspend fun askToLeave(account: String) {
+        val asked = Leaving()
+        leaving = asked
+        carry { device, kept -> device.beginSignOut(account, kept) }
+
+        try {
+            asked.isOver.await()
+        } finally {
+            if (leaving === asked) leaving = null
+            if (!asked.isOver.isCompleted) goOnAsBefore()
+        }
+    }
+
+    // Where more was made since it was counted, the person is asked once more, and the question is held on.
+    fun answer(answer: LeaveAnswer) = carry { device, kept -> device.answerSignOut(answer, kept) }
+
+    // Whatever waits is tried again.
+    fun goOnAsBefore() = carry { device, kept -> device.resumeAccount(kept) }
+
+    // Of all the sessions that the server is still to end. Asked as one ends, and as the network or the person comes back.
+    fun endSessions() {
+        scope.launch {
+            if (!ending.tryLock()) return@launch
+            try {
+                for (ended in vault.ended()) if (doors.end(ended)) vault.strikeOff(ended)
+            } finally {
+                ending.unlock()
+            }
+        }
+    }
+
+    // What is said last takes the place of whatever was still under way: the library reads anew where that stands. Each word reaches the library, in its order, though another follows in the same moment: the scope runs them on one thread, as they came.
+    private fun carry(isKnown: CompletableDeferred<Unit>? = null, said: (Device, List<String>) -> AccountTurn) {
+        val before = carrying
+        progress = null
+        carrying = scope.launch {
+            try {
+                var reached = withContext(NonCancellable) {
+                    before?.cancelAndJoin()
+                    say(said)
+                }
+                isKnown?.complete(Unit)
+
+                val waiting = Patience()
+                while (true) {
+                    ensureActive()
+                    reached = onward(reached, waiting) ?: break
+                }
+                progress = reached
+
+                val isAsked = reached is AccountProgress.AsksToLeave
+                if (!isAsked) leaving?.isOver?.complete(Unit)
+                if (isAsked && leaving == null) goOnAsBefore()
+            } finally {
+                isKnown?.complete(Unit)
+            }
+        }
+    }
+
+    // What the phone does at a standstill, and how far the change came then. None where it is the person's turn, or nobody's.
+    private suspend fun onward(reached: AccountProgress, waiting: Patience): AccountProgress? = when (reached) {
+        is AccountProgress.Greets -> greet(reached.hellos, reached.longestMillis.toLong().milliseconds)
+        is AccountProgress.Forgets -> forget(reached.account)
+        is AccountProgress.Sends -> send(reached.longestMillis.toLong().milliseconds, waiting)
+        is AccountProgress.Clears -> {
+            outside.clear(reached.lane)
+            say { device, kept -> device.clearShowings(reached.lane, kept) }
+        }
+        is AccountProgress.Rests,
+        is AccountProgress.Asks,
+        is AccountProgress.AsksToLeave,
+        is AccountProgress.Waits,
+        is AccountProgress.Taken,
+        is AccountProgress.Shut,
+        is AccountProgress.Failed,
+        -> null
+    }
+
+    // One word to the library, with what comes of it done for the stores: a call that began is told whole, whoever stops waiting.
+    private suspend fun say(word: (Device, List<String>) -> AccountTurn): AccountProgress = withContext(NonCancellable) {
+        val kept = vault.sessions() ?: return@withContext AccountProgress.Failed
+        val said = lane.ask { device -> word(device, kept.map(Session::account)).also { phone.tell(it.turn) } }
+        said.turn.changed.forEach { lane -> scope.launch { shown.readAgain(lane) } }
+
+        said.progress
+    }
+
+    private suspend fun greet(hellos: List<FirstHello>, longest: Duration): AccountProgress {
+        val account = hellos.first().request.account
+        val credential = when (val holding = vault.holding(account)) {
+            is Holding.Kept -> holding.credential
+            // It was refused and let go of, and a sign-in that no credential is left for ends there.
+            Holding.Nothing -> return say { device, kept -> device.cancelSignIn(account, kept) }
+            Holding.Unknown -> return AccountProgress.Failed
+        }
+
+        val answers = coroutineScope {
+            hellos.map { hello -> async { HelloAnswer(hello.lane, withTimeoutOrNull(longest) { answer(hello, credential) }) } }.awaitAll()
+        }
+        val reached = say { device, kept -> device.hearFirstHellos(account, answers, kept) }
+
+        // One that was refused is let go of at once, so that no start greets a service with it again.
+        if (reached == AccountProgress.Waits(AccountWaiting.CREDENTIAL)) vault.end(account)
+        return reached
+    }
+
+    private suspend fun answer(hello: FirstHello, credential: Credential): TimedAnswer? {
+        val request = hello.request
+        val headers = mapOf("Sync-Schema" to request.schema.toString())
+        val addressed = ServiceRequest(request.path, headers, credential, request.body, request.longestAnswer.toLong())
+
+        val sentAt = phone.moment()
+        val answer = network.send(addressed) ?: return null
+        return TimedAnswer(answer.status.toUShort(), answer.body, sentAt, phone.moment())
+    }
+
+    private suspend fun forget(account: String): AccountProgress {
+        if (!vault.end(account)) return AccountProgress.Failed
+
+        endSessions()
+        return say { device, kept -> device.goOnWithAccount(kept) }
+    }
+
+    // The driver sends meanwhile, and the library is asked again and again whether anything is left.
+    private suspend fun send(longest: Duration, waiting: Patience): AccountProgress {
+        if (waiting.isOver(longest)) return say { device, kept -> device.stopSending(kept) }
+
+        delay(BETWEEN_LOOKS)
+        return say { device, kept -> device.goOnWithAccount(kept) }
+    }
+
+    // One asking, for as long as somebody shows it.
+    private class Leaving {
+        val isOver = CompletableDeferred<Unit>()
+    }
+
+    // Counts from the first time it is asked.
+    private class Patience {
+        private var since: TimeSource.Monotonic.ValueTimeMark? = null
+
+        fun isOver(longest: Duration): Boolean {
+            val began = since ?: TimeSource.Monotonic.markNow().also { since = it }
+
+            return began.elapsedNow() >= longest
+        }
+    }
+
+    private companion object {
+        val BETWEEN_LOOKS = 100.milliseconds
+    }
+}

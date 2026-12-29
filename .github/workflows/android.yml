@@ -119,7 +119,7 @@ jobs:
           node words.mjs --check
 
       - name: The look against Figma, all pictures, Back, the network and the driver, and what a report may hold
-        run: ./gradlew :design:testDebugUnitTest :gallery:testDebugUnitTest :gym:testDebugUnitTest :journal:testDebugUnitTest :roadmap:testDebugUnitTest :shell:testDebugUnitTest :system:testDebugUnitTest :app:testProbeUnitTest --continue
+        run: ./within-limits.sh ./gradlew :design:testDebugUnitTest :gallery:testDebugUnitTest :gym:testDebugUnitTest :journal:testDebugUnitTest :roadmap:testDebugUnitTest :shell:testDebugUnitTest :system:testDebugUnitTest :app:testProbeUnitTest --continue
 
       - name: Keep the pictures that differ
         if: failure()
@@ -130,7 +130,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Every shared case through the binding
-        run: ./gradlew :core:testProbeUnitTest
+        run: ./within-limits.sh ./gradlew :core:testProbeUnitTest
 
       - name: The release
         run: ./gradlew :app:assembleRelease

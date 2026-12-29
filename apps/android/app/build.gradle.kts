@@ -1,4 +1,5 @@
 import com.android.build.api.variant.BuildConfigField
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
     alias(libs.plugins.android.application)
@@ -114,6 +115,9 @@ abstract class HostLibrary : CommandLineArgumentProvider {
 }
 
 tasks.withType<Test>().configureEach {
+    // On GitHub the log is all that is left of a failure.
+    testLogging.exceptionFormat = TestExceptionFormat.FULL
+
     val library = objects.newInstance<HostLibrary>()
     library.folder.from(hostLibraryFolder)
     jvmArgumentProviders.add(library)

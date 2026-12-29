@@ -69,6 +69,16 @@ class Outside(
         shortcut.show(gym.workout.open, gym.routineAtHand)
     }
 
+    // Its person leaves. Nothing of theirs is shown until a gym is read again.
+    suspend fun clear() = drawing.withLock {
+        gym = null
+        notification.clear()
+        shortcut.show(open = null, routine = null)
+
+        if (shownFace != null) TileService.requestListeningState(context, ComponentName(context, WorkoutTile::class.java))
+        shownFace = null
+    }
+
     // The phone speaks another language, or its person wants the notification again.
     suspend fun redraw() {
         gym?.let { show(it) }

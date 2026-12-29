@@ -9,10 +9,9 @@ set -euo pipefail
 REAL='https://windmill.works'
 THIS_MACHINE='http://127.0.0.1:8972'
 
-# Whether somebody can sign in yet. Until then nothing is ever sent, and the shrinker takes the address out of the builds
-# it makes small, with the code that would send. The change that brings the session says yes here, and from then on every
-# build must name its services.
-HAS_SESSION=no
+# Whether somebody can sign in. While nobody can, nothing is ever sent, and the shrinker takes the address out of the
+# builds it makes small, with the code that would send. Since the session is there, every build must name its services.
+HAS_SESSION=yes
 
 # The builds the shrinker makes small. In any other the address must always be found, so the search is known to see it.
 SHRUNK='release probe'
