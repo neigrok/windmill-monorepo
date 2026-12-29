@@ -12,8 +12,8 @@ interface Roadmaps {
     // The one to show before a person has chosen: the last that was open, or else the last changed. None where there is none.
     val first: String?
 
-    // How many changes wait for the person since a sync could not place them.
-    val setAside: Int
+    // The changes that wait for the person since no roadmap holds them.
+    val setAside: List<AsideGroup>
 
     // What the rest of them waits for. None where all are listed, so that only then a list with nothing in it is empty.
     val awaits: Awaits?
@@ -26,6 +26,8 @@ interface Roadmaps {
 
 // Whether a roadmap or its name may still come, so that nobody can say that none goes by some words.
 internal val Roadmaps.areComing get() = awaits != null || listed.any(Listing::isOnItsWay)
+
+internal val Roadmaps.asideCount get() = setAside.sumOf { it.changes.size }
 
 // Without a title it is yet to be named, unless it is still on its way here.
 data class Listing(val id: String, val title: String?, val counts: Counts?, val isOnItsWay: Boolean = false)

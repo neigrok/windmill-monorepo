@@ -168,6 +168,15 @@ impl StepDraft {
         *self == StepDraft::default()
     }
 
+    // What was typed that stands nowhere else, in the order the page has it.
+    pub fn words(&self) -> Vec<&str> {
+        let fields = [&self.name, &self.description, &self.note].into_iter().flatten();
+        let lines = self.line.iter().chain(&self.waiting).map(DraftLine::words);
+
+        let typed = fields.chain(lines).filter(|typed| typed.text != typed.over);
+        typed.map(|typed| typed.text.trim()).filter(|text| !text.is_empty()).collect()
+    }
+
     // How many texts are unsaved on the page, those that wait among them.
     pub fn texts(&self) -> usize {
         let fields = [&self.name, &self.description, &self.note];
@@ -300,6 +309,13 @@ impl StepDrafts {
         format!("{}:{}", StepDrafts::KIND, tree.text())
     }
 
+    // The roadmap that a row's drafts are about.
+    pub fn tree(row_key: &str) -> Option<TreeId> {
+        let tree = row_key.strip_prefix(StepDrafts::KIND)?.strip_prefix(':')?;
+
+        TreeId::new(tree).ok()
+    }
+
     // What of the row can be read: it is the phone's own, and nothing is refused for its sake.
     pub fn new(row: &Json) -> StepDrafts {
         let members = row.as_object().into_iter().flat_map(|row| row.members());
@@ -313,6 +329,10 @@ impl StepDrafts {
 
     pub fn draft(&self, step: &StepId) -> Option<&StepDraft> {
         self.0.get(step)
+    }
+
+    pub fn all(&self) -> &BTreeMap<StepId, StepDraft> {
+        &self.0
     }
 
     pub fn is_empty(&self) -> bool {

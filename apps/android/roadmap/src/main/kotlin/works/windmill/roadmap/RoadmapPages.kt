@@ -76,6 +76,7 @@ data class OpenPages(
     val pasted: PastedText? = null,
     val isListOpen: Boolean = false,
     val listWords: String = "",
+    val isSetAsideOpen: Boolean = false,
     val roadmap: RoadmapDraft? = null,
     val about: OpenAbout? = null,
 ) {
@@ -147,7 +148,7 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
         val seen = open
         goOutTo(roadmap)
-        open = open.left().copy(isListOpen = seen.isListOpen, listWords = seen.listWords, roadmap = seen.roadmap)
+        open = open.left().copy(isListOpen = seen.isListOpen, listWords = seen.listWords, isSetAsideOpen = seen.isSetAsideOpen, roadmap = seen.roadmap)
     }
 
     // With a step it opens on that one, over whose page it may have been asked for.
@@ -332,6 +333,14 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
     fun closeList() {
         open = open.copy(isListOpen = false, listWords = "")
+    }
+
+    fun openSetAside() {
+        open = open.copy(isSetAsideOpen = true)
+    }
+
+    fun closeSetAside() {
+        open = open.copy(isSetAsideOpen = false)
     }
 
     fun startRoadmap(draft: RoadmapDraft) {

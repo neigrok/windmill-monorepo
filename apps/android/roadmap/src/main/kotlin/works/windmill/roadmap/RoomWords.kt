@@ -43,6 +43,10 @@ internal fun roadmapTitle(title: String?, isOnItsWay: Boolean = false): String =
     title ?: stringResource(if (isOnItsWay) R.string.still_syncing else R.string.untitled_roadmap)
 
 @Composable
+@ReadOnlyComposable
+internal fun isPhone() = LocalConfiguration.current.smallestScreenWidthDp < 600
+
+@Composable
 internal fun progress(counts: Counts): String {
     if (counts.total == 0) return stringResource(R.string.no_steps_yet)
 
