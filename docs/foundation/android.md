@@ -946,12 +946,13 @@ review has Apply under all the changes. A removal is asked about there too.
 
 **The field keeps each letter.** `TypedQuestion` holds what is typed and chosen in one conversation for as long as the
 app lives, and writes it down as it changes, so what was on its way as a screen closed still comes to its own
-conversation. What the network and an account give stands in `CoachCalls`, all of it none until step 25.
+conversation. Whoever signs out takes it along (`GymKeeper.forgetQuestions`); what was kept stays in that person's store.
+What the network and an account give stands in `CoachCalls`, all of it none until step 25.
 
 **A photo leaves its file behind.** It is drawn anew, upright, in the two sizes of the iPhone, from the phone's own picker,
 camera or files, so neither the place it was taken at nor anything else its file said goes on. The camera writes to one
 address in one folder of the cache (`TakenPhotoProvider`), lent for that one photo and to write alone; the file goes once
-it is read, when the camera is left, and at the next start. The app does not declare `CAMERA`: once it did, Android would
+it is read, when the camera is left, at a sign-out and at the next start. The app does not declare `CAMERA`: once it did, Android would
 refuse the phone's camera to it until a person allowed that.
 
 ### Step 27: what its screens still need from Rust
