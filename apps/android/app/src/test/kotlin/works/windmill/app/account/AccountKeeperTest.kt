@@ -486,6 +486,43 @@ class AccountKeeperTest {
         assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.SIGNED_IN)), next.told)
     }
 
+    @Test
+    fun `a sign-in that finds no server is told as failed, and the start that ends it finds its person`() = played { _, server ->
+        val app = App(server, this)
+        app.starts()
+        app.writes("Big task")
+        server.isThere = false
+        app.signsIn("John Doe")
+        val failed = listOf(AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS), AppEvent.AuthSignedIn(SignInOutcome.FAILED))
+        assertEquals(failed, app.told)
+
+        server.isThere = true
+        val next = App(server, this)
+        next.starts()
+        assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.SIGNED_IN)), next.told)
+    }
+
+    @Test
+    fun `a sign-out whose credential cannot be let go is told as refused`() = played { _, server ->
+        val seal = FailingSeal()
+        val app = App(server, this, seal)
+        app.starts()
+        app.signsIn("John Doe")
+
+        val sheet = app.leaves("John Doe")
+        app.rests()
+        seal.isInReach = false
+        app.account.answer(LeaveAnswer.KEEP)
+        assertEquals(AccountProgress.Failed, app.rests())
+        until { sheet.isCompleted }
+        val moments = listOf(
+            AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS),
+            AppEvent.AuthSignedIn(SignInOutcome.OK),
+            AppEvent.AuthSignOutRefused,
+        )
+        assertEquals(moments, app.told)
+    }
+
     private companion object {
         val DAY: LocalDate = LocalDate.parse("2026-01-01")
         val NOTHING_WAITS = listOf(LaneName.ROADMAP, LaneName.JOURNAL, LaneName.GYM)
