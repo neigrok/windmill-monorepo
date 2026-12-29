@@ -50,6 +50,8 @@ import works.windmill.design.theme.Space
 import works.windmill.gym.R
 import works.windmill.gym.coach.answer.AnswerBlock
 import works.windmill.gym.coach.answer.AnswerBlockView
+import works.windmill.gym.coach.proposal.ProposalActs
+import works.windmill.gym.coach.proposal.ProposalReader
 import works.windmill.gym.log.LogDates
 
 // A reader who is this near the oldest part has more of them read, so that nobody waits for them.
@@ -65,6 +67,8 @@ private val ReturnsAt = 44.dp
 // A held answer has its ground so far around it.
 private val AroundAnswer = Space.close
 
+internal class ProposalPlace(val reader: ProposalReader, val isWorkoutOpen: Boolean, val acts: ProposalActs)
+
 internal class TranscriptActs(
     val onOlder: () -> Unit,
     val onLink: (String) -> Unit,
@@ -73,8 +77,12 @@ internal class TranscriptActs(
     val onSteps: (String) -> Unit,
     val onPhoto: (String) -> Unit,
 
+    // What a proposal is read with, and what one can do with it.
+    val proposals: ProposalPlace,
+
     // One that is none has no button. What was made opens where the room has a page for it.
     val onRoutine: ((String) -> Unit)? = null,
+    val onNote: ((Note) -> Unit)? = null,
     val onReport: ((Message.Answer) -> Unit)? = null,
     val onSignIn: (() -> Unit)? = null,
 )
@@ -155,6 +163,8 @@ internal fun TranscriptList(
                     is TalkItem.Routines,
                     is TalkItem.SavedNote,
                     is TalkItem.MadeMovement,
+                    is TalkItem.Proposed,
+                    is TalkItem.GoneProposals,
                     -> Box(Modifier.fillMaxWidth().padding(top = gap)) { TalkPart(item, talks, dates, acts) }
                 }
             }

@@ -52,7 +52,7 @@ class BrokenStoresTest {
         until { held.wentOn > 0 }
         assertEquals(1, held.wentOn)
         assertEquals(listOf(LaneName.GYM, LaneName.JOURNAL), held.readAgain)
-        assertEquals(setOf("gym.open", "journal.open"), held.reports.toSet())
+        assertEquals(setOf("gym.open", "gym.set_aside", "journal.open", "journal.set_aside"), held.reports.toSet())
         assertEquals(listOf("gym-1", "journal-1"), withContext(Dispatchers.IO) { aside() })
     }
 
