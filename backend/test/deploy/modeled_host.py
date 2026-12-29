@@ -18,7 +18,7 @@ READER_DARK = ("NOTE windmill_analytics_reader role: ANALYTICS_READER_DB_PASSWOR
 PRODUCT_IMAGES = {"roadmap": "sha256:" + "4" * 64, "gym": "sha256:" + "6" * 64, "journal": "sha256:" + "3" * 64}
 PRODUCT_PROVISIONED = {product: f"PASS windmill_{product} database: provisioned, refused to the backend role (rules unchanged)\n"
                        for product in PRODUCT_IMAGES}
-BACKEND_UP = ["compose", "up", "-d", "--pull", "never", "db", "migrate", "subscriptions-db", "server", "embedder", "caddy"]
+BACKEND_UP = ["compose", "up", "-d", "--pull", "never", "db", "subscriptions-db", "server", "embedder", "caddy"]
 SUBSCRIPTIONS_UP = ["compose", "up", "-d", "--no-deps", "--pull", "never", "subscriptions"]
 # The provisioning line and image each service that starts beside the backend has here, analytics and the products alike.
 BESIDE = {"analytics": (READER_DARK, "sha256:" + "9" * 64),
@@ -30,6 +30,12 @@ IMAGES = {**{service: image for service, (_, image) in BESIDE.items()}, GATEWAY:
 # The kernel settings each service that starts last is given here: the products one set, the gateway another.
 SYSCTLS = {**{product: {"net.ipv4.tcp_rmem": "100 200 200"} for product in PRODUCT_IMAGES}, GATEWAY: {"net.ipv4.tcp_rmem": "100 100 100"}}
 HEALTH = "{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}"
+
+
+# How a deploy asks the candidate whether it starts on its settings.
+SETTINGS_CHECK = ["compose", "--env-file", ".env.next", "-f", "docker-compose.next.yml", "run", "--rm", "--no-deps", "-T",
+                  "--entrypoint", "sh", "server", "-c",
+                  "! command -v windmill-accounts > /dev/null || windmill-accounts --check-settings"]
 
 
 # What a unit's variables begin with: AGENTS_GATEWAY for agents-gateway.
@@ -76,7 +82,12 @@ def compose(state, arguments):
             "caddy": {"image": "caddy:2"}}})
     if command == ["config", "--services"]:
         beside = [name for service in BESIDE for name in (service + "-db", service)]
-        return 0, "\n".join(["db", "migrate", "subscriptions-db", "ai-db", "server", "embedder", "subscriptions", "ai", *beside, GATEWAY, "caddy"]) + "\n"
+        return 0, "\n".join(["db", "subscriptions-db", "ai-db", "server", "embedder", "subscriptions", "ai", *beside, GATEWAY, "caddy"]) + "\n"
+    if arguments == SETTINGS_CHECK:
+        refused = state.get("refusedServerSetting")
+        if refused:
+            sys.stderr.write(f"windmill-accounts: {refused}\n")
+        return 1 if refused else 0, ""
     if command == ["ps", "-q", "server"]:
         return 0, "server-container"
     if command == ["ps", "-aq", "ai-db"]:

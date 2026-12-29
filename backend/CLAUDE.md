@@ -1,5 +1,8 @@
 # backend — the C++ surface
 
+Production runs `services/accounts` in its place. This server stays, unchanged, until no rollback needs it
+([accounts-service.md](../docs/foundation/accounts-service.md) §5, step 6): a change to accounts goes there.
+
 One C++20 binary, `windmill_server`: the accounts every product shares. Roadmap, gym and journal are services of their own
 under `services/`, each with its own database, sync endpoints, REST and MCP; this server never reads their data. Brand-wide
 rules live in the root `CLAUDE.md`, the monorepo map in `STRUCTURE.md`. This file is only what is true inside this tree.

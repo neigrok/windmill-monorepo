@@ -16,7 +16,7 @@ import unittest
 
 import modeled_host
 from modeled_host import (BACKEND_UP, BESIDE, GATEWAY, GATEWAY_IMAGE, HEALTH, PRODUCT_IMAGES, PRODUCT_PROVISIONED, PROVISIONED,
-                          READER_DARK, SUBSCRIPTIONS_UP, prefix)
+                          READER_DARK, SETTINGS_CHECK, SUBSCRIPTIONS_UP, prefix)
 
 
 SCRIPT = Path(__file__).resolve().parents[2] / "deploy/deploy-production.sh"
@@ -629,9 +629,23 @@ class DeployProductsTest(ModeledDeployTest):
             "NOTE AI service: nothing it is built from changed, so it keeps its image, sha256:" + "f" * 64 + "\n" +
             "".join(line for unit, line in LAST_KEPT.items() if unit != "roadmap") + PROVISIONED + "\n" + DEPLOYED, ""))
         commands = self.state()["commands"]
-        self.assertEqual(commands[commands.index(trials[0]):commands.index(BACKEND_UP)], [*trials,
+        self.assertEqual(commands[commands.index(trials[0]):commands.index(BACKEND_UP)], [*trials, SETTINGS_CHECK,
             ["compose", "create", "--no-recreate", "--pull", "never", *PRODUCT_IMAGES, GATEWAY],
             ["compose", "exec", "-T", "caddy", "cat", "/etc/caddy/Caddyfile"]])
+
+    def test_a_setting_the_server_does_not_start_on_ends_the_deploy_before_any_change(self):
+        self.fingerprinted_deployment({"BACKEND"})
+        uploaded = self.files()
+        self.state(refusedServerSetting="AI_PASS_PRIVATE_SEED or AI_PASS_KID is not one")
+
+        refused = self.deploy()
+        self.assertEqual((refused.returncode, refused.stderr), (1,
+            "windmill-accounts: AI_PASS_PRIVATE_SEED or AI_PASS_KID is not one\n"
+            "FAIL the server does not start on these settings; nothing was deployed\n"))
+        self.assertEqual(self.files(), uploaded)
+        commands = self.state()["commands"]
+        self.assertEqual(commands[-1], SETTINGS_CHECK)
+        self.assertEqual([command for command in commands if command[:2] in (["compose", "up"], ["compose", "exec"])], [])
 
     def test_a_roadmap_service_that_does_not_start_turns_the_run_red_and_leaves_every_other_unit_deployed(self):
         for state, failure in (
@@ -1427,9 +1441,8 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertEqual([line for line in rendered if line.startswith(("SENTRY_RELEASE=", "BACKEND_TAG="))], [])
         compose = (root / "backend/deploy/docker-compose.yml").read_text()
         server = compose.split("\n  server:\n", 1)[1].split("\n  embedder:\n", 1)[0]
-        # The server and its migration, on the image the deploy pins once for both.
         self.assertIn("    image: ${SERVER_IMAGE:-ghcr.io/neigrok/windmill-monorepo:${BACKEND_TAG:-latest}}\n", server)
-        self.assertEqual(compose.count("${SERVER_IMAGE:-ghcr.io/neigrok/windmill-monorepo:${BACKEND_TAG:-latest}}"), 2)
+        self.assertEqual(compose.count("${SERVER_IMAGE:-ghcr.io/neigrok/windmill-monorepo:${BACKEND_TAG:-latest}}"), 1)
         self.assertIn("      SENTRY_RELEASE: ${BACKEND_TAG:-}\n", server)
         self.assertIn("\n    image: ghcr.io/neigrok/windmill-monorepo:embedder-${BACKEND_TAG:-latest}\n", compose)
 
@@ -1455,6 +1468,8 @@ class DeployWorkflowTest(unittest.TestCase):
                    "backend/deploy/docker-compose.yml", "backend/deploy/ai-db/pg_hba.conf",
                    "backend/deploy/product_settings.py", "backend/test/deploy/ai_db_test.py",
                    "backend/test/platform/server_test.cpp", "services/embedder/server.js",
+                   "services/accounts/crates/server/src/main.rs", "services/accounts/migrations/0001_schema.sql",
+                   "services/accounts/ARCHITECTURE.md",
                    "services/subscriptions/src/main.rs", "services/subscriptions/ARCHITECTURE.md", "services/ai/src/main.rs",
                    "services/analytics/crates/service/src/main.rs", "services/roadmap/crates/server/src/main.rs",
                    "services/gym/crates/server/src/main.rs", "services/journal/crates/server/src/main.rs",
@@ -1489,34 +1504,36 @@ class DeployWorkflowTest(unittest.TestCase):
             ("services/gym/crates/server/src/main.rs", {"GYM"}),
             ("services/journal/crates/server/src/main.rs", {"JOURNAL"}),
             ("services/agents-gateway/src/main.rs", {"AGENTS_GATEWAY"}), ("services/agents-gateway/RUNBOOK.md", set()),
-            ("packages/sync/crates/core/src/lib.rs", {"ROADMAP", "GYM", "JOURNAL", "AGENTS_GATEWAY"}),
-            ("packages/service/crates/shell/src/lib.rs", {"ROADMAP", "GYM", "JOURNAL", "AGENTS_GATEWAY"}),
-            ("packages/api-contract/roadmap/sync/roadmap.registry.json", {"BACKEND", "ROADMAP"}),
+            ("packages/sync/crates/core/src/lib.rs", {"BACKEND", "ROADMAP", "GYM", "JOURNAL", "AGENTS_GATEWAY"}),
+            ("packages/service/crates/shell/src/lib.rs", {"BACKEND", "ROADMAP", "GYM", "JOURNAL", "AGENTS_GATEWAY"}),
+            ("packages/api-contract/roadmap/sync/roadmap.registry.json", {"ROADMAP"}),
             ("services/roadmap/crates/mcp/src/quickstart.md", {"ROADMAP"}),
             ("services/roadmap/RUNBOOK.md", set()), ("packages/sync/ARCHITECTURE.md", set()),
-            ("backend/platform/server.cpp", {"BACKEND"}),
-            ("backend/test/platform/server_test.cpp", {"BACKEND"}),
+            ("services/accounts/crates/server/src/main.rs", {"BACKEND"}), ("services/accounts/migrations/0001_schema.sql", {"BACKEND"}),
+            ("services/accounts/ARCHITECTURE.md", set()),
+            ("backend/platform/server.cpp", set()),
+            ("backend/test/platform/server_test.cpp", set()),
             ("services/embedder/server.js", {"BACKEND"}),
-            ("packages/api-contract/gym/sync/gym.registry.json", {"BACKEND", "GYM"}),
-            ("packages/api-contract/sync/corpus/case.json", {"BACKEND"}),
-            ("packages/api-contract/gym/catalog-3.json", {"BACKEND", "GYM"}),
-            ("packages/api-contract/gym/movements.json", {"BACKEND", "GYM"}),
-            ("packages/api-contract/journal/sync/journal.registry.json", {"BACKEND", "JOURNAL"}),
-            ("packages/api-contract/roadmap-addresses.json", {"BACKEND"}),
-            ("packages/api-contract/subscriptions/feed.json", {"BACKEND"}),
+            ("packages/api-contract/gym/sync/gym.registry.json", {"GYM"}),
+            ("packages/api-contract/sync/corpus/case.json", set()),
+            ("packages/api-contract/gym/catalog-3.json", {"GYM"}),
+            ("packages/api-contract/gym/movements.json", {"GYM"}),
+            ("packages/api-contract/journal/sync/journal.registry.json", {"JOURNAL"}),
+            ("packages/api-contract/roadmap-addresses.json", set()),
+            ("packages/api-contract/subscriptions/feed.json", set()),
             (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI", "ANALYTICS", "ROADMAP", "GYM", "JOURNAL",
                                                "AGENTS_GATEWAY"}),
             ("backend/README.md", set()), ("services/subscriptions/ARCHITECTURE.md", set()),
             ("backend/deploy/Caddyfile", set()), ("backend/deploy/product_settings.py", set()), ("backend/deploy/docker-compose.yml", set()),
             ("backend/deploy/ai-db/pg_hba.conf", set()), ("backend/test/deploy/ai_db_test.py", set()),
-            ("packages/api-contract/sync/reference/core/merge.js", {"BACKEND"}),
-            ("packages/api-contract/ai/wire/call.json", {"BACKEND"}), ("packages/api-contract/domain-kit/vector.json", {"BACKEND"}),
+            ("packages/api-contract/sync/reference/core/merge.js", set()),
+            ("packages/api-contract/ai/wire/call.json", set()), ("packages/api-contract/domain-kit/vector.json", set()),
             ("web/src/main.js", set()),
             (".github/workflows/deploy.yml", set()), (".github/workflows/ai.yml", set()),
             (".github/workflows/analytics.yml", set()), (".github/workflows/roadmap.yml", set()),
             ("services/ai/src/added.rs", {"AI"}))]
         changes += [
-            ("a deleted backend file", lambda: (root / "backend/platform/server.cpp").unlink(), {"BACKEND"}),
+            ("a deleted file", lambda: (root / "services/accounts/crates/server/src/main.rs").unlink(), {"BACKEND"}),
             ("an executable bit", lambda: (root / "services/subscriptions/src/main.rs").chmod(0o755), {"SUBSCRIPTIONS"})]
         for name, change, units in changes:
             with self.subTest(name):
@@ -1529,7 +1546,7 @@ class DeployWorkflowTest(unittest.TestCase):
         git("checkout", "-qb", "service")
         commit(lambda: (root / "services/ai/src/main.rs").write_text("second\n"), "service")
         git("checkout", "-q", "main")
-        commit(lambda: (root / "backend/platform/server.cpp").write_text("second\n"), "backend")
+        commit(lambda: (root / "services/accounts/crates/server/src/main.rs").write_text("second\n"), "backend")
         git("merge", "-q", "--no-ff", "-m", "merge", "service")
         self.assertEqual(moved(git("rev-parse", "HEAD")), {"BACKEND", "AI"})
 
@@ -1539,7 +1556,7 @@ class DeployWorkflowTest(unittest.TestCase):
         inputs = importlib.util.module_from_spec(specification)
         specification.loader.exec_module(inputs)
         build = (root / ".github/workflows/backend.yml").read_text().split("\n  build-and-push:\n", 1)[1]
-        units = {"backend": "BACKEND_INPUTS", "services/embedder": "BACKEND_INPUTS",
+        units = {"services/accounts": "BACKEND_INPUTS", "services/embedder": "BACKEND_INPUTS",
                  "services/subscriptions": "SUBSCRIPTIONS_INPUTS", "services/ai": "AI_INPUTS",
                  "services/analytics": "ANALYTICS_INPUTS", "services/roadmap": "ROADMAP_INPUTS",
                  "services/gym": "GYM_INPUTS", "services/journal": "JOURNAL_INPUTS",
@@ -1547,8 +1564,7 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertEqual(re.findall(r"^          context: (\S+)$", build, re.M), list(units))
         shared = "            sync=packages/sync\n            service=packages/service\n"
         self.assertEqual(re.findall(r"^          build-contexts: (?:\|\n)?((?: *\S+=\S+\n)+)", build, re.M), [
-            "contract=packages/api-contract\n",
-            *[shared + "            contract=packages/api-contract\n"] * 3, shared])
+            shared, *[shared + "            contract=packages/api-contract\n"] * 3, shared])
         for context, unit in units.items():
             with self.subTest(context=context):
                 listed = subprocess.run(["git", "ls-files", "-z", "--", context], cwd=root, check=True,
@@ -1556,11 +1572,10 @@ class DeployWorkflowTest(unittest.TestCase):
                 self.assertTrue(inputs.counts(inputs.UNITS[unit], ".github/workflows/backend.yml"))
                 self.assertTrue(inputs.counts(inputs.UNITS[unit], context + "/Dockerfile"))
                 self.assertEqual([path for path in listed if path and not path.endswith(".md")
-                                  and not inputs.counts(inputs.UNITS[unit], path)
-                                  and not path.startswith(("backend/deploy/", "backend/test/deploy/"))], [])
+                                  and not inputs.counts(inputs.UNITS[unit], path)], [])
         named = {"contract": root / "packages/api-contract", "sync": root / "packages/sync",
                  "service": root / "packages/service"}
-        for dockerfile, unit in (("backend/Dockerfile", "BACKEND_INPUTS"), ("services/roadmap/Dockerfile", "ROADMAP_INPUTS"),
+        for dockerfile, unit in (("services/accounts/Dockerfile", "BACKEND_INPUTS"), ("services/roadmap/Dockerfile", "ROADMAP_INPUTS"),
                                  ("services/gym/Dockerfile", "GYM_INPUTS"), ("services/journal/Dockerfile", "JOURNAL_INPUTS"),
                                  ("services/agents-gateway/Dockerfile", "AGENTS_GATEWAY_INPUTS")):
             with self.subTest(dockerfile=dockerfile):
@@ -1774,7 +1789,8 @@ class DeployWorkflowTest(unittest.TestCase):
                         "\n    depends_on:\n      analytics-db:\n        condition: service_completed_successfully\n"):
             self.assertIn(present, analytics)
         self.assertIn("\n    depends_on:\n      ai-db:\n        condition: service_completed_successfully\n"
-                      "      migrate:\n        condition: service_completed_successfully\n", blocks["analytics-db"])
+                      "      # The reader's functions name the server's tables, which stand once it answers.\n"
+                      "      server:\n        condition: service_healthy\n", blocks["analytics-db"])
         self.assertIn('\n    command: ["bash", "/subscriptions-db/provision.sh", "windmill_analytics", "ANALYTICS_DB_PASSWORD",\n'
                       '              "/analytics-db/pg_hba.conf", "ANALYTICS_READER_DB_PASSWORD", "ANALYTICS_TIME_ZONE",\n'
                       '              "/analytics-db/reader.pg_hba.conf", "/analytics-db/reader.sql"]\n', blocks["analytics-db"])
@@ -1950,8 +1966,9 @@ esac
         self.assertEqual(aliases, {GATEWAY: None, **{name: [name + "-internal"] for name in ("server", "subscriptions", *ports)}})
         self.assertEqual([name for name, service in services.items() if service.get("ports")], ["caddy"])
 
-        # The schema stands before the server that reads it answers.
-        self.assertEqual(services["server"]["depends_on"]["migrate"]["condition"], "service_completed_successfully")
+        # The server makes its own tables, and a rollback's image names a program of its own.
+        self.assertEqual({key: services["server"].get(key) for key in ("command", "entrypoint")}, {"command": None, "entrypoint": None})
+        self.assertEqual({name: wait["condition"] for name, wait in services["server"]["depends_on"].items()}, {"db": "service_healthy"})
 
         # The agents' gateway is told where each product with tools listens, and holds no secret of anybody's.
         gateway = services[GATEWAY]

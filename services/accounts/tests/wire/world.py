@@ -3,6 +3,7 @@ import http.client
 import http.server
 import json
 import os
+import random
 import re
 import signal
 import socket
@@ -29,10 +30,16 @@ def digest(secret):
     return hashlib.sha256(secret.encode()).hexdigest()
 
 
-def free_port():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+# Below the ports a system gives to outgoing connections, one of which could take a port between this look and the server's.
+def free_ports(count):
+    free = []
+    for port in random.sample(range(20_000, 32_000), 100):
+        with socket.socket() as probe:
+            if probe.connect_ex(("127.0.0.1", port)) != 0:
+                free.append(port)
+        if len(free) == count:
+            return free
+    raise AssertionError(f"not {count} free ports among a hundred")
 
 
 class Answer:
@@ -121,8 +128,7 @@ class WireTest(unittest.TestCase):
         cls.outside = Outside()
         cls.closing.append(cls.outside.close)
         cls.prepare()
-        cls.port = free_port()
-        cls.internal_port = free_port()
+        cls.port, cls.internal_port = free_ports(2)
         cls.log = tempfile.NamedTemporaryFile(prefix="accounts-wire-", suffix=".log")
         cls.closing.append(cls.log.close)
         environment = {

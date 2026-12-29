@@ -1,10 +1,11 @@
 # Repository structure
 
 Windmill has three products—roadmap, journal and gym—with one account. Each product's backend is a service of its own;
-the accounts they share are the server's. The repository groups code by surface, then product.
+the accounts they share are the server's, `services/accounts`. The repository groups code by surface, then product.
 
 ```text
-backend/                    the C++20 server of the accounts every product shares
+backend/                    the deployment, the schema, and the C++20 server that services/accounts took the place
+                            of, kept until no rollback needs it
   platform/                 auth, OAuth, agents' keys, subscriptions, email, telemetry and AI access
     product_services/       what the platform owes the product services (roadmap, gym, journal) and calls on them
     infra/                  the server's composition root
@@ -45,7 +46,7 @@ services/
   agents-gateway/           The one address of agents, /mcp, in front of every product's service: one Rust crate,
                             the binary windmill-agents-gateway, which joins their lists and sends each call on;
                             functional tests against two made-up products in tests/api
-  accounts/                 Rust workspace that takes the place of backend/, not deployed yet: the crates domain,
+  accounts/                 Rust workspace of the accounts every product shares, the server: the crates domain,
                             storage, vendors, actions and server, which builds the binary windmill-accounts;
                             tests/wire judges it and the C++ server by the same wire
   embedder/                 HTTP sidecar for journal passage vectors
@@ -183,7 +184,7 @@ contents. Native acceptance and a same-key update check precede publication. See
   is designed and not built.
   [One address for agents](docs/foundation/agents-gateway.md) serves `/mcp` in front of every product's tools; the
   gateway's [ARCHITECTURE.md](services/agents-gateway/ARCHITECTURE.md) says how it is made.
-  [The accounts service](docs/foundation/accounts-service.md), which takes the place of the C++ server under `backend/`,
+  [The accounts service](docs/foundation/accounts-service.md), which took the place of the C++ server under `backend/`,
   is being built; its [ARCHITECTURE.md](services/accounts/ARCHITECTURE.md) says how, and `services/accounts/tests/wire`
   holds the wire it has to keep.
   [The Coach engine](docs/foundation/coach-engine.md) supplies product-neutral device turn libraries
