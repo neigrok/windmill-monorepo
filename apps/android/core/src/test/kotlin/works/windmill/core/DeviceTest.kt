@@ -31,7 +31,7 @@ class DeviceTest {
         val shut = device(backedUp, phone.newFolder("left_out")).use(Device::journal)
 
         val report = Report("journal.open", Cause.Failure("store.failed", CANNOT_OPEN))
-        assertEquals(JournalRead(room = null, Turn(changed = emptyList(), more = emptyList(), orders = emptyList(), reports = listOf(report))), shut)
+        assertEquals(JournalRead(room = null, offersKeep = false, Turn(changed = emptyList(), more = emptyList(), orders = emptyList(), reports = listOf(report))), shut)
     }
 
     @Test
