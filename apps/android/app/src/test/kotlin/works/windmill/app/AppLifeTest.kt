@@ -67,7 +67,7 @@ class AppLifeTest {
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
             asked += request.path
             // The products' services are not there for a sign-in, and it is whole without them on a phone that holds nothing.
-            if (request.path.startsWith("/v1/sync")) {
+            if ("/v1/sync/" in request.path) {
                 saysNothing?.join()
                 return null
             }
@@ -241,6 +241,7 @@ class AppLifeTest {
             app.life.goBehind()
         }
 
+        until { app.stores.words.size == 7 }
         assertEquals(Whose.Phones, app.account.whose)
         assertEquals(listOf("start") + List(3) { listOf("InFront", "Behind") }.flatten(), app.stores.words)
         assertEquals(false, app.account.signIn(Session("John Doe", Credential("first-token"), name = "John", email = "john@example.com")))
@@ -257,7 +258,7 @@ class AppLifeTest {
         val answers = Job()
         app.server.saysNothing = answers
         launch { app.account.signIn(Session("John Doe", Credential("first-token"), name = "John", email = "john@example.com")) }
-        until { "/v1/sync/hello" in app.server.asked }
+        until { app.server.asked.any { it.endsWith("/v1/sync/hello") } }
         assertEquals(null, withTimeoutOrNull(300) { app.account.untilSettled() })
 
         answers.complete()

@@ -95,13 +95,20 @@ internal fun Offer(offer: SignInOffer, isOffline: Boolean, doors: SignInDoors, a
     }
 }
 
-// One under another, and email last.
+// One under another, and email last. That a walk to Apple is brought to its end is said in the place of email, as Apple's own
+// button takes no other words.
 @Composable
 internal fun Doors(doors: SignInDoors, size: ButtonSize, isOffline: Boolean) = Column(verticalArrangement = Arrangement.spacedBy(Space.line)) {
-    val isResting = isOffline || doors.isFinishing
-
-    doors.onApple?.let { AppleButton(size, isResting, it) }
-    EmailDoor(size, isResting, doors.onEmail)
+    doors.onApple?.let { AppleButton(size, isResting = isOffline || doors.isFinishing, it) }
+    EmailDoor(
+        size,
+        when {
+            isOffline -> ButtonState.Disabled
+            doors.isFinishing -> ButtonState.Working
+            else -> ButtonState.Enabled
+        },
+        doors.onEmail,
+    )
 }
 
 // Why the doors rest, or why the last one that was tried has not opened.
@@ -119,10 +126,14 @@ internal fun UnderDoors(doors: SignInDoors, isOffline: Boolean, modifier: Modifi
 }
 
 @Composable
-internal fun EmailDoor(size: ButtonSize, isResting: Boolean, onEmail: () -> Unit) = Button(
-    stringResource(R.string.continue_with_email),
-    onEmail,
-    Modifier.fillMaxWidth(),
-    size = size,
-    state = if (isResting) ButtonState.Disabled else ButtonState.Enabled,
-)
+internal fun EmailDoor(size: ButtonSize, state: ButtonState, onEmail: () -> Unit) {
+    val isWorking = state == ButtonState.Working
+
+    Button(
+        stringResource(if (isWorking) R.string.signing_in else R.string.continue_with_email),
+        onEmail,
+        Modifier.fillMaxWidth().semantics { if (isWorking) liveRegion = LiveRegionMode.Polite },
+        size = size,
+        state = state,
+    )
+}

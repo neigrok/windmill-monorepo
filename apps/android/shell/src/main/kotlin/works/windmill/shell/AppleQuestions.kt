@@ -82,7 +82,7 @@ internal fun Asked(question: AppleQuestion, isCreating: Boolean, refusal: SignIn
             Said(Design.drawable.history, R.string.continue_with_apple_again, stringResource(R.string.apple_ran_out))
             Column(verticalArrangement = Arrangement.spacedBy(Space.line)) {
                 AppleButton(ButtonSize.Large, isResting = false, answers.onApple)
-                EmailDoor(ButtonSize.Large, isResting = false, answers.onEmail)
+                EmailDoor(ButtonSize.Large, ButtonState.Enabled, answers.onEmail)
             }
         }
     }

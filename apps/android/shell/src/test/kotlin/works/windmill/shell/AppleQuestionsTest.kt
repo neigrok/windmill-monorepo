@@ -49,18 +49,26 @@ class AppleQuestionsTest {
     }
 
     @Test
-    fun `the doors rest while a walk to Apple is brought to its end, and say why the last one came to nothing`() = runComposeUiTest {
+    fun `the doors rest and say so while a walk to Apple is brought to its end, and then why it came to nothing`() = runComposeUiTest {
         val gone = mutableListOf<String>()
+        var isOffline by mutableStateOf(false)
         var isFinishing by mutableStateOf(true)
         var refusal by mutableStateOf<SignInRefusal?>(null)
         setContent {
             val doors = SignInDoors({ gone += "email" }, { gone += "Apple" }, isFinishing, refusal)
-            WindmillTheme(Palette.Shell) { Offer(SignInOffer.PickUp, isOffline = false, doors) }
+            WindmillTheme(Palette.Shell) { Offer(SignInOffer.PickUp, isOffline, doors) }
         }
         onNodeWithText("Continue with Apple").performClick()
-        onNodeWithText("Continue with email").assertIsNotEnabled()
+        onNodeWithText("Signing in…").performClick()
+        onNodeWithText("Continue with email").assertDoesNotExist()
+
+        isOffline = true
+        waitForIdle()
+        onNodeWithText("Signing in…").assertDoesNotExist()
+        onNodeWithText("Continue with email").performClick()
         assertEquals(emptyList<String>(), gone)
 
+        isOffline = false
         isFinishing = false
         refusal = SignInRefusal.AppleFailed
         waitForIdle()
