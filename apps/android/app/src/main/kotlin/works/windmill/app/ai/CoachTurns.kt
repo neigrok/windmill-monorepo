@@ -69,21 +69,23 @@ class CoachTurns(
             if (line.first { it != Line.Begun } == Line.Answers) return@async false
         }
 
-        takeUp()
-        val turn = begun(begin)
-        if (turn == null) {
-            line.value = Line.Free
-            return@async false
-        }
+        var isCarried = false
+        try {
+            takeUp()
+            val turn = begun(begin) ?: return@async false
 
-        scope.launch {
-            try {
-                carry(turn)
-            } finally {
-                line.value = Line.Free
+            scope.launch {
+                try {
+                    carry(turn)
+                } finally {
+                    line.value = Line.Free
+                }
             }
+            isCarried = true
+            true
+        } finally {
+            if (!isCarried) line.value = Line.Free
         }
-        true
     }.await()
 
     // Ends whatever an earlier process left running, and returns once no turn runs.
