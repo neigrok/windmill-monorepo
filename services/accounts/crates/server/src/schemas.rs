@@ -5,7 +5,7 @@ use actions::mint_agent_key::MintedKey;
 use axum::body::Bytes;
 use axum::extract::{FromRequest, Request};
 use axum::response::{IntoResponse, Response};
-use domain::account::{Account, Close};
+use domain::account::{Account, Close, DisplayName};
 use domain::agent_client::AgentClient;
 use domain::agent_key::AgentKey;
 use domain::ai_answer::{AiAnswer, AiAnswers, AiFeature, GivenAnswer};
@@ -76,6 +76,35 @@ pub struct AppleCodeIn {
     pub authorization_code: Option<String>,
     // Apple tells a name once, at a person's first sign-in here.
     pub name: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppleReturnIn {
+    pub return_code: Option<String>,
+    pub verifier: Option<String>,
+}
+
+// What Apple's page posts beside its code, at a person's first sign-in alone.
+#[derive(Default, Deserialize)]
+pub struct AppleUserIn {
+    #[serde(default)]
+    pub name: AppleNameIn,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppleNameIn {
+    pub first_name: Option<String>,
+    pub last_name: Option<String>,
+}
+
+impl AppleUserIn {
+    pub fn display_name(&self) -> Option<DisplayName> {
+        let parts = [&self.name.first_name, &self.name.last_name];
+        let named: Vec<&str> = parts.into_iter().flatten().map(String::as_str).collect();
+        DisplayName::parse(named.join(" ").trim())
+    }
 }
 
 #[derive(Default, Deserialize)]

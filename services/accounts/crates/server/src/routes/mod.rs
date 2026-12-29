@@ -11,6 +11,9 @@ use crate::request_line::RequestLine;
 
 pub mod answer_ai_feature;
 pub mod apple;
+pub mod apple_browser;
+pub mod apple_browser_return;
+pub mod apple_browser_start;
 pub mod apple_native;
 pub mod authorize;
 pub mod bind_installation;
@@ -92,6 +95,15 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/v1/auth/verify-code", post(verify_code::verify_code))
         .route("/v1/auth/apple", post(apple::apple))
         .route("/v1/auth/apple/native", post(apple_native::apple_native))
+        .route("/v1/auth/apple/browser", post(apple_browser::apple_browser))
+        .route(
+            "/v1/auth/apple/browser/start",
+            get(apple_browser_start::apple_browser_start),
+        )
+        .route(
+            "/v1/auth/apple/browser/return",
+            post(apple_browser_return::apple_browser_return),
+        )
         .route(
             "/v1/auth/apple/create",
             post(create_apple_account::create_apple_account),

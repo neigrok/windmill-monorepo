@@ -8,7 +8,7 @@ its decisions and what is still to be built are in
 
 | Crate | Holds | Depends on |
 |---|---|---|
-| `domain` | what an account, a session, a sign-in mail, a door, an Apple ticket, a nonce of Google's, an agent's key and its connection are, who holds Windmill One and what a paid month funds, what a service or Apple is owed, and what may be done to them; the traits of what is outside | nothing of ours |
+| `domain` | what an account, a session, a sign-in mail, a door, an Apple ticket, a walk to Apple's page, a nonce of Google's, an agent's key and its connection are, who holds Windmill One and what a paid month funds, what a service or Apple is owed, and what may be done to them; the traits of what is outside | nothing of ours |
 | `storage` | one repository a table, `Database::commit`, the migrations, which begin with the whole schema | `domain` |
 | `vendors` | Apple, Google, the seal of Apple's tokens, the mail service, our other services' own doors, the machine's clock and randomness | `domain` |
 | `actions` | one file an action: load, decide, write | `domain`, `storage` |
@@ -59,9 +59,26 @@ proven `Identity` opens the account its door was made for, and otherwise the one
 With neither, Google makes an account, and Apple leaves a ticket: its person says whether they have one already. Accounts
 never merge, so a door that opens another is refused.
 
-Apple's refresh token is kept sealed (`Seal`), in the boxes the C++ server writes. When its door goes, a
-trigger owes Apple the revoke (`AppleRevoke`), and `AppleRevokes` asks every ten seconds until Apple has forgotten it. Why a
-provider's answer proved nobody is in the request's line; the person is told only that it failed.
+Apple's refresh token is kept sealed (`Seal`), in the boxes the C++ server writes, one for each identifier of ours at Apple
+that its person signed in under (`AppleTokens`), since Apple forgets a token only under its own. When its door goes, a
+trigger owes Apple the revoke of each (`AppleRevoke`), and `AppleRevokes` asks every ten seconds until Apple has forgotten
+it. Why a provider's answer proved nobody is in the request's line; the person is told only that it failed.
+
+### Apple in a browser
+
+The Android app has no sheet of Apple's, so its person walks to Apple's page and back (`AppleWalk`, a row for 15 minutes).
+The state is in the row and in no cookie, because Apple's page posts from its own site.
+
+1. The app draws a verifier, keeps it, and opens `GET /v1/auth/apple/browser/start?challenge=<SHA-256 of it, lowercase hex>`.
+   The browser goes on to Apple with a state and a nonce. A challenge of another form is `400`.
+2. Apple posts to `POST /v1/auth/apple/browser/return`. The state is taken before Apple is asked, so a walk hears one answer.
+   The code is redeemed, and the statement must be for the browser's identifier, for this nonce and in time.
+3. The browser goes to `/signin/apple` on the app's origin with `?code=<return code>`, or with `?error=` and one word:
+   `cancelled` by the person, `failed` where Apple proved nobody, `expired` where no walk waits for that answer.
+4. The app sends `POST /v1/auth/apple/browser` `{"returnCode", "verifier"}`, with its session where one is signed in. The
+   answer is that of the other Apple doors: a session, `attached`, or an `appleTicket`. A code that is spent, late or brought
+   without its verifier is `410 apple-return-expired`; the last leaves the walk as it was, for whoever holds the verifier.
+   A credential whose session has ended is `401`, and spends nothing.
 
 ## Agents
 

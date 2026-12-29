@@ -63,6 +63,8 @@ impl fmt::Debug for SignInCode {
 pub struct Digest(String);
 
 impl Digest {
+    pub const LETTERS: usize = 64;
+
     pub fn new(secret: &str) -> Self {
         Self::over(secret.as_bytes())
     }
@@ -74,6 +76,13 @@ impl Digest {
 
     pub fn stored(hex: String) -> Self {
         Self(hex)
+    }
+
+    // One that somebody else took of a secret they keep. None unless it is written as ours are.
+    pub fn parse(hex: &str) -> Option<Self> {
+        let is_whole = hex.len() == Self::LETTERS
+            && hex.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+        is_whole.then(|| Self(hex.to_owned()))
     }
 
     pub fn as_str(&self) -> &str {

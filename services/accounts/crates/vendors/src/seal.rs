@@ -74,8 +74,10 @@ mod tests {
 
         let sealed = seal.seal("john-refresh-token");
         let again = seal.seal("john-refresh-token");
+        let (before, after) = sealed.sealed.split_at(20);
+        let another = if after.starts_with('A') { "B" } else { "A" };
         let changed = SealedSecret {
-            sealed: sealed.sealed.replacen(&sealed.sealed[20..21], "-", 1),
+            sealed: format!("{before}{another}{}", &after[1..]),
             ..sealed.clone()
         };
         let renamed = SealedSecret {

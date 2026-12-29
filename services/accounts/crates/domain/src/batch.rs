@@ -4,6 +4,7 @@ use crate::agent_key::AgentKey;
 use crate::ai_answer::{AiFeature, StandingAnswer};
 use crate::apple_revoke::AppleRevoke;
 use crate::apple_ticket::AppleTicket;
+use crate::apple_walk::AppleWalk;
 use crate::connection::{Connection, TokenPair};
 use crate::consent::Consent;
 use crate::door::Door;
@@ -30,6 +31,8 @@ pub struct Batch {
     doors: Vec<Door>,
     removed_doors: Vec<Door>,
     tickets: Vec<AppleTicket>,
+    walks: Vec<AppleWalk>,
+    removed_walks: Vec<AppleWalk>,
     nonces: Vec<GoogleNonce>,
     spent_nonces: Vec<GoogleNonce>,
     sessions: Vec<Session>,
@@ -102,6 +105,14 @@ impl Batch {
 
     pub fn save_ticket(&mut self, ticket: AppleTicket) {
         self.tickets.push(ticket);
+    }
+
+    pub fn save_walk(&mut self, walk: AppleWalk) {
+        self.walks.push(walk);
+    }
+
+    pub fn remove_walk(&mut self, walk: AppleWalk) {
+        self.removed_walks.push(walk);
     }
 
     pub fn save_nonce(&mut self, nonce: GoogleNonce) {
@@ -192,6 +203,14 @@ impl Batch {
 
     pub fn tickets(&self) -> &[AppleTicket] {
         &self.tickets
+    }
+
+    pub fn walks(&self) -> &[AppleWalk] {
+        &self.walks
+    }
+
+    pub fn removed_walks(&self) -> &[AppleWalk] {
+        &self.removed_walks
     }
 
     pub fn nonces(&self) -> &[GoogleNonce] {

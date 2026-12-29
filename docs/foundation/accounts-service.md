@@ -54,7 +54,7 @@ needs it. `vendors` implements them, `actions` never names it, and only `server`
 | `account` | `Account`: its address, its name, whether it stands, is closing or is final. `close`, `revive`, `rename` |
 | `sign_in` | the mailed link and its code as one `SignInMail`; `spend_link`, `try_code`; the store reviewer's code |
 | `session` | `Session`: rolled forward once a minute at most, revoked, the replica each product last pushed for |
-| `door` | `Door`, an Apple or Google identity that opens an account; `AppleTicket`, its question while it waits; `GoogleNonce`, what a phone's Google statement is good for once |
+| `door` | `Door`, an Apple or Google identity that opens an account; `AppleTicket`, its question while it waits; `AppleWalk`, a sign-in at Apple's page in a browser; `GoogleNonce`, what a phone's Google statement is good for once |
 | `tool_scope`, `agent_key`, `agent_client`, `consent`, `connection` | what an agent may open and the address its tokens are bound to; a person's own key; the OAuth client, code, grant and tokens |
 | `credential` | whose a token is, as a product service is told |
 | `owed`, `owed_call` | `Owing`, a change the services must hear of; `OwedCall`, one service's part in it: its lane, its waits, its verdicts. `claimed`, `settle` |
@@ -141,7 +141,8 @@ Each step lands by itself, and the server works after each.
    close, Windmill One, what the AI services need and telemetry are done*, and the service passes every pinned test.
    `windmill_one_test.py` plays the ledger and the AI service, and holds for both servers.
    Apple in the browser, which the Android app needs (D-16 of `docs/foundation/android.md`, on the branch
-   `android-app`), is written here and never in C++. So is Google on a phone, *done* (`/v1/auth/google/nonce` and
+   `android-app`), is written here and never in C++, *done*
+   ([ARCHITECTURE.md](../../services/accounts/ARCHITECTURE.md), Apple in a browser). So is Google on a phone, *done* (`/v1/auth/google/nonce` and
    `/native`): a nonce taken once, an identity token made out to `GOOGLE_CLIENT_ID` with that nonce as it was given, and
    `identity-taken` naming its provider. A credential whose session has ended is refused there. Apple's doors still
    take it for signed out, as the C++ server does, and may open another account: to be decided once the iPhone's review
@@ -179,7 +180,7 @@ Each step lands by itself, and the server works after each.
   One · follower lag* is given the new names beside the old before the swap
   ([RUNBOOK](../../services/subscriptions/RUNBOOK.md) §7).
 - **The order on the day:** a backup by hand; the pinned tests green against the Rust image; the swap; then
-  the rows 1 to 8 of `_sqlx_migrations`, a sign-in by mail, by Apple and by Google, an agent's call through `/mcp`, and a push from the phone.
+  the rows 1 to 9 of `_sqlx_migrations`, a sign-in by mail, by Apple and by Google, an agent's call through `/mcp`, and a push from the phone.
 
 ## §7 Open
 
