@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,9 +35,11 @@ import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
+import works.windmill.design.rows.RowGap
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
+import works.windmill.design.rows.chosenGround
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
@@ -121,12 +124,13 @@ fun LinkedSteps(
         LazyColumn(
             Modifier.fillMaxSize().padding(inside).fade(scroll),
             scroll,
-            contentPadding = PaddingValues(start = Space.side, end = Space.side, bottom = Space.side),
-            verticalArrangement = Arrangement.Top,
+            contentPadding = PaddingValues(Space.side, Space.close, Space.side, Space.side),
+            verticalArrangement = Arrangement.spacedBy(RowGap),
         ) {
             items(steps.count, key = { steps.row(it).step.row.id }) { at ->
                 val choice = steps.row(at)
-                ChoiceStepRow(choice, onTap = { tick(choice.step.row.id, !choice.isLinked) }, Modifier.animateItem())
+                val place = RowPlace.at(at, steps.count)
+                ChoiceStepRow(choice, place, onTap = { tick(choice.step.row.id, !choice.isLinked) }, Modifier.animateItem())
             }
 
             if (loops.count > 0) {
@@ -144,7 +148,7 @@ fun LinkedSteps(
 }
 
 @Composable
-private fun ChoiceStepRow(choice: ChoiceStep, onTap: () -> Unit, modifier: Modifier) {
+private fun ChoiceStepRow(choice: ChoiceStep, place: RowPlace, onTap: () -> Unit, modifier: Modifier) {
     val row = choice.step.row
 
     ListRow(
@@ -154,8 +158,9 @@ private fun ChoiceStepRow(choice: ChoiceStep, onTap: () -> Unit, modifier: Modif
             toggleableState = ToggleableState(choice.isLinked)
         },
         voice = RowVoice.Body,
-        place = RowPlace.Bare,
+        place = place,
         acts = RowActs(onTap),
+        ground = chosenGround(choice.isLinked),
         lead = { StateSymbol(choice.step.state, row.kind.hue.colour) },
         trail = if (!choice.isLinked) null else ({
             Icon(painterResource(Design.drawable.check), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -165,15 +170,14 @@ private fun ChoiceStepRow(choice: ChoiceStep, onTap: () -> Unit, modifier: Modif
 
 @Composable
 private fun LoopsRow(words: String, isUnfolded: Boolean, onTap: () -> Unit) {
-    val turn by animateFloatAsState(if (isUnfolded) 90f else 0f, label = "the fold's arrow")
+    val turn by animateFloatAsState(if (isUnfolded) 180f else 0f, label = "the fold's arrow")
 
     ListRow(
-        RowWords(words),
+        RowPlace.Bare,
         voice = RowVoice.Quiet,
-        place = RowPlace.Bare,
         acts = RowActs(onTap),
-        trail = { Icon(painterResource(Design.drawable.chevron_right), contentDescription = null, Modifier.rotate(turn)) },
-    )
+        trail = { Icon(painterResource(Design.drawable.keyboard_arrow_down), contentDescription = null, Modifier.rotate(turn)) },
+    ) { Text(words, style = MaterialTheme.typography.bodyMedium) }
 }
 
 @Composable

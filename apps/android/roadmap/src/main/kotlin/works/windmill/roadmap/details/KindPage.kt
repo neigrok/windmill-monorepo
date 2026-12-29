@@ -39,6 +39,7 @@ import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
 import works.windmill.design.rows.SectionHead
+import works.windmill.design.rows.chosenGround
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoadmapPages
@@ -69,7 +70,6 @@ internal fun KindPage(
     val name = remember { FocusRequester() }
     val description = remember { FocusRequester() }
     val limits = work.store.limits
-    val style = MaterialTheme.typography.bodyLarge
 
     var waitsForName by rememberSaveable { mutableStateOf(pages.open.about?.isKindNew == true) }
     LaunchedEffect(Unit) {
@@ -92,28 +92,22 @@ internal fun KindPage(
             verticalArrangement = Arrangement.spacedBy(RowGap),
         ) {
             item("name") {
-                ListRow(RowPlace.Top, voice = RowVoice.Body) {
-                    WrittenField(
-                        kind.kind.name.orEmpty(),
-                        stringResource(R.string.name),
-                        style,
-                        limits.kindName,
-                        Modifier.focusRequester(name),
-                        onNext = KeyboardActionHandler { description.requestFocus() },
-                    ) { words, onEnd -> work.change(roadmap.id, RoadmapChange.NameKind(kind.key, words), onEnd) }
-                }
+                WrittenField(
+                    kind.kind.name.orEmpty(),
+                    stringResource(R.string.name),
+                    limits.kindName,
+                    Modifier.focusRequester(name),
+                    onNext = KeyboardActionHandler { description.requestFocus() },
+                ) { words, onEnd -> work.change(roadmap.id, RoadmapChange.NameKind(kind.key, words), onEnd) }
             }
             item("description") {
-                ListRow(RowPlace.Bottom, voice = RowVoice.Body) {
-                    WrittenField(
-                        kind.description,
-                        stringResource(R.string.what_belongs_here),
-                        style,
-                        limits.kindDescription,
-                        Modifier.focusRequester(description),
-                        onNext = KeyboardActionHandler { focus.clearFocus() },
-                    ) { words, onEnd -> work.change(roadmap.id, RoadmapChange.DescribeKind(kind.key, words), onEnd) }
-                }
+                WrittenField(
+                    kind.description,
+                    stringResource(R.string.what_belongs_here),
+                    limits.kindDescription,
+                    Modifier.padding(top = Space.close - RowGap).focusRequester(description),
+                    onNext = KeyboardActionHandler { focus.clearFocus() },
+                ) { words, onEnd -> work.change(roadmap.id, RoadmapChange.DescribeKind(kind.key, words), onEnd) }
             }
 
             item("color") { SectionHead(stringResource(R.string.color), voice = HeadVoice.Quiet) }
@@ -138,6 +132,7 @@ private fun HueRow(hue: Hue, isWorn: Boolean, wearer: LegendKind?, place: RowPla
         voice = if (taken == null) RowVoice.Body else RowVoice.Quiet,
         place = place,
         acts = if (isWorn || taken != null) null else RowActs(onPick),
+        ground = chosenGround(isWorn),
         lead = { Icon(painterResource(Design.drawable.disc), contentDescription = null, tint = hue.colour) },
         trail = if (!isWorn) null else ({
             Icon(painterResource(Design.drawable.check), contentDescription = null, tint = MaterialTheme.colorScheme.primary)

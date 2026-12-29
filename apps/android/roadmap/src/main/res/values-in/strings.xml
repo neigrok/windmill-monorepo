@@ -251,6 +251,7 @@
         <item quantity="other">%1$s berikutnya</item>
     </plurals>
     <string name="yesterday">Kemarin</string>
+    <string name="your_roadmaps">Roadmap kamu</string>
     <string name="your_first_step">Langkah pertamamu</string>
     <string name="added">Ditambahkan</string>
     <string name="changed_to_elsewhere">Sekarang jadi “%1$s”. Simpan lagi untuk memakai tulisanmu.</string>
@@ -270,7 +271,6 @@
     <string name="fold_steps">Lebih sedikit</string>
     <string name="history">Riwayat</string>
     <string name="kind">Jenis</string>
-    <string name="link_address">URL</string>
     <string name="link_title">Judul</string>
     <string name="links">Tautan</string>
     <string name="make_a_link">Jadikan tautan</string>
@@ -286,7 +286,6 @@
     </plurals>
     <string name="new_link">Tautan baru</string>
     <string name="new_subtask">Subtugas baru</string>
-    <string name="no_address">Ini bukan alamat web.</string>
     <string name="none">Tidak ada</string>
     <string name="step_note">Catatan</string>
     <string name="nothing_opens_link">Tidak ada aplikasi di sini yang membuka tautan ini.</string>
@@ -320,6 +319,7 @@
     <string name="edit_guide">Edit</string>
     <string name="edit_kinds">Edit jenis…</string>
     <string name="edit_kinds_list">Edit</string>
+    <string name="earlier">Sebelumnya</string>
     <string name="export">Ekspor</string>
     <string name="file_not_saved">File-nya nggak bisa disimpan.</string>
     <string name="from_above">%1$s · dari atas</string>

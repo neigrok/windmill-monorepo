@@ -12,22 +12,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.StateRestorationTester
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runAndroidComposeUiTest
@@ -51,7 +50,6 @@ import works.windmill.design.theme.WindmillTheme
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapRoom
 import works.windmill.roadmap.does
-import works.windmill.roadmap.closeSheet
 import works.windmill.roadmap.goBack
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
@@ -121,26 +119,26 @@ class RoadmapDetailsTest {
 
     @Test
     fun `a name is written as its field is left, and one that is blank or refused gives way to the old one`() = inDetails {
-        type("Renamed roadmap", "Untitled roadmap")
+        type("Renamed roadmap", "Name")
         assertEquals("Big roadmap", title)
         onNode(hasSetTextAction()).performImeAction()
         waitForIdle()
         assertEquals("Renamed roadmap", title)
 
-        type(" ", "Untitled roadmap")
+        type(" ", "Name")
         onNode(hasSetTextAction()).performImeAction()
         waitForIdle()
         assertEquals("Renamed roadmap", title)
 
         store.writes = false
-        type("Lost name", "Untitled roadmap")
+        type("Lost name", "Name")
         onNode(hasSetTextAction()).performImeAction()
         waitForIdle()
-        onNode(hasSetTextAction() and hasContentDescription("Untitled roadmap")).assertTextEquals("Renamed roadmap")
+        onNode(hasSetTextAction()).assertTextEquals("Name", "Renamed roadmap")
 
         store.writes = true
-        type("Last name", "Untitled roadmap")
-        closeSheet()
+        type("Last name", "Name")
+        goBack()
         assertEquals("Last name", title)
     }
 
@@ -175,7 +173,7 @@ class RoadmapDetailsTest {
     @Test
     fun `a guide is written with a tick, over nothing that is too long, and asks before it goes`() = inDetails {
         tap("Guide")
-        tap("Edit")
+        tapSymbol("Edit")
         onNodeWithContentDescription("Save").assertIsNotEnabled()
         type("a".repeat(600), "What are you working toward?")
         onNodeWithText("400 left").assertIsDisplayed()
@@ -189,9 +187,9 @@ class RoadmapDetailsTest {
         type("Two steps a day.", "What are you working toward?")
         tapSymbol("Save")
         assertEquals("Two steps a day.", about.guide)
-        onNodeWithText("Edit").assertIsDisplayed()
+        onNodeWithContentDescription("Edit").assertIsDisplayed()
 
-        tap("Edit")
+        tapSymbol("Edit")
         type("Nothing", "What are you working toward?")
         tapSymbol("Discard changes")
         tap("Discard")
@@ -202,7 +200,7 @@ class RoadmapDetailsTest {
     @Test
     fun `a guide that is not saved outlives the end of the app, and a save that fails`() = inDetails { restoration ->
         tap("Guide")
-        tap("Edit")
+        tapSymbol("Edit")
         type("Two steps a day.", "What are you working toward?")
         runOnUiThread { work = newWork() }
         restoration.emulateSaveAndRestore()
@@ -220,7 +218,7 @@ class RoadmapDetailsTest {
     @Test
     fun `an editor that nobody has typed in shows the guide as it stands, and none is asked for`() = inDetails {
         tap("Guide")
-        tap("Edit")
+        tapSymbol("Edit")
         runOnUiThread { say { it.copy(guide = "Three steps a day.") } }
         waitForIdle()
         onNodeWithText("Three steps a day.").assertIsDisplayed()
@@ -239,7 +237,7 @@ class RoadmapDetailsTest {
     fun `a kind is added, named at once, and takes a free colour`() = inDetails {
         tap("Kinds")
         tap("Add kind")
-        onNode(hasSetTextAction() and hasContentDescription("Name")).assertIsFocused()
+        onNode(hasSetTextAction() and hasText("Name")).assertIsFocused()
         type("Learn", "Name")
         type("Things to know", "What belongs here?")
         onNodeWithText("In use by Build").assertIsDisplayed()
@@ -259,7 +257,7 @@ class RoadmapDetailsTest {
         tap("Kinds")
         tap("Sky")
         tap("Gold")
-        onNodeWithContentDescription("What belongs here?").assertIsDisplayed()
+        onNodeWithText("What belongs here?").assertIsDisplayed()
 
         type("Learn", "Name")
         goBack()
@@ -276,11 +274,13 @@ class RoadmapDetailsTest {
         tapSymbol("Delete Rest?")
         tap("Cancel")
         assertEquals(3, about.kinds.size)
-        tapSymbol("Delete Rest?")
+
+        tapSymbol("Done")
+        onNodeWithContentDescription("Delete Rest?").assertDoesNotExist()
+        does("Delete", "Rest")
         tap("Delete kind")
         assertEquals(listOf("build", null), about.kinds.map { it.id })
 
-        tapSymbol("Done")
         runOnUiThread { say { it.copy(nextHue = null) } }
         waitForIdle()
         onNodeWithText("Add kind").assertDoesNotExist()
@@ -295,6 +295,7 @@ class RoadmapDetailsTest {
         onNode(hasText("Build") and hasClickAction()).performTouchInput { swipeLeft() }
         waitForIdle()
         onNodeWithText("Delete Build?").assertDoesNotExist()
+        onNodeWithText("A kind that steps wear can’t be removed.").assertIsDisplayed()
 
         onNode(hasText("Rest") and hasClickAction()).performTouchInput { swipeLeft() }
         waitForIdle()
@@ -302,15 +303,16 @@ class RoadmapDetailsTest {
         tap("Cancel")
         assertEquals(3, about.kinds.size)
 
-        onNode(hasText("Rest") and hasClickAction()).performCustomAccessibilityActionWithLabel("Delete kind")
+        onNode(hasText("Rest") and hasClickAction()).performTouchInput { longClick() }
         waitForIdle()
+        tap("Delete")
         tap("Delete kind")
         assertEquals(listOf("build", null), about.kinds.map { it.id })
     }
 
     @Test
     fun `the kinds opened from a step lead back to the step`() = inDetails {
-        closeSheet()
+        goBack()
         does("Edit", "First task")
         tap("Kind")
         tap("Edit kinds…")
