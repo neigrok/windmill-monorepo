@@ -1182,7 +1182,6 @@ signing key is **kept** until the name is registered (§10).
 - The rules engine.md and `mobile/gym_coach.md` give for any client on Android: the fork guard's file outside every
   backup, when a sender may run, one account change over all stores.
 - `web/src/shell/settings/format.js`, which names a browser on Android in the list of sessions.
-- `services/gym/tools/copy/old_server/`, a frozen copy of a registry.
 
 ## Appendix B: Sources
 

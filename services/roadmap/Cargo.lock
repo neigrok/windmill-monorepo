@@ -287,22 +287,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "copy"
-version = "0.0.0"
-dependencies = [
- "product_roadmap",
- "roadmap_binding",
- "serde_json",
- "sqlx",
- "storage",
- "sync_conformance",
- "sync_core",
- "sync_postgres",
- "sync_server",
- "tokio",
-]
-
-[[package]]
 name = "core-foundation"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

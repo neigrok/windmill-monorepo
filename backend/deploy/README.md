@@ -78,8 +78,6 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | Promote the candidate files, prove Caddy loaded them, verify the ledger databases and start their services (runs on the VPS) | `deploy/deploy-production.sh` |
 | Disk report, and by choice a clean of unused images, build cache and the journal beyond 200 MB (by hand) | `/.github/workflows/ops-disk.yml` |
 | Read the AI service's operator door: a principal, the calls that carry a callId, one call, the calls since an instant, or the shared budgets (by hand; reads only, sealed) | `/.github/workflows/ops-ai-ledger.yml` |
-| Copy roadmap's, gym's and journal's data from the C++ database into their services', all three or none, or rehearse it (by hand, from `main` or `rust-services`, never beside a deploy; sealed) | `/.github/workflows/ops-roadmap-copy.yml`, `/tools/products-copy/` |
-| Drop the old products' tables behind a verified backup (by hand) | `/.github/workflows/ops-drop-old-products.yml` |
 | Pause the site or lift the pause (by hand) | `/.github/workflows/ops-maintenance.yml` |
 | What each unit's images are built from, and its fingerprint at a commit, which the deploy renders | `deploy/image_inputs.py` |
 | TLS + reverse proxy, and the test that drives it against stand-ins for all public upstreams | `deploy/Caddyfile`, `test/deploy/caddyfile_routes_test.py` |
@@ -256,9 +254,7 @@ must be public.
   container before it touches the backend, and that holds the image through the prune, so the way back stands even where the
   deploy ended before the gateway's turn, as one whose server never turned healthy.
 - **Migrations**: `db/schema.sql` is idempotent and re-applied on every deploy by the `migrate`
-  one-shot, a plain `psql`. It leaves the tables roadmap, gym and journal kept in the backend's database: they go by
-  `db/drop_old_products.sql`, which a person runs once, by hand, when the products' data has moved
-  ([Drop the old products' tables](#drop-the-old-products-tables)).
+  one-shot, a plain `psql`.
   The step `scopes_written_out` runs once, on the first deploy that carries it: a personal key, connection, code or token
   with an empty scope is given roadmap and gym by name, and from then on none of the four tables takes an empty one
   ([agents-gateway.md](../../docs/foundation/agents-gateway.md) D-9). The old server has stopped before it begins and the
@@ -685,18 +681,10 @@ nobody asked.
 
 ## The host's lock
 
-`~/windmill/.vps-ops.lock` keeps two operations apart. Each takes it with `flock` and holds it to its end:
-
-- `deploy-production.sh` takes it before it touches compose or any image. When it is held, the deploy says so in a
-  `NOTE` line and waits 10 minutes at most, then fails having changed nothing.
-- Ops · roadmap copy's run on the host (`tools/products-copy/copy-products.sh`) takes it for its whole run, which goes on
-  to its end when its connection is lost, and refuses when it is held.
-
-One other operation on the host does not take it: Ops · VPS disk's `clean`, which prunes images no container uses. Only
-GitHub keeps it apart from a copy, by the group `vps-ops` they share, and only while the copy is connected.
-
-The deploy lock on GitHub (`deploy-vps`) keeps a deploy and a copy apart while both are connected; this lock keeps them
-apart on the host once a copy's connection is lost, its job cancelled or out of time.
+`~/windmill/.vps-ops.lock` keeps two deploys apart. `deploy-production.sh` goes on to its end on the host when its
+connection is lost or its job is cancelled, which frees GitHub's own lock, `deploy-vps`. So it takes this one with `flock`
+before it touches compose or any image, and holds it to its end. When it is held, the next deploy says so in a `NOTE`
+line and waits 10 minutes at most, then fails having changed nothing.
 
 ## What a deploy replaces
 
@@ -846,23 +834,8 @@ service's first reading may then go uncounted when its id does not pass the serv
 stopped.
 
 The dump gives back the sessions it held: one ended since it was taken is alive again until it expires. A dump taken
-before `db/drop_old_products.sql` ran gives back the old products' tables too, so run that file again
-([Drop the old products' tables](#drop-the-old-products-tables)).
-
-## Drop the old products' tables
-
-Run once each product's service holds its data and its copy is checked
-([RUNNING.md](../RUNNING.md#the-old-products-tables)). Take a backup first, Actions → Production backup, and see its
-`PASS backup verified` for `products-<stamp>.dump`: the tables come back from nothing else. Then Actions → Ops · drop old
-products, from `main`, with that `<stamp>`, while no deploy runs or waits:
-
-```sh
-gh workflow run ops-drop-old-products.yml --ref main -f stamp=<stamp>
-```
-
-It refuses a backup whose recorded sha256 no longer matches, or one that holds none of the old tables. The drop is one
-transaction: `PASS old products` says that it went through, and anything else dropped nothing, as when a table outside
-its list depends on one it names.
+before 2026-12-29 12:48 UTC gives back the tables roadmap, gym and journal once kept here too, which keep an account that used them
+from being erased. Drop them again with the file git keeps, `git show 07ded2ff8:backend/db/drop_old_products.sql`.
 
 ## The subscription service
 
@@ -1094,35 +1067,6 @@ password, over rules and live files that would lock the backend out, stopped or 
 touches `pg_hba.conf` and run again after each kill, and stopped a second time while it puts the file it
 found back.
 
-## Open a copy's bundle
-
-**Ops · roadmap copy** (`ops-roadmap-copy.yml`) runs the copy of roadmap's, gym's and journal's data on the host; what it
-does, its inputs and its refusals are in [tools/products-copy](../../tools/products-copy/README.md). The reports name
-scopes and ids, and a command's own error may quote a value, so the runner seals both to
-`.github/ops/inventory-recipient.pem` as they arrive. The job log shows the host's sentences once its run has ended, the
-sealed file's sha256 and whether the run ended clean, nothing else. The bundle is padded to 4 MiB, so its size says nothing
-of how much was copied; reports long enough to outgrow it grow it by whole MiBs. It is kept even when a copy stopped, since
-its report says where and why.
-
-The certificate is public; its private key is the owner's and is kept out of the repository. The artifact
-`products-copy-<run id>-<attempt>` keeps `bundle.pem` for a day, and this repository's artifacts are public: download it
-into a new folder, delete it at once
-(`gh api -X DELETE repos/<owner>/<repo>/actions/artifacts/<artifact id>`) and check its sha256 against the log's. Then
-decrypt it to a file before reading it: `tar` stops at the archive's end, before the padding, and the pipe would cut
-`openssl` short.
-
-```sh
-cd "$(mktemp -d)" && gh run download <run id> -n products-copy-<run id>-<attempt>
-shasum -a 256 bundle.pem
-openssl smime -decrypt -inform PEM -inkey <key> -in bundle.pem -out bundle.tar
-tar -xf bundle.tar && ls products-copy
-```
-
-`roadmap.json`, `gym.json` and `journal.json` are the copies' reports, each empty when its copy never ran or was killed; the runbook says
-[how to read them](../../tools/products-copy/README.md#the-reports). `run.log` holds every command the host ran, in order,
-and each sentence with its time: the memory and disk the run counted on, the restore, the C++ server's own log, and the
-line on stderr of each copy that stopped.
-
 ## Read the AI ledger
 
 Dispatch **Ops · AI ledger read** (`ops-ai-ledger.yml`) with `read` set to:
@@ -1141,10 +1085,14 @@ The runner checks the whole path against the door's read shapes before anything 
 `before` from the event, never from the step's environment, so the job log never shows a principal's id or a callId:
 it shows `read` and `kind`, the sealed file's size and sha256, and on a failure the ssh, docker or curl error line.
 The answer names a principal and its calls, so the runner seals it to `.github/ops/inventory-recipient.pem` as it
-arrives. The artifact `ai-ledger-<run id>-<attempt>` keeps `answer.pem` for a day. Download it, delete it and check it as
-the copy's bundle above, then open it:
+arrives. The artifact `ai-ledger-<run id>-<attempt>` keeps `answer.pem` for a day, and this repository's artifacts are
+public: download it into a new folder, delete it at once and check its sha256 against the log's. The certificate is
+public; its private key is the owner's and is kept out of the repository.
 
 ```sh
+cd "$(mktemp -d)" && gh run download <run id> -n ai-ledger-<run id>-<attempt>
+gh api -X DELETE repos/<owner>/<repo>/actions/artifacts/<artifact id>
+shasum -a 256 answer.pem
 openssl smime -decrypt -inform PEM -inkey <key> -in answer.pem
 ```
 

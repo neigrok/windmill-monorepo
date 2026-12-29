@@ -2091,7 +2091,7 @@ member. They stand in one order, which the reader holds them to:
   The import prunes nothing: the scope's next replaced text does, as it would have in the source.
 - `ImportWriter` writes the form, and a test reads back what it writes.
 
-**No mark** is imported: `tools/copy` reads the C++ database, which keeps none, as it deletes an erased
+**No mark** is imported: the C++ database it was written for kept none, as that server deleted an erased
 user with everything of it. An exporter of a Rust store must write its marks, and the import keep them, or
 the store it fills forgets who was erased.
 

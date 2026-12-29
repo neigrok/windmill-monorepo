@@ -6,8 +6,8 @@ reviews, code and roadmap nodes can cite them.
 
 ## §0 Status and scope
 
-**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§9 to §11). The service, its deployment and
-the copy (§9) are built. Until the switch journal runs inside the C++ backend on `main`.
+**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§9 to §11). The service is
+built and serves.
 The work is the node `journal-server` of the Rust engine tree (`t_b367a955fc55bdce`) and those around it.
 
 **Scope:** `services/journal` is a Rust service that owns everything journal keeps on a server:
@@ -104,7 +104,6 @@ services/journal/
     actions/    one file per operation the doors and the worker call
     server/     the composition root: config, HTTP routes, internal doors, the derivation worker, telemetry
   migrations/   the `journal` schema (the `sync` schema is the library's own)
-  tools/copy/   the copy from the C++ database (§9)
   tests/api/    functional tests, one crate, laid out as the routes are
   check-dependencies.sh  ARCHITECTURE.md  RUNBOOK.md  Dockerfile  rust-toolchain.toml
 packages/products/crates/journal/   what a page is, whoever keeps it: its day, its words, and whether they are writing
@@ -119,7 +118,6 @@ packages/products/crates/journal/   what a page is, whoever keeps it: its day, i
 | `models` | `echoes` |
 | `actions` | `product_journal`, `echoes`, `binding`, `sync_server` |
 | `server` | every crate above, `service_process`, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
-| `tools/copy` | `product_journal`, `echoes`, `binding`, `storage`, `sync_core`, `sync_server`, `sync_postgres` |
 
 `check-dependencies.sh` enforces the table. Beside it, `echoes` may use `sha2` alone, as roadmap's domain does.
 `product_journal` stands apart from the service, because the phone's app is built from it as well
@@ -538,22 +536,8 @@ The journal service calls, on the platform:
 
 ## §9 The copy
 
-`tools/copy` fills a new database once, on the day of the switch, as gym's does (gym-service.md §9): `pull.py` asks a
-scratch C++ server over the restore, and the Rust program `journal-copy` does the rest in one transaction of the target.
-
-1. **Read** each account's journal scope through that server's own sync address. By SQL the program reads what a pull does
-   not say: the accounts' names, and each person's answer about Echoes, one who has written nothing included.
-2. **Prove** the pull: the rows sum to the digest the server told and still keeps, at the same `seq`. A pull hides a page
-   the engine never took and a value without a stamp, so every page and invitation is also held to its C++ row: the words
-   by their hash, the ratings and the source as they are. No type of journal's has a life, so a spent id in that server's
-   tables stops the copy.
-3. **Map** to this service's registry. Version 17 lacks one field of version 16, a page's `documentStamp`. It is taken out
-   by that name, and the digest is worked out again. Any other field it does not declare, or a value off its field's rule,
-   stops the copy, named by day and field and never by the value. The text needs no mapping: both keep it as the engine's.
-4. **Write** the records through the library's import, then the answers and the pages as Echoes knows them.
-5. **Verify** what was written, read back: each head and row against the pull without that field, which the library's
-   digest audit alone would not show; each account and answer against the source; what Echoes knows of each page against
-   the pull. Then commit.
+`windmill_journal` is one of the three databases filled from the C++ server's on the day of the switch
+(roadmap-service.md §11). The tools that did it were deleted with the old tables; git keeps them at `07ded2ff8`.
 
 **A page comes to Echoes as saved when it was last saved,** not at the copy. So it is owed, and waits with the backlog: the
 newest day first, 100 cuts a month and 120 judgements a day at the most (§7.5). Were it saved at the copy, every page would
@@ -561,9 +545,6 @@ count as one saved today: 160 a day, each with a cut outside the month's 100. Wi
 Echoes off it waits for a yes.
 
 **Not copied** (the owner, 2026-12-23): older versions of a page, passages, echoes, and what a person said to an echo.
-
-The report holds counts, sizes and digests, and for a failed check the scope, the day and the rule. Never a word or a rating
-(P-5).
 
 ## §10 Clients
 

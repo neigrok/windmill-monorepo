@@ -261,9 +261,3 @@ Each address in `CF-Connecting-IP` may send 25 requests a second in bursts of 50
 {"code":"rate_limited","error":"rate limited"}` and a `roadmap.public.rate_limit` line. A request without the
 header is served uncounted and leaves a line with `addressed=false`: in production that means Caddy or
 Cloudflare does not write it, so no address is limited.
-
-## Copy roadmap's data
-
-`roadmap-copy` rides in this image beside the service. On the day of the switch it moves roadmap's data out of the C++
-server's database into the service's, with gym's and journal's programs in one run:
-[tools/products-copy](../../tools/products-copy/README.md).

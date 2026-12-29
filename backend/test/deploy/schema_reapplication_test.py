@@ -79,35 +79,6 @@ class SchemaReapplicationTest(unittest.TestCase):
                     after[name].splitlines(keepends=True), fromfile="first apply", tofile="second apply"))
                 self.assertEqual(before[name], after[name], f"{name} changed:\n{difference}")
 
-    # Production holds the old products' tables beside this schema until drop_old_products.sql has run there.
-    def test_dropping_the_old_products_leaves_the_schema_and_its_rows_and_a_repeat_finds_nothing(self):
-        self.apply_schema()
-        fresh = self.snapshot()["pg_dump"]
-        self.apply("old_products.sql")
-        beside = self.snapshot()
-        self.apply("old_products.sql")
-        self.apply_schema()
-        self.assertEqual(beside, self.snapshot())
-        query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]
-        command([*query, """
-insert into users(id,email) values('00000000-0000-4000-8000-0000000000d1','john.doe@example.invalid');
-insert into sessions(token_hash,user_id,expires_ms,sync_replica) values
-  ('session-kept','00000000-0000-4000-8000-0000000000d1',9000000000000,'rp_dropped');
-insert into trees(id,owner_id,title) values('t_dropped','00000000-0000-4000-8000-0000000000d1','Big task');
-insert into journal_page(user_id,day,body) values('00000000-0000-4000-8000-0000000000d1','2026-01-01','Dropped page');
-create view funnel_activation as select id from trees;
-create view funnel_weekly_activation as select id from funnel_activation;
-"""])
-
-        for attempt in (1, 2):
-            with self.subTest(attempt=attempt):
-                self.apply("drop_old_products.sql")
-                self.assertEqual("john.doe@example.invalid session-kept\n", command([*query, """
-select email||' '||token_hash from users join sessions on user_id=users.id;
-"""]))
-        command([*query, "delete from users; delete from owed_subscription_unbinds;"])
-        self.assertEqual(fresh, self.snapshot()["pg_dump"])
-
     def test_deleting_a_users_row_owes_the_subscription_service_its_unbind_once_after_every_apply(self):
         self.apply_schema()
         self.apply_schema()
