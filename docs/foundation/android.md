@@ -493,45 +493,58 @@ What Android does, and what the design makes of it:
 - *Apple* has no sheet on Android, only its page in a browser. This door is a walk out of the app and back, told whole
   below.
 - What a sign-in does to work already on the phone is engine.md §7.10, with its two questions (SH-22, SH-23).
-- The session's token and the AI installation's credential lie in one file under a key of the Android Keystore,
-  outside every backup. A key the system lost means signing in again, never a crash; one that is out of reach for a
-  moment changes nothing. The token of an account that left stays in the file, owed, until the server has ended its
-  session, so a sign-out without a network is made good later.
+- The session's token, the AI installation's credential and an attempt at Apple's page lie in one file under a key of
+  the Android Keystore, outside every backup. A key the system lost means signing in again, never a crash; one that is
+  out of reach for a moment changes nothing. The token of an account that left stays in the file, owed, until the
+  server has ended its session, so a sign-out without a network is made good later.
 
 **The walk to Apple and back.**
 
-1. Rust draws a random *verifier* and writes the *attempt* into `phone.db`: the verifier, the moment, and what the
-   person wanted when the sheet opened (to keep, to share, to fork). Only then does it order the browser.
-2. The browser opens `GET /v1/auth/apple/browser/start` with the verifier's SHA-256. The server keeps a row for
+1. Rust draws a random *verifier*, and the phone writes the *attempt* into the sealed file of its credentials: the
+   verifier, the moment, who was signed in, and what the person wanted when the sheet opened. Only then does Rust order
+   the browser. The verifier ends the walk, so it lies where a session's token lies and in no backup; a phone that lost
+   the file's key has lost the attempt, and nothing else by it.
+2. The browser opens `GET /v1/auth/apple/browser/start?challenge=` with the verifier's SHA-256 in 64 lowercase hex
+   digits, and finds a `404` while the server has no identifier at Apple. The server keeps a row for
    fifteen minutes: that digest, a *state* and a *nonce* it drew. It redirects to Apple with both, and asks for the
    name and the address, which Apple then sends only as a form posted to a server [S34].
 3. Apple posts its answer to `POST /v1/auth/apple/browser/return`. The server spends the state, once; redeems Apple's
    code; checks the statement as `/v1/auth/apple/native` does, its nonce among the rest; and keeps the identity in the
    row under a *return code* that opens once. It redirects to `https://windmill.works/signin/apple` with that code.
    The link holds no session, no name and no address. A walk the person cancelled, or that failed, ends at the same
-   address with a word in place of the code.
-4. The link opens the app. Rust finds its attempt and sends the return code with the verifier to
-   `POST /v1/auth/apple/browser`, as the account when one is signed in and only adds Apple. The answer is that of the
-   other two Apple doors: a session, *attached*, or an Apple ticket with its questions (SH-26).
+   address with a word in place of the code: `?code=` and 43 characters, or `?error=cancelled`, `failed` or `expired`.
+4. The link opens the app. Rust finds its attempt, has the code written into it, and only then sends
+   `{returnCode, verifier}` to `POST /v1/auth/apple/browser`, as the account when one is signed in and only adds Apple.
+   The answer is that of the other two Apple doors: a session, *attached*, or an Apple ticket with its questions
+   (SH-26). The ticket is written into the attempt before the question is asked. As with Google, only `attached: true`
+   has added Apple.
+   `410 apple-return-expired` is a code that was spent, is too late or was never this walk's: the walk waits for its own
+   again, and whoever adds Apple is first told by `/v1/me` whether the door is there. `401 unauthenticated` is about the
+   session and spends nothing.
 
 **The link is the app's alone, and worthless elsewhere.** Where the browser has an *Auth Tab*, it checks by the site's
 own file that the address belongs to the app that opened it, and hands the link straight to that app; other browsers
 open a *Custom Tab*, and the system opens the link in the app, whose address it is (D-19) [S35]. Where a phone has not
 checked the address yet, a small page of ours stands there with one button that opens the app by its package name
 (SH-97). Whoever else gets hold of the link can do nothing with it, because the code opens only with the verifier, and
-that never left the phone. And a link that reaches a phone with no attempt of its own is dropped, so nobody is led
-into an account that is not theirs.
+that never left the phone. Any app can open such a link too, so an `error` in it is a word on the sheet of a walk that
+waits and ends nothing, and a code that comes while another is on its way is tried after it. After eight codes that
+the server did not take the walk ends and says so. And a link that reaches a phone with no attempt of its own is
+dropped, so nobody is led into an account that is not theirs.
 
 **The process dies while the browser is in front**, which on a small phone is the ordinary case.
 
 | When it dies | What happens |
 |---|---|
 | While the person is at Apple | The attempt is on the disk. The link starts the app, or brings the tab's answer to an activity made anew [S36], and both are the same word to Rust: *a link opened the app*. The walk goes on at 4. |
-| After the link was heard, before the answer | The return code was written into the attempt when it was heard, and the next start sends it again. If the server had spent it and only the answer was lost, it refuses, and the sheet says *Continue with Apple again*. Nothing is made twice: Apple names the same person the second time. |
-| After the answer | The sign-in is the engine's (engine.md §7.10), and a cut-short one stands on You (SH-24). |
+| After the link was heard, before the answer | The return code was written into the attempt when it was heard, and the next start sends it again. If the server had spent it and only the answer was lost, it refuses, and the sheet says *Continue with Apple again*; a door that was being added is found by asking the account. Nothing is made twice: Apple names the same person the second time. |
+| While it is asked whose account it is | The ticket is in the attempt, and the question is asked again. |
+| After the answer | The write that keeps the token forgets the attempt. The sign-in is the engine's (engine.md §7.10), and a cut-short one stands on You (SH-24). |
 
-Closing the tab leaves the sheet as it was. A new press replaces the attempt, and one older than fifteen minutes is
-forgotten.
+Closing the tab leaves the sheet as it was. A new press replaces the attempt. It is forgotten
+where another account is signed in than when it began, and where it stands more than fifteen minutes from the phone's
+clock, before or after, since a person may set that clock. A code that has come is sent all the same: whether it is late
+is the server's to say.
 
 **What the server lacks for it.**
 

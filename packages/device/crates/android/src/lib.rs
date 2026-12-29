@@ -3,6 +3,7 @@ pub mod account_doors;
 pub mod ai_answers;
 pub mod ai_call;
 pub mod ai_passes;
+pub mod apple_walk;
 pub mod coach_turn;
 pub mod device;
 pub mod events;

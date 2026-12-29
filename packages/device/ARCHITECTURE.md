@@ -254,6 +254,12 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   Google's sheet with it, and the statement, which the service takes once. A nonce that has run out begins the way again,
   once. Whoever adds the door stays who they are: a session in place of `attached` is an answer nobody can read. Its calls
   meet the real service in `tests/accounts`, with Google's part played on the machine.
+- **AppleWalk** (`apple_walk.rs`): the way through Apple's door, out of the app into a browser and back by a link. It orders
+  one step at a time, and none before what it needs is on the disk: the attempt before the browser, the code before it is
+  sent, the ticket before its question. The phone writes the attempt into its sealed file and gives it back to the next
+  process (`resumed`), which goes on at the same step. Any app may open such a link: an `error` is a word to whoever waits,
+  and a code the service does not take leaves the walk waiting for its own. Whether a code is late is the service's to
+  say; the phone's clock only clears away what nobody came back for.
 - **AccountDesk** (`account_desk.rs`) is where the phone's one change of account at a time is made. The order of it over
   three stores is the replica's (`account_change`): the desk reads where each store stands, takes the next step, and reads
   again. So a process that died after any step goes on by the same steps, and the desk keeps nothing on the disk. What no

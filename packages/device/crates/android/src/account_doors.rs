@@ -1,11 +1,9 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use device_account::account_call::{
-    AccountAnswer, AccountCall, CallFault, CallMethod, ProviderRefusal, Secret,
+    AccountAnswer, AccountCall, CallFault, CallMethod, OpenedSession, ProviderRefusal, Secret,
 };
-use device_account::google_door::{
-    self, GoogleEnd, GoogleStep, GoogleWish, OpenedSession, SheetAnswer,
-};
+use device_account::google_door::{self, GoogleEnd, GoogleStep, GoogleWish, SheetAnswer};
 use device_account::sign_in_methods::{Provider, SignInMethods, hear_removal};
 
 use crate::events::{ApiFailure, ApiOperation};
@@ -51,7 +49,16 @@ impl AccountDoorCall {
             AccountCall::RemoveMethod(Provider::Apple) => ApiOperation::RemoveApple,
             AccountCall::MintGoogleNonce => ApiOperation::RequestGoogleNonce,
             AccountCall::SendGoogleStatement(_) => ApiOperation::SendGoogleStatement,
+            AccountCall::SendAppleReturn { .. } => ApiOperation::SendAppleReturn,
+            AccountCall::CreateAppleAccount(_) => ApiOperation::CreateAppleAccount,
+            AccountCall::ProveAppleAccount { .. } => ApiOperation::VerifyCode,
         }
+    }
+}
+
+impl AccountDoorCall {
+    pub(crate) fn new(call: AccountCall) -> AccountDoorCall {
+        AccountDoorCall(call)
     }
 }
 
@@ -285,7 +292,7 @@ pub enum GoogleNextOut {
 #[derive(uniffi::Enum)]
 #[uniffi(name = "GoogleEnd")]
 pub enum GoogleEndOut {
-    SignedIn { session: Arc<GoogleSession> },
+    SignedIn { session: Arc<DoorSession> },
     Added,
     Closed,
     Refused { why: ProviderRefusalOut },
@@ -295,7 +302,7 @@ impl From<GoogleEnd> for GoogleEndOut {
     fn from(end: GoogleEnd) -> Self {
         match end {
             GoogleEnd::SignedIn(session) => GoogleEndOut::SignedIn {
-                session: Arc::new(GoogleSession(session)),
+                session: Arc::new(DoorSession::new(session)),
             },
             GoogleEnd::Added => GoogleEndOut::Added,
             GoogleEnd::Closed => GoogleEndOut::Closed,
@@ -304,12 +311,12 @@ impl From<GoogleEnd> for GoogleEndOut {
     }
 }
 
-// The session that Google opened. It is no record, so nothing prints its credential.
+// The session that a provider opened. It is no record, so nothing prints its credential.
 #[derive(uniffi::Object)]
-pub struct GoogleSession(OpenedSession);
+pub struct DoorSession(OpenedSession);
 
 #[uniffi::export]
-impl GoogleSession {
+impl DoorSession {
     pub fn account(&self) -> String {
         self.0.account.as_str().to_owned()
     }
@@ -324,6 +331,12 @@ impl GoogleSession {
 
     pub fn email(&self) -> String {
         self.0.email.clone()
+    }
+}
+
+impl DoorSession {
+    pub(crate) fn new(session: OpenedSession) -> DoorSession {
+        DoorSession(session)
     }
 }
 

@@ -247,6 +247,8 @@ pub enum ApiOperation {
     RemoveApple,
     RequestGoogleNonce,
     SendGoogleStatement,
+    SendAppleReturn,
+    CreateAppleAccount,
 }
 
 #[derive(uniffi::Enum)]
@@ -483,6 +485,8 @@ impl ApiOperation {
             ApiOperation::RemoveApple => ("DELETE", "/v1/me", "auth_apple_remove"),
             ApiOperation::RequestGoogleNonce => ("POST", "/v1/auth", "auth_google_nonce"),
             ApiOperation::SendGoogleStatement => ("POST", "/v1/auth", "auth_google"),
+            ApiOperation::SendAppleReturn => ("POST", "/v1/auth", "auth_apple"),
+            ApiOperation::CreateAppleAccount => ("POST", "/v1/auth", "auth_apple_create"),
         }
     }
 }
