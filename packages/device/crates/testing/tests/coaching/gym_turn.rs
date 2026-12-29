@@ -250,7 +250,10 @@ fn a_growing_answer_changes_its_words_alone_and_the_gym_once_it_ends() {
         thread::sleep(Duration::from_millis(1100));
         let (_, heard) = wire::hear(&turn, &piece);
         let changed = heard.iter().flat_map(|turn| turn.changed().to_vec());
-        (turn.text_writes() - writes_before, changed.collect::<Vec<Lane>>())
+        (
+            turn.text_writes() - writes_before,
+            changed.collect::<Vec<Lane>>(),
+        )
     });
     assert_eq!(grown, [(1, vec![]), (2, vec![])]);
 
