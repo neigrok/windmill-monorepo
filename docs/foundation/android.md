@@ -798,13 +798,18 @@ of §11.3, on the release build.
 | Frames late while scrolling the Board, the log or an answer that arrives | 1 in 100 | steps 13, 14, 27 |
 | Memory after an hour of use | no growth between the second and the tenth pass through the rooms | step 20 |
 
-The library is built small, and what a person waits for over 5,000 steps is built fast: `device_roadmap`,
-`product_roadmap` and `sync_core`, each named in `packages/device/Cargo.toml` with the figure it holds. The slow phone
-has to confirm two figures of that build first: the Board after a mark, and the Graph as it is first seated. Where the
-library passes its budget again, there is a reserve, at a price: all of it at `z` but for those three, and SQLite and the
-Graph at `s`, takes 0.58 MB less and 18 to 31 % more of the processor's cycles on the Board, the Graph, a page typed and
-a year of the gym; a push and a pull were not measured. The sorts look larger than they are to be had: some 0.7 MB, but
-one copy for each of 121 types that is sorted or collected into an ordered map, and only 0.1 MB of it a second copy.
+The library is built small, and what a person waits for over 5,000 steps is built fast: `product_roadmap` and
+`sync_core`, each named in `packages/device/Cargo.toml` with the figure it holds. The binding only hands over what the
+others made, and is built smallest. `device_roadmap` was built fast until 2026-12-29. Small, it takes 0.23 MB less, and
+the Boards, the Graphs and a pasted plan of 5,000 steps take 1.01 of the instructions they took; the Board asked for
+again takes 0.02 ms more on an M-series Mac. The slow phone has to confirm two figures first: the Board after a mark,
+and the Graph as it is first seated.
+
+Where the library passes its budget again, there is a reserve, at a price. On 2026-12-28 all of it at `z`, but for the
+two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
+processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The
+binding is a part of it that is spent. The sorts look larger than they are to be had: some 0.7 MB, but one copy for each
+of 121 types that is sorted or collected into an ordered map, and only 0.1 MB of it a second copy.
 
 SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
 push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
@@ -815,7 +820,7 @@ The budget was 7 MB until step 18, whose driver brings the whole of the sync cli
 | The library with the driver, for one processor, stripped | Raw | gzip |
 |---|---|---|
 | All of it built fast, as before | 7.99 MB | 4.06 MB |
-| Built small but for the three above and SQLite | 6.96 MB | 3.57 MB |
+| Built small but for `device_roadmap`, `product_roadmap`, `sync_core` and SQLite | 6.96 MB | 3.57 MB |
 | The same with pulling, the live connection and forgetting, *estimated* from what they add to the web's module | 7.3 MB | 3.7 MB |
 
 So 7.4 MB leaves step 18 a tenth of a megabyte beyond the estimate and no more.
