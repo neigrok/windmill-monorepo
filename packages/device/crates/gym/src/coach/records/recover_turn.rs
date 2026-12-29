@@ -1,7 +1,7 @@
 use device_kit::draft::Draft;
 use sync_replica_sqlite::function::WritingDesk;
 
-use crate::coach::records::act::{CoachAct, Decision};
+use crate::coach::records::act::{Changes, CoachAct, Decision};
 use crate::coach::records::coach_reading::CoachReading;
 use crate::coach::records::turn_mark::TurnMark;
 use crate::coach::records::turn_message::TurnMessage;
@@ -49,6 +49,8 @@ impl RecoverTurn {
 
 impl CoachAct for RecoverTurn {
     type Made = RecoveredTurn;
+
+    const CHANGES: Changes = Changes::Gym;
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<Self::Made>, ReadError> {
         let replica = desk.head().replica().as_str().to_owned();

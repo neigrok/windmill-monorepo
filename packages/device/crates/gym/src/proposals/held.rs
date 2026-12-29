@@ -53,16 +53,17 @@ impl HeldProposals {
         let gym = HeldGym::read(store)?;
         let former_names = FormerNames::read(store)?;
 
-        let types = [
-            GymScope::ROUTINE,
-            GymScope::ROUTINE_PROPOSAL,
-            GymScope::WORKOUT_PROPOSAL,
-        ];
-        let names = types.into_iter().flat_map(|name| gym.stored().names(name));
-        let names: BTreeSet<RecordName> = names.collect();
-        let named = ScopeNames::new(GymScope::new()?.scope().clone(), names.clone());
-        let records = store.read(&RecordsQuery::new(ScopePart::Named(named)))?;
-        let rows = names.iter().filter_map(|name| records.row(name));
+        // Going through what was confirmed takes the whole queue, so nothing is asked where nobody proposes.
+        let names = HeldProposals::confirmed_names(gym.stored())?;
+        let records = match names.is_empty() {
+            true => None,
+            false => {
+                let named = ScopeNames::new(GymScope::new()?.scope().clone(), names.clone());
+                Some(store.read(&RecordsQuery::new(ScopePart::Named(named)))?)
+            }
+        };
+        let rows =
+            records.iter().flat_map(|records| names.iter().filter_map(|name| records.row(name)));
         let confirmed: Vec<&Row> = rows.collect();
 
         let held = HeldProposals::new(gym, seeds, &former_names, is_signed_out, now)?;
@@ -72,6 +73,22 @@ impl HeldProposals {
         }
 
         Ok(held.with_sent(SentDecisions::read(store)?))
+    }
+
+    // What the account is asked for: each proposal, and the routine that it would change.
+    fn confirmed_names(stored: &GymView) -> Result<BTreeSet<RecordName>, Unreadable> {
+        let proposals =
+            stored.records(GymScope::ROUTINE_PROPOSAL, StoredRecord::routine_proposal)?;
+        let routines = proposals.iter().map(|proposed| {
+            RecordName::new(
+                GymScope::ROUTINE,
+                RecordId::named(proposed.routine().as_str()),
+            )
+        });
+
+        let types = [GymScope::ROUTINE_PROPOSAL, GymScope::WORKOUT_PROPOSAL];
+        let proposed = types.into_iter().flat_map(|name| stored.names(name));
+        Ok(proposed.chain(routines).collect())
     }
 
     pub fn new(
@@ -487,6 +504,33 @@ mod tests {
             Err(DraftError::Refused(refused)) => Err(refused),
             Err(DraftError::Read(error)) => panic!("{error:?}"),
         }
+    }
+
+    #[test]
+    fn the_account_is_asked_for_what_is_proposed_and_its_routine_and_for_nothing_without_a_proposal()
+     {
+        let records = Records::new();
+        let routines = [
+            records.routine("Big day", 1, &[]),
+            records.row(("routine", "routine2"), "alive", &[]),
+        ];
+        let proposals = [
+            records.proposal("proposal1", "routine1", &[]),
+            records.workout_proposal("proposal2", "workout1", &[]),
+        ];
+        let asked =
+            |rows: &[ConfirmedRow]| HeldProposals::confirmed_names(&records.view(rows)).unwrap();
+        let name = |type_name, id| RecordName::new(type_name, RecordId::named(id));
+
+        assert_eq!(asked(&routines), BTreeSet::new());
+        assert_eq!(
+            asked(&[&routines[..], &proposals[..]].concat()),
+            BTreeSet::from([
+                name("proposal", "proposal1"),
+                name("routine", "routine1"),
+                name("workoutProposal", "proposal2"),
+            ])
+        );
     }
 
     #[test]

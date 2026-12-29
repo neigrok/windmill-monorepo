@@ -65,7 +65,7 @@ class GymCoachKeeper(
             stands,
             isSignedIn = person != null,
             isPaused,
-            turns.running?.let { AwaitedAnswer(it.conversation, it.isStopping) },
+            turns.running?.let { AwaitedAnswer(it.conversation, it.isStopping, it.textWrites) },
             refusal?.let(::shownRefusal),
             onSend = { conversation -> if (isPaused) refused(CoachAccess.SIGN_IN) else send(conversation) },
             onStop = turns::stop,

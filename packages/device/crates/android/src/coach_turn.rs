@@ -28,6 +28,11 @@ impl CoachTurn {
         self.0.conversation()
     }
 
+    // How often the words of the answer were written. Where it has grown, the conversation is read again.
+    pub fn text_writes(&self) -> u32 {
+        self.0.text_writes()
+    }
+
     // Asked again once whatever it said last was carried out, and at no other time but after `stop`, by whoever only waits.
     pub fn next(&self) -> NextInTurnOut {
         let (next, left_millis) = self.0.next();

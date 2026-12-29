@@ -130,7 +130,9 @@ private fun AlonePage(@DrawableRes symbol: Int, @StringRes title: Int, @StringRe
 @Composable
 internal fun openTalk(place: CoachPlace, isInSight: Boolean): Read<Conversation>? {
     val id = place.open.conversation ?: return null
-    val read = read(place.talks, id, isInSight) { conversation(id) }
+    // Where nobody knows which conversation grows it may be this one.
+    val growing = place.coach.calls.awaited?.takeIf { it.conversation == null || it.conversation == id }
+    val read = read(place.talks, id, isInSight, growing?.textWrites) { conversation(id) }
     val isPaused = place.coach.calls.isPaused
     val shown: Read<Conversation> = remember(read, isPaused) { if (read is Read.Told && isPaused) Read.Told(Unanswered(read.value)) else read }
     val isGone = read.told?.let { it.isWhole && it.title == null } == true

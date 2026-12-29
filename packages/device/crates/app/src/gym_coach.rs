@@ -213,7 +213,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::{env, fs, process};
 
-    use device_gym::coach::records::act::Decision;
+    use device_gym::coach::records::act::{Changes, Decision};
     use device_gym::coach::room::conversation::{AnswerStanding, RoomMessage};
     use device_gym::coach::room::conversation_list::ComesTo;
     use device_gym::errors::ReadError;
@@ -306,6 +306,8 @@ mod tests {
 
     impl CoachAct for Planted {
         type Made = ();
+
+        const CHANGES: Changes = Changes::Gym;
 
         fn decide(self, _: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ReadError> {
             Ok(Decision::new((), self.0))

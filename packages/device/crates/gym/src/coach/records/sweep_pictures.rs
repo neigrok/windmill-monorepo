@@ -4,7 +4,7 @@ use device_kit::draft::Draft;
 use device_kit::picture_row::PictureRow;
 use sync_replica_sqlite::function::WritingDesk;
 
-use crate::coach::records::act::{CoachAct, Decision};
+use crate::coach::records::act::{Changes, CoachAct, Decision};
 use crate::coach::records::coach_reading::CoachReading;
 use crate::errors::ReadError;
 
@@ -31,6 +31,8 @@ impl SweepPictures {
 
 impl CoachAct for SweepPictures {
     type Made = Vec<String>;
+
+    const CHANGES: Changes = Changes::Gym;
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<Self::Made>, ReadError> {
         let mut reading = CoachReading::new(desk.store())?;
