@@ -3,6 +3,7 @@ use std::sync::Arc;
 use device_gym::proposals::board::{ProposalBoard, ProposalCard, ProposalTarget};
 use device_gym::proposals::decision::{ProposalName, ProposalStanding};
 use device_gym::proposals::lines::{ChangeBlock, ChangeKind, ChangedValue, Sides};
+use device_gym::proposals::sent::{NotApplied, SentDecision};
 use device_kit::acts::Held;
 use product_gym::ids::{MovementId, RoutineId, RoutineProposalId, WorkoutProposalId};
 use product_gym::plan::SetTarget;
@@ -152,6 +153,8 @@ pub struct ProposalOut {
     pub name: GymProposalName,
     pub target: GymProposalTarget,
     pub standing: GymProposalStanding,
+    // What the account makes of what was said to it on this phone, for as long as that is not done.
+    pub sent: Option<GymSentDecision>,
     // The movement that was logged since, where that is what left it behind.
     pub logged_since: Option<String>,
     pub summary: String,
@@ -181,6 +184,7 @@ impl From<&ProposalCard> for ProposalOut {
             name: GymProposalName::from(card.name()),
             target: GymProposalTarget::from(card.target()),
             standing: GymProposalStanding::from(card.standing()),
+            sent: card.sent().map(GymSentDecision::from),
             logged_since: card.logged_since().map(|id| id.as_str().to_owned()),
             summary: card.summary().to_owned(),
             is_coach_s: match source.door() {
@@ -249,6 +253,50 @@ impl From<ProposalStanding> for GymProposalStanding {
             ProposalStanding::Outdated(outdated) => GymProposalStanding::Outdated {
                 why: OutdatedBy::from(outdated),
             },
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Enum)]
+pub enum GymSentDecision {
+    // The account has yet to answer it.
+    Unanswered { verdict: ProposalVerdict },
+    // It was applied here, and the account would not have it.
+    NotApplied { why: GymNotApplied },
+}
+
+impl From<SentDecision> for GymSentDecision {
+    fn from(sent: SentDecision) -> Self {
+        match sent {
+            SentDecision::Unanswered(verdict) => GymSentDecision::Unanswered {
+                verdict: ProposalVerdict::from(verdict),
+            },
+            SentDecision::NotApplied(why) => GymSentDecision::NotApplied {
+                why: GymNotApplied::from(why),
+            },
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Enum)]
+pub enum GymNotApplied {
+    Outdated { by: OutdatedBy },
+    // It was answered on another device before.
+    Settled,
+    RoutineGone,
+    // A fault of ours, for which a person can only try again.
+    Other,
+}
+
+impl From<NotApplied> for GymNotApplied {
+    fn from(why: NotApplied) -> Self {
+        match why {
+            NotApplied::Outdated(outdated) => GymNotApplied::Outdated {
+                by: OutdatedBy::from(outdated),
+            },
+            NotApplied::Settled => GymNotApplied::Settled,
+            NotApplied::RoutineGone => GymNotApplied::RoutineGone,
+            NotApplied::Other => GymNotApplied::Other,
         }
     }
 }

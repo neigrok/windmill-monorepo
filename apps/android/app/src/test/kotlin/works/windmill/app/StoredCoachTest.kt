@@ -300,6 +300,7 @@ class StoredCoachTest {
         name = GymProposalName.Routine("big-proposal"),
         target = GymProposalTarget.Routine("big-routine", "Big day", isRemoval = false),
         standing = GymProposalStanding.Outdated(GymOutdatedBy.ROUTINE_CHANGED),
+        sent = null,
         loggedSince = "back-squat",
         summary = "Fewer sets",
         isCoachS = false,

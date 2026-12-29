@@ -22,6 +22,7 @@ use crate::catalogue::{Catalogue, FormerNames};
 use crate::errors::{DraftError, ReadError, Refused, Unreadable};
 use crate::proposals::decision::{Decision, ProposalName};
 use crate::proposals::routine::StandingRoutineProposal;
+use crate::proposals::sent::SentDecisions;
 use crate::proposals::workout::StandingWorkoutProposal;
 use crate::records::{GymScope, GymView, HeldGym, StoredRecord};
 use crate::workout::log::HeldLog;
@@ -34,6 +35,7 @@ pub struct HeldProposals {
     confirmed: BTreeMap<RoutineId, Routine>,
     // When the account took each proposal, by its own clock.
     taken: BTreeMap<RecordName, EpochMillis>,
+    sent: SentDecisions,
     is_signed_out: bool,
     now: EpochMillis,
 }
@@ -64,7 +66,12 @@ impl HeldProposals {
         let confirmed: Vec<&Row> = rows.collect();
 
         let held = HeldProposals::new(gym, seeds, &former_names, is_signed_out, now)?;
-        Ok(held.with_confirmed(&confirmed)?)
+        let held = held.with_confirmed(&confirmed)?;
+        if is_signed_out {
+            return Ok(held);
+        }
+
+        Ok(held.with_sent(SentDecisions::read(store)?))
     }
 
     pub fn new(
@@ -81,6 +88,7 @@ impl HeldProposals {
             catalogue,
             confirmed: BTreeMap::new(),
             taken: BTreeMap::new(),
+            sent: SentDecisions::default(),
             is_signed_out,
             now,
         })
@@ -113,6 +121,14 @@ impl HeldProposals {
             taken,
             ..self
         })
+    }
+
+    pub fn with_sent(self, sent: SentDecisions) -> HeldProposals {
+        HeldProposals { sent, ..self }
+    }
+
+    pub fn sent(&self) -> &SentDecisions {
+        &self.sent
     }
 
     pub fn draft(&self, decision: &Decision) -> Result<Option<Draft>, DraftError> {
