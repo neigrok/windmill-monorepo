@@ -85,7 +85,7 @@ for (const engine of [chromium, webkit]) {
       };
 
       assert.deepEqual({ light: await drawn('light'), dark: await drawn('dark') }, {
-        light: { refused: 'This would create a loop: rgb(138, 58, 38) 7.74', removes: 'rgb(168, 78, 53) 5.52' },
+        light: { refused: 'This would create a loop: rgb(132, 32, 32) 9.51', removes: 'rgb(166, 43, 43) 7.00' },
         dark: { refused: 'This would create a loop: rgb(228, 182, 168) 10.05', removes: 'rgb(191, 106, 80) 4.69' },
       });
     });

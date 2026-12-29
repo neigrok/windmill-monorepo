@@ -60,6 +60,7 @@ impl ProgramDocument {
     // A note's place is counted from none, the first being what Coach heeds first.
     pub fn note(note: &Note, position: usize) -> ObjectBuilder {
         ObjectBuilder::new()
+            .str("id", note.id().as_str())
             .count("position", position as u64)
             .str("title", note.title().as_str())
             .str("body", note.body())
@@ -67,7 +68,6 @@ impl ProgramDocument {
 
     pub fn saved(saved: &Saved) -> Json {
         let note = ProgramDocument::note(saved.note(), saved.position());
-        let note = note.str("id", saved.note().id().as_str());
 
         ObjectBuilder::new().bool("saved", true).json("note", note.object()).object()
     }

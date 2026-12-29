@@ -45,6 +45,6 @@ extension RoadmapModel {
       }
       return try StandingRoadmaps.Copy(tree: tree, listed: held.listed, records: records, overlay: held.overlaid, held: undoable.map(\.description))
     }
-    return StandingRoadmaps(copies: copies, listRead: drawn.listRead)
+    return StandingRoadmaps(copies: copies, folders: account.folders, listRead: drawn.listRead)
   }
 }

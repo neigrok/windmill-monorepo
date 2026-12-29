@@ -43,18 +43,19 @@ final class RoadmapModel {
     case board, graph
   }
 
-  // A screen on the room's stack over the Board: All Roadmaps; every step of one of the Board's groups, Locked's or
-  // Done's; a step's page with what opened it as its event names it, a Board row, the web's card, a row of another step's
-  // page, the Graph's capsule of the selected step, a row of Activity, or the line the foot tells once; a step's History;
-  // the list a roadmap is attached to a step from; the roadmap a step opens, gone into through that step by a Board row's
-  // swipe or its page's foot; the chat with Coach about something, with the step whose page's foot it grows out of, none for
-  // the Board's or the Graph's; Coach's History; or what Coach read for one answer.
+  // A screen on the room's stack over the Board: All Roadmaps; a folder's page over it; every step of one of the Board's
+  // groups, Locked's or Done's; a step's page with what opened it as its event names it, a Board row, the web's card, a
+  // row of another step's page, the Graph's capsule of the selected step, a row of Activity, or the line the foot tells
+  // once; a step's History; the list a roadmap is attached to a step from; the roadmap a step opens, gone into through
+  // that step by a Board row's swipe or its page's foot; the chat with Coach about something, with the step whose page's
+  // foot it grows out of, none for the Board's or the Graph's; Coach's History; or what Coach read for one answer.
   enum Visit: Hashable {
     enum Door: String {
       case card, step, graph, activity, link, swipe, foot, band
     }
 
     case roadmaps
+    case folder(String)
     case group(BoardRead.Column.Name)
     case step(String, by: Door)
     case history(of: String)
@@ -67,7 +68,7 @@ final class RoadmapModel {
     // The step whose page, History or attach list the screen is.
     var step: String? {
       switch self {
-      case .roadmaps, .group, .roadmap, .coach, .coachHistory, .coachRead: nil
+      case .roadmaps, .folder, .group, .roadmap, .coach, .coachHistory, .coachRead: nil
       case .step(let step, _), .history(let step), .attach(let step): step
       }
     }
@@ -91,12 +92,20 @@ final class RoadmapModel {
       return self == asked
     }
 
+    // The person's roadmaps and folders, which stand over whatever roadmap is open.
+    var isList: Bool {
+      switch self {
+      case .roadmaps, .folder: true
+      case .group, .step, .history, .attach, .roadmap, .coach, .coachHistory, .coachRead: false
+      }
+    }
+
     // Whether the screen still has what it shows in the roadmap the room has open: a group's list a step in it, a step's
     // screens their step, and a roadmap gone into the step gone through, while it still leads into it. A chat keeps the
-    // person's words, whatever goes.
+    // person's words, whatever goes. A folder's page stands while the room holds its folder (`standing(of:)`).
     func stands(in open: OpenRoadmap) -> Bool {
       switch self {
-      case .roadmaps, .coach, .coachHistory, .coachRead: true
+      case .roadmaps, .folder, .coach, .coachHistory, .coachRead: true
       case .group(let group): open.groups.contains { $0.id == group }
       case .step(let step, _), .history(let step), .attach(let step): open.step(step) != nil
       case .roadmap(let roadmap, let step, _): open.step(step)?.opening.map { $0.leads && $0.tree.utf8.elementsEqual(roadmap.utf8) } == true
@@ -156,23 +165,30 @@ final class RoadmapModel {
       guard case .committed(let result) = self else { return nil }
       return result
     }
+
+    var refusal: RoadmapRefusal? {
+      guard case .refused(let refusal) = self else { return nil }
+      return refusal
+    }
   }
 
-  // Where a gesture on a roadmap is made, as its event names it: the title menu, Roadmap Details, All Roadmaps, or the room
-  // that holds no roadmap.
+  // Where a gesture on a roadmap or a folder is made, as its event names it: the title menu, Roadmap Details, All Roadmaps, a
+  // folder's page, the Move sheet, or the room that holds no roadmap.
   enum Place: String {
-    case menu, details, list, empty
+    case menu, details, list, folder, move, empty
   }
 
   // What the room's foot tells for six seconds, in place of what stands there: a change of the person's that met one made
-  // elsewhere, told once (F.10), a write refused at a limit that no control of the screen can say on itself, and a paste
-  // that read nothing.
+  // elsewhere, told once (F.10), a write refused at a limit that no control of the screen can say on itself, a paste that
+  // read nothing, and a rename that ended with its folder.
   enum Band: Equatable {
     case landed(Landed.Line)
     case refused(Limit)
     // Paste Steps found no text to read back on the clipboard, or the system was not allowed to hand it over.
     case noText
     case pasteRefused
+    // The folder being renamed was deleted by another device.
+    case folderGone
   }
 
   // What VoiceOver says of an act the room shows where it stands, with how many it has said, so the same words are said
@@ -200,6 +216,8 @@ final class RoadmapModel {
   static let lastOpen = "roadmapLastOpen"
   static let lastLens = "roadmapLastLens"
   static let bandLasts = Duration.seconds(6)
+  // How long a question whose folder is gone has to close before the room shows it gone.
+  static let questionCloses = Duration.milliseconds(50)
 
   let records: Records
   // Roadmap's runner, which holds no removal: a delete is released as it is written.
@@ -218,17 +236,19 @@ final class RoadmapModel {
   let graph: RoadmapGraph
   // What the Board measures of itself, where a launch asks for it.
   let boardFrames: BoardFrames
-  // A step that goes while its page or its History is open, deleted here or by another device, takes the stack back to the
-  // Board, or to the chat it was opened over, and so does a group's list left with no step, or the last roadmap going while
-  // All Roadmaps is open; a page that holds words of a step deleted elsewhere stays with them. The steps being written
-  // follow the copy, and New Step and Details go once what they stand over has gone, their words kept. Roadmap Details
-  // stays on what it last read where its guide holds the person's words, and else closes. A selected step that is gone is
-  // selected no longer. The Board's reading follows what the room shows.
+  // A step that goes while its page or its History is open, deleted here or by another device, takes the stack back to
+  // the Board, or to the chat it was opened over, a folder that goes its page alone, back to All Roadmaps, and so does a
+  // group's list left with no step, or the last roadmap going while All Roadmaps is open; a page that holds words of a
+  // step deleted elsewhere stays with them. The steps being written follow the copy, and New Step and Details go once
+  // what they stand over has gone, their words kept. Roadmap Details stays on what it last read where its guide holds the
+  // person's words, and else closes. A selected step that is gone is selected no longer. The Board's reading follows what
+  // the room shows.
   private(set) var phase = Phase.unread {
     didSet {
       for editor in openEditors { editor.follow() }
       if [creating, stepDetails].contains(where: { $0?.stands == false }) { putStepAway() }
       details?.follow()
+      folders.follow()
       if let share = root.share, share.room === self {
         if share.gone { root.share = nil } else { share.follow() }
       }
@@ -260,6 +280,9 @@ final class RoadmapModel {
       case .roadmap(let tree, let step, let door): wentIn(tree, through: step, by: door)
       case .attach, .coach, .coachHistory, .coachRead: return
       case .roadmaps: telemetry.event("roadmap_sheet", properties: ["step": "open"])
+      case .folder(let id):
+        guard let folder = folders.folder(id) else { return }
+        telemetry.event("roadmap_folder", properties: ["step": "open", "count": Self.bucket(folders.roadmaps(in: folder).count)])
       case .group(let group): telemetry.event("roadmap_board_group", properties: ["column": group.rawValue])
       case .step(let step, let door):
         guard case .open(let open) = phase, let row = open.step(step) else { return }
@@ -320,6 +343,8 @@ final class RoadmapModel {
   // What the root's room tells once of a change that met one made elsewhere, and keeps of what could not land
   // (`Landing/`).
   let landed = Landed()
+  // The person's folders, in the root's room: what names one, moves a roadmap and writes a guide (`Folders/`).
+  @ObservationIgnored private(set) lazy var folders = RoomFolders(in: self)
   // The room stands before the person, on screen in an app in the foreground with no sheet of the shell's over it: only
   // then is a line offered to the band, and is an answer of Coach's read.
   var faces = false {
@@ -355,7 +380,7 @@ final class RoadmapModel {
 
   // What a sheet or a cover the room raises over its screens is, by the room on the stack that raised it.
   enum Raised {
-    case newRoadmap, share, setAside, cover, aiAsk, review
+    case newRoadmap, moveRoadmap, folderGuide, share, setAside, cover, aiAsk, review
     case paste(RoadmapModel), step(RoadmapModel), kinds(RoadmapModel), details(RoadmapModel), exporter(RoadmapModel)
   }
 
@@ -513,13 +538,15 @@ final class RoadmapModel {
     !typing && (inSheet || !root.raisesSheet)
   }
 
-  // What the room raises over its screens: New Roadmap, Share, Set Aside, a shared roadmap's cover, the ask to turn Coach on,
-  // a review of Coach's, and of any room on the stack Paste Steps, New Step or a step's Details, their Kinds, Roadmap Details
-  // or the system's exporter.
+  // What the room raises over its screens: New Roadmap, a roadmap's Move, a folder's guide, Share, Set Aside, a shared
+  // roadmap's cover, the ask to turn Coach on, a review of Coach's, and of any room on the stack Paste Steps, New Step or
+  // a step's Details, their Kinds, Roadmap Details or the system's exporter.
   var raised: [Raised] {
     var raised: [Raised] = []
     if coach?.raisedAsk != nil { raised.append(.aiAsk) }
     if newRoadmap != nil { raised.append(.newRoadmap) }
+    if folders.moving != nil { raised.append(.moveRoadmap) }
+    if folders.guide != nil { raised.append(.folderGuide) }
     if share != nil { raised.append(.share) }
     if landed.listOpen { raised.append(.setAside) }
     if links?.cover != nil { raised.append(.cover) }
@@ -536,9 +563,9 @@ final class RoadmapModel {
 
   var raisesSheet: Bool { !raised.isEmpty }
 
-  // A guide is being written in Roadmap Details, or New Roadmap holds a name or a plan: words nothing but Save, Create or
-  // Discard lets go.
-  var holdsWords: Bool { newRoadmap?.holdsWords == true || rooms.contains { $0.details?.holdsWords == true } }
+  // A guide is being written in Roadmap Details or of a folder, or New Roadmap holds a name or a plan: words nothing but Save,
+  // Create or Discard lets go.
+  var holdsWords: Bool { newRoadmap?.holdsWords == true || folders.holdsWords || rooms.contains { $0.details?.holdsWords == true } }
 
   // The form holding them, which asks once everything the room raised is sent away.
   var formToAsk: OpenForm? {
@@ -546,15 +573,18 @@ final class RoadmapModel {
     return OpenForm(id: "roadmap", holdsWords: true) { [weak self] in self?.sendSheetsAway() }
   }
 
-  // A link followed (Roadmap on iOS §4): what the room raised goes as its own Cancel or Close sends it away, an ask to turn
-  // Coach on unanswered and a delete question with it. A guide or a New Roadmap holding the person's words asks before it lets
-  // them go and stays until they answer; New Step and a step's Details go with their words kept on the phone. The cover is the link's to
-  // close or keep.
+  // A link followed (Roadmap on iOS §4): what the room raised goes as its own Cancel or Close sends it away, an ask to
+  // turn Coach on unanswered, a delete question and the name asked of a folder with it. A guide or a New Roadmap holding
+  // the person's words asks before it lets them go and stays until they answer; New Step and a step's Details go with
+  // their words kept on the phone. The cover is the link's to close or keep.
   func sendSheetsAway() {
     for room in rooms { room.answer(delete: false) }
+    folders.naming = nil
     for sheet in raised {
       switch sheet {
       case .newRoadmap: newRoadmap?.sendAway()
+      case .moveRoadmap: folders.moving = nil
+      case .folderGuide: folders.closeGuide()
       case .share: share = nil
       case .setAside: landed.listOpen = false
       case .cover: break
@@ -647,7 +677,10 @@ final class RoadmapModel {
     if case .reader(let shared) = role { return try shared.read(into: self) }
     if case .inside(let tree, _) = role { return try readInside(tree) }
     let reading = sync.binding()
-    guard let list = try snapshot(RoadmapEntry.scope, RoadmapEntry.type) else { return }
+    // Both are asked for before either is waited on, so the two load side by side.
+    let entries = try snapshot(RoadmapEntry.scope, RoadmapEntry.type)
+    let filing = try snapshot(RoadmapFolder.scope, RoadmapFolder.type)
+    guard let list = entries, let filing else { return }
     let roots = try Repository<RoadmapEntry>.decode(list.records).count { $0.parent == nil }
     if roots != rootCount { rootCount = roots }
     var drawn: [ID<RoadmapEntry>: Drawn.Roadmap] = [:]
@@ -669,9 +702,17 @@ final class RoadmapModel {
       try RoadmapTree(id: id, listed: held.listed, scope: treeScopes.scope(of: id, in: held.tree), overlay: held.overlaid,
                       read: list.firstPullComplete && held.firstPullComplete, made: made[id.made] != nil)
     }
+    let filed = try Folders(reading: filing.records)
+    guard !folders.closeQuestion(reading: filed) else {
+      Task { [weak self, wait] in
+        guard (try? await wait(Self.questionCloses)) != nil else { return }
+        self?.observe()
+      }
+      return
+    }
     self.drawn = Drawn(listRead: list.firstPullComplete, roadmaps: drawn)
     treeScopes.keep(Set(drawn.keys))
-    account = RoadmapAccount(trees)
+    account = RoadmapAccount(trees, folders: filed)
     seat = reading
     // A roadmap whose tree holds no meta names nothing: one deleted elsewhere reads so while its delete reaches the phone
     // scope by scope, its tree ended before the list lets it go, and the copy read before keeps its names for Set Aside.
@@ -682,6 +723,7 @@ final class RoadmapModel {
     // no name of its steps on the phone.
     let gone = listed.filter { listed in !roadmaps.contains { $0.id.utf8.elementsEqual(listed.id.utf8) } }
     for roadmap in gone { _ = write(ClearLanding(tree: ID(RecordID(roadmap.id))), as: "clearLanding") }
+    if list.firstPullComplete { folders.settleTwins() }
     // What Coach shows of the roadmaps is read again once the room shows them, whichever it opens.
     defer { coach?.roadmapsRead(left: !gone.isEmpty) }
     if let arrival, roadmaps.contains(where: { $0.id.utf8.elementsEqual(arrival.tree.utf8) }) {
@@ -747,13 +789,24 @@ final class RoadmapModel {
     reading.read(shown, shown: view(of: shown), underChat: path.contains { $0.chat != nil })
   }
 
-  // The screens that stay as what they show is read again, or the roadmap closes: every one while each still has it, a step's
+  // The room holds folders and no roadmap, so All Roadmaps is its one way to them.
+  var listsFoldersAlone: Bool {
+    guard case .empty = phase else { return false }
+    return !folders.listed.isEmpty
+  }
+
+  // The screens that stay as what they show is read again, or the roadmap closes, a folder's page leaving alone as its folder
+  // goes, and standing on the elder where its folder is read as that: every one while each still has it, a step's
   // page that holds words of a step deleted elsewhere among them; else none, but for the chats with the screens under them
-  // and what still stands over the last of them.
+  // and what still stands over the last of them. A room with no roadmap keeps its lists while they lead to a folder.
   func standing(of path: [Visit]) -> [Visit] {
+    let path = path.compactMap { (visit: Visit) -> Visit? in
+      guard case .folder(let folder) = visit else { return visit }
+      return folders.folder(folder).map { .folder($0.id) }
+    }
     let written = editors.filter { $0.isGone && $0.tree == shown?.id }.map(\.step.description)
     let stands = { (visit: Visit) -> Bool in
-      guard let open = self.shown else { return visit.chat != nil }
+      guard let open = self.shown else { return visit.chat != nil || visit.isList && self.listsFoldersAlone }
       return visit.stands(in: open) || visit.step.map(written.contains) == true
     }
     guard !path.allSatisfy(stands) else { return path }
@@ -921,17 +974,17 @@ final class RoadmapModel {
     }
   }
 
-  // What the door tells of a write, whoever asked for it: a refusal by its kind, said in the band where it is a limit,
-  // and a commit that failed, which is reported and shows nothing, since the phone's copy stands as it was. A write a
-  // sign-in or a sign-out overtook is no failure: it wrote nothing, the engine tells its refused commit, and the room
-  // shows nothing of it.
+  // What the door tells of a write, whoever asked for it: a refusal by its kind, said in the band where it is a roadmap's
+  // limit, and a commit that failed, which is reported and shows nothing, since the phone's copy stands as it was. A
+  // write a sign-in or a sign-out overtook is no failure: it wrote nothing, the engine tells its refused commit, and the
+  // room shows nothing of it.
   func told<Result>(as name: String, _ run: () throws -> Written<Result>) -> Written<Result> {
     guard owns else { return .unchanged }
     do {
       let written = try run()
       if case .refused(let refusal) = written {
         telemetry.event("roadmap_write_refused", properties: ["write": name, "refusal": refusal.label])
-        if case .full = refusal { show(.refused(.full)) }
+        if case .full(let type, _, _) = refusal, type != RoadmapFolder.type { show(.refused(.full)) }
       }
       return written
     } catch is ReplicaChanged {
@@ -1052,9 +1105,10 @@ final class RoadmapModel {
     telemetry.event("roadmap_sheet", properties: ["step": "search"])
   }
 
-  // New Roadmap, on All Roadmaps and in the room that holds no roadmap, opens the one sheet that names it, on a new draft.
-  func nameRoadmap(from place: Place) {
-    newRoadmap = NewRoadmapDraft(in: self)
+  // New Roadmap, on All Roadmaps, on a folder's page and in the room that holds no roadmap, opens the one sheet that names it,
+  // on a new draft, whose roadmap is made in that folder.
+  func nameRoadmap(from place: Place, in folder: String? = nil) {
+    newRoadmap = NewRoadmapDraft(in: self, filing: folder)
     telemetry.event("roadmap_sheet", properties: ["step": "new", "door": place.rawValue])
   }
 
@@ -1120,6 +1174,7 @@ final class RoadmapModel {
   // again.
   func forgetAccount() {
     landed.forget()
+    folders.forgetAccount()
     _ = write(ForgetMade(), as: "forgetMade")
   }
 

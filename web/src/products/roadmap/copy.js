@@ -100,7 +100,7 @@ export const COMPOSER = {
   descriptionPlaceholder: t('roadmap.composer.descriptionPlaceholder'),
   kind: t('roadmap.composer.kind'),
   prerequisites: t('roadmap.composer.prerequisites'),
-  none: t('roadmap.composer.none'),
+  add: t('roadmap.composer.add'),
   create: t('roadmap.composer.create'),
 };
 export const PICKER = {
@@ -194,6 +194,13 @@ export function landingLine(line) {
 // A step's landing lines as the one quiet note under it, sentence after sentence.
 export function landingNote(lines) {
   return lines.map(landingLine).join(' ');
+}
+
+// What a step pointed at makes of the steps around it: what it needs first and what comes right after it.
+export const AROUND = { needed: t('roadmap.card.neededFirst'), after: t('roadmap.card.comesAfter') };
+
+export function stepsToGo({ toGo }) {
+  return t('roadmap.step.toGo', { count: toGo, shown: formatCount(toGo) });
 }
 
 export function lockedStatus({ toGo }) {
@@ -348,12 +355,10 @@ export function completeStepAction({ step }) {
   return t('roadmap.step.completeAction', { step });
 }
 
-export function placementPreview({ prerequisites, unmet }) {
-  if (prerequisites.length === 0) return { column: 'upNext', body: t('roadmap.composer.placementFree') };
-  if (unmet.length === 0) return { column: 'upNext', body: t('roadmap.composer.placementMet') };
-  if (unmet.length === 1) return { column: 'locked', body: t('roadmap.composer.placementUnmetOne', { step: unmet[0] }) };
-  if (unmet.length === 2) return { column: 'locked', body: t('roadmap.composer.placementUnmetTwo', { first: unmet[0], second: unmet[1] }) };
-  return { column: 'locked', body: t('roadmap.composer.placementUnmetMany', { first: unmet[0], count: unmet.length - 1, more: formatCount(unmet.length - 1) }) };
+// Where a new step lands: its column, and how many steps stand between it and Up next.
+export function newStepLanding({ column, toGo }) {
+  if (column !== 'locked') return t('roadmap.composer.landsUpNext');
+  return [t('roadmap.composer.landsLocked'), stepsToGo({ toGo })].join(' · ');
 }
 
 const NAMES = new Intl.ListFormat(FORMAT_LOCALE, { type: 'unit', style: 'short' });

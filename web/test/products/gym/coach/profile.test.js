@@ -20,7 +20,7 @@ test('the profile offers each seat catalog/3\'s tools, the workout proposal incl
   const anon = profile.of('anon');
   assert.deepEqual(bound.tools.map((tool) => tool.name), profile.catalog.offered('bound').map((ability) => ability.name));
   assert.deepEqual(bound.tools.map((tool) => tool.name).filter((name) => !anon.tools.some((tool) => tool.name === name)).sort(),
-    ['revoke_share', 'save_note', 'share_session']);
+    ['delete_note', 'edit_note', 'revoke_share', 'save_note', 'share_session']);
   for (const tool of bound.tools) assert.equal(tool.strict, profile.catalog.ability(tool.name).strict, tool.name);
   assert.deepEqual(bound.tools.filter((tool) => tool.strict).map((tool) => tool.name).sort(),
     ['create_exercise', 'create_routine', 'propose_routine_change', 'propose_routine_removal', 'propose_workout_change']);

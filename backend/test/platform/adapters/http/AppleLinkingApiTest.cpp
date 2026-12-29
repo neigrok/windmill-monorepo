@@ -193,21 +193,20 @@ TEST(apple_subject_taken_during_question_returns_409_for_both_answers) {
   }
 }
 
-TEST(apple_both_signedin_doors_attach_or_takeover_empty_accounts_and_refuse_data_accounts) {
-  for (const bool native : {false, true}) for (const bool bearer : {false, true}) for (const int state : {0, 1, 2, 3}) {
+TEST(apple_both_signedin_doors_attach_a_free_apple_id_and_refuse_one_that_opens_another_account) {
+  for (const bool native : {false, true}) for (const bool bearer : {false, true}) for (const int state : {0, 1, 2}) {
     HttpFixture f;
     const auto mine = f.user();
     f.session(mine, "s-mine");
     std::optional<User> other;
     if (state == 1) f.repo.bindIdentity(Provider::apple, f.identity().subject, mine.id, f.identity().email.value);
-    if (state >= 2) {
+    if (state == 2) {
       other = f.user("other@example.com");
       f.session(*other, "s-other");
       f.repo.bindIdentity(Provider::apple, f.identity().subject, other->id, f.identity().email.value);
-      if (state == 3) f.footprint.withData.insert(other->id.str());
     }
     const auto r = f.start(native, "s-mine", bearer);
-    if (state == 3) {
+    if (state == 2) {
       refusal(r, drogon::k409Conflict, "identity-taken", "that Apple ID already opens another account");
       CHECK(f.repo.findUserById(other->id));
       CHECK(f.repo.findSession(f.tokens.digestOf("s-other")));
@@ -218,10 +217,6 @@ TEST(apple_both_signedin_doors_attach_or_takeover_empty_accounts_and_refuse_data
       CHECK(body["attached"].asBool());
       CHECK_EQ(body["user"]["id"].asString(), mine.id.str());
       noCookie(r);
-      if (other) {
-        CHECK(!f.repo.findUserById(other->id));
-        CHECK(!f.repo.findSession(f.tokens.digestOf("s-other")));
-      }
     }
   }
 }

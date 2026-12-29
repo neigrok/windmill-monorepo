@@ -1,0 +1,110 @@
+use std::io;
+use std::net::SocketAddr;
+use std::num::NonZeroUsize;
+use std::sync::Arc;
+
+use actions::action::Workbench;
+use axum::Router;
+use axum::http::HeaderName;
+use service_process::environment::ListenAddress;
+use service_process::rate_limit::RateLimit;
+use service_web::cors::Cors;
+use service_web::public_layer::PublicLayer;
+use storage::database::Database;
+use sync_http::connections::Connections;
+use sync_http::head::AddressSource;
+use sync_server::threads::EngineThreads;
+use tokio::net::TcpListener;
+use tokio::signal::unix::{SignalKind, signal};
+use tokio_util::sync::CancellationToken;
+use vendors::resend::Resend;
+use vendors::system::System;
+
+use crate::app::App;
+use crate::errors::StartError;
+use crate::limits::SignInLimits;
+use crate::routes;
+use crate::settings::Settings;
+
+// The service, its database migrated and its listener bound.
+pub struct Service {
+    database: Database,
+    listener: TcpListener,
+    routes: Router,
+    engine: Arc<EngineThreads>,
+}
+
+impl Service {
+    // Where the edge names a request's client.
+    pub const CLIENT_ADDRESS: &str = "cf-connecting-ip";
+    pub const DATABASE_CONNECTIONS: u32 = 16;
+
+    pub async fn start(settings: Settings) -> Result<Self, StartError> {
+        // The library's connections come with an engine, which here has no work: a thread that sleeps.
+        let engine = Arc::new(EngineThreads::new(NonZeroUsize::MIN).map_err(StartError::Threads)?);
+        let addresses = AddressSource::Edge(HeaderName::from_static(Self::CLIENT_ADDRESS));
+
+        let database = Database::open(settings.database, Self::DATABASE_CONNECTIONS).await;
+        let database = database.map_err(StartError::Store)?;
+        database.migrate().await.map_err(StartError::Migrate)?;
+
+        let app = App {
+            workbench: Workbench {
+                database: database.clone(),
+                clock: Arc::new(System),
+                mint: Arc::new(System),
+            },
+            postman: Arc::new(Resend::new(settings.mail).map_err(StartError::Mail)?),
+            reviewer: settings.reviewer,
+            cookies: settings.cookies,
+            limits: SignInLimits::new(),
+            addresses: addresses.clone(),
+        };
+        let cors = Cors::new(settings.origins);
+        let layer = PublicLayer::new(App::NAME, cors, RateLimit::new(), addresses);
+        let routes = layer.wrap(routes::router(Arc::new(app)));
+
+        Ok(Self {
+            database,
+            listener: Self::bind(settings.address).await?,
+            routes,
+            engine,
+        })
+    }
+
+    async fn bind(address: ListenAddress) -> Result<TcpListener, StartError> {
+        let listener = TcpListener::bind(address.as_str()).await;
+        listener.map_err(|error| StartError::Bind { address, error })
+    }
+
+    // Starts and serves until SIGTERM or SIGINT; what is under way then has a few seconds.
+    pub async fn run(settings: Settings) -> Result<(), StartError> {
+        let mut terminate = signal(SignalKind::terminate()).map_err(StartError::Signals)?;
+        let mut interrupt = signal(SignalKind::interrupt()).map_err(StartError::Signals)?;
+        let stop = CancellationToken::new();
+        let signalled = stop.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = terminate.recv() => {}
+                _ = interrupt.recv() => {}
+            }
+            tracing::info!("the accounts service is asked to stop");
+            signalled.cancel();
+        });
+
+        let service = Self::start(settings).await?;
+        tracing::info!("the accounts service serves");
+        service.serve(stop).await;
+        tracing::info!("the accounts service stopped");
+        Ok(())
+    }
+
+    pub fn address(&self) -> Result<SocketAddr, io::Error> {
+        self.listener.local_addr()
+    }
+
+    pub async fn serve(self, stop: CancellationToken) {
+        Connections::new(self.engine).serve(self.listener, self.routes, stop).await;
+        self.database.close().await;
+    }
+}

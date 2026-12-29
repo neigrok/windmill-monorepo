@@ -15,12 +15,6 @@ const char* kCallColumns =
 const std::string kErasureOwed =
     "EXISTS (SELECT 1 FROM owed_service_calls WHERE kind = 'erase-account' AND target = $1)";
 
-// The account's release lock, held to the end of `txn`: every owing of its releases or its erasure takes it first, so each
-// reads what the one before it committed.
-void lockReleases(pqxx::work& txn, const UserId& account) {
-  txn.exec("SELECT pg_advisory_xact_lock(hashtext('release-fence'), hashtext($1))", pqxx::params{account.str()});
-}
-
 // A row a read or a claim returned, whose service and kind it named, so one this backend calls.
 OwedCall callFrom(const auto& row) {
   const std::optional<ProductService> service = parseProductService(row["service"].template as<std::string>());
@@ -90,8 +84,7 @@ void PgOwedCalls::oweEchoes(pqxx::work& txn, const UserId& account, bool on, Uni
 }
 
 void PgOwedCalls::oweErasure(pqxx::work& txn, const UserId& account) {
-  lockReleases(txn, account);
-  txn.exec("DELETE FROM owed_service_calls WHERE kind IN ('put-account', 'put-echoes', 'release-fence') AND target = $1",
+  txn.exec("DELETE FROM owed_service_calls WHERE kind IN ('put-account', 'put-echoes') AND target = $1",
            pqxx::params{account.str()});
   txn.exec("DELETE FROM owed_service_calls WHERE kind = 'plant-signup-fork' AND starts_with(target, $1)",
            pqxx::params{OwedCall::plantTargetPrefix(account)});
@@ -101,67 +94,8 @@ void PgOwedCalls::oweErasure(pqxx::work& txn, const UserId& account) {
            pqxx::params{account.str(), serviceNames_});
 }
 
-std::vector<OwedCall> PgOwedCalls::oweHeldReleases(const UserId& account, std::int64_t nowMs) {
-  PgLease lease{*pool_};
-  pqxx::work txn{*lease};
-  lockReleases(txn, account);
-  const FenceOrder order{txn.exec("SELECT nextval('roadmap_fence_orders')")[0][0].as<std::int64_t>()};
-
-  const pqxx::result rows = txn.exec(
-      "INSERT INTO owed_service_calls (service, kind, target, body, next_at_ms) "
-      "SELECT service, 'release-fence', $1, $2, $3::bigint FROM jsonb_array_elements_text($4::jsonb) AS service "
-      "WHERE NOT " + kErasureOwed +
-          " ON CONFLICT (service, kind, target) DO UPDATE SET body = excluded.body, next_at_ms = excluded.next_at_ms, "
-          "attempts = 0, last_outcome = '', version = owed_service_calls.version + 1 RETURNING " + kCallColumns,
-      pqxx::params{account.str(), OwedCall::fenceBody(order), nowMs + OwedCall::kFenceHoldMs, serviceNames_});
-  txn.commit();
-
-  std::vector<OwedCall> releases;
-  for (const auto& row : rows) releases.push_back(callFrom(row));
-  return releases;
-}
-
-std::vector<ProductService> PgOwedCalls::oweReleasesNow(const UserId& account, FenceOrder order) {
-  PgLease lease{*pool_};
-  pqxx::work txn{*lease};
-  lockReleases(txn, account);
-
-  const pqxx::result rows = txn.exec(
-      "INSERT INTO owed_service_calls (service, kind, target, body, next_at_ms) "
-      "SELECT service, 'release-fence', $1, $2, 0 FROM jsonb_array_elements_text($3::jsonb) AS service "
-      "WHERE NOT " + kErasureOwed +
-          " ON CONFLICT (service, kind, target) DO UPDATE SET body = excluded.body, next_at_ms = 0, attempts = 0, "
-          "last_outcome = '', version = owed_service_calls.version + 1 "
-          "WHERE (owed_service_calls.body::jsonb->>'order')::bigint <= (excluded.body::jsonb->>'order')::bigint "
-          "RETURNING " + kCallColumns,
-      pqxx::params{account.str(), OwedCall::fenceBody(order), serviceNames_});
-  txn.commit();
-
-  std::vector<ProductService> owed;
-  for (const auto& row : rows) owed.push_back(callFrom(row).service);
-  return owed;
-}
-
-bool PgOwedCalls::removeRelease(pqxx::work& txn, const UserId& account, std::int64_t id, std::int64_t version) {
-  lockReleases(txn, account);
-
-  const pqxx::result removed =
-      txn.exec("DELETE FROM owed_service_calls WHERE id = $1 AND version = $2 AND kind = 'release-fence'",
-               pqxx::params{id, version});
-  return removed.affected_rows() != 0;
-}
-
 bool PgOwedCalls::erasureOwed(pqxx::work& txn, const UserId& account) {
   return txn.exec("SELECT " + kErasureOwed, pqxx::params{account.str()})[0][0].as<bool>();
-}
-
-std::optional<OwedCall> PgOwedCalls::owedRelease(pqxx::work& txn, ProductService service, const UserId& account) {
-  const pqxx::result rows =
-      txn.exec("SELECT " + std::string(kCallColumns) +
-                   " FROM owed_service_calls WHERE service = $1 AND kind = 'release-fence' AND target = $2",
-               pqxx::params{productServiceName(service), account.str()});
-  if (rows.empty()) return std::nullopt;
-  return callFrom(rows[0]);
 }
 
 void PgOwedCalls::owePlant(pqxx::work& txn, const UserId& account, const std::string& source, std::int64_t nowMs) {
@@ -277,8 +211,6 @@ bool PgOwedCalls::remove(const OwedCall& call) {
 Acknowledgement PgOwedCalls::acknowledge(const OwedCall& call) {
   PgLease lease{*pool_};
   pqxx::work txn{*lease};
-  // The account's lock ahead of its rows, as every owing of its erasure takes them.
-  if (call.kind == CallKind::eraseAccount) lockReleases(txn, UserId{call.target});
   const std::vector<OwedCall> standing = lockEnding(txn, call);
   const bool moved = std::none_of(standing.begin(), standing.end(), [&call](const OwedCall& owed) {
     return owed.id == call.id && owed.version == call.version;
@@ -294,7 +226,6 @@ Acknowledgement PgOwedCalls::acknowledge(const OwedCall& call) {
       break;
     case CallKind::putAccount:
     case CallKind::plantSignupFork:
-    case CallKind::releaseFence:
     case CallKind::putEchoes:
       throw std::logic_error("a " + std::string(kindName(call.kind)) + " call ends nothing here, so no service's "
                              "acknowledgement of it waits for another's");

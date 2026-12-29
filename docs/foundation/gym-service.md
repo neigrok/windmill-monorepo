@@ -5,13 +5,13 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections, 
 
 ## §0 Status and scope
 
-**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§3). The service and the copy (§9) are built.
+**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§3). The service is built and serves.
 Until the switch gym runs inside the C++ backend on `main`. The work is the node `gym-server` of the Rust
 engine tree (`t_b367a955fc55bdce`) and those around it.
 
 **Scope:** `services/gym` is a Rust service that owns everything gym keeps on a server:
 - the scope `acct:<A>/gym` and its sync, through the sync-server library ([sync-server.md](sync-server.md));
-- the 24 tools an agent calls, behind the one address of [agents-gateway.md](agents-gateway.md);
+- the 26 tools an agent calls, behind the one address of [agents-gateway.md](agents-gateway.md);
 - the share links, and the history a shared log shows;
 - the closing of a workout nobody finished.
 
@@ -89,10 +89,9 @@ services/gym/
     binding/    registry, codec, rules and commands on the library's ports, projections
     actions/    one file an action: load, decide, persist
     storage/    PostgreSQL repositories, one for each table of the schema `gym`
-    mcp/        gym's 24 tools and their catalogue
+    mcp/        gym's 26 tools and their catalogue
     rest/       what the share routes answer
     server/     composition root, configuration, the share routes, one file each
-  tools/copy/   the move in (§9)
   tests/api/    one functional crate, laid out as the routes are
   migrations/
 packages/products/crates/gym/   records, values, rules, commands and reads. No I/O, no engine type
@@ -101,10 +100,11 @@ packages/products/crates/gym/   records, values, rules, commands and reads. No I
 `product_gym`, what gym is whoever runs it, stands apart from the service, because the phone's app is built from it as well
 ([android.md](android.md) D-4).
 
-Three crates of `packages/service` are shared and not written twice
+Four crates of `packages/service` are shared and not written twice
 ([ARCHITECTURE.md](../../packages/service/ARCHITECTURE.md) says what a product writes to be served):
-- **The service shell** (`service_shell`): credentials and their cache, revocation, the internal doors, CORS, settings, the
-  start and the stop.
+- **The service shell** (`service_shell`): credentials and their cache, revocation, the internal doors, settings, the start
+  and the stop.
+- **What stands before the routes** (`service_web`): CORS, the limit on an address, how a failure is told, and secrets.
 - **What any process has** (`service_process`): its variables, telemetry and the limit on an address.
 - **The MCP protocol** (`service_mcp`): messages, versions, wire form and gate. It asks a `Tools` trait for the
   catalogue and the calls.
@@ -351,41 +351,12 @@ snapshot link froze. Tokens are copied, so every link sent keeps working.
 
 ### §8.4 Internal doors
 
-Roadmap's, with their wires (roadmap-service.md §8.5): put an account, erase it, its footprint, the fence, and revoke a
-credential. An account's deletion completes only when every service has acknowledged it.
+Roadmap's, with their wires (roadmap-service.md §8.5): put an account, erase it, and revoke a credential. An account's deletion completes only when every service has acknowledged it.
 
 ## §9 The copy
 
-`tools/copy` fills a new database once, on the day of the switch, from what the C++ database holds restored on a scratch
-PostgreSQL, and a scratch C++ server over it. [tools/products-copy](../../tools/products-copy/README.md) runs it with
-roadmap's and journal's: its `pull.py` asks that server, and the Rust program `gym-copy` reads the answers from its stdin.
-It opens the database as the service's first start does, refusing one that was opened before, and does the rest in one
-transaction of it:
-1. **Read** each account's gym scope through that server's own sync address, with a session minted for it there. A
-   pull gives every row as the engine holds it, with its `seq`, `rc`, `ru` and stamps, and every spent id, so no typed
-   table is mapped a second time. The answers are the training log in the clear, so they go down a pipe, untouched, and are
-   in no file. By SQL the program reads what a pull does not say: the accounts' names, and the share links.
-2. **Prove** the pull: the rows sum to the digest the server told and still keeps, at the same `seq`. A pull hides a
-   row the engine never took, so the rows and the spent ids are also counted, type by type, in the C++ tables. The digest
-   covers no spent id, so each is held to its own row there: its type, id, `born`, life stamp and `seq`. A value the
-   engine never stamped is in no pull and stays behind: the report counts those by table and column.
-3. **Map** to this service's registry. Version 17 keeps every field of version 16 under the same rule, so gym drops
-   nothing and its digests stay as they were. A field it does not declare, or a value off its field's rule, stops the
-   copy, named by record and field and never by the value. So does a link, or a set a snapshot froze, that breaks a rule
-   of the service's own types.
-4. **Write** the records through the library's import (sync-server.md §9.6), ids kept, under a fresh epoch; it takes
-   an empty store alone. Then gym's own tables: workouts and sets projected from the rows just written, and the share
-   links from their C++ tables, so every link sent keeps working. The revoked and the expired come too, and open nothing,
-   as before. What a snapshot froze is kept as the C++ server reads it, where a pair of dumbbells moves its load twice.
-5. **Verify** what was written, read back: each head, row and spent id against the pull, each account and each link with
-   what it froze against the source, the library's digest audit and gym's audit of its own tables (§6.3). Then commit.
-
-Whatever does not hold stops the copy with nothing written.
-
-**Not copied:** receipts, since a call begun before the switch is not repeated after it.
-
-It runs as a CI workflow on the host. Its report names scopes, types, ids and rules, never a note, a name, a message or a
-link's token, and is encrypted to the ops key, since the repository's logs are public.
+`windmill_gym` is one of the three databases filled from the C++ server's on the day of the switch
+(roadmap-service.md §11). The tools that did it were deleted with the old tables; git keeps them at `07ded2ff8`.
 
 ## §12 The host
 

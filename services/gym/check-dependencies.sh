@@ -11,6 +11,7 @@ product_vectors
 service_mcp
 service_process
 service_shell
+service_web
 sync_core
 sync_server
 sync_postgres
@@ -44,16 +45,11 @@ server -> mcp
 server -> rest
 server -> service_process
 server -> service_shell
+server -> service_web
 server -> sync_core
 server -> sync_server
 server -> sync_postgres
-server -> sync_http
-copy -> product_gym
-copy -> gym_binding
-copy -> storage
-copy -> sync_core
-copy -> sync_server
-copy -> sync_postgres'
+server -> sync_http'
 
 # The source of each crate whose code runs on the storage the engine lends the product, one per line, read by the
 # library's own product rules: no `sync.*` table, no advisory lock, no engine module of
@@ -98,10 +94,10 @@ while IFS= read -r source; do
   perl "$PRODUCT_RULES" "$source" || broken=1
 done <<<"$PRODUCT_SOURCES"
 
-# Each comment in the crates and the tools is one line, none is a doc comment and none cites a section.
-rust_sources="$(find crates tools -name '*.rs' | sort)"
+# Each comment in the crates is one line, none is a doc comment and none cites a section.
+rust_sources="$(find crates -name '*.rs' | sort)"
 if [[ -z "$rust_sources" ]]; then
-  echo "check-dependencies.sh: the crates and the tools hold no .rs file, so no comment is checked" >&2
+  echo "check-dependencies.sh: the crates hold no .rs file, so no comment is checked" >&2
   exit 1
 fi
 xargs awk -v place='the service' -f "$COMMENT_RULES" <<<"$rust_sources" >&2 || broken=1

@@ -207,7 +207,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
                     "/roadmap/v1/sync/hello")
         others = ("/v1/trees", "/v1/gallery/more", "/t", "/gallery.html", "/roadmap", "/roadmap/", "/roadmap/v1", "/roadmap/mcp",
                   "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server",
-                  "/internal/accounts/a/footprint")
+                  "/internal/accounts/a")
         port = self.edge("0.0.0.0/0 ::/0")
         def answers(paths):
             return {(host, path): self.answer(port, host + ".localhost", "GET", path)
@@ -221,7 +221,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
         beside.update({("app", "/t"): absent, ("app", "/gallery.html"): (301, ""), ("app", "/roadmap"): landing,
                        ("app", "/roadmap/"): landing, ("app", "/roadmap/v1"): absent, ("app", "/roadmap/mcp"): absent,
                        ("app", "/.well-known/oauth-protected-resource"): absent,
-                       ("app", "/internal/accounts/a/footprint"): absent})
+                       ("app", "/internal/accounts/a"): absent})
         self.assertEqual(answers(others), beside)
 
     def test_gym_s_paths_reach_its_service_s_public_port_and_every_path_beside_them_stays_where_it_was(self):

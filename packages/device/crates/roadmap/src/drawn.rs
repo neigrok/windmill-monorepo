@@ -1,5 +1,6 @@
 use device_kit::draft::RecordWrite;
-use product_roadmap::ids::{FracKey, KindId, StepId, TreeId};
+use product_roadmap::folders::{Folder, FolderName};
+use product_roadmap::ids::{FolderId, FracKey, KindId, StepId, TreeId};
 use product_roadmap::records::{
     Branch, Edge, EdgeKey, Hue, Kind, Link, Mark, MarkStatus, Meta, Parent, Pointer, Step, Tree,
     Visibility,
@@ -73,6 +74,7 @@ pub struct DrawnRecord<'r> {
 
 impl<'r> DrawnRecord<'r> {
     pub const TREE: &'static str = "tree";
+    pub const FOLDER: &'static str = "folder";
     pub const META: &'static str = "meta";
     pub const STEP: &'static str = "node";
     pub const EDGE: &'static str = "edge";
@@ -161,8 +163,27 @@ impl<'r> DrawnRecord<'r> {
             type_name: DrawnRecord::TREE,
         })?;
         let parent = self.parent(DrawnRecord::TREE)?;
+        let folder = self.text(DrawnRecord::TREE, "folder")?.map(FolderId::new);
+        let folder = folder.transpose().map_err(|_| Unreadable::Field {
+            type_name: DrawnRecord::TREE,
+            field: "folder",
+        })?;
 
-        Ok(Tree::new(id, parent).with_born(self.born()).with_present(self.record.is_alive()))
+        Ok(Tree::new(id, parent)
+            .with_born(self.born())
+            .with_present(self.record.is_alive())
+            .with_folder(folder))
+    }
+
+    pub fn folder(&self) -> Result<Folder, Unreadable> {
+        let type_name = DrawnRecord::FOLDER;
+        let id = FolderId::new(&self.id(type_name)?).map_err(|_| Unreadable::Id { type_name })?;
+        let name = self.text(type_name, "name")?.unwrap_or_default();
+        let guide = self.text(type_name, "guide")?.unwrap_or_default();
+
+        Ok(Folder::new(id, self.born(), FolderName::new(name))
+            .with_present(self.record.is_alive())
+            .with_guide(guide.to_owned()))
     }
 
     pub fn meta(&self) -> Result<Meta, Unreadable> {

@@ -63,8 +63,9 @@ export const BACKGROUND = {
   glow:   '#F3F4E4',
 };
 
-// CHIP is the inline-styled pill (hover name, arrival chevron): dark on the light canvas, light on the night one.
-export const CHIP = { bg: '#2A231A', ink: '#F4EFE6' };
+// CHIP is the inline-styled pill of the arrival chevron: the ramp's darkest step on the light canvas, its lightest on the
+// night one, and the gold step that reads on each.
+export const CHIP = { bg: '#211B13', ink: '#F9F5EB', arrow: '#D9B04C' };
 
 const NIGHT_NODE_COLORS = {
   terracotta: { base: '#D98B5F', ring: '#E2A887', soft: '#30221B', glow: 'rgba(221,151,111,0.50)' },
@@ -90,7 +91,7 @@ const NIGHT_SCENE = {
   BARK: '#6E5D49',
   BARK_CREAM: '#D9C7A6',
   NODE_COLORS: NIGHT_NODE_COLORS,
-  CHIP: { bg: '#F2F0EB', ink: '#0B0B0C' },
+  CHIP: { bg: '#F2F0EB', ink: '#0B0B0C', arrow: '#A17822' },
 };
 
 export function sceneTheme(isDark) {

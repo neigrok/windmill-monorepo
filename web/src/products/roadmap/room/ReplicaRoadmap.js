@@ -9,7 +9,7 @@ import { Reader, Views } from '../../../platform/domain-kit/reading.js';
 import { FixedZone, Instant, Moment } from '../../../platform/domain-kit/time.js';
 import { RoadmapAccount } from '../domain/account.js';
 import { LegendRead } from '../domain/reads.js';
-import { readRoadmap, roadmapIsRead } from '../domain/roadmaps.js';
+import { readFolders, readRoadmap, roadmapIsRead } from '../domain/roadmaps.js';
 import { RoadmapScopes } from '../domain/roadmapRules.js';
 import { StepLink, StepNote, Subtask } from '../domain/workspace.js';
 import { Opening, TreePlace } from '../model/Opening.js';
@@ -97,20 +97,24 @@ function openingOf(opening, { title, home, namesake }, told) {
 // The roadmaps the replica holds, as the domain's account reads them, and each in the room's shapes, the open one first
 // among them. `held` is every roadmap of the account's list and every other roadmap the room reads (the open one, and the
 // roadmaps above it); `listRead` says the device has read the account's list, so a roadmap missing from it is someone
-// else's. The account is read on first asking, so a reading still waiting on the open roadmap's pull reads no roadmap.
+// else's; `folders` are the folder records the account's list holds. The account is read on first
+// asking, so a reading still waiting on the open roadmap's pull reads no roadmap.
 export class ReplicaRoadmap {
   #account = null;
   #names = null;
 
-  constructor(registry, treeId, held, { listRead = true } = {}) {
+  constructor(registry, treeId, held, { listRead = true, folders = [] } = {}) {
     this.registry = registry;
     this.treeId = treeId;
     this.held = new Map(held.map((roadmap) => [roadmap.id, roadmap]));
     this.listRead = listRead;
+    this.folders = folders;
     Object.freeze(this);
   }
 
-  get account() { return (this.#account ??= new RoadmapAccount([...this.held.values()].map((roadmap) => roadmap.tree(this.registry)))); }
+  get account() {
+    return (this.#account ??= new RoadmapAccount([...this.held.values()].map((roadmap) => roadmap.tree(this.registry)), { folders: readFolders(this.folders) }));
+  }
 
   get open() { return this.held.get(this.treeId); }
 
@@ -214,9 +218,17 @@ export class ReplicaRoadmap {
 
   get workspace() { return this.open.workspace(this.registry); }
 
-  // The guides above the open roadmap and its own, farthest first, in the shape the guide's read answers.
+  // The guides read over the open roadmap: its folder's, `{ folder, title, text }`, then those of the roadmaps above it and
+  // its own, farthest first, in the shape the guide's read answers.
   get guides() {
-    return { guides: this.account.guides(this.treeId).map((guide) => ({ treeId: guide.tree, title: guide.title, text: guide.text })) };
+    return { guides: this.account.guides(this.treeId).map(({ title, text, ...from }) => ('folder' in from
+      ? { folder: from.folder, title, text } : { treeId: from.tree, title, text })) };
+  }
+
+  // Where the person's own open roadmap is filed among their folders, as its Move to folder reads it: the folder it is in,
+  // null for none, and every folder by name.
+  get filed() {
+    return { folder: this.account.folderOf(this.treeId)?.id ?? null, folders: this.account.folders.listed().map(({ id, name }) => ({ id, name })) };
   }
 
   // One of the person's roadmaps that stand, a root or a subtree, as a card names it: null for any other.
@@ -234,28 +246,51 @@ export class ReplicaRoadmap {
       id, title: title ?? '', parent, depth, done: counts?.done, total: counts?.total, loops }));
   }
 
-  // What the death of the roadmap `id` takes from the person's other roadmaps, as a delete's question counts it
-  // (`RoadmapAccount.openersOf`): each roadmap whose steps open `id` or a roadmap under it, in the order the picker lists
-  // the person's roadmaps in, and a hidden one last, with no title, as it is counted and never named; how many of its
-  // steps go; and whether one of them opens a roadmap under `id` rather than `id` itself. Null until the device has read
-  // the person's list and every roadmap of theirs that is alive, subtrees and hidden ones included: a step that opens `id`
-  // may stand in any of them, and a count from fewer would say less than the server takes.
-  openersOf(id) {
+  // What the death of the roadmap `id` takes from the person's other roadmaps, or of a folder's all at once, as a delete's
+  // question counts it (`RoadmapAccount.openersOf`): each roadmap whose steps open one of them or a roadmap under it, in
+  // the order the picker lists the person's roadmaps in, and a hidden one last, with no title, as it is counted and never
+  // named; how many of its steps go; and whether one of them opens a roadmap under those named rather than one of them.
+  // Null until the device has read the person's list and every roadmap of theirs that is alive, subtrees and hidden ones
+  // included: a step that opens one may stand in any of them, and a count from fewer would say less than the server takes.
+  openersOf(...ids) {
     if (!this.listRead || [...this.account.trees.values()].some((tree) => tree.own && tree.present && tree.read !== 'loaded')) return null;
-    const order = this.account.openable(id).map((row) => row.id);
+    const order = this.account.openable(ids[0]).map((row) => row.id);
     const at = (tree) => (order.includes(tree) ? order.indexOf(tree) : order.length);
-    return this.account.openersOf(id).sort((a, b) => at(a.tree) - at(b.tree)).map(({ tree, steps }) => {
+    return this.account.openersOf(...ids).sort((a, b) => at(a.tree) - at(b.tree)).map(({ tree, steps }) => {
       const { standing, title } = this.account.locate(tree);
       const pointers = this.account.trees.get(tree).pointers;
       return { treeId: tree, title: standing === 'standing' ? title ?? '' : null, steps: steps.length,
-        subtrees: steps.some((step) => pointers.get(step)?.opens !== id) };
+        subtrees: steps.some((step) => !ids.includes(pointers.get(step)?.opens)) };
     });
   }
 
-  // The person's roadmaps as the switcher lists them, in the domain's order, each in the hue most of its steps wear.
-  // `place` says where they live: `account` for a replica bound to an account, else this device.
+  // How many roadmaps stand under the root `id`, at any depth.
+  subtreesUnder(id) {
+    return [...this.account.trees.keys()].map((tree) => this.account.locate(tree))
+      .filter(({ standing, place }) => standing === 'standing' && place.root === id && place.parent !== null).length;
+  }
+
+  // The one thing to do next on the person's roadmaps (`RoadmapAccount.nextUp`), unread until the device has read their list.
+  nextUp() {
+    return this.listRead ? this.account.nextUp() : { kind: 'unread' };
+  }
+
+  // The person's roadmaps as the switcher lists them, in the domain's order, each in the hue most of its steps wear and
+  // saying the folder it is in, `{ id, name }`, null for none. `place` says where they live: `account` for a replica bound
+  // to an account, else this device.
   list(place) {
-    return this.account.list().map(({ id, title, counts, updatedAt, hue }) => ({ id, title: title ?? '', done: counts?.done, total: counts?.total,
-      updatedAt, ...(hue === null ? {} : { dominantKind: hue }), ...(place === 'account' ? { origin: 'server' } : { origin: 'device', claimed: false }) }));
+    return this.account.list().map(({ id, title, counts, updatedAt, hue }) => {
+      const folder = this.account.folderOf(id);
+      return { id, title: title ?? '', done: counts?.done, total: counts?.total, updatedAt, folder: folder && { id: folder.id, name: folder.name },
+        ...(hue === null ? {} : { dominantKind: hue }), ...(place === 'account' ? { origin: 'server' } : { origin: 'device', claimed: false }) };
+    });
+  }
+
+  // The same roadmaps as the list groups them: `folders`, each `{ id, name, guide, roadmaps }` by name, an empty one among
+  // them, and `loose`, those in no folder; every row as `list` gives it, in its order.
+  groupedList(place) {
+    const rows = this.list(place);
+    const folders = this.account.folders.listed().map(({ id, name, guide }) => ({ id, name, guide, roadmaps: rows.filter(({ folder }) => folder?.id === id) }));
+    return { folders, loose: rows.filter(({ folder }) => folder === null) };
   }
 }

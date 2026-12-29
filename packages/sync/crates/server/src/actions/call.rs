@@ -80,10 +80,6 @@ where
                     let internal = IntentResult::Refused(Refusal::new(RefusalCode::Internal));
                     return Ok(Admitted::Answered(internal));
                 }
-                Err(error @ AdmitError::Fenced) => {
-                    tracing::info!(tool, k, "a call is refused for now: its account is fenced");
-                    return Err(CallError::new(error));
-                }
                 Err(error) => return Err(CallError::new(error)),
             };
             request = match &admitted {
@@ -114,7 +110,7 @@ where
         let finished = async {
             let mut transaction = match self.write(request.key().account()).await {
                 Ok(transaction) => transaction,
-                Err(closed @ (OpenError::Fenced | OpenError::Erased)) => {
+                Err(closed @ OpenError::Erased) => {
                     tracing::info!(tool, %closed, "a call's result is not written");
                     return Ok(());
                 }

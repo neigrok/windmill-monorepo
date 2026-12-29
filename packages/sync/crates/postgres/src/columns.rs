@@ -9,7 +9,7 @@ use sync_core::id::{AccountId, AccountName, RecordId, ReplicaId, ScopeKey, TypeI
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::number::Number;
-use sync_core::seq::{FenceOrder, IntentNumber, NameOrder, Seq, Serial};
+use sync_core::seq::{IntentNumber, NameOrder, Seq, Serial};
 use sync_server::ports::store::{AccountState, Epoch};
 
 use crate::errors::{ColumnError, NamedBy};
@@ -48,11 +48,6 @@ impl Column {
     pub fn name_order(self, value: i64) -> Result<NameOrder, ColumnError> {
         let order = u64::try_from(value).ok().and_then(NameOrder::new);
         order.ok_or_else(|| self.unexpected(value.to_string(), "a name order"))
-    }
-
-    pub fn fence_order(self, value: i64) -> Result<FenceOrder, ColumnError> {
-        let order = u64::try_from(value).ok().and_then(FenceOrder::new);
-        order.ok_or_else(|| self.unexpected(value.to_string(), "a fence order"))
     }
 
     pub fn intent_number(self, value: i64) -> Result<IntentNumber, ColumnError> {
@@ -178,9 +173,8 @@ impl Column {
     pub fn account_state(self, value: &str) -> Result<AccountState, ColumnError> {
         match value {
             "open" => Ok(AccountState::Open),
-            "fenced" => Ok(AccountState::Fenced),
             "erased" => Ok(AccountState::Erased),
-            found => Err(self.unexpected(found.to_string(), "open, fenced or erased")),
+            found => Err(self.unexpected(found.to_string(), "open or erased")),
         }
     }
 

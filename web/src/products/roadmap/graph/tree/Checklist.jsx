@@ -72,7 +72,7 @@ export function Checklist({ items, hue, autoStartAdd = false, onToggle, onEdit, 
               onClick={editing ? undefined : () => scheduleToggle(item.id)}
             >
               <span className={`st-check-box ${item.done ? 'st-check-box--done' : ''}`}>
-                {item.done && <Icon name="check" size={12} color="#fff" />}
+                {item.done && <Icon name="check" size={12} color="var(--text-on-accent)" />}
               </span>
               {editing ? (
                 <input

@@ -42,7 +42,6 @@
   "shell.closeAccount.twice": "Nutup akun nggak bikin Windmill One berhenti. {first} dan {second} bakal terus nagih sampai kamu berhenti langganan di dua-duanya.",
   "shell.closeAccount.unknown": "Nutup akun nggak bikin langgananmu berhenti. Kalau kamu punya Windmill One, berhenti langganannya lewat {store}.",
   "shell.common.checking": "Lagi dicek…",
-  "shell.common.retry": "Coba lagi",
   "shell.common.revoke": "Cabut",
   "shell.common.revoking": "Lagi dicabut…",
   "shell.connect.copied": "Udah disalin",

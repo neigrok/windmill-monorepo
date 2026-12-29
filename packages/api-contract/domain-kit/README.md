@@ -147,7 +147,7 @@ f, scope?}]`, `scope` naming a scope other than the plan's), then applies each o
 | `{op: "insert", t, id, f, below, checked?}` | `insert(valid, below:)` |
 | `{op: "update", t, id, f, fields?, base?, guarded?, checked?}` | `update(valid, fields:, from:, guarded:)`; `base` is the base entity's `f` |
 | `{op: "revive", t, id, f?, fields, base?, guarded?, checked?}` | `revive(valid, fields:, from:, guarded:)` |
-| `{op: "remove", t, id}` | `remove(id)` |
+| `{op: "remove", t, id, held?}` | `remove(id)`, or `remove(id, held:)` when `held` is given |
 | `{op: "move", t, id, below}` | `move(id, below:)` |
 | `{op: "guardRead", t, id, fields}` | `guardRead(id, fields:)` |
 | `{op: "device", key, value, reversible?}` | `device(key, value, {reversible})` |

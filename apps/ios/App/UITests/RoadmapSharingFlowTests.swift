@@ -317,6 +317,7 @@ import XCTest
     app.buttons["All Roadmaps…"].tap()
     XCTAssertTrue(app.buttons["roadmap-list-new"].waitForHittable())
     app.buttons["roadmap-list-new"].tap()
+    app.buttons["roadmap-list-new-roadmap"].tap()
     XCTAssertTrue(app.buttons["roadmap-new-file"].waitForExistence(timeout: 10))
     app.buttons["roadmap-new-file"].tap()
     XCTAssertTrue(app.staticTexts["Pasted plan"].waitForExistence(timeout: 10))

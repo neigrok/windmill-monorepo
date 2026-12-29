@@ -35,7 +35,7 @@ struct Platform {
   Platform(AuthRepository& sessions, McpKeyRepository& keys, OAuthRepository& oauth,
            const McpResource& resource = mcpResource())
       : mcp(resource),
-        auth(std::make_shared<AuthService>(sessions, email, tokens, clock, footprint,
+        auth(std::make_shared<AuthService>(sessions, email, tokens, clock,
                                            "https://windmill.works")),
         authorization(oauth, tokens, clock, mcp),
         mcpKeys(keys, tokens, clock, mcp),
@@ -47,7 +47,6 @@ struct Platform {
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
-  FakeAccountFootprint footprint;
   FakeEntitlementCopy entitlementCopy;
   FakeAiConsent consent;
   AiPasses passes{"nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A", "test-rfc8032", "development", R"({"gym.coach":1})"};

@@ -1,6 +1,8 @@
 pub mod create_exercise;
 pub mod create_routine;
+pub mod delete_note;
 pub mod discard_session;
+pub mod edit_note;
 pub mod finish_session;
 pub mod get_last_times;
 pub mod get_session;

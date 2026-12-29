@@ -3,13 +3,9 @@
   "shell.chrome.homeMark": "Windmill, início",
   "shell.chrome.rooms": "Partes do Windmill",
   "shell.chrome.roomActions": "Mais ações",
-  "shell.home.notOpen": "ainda não abriu",
-  "shell.home.preOpenBody": "{tagline}. Aqui ainda não abriu, e a página conta em que pé tá.",
-  "shell.home.readAbout": "Saber mais →",
-  "shell.home.statusBoth": "{open} {openCount, plural, one {já abriu} many {já abriram} other {já abriram}}; {preOpen} {preOpenCount, plural, one {chega quando abrir} many {chegam quando abrirem} other {chegam quando abrirem}}.",
-  "shell.home.statusOpen": "{products} {count, plural, one {já abriu} many {já abriram} other {já abriram}}.",
-  "shell.home.statusPreOpen": "{products} {count, plural, one {chega quando abrir} many {chegam quando abrirem} other {chegam quando abrirem}}.",
   "shell.install.copy": "O Windmill pode ficar na sua tela de início, e abre até sem internet.",
   "shell.install.install": "Instalar",
-  "shell.install.notNow": "Agora não"
+  "shell.install.notNow": "Agora não",
+  "shell.home.date": "{weekday}, {day} de {month}",
+  "shell.common.retry": "Tentar de novo"
 }

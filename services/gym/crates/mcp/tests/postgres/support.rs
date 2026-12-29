@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use actions::errors::{NoLogTurn, WriteFailure};
@@ -117,7 +117,15 @@ impl<'c> AgentGym<'c> {
 
         let pool = PgPoolOptions::new().max_connections(1);
         let registry = Arc::clone(binding.registry());
-        let store = Arc::new(PgStore::new(options.clone(), pool, registry));
+        let store = Arc::new(PgStore::new(options.clone(), pool, Arc::clone(&registry)));
+
+        let alive = |name: &str| {
+            let of_type = records.iter().filter(|record| record["t"] == name);
+            of_type.filter(|record| record["life"][0] == "alive").count()
+        };
+        let capped = registry.types().iter().filter(|declared| declared.cap().is_some());
+        let counters: BTreeMap<&str, usize> =
+            capped.map(|declared| (declared.name(), alive(declared.name()))).collect();
 
         let seqs = records.iter().filter_map(|record| record["seq"].as_u64());
         let state = json!({
@@ -126,7 +134,7 @@ impl<'c> AgentGym<'c> {
             "accounts": {"john": {"name": "John Doe"}},
             "scopes": {"acct:john/gym": {
                 "kind": "product", "owner": "john", "state": "alive", "seq": seqs.max().unwrap_or_default(),
-                "counters": {}, "digest": "0".repeat(64),
+                "counters": counters, "digest": "0".repeat(64),
             }},
             "rows": {"acct:john/gym": records},
         });

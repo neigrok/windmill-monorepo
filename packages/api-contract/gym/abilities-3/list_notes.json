@@ -39,17 +39,19 @@
         "notes": [
           {
             "body": "Keep the bar path straight 👍 — no q̇ wobble, café first.",
+            "id": "noteAAAAAAAAAAA1",
             "position": 0,
             "title": "Café q̇ 🏋️‍♀️"
           },
           {
             "body": "Blunt.",
+            "id": "noteBBBBBBBBBBB1",
             "position": 1,
             "title": "How I want to be talked to"
           }
         ]
       },
-      "sha256": "d97d8ab7dc2fd6631517a5bdf86f60d62beb5a823bf42c79106cf00a286e344c",
+      "sha256": "e4e9d24f288ddc3e5bbe0417815a8d5f08270b6c8cd5f97379b26b557d0b946f",
       "writes": []
     }
   },
@@ -74,22 +76,25 @@
         "notes": [
           {
             "body": "Second on a0.",
+            "id": "noteAAAAAAAAAAA0",
             "position": 0,
             "title": "Also"
           },
           {
             "body": "Keep the bar path straight 👍 — no q̇ wobble, café first.",
+            "id": "noteAAAAAAAAAAA1",
             "position": 1,
             "title": "Café q̇ 🏋️‍♀️"
           },
           {
             "body": "Blunt.",
+            "id": "noteBBBBBBBBBBB1",
             "position": 2,
             "title": "How I want to be talked to"
           }
         ]
       },
-      "sha256": "95aac31944c53c4e47853641476a812914a8312bb2a0293add61db0ec0bfc10e",
+      "sha256": "d1fa374d69e3fd873f2ea9704ce7573d092f7c00b296988b5ea64498db9d6347",
       "writes": []
     }
   }

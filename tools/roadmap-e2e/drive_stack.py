@@ -26,7 +26,7 @@ from room_stack import RoomStack, ScriptFailed  # noqa: E402
 
 # Every account a case begins with holds Windmill One, as the Coach suite's does, so the room's Coach answers each alike:
 # the server's owner list names them all when it starts, so a stack has this many and no more. The Roadmap room's suites take
-# 17, the sharing suite's owner and reader and the 15 their cases begin with, and RoomsIntegrationFlowTests one a case.
+# 18, the sharing suite's owner and reader and the 16 their cases begin with, and RoomsIntegrationFlowTests one a case.
 POOL = 80
 SIGN_IN_WAIT = 30
 EVENTS_QUIET = 4
@@ -201,7 +201,7 @@ class DriveStack(RoomStack):
         case = self.cases[name]
         answer = self.run_browser(case.accounts[int(body.get("account", 0))][1], body["command"], body.get("arguments", {}),
                                   case.folder / "browser.log")
-        case.ids.update(filter(None, [answer.get("tree"), *answer.get("steps", {}).values()]))
+        case.ids.update(filter(None, [answer.get("tree"), answer.get("folder"), *answer.get("steps", {}).values()]))
         return answer
 
     # Coach's conversations seeded for an account as the Coach suite's are, or read back once the phone has applied the

@@ -338,14 +338,11 @@ long fork on an engine of two workers holds the one fork place, so a second acco
 one turn, so his own pushes wait it out, while another account's pushes go on beside it, each in under a quarter of
 the fork's time; the second account asks once a push of the forker's stalls on his held turn.
 `tests/api/internal` drives each internal door's happy path against a fake C++ resolve door: a put, a rename and a
-late older put that leaves the newer name, two links' fences that refuse the account's push, a late POST refused
-`409` and a late DELETE that lifts nothing, until the last link's release lets it land,
-the footprint from an account's first roadmap to its erasure and of an account holding a request alone, an erasure
-twice that closes the account's live socket and leaves every table the catalog lists in `sync` and `roadmap`, read
-by primary key, holding the other account's rows and the erasure's mark alone, then a fork's death that leaves no
-refresh of the erased source; two erasures holding the ceiling's two places, the first held at its mark and running
-on without its caller, the second waiting its turn, so a third account's is busy while a footprint is answered;
-and a revocation that closes a live socket before its `204` and has
+late older put that leaves the newer name, an erasure twice that closes the account's live socket and leaves every
+table the catalog lists in `sync` and `roadmap`, read by primary key, holding the other account's rows and the
+erasure's mark alone, then a fork's death that leaves no refresh of the erased source; two erasures holding the
+ceiling's two places, the first held at its mark and running on without its caller, the second waiting its turn, so a
+third account's is busy while a hello is answered; and a revocation that closes a live socket before its `204` and has
 the token resolved again after it.
 
 ## What is to come
@@ -361,8 +358,7 @@ In the order of the design: the sign-up fork doors.
 | `actions` | `product_roadmap`, `binding`, `sync_core`, `sync_server` |
 | `mcp` | `product_roadmap`, `actions`, `service_mcp` |
 | `rest` | `product_roadmap` |
-| `server` | every crate above, `product_roadmap`, `service_process`, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
-| `tools/copy` | `product_roadmap`, `binding`, `storage`, `sync_core`, `sync_server`, `sync_postgres` |
+| `server` | every crate above, `product_roadmap`, `service_process`, `service_shell`, `service_web`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
 
 `check-dependencies.sh` reads `cargo metadata` and fails, naming it, at each normal or build dependency between the
 service's crates, the products' rules, the shared service package's and the sync-server library's that is not in the table.

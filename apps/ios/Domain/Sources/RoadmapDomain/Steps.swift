@@ -523,7 +523,7 @@ public struct DeleteStep: ActAction {
   public func load(_ read: ActReader) throws -> Loaded {
     let drawn = try read.inScope(tree.tree) { (scope: Reader) throws -> RoadmapStep? in try scope.repository(RoadmapStep.self).find(step, in: .drawn) }
     return try read.inScope(RoadmapEntry.scope) { (account: Reader) throws -> Loaded in
-      let subtrees = try drawn?.branch.map { try $0.withSubtrees(in: account) } ?? []
+      let subtrees = try account.withSubtrees(drawn?.branch.map { [$0] } ?? [])
       let kept = try subtrees.flatMap { [StepDrafts.key(of: $0), ChatDrafts.key(of: $0)] + (try ChatDrafts(of: $0, in: account).pictures) }
       let under = try kept.filter { try account.device($0) != nil }
       return Loaded(step: drawn, drafts: try StepDrafts(of: tree, in: account), under: under)

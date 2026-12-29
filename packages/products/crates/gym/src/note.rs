@@ -75,6 +75,15 @@ impl Note {
         self.title == other.title && self.body == other.body
     }
 
+    // As an edit leaves it: what the edit does not say stays, and so does its place.
+    pub fn edited(&self, title: Option<&Name>, body: Option<&Words>) -> Note {
+        Note {
+            title: title.unwrap_or(&self.title).clone(),
+            body: body.unwrap_or(&self.body).clone(),
+            ..self.clone()
+        }
+    }
+
     pub fn with_updated_at(self, updated_at: EpochMillis) -> Note {
         Note {
             updated_at: Some(updated_at),

@@ -1,10 +1,11 @@
 import { COLUMN_OF_STATE, domainReading, readEffects } from '../model/domainReads.js';
 import { DEFAULT_NODE_COLOR } from '../theme.js';
-import { COLUMN_TITLES, COMPOSER, PICKER, STEP_DETAIL, afterStep, placementPreview } from '../copy.js';
+import { COLUMN_TITLES, COMPOSER, PICKER, STEP_DETAIL, afterStep } from '../copy.js';
 
 const DEFAULT_DRAFT_COLOR = 'sky';
 const PAGE_SIZE = 20;
 const PICKER_COLUMNS = ['done', 'upNext', 'locked'];
+const DRAFT_COLUMNS = ['locked', 'upNext', 'done'];
 
 export class StepDraft {
   constructor({ id = crypto.randomUUID(), name = '', description = '', color = DEFAULT_DRAFT_COLOR, prerequisites = [] } = {}) {
@@ -34,15 +35,22 @@ export class StepDraft {
     return new StepDraft({ ...this, prerequisites });
   }
 
-  // Where the draft lands, as the domain reads it (`EffectsRead.lands`): its group once written, and the steps it
-  // requires that are not done, which the line names.
+  // Where the draft lands, as the domain reads it (`EffectsRead.lands`): its group once written, and how many steps stand
+  // between it and Up next, those it requires that are not done and all they wait for, as a Locked step counts them.
   placement(tree, completed) {
     const draft = this.reconcile(tree);
     const opens = tree.nodesById.has(draft.id) ? tree.childrenOf(draft.id).map((step) => step.id) : [];
     const { column, unmet } = readEffects(tree, [draft.id], { completed }, { links: { requires: draft.prerequisites, opens } }).lands;
-    const labels = unmet.map((id) => tree.nodesById.get(id)).map((step) => step.label?.trim() ? step.label : STEP_DETAIL.unnamed);
-    const preview = placementPreview({ prerequisites: draft.prerequisites, unmet: labels });
-    return { column, body: column === 'done' ? null : preview.body };
+    const { graph } = domainReading(tree, { completed });
+    const waits = new Set(unmet.flatMap((id) => [id, ...graph.owed(id)]));
+    return { column, toGo: waits.size };
+  }
+
+  // The steps the draft requires, what is left to do first: Locked, Up next, then Done, each in the order it was chosen.
+  prerequisiteRows(tree, completed) {
+    if (this.prerequisites.length === 0) return [];
+    const { selected } = new PrerequisiteChoices(tree, completed, { selected: this.prerequisites });
+    return DRAFT_COLUMNS.flatMap((column) => selected.filter((row) => row.column === column));
   }
 
   toCreateRequest(tree) {

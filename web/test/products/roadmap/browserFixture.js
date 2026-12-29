@@ -19,14 +19,20 @@ export const roomPage = '<body style="container: st-room / inline-size">';
 export const beacon = `
 export const SESSION_KEY_STORAGE = 'windmill:beacon:key';
 export const DEV_OPT_IN_STORAGE = 'windmill:beacon:dev';
-export function track(name, props) { (window.events ??= []).push({ name, props }); }
+export function track(name, props) { (window.events ??= []).push({ name, props: props && JSON.parse(JSON.stringify(props)) }); }
 export function reportError(error) { (window.reportedErrors ??= []).push(String(error)); }
 export function routeFamily(route) { return route; }
 `;
 
+// New step's picker, by Add behind the line that says where the step lands.
+export async function openPicker(page) {
+  if (await page.locator('.st-board-draft-details').count() === 0) await page.locator('.st-board-draft-landing').click();
+  await page.locator('.st-board-draft-add').click();
+}
+
 export async function formReturned(page, title = 'New step') {
   await page.locator('.st-board-picker').waitFor({ state: 'detached' });
-  await page.waitForFunction(() => document.activeElement.matches('.st-board-draft-needs'));
+  await page.waitForFunction(() => document.activeElement.matches('.st-board-draft-add'));
   assert.equal(await page.getByRole('dialog', { name: title, exact: true }).count(), 1);
 }
 

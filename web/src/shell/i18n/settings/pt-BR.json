@@ -42,7 +42,6 @@
   "shell.closeAccount.twice": "Fechar sua conta não cancela o Windmill One. {first} e {second} continuam cobrando até você cancelar nos dois lugares.",
   "shell.closeAccount.unknown": "Fechar sua conta não cancela nenhuma assinatura. Se você tem o Windmill One, cancela via {store}.",
   "shell.common.checking": "Conferindo…",
-  "shell.common.retry": "Tentar de novo",
   "shell.common.revoke": "Desativar",
   "shell.common.revoking": "Desativando…",
   "shell.connect.copied": "Copiado",

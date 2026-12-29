@@ -42,7 +42,6 @@
   "shell.closeAccount.twice": "অ্যাকাউন্ট বন্ধ করলেও Windmill One বাতিল হয় না। দুই জায়গাতেই বাতিল না করা পর্যন্ত {first} আর {second} টাকা কাটতে থাকবে।",
   "shell.closeAccount.unknown": "অ্যাকাউন্ট বন্ধ করলেও সাবস্ক্রিপশন বাতিল হয় না। Windmill One থাকলে {store}-এ গিয়ে বাতিল করো।",
   "shell.common.checking": "চেক করা হচ্ছে…",
-  "shell.common.retry": "আবার চেষ্টা করো",
   "shell.common.revoke": "বন্ধ করো",
   "shell.common.revoking": "বন্ধ হচ্ছে…",
   "shell.connect.copied": "কপি হয়েছে",

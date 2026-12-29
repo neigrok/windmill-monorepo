@@ -66,6 +66,22 @@ export function useSyncRecords(product, scope) {
   return replica ? snapshot : EMPTY;
 }
 
+// How much of `scope` the device's copy of `product` holds: `device` signed out, where the device's own records are all
+// there are; `ready` once the account's came whole; `loading` while they are on their way, and `failed` while they cannot come.
+export function readState({ state, connection, authPaused, upgradeRequired }, records) {
+  if (state === 'anon') return 'device';
+  if (records.firstPullComplete) return 'ready';
+  if (!records.loaded) return 'loading';
+  return connection === 'online' && !authPaused && !upgradeRequired ? 'loading' : 'failed';
+}
+
+// The same for what this tab draws, told anew as the server answers or stops answering.
+export function useReadState(product, scope) {
+  const replica = useSyncReplica(product);
+  const records = useSyncRecords(product, scope);
+  return replica ? readState(replica.engine.getSnapshot(), records) : 'loading';
+}
+
 // The product's notices in its replica this tab draws, the same way.
 export function useSyncNotices(product) {
   const session = useSession(product);

@@ -54,10 +54,10 @@ jobs:
       run: nightly
 
   # A red nightly on main comments on the one open issue that says so, and opens it when none is open; a run dispatched on a
-  # branch reports on its own run page only.
+  # branch reports on its own run page only. With !cancelled() GitHub skips it once one of the app's jobs gets no machine.
   report:
     needs: [sync-fuzz, app]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    if: ${{ always() && github.ref == 'refs/heads/main' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

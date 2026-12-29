@@ -496,7 +496,7 @@ enum Plans {
                   guarded: operation["guarded"] == true)
     case "remove":
       guard let removable = E.self as? any (ProbeEntity & Removable).Type else { throw unexpressible(op, E.type) }
-      remove(removable, id, from: &plan)
+      remove(removable, id, held: operation["held"].map { $0 == true }, from: &plan)
     case "move":
       guard let ordered = E.self as? any (ProbeEntity & Ordered).Type else { throw unexpressible(op, E.type) }
       move(ordered, id, below: try recordID(operation["below"]), in: &plan)
@@ -511,8 +511,8 @@ enum Plans {
     plan.insert(try valid(E.self, id, operation, at: moment), below: try recordID(operation["below"]))
   }
 
-  static func remove<E: ProbeEntity & Removable>(_ type: E.Type, _ id: RecordID, from plan: inout Plan) {
-    plan.remove(ID<E>(id))
+  static func remove<E: ProbeEntity & Removable>(_ type: E.Type, _ id: RecordID, held: Bool?, from plan: inout Plan) {
+    plan.remove(ID<E>(id), held: held ?? E.heldRemoval)
   }
 
   static func move<E: ProbeEntity & Ordered>(_ type: E.Type, _ id: RecordID, below: RecordID?, in plan: inout Plan) {

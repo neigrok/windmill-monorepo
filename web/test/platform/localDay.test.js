@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { localDay, daysBefore, msUntilNextDay, watchLocalDay } from '../../src/platform/localDay.js';
+
+test('localDay and daysBefore — the writer’s own calendar, never UTC', () => {
+  assert.equal(localDay(new Date(2026, 7, 7, 23, 59)), '2026-08-07');
+  assert.equal(daysBefore('2026-08-07', 7), '2026-07-31');
+  assert.equal(daysBefore('2026-01-01', 1), '2025-12-31');
+});
+
+// Never zero or negative — that would spin a rescheduling timer.
+test('msUntilNextDay — local midnight, and never a zero wait', () => {
+  assert.equal(msUntilNextDay(new Date(2026, 7, 7, 23, 0, 0)), 60 * 60 * 1000);
+  assert.equal(msUntilNextDay(new Date(2026, 7, 7, 0, 0, 0)), 24 * 60 * 60 * 1000);
+  assert.equal(msUntilNextDay(new Date(2026, 7, 7, 23, 59, 59, 500)), 1000);
+});
+
+function fakeClock() {
+  const timers = new Map();
+  let next = 1;
+  let woken = null;
+  const said = [];
+  const stop = watchLocalDay((day) => said.push(day), {
+    setTimer: (run, delay) => { const id = next; next += 1; timers.set(id, { run, delay }); return id; },
+    clearTimer: (id) => timers.delete(id),
+    wake: (settle) => { woken = settle; return () => { woken = null; }; },
+  });
+  return {
+    said,
+    stop,
+    pending: () => [...timers.values()],
+    fire: () => { const [{ run }] = timers.values(); timers.clear(); run(); },
+    wake: () => woken(),
+    bound: () => woken !== null,
+  };
+}
+
+test('watchLocalDay — midnight publishes the next local day and schedules one timer for the following midnight', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 7, 7, 23).getTime() });
+  const clock = fakeClock();
+
+  assert.deepEqual(clock.said, []);
+  assert.deepEqual(clock.pending().map(({ delay }) => delay), [60 * 60 * 1000]);
+
+  t.mock.timers.tick(60 * 60 * 1000);
+  clock.fire();
+
+  assert.deepEqual(clock.said, ['2026-08-08']);
+  assert.deepEqual(clock.pending().map(({ delay }) => delay), [24 * 60 * 60 * 1000]);
+  clock.stop();
+});
+
+test('watchLocalDay — a wake re-reads the day, because a slept-through timer is no clock', () => {
+  const clock = fakeClock();
+
+  clock.wake();
+
+  assert.deepEqual(clock.said, [localDay()]);
+  assert.equal(clock.pending().length, 1, 'the stale timer was replaced, never left to fire twice');
+  clock.stop();
+});
+
+test('watchLocalDay — stopping leaves nothing bound and nothing waiting', () => {
+  const clock = fakeClock();
+
+  clock.stop();
+
+  assert.deepEqual(clock.pending(), []);
+  assert.equal(clock.bound(), false);
+});
