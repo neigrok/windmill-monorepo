@@ -37,6 +37,7 @@ EXPECTED_SKIPS = {
         ("RoadmapSyncIntegrationFlowTests", "testActivityShowsACompletionMadeInABrowserOnceItHasSynced"),
         ("RoadmapSyncIntegrationFlowTests", "testAPageHoldingWordsStaysWhenABrowserDeletesItsStep"),
         ("RoadmapSyncIntegrationFlowTests", "testASharedLinkSaysItNeedsAConnectionWhileTheServerDoesNotAnswer"),
+        ("RoadmapSyncIntegrationFlowTests", "testFoldersPassBetweenThePhoneAndABrowser"),
         ("RoomsIntegrationFlowTests", "testWriteTonightAsksEachChangedFormOfGymBeforeItClosesIt"),
         ("RoomsIntegrationFlowTests", "testWriteTonightAsksAChangedRoutineUnderAMovementNotChanged"),
         ("RoomsIntegrationFlowTests", "testADoorAsksANewRoadmapWithANameBeforeItClosesIt"),

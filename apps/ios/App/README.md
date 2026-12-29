@@ -347,7 +347,7 @@ three changes, and `-changed` and `-deleted` beside it the same, once the launch
 rewriting *Rig the boat*'s description, or with the launched phone deleting the step while the server answers none of what
 it sends, and `-offline` the same, the launched phone losing its connection once it has asked a question of its own.
 `RoadmapIntegrationFlowTests`, `RoadmapSyncIntegrationFlowTests` and `RoadmapCoachIntegrationFlowTests` drive the room
-end to end against `tools/roadmap-e2e/drive_stack.py`, as the verify skill's *The iOS Roadmap room against the backend*
+end to end against `tools/roadmap-e2e/drive_stack.py`, as the verify skill's *Roadmap, and the three rooms together*
 says: its variables, the run and the evidence each case leaves.
 
 `RoadmapRoom.swift` is the room's one `NavigationStack` over the model's `path`: the room menu in the bar, and the open
