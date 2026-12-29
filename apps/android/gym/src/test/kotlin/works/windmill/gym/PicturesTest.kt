@@ -83,6 +83,11 @@ class PicturesTest {
         list("text-200", largeText),
         list("wide", wide),
         Picture("list", "none", day) { Room(emptyList()) },
+        refused("night", night),
+        refused("day", day),
+        refused("german", german),
+        refused("bengali", bengali),
+        refused("text-200", largeText),
         list("menu", day, sameEverywhere = false) { act(hasText("Arms"), SemanticsActions.OnLongClick) },
         list("question", night, sameEverywhere = false) { askToDelete() },
         list("question-german", german, sameEverywhere = false) { askToDelete() },
@@ -134,6 +139,9 @@ class PicturesTest {
 
     private fun list(name: String, phone: Phone, sameEverywhere: Boolean = true, lead: ComposeUiTest.() -> Unit = {}) =
         Picture("list", name, phone, sameEverywhere = sameEverywhere, lead = lead) { Room(routines) }
+
+    private fun refused(name: String, phone: Phone) =
+        Picture("refused", name, phone) { Room(routines, RefusedChange("1", WhyRefused.WorkoutChanged)) }
 
     private fun routine(name: String, phone: Phone) =
         Picture("routine", name, phone, lead = { openLegs() }) { Room(routines) }
@@ -200,18 +208,21 @@ class PicturesTest {
     }
 
     @Composable
-    private fun Room(routines: List<Routine>) {
+    private fun Room(routines: List<Routine>, refused: RefusedChange? = null) {
         val scope = rememberCoroutineScope()
         val store = remember { ProgramFake(routines, foremost = listOf("back-squat", "chin-up"), lastTrained = lastTrained) }
         val work = remember { ProgramWork(store, scope) }
 
         WindmillTheme(Palette.Gym) {
-            GymRoom(menu = { IconButton(Design.drawable.exercise, "Gym", {}) }, Gym(store.program, work))
+            GymRoom(menu = { IconButton(Design.drawable.exercise, "Gym", {}) }, Gym(store.program, work, refused = refused))
         }
     }
 
     @Test
     fun `the routines`() = pictures.assertUnchanged("list")
+
+    @Test
+    fun `what the account did not take`() = pictures.assertUnchanged("refused")
 
     @Test
     fun `a routine`() = pictures.assertUnchanged("routine")

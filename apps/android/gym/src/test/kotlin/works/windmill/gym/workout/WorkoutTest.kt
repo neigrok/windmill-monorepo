@@ -53,6 +53,9 @@ import org.robolectric.Shadows.shadowOf
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym
+import works.windmill.gym.RefusedChange
+import works.windmill.gym.RefusedSet
+import works.windmill.gym.WhyRefused
 import works.windmill.gym.GymRoom
 import works.windmill.gym.GymWay
 import works.windmill.gym.routines.PlanLine
@@ -83,6 +86,7 @@ class WorkoutTest {
     private var way by mutableStateOf<GymWay?>(null)
     private var isAsked by mutableStateOf(false)
     private var isOff by mutableStateOf(false)
+    private var refused by mutableStateOf<RefusedChange?>(null)
     private val noticed = mutableListOf<String>()
 
     private fun notice() = WorkoutNotice(
@@ -99,7 +103,8 @@ class WorkoutTest {
             restoration.setContent {
                 CompositionLocalProvider(LocalHapticFeedback provides Touches()) {
                     WindmillTheme(Palette.Gym) {
-                        GymRoom(menu = {}, Gym(program.program, programWork, Workouts(store.open, work, store.isRead)), notice(), way) { way = null }
+                        val gym = Gym(program.program, programWork, Workouts(store.open, work, store.isRead), refused = refused)
+                        GymRoom(menu = {}, gym, notice(), way) { way = null }
                     }
                 }
             }
@@ -130,6 +135,26 @@ class WorkoutTest {
     private fun AndroidComposeUiTest<ComponentActivity>.tapSymbol(says: String) {
         onNode(startsWith(says)).performClick()
         waitForIdle()
+    }
+
+    @Test
+    fun `a set that the account did not take is named in the workout, and its reason alone outside it`() {
+        val lifted = RefusedSet("Back Squat", Lift(102.5, 5))
+        refused = RefusedChange("1", WhyRefused.WorkoutFinished, lifted)
+        inWorkout {
+            onNodeWithText("Back Squat 102.5 × 5 not sent. This workout has already finished.").assertIsDisplayed()
+
+            refused = RefusedChange("2", WhyRefused.Full(200), lifted)
+            waitForIdle()
+            onNodeWithText("Back Squat 102.5 × 5 not sent. Room for 200 sets — remove one.").assertIsDisplayed()
+
+            refused = RefusedChange("3", WhyRefused.MovementGone, RefusedSet(null, Lift(60.0, 8)))
+            waitForIdle()
+            onNodeWithText("Movement 60 × 8 not sent. This movement is no longer available.").assertIsDisplayed()
+
+            goBack()
+            onNodeWithText("This movement is no longer available.").assertIsDisplayed()
+        }
     }
 
     // The store hears where the person is once they have stood still for a moment.

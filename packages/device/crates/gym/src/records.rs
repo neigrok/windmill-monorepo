@@ -48,6 +48,7 @@ pub struct GymScope {
 }
 
 impl GymScope {
+    pub const PRODUCT: &'static str = "gym";
     pub const ROUTINE: &'static str = "routine";
     pub const OWN_MOVEMENT: &'static str = "exercise";
     pub const MOVEMENT_OVERRIDE: &'static str = "exerciseName";
@@ -68,6 +69,8 @@ impl GymScope {
     pub const WALK: &'static str = "rack";
     // The phone's own row of the names movements went by.
     pub const FORMER_NAMES: &'static str = "rack:catalogue";
+    // The phone's own row of the workouts that were discarded on it.
+    pub const DISCARDS: &'static str = "rack:discarded";
 
     pub fn new() -> Result<GymScope, FrameFault> {
         let scope = ScopeRef::new("self/gym");
