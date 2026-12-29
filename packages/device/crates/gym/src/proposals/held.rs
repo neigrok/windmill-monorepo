@@ -512,7 +512,11 @@ mod tests {
         let records = Records::new();
         let routines = [
             records.routine("Big day", 1, &[]),
-            records.row(("routine", "routine2"), "alive", &[]),
+            records.row(
+                ("routine", "routine2"),
+                "alive",
+                &[("name", r#""Small day""#, 1)],
+            ),
         ];
         let proposals = [
             records.proposal("proposal1", "routine1", &[]),
