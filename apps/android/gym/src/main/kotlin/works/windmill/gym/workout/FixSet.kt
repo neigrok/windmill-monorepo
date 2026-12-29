@@ -39,7 +39,8 @@ import works.windmill.gym.routines.asksBeforeLeaving
 // What a person does with a set beyond typing.
 internal class SetActs(val onChange: (SetDraft) -> Unit, val onSave: () -> Unit, val onDelete: () -> Unit, val onClose: () -> Unit)
 
-// A logged set put right: its load, its reps and a note, or the whole of it deleted.
+// A logged set put right: its load, its reps and a note, or the whole of it deleted. A page that lets more of it be changed
+// puts that under the note, and says whether anything has.
 @Composable
 internal fun FixSet(
     isOpen: Boolean,
@@ -49,29 +50,32 @@ internal fun FixSet(
     isSaving: Boolean,
     acts: SetActs,
     snackbar: @Composable () -> Unit,
+    isChanged: Boolean = draft.isChanged,
+    more: @Composable () -> Unit = {},
 ) {
     val now by rememberUpdatedState(draft)
+    val nowChanged by rememberUpdatedState(isChanged)
     val change by rememberUpdatedState(acts.onChange)
     val limits = rules.workout.limits
     val loading = Loading(movement.equipment, movement.isPair, rules.program.takesAssistance(movement.equipment, movement.isPair))
     val name = stringResource(R.string.set_number, draft.opened.number)
     var asksToDelete by rememberSaveable(draft.opened.id) { mutableStateOf(false) }
 
-    val leave = asksBeforeLeaving(isOpen && draft.isChanged, stringResource(R.string.discard_changes), acts.onClose)
+    val leave = asksBeforeLeaving(isOpen && isChanged, stringResource(R.string.discard_changes), acts.onClose)
 
     BottomSheet(
         isOpen,
         acts.onClose,
         mayClose = {
-            if (now.isChanged) leave()
-            !now.isChanged
+            if (nowChanged) leave()
+            !nowChanged
         },
     ) {
         SheetHead(name, line = movement.name, onClose = leave) {
             FormVerb(
                 R.string.save,
                 acts.onSave,
-                isReady = draft.isChanged && draft.note.countOfBytes <= limits.noteBytes,
+                isReady = isChanged && draft.note.countOfBytes <= limits.noteBytes,
                 isWorking = isSaving,
             )
         }
@@ -92,6 +96,7 @@ internal fun FixSet(
                 RepsRow(draft.reps, { change(now.copy(reps = it)) }, limits.reps, remember { MutableInteractionSource() })
                 NoteField(draft.note, { change(now.copy(note = it)) }, limits.noteBytes)
             }
+            more()
 
             ActRow(
                 stringResource(R.string.delete_set),

@@ -14,6 +14,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -121,7 +122,7 @@ private val LogDay.items: List<LogItem>
     }
 
 // Every workout and weigh-in by its day, with the bests and full months in between. A tap opens one, a finger held on it
-// opens its menu, and a swipe to the left asks whether it may go.
+// opens its menu, and a swipe to the left asks whether it may go. Rows that wait on the person stand `above`.
 @Composable
 internal fun LogList(
     page: LogPage,
@@ -131,11 +132,12 @@ internal fun LogList(
     scroll: LazyListState,
     numbers: Numbers,
     acts: LogActs,
+    above: List<@Composable () -> Unit> = emptyList(),
 ) {
     val items = remember(page) { page.items }
     val dates = logDates(today)
 
-    if (items.isEmpty() && isWhole) {
+    if (items.isEmpty() && above.isEmpty() && isWhole) {
         Box(Modifier.fillMaxSize(), Alignment.Center) {
             val title = if (isTraining) R.string.no_finished_workouts_yet else R.string.no_workouts_yet
             StatePage(Design.drawable.calendar_month, stringResource(title))
@@ -148,12 +150,19 @@ internal fun LogList(
     }
     LaunchedEffect(isNearEnd, page) { if (isNearEnd && page.hasOlder) acts.onOlder() }
 
+    // A list holds on to the row it stands at, so what comes over the first one would stay out of sight.
+    DisposableEffect(above.isEmpty()) {
+        if (scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset == 0) scroll.requestScrollToItem(0)
+        onDispose {}
+    }
+
     LazyColumn(
         Modifier.fillMaxSize().fade(scroll),
         scroll,
         contentPadding = PaddingValues(start = Space.side, end = Space.side, bottom = UnderButton),
         verticalArrangement = Arrangement.spacedBy(RowGap),
     ) {
+        items(above.size, key = { "above $it" }) { above[it]() }
         if (!isWhole) item("still syncing") { QuietLine(stringResource(R.string.history_needs_a_connection)) }
         itemsIndexed(items, key = { _, item -> item.key }, contentType = { _, item -> item::class }) { _, item ->
             Box(Modifier.animateItem()) {
@@ -185,7 +194,7 @@ private fun TrainedRow(row: LogRow.Trained, place: RowPlace, dates: LogDates, ac
 
     SwipedRow(place, onAway = { acts.onDiscard(workout) }, comesBack = true) {
         ListRow(
-            RowWords(workout.shownName, facts, meta = dates.time(workout.startedAt), shortened = true),
+            RowWords(workout.shownName, facts, meta = dates.time(workout.startedAt), shortened = true, secondWhole = true),
             voice = RowVoice.Name,
             place = place,
             acts = RowActs(onTap = { acts.onWorkout(workout) }, onHold = { isHeld = true }),

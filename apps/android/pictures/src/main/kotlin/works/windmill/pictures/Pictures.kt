@@ -49,6 +49,7 @@ class Phone(
 
 // One picture in the repository. It shows the whole screen, or a part that is as high as it needs to be, once what leads
 // there is done. Every machine draws it alike, unless it is marked: then any of its pixels may be a step off, and none two.
+// Whatever is scrolled or fades is marked from the beginning, for a fade under a bar may differ by such a step.
 // A picture of something that is loaded beside the drawing, like a photo, names it, and is not taken before it is there.
 @OptIn(ExperimentalTestApi::class)
 class Picture(

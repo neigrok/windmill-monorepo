@@ -81,6 +81,7 @@ class StoredGym(private val phone: PhoneDevice) : GymStore {
         override val program = StoredProgram(held, phone.now())
         override val workout = StoredWorkout(held, writes)
         override val log = StoredLog(held, program, phone, lane, writes)
+        override val notTaken = StoredNotTaken(held, writes)
         override val routineAtHand = held.routineAtHand()?.let { id -> program.routines.find { it.id == id } }
 
         override val refused = held.refusedChange()?.let(::shownRefusal)

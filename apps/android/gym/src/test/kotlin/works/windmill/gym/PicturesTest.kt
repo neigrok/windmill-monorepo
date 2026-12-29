@@ -35,6 +35,7 @@ import works.windmill.gym.coach.CoachPicturesTest
 import works.windmill.gym.coach.notes.NotesPicturesTest
 import works.windmill.gym.coach.proposal.ProposalPicturesTest
 import works.windmill.gym.log.LogPicturesTest
+import works.windmill.gym.nottaken.NotTakenPicturesTest
 import works.windmill.gym.routines.LastSet
 import works.windmill.gym.routines.LastTrained
 import works.windmill.gym.routines.PlanLine
@@ -278,6 +279,6 @@ class PicturesTest {
     fun `every picture of the gym is taken and none is left over`() {
         val ofCoach = CoachPicturesTest().all + ProposalPicturesTest().all + NotesPicturesTest().all
 
-        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + ofCoach).assertComplete(heaviest = 7_500_000)
+        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + NotTakenPicturesTest().all + ofCoach).assertComplete(heaviest = 8_100_000)
     }
 }

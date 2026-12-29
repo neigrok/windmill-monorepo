@@ -2,6 +2,7 @@
 <resources>
     <string name="a_connected_tool">Un outil connecté</string>
     <string name="a_removal">une suppression</string>
+    <string name="account_has_open_workout">Ton compte a une séance ouverte — garde celle-ci comme terminée.</string>
     <string name="account_is_changing">Ton compte est en train de changer</string>
     <string name="add">Ajouter</string>
     <string name="add_a_note">Ajouter une note</string>
@@ -17,6 +18,7 @@
     <string name="allowance_used_sign_in">Tu as utilisé tout ton quota d’IA. Connecte-toi pour continuer.</string>
     <string name="allowance_used_until">Tu as utilisé tout ton quota d’IA. Renouvellement : %1$s</string>
     <string name="already_added">Déjà ajouté</string>
+    <string name="already_added_once">Déjà ajouté une fois — abandonne cette copie.</string>
     <string name="already_answered_not_applied">Cette suggestion a déjà reçu une réponse. Non appliquée.</string>
     <string name="answer_cut_short">Réponse écourtée. Demande à Coach de poursuivre.</string>
     <string name="answer_declined">Coach a refusé de répondre à cela.</string>
@@ -145,6 +147,12 @@
     <string name="discard_changes">Abandonner les modifications ?</string>
     <string name="discard_movement_changes">Abandonner les modifications de l’exercice ?</string>
     <string name="discard_routine_changes">Abandonner les modifications de la routine ?</string>
+    <plurals name="discard_sets">
+        <item quantity="one">Abandonner %1$s série</item>
+        <item quantity="many">Abandonner %1$s de séries</item>
+        <item quantity="other">Abandonner %1$s séries</item>
+    </plurals>
+    <string name="discard_these_sets_question">Abandonner ces séries ?</string>
     <string name="discard_workout">Abandonner la séance</string>
     <string name="discard_workout_question">Abandonner cette séance ?</string>
     <string name="draft">Brouillon</string>
@@ -171,6 +179,7 @@
     <string name="first_set_lands_here">La première série que tu notes apparaîtra ici.</string>
     <string name="five_reps_short">cinq en moins</string>
     <string name="fix_set">Corriger la série</string>
+    <string name="fix_workout">Corriger la séance</string>
     <string name="flip_the_sign">Inverser le signe</string>
     <string name="four_reps_short">quatre en moins</string>
     <string name="free_workout">Séance libre</string>
@@ -191,6 +200,7 @@
     <string name="in_the_log_still">Tout ce que tu as noté avec elle est toujours dans le carnet.</string>
     <string name="interrupted">Interrompu</string>
     <string name="jump_to_latest">Aller au plus récent</string>
+    <string name="keep_as_finished">Garder comme terminée</string>
     <string name="keep_editing">Continuer à modifier</string>
     <string name="kettlebell">Kettlebell</string>
     <string name="kg">kg</string>
@@ -209,6 +219,7 @@
     <string name="later_weigh_in">Pesée suivante</string>
     <string name="later_workout">Séance suivante</string>
     <string name="line_not_closed">L’espace Entraînement n’a pas pu fermer ce message. Réessaie.</string>
+    <string name="linked_to">Liée à %1$s</string>
     <string name="load">Charge</string>
     <string name="load_not_under_zero">Charge, 0 ou plus.</string>
     <string name="load_too_big">Charge, %1$s ou moins.</string>
@@ -233,6 +244,7 @@
     <string name="max">Max</string>
     <string name="max_in_a_row">max</string>
     <string name="max_reps">Max de rép.</string>
+    <string name="missing_movement">Exercice manquant</string>
     <plurals name="more_changes">
         <item quantity="one">%1$s autre modification</item>
         <item quantity="many">%1$s d’autres modifications</item>
@@ -249,6 +261,8 @@
     <string name="move_up">Monter</string>
     <string name="moved_in_plan">Déplacé</string>
     <string name="movement_already_logged">Cet exercice a déjà une série notée.</string>
+    <string name="movement_in_form">Exercice</string>
+    <string name="movement_is_missing">Il manque un exercice — corrige ses séries, puis réessaie.</string>
     <string name="movement_logged_since">Tu as noté un exercice depuis cette suggestion. Rien n’a été appliqué.</string>
     <string name="movement_logged_stays">Un exercice avec une série notée reste dans cette séance.</string>
     <string name="movement_name">Nom</string>
@@ -258,6 +272,12 @@
     <string name="movements">Exercices</string>
     <string name="name_and_equipment_apply_everywhere">Le nom et l’équipement s’appliquent partout. Les objectifs restent dans cette routine.</string>
     <string name="name_it_to_save_it">Donne-lui un nom pour l’enregistrer.</string>
+    <plurals name="need_you">
+        <item quantity="one">%1$s à traiter</item>
+        <item quantity="many">%1$s à traiter</item>
+        <item quantity="other">%1$s à traiter</item>
+    </plurals>
+    <string name="needs_you">À traiter</string>
     <string name="never_trained">jamais fait</string>
     <string name="new_best">Nouveau record</string>
     <string name="new_best_in">Nouveau record · %1$s</string>
@@ -289,7 +309,9 @@
     <string name="no_workout_between">aucune séance · %1$s – %2$s</string>
     <string name="no_workouts_yet">Aucune séance pour l’instant</string>
     <string name="not_applied">Non appliquée.</string>
+    <string name="not_finished">Pas terminée</string>
     <string name="not_in_plan">pas dans le plan</string>
+    <string name="not_on_log_yet">Pas encore dans ton carnet — réessaie pour l’ajouter.</string>
     <string name="not_started">Pas commencé</string>
     <string name="note">Note</string>
     <string name="note_is_gone">Cette note n’est plus là.</string>
@@ -318,7 +340,11 @@
     <string name="other_equipment">Autre</string>
     <string name="out_of_date">Obsolète</string>
     <string name="out_of_date_not_applied">Cette suggestion est obsolète. Non appliquée.</string>
+    <string name="outside_workout">hors de la séance</string>
+    <string name="over_most_sets">Plus de 200 séries — retires-en quelques-unes, puis réessaie.</string>
+    <string name="over_most_sets_remove">Plus de 200 séries · retires-en %1$s.</string>
     <string name="over_plan">+%1$s par rapport au plan</string>
+    <string name="overlaps_fix_times">Chevauche une autre séance — corrige ses horaires.</string>
     <string name="past_best">Dépasse %1$s (%2$s)</string>
     <string name="past_workouts_stay">Tes séances %1$s passées restent dans le carnet.</string>
     <string name="personal_record">Record personnel</string>
@@ -366,6 +392,7 @@
     <string name="record_needs_a_connection">Tes données d’entraînement complètes ont besoin d’une connexion pour finir de se synchroniser.</string>
     <string name="record_still_syncing">Synchronisation en cours</string>
     <string name="records">Records</string>
+    <string name="refused_by_the_log">Refusée par le carnet — corrige la séance, puis réessaie.</string>
     <string name="reject">Refuser</string>
     <string name="rejected_what">Refusée · %1$s</string>
     <string name="remove">Retirer</string>
@@ -376,6 +403,8 @@
     <string name="remove_question">Retirer %1$s ?</string>
     <string name="remove_routine">Retirer la routine</string>
     <string name="removed_from_plan">Retiré</string>
+    <string name="removes_copy_on_device">Cela supprime définitivement la copie enregistrée sur cet appareil.</string>
+    <string name="removes_copy_on_phone">Cela supprime définitivement la copie enregistrée sur ce téléphone.</string>
     <string name="renamed_in_proposal">Renommée</string>
     <string name="replaced_not_applied">Une suggestion plus récente a remplacé celle-ci. Non appliquée.</string>
     <string name="report_answer">Signaler la réponse</string>
@@ -395,6 +424,7 @@
     <string name="rest_in_seconds">%1$s s</string>
     <string name="rest_of">repos %1$s</string>
     <string name="rest_target">Objectif de repos %1$s</string>
+    <string name="retry">Réessayer</string>
     <string name="review">Examiner</string>
     <string name="room_for">Il y a de la place pour %1$s. Retires-en un avant d’en ajouter un autre.</string>
     <string name="routine">Routine</string>
@@ -414,6 +444,7 @@
     <string name="routine_removed">Supprimée</string>
     <string name="routines">Routines</string>
     <string name="save">Enregistrer</string>
+    <string name="save_and_retry">Enregistrer et réessayer</string>
     <string name="save_to_routine">Enregistrer dans %1$s</string>
     <string name="saved_a_note">Note enregistrée</string>
     <string name="search_movements">Rechercher un exercice</string>
@@ -427,6 +458,7 @@
         <item quantity="many">Série %1$s, notée, %2$s kilogrammes, %3$s de répétitions</item>
         <item quantity="other">Série %1$s, notée, %2$s kilogrammes, %3$s répétitions</item>
     </plurals>
+    <string name="set_missed_workout">Une série n’a pas rejoint sa séance — réessayer la remet en place.</string>
     <string name="set_not_sent">Non envoyé : %1$s. %2$s</string>
     <plurals name="set_not_sent_no_room">
         <item quantity="one">Non envoyé : %1$s. Place pour %2$s série — retires-en une.</item>
@@ -436,7 +468,18 @@
     <string name="set_number">Série %1$s</string>
     <string name="set_of_all">Série %1$s sur %2$s</string>
     <string name="set_planned">Série %1$s, prévue, %2$s</string>
+    <string name="set_time">Heure</string>
     <string name="sets">Séries</string>
+    <plurals name="sets_from">
+        <item quantity="one">%1$s série de %2$s</item>
+        <item quantity="many">%1$s de séries de %2$s</item>
+        <item quantity="other">%1$s séries de %2$s</item>
+    </plurals>
+    <plurals name="sets_missed_workout">
+        <item quantity="one">%1$s série n’a pas rejoint sa séance — réessayer la remet en place.</item>
+        <item quantity="many">%1$s de séries n’ont pas rejoint leur séance — réessayer les remet en place.</item>
+        <item quantity="other">%1$s séries n’ont pas rejoint leur séance — réessayer les remet en place.</item>
+    </plurals>
     <plurals name="sets_of_all">
         <item quantity="one">%1$s sur %2$s série</item>
         <item quantity="many">%1$s sur %2$s de séries</item>
@@ -481,6 +524,7 @@
     <string name="this_workout_in_sentence">cette séance</string>
     <string name="three_reps_short">trois en moins</string>
     <string name="time_with_target">%1$s, objectif %2$s</string>
+    <string name="times_do_not_line_up">Ses horaires ne concordent pas — corrige-les.</string>
     <string name="today_in_a_row">aujourd’hui</string>
     <string name="trained_when">faite %1$s</string>
     <string name="trained_every_week">Entraînement chaque semaine en %1$s</string>
@@ -489,6 +533,7 @@
     <string name="under_plan">%1$s sous le plan</string>
     <string name="unknown_movement">Exercice</string>
     <string name="use_date">Utiliser la date</string>
+    <string name="use_time">Utiliser l’heure</string>
     <string name="used_in_order">Ce que Coach a utilisé, dans l’ordre</string>
     <string name="used_to_be">anciennement « %1$s »</string>
     <string name="varied_sets">Séries variées</string>
@@ -510,6 +555,7 @@
     <string name="workout_already_finished">Cette séance est déjà terminée.</string>
     <string name="workout_changed_elsewhere">Cette séance a changé ailleurs. Vérifie la dernière version.</string>
     <string name="workout_changed_since">Cette séance a changé après cette suggestion. Rien n’a été appliqué.</string>
+    <string name="workout_finished">Fin</string>
     <string name="workout_has_finished">Cette séance est terminée. Rien n’a été appliqué.</string>
     <string name="workout_more">Plus</string>
     <string name="workout_no_longer_here">Cette séance n’est plus là</string>
@@ -518,7 +564,10 @@
     <string name="workout_not_on_account_on_device">Sur cet appareil, pas encore dans ton compte.</string>
     <string name="workout_not_read">Ta séance n’a pas pu être lue.</string>
     <string name="workout_overlaps">Cette séance en chevauche une autre.</string>
+    <string name="workout_started">Début</string>
     <string name="workout_time">Durée de la séance</string>
+    <string name="workout_times">Horaires</string>
     <string name="workout_unavailable">Séance indisponible</string>
+    <string name="workout_was_discarded">Leur séance a été abandonnée. Réessayer en fait une nouvelle séance.</string>
     <string name="yesterday_in_a_row">hier</string>
 </resources>

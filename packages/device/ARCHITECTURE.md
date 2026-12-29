@@ -408,8 +408,8 @@ and a read is told its moment.
   the first change. The dialled numbers are there so that the notification logs what the rack shows, and go with their set. Moving a movement changes the walk alone and never the plan. A walk
   that is missing or not readable leaves the plan's own order. The next start forgets it.
 - **OpenWorkout** (`open.rs`): what the rack shows: the sets still to lift with what is aimed at, what the next one starts
-  from, by the walk's dialled numbers or `product_gym`'s `Prefill`, whether a movement's line may still change, and when the
-  workout closes by itself.
+  from, by the walk's dialled numbers or `product_gym`'s `Prefill`, whether a movement's line may still change, when the workout closes by itself, and for a person who is signed in which
+  sets something still keeps on this phone.
 - **WorkoutReceipt** (`receipt.rs`): what was lifted, beside the plan or the last time, the record, and what became of the
   plan. `PlanKeeping` saves that plan into the routine through `RoutineSave`, only while the routine stands as the workout
   started from it. Signed out no routine has a revision, so the phone compares it with the plan its walk kept.
@@ -431,9 +431,14 @@ What is read here is made of the refusals each time, so no second copy can diffe
   workout that was discarded into one with a new id.
 - **NotTakenAct** (`acts.rs`): what a person does about it. A finished workout whose start was refused for an open one also
   goes by itself, as an import; only the refusal of a start sends one, so it goes so once. A set logged at the rack in the
-  moment its workout is refused begins the workout again with it, in one write.
+  moment its workout is refused begins the workout again with it, in one write. `Device::gym_picture` sends those that go by
+  themselves before anybody sees the gym: one after the other, each in a write of its own, and then reads the gym again. One
+  that comes back refused as an import waits for its person, and nothing sends it by itself any more.
 - **WorkoutFix** (`fix.rs`): what its form was left with. What the form leaves out is given up, and `trouble` says why it
   would be refused still, with the sets that lie outside.
+
+`RefusedChange` skips every refusal that is told here, so nothing is said twice. A refusal that brought no set the log lacks
+stays in its line, with its reason. Where nothing was refused, which is nearly always, none of this reads anything.
 
 It answers what a refusal can say of `recovery-actions.json`; the test names what it leaves out, and why.
 

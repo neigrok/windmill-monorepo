@@ -15,8 +15,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import works.windmill.core.RefusedWhy
+import works.windmill.core.Remedy
+import works.windmill.core.WhyNotTaken
 import works.windmill.gym.RefusedChange
 import works.windmill.gym.WhyRefused
+import works.windmill.gym.nottaken.WhyNotTaken as ShownWhy
 import works.windmill.gym.routines.Equipment
 import works.windmill.gym.routines.Kept
 import works.windmill.gym.routines.Limits
@@ -253,5 +256,19 @@ class GymKeeperTest {
         assertEquals(15, whys.size)
         assertEquals(stored.map { it.simpleName }, whys.map { shownWhy(it).javaClass.simpleName })
         assertEquals(WhyRefused.Full(100), shownWhy(RefusedWhy.Full(100u)))
+    }
+
+    @Test
+    fun `why the library says a workout was not taken, and the way out of it, are shown under the same names`() {
+        val undated = WhyNotTaken.Undated(listOf("big set"))
+        val tooMany = WhyNotTaken.TooManySets(5u)
+        val stored = WhyNotTaken::class.java.declaredClasses.filter { WhyNotTaken::class.java.isAssignableFrom(it) }
+        val plain = stored.filter { it != undated.javaClass && it != tooMany.javaClass }
+
+        assertEquals(9, plain.size)
+        assertEquals(plain.map { it.simpleName }, plain.map { shownWhy(it.getField("INSTANCE").get(null) as WhyNotTaken).javaClass.simpleName })
+        assertEquals(ShownWhy.Undated(setOf("big set")), shownWhy(undated))
+        assertEquals(ShownWhy.TooManySets(5), shownWhy(tooMany))
+        assertEquals(Remedy.entries.map { it.name.replace("_", "") }, Remedy.entries.map { shownRemedy(it).name.uppercase() })
     }
 }
