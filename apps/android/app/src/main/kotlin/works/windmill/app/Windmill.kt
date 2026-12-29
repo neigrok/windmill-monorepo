@@ -115,7 +115,8 @@ fun Windmill(
         signIn?.let {
             KeptSignIn(it, pages)
             FollowArrival(it, pages, ::enter)
-            Box(Modifier.fillMaxSize().underButtons()) { KeptUpdate(it.update, it.account.person != null, it.asks) }
+            val isAnotherAsked = it.asks || signInMethods?.asks == true
+            Box(Modifier.fillMaxSize().underButtons()) { KeptUpdate(it.update, it.account.person != null, isAnotherAsked) }
         }
     }
 }

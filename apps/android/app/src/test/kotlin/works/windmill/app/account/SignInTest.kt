@@ -377,14 +377,20 @@ class SignInTest {
         }
 
     @Test
-    fun `Apple goes only by the answer to its question, and what is missing is offered`() =
+    fun `Apple goes only by the answer to its question, over which no newer app is asked for, and what is missing is offered`() =
         played(Page.InRoom(Room.Journal)) { app, pages ->
             val withApple = """{"kind":"apple","email":"john@example.net","relay":true}"""
             app.server.methods = """{"signInMethods":[{"kind":"email","email":"john@example.com"},$withApple]}"""
             signIn(app, pages)
             runOnIdle { pages.open(Page.Account) }
             tap("Hide My Email")
+            app.signIn.update.refuseSignIn()
+            waitUntilSo { app.signIn.update.isAsked }
+            waitForIdle()
+            assertEquals(0, count("Update required"))
+
             tap("Cancel")
+            tap("Keep working on this phone")
             tap("Hide My Email")
             tap("Remove Apple")
 
@@ -523,6 +529,32 @@ class SignInTest {
     }
 
     @Test
+    fun `Apple's question and the one about a newer app each wait until the other has its answer`() =
+        played(Page.WhereToStart) { app, _ ->
+            fun stand() = listOf("Pick up where you left off", "Already on Windmill?", "Update required").filter { count(it) > 0 }
+
+            tap("Sign in")
+            walk(app)
+            waitUntilSo { stand() == listOf("Already on Windmill?") }
+            runOnIdle { app.update.refuseSignIn() }
+            waitUntilSo { app.update.isAsked }
+            waitForIdle()
+            assertEquals(listOf("Already on Windmill?"), stand())
+
+            runOnIdle { app.signIn.declineOffer() }
+            waitUntilSo { stand() == listOf("Update required") }
+            app.apple.press(AppleWish.PICK_UP)
+            waitUntilSo { app.signIn.isOffering }
+            app.apple.hear("https://windmill.works/signin/apple?code=${"a".repeat(43)}")
+            waitUntilSo { app.signIn.appleQuestion != null }
+            waitForIdle()
+            assertEquals(listOf("Update required"), stand())
+
+            tap("Keep working on this phone")
+            waitUntilSo { stand() == listOf("Already on Windmill?") }
+        }
+
+    @Test
     fun `Apple is added on the account's page, unless it opens another account`() =
         played(Page.InRoom(Room.Journal)) { app, pages ->
             signIn(app, pages)
@@ -533,7 +565,12 @@ class SignInTest {
             )
             walk(app)
             waitUntilSo { count("Apple ID already in use") == 1 }
+            runOnIdle { app.update.refuseSignIn() }
+            waitUntilSo { app.update.isAsked }
+            waitForIdle()
+            assertEquals(0, count("Update required"))
             tap("OK")
+            tap("Keep working on this phone")
 
             walk(app, back = "error=failed")
             waitUntilSo { count(NOT_FINISHED) == 1 }
@@ -735,8 +772,10 @@ class SignInTest {
         played(Page.InRoom(Room.Journal)) { app, _ ->
             var wentOn = 0
             app.account.stores.tryAgain(listOf(StoreOnPhone.GYM)) { wentOn += 1 }
+            waitUntilSo { app.account.stores.asked != null }
             app.signIn.update.refuseSignIn()
             waitUntilSo { app.signIn.update.isAsked }
+            waitForIdle()
             assertEquals(listOf(1, 0), listOf(count("Couldn’t open your training"), count("Update required")))
             tap("Not now")
             tap("Keep working on this phone")
@@ -746,6 +785,27 @@ class SignInTest {
             app.account.stores.tryAgain(listOf(StoreOnPhone.GYM)) { wentOn += 1 }
             tap("Set it aside")
             waitUntilSo { wentOn == 1 }
+        }
+    }
+
+    @Test
+    fun `a question that comes while the newer app is asked for waits for its answer, and takes no tap from it`() {
+        val files = File(folder.newFolder("backed_up", "stores", "gym"), "gym.db")
+        files.writeText("Original entity ".repeat(100))
+
+        played(Page.InRoom(Room.Journal)) { app, _ ->
+            app.signIn.update.refuseSignIn()
+            waitUntilSo { count("Update required") == 1 }
+            waitForIdle()
+
+            app.account.stores.tryAgain(listOf(StoreOnPhone.GYM)) { }
+            waitUntilSo { app.account.stores.asked != null }
+            app.signIn.update.refuseSignIn()
+            waitForIdle()
+            assertEquals(listOf(0, 1), listOf(count("Couldn’t open your training"), count("Update required")))
+
+            tap("Keep working on this phone")
+            assertEquals(listOf(1, 0), listOf(count("Couldn’t open your training"), count("Update required")))
         }
     }
 

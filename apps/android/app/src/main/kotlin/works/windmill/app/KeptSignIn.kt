@@ -1,6 +1,7 @@
 package works.windmill.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,8 +83,8 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
     if (signIn.isOffering) Viewed(signIn, offered)
     SignInSheet(
         signIn.offer,
-        // Apple's question takes its place for as long as it stands.
-        signIn.isOffering && signIn.appleQuestion == null,
+        // Apple's question takes its place for as long as it stands. One that rises by itself after a death waits for the answer about a newer app.
+        signIn.isOffering && signIn.appleQuestion == null && !signIn.update.stands,
         signIn.isOffline,
         signIn.doors(signIn.offer) {
             signIn.choose(offered, AccountAction.EMAIL)
@@ -99,9 +100,11 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
 
     KeptAppleQuestion(signIn, pages)
 
-    // It stands over whatever page is there, so a question that was cut short is asked again.
-    (account.progress as? AccountProgress.Asks)?.let { KeptJoinQuestion(signIn, it) }
-    account.stores.asked?.let { BrokenStoreQuestion(it, account.stores::setAside, account.stores::leave) }
+    // They stand over whatever page is there, so a question that was cut short is asked again.
+    if (!signIn.update.stands) {
+        (account.progress as? AccountProgress.Asks)?.let { KeptJoinQuestion(signIn, it) }
+        account.stores.asked?.let { BrokenStoreQuestion(it, account.stores::setAside, account.stores::leave) }
+    }
 
     if (account.standsBeforeItsEnd == SignInStand.NewerAppAlone) LaunchedEffect(Unit) { signIn.update.noticeAtSignIn() }
 }
@@ -125,7 +128,7 @@ private fun KeptAppleQuestion(signIn: SignInKeeper, pages: Pages) {
         -> false
     }
     val question = signIn.appleQuestion
-    val isOpen = question != null && !isProving
+    val isOpen = question != null && !isProving && !signIn.update.stands
     // The sheet still says it while it goes down.
     val last = remember { arrayOfNulls<AppleQuestion>(1) }
     if (isOpen) last[0] = question
@@ -374,7 +377,10 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages, methods: SignInMethodsKeeper
     }
 
     if (methods != null && !person.isPaused) {
-        LaunchedEffect(person.account) { methods.open(person.account) }
+        DisposableEffect(methods, person.account) {
+            methods.open(person.account)
+            onDispose(methods::leave)
+        }
         LaunchedEffect(methods.apple?.stand, methods.apple?.ended) { methods.hearApple() }
     }
     val opens = methods?.methods
@@ -404,10 +410,10 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages, methods: SignInMethodsKeeper
         onBack = pages::back,
     )
 
-    if (methods != null) KeptMethodQuestions(signIn, methods, person)
+    if (methods != null && !signIn.update.stands) KeptMethodQuestions(signIn, methods, person)
 
     val asks = account.progress as? AccountProgress.AsksToLeave
-    if (!isLeaving || asks == null) return
+    if (!isLeaving || asks == null || signIn.update.stands) return
 
     SignOutQuestion(
         unsent = asks.unsent.inAll(),

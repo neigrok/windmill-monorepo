@@ -36,6 +36,7 @@ class SignInMethodsKeeper(
     private val scope: CoroutineScope,
 ) {
     private var account: String? = null
+    private var isOpen = false
     private var readings = 0
 
     // None until the account has said so.
@@ -56,17 +57,28 @@ class SignInMethodsKeeper(
     var inUse by mutableStateOf<Provider?>(null)
         private set
 
+    // Whether a question of the page waits for its person.
+    val asks get() = removing != null || inUse != null
+
     // Somebody opened the page of the account. What stood there the last time stands until the account answers.
     fun open(opened: String) {
         if (opened != account) {
             account = opened
             methods = null
         }
+        isOpen = true
         refusal = null
         removing = null
         inUse = null
 
         scope.launch { read(opened) }
+    }
+
+    // Its questions go with the page, and none comes after it.
+    fun leave() {
+        isOpen = false
+        removing = null
+        inUse = null
     }
 
     fun askToRemove(provider: Provider) {
@@ -144,6 +156,7 @@ class SignInMethodsKeeper(
             try {
                 val credential = (vault.holding(changed) as? Holding.Kept)?.credential
                 val refused = if (credential == null) MethodRefusal.NotNow else step(credential)
+                if (!isOpen || account != changed) inUse = null
                 read(changed)
                 if (account == changed) refusal = refused
             } finally {

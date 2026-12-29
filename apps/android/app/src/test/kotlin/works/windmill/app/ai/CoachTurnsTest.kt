@@ -1,10 +1,12 @@
 package works.windmill.app.ai
 
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
@@ -54,8 +56,9 @@ class CoachTurnsTest {
         server: PlayedAiService,
         tests: CoroutineScope,
         private val phone: PhoneDevice = phoneDevice(root),
+        life: Job = Job(tests.coroutineContext.job),
     ) : Staying {
-        private val own = tests + Job(tests.coroutineContext.job)
+        private val own = tests + life
         private val lane = phone.Lane()
         private val vault = SessionVault({ File(root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
         private val answers = AiAnswersKeeper(phone, lane, server, vault, { }, own)
@@ -252,6 +255,40 @@ class CoachTurnsTest {
         assertEquals(listOf("Small task", "Done", "completed"), next.chat())
         assertEquals(2, server.bodies.size)
         next.dies()
+    }
+
+    @Test
+    fun `a question asked as the app looks for what was left waits for that, and is taken`() = runBlocking {
+        val server = PlayedAiService()
+        server.says += whole()
+        val app = Process(folder.root, server, this)
+        app.turnsCoachOn()
+        app.types("Big task")
+
+        val looks = launch { app.turns.finish() }
+        val sent = async { app.sends() }
+        assertEquals(true, sent.await())
+        looks.join()
+
+        app.turns.finish()
+        assertEquals(listOf("Big task", "Done", "completed"), app.chat())
+        app.dies()
+    }
+
+    @Test
+    fun `a question that fails as it begins leaves the way free for the next one`() = runBlocking {
+        val server = PlayedAiService()
+        server.says += whole()
+        val app = Process(folder.root, server, this, life = SupervisorJob(coroutineContext.job))
+        app.turnsCoachOn()
+
+        val failed = runCatching { app.turns.ask { _, _ -> throw IOException("The disk is full.") } }
+        assertEquals("The disk is full.", failed.exceptionOrNull()?.message)
+
+        assertEquals(true, app.asks("Big task"))
+        app.turns.finish()
+        assertEquals(listOf("Big task", "Done", "completed"), app.chat())
+        app.dies()
     }
 
     @Test

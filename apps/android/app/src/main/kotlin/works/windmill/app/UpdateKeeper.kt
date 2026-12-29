@@ -28,16 +28,19 @@ class UpdateKeeper(
 ) {
     private val lane = phone.Lane()
     private var wasAsked = false
-    private var isTold = false
 
     // What asked for it first, and none while this app is new enough.
     private var trigger by mutableStateOf<UpdateTrigger?>(null)
     private var isAsking by mutableStateOf(false)
+    private var isShown by mutableStateOf(false)
 
     val isNeeded get() = trigger != null
 
     // Whether the question may stand now. It waits for the end of a workout.
     val isAsked get() = isAsking && !training.isUnderWay
+
+    // Whether it has come before its person and has no answer yet. Any other question waits until it has one.
+    val stands get() = isAsked && isShown
 
     var couldNotOpen by mutableStateOf(false)
         private set
@@ -66,20 +69,20 @@ class UpdateKeeper(
     }
 
     fun shown() {
-        if (isTold) return
+        if (isShown) return
 
-        isTold = true
+        isShown = true
         tell(UpdateStep.SHOWN)
     }
 
     fun keepWorking() {
-        isAsking = false
+        answered()
         tell(UpdateStep.KEEP)
     }
 
     // `open` says whether anything on the phone could show the newer app.
     fun getUpdate(open: () -> Boolean) {
-        isAsking = false
+        answered()
         tell(UpdateStep.UPDATE)
         if (open()) return
 
@@ -91,13 +94,17 @@ class UpdateKeeper(
         couldNotOpen = false
     }
 
+    private fun answered() {
+        isAsking = false
+        isShown = false
+    }
+
     private suspend fun notice(by: UpdateTrigger) {
         if (trigger == null || by == UpdateTrigger.SIGN_IN) trigger = by
         if (wasAsked) return
 
         wasAsked = true
         training.readOnce()
-        isTold = false
         isAsking = true
     }
 

@@ -22,6 +22,9 @@ import works.windmill.core.AiFeature
 class TurnActivity : ComponentActivity() {
     private var shown by mutableStateOf(emptyList<String>())
 
+    // How far the question came, for whoever drives this page.
+    private var asked: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -34,15 +37,16 @@ class TurnActivity : ComponentActivity() {
         lifecycleScope.launch {
             val coach = app.coach(account = null)
             intent.getStringExtra("asks")?.takeIf { savedInstanceState == null }?.let { question ->
-                app.aiAnswers.turn(AiFeature.COACH, isOn = true)
+                val isOn = app.aiAnswers.turn(AiFeature.COACH, isOn = true)
                 app.coachTurns.finish()
-                withContext(Dispatchers.IO) { coach.typeQuestion(question) }
-                app.coachTurns.ask { device, account -> coach.ask(device, account) }
+                val isTyped = withContext(Dispatchers.IO) { coach.typeQuestion(question) }
+                val isTaken = app.coachTurns.ask { device, account -> coach.ask(device, account) }
+                asked = "Coach on: $isOn, typed: $isTyped, taken: $isTaken"
             }
 
             while (true) {
                 val chat = withContext(Dispatchers.IO) { coach.chat() }
-                shown = listOf("Question: ${chat.question}", "Answer: ${chat.answer}", "It is ${chat.state}")
+                shown = listOfNotNull(asked, "Question: ${chat.question}", "Answer: ${chat.answer}", "It is ${chat.state}")
                 delay(200.milliseconds)
             }
         }

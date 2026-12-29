@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -151,6 +152,17 @@ class BackTest {
         pressBack()
 
         assertEquals(listOf("Three ways to grow."), shown())
+    }
+
+    @Test
+    fun `a short quick swipe turns the introduction's page, also right after Next has turned one`() = opened {
+        tap(Shell.string.next)
+        onRoot().performTouchInput {
+            swipe(Offset(width * 0.6f, centerY), Offset(width * 0.3f, centerY), durationMillis = 100)
+        }
+        waitForIdle()
+
+        assertEquals(listOf("A page a night."), shown())
     }
 
     @Test

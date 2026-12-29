@@ -1,8 +1,9 @@
 // The phone on the cable, for every drive: the build that goes onto it, the way to it, and what is found on it.
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 export const APP = 'works.windmill.app';
@@ -11,6 +12,7 @@ export const COLLECTOR_PORT = 8971;
 const project = join(import.meta.dirname, '..');
 export const sdk = process.env.ANDROID_HOME ?? join(homedir(), 'Library/Android/sdk');
 export const outputs = join(project, 'app/build/outputs');
+export const pictures = join(project, 'build/drive');
 
 // What every drive may be asked: --built takes the app as it was last built, and --abi names the phone's processor.
 export const OPTIONS = {
@@ -34,6 +36,19 @@ export const adb = (...command) => wire(command, 'utf8');
 export const phone = (command) => adb('shell', command).trim();
 export const picture = () => wire(['exec-out', 'screencap', '-p'], 'buffer');
 
+// The same as bare colours, four bytes to a place, after a head whose length depends on the version of Android.
+export function colours() {
+  const drawn = wire(['exec-out', 'screencap'], 'buffer');
+  const [width, height] = [drawn.readUInt32LE(0), drawn.readUInt32LE(4)];
+  const head = drawn.length - width * height * 4;
+  const at = (x, y) => {
+    const place = head + (y * width + x) * 4;
+    return [...drawn.subarray(place, place + 3)];
+  };
+
+  return { width, height, at };
+}
+
 export async function within(waitMs, look) {
   for (const end = Date.now() + waitMs; Date.now() < end; await sleep(500)) {
     const found = look();
@@ -41,6 +56,8 @@ export async function within(waitMs, look) {
   }
   return null;
 }
+
+export const windowInFront = () => phone('dumpsys window').match(/mCurrentFocus=.*/)?.[0] ?? 'nothing';
 
 const isInFront = (page) =>
   phone('dumpsys activity activities')
@@ -122,9 +139,20 @@ export function installProbe({ abi, built }) {
   adb('install', '-r', join(outputs, 'apk/probe/app-probe.apk'));
 }
 
+// What a walk stood before, and what Android and the app said until then, while it can still be asked.
+export function keepMoment(name) {
+  mkdirSync(pictures, { recursive: true });
+  const kept = join(pictures, `${basename(process.argv[1], '.mjs')}-${name}`);
+
+  writeFileSync(`${kept}.png`, picture());
+  writeFileSync(`${kept}.log`, adb('logcat', '-d', '-b', 'main,system,events,crash', '-t', '5000'));
+  console.log(`         kept as ${basename(kept)}, with ${windowInFront()}`);
+}
+
 const found = [];
 export const say = (holds, text) => {
   found.push(holds);
   console.log(`${holds ? '  ok   ' : '  FAIL '} ${text}`);
+  if (!holds) keepMoment(`fail-${found.filter((held) => !held).length}`);
 };
 export const allHolds = () => found.every(Boolean);

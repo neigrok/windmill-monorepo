@@ -206,6 +206,37 @@ class SignInMethodsKeeperTest {
     }
 
     @Test
+    fun `a question of the page goes with it, also one that comes after the page was left or for the next account`() {
+        val chosen = List(3) { Job() }
+        var sheets = 0
+        val sheet = GoogleSheet { nonce ->
+            chosen[sheets++].join()
+            GoogleAnswer.Statement("John Doe by $nonce")
+        }
+
+        played(sheet) { page ->
+            page.opens()
+            page.server.statement = ServiceAnswer(409, """{"code":"identity-taken"}""".toByteArray())
+            page.keeper.askToRemove(Provider.APPLE)
+            assertEquals(true, page.keeper.asks)
+            page.keeper.leave()
+            assertEquals(false, page.keeper.asks)
+
+            val asks = chosen.mapIndexed { at, choice ->
+                page.keeper.open("John Doe")
+                page.keeper.addGoogle()
+                page.until { sheets == at + 1 }
+                if (at == 1) page.keeper.leave()
+                if (at == 2) page.keeper.open("Jane Doe")
+                choice.complete()
+                page.rests()
+                page.keeper.asks
+            }
+            assertEquals(listOf(true, false, false), asks)
+        }
+    }
+
+    @Test
     fun `an answer that comes after a later one brings nothing back`() = played { page ->
         page.opens()
         val slow = Job()
