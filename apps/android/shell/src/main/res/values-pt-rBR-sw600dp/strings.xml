@@ -7,6 +7,7 @@
     <string name="discards_these">Isto é excluído deste dispositivo: %1$s. Não dá para desfazer.</string>
     <string name="join_it_question">Este dispositivo tem %1$s de antes de você entrar. Sua conta já tem %2$s. Adicione à conta ou descarte deste dispositivo.</string>
     <string name="join_them_question">Este dispositivo tem %1$s de antes de você entrar. Sua conta já tem %2$s. Adicione à conta ou descarte deste dispositivo.</string>
+    <string name="keep_working_here">Continuar trabalhando neste dispositivo</string>
     <string name="keep_your_log_words">Fica só neste dispositivo. Entre na conta para fazer backup e abrir na web.</string>
     <string name="keep_your_pages_words">Ficam só neste dispositivo. Entre na conta para fazer backup e abrir na web.</string>
     <string name="only_on_this_phone">Só neste dispositivo</string>
@@ -20,4 +21,5 @@
         <item quantity="other">%1$s alterações ainda não foram confirmadas pela sua conta. Mantenha neste dispositivo até entrar de novo, ou descarte deste dispositivo.</item>
     </plurals>
     <string name="update_to_sign_in">Atualize o Windmill para entrar. O que você fez está salvo neste dispositivo.</string>
+    <string name="update_to_sync">Atualize o Windmill para continuar sincronizando. O que você fez está salvo neste dispositivo.</string>
 </resources>

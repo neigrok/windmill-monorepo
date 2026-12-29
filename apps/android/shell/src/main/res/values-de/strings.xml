@@ -44,6 +44,7 @@
     <string name="email_address">E-Mail-Adresse</string>
     <string name="finish_signing_in">Anmeldung abschließen</string>
     <string name="get_started">Los geht’s</string>
+    <string name="get_update">Update holen</string>
     <string name="golden_hour">Eine Reisende geht bei Sonnenuntergang auf einem gewundenen Weg zu einer Windmühle.</string>
     <string name="gym">Training</string>
     <plurals name="held_changes">
@@ -91,6 +92,7 @@
     <string name="join_them_question">Auf diesem Smartphone gibt es %1$s aus der Zeit vor deiner Anmeldung. Dein Konto hat bereits %2$s. Füge sie hinzu oder verwirf sie von diesem Smartphone.</string>
     <string name="journal">Tagebuch</string>
     <string name="keep_unsent">Behalten</string>
+    <string name="keep_working_here">Auf diesem Smartphone weiterarbeiten</string>
     <string name="keep_your_log">Dein Protokoll behalten</string>
     <string name="keep_your_log_words">Es liegt nur auf diesem Smartphone. Melde dich an, um es zu sichern und im Web zu öffnen.</string>
     <string name="keep_your_pages">Deine Seiten behalten</string>
@@ -143,7 +145,10 @@
         <item quantity="other">%1$s Änderungen wurden von deinem Konto noch nicht bestätigt. Behalte sie auf diesem Smartphone, bis du dich wieder anmeldest, oder verwirf sie von diesem Smartphone.</item>
     </plurals>
     <string name="update_finishes_sign_in">Deine Anmeldung wird abgeschlossen, sobald Windmill aktualisiert ist.</string>
+    <string name="update_not_opened">Das Update ließ sich nicht öffnen. Versuch es noch einmal.</string>
+    <string name="update_required">Update erforderlich</string>
     <string name="update_to_sign_in">Aktualisiere Windmill, um dich anzumelden. Deine Arbeit ist auf diesem Smartphone gespeichert.</string>
+    <string name="update_to_sync">Aktualisiere Windmill, um weiter zu synchronisieren. Deine Arbeit ist auf diesem Smartphone gespeichert.</string>
     <string name="we_send_a_code">Wir senden dir einen sechsstelligen Code.</string>
     <string name="where_to_start">Womit anfangen?</string>
     <string name="where_to_start_words">Deine Roadmap, dein Tagebuch und dein Training, ohne Konto.</string>

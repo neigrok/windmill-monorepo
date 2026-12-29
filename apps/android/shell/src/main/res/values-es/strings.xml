@@ -44,6 +44,7 @@
     <string name="email_address">Dirección de correo</string>
     <string name="finish_signing_in">Terminar de iniciar sesión</string>
     <string name="get_started">Empezar</string>
+    <string name="get_update">Obtener la actualización</string>
     <string name="golden_hour">Una viajera camina por un sendero sinuoso hacia un molino de viento al atardecer.</string>
     <string name="gym">Gimnasio</string>
     <plurals name="held_changes">
@@ -101,6 +102,7 @@
     <string name="join_them_question">Este teléfono tiene %1$s de antes de que iniciaras sesión. Tu cuenta ya tiene %2$s. Puedes añadirlo todo o descartarlo de este teléfono.</string>
     <string name="journal">Diario</string>
     <string name="keep_unsent">Conservar</string>
+    <string name="keep_working_here">Seguir trabajando en este teléfono</string>
     <string name="keep_your_log">Conserva tu registro</string>
     <string name="keep_your_log_words">Solo existe en este teléfono. Inicia sesión para hacer una copia de seguridad y abrirla en la web.</string>
     <string name="keep_your_pages">Conserva tus páginas</string>
@@ -154,7 +156,10 @@
         <item quantity="other">Tu cuenta aún no ha confirmado %1$s cambios. Consérvalos en este teléfono hasta que vuelvas a iniciar sesión, o descártalos de este teléfono.</item>
     </plurals>
     <string name="update_finishes_sign_in">Tu inicio de sesión termina cuando Windmill se actualice.</string>
+    <string name="update_not_opened">No se pudo abrir la actualización. Vuelve a intentarlo.</string>
+    <string name="update_required">Hace falta actualizar</string>
     <string name="update_to_sign_in">Actualiza Windmill para iniciar sesión. Tu trabajo está guardado en este teléfono.</string>
+    <string name="update_to_sync">Actualiza Windmill para seguir sincronizando. Tu trabajo está guardado en este teléfono.</string>
     <string name="we_send_a_code">Te enviaremos un código de seis dígitos.</string>
     <string name="where_to_start">¿Por dónde empezar?</string>
     <string name="where_to_start_words">Tu hoja de ruta, tu diario y tus entrenamientos, sin necesidad de cuenta.</string>

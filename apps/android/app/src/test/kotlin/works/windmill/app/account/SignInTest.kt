@@ -9,6 +9,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -34,12 +35,15 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import works.windmill.app.BrokenStores
 import works.windmill.app.JournalKeeper
 import works.windmill.app.KeptJournal
+import works.windmill.app.NoTraining
 import works.windmill.app.Page
 import works.windmill.app.Pages
 import works.windmill.app.StoredJournal
+import works.windmill.app.UpdateKeeper
 import works.windmill.app.Windmill
 import works.windmill.app.phoneDevice
 import works.windmill.app.remembersNothing
@@ -50,6 +54,8 @@ import works.windmill.core.AccountScreen
 import works.windmill.core.AppEvent
 import works.windmill.core.Heard
 import works.windmill.core.StoreOnPhone
+import works.windmill.core.UpdateStep
+import works.windmill.core.UpdateTrigger
 import works.windmill.gym.GymRoom
 import works.windmill.pictures.waitUntilSo
 import works.windmill.roadmap.RoadmapRoom
@@ -80,8 +86,12 @@ class SignInTest {
         var answersAt: Job? = null
         var isThere = true
 
+        // The doors that take only a newer app.
+        var isAhead: (String) -> Boolean = { false }
+
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
             if (!isThere) return null
+            if (isAhead(request.path)) return ServiceAnswer(426, """{"error":"upgrade-required"}""".toByteArray())
 
             val body = request.body.orEmpty()
             asked += request.path
@@ -113,7 +123,9 @@ class SignInTest {
         val phone = phoneDevice(folder.root) { }
         private val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
         val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, scope)
-        val signIn = SignInKeeper(AccountDoors(server, told::add), account, told::add, scope)
+        val training = NoTraining()
+        val update = UpdateKeeper(phone, training, told::add, scope)
+        val signIn = SignInKeeper(AccountDoors(server, told::add), account, update, told::add, scope)
         val journal = JournalKeeper(StoredJournal(phone), scope) { 100 }
         val remembered = remembersNothing()
 
@@ -126,9 +138,14 @@ class SignInTest {
         fun writes(words: String) = runBlocking { checkNotNull(StoredJournal(phone).read()).save(DAY, words, over = words()) }
     }
 
-    private fun played(first: Page, uses: ComposeUiTest.(App, Pages) -> Unit) = runEmptyComposeUiTest {
+    private fun played(
+        first: Page,
+        isAhead: (String) -> Boolean = { false },
+        uses: ComposeUiTest.(App, Pages) -> Unit,
+    ) = runEmptyComposeUiTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val app = App(scope)
+        app.server.isAhead = isAhead
         val pages = Pages(first)
         scope.launch { app.account.resume() }
         app.activity.get().setContent {
@@ -420,7 +437,11 @@ class SignInTest {
         played(Page.InRoom(Room.Journal)) { app, _ ->
             var wentOn = 0
             app.account.stores.tryAgain(listOf(StoreOnPhone.GYM)) { wentOn += 1 }
+            app.signIn.update.refuseSignIn()
+            waitUntilSo { app.signIn.update.isAsked }
+            assertEquals(listOf(1, 0), listOf(count("Couldn’t open your training"), count("Update required")))
             tap("Not now")
+            tap("Keep working on this phone")
             assertEquals(0, onAllNodes(hasText("Couldn’t open your training")).fetchSemanticsNodes().size)
             assertEquals(0, wentOn)
 
@@ -428,6 +449,69 @@ class SignInTest {
             tap("Set it aside")
             waitUntilSo { wentOn == 1 }
         }
+    }
+
+    private fun ComposeUiTest.count(words: String) = onAllNodes(hasText(words)).fetchSemanticsNodes().size
+
+    @Test
+    fun `a newer app is asked for once a workout is over, and whoever goes on without it finds it in You`() =
+        played(Page.EmailAddress, isAhead = { true }) { app, pages ->
+            app.training.isUnderWay = true
+            typeAddress()
+            waitUntilSo { app.signIn.refusal == SignInRefusal.NewerAppAlone }
+            waitForIdle()
+            assertEquals(0, count("Update required"))
+
+            app.training.isUnderWay = false
+            waitUntilSo { count("Update required") == 1 }
+            onNode(hasText("Update Windmill to sign in. Your work is saved on this phone.") and hasAnyAncestor(isDialog())).assertExists()
+            tap("Keep working on this phone")
+            assertEquals(0, count("Update required"))
+
+            pages.replaceAll(Page.You)
+            val phone = shadowOf(app.activity.get().application)
+            phone.checkActivities(true)
+            tap("Get the update")
+            waitUntilSo { count("Couldn’t open the update. Try again.") == 1 }
+            onNode(hasContentDescription("Dismiss")).performClick()
+            waitUntilSo { count("Couldn’t open the update. Try again.") == 0 && !app.update.couldNotOpen }
+
+            phone.checkActivities(false)
+            tap("Get the update")
+            assertEquals("market://details?id=${app.activity.get().packageName}", phone.nextStartedActivity.dataString)
+
+            val steps = app.told.filterIsInstance<AppEvent.ClientUpdateRequired>()
+            val expected = listOf(UpdateStep.SHOWN, UpdateStep.KEEP, UpdateStep.UPDATE, UpdateStep.FAILED, UpdateStep.UPDATE)
+            assertEquals(expected.map { AppEvent.ClientUpdateRequired(UpdateTrigger.SIGN_IN, it) }, steps)
+        }
+
+    @Test
+    fun `a sign-in that waits for a newer app asks for it, and once more when the app is opened again`() {
+        fun ComposeUiTest.keepsWorking(app: App, times: Int = 1) {
+            waitUntilSo { count("Update required") == 1 }
+            tap("Keep working on this phone")
+            waitForIdle()
+            assertEquals(listOf(0, false), listOf(count("Update required"), app.update.isAsked))
+            val once = listOf(UpdateStep.SHOWN, UpdateStep.KEEP).map { AppEvent.ClientUpdateRequired(UpdateTrigger.SIGN_IN, it) }
+            assertEquals(List(times) { once }.flatten(), app.told.filterIsInstance<AppEvent.ClientUpdateRequired>())
+        }
+
+        val rooms = { path: String -> !path.startsWith("/v1/auth/") }
+        played(Page.InRoom(Room.Journal), isAhead = rooms) { app, pages ->
+            app.writes("Big task")
+            runOnIdle { pages.open(Page.EmailCode("john@example.com")) }
+            waitForIdle()
+            typeCode("123456")
+            keepsWorking(app)
+
+            tap("Cancel sign-in")
+            waitUntilSo { app.account.whose == Whose.Phones && !app.account.isJoining }
+            runOnIdle { pages.open(Page.EmailCode("john@example.com")) }
+            waitForIdle()
+            typeCode("123456")
+            keepsWorking(app, times = 2)
+        }
+        played(Page.InRoom(Room.Journal), isAhead = rooms) { app, _ -> keepsWorking(app) }
     }
 
     @Test
@@ -441,11 +525,16 @@ class SignInTest {
         onNode(hasText("Continue with email")).performClick()
         waitForIdle()
         assertEquals(true, app.signIn.isOffering)
+
+        app.update.refuseSignIn()
+        waitUntilSo { app.update.isAsked }
+        waitForIdle()
+        assertEquals(0, count("Update required"))
     }
 
     private companion object {
         val DAY: LocalDate = LocalDate.parse("2026-01-01")
-        const val WRONG = "That code didn't work. Check the digits, or send a fresh one."
+        const val WRONG = "That code didn’t work. Check the digits, or send a fresh one."
         const val OPENED = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"first-token"}"""
     }
 }

@@ -44,6 +44,7 @@
     <string name="email_address">Email address</string>
     <string name="finish_signing_in">Finish signing in</string>
     <string name="get_started">Get started</string>
+    <string name="get_update">Get the update</string>
     <string name="golden_hour">A traveller walks a winding path toward a windmill at sunset.</string>
     <string name="gym">Gym</string>
     <plurals name="held_changes">
@@ -91,6 +92,7 @@
     <string name="join_them_question">This phone has %1$s from before you signed in. Your account already has %2$s. Add them, or discard them from this phone.</string>
     <string name="journal">Journal</string>
     <string name="keep_unsent">Keep</string>
+    <string name="keep_working_here">Keep working on this phone</string>
     <string name="keep_your_log">Keep your log</string>
     <string name="keep_your_log_words">It lives only on this phone. Sign in to back it up and open it on the web.</string>
     <string name="keep_your_pages">Keep your pages</string>
@@ -143,7 +145,10 @@
         <item quantity="other">%1$s changes haven’t been confirmed by your account yet. Keep them on this phone until you sign in again, or discard them from this phone.</item>
     </plurals>
     <string name="update_finishes_sign_in">Your sign-in finishes once Windmill is updated.</string>
+    <string name="update_not_opened">Couldn’t open the update. Try again.</string>
+    <string name="update_required">Update required</string>
     <string name="update_to_sign_in">Update Windmill to sign in. Your work is saved on this phone.</string>
+    <string name="update_to_sync">Update Windmill to keep syncing. Your work is saved on this phone.</string>
     <string name="we_send_a_code">We’ll send a six-digit code.</string>
     <string name="where_to_start">Where to start?</string>
     <string name="where_to_start_words">Your roadmap, journal and training, no account needed.</string>

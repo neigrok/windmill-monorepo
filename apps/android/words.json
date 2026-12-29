@@ -1515,5 +1515,49 @@
         "other": "%lld изменения ещё не подтверждены аккаунтом. Оставь их на этом устройстве до следующего входа или удали с этого устройства."
       }
     }
+  },
+  {
+    "android": "Keep working on this phone",
+    "iphone": "Keep working on this phone",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Auf diesem Smartphone weiterarbeiten"
+    }
+  },
+  {
+    "android": "Keep working on this device",
+    "iphone": "Keep working on this phone",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই ডিভাইসে কাজ চালিয়ে যান",
+      "de": "Auf diesem Gerät weiterarbeiten",
+      "es": "Seguir trabajando en este dispositivo",
+      "fr": "Continuer à travailler sur cet appareil",
+      "id": "Lanjut bekerja di perangkat ini",
+      "pt-BR": "Continuar trabalhando neste dispositivo",
+      "ru": "Продолжить на этом устройстве"
+    }
+  },
+  {
+    "android": "Update Windmill to keep syncing. Your work is saved on this phone.",
+    "iphone": "Update Windmill to keep syncing. Your work is saved on this phone.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Aktualisiere Windmill, um weiter zu synchronisieren. Deine Arbeit ist auf diesem Smartphone gespeichert."
+    }
+  },
+  {
+    "android": "Update Windmill to keep syncing. Your work is saved on this device.",
+    "iphone": "Update Windmill to keep syncing. Your work is saved on this phone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "সিঙ্ক চালিয়ে যেতে Windmill আপডেট করুন। আপনার কাজ এই ডিভাইসে সেভ করা আছে।",
+      "de": "Aktualisiere Windmill, um weiter zu synchronisieren. Deine Arbeit ist auf diesem Gerät gespeichert.",
+      "es": "Actualiza Windmill para seguir sincronizando. Tu trabajo está guardado en este dispositivo.",
+      "fr": "Mets à jour Windmill pour continuer à synchroniser. Ton travail est enregistré sur cet appareil.",
+      "id": "Perbarui Windmill agar tetap tersinkron. Pekerjaanmu tersimpan di perangkat ini.",
+      "pt-BR": "Atualize o Windmill para continuar sincronizando. O que você fez está salvo neste dispositivo.",
+      "ru": "Обнови Windmill, чтобы синхронизация продолжилась. Твои данные сохранены на этом устройстве."
+    }
   }
 ]

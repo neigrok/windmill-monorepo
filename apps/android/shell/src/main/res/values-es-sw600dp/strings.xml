@@ -7,6 +7,7 @@
     <string name="discards_these">Se eliminarán de este dispositivo: %1$s. No se puede deshacer.</string>
     <string name="join_it_question">Este dispositivo tiene %1$s de antes de que iniciaras sesión. Tu cuenta ya tiene %2$s. Puedes añadirlo o descartarlo de este dispositivo.</string>
     <string name="join_them_question">Este dispositivo tiene %1$s de antes de que iniciaras sesión. Tu cuenta ya tiene %2$s. Puedes añadirlo todo o descartarlo de este dispositivo.</string>
+    <string name="keep_working_here">Seguir trabajando en este dispositivo</string>
     <string name="keep_your_log_words">Solo existe en este dispositivo. Inicia sesión para hacer una copia de seguridad y abrirla en la web.</string>
     <string name="keep_your_pages_words">Solo existen en este dispositivo. Inicia sesión para hacer una copia de seguridad y verlo todo en la web.</string>
     <string name="only_on_this_phone">Solo en este dispositivo</string>
@@ -20,4 +21,5 @@
         <item quantity="other">Tu cuenta aún no ha confirmado %1$s cambios. Consérvalos en este dispositivo hasta que vuelvas a iniciar sesión, o descártalos de este dispositivo.</item>
     </plurals>
     <string name="update_to_sign_in">Actualiza Windmill para iniciar sesión. Tu trabajo está guardado en este dispositivo.</string>
+    <string name="update_to_sync">Actualiza Windmill para seguir sincronizando. Tu trabajo está guardado en este dispositivo.</string>
 </resources>

@@ -32,6 +32,7 @@ class AppLife(
             account.resume()
             stores.start()
             isKnown.complete(Unit)
+            signIn.update.look()
         }
     }
 

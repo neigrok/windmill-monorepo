@@ -44,6 +44,7 @@
     <string name="email_address">Alamat email</string>
     <string name="finish_signing_in">Selesaikan proses masuk</string>
     <string name="get_started">Mulai</string>
+    <string name="get_update">Dapatkan pembaruan</string>
     <string name="golden_hour">Seorang pengembara menyusuri jalan setapak berkelok menuju kincir angin saat matahari terbenam.</string>
     <string name="gym">Gym</string>
     <plurals name="held_changes">
@@ -81,6 +82,7 @@
     <string name="join_them_question">Ponsel ini punya %1$s dari sebelum kamu masuk. Akunmu sudah punya %2$s. Tambahkan, atau buang dari ponsel ini.</string>
     <string name="journal">Jurnal</string>
     <string name="keep_unsent">Simpan</string>
+    <string name="keep_working_here">Lanjut bekerja di ponsel ini</string>
     <string name="keep_your_log">Simpan log kamu</string>
     <string name="keep_your_log_words">Ini hanya ada di ponsel ini. Masuk untuk mencadangkannya dan membukanya di web.</string>
     <string name="keep_your_pages">Simpan halamanmu</string>
@@ -132,7 +134,10 @@
         <item quantity="other">%1$s perubahan belum dikonfirmasi oleh akunmu. Simpan di ponsel ini sampai kamu masuk lagi, atau buang dari ponsel ini.</item>
     </plurals>
     <string name="update_finishes_sign_in">Proses masukmu selesai setelah Windmill diperbarui.</string>
+    <string name="update_not_opened">Pembaruan tidak bisa dibuka. Coba lagi.</string>
+    <string name="update_required">Perlu pembaruan</string>
     <string name="update_to_sign_in">Perbarui Windmill untuk masuk. Pekerjaanmu tersimpan di ponsel ini.</string>
+    <string name="update_to_sync">Perbarui Windmill agar tetap tersinkron. Pekerjaanmu tersimpan di ponsel ini.</string>
     <string name="we_send_a_code">Kami akan mengirim kode enam digit.</string>
     <string name="where_to_start">Mulai dari mana?</string>
     <string name="where_to_start_words">Roadmap, jurnal, dan latihanmu, tanpa perlu akun.</string>

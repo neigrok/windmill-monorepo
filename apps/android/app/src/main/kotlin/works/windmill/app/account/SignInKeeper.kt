@@ -11,7 +11,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import works.windmill.app.Page
+import works.windmill.app.UpdateKeeper
 import works.windmill.core.AccountProgress
+import works.windmill.core.AccountWaiting
 import works.windmill.core.AppEvent
 import works.windmill.shell.CODE_DIGITS
 import works.windmill.shell.SignInOffer
@@ -31,6 +33,7 @@ sealed interface Reached {
 class SignInKeeper(
     private val doors: AccountDoors,
     val account: AccountKeeper,
+    val update: UpdateKeeper,
     val tell: (AppEvent) -> Unit,
     private val scope: CoroutineScope,
 ) {
@@ -171,7 +174,7 @@ class SignInKeeper(
                 if (visits == visit) reached = Reached.Code(address)
                 null
             }
-            is CodeRequest.Refused -> answer.why.told
+            is CodeRequest.Refused -> refused(answer.why)
         }
     }
 
@@ -186,9 +189,15 @@ class SignInKeeper(
         begin {
             when (val answer = doors.verifyCode(page.address, code)) {
                 is CodeAnswer.SignedIn -> signIn(answer.session)
-                is CodeAnswer.Refused -> answer.why.told.takeIf { typed == code }
+                is CodeAnswer.Refused -> refused(answer.why).takeIf { typed == code }
             }
         }
+    }
+
+    private fun refused(why: DoorRefusal): SignInRefusal {
+        if (why == DoorRefusal.NewerAppAlone) update.refuseSignIn()
+
+        return why.told
     }
 
     private suspend fun signIn(session: Session): SignInRefusal? {
@@ -199,6 +208,7 @@ class SignInKeeper(
             account.turnAway()
             return SignInRefusal.AnotherAccount
         }
+        if (account.lastRest == AccountProgress.Waits(AccountWaiting.UPDATE)) update.refuseSignIn()
 
         reached = Reached.End
         return null
