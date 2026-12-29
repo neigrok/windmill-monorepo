@@ -285,7 +285,7 @@ impl Step {
                     }
                     (member.clone(), Self::written(rest, inner, value))
                 });
-                Json::Object(Object::new(members.collect()))
+                Json::Object(Object::gathered(members.collect()))
             }
             Self::Item(index) => {
                 let Some(items) = holder.as_array() else {

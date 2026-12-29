@@ -138,7 +138,7 @@ impl Domain {
                         property.map_or_else(|| value.clone(), |inner| inner.rounded(value));
                     (name.clone(), rounded)
                 });
-                Json::Object(Object::new(members.collect()))
+                Json::Object(Object::gathered(members.collect()))
             }
             (
                 Shape::String { .. }

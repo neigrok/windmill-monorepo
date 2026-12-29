@@ -5,7 +5,7 @@ use product_gym::ids::{MovementId, RoutineId, SetId, WorkoutId};
 use product_gym::time::EpochMillis;
 use product_gym::values::{HeldLoad, Reps};
 use product_gym::workout::{LoggedSet, NotedSet};
-use sync_core::json::Json;
+use sync_core::json::{Json, Object};
 use sync_core::record::LifeState;
 use sync_replica::model::intent::RecordDelta;
 use sync_replica::model::notice::ReadNotice;
@@ -83,7 +83,7 @@ impl WrittenSet {
         let workout = Json::String(workout.as_str().into());
 
         WrittenSet {
-            values: values.chain([("sessionId".into(), workout)]).collect(),
+            values: Object::by_name(values.chain([("sessionId".into(), workout)]).collect()),
             is_made: true,
             is_deleted: false,
         }

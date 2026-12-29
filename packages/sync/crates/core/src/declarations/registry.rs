@@ -88,7 +88,7 @@ impl Registry {
         let by_name = |documents: &BTreeMap<&str, &Json>| -> Json {
             let named =
                 documents.iter().map(|(name, document)| ((*name).into(), (*document).clone()));
-            Json::Object(Object::new(named.collect()))
+            Json::Object(Object::gathered(named.collect()))
         };
         let read = ObjectBuilder::new()
             .str("registry", name)

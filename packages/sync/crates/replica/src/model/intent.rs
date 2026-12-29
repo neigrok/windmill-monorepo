@@ -163,7 +163,7 @@ impl RecordDelta {
             let members = self.written.get(part.name()).and_then(Json::as_object);
             let members = members.map(Object::members).unwrap_or_default().iter();
             let kept = members.filter(|(name, _)| every_value || named(part, name));
-            let kept: BTreeMap<Box<str>, Json> = kept.cloned().collect();
+            let kept = Object::by_name(kept.cloned().collect());
             if !kept.is_empty() {
                 written = written.json(part.name(), Json::Object(Object::new(kept)));
             }

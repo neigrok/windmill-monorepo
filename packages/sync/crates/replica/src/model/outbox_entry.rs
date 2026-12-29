@@ -744,7 +744,7 @@ impl OutboxEntry {
                 let name = map.renamed_name(registry, &own_scope, &name);
                 (Self::base_text_key(&name, field), text.clone())
             });
-            Object::new(texts.collect())
+            Object::gathered(texts.collect())
         });
 
         // What it predicted is renamed in the scope it was predicted in, before the entry's own scope moves.

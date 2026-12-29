@@ -297,7 +297,7 @@ impl Diff {
             let edited_from = self.edited_from.get(delta.name()).into_iter().flatten();
             let edited_from =
                 edited_from.map(|(field, from)| (field.clone(), Json::String(from.clone())));
-            delta.clone().with_text_bases(&edited_from.collect())
+            delta.clone().with_text_bases(&Object::by_name(edited_from.collect()))
         });
         deltas.collect()
     }
@@ -444,7 +444,7 @@ impl Diff {
                 Json::String(from.clone()),
             )
         });
-        let texts: BTreeMap<Box<str>, Json> = texts.collect();
+        let texts = Object::by_name(texts.collect());
 
         (!texts.is_empty()).then(|| Object::new(texts))
     }

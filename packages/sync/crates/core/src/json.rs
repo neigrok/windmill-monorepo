@@ -138,6 +138,20 @@ impl Object {
         Self(members.into_boxed_slice())
     }
 
+    pub fn gathered(members: Vec<(Box<str>, Json)>) -> Self {
+        Self::new(Self::by_name(members))
+    }
+
+    // As `collect`, the last of a name staying, but written once, where `collect` brings a sort for each iterator.
+    pub fn by_name(members: Vec<(Box<str>, Json)>) -> BTreeMap<Box<str>, Json> {
+        let mut named = BTreeMap::new();
+        for (name, value) in members {
+            named.insert(name, value);
+        }
+
+        named
+    }
+
     // By UTF-16 code units: as UTF-8 bytes order, but a character past U+FFFF precedes one from U+E000 to U+FFFF.
     pub fn compare_keys(a: &str, b: &str) -> Ordering {
         let differing = a.bytes().zip(b.bytes()).find(|(a_byte, b_byte)| a_byte != b_byte);
@@ -398,7 +412,7 @@ impl Members {
                 Self::InOrder(met)
             }
             Self::InOrder(met) => {
-                let mut unordered: BTreeMap<Box<str>, Json> = met.into_iter().collect();
+                let mut unordered = Object::by_name(met);
                 unordered.insert(name, value);
                 Self::Unordered(unordered)
             }

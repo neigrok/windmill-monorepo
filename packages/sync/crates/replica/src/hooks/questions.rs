@@ -134,10 +134,10 @@ impl Hooks {
                 let kinds = kinds.iter().cloned().map(Json::String);
                 (product.as_str().into(), Json::Array(kinds.collect()))
             });
-            let products = Json::Object(Object::new(products.collect()));
+            let products = Json::Object(Object::gathered(products.collect()));
             (hook.name().into(), products)
         });
-        Json::Object(Object::new(hooks.collect()))
+        Json::Object(Object::gathered(hooks.collect()))
     }
 
     // Held to the registry they are to be asked under: each reads kinds of row its product declares.
@@ -336,7 +336,7 @@ impl Question {
                     let landed = landed.iter().map(|(key, rows)| (key.clone(), rows.to_json()));
                     (
                         product.as_str().into(),
-                        Json::Object(Object::new(landed.collect())),
+                        Json::Object(Object::gathered(landed.collect())),
                     )
                 })
                 .collect(),
@@ -449,7 +449,7 @@ impl HookAnswer {
                     let rows = rows.iter().map(|(key, kept)| (key.clone(), kept.to_json()));
                     (
                         product.as_str().into(),
-                        Json::Object(Object::new(rows.collect())),
+                        Json::Object(Object::gathered(rows.collect())),
                     )
                 })
                 .collect(),
