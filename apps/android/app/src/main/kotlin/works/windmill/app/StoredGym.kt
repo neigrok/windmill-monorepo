@@ -21,9 +21,14 @@ import works.windmill.core.NameFault as StoredFault
 import works.windmill.core.PlanLine as StoredLine
 import works.windmill.core.PlanSet
 import works.windmill.core.ReceiptState
+import works.windmill.core.RefusedChange as StoredRefusedChange
+import works.windmill.core.RefusedWhy
 import works.windmill.core.TypedMovement
 import works.windmill.core.TypedRoutine
 import works.windmill.core.gymLimits
+import works.windmill.gym.RefusedChange
+import works.windmill.gym.RefusedSet
+import works.windmill.gym.WhyRefused
 import works.windmill.gym.routines.Equipment
 import works.windmill.gym.routines.LastTrained
 import works.windmill.gym.routines.Limits
@@ -37,6 +42,7 @@ import works.windmill.gym.routines.Refusal
 import works.windmill.gym.routines.Routine
 import works.windmill.gym.routines.RoutineSave
 import works.windmill.gym.routines.SetTarget
+import works.windmill.gym.workout.Lift
 
 // The gym in the phone's store.
 class StoredGym(private val phone: PhoneDevice) : GymStore {
@@ -74,6 +80,8 @@ class StoredGym(private val phone: PhoneDevice) : GymStore {
         override val log = StoredLog(held, program, phone, lane, writes)
         override val routineAtHand = held.routineAtHand()?.let { id -> program.routines.find { it.id == id } }
 
+        override val refused = held.refusedChange()?.let(::shownRefusal)
+
         override suspend fun newRoutineId() = minted(lane.ask { it.mintRoutineId(held) })
 
         override suspend fun newMovementId() = minted(lane.ask { it.mintMovementId(held) })
@@ -92,6 +100,8 @@ class StoredGym(private val phone: PhoneDevice) : GymStore {
 
         override suspend fun delete(routine: String) =
             writes.write({ it.deleteRoutine(held, routine) }) { refusal(it, hasLines = true) }
+
+        override suspend fun closeRefused() = writes.write({ it.closeRefusedChange(held) }) { refusal(it, hasLines = true) }
 
         private fun minted(id: MintedId): String? {
             phone.tell(id.turn)
@@ -114,6 +124,30 @@ class GymWrites(private val phone: PhoneDevice, private val lane: PhoneDevice.La
             StoredEnd.NotKnown -> GymEnd.NotKnown
         }
     }
+}
+
+private fun shownRefusal(refused: StoredRefusedChange) = RefusedChange(
+    refused.id,
+    shownWhy(refused.why),
+    refused.set?.let { RefusedSet(it.movement, Lift(it.loadKg, it.reps.toInt())) },
+)
+
+internal fun shownWhy(why: RefusedWhy): WhyRefused = when (why) {
+    RefusedWhy.ChangedElsewhere -> WhyRefused.ChangedElsewhere
+    RefusedWhy.Gone -> WhyRefused.Gone
+    RefusedWhy.ThereAlready -> WhyRefused.ThereAlready
+    is RefusedWhy.Full -> WhyRefused.Full(why.cap.toInt())
+    RefusedWhy.WeighInAhead -> WhyRefused.WeighInAhead
+    RefusedWhy.WorkoutFinished -> WhyRefused.WorkoutFinished
+    RefusedWhy.WorkoutOpen -> WhyRefused.WorkoutOpen
+    RefusedWhy.WorkoutOverlap -> WhyRefused.WorkoutOverlap
+    RefusedWhy.WorkoutChanged -> WhyRefused.WorkoutChanged
+    RefusedWhy.WorkoutUndated -> WhyRefused.WorkoutUndated
+    RefusedWhy.MovementGone -> WhyRefused.MovementGone
+    RefusedWhy.MovementLogged -> WhyRefused.MovementLogged
+    RefusedWhy.ProposalSettled -> WhyRefused.ProposalSettled
+    RefusedWhy.ProposalOutdated -> WhyRefused.ProposalOutdated
+    RefusedWhy.Other -> WhyRefused.Other
 }
 
 // The rules a form asks as it is filled in, by the library.

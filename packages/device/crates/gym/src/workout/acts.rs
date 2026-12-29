@@ -13,6 +13,7 @@ use crate::movement_edit::{HeldMovements, NewMovement};
 use crate::records::{GymScope, HeldGym};
 use crate::routine_save::HeldRoutines;
 use crate::routines::Routines;
+use crate::workout::discards::Discards;
 use crate::workout::edit::WorkoutEdit;
 use crate::workout::ending::WorkoutEnding;
 use crate::workout::log::HeldLog;
@@ -105,7 +106,8 @@ impl WorkoutAct {
             WorkoutAct::Discard => {
                 let ending = WorkoutEnding::new(workout, &log);
                 let discard = ending.discard()?;
-                Ok(discard.map(|draft| ending.without_walk(draft, &walk)))
+                let discards = Discards::read_unsettled(desk.store())?.with(workout.clone());
+                Ok(discard.map(|draft| discards.drafted(ending.without_walk(draft, &walk))))
             }
             WorkoutAct::KeepPlan => {
                 let routines = HeldRoutines::read(desk.store())?;
