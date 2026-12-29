@@ -8,12 +8,14 @@ use sync_replica::account_change::answered_sign_out::AnsweredSignOut;
 use sync_replica::account_change::change::{AccountChange, Question, SignOutAnswer};
 use sync_replica::account_change::step::{AccountStep, Leaving, Otherwise};
 use sync_replica::account_change::stores::StoreName;
+use sync_replica::clock::ClockReading;
 use sync_replica::decisions::lifecycle::sign_in::{SignInAnswer, SignInChoice};
 use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
 use sync_replica::lineage::signed_out_work::SignedOutWork;
 use sync_replica::model::session::SignInAs;
 use sync_replica::sender::server_answer::ServerAnswer;
 
+use crate::arrival::{Arrival, ArrivalStep, Arriving};
 use crate::phone_file::KeptSignOut;
 use crate::phone_stores::{Joining, PhoneStores};
 use crate::questions::{CountedWork, JoinQuestion, SignOutQuestion};
@@ -235,6 +237,8 @@ impl Wish {
 #[derive(Debug, Default)]
 pub struct AccountDesk {
     wish: Wish,
+    // What the last sign-in brings back, for as long as it comes.
+    arrival: Option<Arrival>,
     // The product whose showings the phone took down.
     cleared: Option<ProductName>,
     // What went wrong and held up nothing.
@@ -249,6 +253,7 @@ impl AccountDesk {
     // A person signs in, whose credential the phone has just saved.
     pub fn begin(&mut self, account: AccountId) {
         self.wish = Wish::SignIn(SigningIn::new(account));
+        self.arrival = None;
     }
 
     // Asked as the app starts, and where a sign-in waited. Whatever was answered before is asked again.
@@ -295,6 +300,7 @@ impl AccountDesk {
 
     // A person asks to leave. Nothing changes hands before they are asked and answer.
     pub fn begin_sign_out(&mut self, account: AccountId) {
+        self.arrival = None;
         self.wish = Wish::SignOut(SigningOut::new(account));
     }
 
@@ -315,6 +321,36 @@ impl AccountDesk {
 
     pub fn cleared(&mut self, product: ProductName) {
         self.cleared = Some(product);
+    }
+
+    // How much of what a sign-in brings back is here by now, none where nothing comes or all of it was told of.
+    pub fn look_at_arrival(
+        &mut self,
+        stores: &PhoneStores<'_>,
+        now: &ClockReading,
+    ) -> Result<Option<(Vec<Arriving>, ArrivalStep)>, StoreError> {
+        let Some(arrival) = &mut self.arrival else {
+            return Ok(None);
+        };
+
+        let mut landed = BTreeMap::new();
+        for product in arrival.counted() {
+            landed.insert(product.clone(), stores.landed(product)?);
+        }
+        arrival.land(landed, now.clone());
+
+        let can_come = stores.can_come(arrival.opening())?;
+        let step = arrival.step(can_come, now);
+        let rows = arrival.rows();
+        let is_over = match &step {
+            ArrivalStep::Waits(_) => false,
+            ArrivalStep::Opens(_) => !can_come || rows.is_empty(),
+            ArrivalStep::Whole(_) => true,
+        };
+        if is_over {
+            self.arrival = None;
+        }
+        Ok(Some((rows, step)))
     }
 
     // What there is to report that no answer says, once.
@@ -496,6 +532,10 @@ impl AccountDesk {
                 Ok(None)
             }
             AccountStep::Done => {
+                match &self.wish {
+                    Wish::SignIn(signing_in) => self.arrival = Arrival::new(&signing_in.welcomes),
+                    Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) => {}
+                }
                 self.resume();
                 Ok(Some(Standstill::Rests))
             }

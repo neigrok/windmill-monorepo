@@ -91,6 +91,13 @@ class PicturesTest {
                 broken("broken-settings", Phone(360, 724, language = "ru"), StoreOnPhone.PHONE),
                 broken("broken-text-200", Phone(360, 724, language = "de", textScale = 2f), StoreOnPhone.ROADMAP),
             ) +
+            listOf(
+                bringingBack("day", Phone(412, 839)),
+                bringingBack("night", Phone(412, 839, night = true)),
+                bringingBack("text-200", Phone(360, 724, language = "de", textScale = 2f)),
+                bringingBack("on-its-side", Phone(712, 320, language = "ru")),
+                bringingBack("wide", wide),
+            ) +
             emailWayIn("day", Phone(412, 839), SignInOffer.entries) +
             emailWayIn("night", Phone(412, 839, night = true), SignInOffer.entries) +
             emailWayIn("bn", Phone(360, 724, language = "bn")) +
@@ -154,6 +161,11 @@ class PicturesTest {
 
     private fun update(name: String, phone: Phone, isSignedIn: Boolean) =
         Picture("update", name, phone, sameEverywhere = false) { Shell { UpdateQuestion(isSignedIn, onUpdate = {}, onKeep = {}) } }
+
+    private fun bringingBack(name: String, phone: Phone) = Picture("bringing-back", name, phone) {
+        val rooms = listOf(RoomBack(Room.Journal, landed = 142, total = 142, isWhole = true), RoomBack(Room.Gym, landed = 31, total = 38, isWhole = false))
+        Shell { BringingBack(opening = Room.Gym, rooms) }
+    }
 
     // The account's page as it rests, counts and was refused, and both halves of its question.
     private fun signingOut(folder: String, phone: Phone): List<Picture> {
@@ -322,6 +334,9 @@ class PicturesTest {
 
     @Test
     fun `a store that cannot be opened says one thing, alone and in a room's place`() = pictures.assertUnchanged("store-shut")
+
+    @Test
+    fun `what comes back is counted in every shape of the page`() = pictures.assertUnchanged("bringing-back")
 
     @Test
     fun `signing in looks as in its pictures by day`() = pictures.assertUnchanged("sign-in-day")

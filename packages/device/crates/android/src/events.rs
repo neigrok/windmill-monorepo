@@ -118,6 +118,10 @@ pub enum AppEvent {
         status: Option<u16>,
         duration_millis: u32,
     },
+    // What a sign-in on a new phone brings back.
+    SignInRestore {
+        stage: RestoreStage,
+    },
     ClientError {
         operation: ClientOperation,
     },
@@ -144,6 +148,13 @@ pub enum AppEvent {
 pub enum AiChangePlace {
     Ask,
     Settings,
+}
+
+#[derive(uniffi::Enum)]
+pub enum RestoreStage {
+    Started,
+    RoomOpened,
+    Complete,
 }
 
 #[derive(uniffi::Enum)]
@@ -264,6 +275,14 @@ impl From<AppEvent> for Event {
             }
             AppEvent::AuthSignOutRefused => {
                 Event::new("auth_signed_out", vec![label("outcome", "refused")])
+            }
+            AppEvent::SignInRestore { stage } => {
+                let stage = match stage {
+                    RestoreStage::Started => "started",
+                    RestoreStage::RoomOpened => "room_opened",
+                    RestoreStage::Complete => "complete",
+                };
+                Event::new("sign_in_restore", vec![label("stage", stage)])
             }
             AppEvent::ClientUpdateRequired { trigger, step } => {
                 let trigger = match trigger {

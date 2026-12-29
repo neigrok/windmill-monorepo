@@ -25,6 +25,7 @@
     <string name="all_stays_in_account">Todo lo tuyo se queda en tu cuenta y solo se quita de este teléfono.</string>
     <string name="appearance">Apariencia</string>
     <string name="backed_up">Con copia de seguridad</string>
+    <string name="bringing_it_back">Recuperándolo</string>
     <string name="broken_pages">No se pudieron abrir las páginas de tu diario</string>
     <string name="broken_roadmaps">No se pudieron abrir tus hojas de ruta</string>
     <string name="broken_settings">No se pudieron abrir los ajustes de la app</string>
@@ -140,7 +141,13 @@
     <string name="not_signed_in">Sin sesión iniciada</string>
     <string name="nothing_opens_policy">Ninguna app de aquí abre este enlace.</string>
     <string name="only_on_this_phone">Solo en este teléfono</string>
+    <string name="opening_once_ready">Abriendo %1$s en cuanto esté listo.</string>
     <string name="page_of_four">Página %1$s de 4</string>
+    <plurals name="pages_back">
+        <item quantity="one">%1$s de %2$s página</item>
+        <item quantity="many">%1$s de %2$s de páginas</item>
+        <item quantity="other">%1$s de %2$s páginas</item>
+    </plurals>
     <string name="pick_up">Sigue donde lo dejaste</string>
     <string name="pick_up_words">Tus páginas y tu registro vuelven a este teléfono.</string>
     <string name="privacy_policy">Política de privacidad</string>
@@ -159,6 +166,7 @@
     <string name="sign_in_with_email">Iniciar sesión con correo</string>
     <string name="sign_out">Cerrar sesión</string>
     <string name="sign_out_question">¿Cerrar sesión?</string>
+    <string name="signed_in_with_email">SESIÓN INICIADA CON CORREO</string>
     <string name="signing_in">Iniciando sesión…</string>
     <string name="six_digit_code">Código de 6 dígitos</string>
     <string name="skip">Omitir</string>
@@ -184,6 +192,11 @@
     <string name="we_send_a_code">Te enviaremos un código de seis dígitos.</string>
     <string name="where_to_start">¿Por dónde empezar?</string>
     <string name="where_to_start_words">Tu hoja de ruta, tu diario y tus entrenamientos, sin necesidad de cuenta.</string>
+    <plurals name="workouts_back">
+        <item quantity="one">%1$s de %2$s entrenamiento</item>
+        <item quantity="many">%1$s de %2$s de entrenamientos</item>
+        <item quantity="other">%1$s de %2$s entrenamientos</item>
+    </plurals>
     <string name="works_with_ai_service">Funciona con un servicio de IA que usamos. Todo lo demás funciona sin él.</string>
     <string name="you">Tú</string>
 </resources>

@@ -135,9 +135,9 @@ class AiLineTest {
 
         suspend fun asks(account: String? = null): CallOver? {
             val usage = PassUse(account, "gym-coach", 1uL)
-            val begun = lane.ask { it.beginAiCall(usage, AiFeature.COACH, "gym-coach", """{"question":"Big task"}""") }
+            val call = line.begin(usage, AiFeature.COACH, "gym-coach", """{"question":"Big task"}""")
 
-            return line.carry(checkNotNull(begun.call), words::add)
+            return line.carry(checkNotNull(call), words::add)
         }
 
         suspend fun signsIn(name: String) {

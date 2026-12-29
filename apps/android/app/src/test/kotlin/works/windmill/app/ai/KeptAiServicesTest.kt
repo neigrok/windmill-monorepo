@@ -34,11 +34,13 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowDialog
+import works.windmill.app.ArrivalKeeper
 import works.windmill.app.BrokenStores
 import works.windmill.app.KeptAiAsk
 import works.windmill.app.NoTraining
 import works.windmill.app.Page
 import works.windmill.app.Pages
+import works.windmill.app.StoredArrival
 import works.windmill.app.UpdateKeeper
 import works.windmill.app.Windmill
 import works.windmill.app.account.AccountDoors
@@ -90,7 +92,7 @@ class KeptAiServicesTest {
         private val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
         val ai = AiAnswersKeeper(phone, phone.Lane(), NoNetwork, vault, told::add, scope)
         val account = AccountKeeper(phone, NoNetwork, vault, { }, { }, BrokenStores(phone, { }, scope), { }, ai::readAgain, scope)
-        val signIn = SignInKeeper(AccountDoors(NoNetwork) { }, account, UpdateKeeper(phone, NoTraining(), { }, scope), { }, scope)
+        val signIn = SignInKeeper(AccountDoors(NoNetwork) { }, account, UpdateKeeper(phone, NoTraining(), { }, scope), ArrivalKeeper(StoredArrival(phone), { }, scope), { }, scope)
         val remembered = remembersNothing()
     }
 

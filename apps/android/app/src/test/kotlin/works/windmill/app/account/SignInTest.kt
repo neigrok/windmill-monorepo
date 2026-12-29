@@ -44,6 +44,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowActivity
+import works.windmill.app.ArrivalKeeper
 import works.windmill.app.BrokenStores
 import works.windmill.app.GymKeeper
 import works.windmill.app.JournalKeeper
@@ -54,6 +55,7 @@ import works.windmill.app.NoTraining
 import works.windmill.app.NothingOutside
 import works.windmill.app.Page
 import works.windmill.app.Pages
+import works.windmill.app.StoredArrival
 import works.windmill.app.StoredCoach
 import works.windmill.app.StoredGym
 import works.windmill.app.StoredJournal
@@ -143,7 +145,7 @@ class SignInTest {
         val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, { }, scope)
         val training = NoTraining()
         val update = UpdateKeeper(phone, training, told::add, scope)
-        val signIn = SignInKeeper(AccountDoors(server, told::add), account, update, told::add, scope)
+        val signIn = SignInKeeper(AccountDoors(server, told::add), account, update, ArrivalKeeper(StoredArrival(phone), told::add, scope), told::add, scope)
         val journal = JournalKeeper(StoredJournal(phone), scope) { 100 }
         val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, NothingOutside, scope)
         val remembered = remembersNothing()

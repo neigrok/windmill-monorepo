@@ -2,7 +2,6 @@ package works.windmill.design.state
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,8 +38,9 @@ object StateSymbol {
 }
 
 // A page that loads: nothing at first, so that what comes at once never flashes, and then a ring in the middle.
+// `says` what it waits for, where that may take long.
 @Composable
-fun LoadingPage(modifier: Modifier = Modifier) {
+fun LoadingPage(modifier: Modifier = Modifier, says: String? = null) {
     var late by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -48,8 +48,11 @@ fun LoadingPage(modifier: Modifier = Modifier) {
         late = true
     }
 
-    Box(modifier.fillMaxSize(), Alignment.Center) {
-        if (late) Progress(ProgressSize.Page)
+    Column(modifier.fillMaxSize(), Arrangement.spacedBy(Space.line, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+        if (!late) return@Column
+
+        Progress(ProgressSize.Page)
+        says?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
     }
 }
 

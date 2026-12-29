@@ -14,9 +14,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import works.windmill.app.PhoneDevice
 import works.windmill.core.AiCall
+import works.windmill.core.AiFeature
 import works.windmill.core.CallNext
 import works.windmill.core.CallOver
 import works.windmill.core.CallRequest
+import works.windmill.core.PassUse
 import works.windmill.core.SignedPass
 import works.windmill.core.Turn
 import works.windmill.system.Credential
@@ -34,6 +36,14 @@ class AiLine(
     private val scope: CoroutineScope,
 ) {
     private val carried = mutableMapOf<AiCall, Job>()
+
+    // The question under a name of its own, or none where it could not be begun.
+    suspend fun begin(usage: PassUse, feature: AiFeature, label: String, body: String): AiCall? {
+        val begun = lane.ask { it.beginAiCall(usage, feature, label, body) }
+        phone.tell(begun.turn)
+
+        return begun.call
+    }
 
     // How the call ended, or none where its person is no longer the one who uses the phone. `onWords` is given the words as they come.
     suspend fun carry(call: AiCall, onWords: (String) -> Unit): CallOver? = coroutineScope {

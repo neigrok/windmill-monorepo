@@ -26,12 +26,20 @@ import works.windmill.core.maxPageBytes
 import works.windmill.gym.coach.field.TakenPhotos
 import works.windmill.shell.SignInOffer
 import works.windmill.system.KeystoreSeal
+import works.windmill.system.Network
 import works.windmill.system.NetworkWatch
 import works.windmill.system.OkHttpNetwork
+import works.windmill.system.Seal
 import works.windmill.system.SessionVault
+import works.windmill.system.StreamingNetwork
 import works.windmill.system.VaultFault
 
-class WindmillApplication : Application() {
+// Android makes it without a word. A test gives it a network and a seal of its own.
+open class WindmillApplication(private val network: Network, streams: StreamingNetwork, seal: Seal) : Application() {
+    private constructor(services: OkHttpNetwork) : this(services, services, KeystoreSeal("sessions"))
+
+    constructor() : this(OkHttpNetwork(BuildConfig.SERVICES))
+
     val failures = FailureReports()
 
     val scope = MainScope()
@@ -42,8 +50,7 @@ class WindmillApplication : Application() {
     val notice = NoticeKeeper(phone, phoneFile)
     val outside = Outside(this, LibraryRules, notice, phone::now)
 
-    private val network = OkHttpNetwork(BuildConfig.SERVICES)
-    private val vault = SessionVault({ File(noBackupFilesDir, "sessions") }, KeystoreSeal("sessions")) { fault -> failures.send(told(fault)) }
+    private val vault = SessionVault({ File(noBackupFilesDir, "sessions") }, seal) { fault -> failures.send(told(fault)) }
     private val build = AppBuild(
         version = BuildConfig.VERSION_NAME,
         build = BuildConfig.VERSION_CODE.toString(),
@@ -53,13 +60,14 @@ class WindmillApplication : Application() {
     val events = EventKeeper(phone, network, vault, build, scope)
     val aiAnswers = AiAnswersKeeper(phone, phoneFile, network, vault, events::tell, scope)
     private val aiPasses = AiPasses(phone, phoneFile, network, vault, events::tell, scope)
-    private val aiLine = AiLine(phone, phoneFile, network, aiPasses, scope)
+    val aiLine = AiLine(phone, phoneFile, streams, aiPasses, scope)
     val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope)
     val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
     val signIn = SignInKeeper(
         AccountDoors(network, events::tell),
         account,
         UpdateKeeper(phone, gym, events::tell, scope),
+        ArrivalKeeper(StoredArrival(phone), events::tell, scope),
         events::tell,
         scope,
     )

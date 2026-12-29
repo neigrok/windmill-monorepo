@@ -25,6 +25,7 @@
     <string name="all_stays_in_account">আপনার সব কাজ আপনার অ্যাকাউন্টেই থাকবে, শুধু এই ফোন থেকে সরে যাবে।</string>
     <string name="appearance">চেহারা</string>
     <string name="backed_up">ব্যাকআপ হয়েছে</string>
+    <string name="bringing_it_back">ফিরিয়ে আনা হচ্ছে</string>
     <string name="broken_pages">আপনার জার্নালের পাতাগুলো খোলা গেল না</string>
     <string name="broken_roadmaps">আপনার রোডম্যাপগুলো খোলা গেল না</string>
     <string name="broken_settings">অ্যাপের সেটিংস খোলা গেল না</string>
@@ -130,7 +131,12 @@
     <string name="not_signed_in">সাইন ইন করা নেই</string>
     <string name="nothing_opens_policy">এখানে কোনো অ্যাপ এই লিংক খোলে না।</string>
     <string name="only_on_this_phone">শুধু এই ফোনে</string>
+    <string name="opening_once_ready">প্রস্তুত হলেই %1$s খোলা হবে।</string>
     <string name="page_of_four">4টির মধ্যে %1$s নম্বর পাতা</string>
+    <plurals name="pages_back">
+        <item quantity="one">%2$sটি পাতার মধ্যে %1$sটি</item>
+        <item quantity="other">%2$sটি পাতার মধ্যে %1$sটি</item>
+    </plurals>
     <string name="pick_up">যেখানে থেমেছিলেন, সেখান থেকে শুরু করুন</string>
     <string name="pick_up_words">আপনার পাতা আর লগ এই ফোনে ফিরে আসে।</string>
     <string name="privacy_policy">গোপনীয়তা নীতি</string>
@@ -149,6 +155,7 @@
     <string name="sign_in_with_email">ইমেইল দিয়ে সাইন ইন করুন</string>
     <string name="sign_out">সাইন আউট করুন</string>
     <string name="sign_out_question">সাইন আউট করবেন?</string>
+    <string name="signed_in_with_email">ইমেইল দিয়ে সাইন ইন করা</string>
     <string name="signing_in">সাইন ইন হচ্ছে…</string>
     <string name="six_digit_code">6 অঙ্কের কোড</string>
     <string name="skip">এড়িয়ে যান</string>
@@ -173,6 +180,10 @@
     <string name="we_send_a_code">আমরা একটি ছয় অঙ্কের কোড পাঠাব।</string>
     <string name="where_to_start">কোথা থেকে শুরু করবেন?</string>
     <string name="where_to_start_words">আপনার রোডম্যাপ, জার্নাল আর ট্রেনিং, কোনো অ্যাকাউন্ট ছাড়াই।</string>
+    <plurals name="workouts_back">
+        <item quantity="one">%2$sটি ওয়ার্কআউটের মধ্যে %1$sটি</item>
+        <item quantity="other">%2$sটি ওয়ার্কআউটের মধ্যে %1$sটি</item>
+    </plurals>
     <string name="works_with_ai_service">এটি আমাদের ব্যবহৃত একটি এআই পরিষেবার সাথে কাজ করে। বাকি সবকিছু এটি ছাড়াই চলে।</string>
     <string name="you">আপনি</string>
 </resources>

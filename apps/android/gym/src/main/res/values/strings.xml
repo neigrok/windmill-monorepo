@@ -387,9 +387,11 @@
     <string name="routine_gone_meanwhile">That routine is no longer in your program.</string>
     <string name="routine_gone_not_started">That routine can’t be found. No workout was started.</string>
     <string name="routine_history">History</string>
+    <string name="routine_may_still_come">Your log may still be syncing, or this routine may have been removed.</string>
     <string name="routine_name">Routine name</string>
     <string name="routine_needs_a_movement">A routine is at least one movement.</string>
     <string name="routine_not_deleted">This routine could not be deleted. Try again.</string>
+    <string name="routine_not_on_phone">Routine not on this phone yet</string>
     <string name="routine_not_saved">This routine could not be saved. Try again.</string>
     <string name="routine_removed">Removed</string>
     <string name="routines">Routines</string>

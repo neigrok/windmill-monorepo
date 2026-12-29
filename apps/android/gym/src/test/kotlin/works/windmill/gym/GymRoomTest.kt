@@ -530,6 +530,22 @@ class GymRoomTest {
     }
 
     @Test
+    fun `a routine that is not here is called gone only once all of the gym is here`() {
+        store = ProgramFake(listOf(legs, arms), isWhole = false)
+        inRoom {
+            tap("Legs")
+            runOnUiThread { runBlocking { store.delete("legs") } }
+            waitForIdle()
+            onNodeWithText("Routine not on this phone yet").assertIsDisplayed()
+            onNodeWithText("needs a connection to finish syncing", substring = true).assertIsDisplayed()
+
+            store.complete()
+            waitForIdle()
+            onNodeWithText("That routine is no longer in your program").assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun `a refusal leaves the editor open and says why`() = inRoom {
         store.answers = Kept.Refused(Refusal.ChangedElsewhere)
         editLegs()

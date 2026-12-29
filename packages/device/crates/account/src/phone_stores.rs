@@ -3,21 +3,24 @@ use std::collections::{BTreeMap, BTreeSet};
 use device_kit::errors::StoreError;
 use device_kit::store::ProductStore;
 use device_kit::syncing::awaits::Awaits;
-use sync_core::id::{AccountId, ProductName};
+use sync_core::id::{AccountId, ProductName, ScopeRef};
 use sync_replica::account_change::standing::StoreStanding;
 use sync_replica::account_change::stores::{AccountStores, RememberedBy, StandingStore, StoreName};
 use sync_replica::decisions::lifecycle::sign_in::SignInAnswer;
 use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
+use sync_replica::errors::FrameFault;
 use sync_replica::lineage::signed_out_work::SignedOutWork;
 use sync_replica::lineage::unsent_work::UnsentWork;
 use sync_replica::model::device_meta::CleanupToken;
 use sync_replica::outcome::DecidedAnswer;
+use sync_replica::queries::arguments::{ScopePart, ScopeType};
 use sync_replica::queries::standing::StandingQuery;
 use sync_replica_sqlite::asked::AskedRequest;
 use sync_replica_sqlite::entropy::{Entropy, SystemEntropy};
 use sync_replica_sqlite::errors::{CallError, TurnError};
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
+use crate::arrival::Landed;
 use crate::phone_file::PhoneFile;
 
 #[derive(Clone)]
@@ -28,6 +31,36 @@ impl ReadingFunction for ReadStanding {
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<StoreStanding, TurnError> {
         store.read(&StandingQuery)
+    }
+}
+
+// How much of a product is here, by the records that its service counts.
+#[derive(Clone)]
+struct ReadLanded {
+    product: ProductName,
+}
+
+impl ReadingFunction for ReadLanded {
+    type Answer = Landed;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Landed, TurnError> {
+        let registry = store.registry();
+        let product = registry.product_id(self.product.as_str());
+        let headline = product.and_then(|product| registry.headline_type(product));
+        let Some(headline) = headline.map(|headline| headline.name().to_owned()) else {
+            return Ok(Landed::default());
+        };
+
+        let scope = ScopeRef::new(&format!("self/{}", self.product.as_str()));
+        let scope = scope.map_err(|_| FrameFault::shape("scope", "the product's"))?;
+        let counted = ScopeType::new(registry, scope.clone(), &headline)?;
+        let drawn = store.drawn(ScopePart::OneType(counted))?;
+        let records = drawn.records().iter().filter(|record| record.is_visible()).count();
+
+        Ok(Landed::new(
+            u64::try_from(records).unwrap_or(u64::MAX),
+            store.is_whole(&scope)?,
+        ))
     }
 }
 
@@ -236,6 +269,21 @@ impl<'s> PhoneStores<'s> {
         }
 
         Ok(false)
+    }
+
+    pub fn landed(&self, product: &ProductName) -> Result<Landed, StoreError> {
+        let read = ReadLanded {
+            product: product.clone(),
+        };
+
+        Ok(self.store(&StoreName::new(product.as_str())).read(read)?.into_parts().0)
+    }
+
+    // Whether anything of a product can still come by itself.
+    pub fn can_come(&self, product: &ProductName) -> Result<bool, StoreError> {
+        let store = self.store(&StoreName::new(product.as_str()));
+
+        Ok(store.awaits(self.app_version)? == Awaits::Answers)
     }
 
     // Whether the account left it: where it did not, the store holds other work than a Discard names. Whoever leaves owes the phone a clean-up, by a name of its own.
