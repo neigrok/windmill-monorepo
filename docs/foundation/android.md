@@ -365,14 +365,24 @@ CREATE INDEX search_by_body ON search (body);
 ### §5.3 Leaving, sleeping and dying
 
 - **D-12 The app runs in front, and at most one short job runs behind it.** No foreground service, no push message, no
-  exact alarm, no wake lock of ours.
+  exact alarm, no wake lock of ours. *(Corrected 2026-12-29 in two points, for a Coach turn.)* The job is asked for as
+  its work begins, when a question is sent, and not at the moment of leaving. From then on it is under way: a process
+  that is killed while the person still looks is started again as well, and nothing has to be asked for in the seconds
+  in which Android freezes it. That costs nothing, since an expedited job spends no quota while the app is on top.
+  From Android 16 on one that goes on after the app is left does. And it is `JobScheduler`'s own job, not WorkManager's:
+  that is a library with a database of its own, which would hold the same work a second time, beside the store that
+  already knows what is left to do. The job is one, by its number (`behind/WorkBehind`). It needs a network, is
+  expedited from Android 12 on, and is a common one on Android 11 or where Android has no quota left for it. It is
+  finished the moment its work is over, so that none hangs on. Where Android takes it back, the work stands where it is
+  and the job is wanted again. No permission is asked for it: it does not outlive a restart of the phone, after which
+  the next start of the app finds the work by its mark.
 
 What Android does, and what the design makes of it:
 
 | What happens | What is so | What the app does |
 |---|---|---|
 | The app leaves the front (`ON_STOP` of the process) | engine.md §7.3 releases what is held and flushes. | The driver says *behind*. What is ready is sent at once; the live connection closes; a take of Talk ends (journal-talk.md §5.4). |
-| Ten seconds or so later | A process with nothing on the screen is frozen, and its TCP connections are ended [S5]. | Nothing may depend on finishing. If something is still owed, one unique job of WorkManager, asked for at the moment of leaving, waits for a network, opens the stores with nobody present, sends, and ends when the replica says it owes nothing (RC-4). |
+| Ten seconds or so later | A process with nothing on the screen is frozen, and its TCP connections are ended [S5]. | Nothing may depend on finishing. A Coach turn goes on in the one job of D-12, in this process or in a new one. What a store still owes will join the same job, which then opens the stores with nobody present, sends, and ends when the replica says it owes nothing (RC-4). Until then the next opening of the app sends it. |
 | Doze, or a bucket for apps seldom used | No network, and jobs wait for a window [S6] [S7]. | The job waits. The work is in the store, and opening the app sends it. No screen ever claims that something was synced when it was not. |
 | The process is killed, at any instant | Whatever a call had answered is on the disk; whatever it had not is not. | The next start runs the engine's start (§5.2), which releases what was held, in every replica of the store, and takes a fresh actor. Requests in flight are lost and sent again under the same ids. A Coach turn or a take of Talk is found again by its mark (coach-engine.md D-6, journal-talk.md §5.6). |
 | The app comes back after hours | Timers did not run while it was frozen. | Every timer is compared again with the clock that counts sleep (RC-6), the live connection opens anew, and what changed elsewhere is pulled. |
@@ -987,12 +997,18 @@ The part of step 27 below the screens stands in `device_gym` (`packages/device/A
 and its records, the proposals and the notes. Its calls stand in `device_app` and `device_android`, and in Kotlin behind
 `CoachStore`, but for whatever starts or ends a turn, which is step 25's. *There* is written and tested; *to build* is not.
 
+An open point, for the day somebody asks: the model does not read an ability's properties in the order of the shared
+files. Both phones sort the members of every object by key as they read it, and the AI service sorts them once more
+before it asks the provider. In 7 places of Gym's catalog and 17 of Roadmap's the file has another order, which would
+reach the model only through a change on all three sides.
+
 | Boards | There | To build |
 |---|---|---|
 | GY-01, the greeting | `KeepChatDraft` for what is typed or chosen; `Chat::New` for a conversation not begun; `Gym::setup`, whose `offers_setup` is the iPhone's `CoachSetupEligibility`; `PhoneFile::{is_coach_setup_answered, keep_coach_setup_answered}`, one row of `phone.db` for each seat, by the handle of its replica | Nothing. The shell adds that nothing else is open |
 | GY-02, a photo | `KeepChatDraft` takes the picture as `ChosenPicture`, under an id of 22 to 64 letters that Kotlin makes (a random UUID), and lets go of the one it replaces; one picture a question; `Gym::typed` gives it back with its bytes, and `Gym::sent_picture` that of a message | Nothing. The ways to a photo, the two sizes and the id stand in `gym/coach/field` |
 | A question while the log is still arriving | `OpenTurn` refuses it with `log-arriving`, before anything is written or sent, and it stays in its field; `is_whole` of a conversation, of the list, of the proposals and of the notes, without which no screen says that there is none | The sentence, from the turn's end, with step 25 |
 | GY-03, GY-70, GY-71, GY-75, a conversation | `Gym::conversation` (`RoomConversation`): the messages in order and in windows, each answer with its `AnswerStanding`, what its calls made that still stands, its line, and whether a call needs an account | Nothing. The step's name is a code that Kotlin words |
+| A conversation of somebody who is paused | A turn that a process left running is taken up only once its person has signed in again, so until then its answer still says *running* (`CoachTurns`) | A word there for that state, if a room can show it while the account is paused |
 | GY-05, GY-06, routines saved | `RoomAnswer::made`; `GymAct::StartWorkout` | Nothing. GY-04 is not built (its row says why) |
 | GY-07, GY-08, GY-76, GY-78, refused or used up | `EndCode` and `Access` of `device_coach`; `CallRefusal` of `device_ai`; a refused question is back in its field (`WithdrawTurn`) | The last refusal as a typed value for the notice, with the time it ends. All but the drawing waits for steps 19a and 25 |
 | GY-09, GY-22, GY-72 to GY-74, proposals | `Gym::proposals` (`ProposalBoard`, `ProposalCard`, `ChangeBlock`, `ProposalStanding`), `waiting_on` for a routine's row, `GymAct::DecideProposal` | With an account: a decision that waits for its answer, one that no connection holds up, and one the account refused, with why. It comes with the test the row of step 27 owes |

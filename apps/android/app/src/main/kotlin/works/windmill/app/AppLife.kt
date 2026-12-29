@@ -40,6 +40,9 @@ class AppLife(
         }
     }
 
+    // Returns once the stores know whose the phone is.
+    suspend fun untilKnown() = isKnown.await()
+
     fun comeToFront() {
         hear(Heard.InFront)
         signIn.arrivals.hearFront(isInFront = true)
