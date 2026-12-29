@@ -77,7 +77,8 @@ class NotTakenPicturesTest {
         fix("german-text-200", german, outside),
         fix("outside-german-text-200", german, outside) { onNode(hasScrollToIndexAction()).performScrollToIndex(8) },
         fix("set", night, missing, sameEverywhere = false) { act(says("Set 1, logged, 50")) },
-        fix("time", day, overlap, sameEverywhere = false) { act(hasText("12:00 PM")) },
+        // In large text the time is typed. The dial of ordinary text is Material's, and two processors draw it more than a step apart.
+        fix("time-german-text-200", german, overlap, sameEverywhere = false) { act(hasText("12:00")) },
     )
     private val pictures = Pictures(all)
 

@@ -1,5 +1,6 @@
 package works.windmill.gym.nottaken
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
@@ -10,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import java.time.LocalDate
@@ -52,19 +54,33 @@ internal fun rememberMomentPickers(at: LocalDateTime, today: LocalDate, onChoose
 private fun ClockPicker(time: LocalTime, onChoose: (LocalTime) -> Unit, onClose: () -> Unit) {
     val picked = rememberTimePickerState(time.hour, time.minute, LogDates.hasWholeDay(LocalContext.current))
 
+    val use = @Composable {
+        Button(
+            stringResource(R.string.use_time),
+            onClick = { onChoose(LocalTime.of(picked.hour, picked.minute)) },
+            style = ButtonStyle.Text,
+            size = ButtonSize.Small,
+        )
+    }
+    val cancel = @Composable {
+        Button(stringResource(R.string.cancel_deletion), onClose, style = ButtonStyle.Text, size = ButtonSize.Small)
+    }
+
+    // Material sets its two buttons side by side at any width, where a long word in large text would break letter by letter.
+    val stacked = largeText
     TimePickerDialog(
         onDismissRequest = onClose,
         confirmButton = {
-            Button(
-                stringResource(R.string.use_time),
-                onClick = { onChoose(LocalTime.of(picked.hour, picked.minute)) },
-                style = ButtonStyle.Text,
-                size = ButtonSize.Small,
-            )
+            if (stacked) {
+                Column(horizontalAlignment = Alignment.End) {
+                    use()
+                    cancel()
+                }
+            } else {
+                use()
+            }
         },
-        dismissButton = {
-            Button(stringResource(R.string.cancel_deletion), onClose, style = ButtonStyle.Text, size = ButtonSize.Small)
-        },
+        dismissButton = cancel.takeUnless { stacked },
         title = {},
     ) { if (onItsSide || largeText) TimeInput(picked) else TimePicker(picked) }
 }
