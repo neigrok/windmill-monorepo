@@ -145,6 +145,8 @@
     </plurals>
     <string name="description">Descrição</string>
     <string name="deselect_all">Desmarcar tudo</string>
+    <string name="discard_draft">Descartar</string>
+    <string name="discard_draft_question">Descartar rascunho?</string>
     <string name="discard_step">Descartar etapa</string>
     <string name="discard_step_question">Descartar etapa?</string>
     <string name="steps_done">Concluídas</string>
@@ -161,6 +163,7 @@
     <string name="gold">Dourado</string>
     <string name="graph">Mapa</string>
     <string name="it_goes">Também exclui: %1$s.</string>
+    <string name="keep_writing">Continuar editando</string>
     <string name="keeps_one_starting_step">Um roteiro mantém uma etapa inicial</string>
     <string name="lands_in_locked">Vai para Bloqueadas · Precisa de %1$s</string>
     <plurals name="lands_in_locked_after">

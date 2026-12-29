@@ -174,8 +174,8 @@ private fun GuideEditor(
 
     if (asks) {
         Dialog(
-            title = stringResource(R.string.let_changes_go_question),
-            yes = Answer(stringResource(R.string.let_changes_go), destroys = true, act = pages::closeGuideDraft),
+            title = stringResource(R.string.discard_draft_question),
+            yes = Answer(stringResource(R.string.discard_draft), destroys = true, act = pages::closeGuideDraft),
             onNo = { asks = false },
             no = stringResource(R.string.leave_it),
         )

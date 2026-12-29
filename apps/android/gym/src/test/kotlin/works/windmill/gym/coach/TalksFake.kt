@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.ByteArrayOutputStream
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -26,6 +27,21 @@ class TalkFake(
 
     override suspend fun steps(answer: String) = steps[answer]
 
+    fun with(proposal: Proposal) = TalkFake(
+        title,
+        messages.map { message ->
+            when (message) {
+                is Message.Question -> message
+                is Message.Answer -> message.copy(made = message.made.map { made -> made.with(proposal) })
+            }
+        },
+        isWhole,
+        steps,
+    )
+
+    private fun Made.with(proposal: Proposal): Made =
+        if (this is Made.OfProposal && this.proposal.id == proposal.id) Made.OfProposal(proposal) else this
+
     fun with(message: Message) = TalkFake(title, messages.filter { it.id != message.id } + message, isWhole, steps)
 }
 
@@ -33,14 +49,15 @@ class TalkFake(
 class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, TalkFake> = emptyMap(), isWhole: Boolean = true) : TalkStore {
     private var rows = rows
     private var kept = talks
-    private var isWhole = isWhole
-
-    var talks by mutableStateOf<Talks>(Shown(rows, kept, isWhole))
-        private set
+    var isWhole = isWhole
+        set(value) {
+            field = value
+            show()
+        }
 
     var deletes = true
 
-    // A deletion waits here for as long as it is held.
+    // A deletion and a decision wait here for as long as it is held.
     val slowly = Mutex()
     var reads = true
         set(value) {
@@ -48,7 +65,27 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
             show()
         }
 
+    // In their order.
+    var notes = emptyList<Note>()
+        private set
+    var refusesNote: NoteRefusal? = null
+
+    fun write(all: List<Note>) {
+        notes = all
+        show()
+    }
+
+    // The newest first, and what the next decision is answered with where it is not done.
+    var proposals = emptyList<Proposal>()
+        private set
+    var refuses: DecisionRefusal? = null
+    var writes = true
+    val decisions = mutableListOf<Pair<ProposalId, Verdict>>()
+
     val pictures = mutableMapOf<String, ByteArray>()
+
+    var talks by mutableStateOf<Talks>(Shown(rows, kept, isWhole))
+        private set
 
     private fun show() {
         talks = Shown(rows, kept, isWhole)
@@ -69,6 +106,60 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
         show()
         return true
     }
+
+    override suspend fun decide(proposal: ProposalId, verdict: Verdict): Ended<DecisionRefusal> {
+        slowly.withLock {}
+        decisions += proposal to verdict
+        refuses?.let { return Ended.Refused(it) }
+        if (!writes) return Ended.NotWritten
+
+        change(proposals.first { it.id == proposal }.copy(standing = ProposalStanding.Decided(verdict)))
+        return Ended.Done
+    }
+
+    fun propose(all: List<Proposal>) {
+        proposals = all
+        show()
+    }
+
+    // The answer that made it shows it as it stands now.
+    fun change(proposal: Proposal) {
+        proposals = proposals.map { if (it.id == proposal.id) proposal else it }
+        kept = kept.mapValues { (_, talk) -> talk.with(proposal) }
+        show()
+    }
+
+    override suspend fun newNoteId() = "new-${notes.size}"
+
+    override suspend fun keep(note: NoteDraft): Ended<NoteRefusal> {
+        refusesNote?.let { return Ended.Refused(it) }
+        if (!writes) return Ended.NotWritten
+
+        val kept = note(note.id, note.text)
+        notes = if (note.isNew) notes + kept else notes.map { if (it.id == note.id) kept else it }
+        show()
+        return Ended.Done
+    }
+
+    override suspend fun move(note: String, below: String?): Ended<NoteRefusal> {
+        if (!writes) return Ended.NotWritten.also { show() }
+
+        val others = notes.filter { it.id != note }
+        val at = others.indexOfFirst { it.id == below } + 1
+        notes = others.take(at) + notes.filter { it.id == note } + others.drop(at)
+        show()
+        return Ended.Done
+    }
+
+    override suspend fun deleteNote(note: String): Ended<NoteRefusal> {
+        if (!writes) return Ended.NotWritten
+
+        notes = notes.filter { it.id != note }
+        show()
+        return Ended.Done
+    }
+
+    override fun length(note: String) = NoteLength(note.length, most = 100, fits = note.length <= 100)
 
     override suspend fun readAgain() {
         reads = true
@@ -91,9 +182,35 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
             return RowsFake(rows, isWhole)
         }
 
+        private val proposed = this@TalksFake.proposals
+
+        override suspend fun proposals(): Proposals? = ProposalsFake(proposed, isWhole).takeIf { reads }
+
+        private val written = this@TalksFake.notes
+
+        override suspend fun notes(): Notes? = NotesFake(written, isWhole).takeIf { reads }
+
         override suspend fun sentPicture(id: String): SentPicture = pictures[id]?.let(SentPicture::Here) ?: SentPicture.Elsewhere
     }
 }
+
+private class ProposalsFake(private val all: List<Proposal>, override val isWhole: Boolean) : Proposals {
+    override val count = all.size
+
+    override fun window(first: Int, size: Int) = all.drop(first).take(size)
+
+    override fun find(proposal: ProposalId) = all.find { it.id == proposal }
+
+    override fun waitingOn(routine: String): Proposal? = null
+}
+
+private class NotesFake(override val all: List<Note>, override val isWhole: Boolean) : Notes {
+    override val most = 10
+    override val hasRoom = all.size < most
+}
+
+// The first line names it, as in the app.
+fun note(id: String, text: String) = Note(id, text.lineSequence().first(), text.substringAfter("\n", ""), text)
 
 private class RowsFake(private val rows: List<ConversationRow>, override val isWhole: Boolean) : Conversations {
     override val count = rows.size
@@ -105,7 +222,7 @@ private class RowsFake(private val rows: List<ConversationRow>, override val isW
 }
 
 // By the clock on the wall, wherever this runs.
-private fun moment(at: String) = LocalDateTime.parse(at).atZone(ZoneId.systemDefault()).toInstant()
+fun moment(at: String) = LocalDateTime.parse(at).atZone(ZoneId.systemDefault()).toInstant()
 
 fun question(id: String, text: String, at: String, vararg pictures: String) =
     Message.Question(id, text, moment(at), pictures.toList())
@@ -119,6 +236,42 @@ fun answer(
     made: List<Made> = emptyList(),
     needsAccount: Boolean = false,
 ) = Message.Answer(id, text, moment(at), standing, read, made, needsAccount)
+
+fun proposal(
+    id: String,
+    routine: String = "Legs",
+    changes: List<Change> = listOf(heavier("back-squat")),
+    standing: ProposalStanding = ProposalStanding.Waiting,
+    author: Author = Author.Coach,
+    isRemoval: Boolean = false,
+    unchanged: Int = 0,
+    madeAt: Instant? = null,
+    lastDoneAt: Instant? = null,
+) = Proposal(
+    ProposalId.OfRoutine(id),
+    ProposalTarget.OfRoutine(routine.lowercase(), routine, isRemoval),
+    standing,
+    loggedSince = null,
+    summary = "",
+    author,
+    conversation = "big",
+    madeAt,
+    settledAt = null,
+    lastDoneAt,
+    countOfChanges = if (isRemoval) null else changes.size,
+    changes,
+    unchanged,
+)
+
+fun heavier(movement: String) = Change(
+    ChangeKind.Retargeted,
+    movement,
+    listOf(
+        ChangedValue.CountOfSets(Sides.Changed(3, 4)),
+        ChangedValue.Reps(Sides.Same(5)),
+        ChangedValue.Load(Sides.Changed(100.0, 102.5)),
+    ),
+)
 
 // A plain picture, wider than it is high, with a lighter lower half.
 fun pictureBytes(): ByteArray {

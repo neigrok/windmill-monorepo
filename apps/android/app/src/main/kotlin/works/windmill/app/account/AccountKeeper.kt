@@ -25,12 +25,17 @@ import works.windmill.app.syncing.Shown
 import works.windmill.core.AccountProgress
 import works.windmill.core.AccountTurn
 import works.windmill.core.AccountWaiting
+import works.windmill.core.AppEvent
+import works.windmill.core.ClientOperation
 import works.windmill.core.Device
 import works.windmill.core.FirstHello
 import works.windmill.core.HelloAnswer
 import works.windmill.core.JoinChoice
 import works.windmill.core.LaneName
 import works.windmill.core.LeaveAnswer
+import works.windmill.core.RestoreOutcome
+import works.windmill.core.SignInOutcome
+import works.windmill.core.SignedIn
 import works.windmill.core.TimedAnswer
 import works.windmill.system.Credential
 import works.windmill.system.Holding
@@ -51,13 +56,15 @@ class AccountKeeper(
     private val vault: SessionVault,
     private val outside: OutsideApp,
     private val shown: Shown,
+    private val tell: (AppEvent) -> Unit,
     private val scope: CoroutineScope,
 ) {
     private val lane = phone.Lane()
-    private val doors = AccountDoors(network)
+    private val doors = AccountDoors(network, tell)
     private val ending = Mutex()
     private var carrying: Job? = null
     private var leaving: Leaving? = null
+    private var isSigningIn = false
 
     // Where the change of account came to rest, and none while it is under way.
     var progress by mutableStateOf<AccountProgress?>(null)
@@ -69,22 +76,39 @@ class AccountKeeper(
         carry(isKnown) { device, kept -> device.resumeAccount(kept) }
 
         isKnown.await()
+        scope.launch {
+            carrying?.join()
+            tell(AppEvent.AuthRestore(restored()))
+        }
     }
 
     // The credential is on the disk before any store hears of the account. Where it cannot be written nobody signs in, and the session is ended again.
     suspend fun signIn(session: Session): Boolean {
         if (!vault.keep(session)) {
+            tell(AppEvent.ClientError(ClientOperation.KEEP_SESSION))
+            tell(AppEvent.AuthSignedIn(SignInOutcome.FAILED))
             scope.launch { doors.end(session.credential) }
             return false
         }
 
+        isSigningIn = true
         carry { device, kept -> device.beginSignIn(session.account, kept) }
         return true
     }
 
-    fun answer(choice: JoinChoice) = carry { device, kept -> device.answerJoinQuestion(choice, kept) }
+    fun answer(choice: JoinChoice) {
+        val asked = (progress as? AccountProgress.Asks)?.asked.orEmpty()
+        asked.forEach { tell(AppEvent.RoomAdoptionAnswered(it.lane, isAdded = choice == JoinChoice.ADD)) }
 
-    fun turnAway(account: String) = carry { device, kept -> device.cancelSignIn(account, kept) }
+        carry { device, kept -> device.answerJoinQuestion(choice, kept) }
+    }
+
+    fun turnAway(account: String) {
+        if (isSigningIn) tell(AppEvent.AuthSignedIn(SignInOutcome.CANCELLED))
+        isSigningIn = false
+
+        carry { device, kept -> device.cancelSignIn(account, kept) }
+    }
 
     // Held for as long as the person sees that they are asked, and over with their answer. While the question stands no store asks a service for anything, so whoever goes without a word stays signed in, and the stores go on. An answer that was given goes on too.
     suspend fun askToLeave(account: String) {
@@ -136,6 +160,7 @@ class AccountKeeper(
                     reached = onward(reached, waiting) ?: break
                 }
                 progress = reached
+                told(reached)
 
                 val isAsked = reached is AccountProgress.AsksToLeave
                 if (!isAsked) leaving?.isOver?.complete(Unit)
@@ -143,6 +168,43 @@ class AccountKeeper(
             } finally {
                 isKnown?.complete(Unit)
             }
+        }
+    }
+
+    // A sign-in is told once it is whole, and what holds up either change as it stands.
+    private fun told(reached: AccountProgress) = when (reached) {
+        is AccountProgress.Rests -> {
+            if (isSigningIn) tell(AppEvent.AuthSignedIn(SignInOutcome.OK))
+            isSigningIn = false
+        }
+        is AccountProgress.Shut, is AccountProgress.Failed -> {
+            if (leaving != null) tell(AppEvent.AuthSignOutRefused)
+            if (isSigningIn) tell(AppEvent.ClientError(ClientOperation.SIGN_IN))
+            isSigningIn = false
+        }
+        is AccountProgress.Waits -> {
+            if (isSigningIn) tell(AppEvent.AuthSignedIn(SignInOutcome.FAILED))
+            isSigningIn = false
+        }
+        is AccountProgress.Asks,
+        is AccountProgress.AsksToLeave,
+        is AccountProgress.Taken,
+        is AccountProgress.Greets,
+        is AccountProgress.Forgets,
+        is AccountProgress.Sends,
+        is AccountProgress.Clears,
+        -> Unit
+    }
+
+    private suspend fun restored(): RestoreOutcome {
+        val found = lane.ask { it.signedIn() }
+        phone.tell(found.turn)
+
+        return when (found.signedIn) {
+            null -> RestoreOutcome.FAILED
+            SignedIn.Nobody -> RestoreOutcome.ANONYMOUS
+            is SignedIn.Account -> RestoreOutcome.SIGNED_IN
+            is SignedIn.Paused -> RestoreOutcome.PAUSED
         }
     }
 

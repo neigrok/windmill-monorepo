@@ -917,6 +917,9 @@ blocks in `gym/coach/answer`, by the app's own reader of Markdown, which the iPh
 tab, its button on the rack and its pages are absent. Whoever turns it gives the screens the acts they have as values
 already: to send, to stop, to sign in and to report. One that is none has no button.
 
+**Apply stands in one place.** A card offers Review and Reject, also where the boards draw Apply on it (GY-72, GY-85), and the
+review has Apply under all the changes. A removal is asked about there too.
+
 ### Step 27: what its screens still need from Rust
 
 The part of step 27 below the screens stands in `device_gym` (`packages/device/ARCHITECTURE.md`): the abilities, the turn

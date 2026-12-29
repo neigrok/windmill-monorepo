@@ -123,6 +123,8 @@
     </plurals>
     <string name="description">Beschreibung</string>
     <string name="deselect_all">Auswahl aufheben</string>
+    <string name="discard_draft">Verwerfen</string>
+    <string name="discard_draft_question">Entwurf verwerfen?</string>
     <string name="discard_step">Schritt verwerfen</string>
     <string name="discard_step_question">Schritt verwerfen?</string>
     <string name="steps_done">Erledigt</string>
@@ -139,6 +141,7 @@
     <string name="gold">Gold</string>
     <string name="graph">Graph</string>
     <string name="it_goes">%1$s wird mitgelöscht.</string>
+    <string name="keep_writing">Weiter bearbeiten</string>
     <string name="keeps_one_starting_step">Eine Roadmap behält einen Startschritt</string>
     <string name="lands_in_locked">Landet in „Gesperrt“ · Braucht %1$s</string>
     <plurals name="lands_in_locked_after">

@@ -29,6 +29,15 @@ data class OpenCoach(
     val selecting: String? = null,
     val photo: String? = null,
 
+    // The proposal that is reviewed, and whether what it removes is asked about.
+    val review: ProposalId? = null,
+    val isRemovalAsked: Boolean = false,
+
+    // The notes, the one that is written, and one that is asked about before it is deleted.
+    val isNotes: Boolean = false,
+    val note: NoteDraft? = null,
+    val deletingNote: String? = null,
+
     // The conversation that is asked about before it is deleted.
     val deleting: String? = null,
 )
@@ -38,7 +47,8 @@ class CoachPages(kept: OpenCoach = OpenCoach()) {
     var open by mutableStateOf(kept)
         private set
 
-    val isAnyOpen get() = open.isOverWorkout || open.isHistory || open.photo != null
+    val isAnyOpen
+        get() = open.isOverWorkout || open.isHistory || open.isNotes || open.photo != null || open.review != null || open.note != null
 
     fun openConversation(id: String?) {
         open = OpenCoach(id, isOverWorkout = open.isOverWorkout)
@@ -84,6 +94,35 @@ class CoachPages(kept: OpenCoach = OpenCoach()) {
         open = open.copy(photo = id)
     }
 
+    fun openReview(proposal: ProposalId) {
+        open = open.copy(review = proposal, isRemovalAsked = false)
+    }
+
+    fun closeReview() {
+        open = open.copy(review = null, isRemovalAsked = false)
+    }
+
+    fun askRemoval(isAsked: Boolean) {
+        open = open.copy(isRemovalAsked = isAsked)
+    }
+
+    fun openNotes() {
+        open = open.copy(isNotes = true, selecting = null)
+    }
+
+    // The draft of a note, as it is opened and with each sign that is typed.
+    fun write(note: NoteDraft) {
+        open = open.copy(note = note)
+    }
+
+    fun closeNote() {
+        open = open.copy(note = null, deletingNote = null)
+    }
+
+    fun askDeleteNote(id: String?) {
+        open = open.copy(deletingNote = id)
+    }
+
     fun ask(conversation: String?) {
         open = open.copy(deleting = conversation)
     }
@@ -92,6 +131,9 @@ class CoachPages(kept: OpenCoach = OpenCoach()) {
     fun goBack() {
         open = when {
             open.photo != null -> open.copy(photo = null)
+            open.review != null -> open.copy(review = null, isRemovalAsked = false)
+            open.note != null -> open.copy(note = null, deletingNote = null)
+            open.isNotes -> open.copy(isNotes = false)
             open.isHistory -> open.copy(isHistory = false)
             else -> open.copy(isOverWorkout = false)
         }
@@ -101,9 +143,9 @@ class CoachPages(kept: OpenCoach = OpenCoach()) {
         open = open.copy(isOverWorkout = false)
     }
 
-    // Down to the conversation, for something that is asked for from outside the app.
+    // Down to the conversation, for something that is asked for from outside the app. Words that are typed stay.
     fun closePages() {
-        open = open.copy(isOverWorkout = false, isHistory = false, steps = null, photo = null, deleting = null)
+        open = OpenCoach(open.conversation, open.messages, note = open.note?.takeIf(NoteDraft::isChanged))
     }
 
     companion object {

@@ -1,5 +1,6 @@
 pub mod account;
 pub mod device;
+pub mod events;
 pub mod graph;
 pub mod gym;
 pub mod gym_coach;
