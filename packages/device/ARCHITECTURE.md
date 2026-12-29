@@ -49,7 +49,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   so `hear_bytes` may write too. Stop closes no connection: what was sent may have been taken, and its answer is read to
   its end. `CoachProduct` is what a room brings beside its records and abilities: its lane, its reports and its figures.
 - **CoachDesk** (`coach_turn.rs`): the one turn this phone runs. What an earlier process left is taken up once for each person, by
-  whichever comes first, and before a new question; the pictures that nothing names are let go of right after. **A change of
+  whichever comes first, and before a new question; the pictures that nothing names are let go of right after. A turn whose end the store did not take is left in the same way. **A change of
   account ends the turn** inside its own step, before a store is asked anything (`AccountDesk::changes_hands`), so nobody
   can forget to, and a turn begins only for whoever the phone is used by. **PhoneConnection** is the network as the driver last said.
 - **PhoneConsent** (`ai_call.rs`): the person's answer, read from `phone.db` before the first pass of a call and before each

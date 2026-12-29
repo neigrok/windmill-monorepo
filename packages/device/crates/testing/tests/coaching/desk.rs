@@ -281,3 +281,25 @@ fn an_ability_that_panics_ends_the_turn_and_is_told_by_its_place_alone() {
     assert_eq!(process.product.held().told(), r#"failed "One ""#);
     assert_eq!(process.product.held().effects, [""; 0]);
 }
+
+#[test]
+fn a_turn_whose_end_the_store_refused_is_taken_up_before_the_next_question() {
+    let folder = Folder::new("refused-end");
+    let process = Process::new(&folder);
+    run(&process.take_up().unwrap(), &process.life);
+    let asked = process.ask().unwrap();
+
+    process.product.refuse_next_end();
+    assert!(matches!(
+        run(&asked, &process.life),
+        TurnOver::Unrecorded(_)
+    ));
+    assert!(process.product.held().told().starts_with("running"));
+    assert!(process.ask().is_none());
+
+    let left = process.take_up().unwrap();
+    assert!(matches!(run(&left, &process.life), TurnOver::Recorded(_)));
+    assert!(process.product.held().told().starts_with("completed"));
+    assert!(process.take_up().is_none());
+    assert!(process.ask().is_some());
+}
