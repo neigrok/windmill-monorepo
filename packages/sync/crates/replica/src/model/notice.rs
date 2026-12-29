@@ -38,20 +38,20 @@ impl NoticeContent {
         }
     }
 
-    // What an entry the server refused holds: everything it wrote, its command and what that predicted in scopes of their own.
+    // What an entry the server refused holds: everything it wrote, its command and what that predicted in scopes of their own. A text names the one it was edited from, since the entry that kept it goes and its revision may.
     pub fn refused(entry: &OutboxEntry) -> Self {
+        let written = entry.clone().with_text_bases().intent().written().to_vec();
+
         Self {
             predictions: entry.is_scoped().then(|| entry.predictions().to_vec()),
-            ..Self::new(
-                entry.intent().written().to_vec(),
-                entry.intent().cmd().cloned(),
-            )
+            ..Self::new(written, entry.intent().cmd().cloned())
         }
     }
 
     // What of a later entry goes with a refused one, under the scope that entry was committed in: the part that depends on it.
     pub fn folded(entry: &OutboxEntry, part: &EntryPart) -> Self {
-        let written = entry.intent().written().iter().enumerate();
+        let based = entry.clone().with_text_bases();
+        let written = based.intent().written().iter().enumerate();
         let deltas = written.filter(|(place, _)| part.deltas().contains(place));
         let deltas = deltas.map(|(_, delta)| delta.clone()).collect();
         let cmd = entry.intent().cmd().filter(|_| part.cmd()).cloned();
@@ -80,6 +80,15 @@ impl NoticeContent {
             dependents: Some(dependents).filter(|dependents| !dependents.is_empty()),
             ..self
         }
+    }
+
+    pub fn deltas(&self) -> &[RecordDelta] {
+        self.deltas.as_deref().unwrap_or_default()
+    }
+
+    // What hung on it, each as it folded in.
+    pub fn dependents(&self) -> &[NoticeContent] {
+        self.dependents.as_deref().unwrap_or_default()
     }
 
     // What was refused in `scope`, the notice's own or the content's above, unless this content names its own: a dependent's is its entry's.
@@ -218,6 +227,59 @@ impl Told {
     }
 }
 
+// A notice as someone read it: by its id, with how many dependents it held. What folds into it after that reading, the reader has not met.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadNotice {
+    id: Box<str>,
+    // None for all that it holds, however much came to it.
+    dependents: Option<u64>,
+}
+
+impl ReadNotice {
+    pub fn new(id: &str, dependents: u64) -> Self {
+        Self {
+            id: id.into(),
+            dependents: Some(dependents),
+        }
+    }
+
+    pub fn whole(id: &str) -> Self {
+        Self {
+            id: id.into(),
+            dependents: None,
+        }
+    }
+
+    pub fn decode(read: &Json) -> Option<Self> {
+        let members = read.as_object()?;
+        if !members.holds_only(&["id", "dependents"]) {
+            return None;
+        }
+
+        let id = members.get("id")?.as_str()?;
+        let dependents = members.get("dependents")?.as_number()?.safe_count()?;
+        Some(Self::new(id, dependents))
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn dependents(&self) -> Option<u64> {
+        self.dependents
+    }
+
+    pub fn to_json(&self) -> Json {
+        match self.dependents {
+            Some(dependents) => {
+                let read = ObjectBuilder::new().str("id", &self.id);
+                read.count("dependents", dependents).object()
+            }
+            None => Json::String(self.id.clone()),
+        }
+    }
+}
+
 // A refusal a person is told of, with what was refused. Its position keeps the order its replica's notices were written in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notice {
@@ -225,6 +287,8 @@ pub struct Notice {
     position: u64,
     id: Box<str>,
     told: Told,
+    // How many of its dependents its last dismissal had met, where it holds more than those. A store keeps it beside the position, and the law's form has neither.
+    dismissed_dependents: Option<u64>,
 }
 
 impl Notice {
@@ -246,6 +310,7 @@ impl Notice {
             position,
             id: id.into(),
             told: Told::new(registry, id, notice),
+            dismissed_dependents: None,
         })
     }
 
@@ -271,6 +336,7 @@ impl Notice {
                 at,
                 dismissed: false,
             },
+            dismissed_dependents: None,
         }
     }
 
@@ -290,6 +356,9 @@ impl Notice {
             Told::Read {
                 content, dismissed, ..
             } => {
+                if *dismissed {
+                    self.dismissed_dependents = Some(content.dependents().len() as u64);
+                }
                 **content = (**content).clone().with_dependents(folded);
                 *dismissed = false;
             }
@@ -368,6 +437,24 @@ impl Notice {
         }
     }
 
+    // What the notice tells that no dismissal has met: all of it, or after one only what folded into it since. None where it stands dismissed, and none where its type does not read it.
+    pub fn undismissed_content(&self) -> Vec<&NoticeContent> {
+        let Told::Read {
+            content, dismissed, ..
+        } = &self.told
+        else {
+            return Vec::new();
+        };
+        if *dismissed {
+            return Vec::new();
+        }
+
+        match self.dismissed_dependents {
+            None => vec![&**content],
+            Some(met) => content.dependents().iter().skip(met as usize).collect(),
+        }
+    }
+
     // The scope whose product's reads show the notice; none where no read does, since its type does not read it or its product dismissed it.
     pub fn shown_in(&self) -> Option<&ScopeRef> {
         match &self.told {
@@ -397,6 +484,27 @@ impl Notice {
         }
 
         self
+    }
+
+    // The notice once its product dismissed what it had read of it. Where more folded in since, the notice stands and tells that alone. A reading older than the last dismissal takes nothing of that back.
+    pub fn dismissed_as_read(self, read: &ReadNotice) -> Self {
+        let held = self.content().map_or(0, |content| content.dependents().len() as u64);
+        let Some(met) = read.dependents().filter(|met| *met < held && !self.is_dismissed()) else {
+            return self.dismissed();
+        };
+
+        Self {
+            dismissed_dependents: self.dismissed_dependents.max(Some(met)),
+            ..self
+        }
+    }
+
+    // The notice as whoever reads it now met it.
+    pub fn as_read(&self) -> ReadNotice {
+        match self.content() {
+            Some(content) => ReadNotice::new(&self.id, content.dependents().len() as u64),
+            None => ReadNotice::whole(&self.id),
+        }
     }
 
     // The law's form: what the notice tells, or what a hidden one holds as it came.
@@ -443,12 +551,26 @@ impl Entity for Notice {
     fn decode(bodies: &Bodies<'_>, registry: &Registry) -> Result<Self, BodyError> {
         let body = bodies.whole();
         let json = body.json()?;
-        let members = Members::new(Self::TABLE, "body", &json, &["notice", "position"])?;
+        let members = Members::new(
+            Self::TABLE,
+            "body",
+            &json,
+            &["dismissedDependents", "notice", "position"],
+        )?;
 
         let position = members.count("position")?;
         let law = members.required("notice")?;
         let notice = Self::new(body.key().handle()?, position, registry, law);
-        notice.ok_or_else(|| members.not_a("notice", "a notice with its id"))
+        let notice = notice.ok_or_else(|| members.not_a("notice", "a notice with its id"))?;
+        let dismissed_dependents = match members.get("dismissedDependents") {
+            Some(_) => Some(members.count("dismissedDependents")?),
+            None => None,
+        };
+
+        Ok(Self {
+            dismissed_dependents,
+            ..notice
+        })
     }
 }
 
@@ -456,6 +578,9 @@ impl Stored for Notice {
     // A notice carries its position among its replica's, and the gesture id its own id holds: `notice:<local id>`. The law's form stands whole beside its position.
     fn stored(&self) -> Vec<StoredRecord> {
         let mut body = ObjectWriter::new();
+        if let Some(met) = self.dismissed_dependents {
+            body.count("dismissedDependents", met);
+        }
         body.canonical("notice", &self.canonical());
         body.count("position", self.position);
         let body = Body::new(Self::key(&self.handle, &self.id), body.finish());
@@ -534,5 +659,62 @@ mod tests {
             delta.depth() + NoticeContent::CONTAINERS_OVER_A_DELTA
         );
         assert_eq!(body.depth(), form.depth() + 1);
+    }
+
+    // A notice is dismissed, content folds into it, and a sign-in moves it to another replica. Read back there, it still tells what came since the dismissal from what that met, and its law's form says nothing of it.
+    #[test]
+    fn what_a_dismissal_met_is_known_wherever_the_notice_is_moved_and_stored() {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let handle = |id: &str| Handle::new(&ReplicaId::new(id).unwrap());
+
+        let content = |title: &str| {
+            let written = format!(
+                r#"{{"d":[{{"t":"card","id":"card0001","born":"5000:0:r_aaaaaaaaaaaa",
+                            "f":{{"title":["{title}","5000:0:r_aaaaaaaaaaaa"]}}}}]}}"#
+            );
+            let written = Json::parse(written.as_bytes()).unwrap();
+            NoticeContent::decode(&registry, &ScopeRef::new("self/probe").unwrap(), &written)
+                .unwrap()
+        };
+        let refused = Notice::refused(
+            handle("rp_00000000000000000000000000000001"),
+            0,
+            &LocalId::parse("g1/0").unwrap(),
+            ScopeRef::new("self/probe").unwrap(),
+            "invalid",
+            content("First title"),
+            1000,
+        );
+
+        let folded = refused.with_folded(vec![content("Next title")]);
+        assert_eq!(
+            folded.undismissed_content(),
+            vec![folded.content().unwrap()]
+        );
+
+        // A reading from before the fold finds a dismissed notice the same, so it is written no second time.
+        let dismissed = folded.dismissed();
+        let before = ReadNotice::new(dismissed.id(), 0);
+        assert_eq!(dismissed.clone().dismissed_as_read(&before), dismissed);
+
+        let folded = dismissed.with_folded(vec![content("Newer title")]);
+        let moved = folded.moved_to(handle("rp_00000000000000000000000000000002"), 4);
+        let stored = moved.stored();
+        let read = Notice::read(stored[0].body(), &[], &registry).unwrap();
+        assert_eq!(read.undismissed_content(), [&content("Newer title")]);
+        assert_eq!(read, moved);
+
+        let law: Vec<Box<str>> = read
+            .to_json()
+            .as_object()
+            .unwrap()
+            .members()
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect();
+        assert_eq!(law, ["at", "code", "content", "id", "scope"].map(Box::from));
+
+        assert!(read.dismissed().undismissed_content().is_empty());
     }
 }

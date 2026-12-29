@@ -48,6 +48,7 @@ use sync_replica::instance::open::OpenScope;
 use sync_replica::instance::request_wait::RequestWait;
 use sync_replica::limits::Limits;
 use sync_replica::model::device_meta::ForkGuard;
+use sync_replica::model::notice::ReadNotice;
 use sync_replica::queries::anchor_place::AnchorPlaceQuery;
 use sync_replica::queries::anon_count::AnonCountQuery;
 use sync_replica::queries::binding::BindingQuery;
@@ -325,7 +326,13 @@ impl StepCall {
 
     // The request by which a product dismisses notices, by their ids. It answers for each whether the active replica holds it; the corpus's `dismiss` step names one.
     pub fn dismiss(notices: &[&str]) -> Self {
-        let notices = notices.iter().map(|id| Json::String((*id).into()));
+        let notices: Vec<ReadNotice> = notices.iter().map(|id| ReadNotice::whole(id)).collect();
+        Self::dismiss_as_read(&notices)
+    }
+
+    // The same, where a person has read so much of each notice and no more.
+    pub fn dismiss_as_read(notices: &[ReadNotice]) -> Self {
+        let notices = notices.iter().map(ReadNotice::to_json);
         let args = ObjectBuilder::new().json("notices", Json::Array(notices.collect()));
 
         Self::new(Dismiss::NAME, args.object())
