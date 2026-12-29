@@ -193,7 +193,8 @@ class CoachFieldTest {
         rig.calls = CoachCalls(
             onSend = {
                 sent += 1
-                standsIn.await()
+                // The store empties the field with the same write that sends the question.
+                standsIn.await().also { rig.talks.typed.clear() }
             },
         )
         inCoach(rig) {

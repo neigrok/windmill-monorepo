@@ -166,7 +166,6 @@ class CoachTurns(
     }
 
     private suspend fun carry(turn: CoachTurn, shown: RunningTurn) {
-        stops.tryReceive()
         running = shown
         val carrying = scope.launch { carryToItsEnd(turn, shown) }
         carried = Carried(turn, carrying)

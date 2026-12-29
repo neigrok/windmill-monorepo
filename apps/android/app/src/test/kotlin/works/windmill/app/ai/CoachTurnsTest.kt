@@ -147,6 +147,11 @@ class CoachTurnsTest {
         page.cancelAndJoin()
         assertEquals(listOf(false, listOf("begins")), listOf(app.asks("Small task"), app.stays))
 
+        // The account came to rest, and it is the same person's.
+        app.turns.letGoOfOthers()
+        delay(200)
+        assertEquals(1, server.openStreams)
+
         rest.complete(text(3, "answer") + ended(4))
         app.turns.finish()
         assertEquals("completed", app.chat().last())

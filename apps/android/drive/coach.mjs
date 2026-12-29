@@ -224,7 +224,8 @@ async function announced(during) {
   await during();
 
   await isOver;
-  return heard.split('\n').filter((line) => line.includes('TYPE_ANNOUNCEMENT'));
+  // An event begins with its moment. A line end is no end of one: the words that are told have their own.
+  return heard.split(/^(?=\d\d-\d\d \d\d:\d\d:\d\d)/m).filter((event) => event.includes('TYPE_ANNOUNCEMENT'));
 }
 
 async function readingBack() {
@@ -245,8 +246,8 @@ async function readingBack() {
   await walk.isGone('Stop response');
   const stands = parts();
   await walk.say(stood === stands, `what one reads has not moved as the answer ended: ${stood === stands ? stands : `${stood}, then ${stands}`}`);
-  const whole = told.filter((line) => line.includes('Part 1') && line.includes('Part 42'));
-  await walk.say(whole.length === 1 && told.length === 1, `TalkBack is given the answer once, and whole: ${told.length} told`);
+  const isWhole = told.length === 1 && told[0].includes('Part 1\n') && told[0].includes('Part 42');
+  await walk.say(isWhole, `TalkBack is given the answer once, and whole: ${isWhole ? 'from Part 1 to Part 42' : JSON.stringify(told)}`);
   await walk.keepPicture('reading-back');
 
   await walk.tap('Jump to latest');
