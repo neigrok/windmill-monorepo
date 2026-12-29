@@ -71,9 +71,19 @@ class CoachTurnsTest {
 
         suspend fun turnsCoachOn() = answers.turn(AiFeature.COACH, isOn = true)
 
+        fun types(question: String, whose: String? = null) = assertTrue(coach(whose).typeQuestion(question))
+
+        suspend fun sends() = turns.ask { device, account -> coach(account).ask(device, account) }
+
         suspend fun asks(question: String, whose: String? = null): Boolean {
-            coach(whose).typeQuestion(question)
-            return turns.ask { device, account -> coach(account).ask(device, account) }
+            types(question, whose)
+            return sends()
+        }
+
+        // As a disk that is full: the chat is written under this name first, and here a folder has it.
+        fun refusesWrites(isFull: Boolean) {
+            val unfinished = File(root, "chat of the phone/probe_chat.new")
+            assertTrue(if (isFull) unfinished.mkdir() else unfinished.delete())
         }
 
         suspend fun signsIn(name: String) {
@@ -207,6 +217,62 @@ class CoachTurnsTest {
         next.turns.finish()
         assertEquals(listOf("begins", "ends"), next.stays)
         next.dies()
+    }
+
+    @Test
+    fun `a question sent while an older answer is read waits for it, and a second tap makes no second one`() = runBlocking {
+        val server = PlayedAiService()
+        server.says += events(isLeftOpen = true) { started(it) + text(2, "Big ") }
+        val killed = Process(folder.root, server, this)
+        killed.turnsCoachOn()
+        killed.asks("Big task")
+        until { killed.chat()[1] == "Big " }
+        killed.dies()
+
+        val rest = CompletableDeferred<String>()
+        server.says += events(later = rest) { started(it) + text(2, "Big ") }
+        server.says += whole()
+        val next = Process(folder.root, server, this)
+        val sent = async { next.asks("Small task") }
+        until { next.turns.running != null && server.openStreams == 1 }
+        assertEquals(listOf("Big task", "Big ", "running"), next.chat())
+        assertEquals(false, next.sends())
+        assertEquals(true, sent.isActive)
+
+        rest.complete(ended(3))
+        assertEquals(true, sent.await())
+        next.turns.finish()
+        assertEquals(listOf("Small task", "Done", "completed"), next.chat())
+        assertEquals(2, server.bodies.size)
+        next.dies()
+    }
+
+    @Test
+    fun `while the store refuses the end of an answer, the next question stays in its field`() = runBlocking {
+        val rest = CompletableDeferred<String>()
+        val server = PlayedAiService()
+        server.says += events(later = rest) { started(it) + text(2, "Big ") }
+        val app = Process(folder.root, server, this)
+        app.turnsCoachOn()
+        app.asks("Big task")
+        until { app.chat()[1] == "Big " }
+
+        app.types("Small task")
+        app.refusesWrites(true)
+        rest.complete(ended(3))
+        until { app.turns.running == null }
+        server.says += List(3) { whole() }
+        repeat(2) { assertEquals(false, app.sends()) }
+        assertEquals(listOf("Big task", "running", "Small task"), app.chat().let { listOf(it.first(), it.last(), app.coach(null).chat().draft) })
+        assertEquals(2, server.asked.count { it.startsWith("result") })
+
+        app.refusesWrites(false)
+        server.says += whole()
+        assertEquals(true, app.sends())
+        app.turns.finish()
+        assertEquals(listOf("Small task", "Done", "completed"), app.chat())
+        assertEquals(2, server.bodies.size)
+        app.dies()
     }
 
     @Test
