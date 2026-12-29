@@ -533,6 +533,15 @@ the server did not take the walk ends and says so. The codes that wait go with t
 stranger's code on its way presses once more. And a link that reaches a phone with no attempt of its own is
 dropped, so nobody is led into an account that is not theirs.
 
+One intent asks for either tab, since a browser without an Auth Tab reads it as a Custom Tab. So the app looks for no
+browser and asks Android for no list of them. `BrowserTab`, in `system`, sends it over the activity that stands there and
+is handed the answer, also through an activity made anew. A tab that was closed says nothing. Where the browser could
+not check the address, or found this app missing from the site's file, it keeps the link to itself: the sheet says that
+Apple could not finish, and we are told. On a phone without a browser the sheet says the same, over the door by email.
+
+`windmill.doors`, a property of the build, names the doors beside email that the app shows. It is empty in every build
+until the accounts service knows them.
+
 **The process dies while the browser is in front**, which on a small phone is the ordinary case.
 
 | When it dies | What happens |

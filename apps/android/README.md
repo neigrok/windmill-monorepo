@@ -56,6 +56,9 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 `-Pwindmill.abis=x86_64` builds for an emulator instead of a phone. Cargo builds in `packages/device/target`, or where
 `CARGO_TARGET_DIR` says.
 
+`-Pwindmill.doors=apple` builds an app that shows Apple's door beside the one by email. No build that goes to anybody shows
+it before the accounts service knows it ([android.md](../../docs/foundation/android.md), §7.1).
+
 ## The look
 
 It is decided in Figma. `design/figma/read-look.js` reads the colours, the type and the corners out of the Design System

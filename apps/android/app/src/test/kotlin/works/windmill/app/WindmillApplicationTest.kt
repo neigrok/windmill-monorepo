@@ -1,5 +1,6 @@
 package works.windmill.app
 
+import android.app.Activity
 import android.app.job.JobScheduler
 import android.content.Intent
 import android.net.Uri
@@ -17,6 +18,8 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import works.windmill.app.account.AppleStand
 import works.windmill.app.account.Whose
@@ -33,7 +36,6 @@ import works.windmill.gym.GymWay
 import works.windmill.gym.workout.Outcome
 import works.windmill.pictures.waitUntilSo
 import works.windmill.shell.SignInOffer
-import works.windmill.system.BrowserWalk
 import works.windmill.system.Credential
 import works.windmill.system.Network
 import works.windmill.system.Seal
@@ -89,23 +91,35 @@ class WindmillApplicationTest {
         assertEquals(listOf(1, 0, 0), addresses.map(::opens))
     }
 
+    // Apple's page over the activity, and what Android calls it by.
+    private fun ComposeUiTest.walk(phone: ActivityController<MainActivity>): Int {
+        app.signIn.continueWithApple(SignInOffer.PickUp)
+        waitUntilSo { app.signIn.apple?.stand == AppleStand.Away(null) }
+
+        return checkNotNull(shadowOf(phone.get()).nextStartedActivityForResult).requestCode
+    }
+
+    // The activity as Android makes it anew, after it took the last one away.
+    private fun ActivityController<MainActivity>.madeAnew(intent: Intent): ActivityController<MainActivity> {
+        val kept = Bundle()
+        pause().stop().saveInstanceState(kept).destroy()
+        return Robolectric.buildActivity(MainActivity::class.java, intent).setup(kept)
+    }
+
     @Test
     fun `a link from Apple's page is heard once, whether it starts the activity or finds it there`() = runEmptyComposeUiTest {
         val apple = checkNotNull(app.signIn.apple)
-        fun walk() {
-            app.signIn.continueWithApple(SignInOffer.PickUp)
-            waitUntilSo { apple.stand == AppleStand.Away(null) }
-        }
         val back = link("https://windmill.works/signin/apple?code=${"a".repeat(43)}")
-        walk()
+        val dying = Robolectric.buildActivity(MainActivity::class.java).setup()
+        walk(dying)
+        dying.pause().stop().destroy()
+
         val phone = Robolectric.buildActivity(MainActivity::class.java, back).setup()
         waitUntilSo { apple.stand is AppleStand.AsksWhose }
-
         app.signIn.leaveApple()
-        walk()
-        val kept = Bundle()
-        phone.pause().stop().saveInstanceState(kept).destroy()
-        val again = Robolectric.buildActivity(MainActivity::class.java, back).setup(kept)
+        walk(phone)
+
+        val again = phone.madeAnew(back)
         waitUntilSo { app.remembered.firstPage != null }
         waitForIdle()
         assertEquals(AppleStand.Away(null), apple.stand)
@@ -113,6 +127,19 @@ class WindmillApplicationTest {
         again.newIntent(back)
         waitUntilSo { apple.stand is AppleStand.AsksWhose }
         assertEquals(2, app.services.applesAsked)
+        again.close()
+    }
+
+    @Test
+    fun `an activity made anew is handed the link that a browser's tab brought to the one before it`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val request = walk(phone)
+        val again = phone.madeAnew(Intent(Intent.ACTION_MAIN))
+
+        val answer = Intent().setData(Uri.parse("https://windmill.works/signin/apple?code=${"a".repeat(43)}"))
+        again.get().activityResultRegistry.dispatchResult(request, Activity.RESULT_OK, answer)
+        waitUntilSo { app.signIn.apple?.stand is AppleStand.AsksWhose }
+        assertEquals(1, app.services.applesAsked)
         again.close()
     }
 
@@ -205,7 +232,7 @@ class WindmillApplicationTest {
 class PlayedApplication(val services: NewerServices = NewerServices()) : WindmillApplication(services, services, NoSeal) {
     val chat by lazy { ProbeCoach(filesDir.path) }
 
-    override fun browser() = BrowserWalk { true }
+    override fun offersApple() = true
 
     override fun coaches() = listOf(ProductCoach(chat::takeUp))
 
