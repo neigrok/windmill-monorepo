@@ -93,7 +93,7 @@ class SilentNetwork : Network {
     }
 
     override suspend fun open(path: String, credential: Credential): ServiceSocket? {
-        met.trySend("opens $path")
+        met.trySend("opens $path, ${credential.token}")
         try {
             awaitCancellation()
         } finally {

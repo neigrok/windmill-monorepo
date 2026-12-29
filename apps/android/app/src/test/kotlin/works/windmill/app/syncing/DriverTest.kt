@@ -144,7 +144,7 @@ class DriverTest {
         Driver(phone, network, everybody, nobody, this).start()
 
         phone.tell(ordered(Order.OpenLive(LaneName.GYM, SyncSocket(1u, "/gym/v1/sync/live?schema=17", "John Doe"))))
-        assertEquals("opens /gym/v1/sync/live?schema=17", network.next())
+        assertEquals("opens /gym/v1/sync/live?schema=17, session of John Doe", network.next())
         phone.tell(ordered(Order.CloseLive(LaneName.JOURNAL, 1u), Order.CloseLive(LaneName.GYM, 2u)))
         delay(200)
         assertEquals(null, network.met.tryReceive().getOrNull())
@@ -227,6 +227,23 @@ class DriverTest {
         delay(200)
 
         assertEquals(null, network.met.tryReceive().getOrNull())
+    }
+
+    // A store may still speak for the account that is leaving while another speaks for the next one.
+    @Test
+    fun `a socket opens as the account that asked for it, whoever was asked for last`() = driven {
+        val network = SilentNetwork()
+        val phone = phoneDevice(folder.root)
+        Driver(phone, network, everybody, nobody, this).start()
+        fun opens(ask: ULong, account: String) =
+            ordered(Order.OpenLive(LaneName.GYM, SyncSocket(ask, "/gym/v1/sync/live?schema=17", account)))
+
+        phone.tell(opens(1u, "John Doe"))
+        assertEquals("opens /gym/v1/sync/live?schema=17, session of John Doe", network.next())
+        phone.tell(opens(2u, "Jane Doe"))
+        assertEquals("opens /gym/v1/sync/live?schema=17, session of Jane Doe", network.next())
+        phone.tell(opens(3u, "John Doe"))
+        assertEquals("opens /gym/v1/sync/live?schema=17, session of John Doe", network.next())
     }
 
     @Test
