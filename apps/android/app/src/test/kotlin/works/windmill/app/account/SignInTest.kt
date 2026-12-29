@@ -99,7 +99,7 @@ class SignInTest {
         val told = mutableListOf<AppEvent>()
         val phone = phoneDevice(folder.root) { }
         private val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
-        val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, scope)
+        val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, { }, scope)
         val signIn = SignInKeeper(AccountDoors(server, told::add), account, told::add, scope)
 
         fun words(): String = runBlocking { checkNotNull(StoredJournal(phone).read()).words(DAY) }

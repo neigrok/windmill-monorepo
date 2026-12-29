@@ -1,11 +1,13 @@
 use std::path::Path;
 
 use device_kit::errors::StoreError;
+use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::account_change::answered_sign_out::AnsweredSignOut;
 use sync_replica_sqlite::keyed_table::{Entry, EntryWrite, KeyedTable};
 
+use crate::ai_answers::AiPhoneCopy;
 use crate::event_queue::EventQueue;
 use crate::shell::{Appearance, Room, Shell};
 use crate::shut_door::ShutDoor;
@@ -38,6 +40,8 @@ impl PhoneFile {
     const NOTICE_ANSWERED: &'static [u8] = b"workout/notice_answered";
     const NOTICE_OFF_IN: &'static [u8] = b"workout/notice_off_in";
 
+    const AI_ANSWERS: &'static [u8] = b"ai/answers";
+    const AI_ACCOUNT: &'static [u8] = b"ai/account";
     const SHUT_DOOR: &'static [u8] = b"ai/shut_door";
 
     // One row for each seat: the handle of its replica follows.
@@ -155,6 +159,45 @@ impl PhoneFile {
         Ok(self.table.write(&[EntryWrite::Put(answered)])?)
     }
 
+    // Whether AI services may be used. Answers that cannot be read are none, so each feature is off and its person is asked.
+    pub fn ai_copy(&self) -> Result<AiPhoneCopy, StoreError> {
+        let kept = self.table.value(PhoneFile::AI_ANSWERS)?;
+        let kept = kept.and_then(|text| AiPhoneCopy::parse(&Json::parse(&text).ok()?));
+
+        Ok(kept.unwrap_or_default())
+    }
+
+    pub fn keep_ai_copy(&self, copy: &AiPhoneCopy) -> Result<(), StoreError> {
+        let text = Canonical::new(&copy.to_json()).into_string();
+        let answers = Entry::new(PhoneFile::AI_ANSWERS, text.as_bytes());
+
+        Ok(self.table.write(&[EntryWrite::Put(answers)])?)
+    }
+
+    // Whose the answers are, or none while nobody is signed in.
+    pub fn ai_account(&self) -> Result<Option<AccountId>, StoreError> {
+        let kept = self.table.value(PhoneFile::AI_ACCOUNT)?;
+
+        Ok(kept.and_then(|account| AccountId::new(str::from_utf8(&account).ok()?).ok()))
+    }
+
+    // Both in one write, so nobody ever meets the answers of another.
+    pub fn keep_ai_seat(
+        &self,
+        account: Option<&AccountId>,
+        copy: &AiPhoneCopy,
+    ) -> Result<(), StoreError> {
+        let text = Canonical::new(&copy.to_json()).into_string();
+        let answers = Entry::new(PhoneFile::AI_ANSWERS, text.as_bytes());
+        let key = PhoneFile::AI_ACCOUNT;
+        let account = match account {
+            Some(account) => EntryWrite::Put(Entry::new(key, account.as_str().as_bytes())),
+            None => EntryWrite::Delete { key: key.to_vec() },
+        };
+
+        Ok(self.table.write(&[EntryWrite::Put(answers), account])?)
+    }
+
     // The last answer that signed-out AI is switched off. One that cannot be read is none, so the door is asked.
     pub fn shut_door(&self) -> Result<Option<ShutDoor>, StoreError> {
         let kept = self.table.value(PhoneFile::SHUT_DOOR)?;
@@ -200,6 +243,7 @@ impl PhoneFile {
             PhoneFile::LAST_ROADMAP,
             PhoneFile::NOTICE_ASKED_IN,
             PhoneFile::NOTICE_OFF_IN,
+            PhoneFile::AI_ACCOUNT,
         ];
         let mut forgotten = self.events().forgotten_person()?;
         forgotten.extend(theirs.map(|key| EntryWrite::Delete { key: key.to_vec() }));

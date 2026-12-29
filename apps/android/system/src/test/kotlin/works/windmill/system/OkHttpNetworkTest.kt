@@ -57,6 +57,19 @@ class OkHttpNetworkTest {
     }
 
     @Test
+    fun `a request without a body is got, and one with a body is put where it says so`() = runBlocking {
+        val got = serveOne("HTTP/1.1 204 None\r\n\r\n")
+        val credential = Credential("John-Doe")
+        send(ServiceRequest("/v1/me/ai-services", emptyMap(), credential, body = null, longestAnswer = 8))
+        assertEquals("GET /v1/me/ai-services HTTP/1.1", got.get(10, TimeUnit.SECONDS).lines().first())
+
+        val put = serveOne("HTTP/1.1 204 None\r\n\r\n")
+        send(ServiceRequest("/v1/me/ai-services/coach", emptyMap(), credential, body = "{}", longestAnswer = 8, Method.PUT))
+        val lines = put.get(10, TimeUnit.SECONDS).lines()
+        assertEquals(listOf("PUT /v1/me/ai-services/coach HTTP/1.1", "{}"), listOf(lines.first(), lines.last()))
+    }
+
+    @Test
     fun `an answer that is too long or breaks off is none`() = runBlocking {
         serveOne("HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nBig tasks")
         assertNull(send(push("{}", longest = 8)))

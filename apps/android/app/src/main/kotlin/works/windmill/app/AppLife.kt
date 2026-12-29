@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.SignInKeeper
+import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.events.EventKeeper
 import works.windmill.core.Heard
 
@@ -21,6 +22,7 @@ class AppLife(
     private val stores: Stores,
     private val account: AccountKeeper,
     private val signIn: SignInKeeper,
+    private val aiAnswers: AiAnswersKeeper,
     private val events: EventKeeper,
     private val scope: CoroutineScope,
 ) {
@@ -50,6 +52,10 @@ class AppLife(
         hear(Heard.NetworkBack)
         signIn.hearNetwork(isThere = true)
         account.endSessions()
+        scope.launch {
+            isKnown.await()
+            aiAnswers.readAgain()
+        }
     }
 
     fun networkIsGone() {

@@ -79,7 +79,7 @@ class SignInKeeperTest {
         val server = Server()
         val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
         val phone = phoneDevice(folder.root)
-        val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, this), { }, this)
+        val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, this), { }, { }, this)
 
         test(server, SignInKeeper(AccountDoors(server) { }, account, { }, this))
         coroutineContext.job.cancelChildren()
