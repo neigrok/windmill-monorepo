@@ -32,8 +32,10 @@ pub async fn google_native(
             "missing or invalid identity token",
         ));
     }
-    if caller == Caller::Refused {
-        return Err(ApiError::disagreeing_credentials());
+    // Who sends a credential asks for a door to that account, so one whose session has ended never opens another.
+    match caller {
+        Caller::Anonymous | Caller::SignedIn(_) => {}
+        Caller::Lapsed | Caller::Refused => return Err(ApiError::disagreeing_credentials()),
     }
 
     let verified = google.verify(&token, app.workbench.clock.now()).await;

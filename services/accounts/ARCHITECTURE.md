@@ -52,7 +52,8 @@ A mail is kept before it is sent. One that cannot be sent answers `502`, and the
 
 `Apple::verify` proves the token an app sends: Apple's signature, this app, this nonce, the time. `Google::verify` does the same for the
 statement a phone is given, and the nonce in it is one this service gave (`GoogleNonce`), taken by the first who brings it.
-A statement is judged before its nonce, so a failed one takes none. A code is redeemed at the
+A statement is judged before its nonce, so a failed one takes none. A credential whose session has ended is refused there
+before either, since its sender asked for a door to that account and not for another account. A code is redeemed at the
 provider itself, over TLS and with the service's own secret, so the token that comes back is read without its signature. A
 proven `Identity` opens the account its door was made for, and otherwise the one at its address, which then has the door.
 With neither, Google makes an account, and Apple leaves a ticket: its person says whether they have one already. Accounts

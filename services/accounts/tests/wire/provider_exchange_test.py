@@ -220,6 +220,16 @@ class ProviderExchangeTest(WireTest):
                                             "error": "that Google account already opens another account"}))
         self.assertEqual((opened.json["user"]["id"], opened.json["created"]), (john.account, False))
 
+    def test_an_ended_session_that_asks_for_googles_door_makes_no_account_and_takes_no_nonce(self):
+        john, email, subject = self.person(), self.address("other"), uuid.uuid4().hex
+        statement = self.statement(email, subject, self.nonce())
+        self.ask("POST", "/v1/auth/logout", bearer=john.session)
+
+        ended = self.google(statement, bearer=john.session)
+        self.assertEqual((ended.status, ended.json["code"]), (401, "unauthenticated"))
+        self.assertEqual(self.sql(f"select count(*) from users where email = '{email}'"), "0")
+        self.assertEqual(self.google(statement).json["created"], True)
+
     def test_a_statement_that_proves_nobody_takes_no_nonce(self):
         email, subject, nonce, past = self.address(), uuid.uuid4().hex, self.nonce(), now() // 1000 - 700
         whole = self.statement(email, subject, nonce)

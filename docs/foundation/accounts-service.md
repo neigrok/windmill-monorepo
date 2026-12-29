@@ -133,7 +133,9 @@ Each step lands by itself, and the server works after each.
    Apple in the browser, which the Android app needs (D-16 of `docs/foundation/android.md`, on the branch
    `android-app`), is written here and never in C++. So is Google on a phone, *done* (`/v1/auth/google/nonce` and
    `/native`): a nonce taken once, an identity token made out to `GOOGLE_CLIENT_ID` with that nonce as it was given, and
-   `identity-taken` naming its provider. A nonce that is spent or old and a token that proves nobody are two codes.
+   `identity-taken` naming its provider. A credential whose session has ended is refused there. Apple's doors still
+   take it for signed out, as the C++ server does, and may open another account: to be decided once the iPhone's review
+   is over. A nonce that is spent or old and a token that proves nobody are two codes.
 5. **Swap** (§6).
 6. **Remove.** `backend/platform`, its tests, CMake, Drogon, the image and the C++ jobs of CI. `backend/db` and
    `backend/AUTH.md` move into the service, `backend/deploy` to `deploy/`. The receipt's table is dropped.
