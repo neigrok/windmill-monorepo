@@ -28,7 +28,11 @@
     <string name="appearance">Apariencia</string>
     <string name="apple">Apple</string>
     <string name="apple_added">Se añadió Apple</string>
+    <string name="apple_in_use">El Apple ID ya está en uso</string>
+    <string name="apple_in_use_words">Abre otra cuenta de Windmill con sus propios datos. Windmill no fusiona cuentas. Primero quita Apple de esa cuenta.</string>
+    <string name="apple_not_finished">No se pudo continuar con Apple. Vuelve a intentarlo o usa el correo.</string>
     <string name="apple_now_opens">Ahora Apple abre %1$s.</string>
+    <string name="apple_opens_this_account">Apple abrirá esta misma cuenta.</string>
     <string name="apple_ran_out">El inicio de sesión de Apple dura 15 minutos, y este caducó. No se creó nada.</string>
     <string name="backed_up">Con copia de seguridad</string>
     <string name="bringing_it_back">Recuperándolo</string>

@@ -4,11 +4,14 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -16,16 +19,24 @@ import org.junit.rules.TemporaryFolder
 import org.junit.rules.Timeout
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.AppleStand
+import works.windmill.app.account.AppleWalkEnd
+import works.windmill.app.account.AppleWalkKeeper
 import works.windmill.app.account.SignInKeeper
+import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.ai.AiPasses
 import works.windmill.app.events.EventKeeper
 import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.ServicesOnLoopback
+import works.windmill.core.AccountProgress
 import works.windmill.core.AppBuild
 import works.windmill.core.AppEvent
+import works.windmill.core.AppleEnd
+import works.windmill.core.AppleWish
 import works.windmill.core.Device
 import works.windmill.core.Heard
+import works.windmill.system.BrowserWalk
 import works.windmill.system.Credential
 import works.windmill.system.Holding
 import works.windmill.system.Network
@@ -47,8 +58,18 @@ class AppLifeTest {
     private class Server : Network {
         val asked = mutableListOf<String>()
 
-        override suspend fun send(request: ServiceRequest): ServiceAnswer {
+        // Until when the products' services say nothing.
+        var saysNothing: Job? = null
+
+        override suspend fun send(request: ServiceRequest): ServiceAnswer? {
             asked += request.path
+            // The products' services are not there for a sign-in, and it is whole without them on a phone that holds nothing.
+            if (request.path.startsWith("/v1/sync")) {
+                saysNothing?.join()
+                return null
+            }
+            if (request.path == "/v1/auth/apple/browser") return ServiceAnswer(200, """{"attached":true}""".toByteArray())
+
             return if (request.path == "/v1/events") ServiceAnswer(202, """{"accepted":1}""".toByteArray()) else ServiceAnswer(204, ByteArray(0))
         }
 
@@ -89,8 +110,12 @@ class AppLifeTest {
         val events = EventKeeper(phone, server, vault, build, scope)
         val aiAnswers = AiAnswersKeeper(phone, phone.Lane(), server, vault, { }, scope)
         private val aiPasses = AiPasses(phone, phone.Lane(), server, vault, { }, scope)
-        private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), { }, { }, scope)
-        val signIn = SignInKeeper(AccountDoors(server) { }, account, UpdateKeeper(phone, NoTraining(), { }, scope), ArrivalKeeper(StoredArrival(phone), { }, scope), { }, scope)
+        val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), { }, { }, scope)
+        private val doors = AccountDoors(server) { }
+        val apple: AppleWalkKeeper =
+            AppleWalkKeeper(phone, doors, vault, BrowserWalk { true }, account, { throw AssertionError("nobody signs in by Apple here") }, { }, { }, scope)
+        val signIn =
+            SignInKeeper(doors, account, UpdateKeeper(phone, NoTraining(), { }, scope), ArrivalKeeper(StoredArrival(phone), { }, scope), { }, scope, apple)
         val life = AppLife(stores, account, signIn, aiAnswers, aiPasses, events, scope)
     }
 
@@ -133,6 +158,54 @@ class AppLifeTest {
             app.life.comeToFront()
             assertEquals(true, app.signIn.arrivals.isInFront)
         }
+
+    // John Doe is signed in and went to Apple's page to add it, and the process died while he was there. The next one is given.
+    private fun afterWalk(test: suspend (App) -> Unit) = runBlocking {
+        val dying = App(this)
+        dying.seal.isThere.countDown()
+        dying.life.start()
+        dying.account.untilSettled()
+        dying.account.signIn(Session("John Doe", Credential("first-token"), name = "John", email = "john@example.com"))
+        until { dying.account.whose is Whose.Persons && dying.account.progress == AccountProgress.Rests }
+        dying.apple.press(AppleWish.ADD)
+        until { dying.apple.stand == AppleStand.Away(null) }
+        coroutineContext.job.cancelChildren()
+
+        test(App(this))
+        coroutineContext.job.cancelChildren()
+    }
+
+    @Test
+    fun `a link from Apple's page that starts the app waits for the credentials and the account, and is then theirs`() = afterWalk { app ->
+        app.life.start()
+        app.apple.hear("https://windmill.works/signin/apple?code=${"a".repeat(43)}")
+        delay(500)
+        assertEquals(emptyList<String>(), app.server.asked)
+
+        app.seal.isThere.countDown()
+        until { app.apple.ended != null }
+        assertEquals(AppleWalkEnd(AppleWish.ADD, AppleEnd.Added), app.apple.ended)
+    }
+
+    @Test
+    fun `it is not certain who is here while an account comes`() = runBlocking {
+        val app = App(this)
+        app.seal.isThere.countDown()
+        app.life.start()
+        app.account.untilSettled()
+        assertEquals(null, app.account.account)
+
+        val answers = Job()
+        app.server.saysNothing = answers
+        launch { app.account.signIn(Session("John Doe", Credential("first-token"), name = "John", email = "john@example.com")) }
+        until { "/v1/sync/hello" in app.server.asked }
+        assertEquals(null, withTimeoutOrNull(300) { app.account.untilSettled() })
+
+        answers.complete()
+        app.account.untilSettled()
+        assertEquals("John Doe", app.account.account)
+        coroutineContext.job.cancelChildren()
+    }
 
     @Test
     fun `an update that a service asked an earlier process for is known as the app starts`() = runBlocking {

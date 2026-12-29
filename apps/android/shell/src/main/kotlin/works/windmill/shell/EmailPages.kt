@@ -70,6 +70,7 @@ enum class SignInRefusal(@StringRes internal val words: Int) {
 
     // The phone could not write down who signed in.
     NotKept(R.string.account_unread),
+    AppleFailed(R.string.apple_not_finished),
 }
 
 const val CODE_DIGITS = 6

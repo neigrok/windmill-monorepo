@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import works.windmill.core.AppleMethod
 import works.windmill.core.Provider
 import works.windmill.design.R as Design
+import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.Progress
 import works.windmill.design.acts.ProgressSize
 import works.windmill.design.bars.BackButton
@@ -51,6 +52,7 @@ enum class Leaving { Not, UnderWay, Refused }
 // Why a provider was not added or not removed, as its person is told.
 enum class MethodRefusal(@StringRes internal val words: Int) {
     GoogleFailed(R.string.google_not_finished),
+    AppleFailed(R.string.apple_not_finished),
     SignInToAdd(R.string.sign_in_to_add),
     SignInToRemove(R.string.sign_in_to_remove),
     NewerAppAlone(R.string.update_to_sync),
@@ -58,7 +60,7 @@ enum class MethodRefusal(@StringRes internal val words: Int) {
     NoConnection(R.string.sign_in_needs_connection),
 }
 
-// How the account is opened. A provider that opens it is asked about by a tap, and Google that does not may be added where
+// How the account is opened. A provider that opens it is asked about by a tap, and one that does not may be added where
 // the phone has a way to it.
 class SignInWays(
     val email: String,
@@ -69,6 +71,7 @@ class SignInWays(
     val refusal: MethodRefusal? = null,
     val onRemove: (Provider) -> Unit = {},
     val onAddGoogle: (() -> Unit)? = null,
+    val onAddApple: (() -> Unit)? = null,
 )
 
 // How the account signs in, and the way out of it. While it is paused nobody can say how it signs in, so `ways` is none
@@ -105,7 +108,8 @@ fun AccountPage(ways: SignInWays?, leaving: Leaving, onSignOut: () -> Unit, onBa
 
 @Composable
 private fun Ways(ways: SignInWays) {
-    val count = 1 + listOfNotNull(ways.google, ways.apple, ways.onAddGoogle).size
+    val count = 1 + listOfNotNull(ways.google, ways.apple, ways.onAddGoogle, ways.onAddApple).size
+    val isResting = ways.isOffline || ways.isUnderWay
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.close)) {
         Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
@@ -138,24 +142,35 @@ private fun Ways(ways: SignInWays) {
                 )
             }
             ways.onAddGoogle?.let { add ->
+                val place = if (ways.onAddApple == null) RowPlace.Bottom else RowPlace.Middle
+                ListRow(place, padding = PaddingValues(horizontal = Space.side, vertical = Space.close)) {
+                    GoogleButton(isResting, onTap = add)
+                }
+            }
+            ways.onAddApple?.let { add ->
                 ListRow(RowPlace.Bottom, padding = PaddingValues(horizontal = Space.side, vertical = Space.close)) {
-                    GoogleButton(isResting = ways.isOffline || ways.isUnderWay, onTap = add)
+                    AppleButton(ButtonSize.Small, isResting, onTap = add)
                 }
             }
         }
 
         val refusal = ways.refusal
-        when {
-            refusal != null -> Refused(refusal.words)
-            ways.onAddGoogle != null -> Text(
-                stringResource(R.string.google_opens_this_account),
-                Modifier.padding(horizontal = Space.side),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+        if (refusal != null) {
+            Refused(refusal.words)
+        } else {
+            if (ways.onAddGoogle != null) Opens(R.string.google_opens_this_account)
+            if (ways.onAddApple != null) Opens(R.string.apple_opens_this_account)
         }
     }
 }
+
+@Composable
+private fun Opens(@StringRes words: Int) = Text(
+    stringResource(words),
+    Modifier.padding(horizontal = Space.side),
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    style = MaterialTheme.typography.bodyMedium,
+)
 
 @Composable
 private fun Refused(@StringRes words: Int) = Text(
@@ -184,12 +199,19 @@ fun RemoveQuestion(provider: Provider, email: String, onRemove: () -> Unit, onCa
 
 // Two accounts of Windmill's are never made one, so there is nothing to choose here.
 @Composable
-fun GoogleInUse(onClose: () -> Unit) = Dialog(
-    title = stringResource(R.string.google_in_use),
-    yes = Answer(stringResource(R.string.ok), act = onClose),
-    onNo = onClose,
-    text = stringResource(R.string.google_in_use_words),
-)
+fun ProviderInUse(provider: Provider, onClose: () -> Unit) {
+    val (title, words) = when (provider) {
+        Provider.GOOGLE -> R.string.google_in_use to R.string.google_in_use_words
+        Provider.APPLE -> R.string.apple_in_use to R.string.apple_in_use_words
+    }
+
+    Dialog(
+        title = stringResource(title),
+        yes = Answer(stringResource(R.string.ok), act = onClose),
+        onNo = onClose,
+        text = stringResource(words),
+    )
+}
 
 // The one question of a sign-out. What the account has not confirmed, `unsent` things in all, is kept here until it signs
 // in again, or is discarded.

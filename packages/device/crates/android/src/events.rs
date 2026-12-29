@@ -212,6 +212,11 @@ pub enum AccountScreen {
     AuthPending,
     RemoveMethod,
     MethodInUse,
+    AppleQuestion,
+    AppleAddress,
+    AppleAdded,
+    AppleNoAccount,
+    AppleExpired,
 }
 
 #[derive(uniffi::Enum)]
@@ -230,6 +235,8 @@ pub enum AccountAction {
     Keep,
     RemoveGoogle,
     RemoveApple,
+    UseAccount,
+    CreateAccount,
 }
 
 #[derive(uniffi::Enum)]
@@ -445,6 +452,11 @@ impl AccountScreen {
             AccountScreen::AuthPending => "auth_pending",
             AccountScreen::RemoveMethod => "24c",
             AccountScreen::MethodInUse => "24d",
+            AccountScreen::AppleQuestion => "23a",
+            AccountScreen::AppleAddress => "23b",
+            AccountScreen::AppleAdded => "23c",
+            AccountScreen::AppleNoAccount => "apple_no_account",
+            AccountScreen::AppleExpired => "apple_expired",
         }
     }
 }
@@ -466,6 +478,8 @@ impl AccountAction {
             AccountAction::Keep => "keep",
             AccountAction::RemoveGoogle => "remove_google",
             AccountAction::RemoveApple => "remove_apple",
+            AccountAction::UseAccount => "use_account",
+            AccountAction::CreateAccount => "create_account",
         }
     }
 }

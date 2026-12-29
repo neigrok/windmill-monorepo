@@ -28,7 +28,11 @@
     <string name="appearance">Darstellung</string>
     <string name="apple">Apple</string>
     <string name="apple_added">Apple hinzugefügt</string>
+    <string name="apple_in_use">Apple-ID wird bereits verwendet</string>
+    <string name="apple_in_use_words">Damit öffnet sich ein anderes Windmill-Konto mit eigenen Daten. Windmill führt keine Konten zusammen. Entferne Apple zuerst dort.</string>
+    <string name="apple_not_finished">Weiter mit Apple hat nicht geklappt. Versuch es noch einmal oder nutze stattdessen deine E-Mail-Adresse.</string>
     <string name="apple_now_opens">Apple öffnet jetzt %1$s.</string>
+    <string name="apple_opens_this_account">Apple öffnet dasselbe Konto.</string>
     <string name="apple_ran_out">Die Anmeldung mit Apple gilt 15 Minuten, und diese ist abgelaufen. Nichts wurde erstellt.</string>
     <string name="backed_up">Gesichert</string>
     <string name="bringing_it_back">Wird zurückgeholt</string>

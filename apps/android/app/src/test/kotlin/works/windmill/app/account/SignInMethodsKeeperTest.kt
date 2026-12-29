@@ -91,6 +91,7 @@ class SignInMethodsKeeperTest {
             AccountDoors(server, told::add),
             vault,
             sheet,
+            apple = null,
             onNewerAppAlone = { askedForNewerApp += 1 },
             told::add,
             scope,
@@ -181,9 +182,9 @@ class SignInMethodsKeeperTest {
         assertEquals(1, page.askedForNewerApp)
 
         assertNull(refused(409, """{"code":"identity-taken"}"""))
-        assertEquals(true, page.keeper.isGoogleInUse)
-        page.keeper.leaveGoogleInUse()
-        assertEquals(false, page.keeper.isGoogleInUse)
+        assertEquals(Provider.GOOGLE, page.keeper.inUse)
+        page.keeper.leaveInUse()
+        assertEquals(null, page.keeper.inUse)
     }
 
     @Test

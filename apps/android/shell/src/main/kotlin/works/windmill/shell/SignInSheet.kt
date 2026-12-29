@@ -2,6 +2,7 @@ package works.windmill.shell
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -16,7 +17,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import works.windmill.design.R as Design
@@ -35,21 +38,29 @@ enum class SignInOffer(@DrawableRes internal val symbol: Int?, @StringRes intern
     Again(symbol = null, R.string.sign_in_again, words = null),
 }
 
+// What an offer leads to. Apple's door stands where the phone has a way to its page, and all of them rest while a walk to it is brought to its end.
+class SignInDoors(
+    val onEmail: () -> Unit,
+    val onApple: (() -> Unit)? = null,
+    val isFinishing: Boolean = false,
+    val refusal: SignInRefusal? = null,
+)
+
 // The offer rises over the page it is made on. Back or a drag down lowers it.
 @Composable
 fun SignInSheet(
     offer: SignInOffer,
     isOpen: Boolean,
     isOffline: Boolean,
-    onEmail: () -> Unit,
+    doors: SignInDoors,
     onClose: () -> Unit,
     address: String = "",
 ) {
-    BottomSheet(isOpen, onClose) { Offer(offer, isOffline, onEmail, address) }
+    BottomSheet(isOpen, onClose) { Offer(offer, isOffline, doors, address) }
 }
 
 @Composable
-internal fun Offer(offer: SignInOffer, isOffline: Boolean, onEmail: () -> Unit, address: String = "") {
+internal fun Offer(offer: SignInOffer, isOffline: Boolean, doors: SignInDoors, address: String = "") {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
@@ -79,24 +90,39 @@ internal fun Offer(offer: SignInOffer, isOffline: Boolean, onEmail: () -> Unit, 
             color = quiet,
             style = MaterialTheme.typography.bodyLarge,
         )
-        EmailDoor(ButtonSize.Large, isOffline, onEmail)
-        if (isOffline) {
-            Text(
-                stringResource(R.string.sign_in_needs_connection),
-                Modifier.padding(top = Space.close),
-                color = quiet,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
+        Doors(doors, ButtonSize.Large, isOffline)
+        UnderDoors(doors, isOffline, Modifier.padding(top = Space.close))
     }
 }
 
-// The way in by email. It rests while there is no connection, and whoever shows it says why.
+// One under another, and email last.
 @Composable
-internal fun EmailDoor(size: ButtonSize, isOffline: Boolean, onEmail: () -> Unit) = Button(
+internal fun Doors(doors: SignInDoors, size: ButtonSize, isOffline: Boolean) = Column(verticalArrangement = Arrangement.spacedBy(Space.line)) {
+    val isResting = isOffline || doors.isFinishing
+
+    doors.onApple?.let { AppleButton(size, isResting, it) }
+    EmailDoor(size, isResting, doors.onEmail)
+}
+
+// Why the doors rest, or why the last one that was tried has not opened.
+@Composable
+internal fun UnderDoors(doors: SignInDoors, isOffline: Boolean, modifier: Modifier) {
+    val refusal = doors.refusal?.words
+    val words = if (isOffline) R.string.sign_in_needs_connection else refusal ?: return
+
+    Text(
+        stringResource(words),
+        modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = if (isOffline) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
+@Composable
+internal fun EmailDoor(size: ButtonSize, isResting: Boolean, onEmail: () -> Unit) = Button(
     stringResource(R.string.continue_with_email),
     onEmail,
     Modifier.fillMaxWidth(),
     size = size,
-    state = if (isOffline) ButtonState.Disabled else ButtonState.Enabled,
+    state = if (isResting) ButtonState.Disabled else ButtonState.Enabled,
 )

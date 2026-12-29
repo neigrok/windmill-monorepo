@@ -28,7 +28,11 @@
     <string name="appearance">Appearance</string>
     <string name="apple">Apple</string>
     <string name="apple_added">Apple added</string>
+    <string name="apple_in_use">Apple ID already in use</string>
+    <string name="apple_in_use_words">It opens another Windmill account with its own data. Windmill doesn’t merge accounts. Remove Apple there first.</string>
+    <string name="apple_not_finished">Couldn’t continue with Apple. Try again, or use email instead.</string>
     <string name="apple_now_opens">Apple now opens %1$s.</string>
+    <string name="apple_opens_this_account">Apple will open this same account.</string>
     <string name="apple_ran_out">Apple’s sign-in lasts 15 minutes, and this one ran out. Nothing was created.</string>
     <string name="backed_up">Backed up</string>
     <string name="bringing_it_back">Bringing it back</string>

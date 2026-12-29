@@ -102,12 +102,18 @@ class AppleWalkKeeperTest {
     private fun onDisk(): String? = file.takeIf(File::exists)?.readBytes()?.toString(Charsets.ISO_8859_1)
 
     // The app of one process.
-    private inner class App(server: Server, private val life: CoroutineScope, var account: String? = null) {
+    private inner class App(server: Server, private val life: CoroutineScope, override var account: String? = null) : Seat {
         val told = mutableListOf<AppEvent>()
         val opened = mutableListOf<String>()
         val signedIn = mutableListOf<String>()
+        var askedForNewerApp = 0
         var stopsInBrowser = false
-        val vault = SessionVault({ file }, NoSeal) { throw AssertionError(it.word) }
+        var stopsInSignIn = false
+        var isFull = false
+        val faults = mutableListOf<String>()
+        val settles = Job()
+        override suspend fun untilSettled() = settles.join()
+        val vault = SessionVault({ file }, NoSeal) { if (isFull) faults += it.word else throw AssertionError(it.word) }
         private val browser = BrowserWalk { path ->
             opened += path + if ("verifier" in onDisk().orEmpty()) "" else " before it was written"
             if (stopsInBrowser) awaitCancellation()
@@ -118,11 +124,13 @@ class AppleWalkKeeperTest {
             AccountDoors(server, told::add),
             vault,
             browser,
-            ::account,
+            seat = this,
             signIn = {
+                if (stopsInSignIn) awaitCancellation()
                 vault.keep(it)
                 signedIn += "${it.account} ${it.name} ${it.email}"
             },
+            onNewerAppAlone = { askedForNewerApp += 1 },
             told::add,
             life,
         )
@@ -145,7 +153,7 @@ class AppleWalkKeeperTest {
         val server = Server(::onDisk)
         private val lives = mutableListOf<Job>()
 
-        fun app(account: String? = null, server: Server = this.server) = App(server, scope + Job().also(lives::add), account)
+        fun app(account: String? = null, isSettled: Boolean = true) = App(server, scope + Job().also(lives::add), account).apply { if (isSettled) settles.complete() }
 
         suspend fun end() = lives.forEach { it.cancelAndJoin() }
     }
@@ -160,7 +168,7 @@ class AppleWalkKeeperTest {
     @Test
     fun `a new person comes back by the link, says that she is new, and is signed in`() = played {
         val phone = app()
-        phone.keeper.begin(AppleWish.KEEP_LOG)
+        phone.keeper.press(AppleWish.KEEP_LOG)
         phone.stands(AppleStand.Away(null))
 
         phone.keeper.hear(link(server.code))
@@ -185,12 +193,12 @@ class AppleWalkKeeperTest {
     fun `a process that dies with the browser opening leaves the attempt to the next, which the link starts`() = played {
         val dying = app()
         dying.stopsInBrowser = true
-        dying.keeper.begin(AppleWish.PICK_UP)
+        dying.keeper.press(AppleWish.PICK_UP)
         dying.until { dying.opened.isNotEmpty() }
         dying.dies()
 
         val next = app()
-        next.keeper.resume(link(server.code))
+        next.keeper.hear(link(server.code))
         next.stands(AppleStand.AsksWhose(null))
 
         assertEquals(AppleWish.PICK_UP, next.keeper.wish)
@@ -202,7 +210,7 @@ class AppleWalkKeeperTest {
     fun `a process that dies before the code is out leaves the code to the next`() = played {
         server.stopsBefore = "/v1/auth/apple/browser"
         val dying = app()
-        dying.keeper.begin(AppleWish.PICK_UP)
+        dying.keeper.press(AppleWish.PICK_UP)
         dying.stands(AppleStand.Away(null))
         dying.keeper.hear(link(server.code))
         dying.until { server.asked.isNotEmpty() }
@@ -220,7 +228,7 @@ class AppleWalkKeeperTest {
     fun `where the answer to the code died with the process, a person continues with Apple again`() = played {
         server.stopsAfter = "/v1/auth/apple/browser"
         val dying = app()
-        dying.keeper.begin(AppleWish.PICK_UP)
+        dying.keeper.press(AppleWish.PICK_UP)
         dying.stands(AppleStand.Away(null))
         dying.keeper.hear(link(server.code))
         dying.until { server.asked.isNotEmpty() }
@@ -237,7 +245,7 @@ class AppleWalkKeeperTest {
         server.stopsAfter = "/v1/auth/apple/browser"
         val dying = app("John Doe")
         dying.vault.keep(Session("John Doe", Credential("johns-token"), "John", "john@example.com"))
-        dying.keeper.begin(AppleWish.ADD)
+        dying.keeper.press(AppleWish.ADD)
         dying.stands(AppleStand.Away(null))
         dying.keeper.hear(link(server.code))
         dying.until { server.asked.isNotEmpty() }
@@ -248,7 +256,7 @@ class AppleWalkKeeperTest {
         next.keeper.resume()
         next.until { next.keeper.ended != null }
 
-        assertEquals(AppleEnd.Added, next.keeper.ended)
+        assertEquals(AppleWalkEnd(AppleWish.ADD, AppleEnd.Added), next.keeper.ended)
         val asked = listOf("/v1/auth/apple/browser", "/v1/auth/apple/browser", "/v1/me").map { "$it by johns-token" }
         assertEquals(asked, server.asked)
         assertNull(next.vault.attempt())
@@ -257,7 +265,7 @@ class AppleWalkKeeperTest {
     @Test
     fun `a process that dies at the question asks it again, and the credential takes the attempt's place`() = played {
         val dying = app()
-        dying.keeper.begin(AppleWish.KEEP_PAGES)
+        dying.keeper.press(AppleWish.KEEP_PAGES)
         dying.stands(AppleStand.Away(null))
         dying.keeper.hear(link(server.code))
         dying.stands(AppleStand.AsksWhose(null))
@@ -272,6 +280,7 @@ class AppleWalkKeeperTest {
 
         val last = app("Jane Doe")
         last.keeper.resume()
+        delay(300)
         assertNull(last.keeper.stand)
         assertEquals(listOf("Jane Doe"), last.vault.sessions()?.map(Session::account))
         assertEquals(1, server.asked.count { "browser" in it })
@@ -279,26 +288,79 @@ class AppleWalkKeeperTest {
     }
 
     @Test
+    fun `a process that dies as the person is signed in leaves the walk whole, and the next asks again`() = played {
+        val dying = app()
+        dying.stopsInSignIn = true
+        dying.keeper.press(AppleWish.KEEP_LOG)
+        dying.stands(AppleStand.Away(null))
+        dying.keeper.hear(link(server.code))
+        dying.stands(AppleStand.AsksWhose(null))
+        dying.keeper.createAccount()
+        dying.until { server.asked.last().startsWith("/v1/auth/apple/create") }
+        delay(300)
+        dying.dies()
+
+        val next = app()
+        next.keeper.resume()
+        next.stands(AppleStand.AsksWhose(null))
+    }
+
+    @Test
+    fun `no browser opens where the attempt cannot be written down`() = played {
+        File(folder.root, "sessions.next").mkdirs()
+        val phone = app()
+        phone.isFull = true
+        phone.keeper.press(AppleWish.PICK_UP)
+        phone.until { phone.faults.isNotEmpty() && !phone.keeper.isUnderWay }
+
+        assertEquals(emptyList<String>(), phone.opened)
+        assertTrue(phone.keeper.stand is AppleStand.Rests || phone.keeper.ended != null)
+    }
+
+    @Test
+    fun `a link that starts the app waits until it is known who is here, and is neither dropped nor taken for nobody's`() = played {
+        val dying = app("John Doe")
+        dying.vault.keep(Session("John Doe", Credential("johns-token"), "John", "john@example.com"))
+        dying.keeper.press(AppleWish.ADD)
+        dying.stands(AppleStand.Away(null))
+        dying.dies()
+
+        val next = app(isSettled = false)
+        next.keeper.resume()
+        next.keeper.hear(link(server.code))
+        delay(300)
+        assertEquals(emptyList<String>(), server.asked)
+        assertTrue("verifier" in onDisk().orEmpty())
+
+        next.account = "John Doe"
+        next.settles.complete()
+        next.until { next.keeper.ended != null }
+        assertEquals(AppleWalkEnd(AppleWish.ADD, AppleEnd.Added), next.keeper.ended)
+        assertEquals(listOf("/v1/auth/apple/browser by johns-token"), server.asked)
+    }
+
+    @Test
     fun `a link that is nobody's, or finds another account here, leads nowhere`() = played {
         val phone = app()
-        phone.keeper.resume(link(server.code))
+        phone.keeper.hear(link(server.code))
+        delay(300)
         assertNull(phone.keeper.wish)
 
-        phone.keeper.begin(AppleWish.PICK_UP)
+        phone.keeper.press(AppleWish.PICK_UP)
         phone.stands(AppleStand.Away(null))
         phone.dies()
 
         val another = app("John Doe")
-        another.keeper.resume(link(server.code))
+        another.keeper.hear(link(server.code))
+        another.until { "verifier" !in onDisk().orEmpty() }
         assertNull(another.keeper.wish)
-        assertNull(another.vault.attempt())
         assertEquals(emptyList<String>(), server.asked)
     }
 
     @Test
     fun `whoever has no connection tries the same code again, and whoever adds asks with a credential or not at all`() = played {
         val phone = app("John Doe")
-        phone.keeper.begin(AppleWish.ADD)
+        phone.keeper.press(AppleWish.ADD)
         phone.stands(AppleStand.Away(null))
 
         // The credential is gone, and without it the service would take them for somebody new.
@@ -308,13 +370,13 @@ class AppleWalkKeeperTest {
 
         phone.vault.keep(Session("John Doe", Credential("johns-token"), "John", "john@example.com"))
         server.isThere = false
-        phone.keeper.goOn()
+        phone.keeper.press(AppleWish.ADD)
         phone.until { server.asked.size == 1 }
         phone.stands(AppleStand.Rests(ProviderRefusal.NO_ANSWER))
 
         server.isThere = true
-        phone.keeper.goOn()
-        phone.until { phone.keeper.ended == AppleEnd.Added }
+        phone.keeper.press(AppleWish.ADD)
+        phone.until { phone.keeper.ended == AppleWalkEnd(AppleWish.ADD, AppleEnd.Added) }
         assertEquals(List(2) { "/v1/auth/apple/browser by johns-token" }, server.asked)
         assertEquals(
             listOf(AppEvent.AuthSignInStarted(SignInDoor.APPLE), AppEvent.AuthSignedIn(SignInDoor.APPLE, SignInOutcome.LINKED)),
@@ -325,7 +387,7 @@ class AppleWalkKeeperTest {
     @Test
     fun `whoever leaves while an account is made is not signed in by it, and its session is ended`() = played {
         val phone = app()
-        phone.keeper.begin(AppleWish.PICK_UP)
+        phone.keeper.press(AppleWish.PICK_UP)
         phone.stands(AppleStand.Away(null))
         phone.keeper.hear(link(server.code))
         phone.stands(AppleStand.AsksWhose(null))

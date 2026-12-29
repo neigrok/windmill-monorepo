@@ -28,7 +28,11 @@
     <string name="appearance">Оформление</string>
     <string name="apple">Apple</string>
     <string name="apple_added">Вход через Apple добавлен</string>
+    <string name="apple_in_use">Apple ID уже используется</string>
+    <string name="apple_in_use_words">Этот Apple ID открывает другой аккаунт Windmill со своими данными. Windmill не объединяет аккаунты. Сначала отвяжи Apple там.</string>
+    <string name="apple_not_finished">Не удалось продолжить с Apple. Попробуй ещё раз или используй почту.</string>
     <string name="apple_now_opens">Теперь Apple открывает %1$s.</string>
+    <string name="apple_opens_this_account">Apple будет открывать этот же аккаунт.</string>
     <string name="apple_ran_out">Вход через Apple действует 15 минут, и это время вышло. Ничего не создано.</string>
     <string name="backed_up">В резервной копии</string>
     <string name="bringing_it_back">Возвращаем данные</string>

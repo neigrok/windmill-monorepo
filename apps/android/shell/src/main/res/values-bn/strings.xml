@@ -28,7 +28,11 @@
     <string name="appearance">চেহারা</string>
     <string name="apple">Apple</string>
     <string name="apple_added">Apple যোগ হয়েছে</string>
+    <string name="apple_in_use">Apple ID আগে থেকেই ব্যবহৃত</string>
+    <string name="apple_in_use_words">এটি অন্য একটি Windmill অ্যাকাউন্ট খোলে, যার নিজস্ব ডেটা আছে। Windmill অ্যাকাউন্ট একসঙ্গে মেশায় না। আগে সেখান থেকে Apple সরান।</string>
+    <string name="apple_not_finished">Apple দিয়ে চালিয়ে যাওয়া যায়নি। আবার চেষ্টা করুন, অথবা ইমেইল ব্যবহার করুন।</string>
     <string name="apple_now_opens">এখন Apple দিয়ে %1$s খোলে।</string>
+    <string name="apple_opens_this_account">Apple এই একই অ্যাকাউন্ট খুলবে।</string>
     <string name="apple_ran_out">Apple-এর সাইন-ইন 15 মিনিট থাকে, আর এটির মেয়াদ শেষ হয়ে গেছে। কিছুই তৈরি হয়নি।</string>
     <string name="backed_up">ব্যাকআপ হয়েছে</string>
     <string name="bringing_it_back">ফিরিয়ে আনা হচ্ছে</string>
