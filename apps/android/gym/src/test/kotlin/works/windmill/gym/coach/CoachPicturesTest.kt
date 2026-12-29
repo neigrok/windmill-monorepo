@@ -299,7 +299,6 @@ class CoachPicturesTest {
                 GymRoom(
                     menu = { IconButton(Design.drawable.exercise, "Gym", {}) },
                     Gym(program.program, work, workouts, coach = coach),
-                    hasCoach = true,
                 )
             }
         }

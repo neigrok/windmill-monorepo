@@ -91,7 +91,6 @@ class CoachTest {
 
     private var talks = TalksFake(listOf(bigRow, smallRow), mapOf("big" to bigTalk))
     private val work by lazy { CoachWork(talks, scope) }
-    private var hasCoach by mutableStateOf(true)
 
     @Before
     fun `the empty activity is known`() {
@@ -106,7 +105,7 @@ class CoachTest {
             restoration.setContent {
                 WindmillTheme(Palette.Gym) {
                     val workouts = Workouts(rack.open, workoutWork, rack.isRead)
-                    GymRoom(menu = {}, Gym(program.program, programWork, workouts, coach = Coach(talks.talks, work)), hasCoach = hasCoach)
+                    GymRoom(menu = {}, Gym(program.program, programWork, workouts, coach = Coach(talks.talks, work)))
                 }
             }
             waitForIdle()
@@ -159,23 +158,6 @@ class CoachTest {
                 (says ?: node.config.getOrNull(SemanticsProperties.Text)?.map { it.text })?.joinToString(" ")
             }
         }
-
-    @Test
-    fun `until the room opens for Coach no way leads there, and a place kept there is the routines`() {
-        inRoom { restoration ->
-            tap("Coach")
-            tapSymbol("History")
-            tapSymbol("Back")
-
-            hasCoach = false
-            restoration.emulateSaveAndRestore()
-            waitForIdle()
-
-            assertGone("Coach")
-            onAllNodesWithContentDescription("History").assertCountEquals(0)
-            assertShows("Legs")
-        }
-    }
 
     @Test
     fun `a conversation is read from its top down, each question before its answer and an answer before what one does with it`() = inTalk {

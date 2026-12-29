@@ -973,9 +973,8 @@ They come in three pull requests: a conversation read, with its photos, what it 
 the notes; and the field, with its photo and the first chat. They stand in `gym/coach`, and Coach's words are read into
 blocks in `gym/coach/answer`, by the app's own reader of Markdown, which the iPhone's cases hold.
 
-**Nothing in the app leads to them until step 27.** One value in `GymRoom.kt`, `COACH_IS_OPEN`, is off, and with it Coach's
-tab, its button on the rack and its pages are absent. Whoever turns it gives the screens the acts they have as values
-already: to send, to stop, to sign in and to report. One that is none has no button.
+**The acts are values.** To send, to stop, to sign in and to report come to the screens from outside, and one that is none has
+no button.
 
 **Apply stands in one place.** A card offers Review and Reject, also where the boards draw Apply on it (GY-72, GY-85), and the
 review has Apply under all the changes. A removal is asked about there too.

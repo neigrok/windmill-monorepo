@@ -132,10 +132,6 @@ class Gym(
     val closeRefused: suspend () -> Boolean = { true },
 )
 
-// Coach's pages are built, and nothing sends a question yet. Step 27 of android.md §12 turns this one switch, and until
-// then the room has no way that leads to them.
-private const val COACH_IS_OPEN = false
-
 private enum class GymTab(@StringRes val title: Int, @DrawableRes val symbol: Int, @DrawableRes val filledSymbol: Int) {
     Routines(R.string.routines, Design.drawable.list_alt, Design.drawable.list_alt_filled),
     Log(R.string.the_log, Design.drawable.calendar_month, Design.drawable.calendar_month_filled),
@@ -157,11 +153,10 @@ fun GymRoom(
     gym: Gym? = null,
     notice: WorkoutNotice? = null,
     way: GymWay? = null,
-    hasCoach: Boolean = COACH_IS_OPEN,
     onArrived: () -> Unit = {},
     onWorkoutInFront: (Boolean) -> Unit = {},
 ) {
-    val tabs = GymTab.entries.filter { it != GymTab.Coach || hasCoach }
+    val tabs = GymTab.entries
     val pages = rememberSaveable(saver = RoutinePages.Saver) { RoutinePages() }
     // Held above both, so the place a person is in stays as the program comes.
     var kept by rememberSaveable { mutableIntStateOf(GymTab.Routines.ordinal) }
@@ -198,7 +193,7 @@ fun GymRoom(
             gym.work,
             notice,
             snackbar,
-            onCoach = if (hasCoach && gym.coach != null) coachPages::openOverWorkout else null,
+            onCoach = if (gym.coach != null) coachPages::openOverWorkout else null,
         )
     }
     val front = workoutPages.open
@@ -257,7 +252,7 @@ fun GymRoom(
         pages.openRoutine(id)
     }
     val create: () -> Unit = { scope.launch { gym.work.minted(ProgramStore::newRoutineId)?.let(pages::create) } }
-    val coach = gym.coach?.takeIf { hasCoach }?.let {
+    val coach = gym.coach?.let {
         CoachPlace(
             it,
             coachPages,
