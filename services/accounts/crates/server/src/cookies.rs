@@ -27,6 +27,10 @@ impl CookieScopes {
         Ok(Self(scopes))
     }
 
+    pub fn live(&self) -> &str {
+        self.0.first().map(String::as_str).unwrap_or_default()
+    }
+
     // As a browser files a cookie's Domain.
     fn filed(domain: &str) -> String {
         domain.strip_prefix('.').unwrap_or(domain).to_ascii_lowercase()
@@ -87,38 +91,58 @@ impl fmt::Display for DomainRefused {
 
 impl Error for DomainRefused {}
 
-// The browser's hold on a session, over HTTPS alone where the app is served so.
-pub struct SessionCookies {
+// What a browser keeps for the service, over HTTPS alone where the app is served so.
+pub struct Cookies {
     scopes: CookieScopes,
     is_secure: bool,
 }
 
-impl SessionCookies {
-    pub const NAME: &str = "wm_session";
+impl Cookies {
+    pub const SESSION: &str = "wm_session";
+    pub const STATE: &str = "wm_oauth_state";
+    // How long a person has at the provider's page.
+    const STATE_SECONDS: u64 = 600;
 
     pub fn new(scopes: CookieScopes, is_secure: bool) -> Self {
         Self { scopes, is_secure }
     }
 
     // The live scope's comes first, since each app lifts the first it is sent; the others go, so none outlives a sign-in.
-    pub fn set(&self, headers: &mut HeaderMap, token: &Token) {
+    pub fn set_session(&self, headers: &mut HeaderMap, token: &Token) {
         for (index, scope) in self.scopes.0.iter().enumerate() {
             let cookie = match index {
-                0 => self.cookie(token.as_str(), Session::LIFETIME.as_secs(), scope),
-                _ => self.cookie("", 0, scope),
+                0 => {
+                    let seconds = Session::LIFETIME.as_secs();
+                    self.cookie(Self::SESSION, token.as_str(), seconds, scope)
+                }
+                _ => self.cookie(Self::SESSION, "", 0, scope),
             };
             headers.append(SET_COOKIE, cookie);
         }
     }
 
-    pub fn clear(&self, headers: &mut HeaderMap) {
+    pub fn clear_session(&self, headers: &mut HeaderMap) {
         for scope in &self.scopes.0 {
-            headers.append(SET_COOKIE, self.cookie("", 0, scope));
+            headers.append(SET_COOKIE, self.cookie(Self::SESSION, "", 0, scope));
         }
     }
 
-    fn cookie(&self, token: &str, seconds: u64, scope: &str) -> HeaderValue {
-        let name = Self::NAME;
+    pub fn set_state(&self, headers: &mut HeaderMap, state: &Token) {
+        let seconds = Self::STATE_SECONDS;
+        headers.append(
+            SET_COOKIE,
+            self.cookie(Self::STATE, state.as_str(), seconds, self.scopes.live()),
+        );
+    }
+
+    pub fn clear_state(&self, headers: &mut HeaderMap) {
+        headers.append(
+            SET_COOKIE,
+            self.cookie(Self::STATE, "", 0, self.scopes.live()),
+        );
+    }
+
+    fn cookie(&self, name: &str, value: &str, seconds: u64, scope: &str) -> HeaderValue {
         let secure = if self.is_secure { "; Secure" } else { "" };
         let domain = if scope.is_empty() {
             String::new()
@@ -127,7 +151,7 @@ impl SessionCookies {
         };
 
         let cookie = format!(
-            "{name}={token}; Max-Age={seconds}{domain}; Path=/{secure}; HttpOnly; SameSite=Lax"
+            "{name}={value}; Max-Age={seconds}{domain}; Path=/{secure}; HttpOnly; SameSite=Lax"
         );
         let Ok(cookie) = HeaderValue::from_str(&cookie) else {
             unreachable!("a token is base64url and a scope a host name");
@@ -151,12 +175,12 @@ mod tests {
             " .Windmill.example, api.windmill.example,",
         )
         .unwrap();
-        let session = SessionCookies::new(scopes, true);
+        let session = Cookies::new(scopes, true);
 
         let mut signed_in = HeaderMap::new();
-        session.set(&mut signed_in, &Token::new("john-web".to_owned()));
+        session.set_session(&mut signed_in, &Token::new("john-web".to_owned()));
         let mut signed_out = HeaderMap::new();
-        session.clear(&mut signed_out);
+        session.clear_session(&mut signed_out);
 
         let host_expired = "wm_session=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax";
         let retired_expired = "wm_session=; Max-Age=0; Domain=api.windmill.example; Path=/; Secure; HttpOnly; SameSite=Lax";
