@@ -102,7 +102,6 @@ class CoachTurnsTest {
         server.says += events(later = rest) { started(it) + text(2, "Big ") }
         val app = Process(folder.root, server, this)
         app.turnsCoachOn()
-        app.turns.finish()
 
         val page = launch {
             app.asks("Big task")

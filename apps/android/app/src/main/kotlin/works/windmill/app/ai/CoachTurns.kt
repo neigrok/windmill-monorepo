@@ -61,10 +61,11 @@ class CoachTurns(
     var running by mutableStateOf<RunningTurn?>(null)
         private set
 
-    // Whether the question was sent. It is not while another turn runs, nor before what an earlier process left is over.
+    // Whether the question was sent. It is not while another turn runs, and whatever an earlier one left is ended first.
     suspend fun ask(begin: (Device, String?) -> CoachTurn?): Boolean = scope.async {
         if (!oneTurn.tryLock()) return@async false
 
+        takeUp()
         val turn = begun(begin)
         if (turn == null) {
             oneTurn.unlock()
@@ -83,10 +84,7 @@ class CoachTurns(
 
     // Ends whatever an earlier process left running, and returns once no turn runs.
     suspend fun finish() = scope.async {
-        for (coach in coaches()) {
-            oneTurn.withLock { begun(coach::takeUp)?.let { carry(it) } }
-        }
-        oneTurn.withLock { }
+        oneTurn.withLock { takeUp() }
     }.await()
 
     // What the service may have taken already is read to its end, so nothing is cut off here.
@@ -107,6 +105,11 @@ class CoachTurns(
         scope.launch {
             if (phoneFile.ask { held.turn.isOver() }) held.job.cancel()
         }
+    }
+
+    // The library gives each turn that was left to one who comes for it, and nothing to the next.
+    private suspend fun takeUp() {
+        for (coach in coaches()) begun(coach::takeUp)?.let { carry(it) }
     }
 
     private suspend fun begun(begin: (Device, String?) -> CoachTurn?): CoachTurn? {
