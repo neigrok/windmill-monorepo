@@ -94,10 +94,9 @@ impl EventPost {
         Ok((!is_whole).then_some(PostFault::Rejected))
     }
 
-    // By the clock that nobody sets, or after a start of the phone.
+    // By the clock that nobody sets, which goes on for as long as this is remembered.
     fn is_long_after(before: &ClockReading, now: &ClockReading) -> bool {
-        before.boot() != now.boot()
-            || now.mono().saturating_sub(before.mono()) >= EventPost::DISTANCE_MS
+        now.mono().saturating_sub(before.mono()) >= EventPost::DISTANCE_MS
     }
 }
 
@@ -305,22 +304,26 @@ mod tests {
     }
 
     #[test]
-    fn what_was_not_taken_is_sent_again_later_and_told_once() {
+    fn what_was_not_taken_is_sent_again_later_and_each_failure_of_the_service_is_told_once() {
         let mut app = App::new("again");
         app.does("first_event");
 
         let mut faults = vec![];
-        for status in [503, 503, 429, 202] {
+        for status in [429, 503, 503, 202] {
             let batch = app.next().unwrap();
             faults.push(app.hears(&batch, status));
             assert_eq!(app.next(), None);
             app.now += 30_000;
         }
-        assert_eq!(faults, [Some(PostFault::NotDelivered), None, None, None]);
+        assert_eq!(faults, [None, Some(PostFault::NotDelivered), None, None]);
         assert_eq!(app.next(), None);
 
         app.does("second_event");
         app.does("third_event");
+        let batch = app.next().unwrap();
+        assert_eq!(app.hears(&batch, 503), Some(PostFault::NotDelivered));
+
+        app.now += 30_000;
         let batch = app.next().unwrap();
         let answer = Some((202, br#"{"accepted":1}"#.as_slice()));
         let fault = app.post.heard(&app.phone.events(), &batch, answer).unwrap();
