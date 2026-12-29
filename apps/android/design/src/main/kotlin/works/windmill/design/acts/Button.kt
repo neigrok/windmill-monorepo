@@ -25,7 +25,8 @@ import works.windmill.design.theme.Space
 
 // One Filled on a screen. Text stands in bars and dialogs, Quiet is a way past what the page is for, and a Danger
 // destroys: it is Neutral where a question still follows, and Filled where none does.
-enum class ButtonStyle { Filled, Neutral, Text, Quiet, Danger, NeutralDanger, FilledDanger }
+// An Offer is one of a few things to begin with, right on the page.
+enum class ButtonStyle { Filled, Neutral, Text, Quiet, Danger, NeutralDanger, FilledDanger, Offer }
 
 // Large at the foot of a page, Small in a card, a bar and a dialog.
 enum class ButtonSize(internal val height: Dp, internal val padding: PaddingValues, internal val ring: ProgressSize) {
@@ -104,13 +105,14 @@ private val ButtonStyle.ground: Color
         ButtonStyle.Neutral, ButtonStyle.NeutralDanger -> MaterialTheme.colorScheme.secondaryContainer
         ButtonStyle.Text, ButtonStyle.Quiet, ButtonStyle.Danger -> Color.Transparent
         ButtonStyle.FilledDanger -> MaterialTheme.colorScheme.error
+        ButtonStyle.Offer -> MaterialTheme.colorScheme.surfaceContainerLow
     }
 
 private val ButtonStyle.ink: Color
     @Composable get() = when (this) {
         ButtonStyle.Filled -> MaterialTheme.colorScheme.onPrimary
         ButtonStyle.Neutral, ButtonStyle.Quiet -> MaterialTheme.colorScheme.onSurface
-        ButtonStyle.Text -> MaterialTheme.colorScheme.primary
+        ButtonStyle.Text, ButtonStyle.Offer -> MaterialTheme.colorScheme.primary
         ButtonStyle.Danger, ButtonStyle.NeutralDanger -> MaterialTheme.colorScheme.error
         ButtonStyle.FilledDanger -> MaterialTheme.colorScheme.onError
     }

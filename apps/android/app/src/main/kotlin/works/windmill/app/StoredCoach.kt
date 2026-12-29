@@ -85,7 +85,7 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
         return read.conversations?.let { held -> lane.ask { ReadConversations(held) } }
     }
 
-    override suspend fun question(conversation: String?): QuestionField? {
+    override suspend fun question(conversation: String?): QuestionMoment? {
         val read = lane.ask { it.gymQuestion(conversation) }
         phone.tell(read.turn)
 
@@ -149,7 +149,7 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
             writes.write({ it.deleteGymConversation(held, conversation) }, ::neverRefused)
     }
 
-    private inner class ReadQuestion(private val held: HeldGymQuestion) : QuestionField {
+    private inner class ReadQuestion(private val held: HeldGymQuestion) : QuestionMoment {
         override val text = held.text()
         override val picture = held.picture()?.let { KeptPicture(it.id, it.bytes) }
 

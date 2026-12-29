@@ -2,6 +2,8 @@ package works.windmill.gym.coach
 
 import android.content.ClipData
 import android.os.Build
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,8 +33,11 @@ import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.state.LoadingPage
+import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
+import works.windmill.gym.coach.field.Greeting
+import works.windmill.gym.coach.field.PhotoSources
 import works.windmill.gym.coach.notes.DeleteNoteQuestion
 import works.windmill.gym.coach.notes.told
 import works.windmill.gym.coach.proposal.ProposalActs
@@ -68,15 +73,24 @@ internal class CoachPlace(
     val snackbar: @Composable () -> Unit,
     val reader: ProposalReader,
     val isWorkoutOpen: Boolean,
+    val numbers: Numbers,
+    val sources: PhotoSources,
+
+    // Whether the gym holds nothing yet that Coach could build on, or nobody is signed in.
+    private val isNew: Boolean,
+
+    // Begins a routine without Coach. None while one is being edited.
+    val onBuildOwn: (() -> Unit)?,
 
     // None while a page is open that a routine cannot lie over.
     val onRoutine: ((String) -> Unit)?,
 ) {
     val open = pages.open
     val talks = coach.talks
+    val greets = open.conversation == null && isNew
 }
 
-private val CoachPlace.dates: LogDates
+internal val CoachPlace.dates: LogDates
     @Composable get() = logDates(talks.today)
 
 @Composable
@@ -85,21 +99,34 @@ internal fun RowScope.CoachBarActs(place: CoachPlace) {
     IconButton(Design.drawable.history, stringResource(R.string.conversation_history), place.pages::openHistory)
 }
 
-// The conversation in sight. One that has not begun has nothing to show yet.
+// The conversation in sight, or Coach's first words.
 @Composable
-internal fun CoachTab(place: CoachPlace, isInSight: Boolean) {
-    val id = place.open.conversation ?: return
+internal fun CoachTab(place: CoachPlace, talk: Read<Conversation>?) {
+    val id = place.open.conversation
+    when (place.coach.calls.stands) {
+        CoachStands.Open -> Unit
+        CoachStands.AccountChanges -> return AlonePage(Design.drawable.sync, R.string.account_is_changing, R.string.question_is_kept)
+        // What was said with it before is still read.
+        CoachStands.Absent -> if (id == null) return AlonePage(Design.drawable.warning, R.string.no_coach_here, R.string.log_still_readable)
+    }
 
-    when (val read = conversation(id, place, isInSight)) {
+    when (talk) {
+        null -> if (place.greets) Greeting()
         Read.Waiting -> LoadingPage()
         Read.Unread -> NotReadHere(place.coach.work::readAgain)
-        is Read.Told -> key(id) { Talk(read.value, place) }
+        is Read.Told -> key(id) { Talk(talk.value, place) }
     }
 }
 
-// One that is gone gives way: it was deleted here or on another phone, or sent by an earlier version.
 @Composable
-private fun conversation(id: String, place: CoachPlace, isInSight: Boolean): Read<Conversation> {
+private fun AlonePage(@DrawableRes symbol: Int, @StringRes title: Int, @StringRes words: Int) =
+    Box(Modifier.fillMaxSize(), Alignment.Center) { StatePage(symbol, stringResource(title), words = stringResource(words)) }
+
+// The conversation that is open, read once for all that draws it. None has begun where it is none, and one that is gone
+// gives way: it was deleted here or on another phone, or sent by an earlier version.
+@Composable
+internal fun openTalk(place: CoachPlace, isInSight: Boolean): Read<Conversation>? {
+    val id = place.open.conversation ?: return null
     val read = read(place.talks, id, isInSight) { conversation(id) }
     val isGone = read.told?.let { it.isWhole && it.title == null } == true
 
@@ -119,8 +146,9 @@ private fun Talk(conversation: Conversation, place: CoachPlace) {
     val copy = rememberCopy(place.snacks)
     val openLink = rememberOpenLink(place.snacks)
 
-    val items = remember(conversation, open.messages, open.selecting) {
-        transcript.items(conversation, open.messages, open.selecting, canSignIn = false)
+    val calls = place.coach.calls
+    val items = remember(conversation, open.messages, open.selecting, calls.onSignIn == null, calls.onKeepRoutines == null) {
+        transcript.items(conversation, open.messages, open.selecting, canSignIn = calls.onSignIn != null, canKeep = calls.onKeepRoutines != null)
     }
 
     when {
@@ -133,7 +161,7 @@ private fun Talk(conversation: Conversation, place: CoachPlace) {
             place.talks,
             place.dates,
             scroll,
-            // Whoever answers a sign-in or a report comes with the account.
+            // Whoever answers a report comes with the account.
             TranscriptActs(
                 onOlder = { if (open.messages < conversation.count) pages.showOlder() },
                 onLink = openLink,
@@ -152,6 +180,8 @@ private fun Talk(conversation: Conversation, place: CoachPlace) {
                 ),
                 onRoutine = place.onRoutine,
                 onNote = { pages.write(NoteDraft.over(it)) },
+                onSignIn = calls.onSignIn,
+                onKeep = calls.onKeepRoutines,
             ),
         )
     }
@@ -197,11 +227,11 @@ private fun rememberOpenLink(snacks: SnackbarHostState): (String) -> Unit {
 
 // Coach over the workout: a page without tabs, whose bar says which set waits and how long the rest has been.
 @Composable
-internal fun CoachOverWorkout(place: CoachPlace, workout: Workout?, movement: String?, rules: WorkoutRules, numbers: Numbers, isInSight: Boolean) {
+internal fun CoachOverWorkout(place: CoachPlace, talk: Read<Conversation>?, workout: Workout?, movement: String?, rules: WorkoutRules) {
     PageColumn(
         bar = {
             val current = workout?.movement(movement)
-            val set = current?.let { "${stringResource(R.string.set_number, "${it.current.number}")} · ${it.offer.words(numbers)}" }
+            val set = current?.let { "${stringResource(R.string.set_number, "${it.current.number}")} · ${it.offer.words(place.numbers)}" }
             val now by rememberNow(rules, workout?.lastSetAt ?: workout?.startedAt ?: rules.now())
             val rest = workout?.lastSetAt?.let { clock(secondsBetween(it, now)) }
             val target = current?.restSeconds?.let { " / ${clock(it)}" }
@@ -213,7 +243,8 @@ internal fun CoachOverWorkout(place: CoachPlace, workout: Workout?, movement: St
             ) { CoachBarActs(place) }
         },
         snackbar = place.snackbar,
-    ) { inside -> Box(Modifier.padding(inside)) { CoachTab(place, isInSight) } }
+        foot = { CoachFoot(place, talk) },
+    ) { inside -> Box(Modifier.padding(inside)) { CoachTab(place, talk) } }
 }
 
 @Composable
@@ -238,8 +269,6 @@ internal fun CoachHistoryPage(place: CoachPlace) {
 
 @Composable
 internal fun CoachPhotoPage(place: CoachPlace) {
-    // The conversation is not drawn beneath a page, and its photo goes with it.
-    place.open.conversation?.let { conversation(it, place, isInSight = true) }
     whileOpen(place.open.photo)?.let { PhotoPage(it, place.talks, place.pages::goBack) }
 }
 

@@ -22,7 +22,7 @@ interface CoachStore {
     suspend fun conversations(): ConversationsMoment?
 
     // The field of a conversation, or of the one that its question will begin, where none is named.
-    suspend fun question(conversation: String?): QuestionField?
+    suspend fun question(conversation: String?): QuestionMoment?
 
     // A picture of a message.
     suspend fun sentPicture(id: String): SentPicture
@@ -46,7 +46,7 @@ interface ConversationsMoment : Conversations {
 }
 
 // What was typed and chosen in a chat when its field was opened.
-interface QuestionField {
+interface QuestionMoment {
     val text: String
     val picture: KeptPicture?
 

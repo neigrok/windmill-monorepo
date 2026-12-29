@@ -36,6 +36,9 @@ internal class LogDates(private val language: Locale, private val hasWholeDay: B
     // Oct 23
     fun short(day: LocalDate): String = written(day, "MMMd")
 
+    // November 1
+    fun wholeMonth(day: LocalDate): String = written(day, "MMMMd")
+
     // September
     fun month(first: LocalDate): String = written(first, "LLLL")
 
