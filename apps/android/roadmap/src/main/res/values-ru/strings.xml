@@ -167,6 +167,8 @@
     </plurals>
     <string name="description">Описание</string>
     <string name="deselect_all">Снять выделение</string>
+    <string name="discard_draft">Удалить</string>
+    <string name="discard_draft_question">Удалить черновик?</string>
     <string name="discard_step">Не сохранять шаг</string>
     <string name="discard_step_question">Не сохранять шаг?</string>
     <string name="steps_done">Готово</string>
@@ -183,6 +185,7 @@
     <string name="gold">Золотой</string>
     <string name="graph">Граф</string>
     <string name="it_goes">Вместе с ним удалится: %1$s.</string>
+    <string name="keep_writing">Продолжить</string>
     <string name="keeps_one_starting_step">У карты остаётся один начальный шаг</string>
     <string name="lands_in_locked">Попадёт в «Заблокировано» · Требует «%1$s»</string>
     <plurals name="lands_in_locked_after">

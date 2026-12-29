@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import works.windmill.gym.Gym
 import works.windmill.gym.coach.Coach
@@ -49,7 +50,15 @@ class GymKeeper(
     val gym: Gym? by derivedStateOf {
         newest.moment?.let { now ->
             val workouts = Workouts(newest.workout, workoutWork, newest.isWorkoutRead, onKeep())
-            Gym(now.program, work, workouts, Logs(newest.log, logWork), coach.talks?.let { Coach(it, coachWork) })
+            Gym(
+                now.program,
+                work,
+                workouts,
+                Logs(newest.log, logWork),
+                coach.talks?.let { Coach(it, coachWork) },
+                now.refused,
+                closeRefused = { closeRefused(now) },
+            )
         }
     }
 
@@ -84,6 +93,13 @@ class GymKeeper(
 
         return workouts.logOutside(workout, set)
     }
+
+    // What `told` tells, as the person read it there: a newer one is not closed with it. It outlives the page it was closed on.
+    private suspend fun closeRefused(told: GymMoment): Boolean = scope.async {
+        val end = newest.write({ told.closeRefused() }) { _, now -> now.refused?.id != told.refused?.id }
+
+        end == GymEnd.Done
+    }.await()
 
     override suspend fun newRoutineId() = newest.moment?.newRoutineId()
 

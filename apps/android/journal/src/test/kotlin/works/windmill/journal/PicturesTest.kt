@@ -98,6 +98,8 @@ class PicturesTest {
             notBackedUp("bengali", Phone(360, 724, language = "bn", night = true)),
             notBackedUp("text-200", Phone(412, 839, textScale = 2f)),
             notBackedUp("wide", Phone(840, 852)),
+            earlierNotBackedUp("earlier-day", Phone(412, 839)),
+            earlierNotBackedUp("earlier-day-night", Phone(412, 839, night = true)),
 
             readingBack("up", Phone(412, 839), distance = 0f),
             readingBack("down-again", Phone(412, 839), distance = -300f),
@@ -147,7 +149,10 @@ class PicturesTest {
         Picture("not-saved", name, phone) { AtRest(tonight, nights, saved = saved, typed = "${tonight.words} All of it.") }
 
     private fun notBackedUp(name: String, phone: Phone) =
-        Picture("not-backed-up", name, phone) { AtRest(tonight, nights, holdsRefused = true) }
+        Picture("not-backed-up", name, phone) { AtRest(tonight, nights, refusedDays = setOf(tonight.day)) }
+
+    private fun earlierNotBackedUp(name: String, phone: Phone) =
+        Picture("not-backed-up", name, phone) { AtRest(tonight, nights, refusedDays = setOf(nights.last().day)) }
 
     // Up among the earlier pages, and from there down again.
     private fun readingBack(name: String, phone: Phone, distance: Float) = Picture(
@@ -182,7 +187,7 @@ class PicturesTest {
         isFirstOpen: Boolean = false,
         saved: Saved = Saved.NotWritten,
         typed: String = page.words,
-        holdsRefused: Boolean = false,
+        refusedDays: Set<LocalDate> = emptySet(),
     ) {
         val scope = rememberCoroutineScope()
         val writing = remember {
@@ -194,7 +199,7 @@ class PicturesTest {
         val deletion = remember { Deletion(NoPages(), scope) }
 
         WindmillTheme(Palette.Journal) {
-            JournalPage(writing, deletion, Given(earlier), checkNotNull(LocalActivity.current).window, holdsRefused) {
+            JournalPage(writing, deletion, Given(earlier), checkNotNull(LocalActivity.current).window, refusedDays) {
                 IconButton(R.drawable.book_2, "Journal", {})
             }
         }

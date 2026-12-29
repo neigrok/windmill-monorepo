@@ -101,6 +101,8 @@
     </plurals>
     <string name="description">Deskripsi</string>
     <string name="deselect_all">Batalkan semua pilihan</string>
+    <string name="discard_draft">Buang</string>
+    <string name="discard_draft_question">Buang draf?</string>
     <string name="discard_step">Buang langkah</string>
     <string name="discard_step_question">Buang langkah?</string>
     <string name="steps_done">Selesai</string>
@@ -117,6 +119,7 @@
     <string name="gold">Emas</string>
     <string name="graph">Grafik</string>
     <string name="it_goes">Ikut terhapus: %1$s.</string>
+    <string name="keep_writing">Lanjut mengedit</string>
     <string name="keeps_one_starting_step">Roadmap menyimpan satu langkah awal</string>
     <string name="lands_in_locked">Masuk ke Terkunci · Perlu %1$s</string>
     <plurals name="lands_in_locked_after">

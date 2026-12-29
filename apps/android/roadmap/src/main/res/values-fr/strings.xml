@@ -145,6 +145,8 @@
     </plurals>
     <string name="description">Description</string>
     <string name="deselect_all">Tout désélectionner</string>
+    <string name="discard_draft">Abandonner</string>
+    <string name="discard_draft_question">Abandonner le brouillon ?</string>
     <string name="discard_step">Abandonner l’étape</string>
     <string name="discard_step_question">Abandonner l’étape ?</string>
     <string name="steps_done">Terminé</string>
@@ -161,6 +163,7 @@
     <string name="gold">Or</string>
     <string name="graph">Graphe</string>
     <string name="it_goes">Supprime aussi : %1$s.</string>
+    <string name="keep_writing">Continuer à modifier</string>
     <string name="keeps_one_starting_step">Un parcours garde une étape de départ</string>
     <string name="lands_in_locked">Arrive dans Verrouillé · Nécessite %1$s</string>
     <plurals name="lands_in_locked_after">

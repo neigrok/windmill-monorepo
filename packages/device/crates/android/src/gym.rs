@@ -7,6 +7,7 @@ use device_app::report::CallName;
 use device_app::turn::{Answer, End, Turn};
 use device_gym::errors::Refused;
 use device_gym::picture::GymPicture;
+use device_gym::refused_change::{RefusedChange, RefusedSet, WhyRefused};
 use device_gym::routine_save::RoutineSave;
 use device_gym::routines::{LastTrained, ListedRoutine};
 use device_kit::acts::Held;
@@ -43,6 +44,87 @@ pub fn gym_limits() -> GymLimits {
         reps: *TargetReps::RANGE.end(),
         load_kg: Load::MAX_KG as u32,
         load_decimals: 2,
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "RefusedChange")]
+pub struct RefusedChangeOut {
+    pub id: String,
+    pub why: RefusedWhy,
+    // The set that no workout has, where it was one.
+    pub set: Option<RefusedSetOut>,
+}
+
+impl From<&RefusedChange> for RefusedChangeOut {
+    fn from(refused: &RefusedChange) -> Self {
+        RefusedChangeOut {
+            id: refused.as_read().id().to_owned(),
+            why: refused.why().into(),
+            set: refused.set().map(RefusedSetOut::from),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "RefusedSet")]
+pub struct RefusedSetOut {
+    // None of a movement that is no longer known.
+    pub movement: Option<String>,
+    pub load_kg: f64,
+    pub reps: u32,
+}
+
+impl From<&RefusedSet> for RefusedSetOut {
+    fn from(set: &RefusedSet) -> Self {
+        RefusedSetOut {
+            movement: set.movement().map(|name| name.as_str().to_owned()),
+            load_kg: set.load().kg(),
+            reps: set.reps().count(),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Enum)]
+pub enum RefusedWhy {
+    ChangedElsewhere,
+    Gone,
+    ThereAlready,
+    // As many of them as there may be are there.
+    Full { cap: u64 },
+    WeighInAhead,
+    WorkoutFinished,
+    WorkoutOpen,
+    // It crosses another workout.
+    WorkoutOverlap,
+    WorkoutChanged,
+    WorkoutUndated,
+    MovementGone,
+    MovementLogged,
+    ProposalSettled,
+    ProposalOutdated,
+    Other,
+}
+
+impl From<WhyRefused> for RefusedWhy {
+    fn from(why: WhyRefused) -> Self {
+        match why {
+            WhyRefused::ChangedElsewhere => RefusedWhy::ChangedElsewhere,
+            WhyRefused::Gone => RefusedWhy::Gone,
+            WhyRefused::ThereAlready => RefusedWhy::ThereAlready,
+            WhyRefused::Full { cap } => RefusedWhy::Full { cap },
+            WhyRefused::WeighInAhead => RefusedWhy::WeighInAhead,
+            WhyRefused::WorkoutFinished => RefusedWhy::WorkoutFinished,
+            WhyRefused::WorkoutOpen => RefusedWhy::WorkoutOpen,
+            WhyRefused::WorkoutOverlap => RefusedWhy::WorkoutOverlap,
+            WhyRefused::WorkoutChanged => RefusedWhy::WorkoutChanged,
+            WhyRefused::WorkoutUndated => RefusedWhy::WorkoutUndated,
+            WhyRefused::MovementGone => RefusedWhy::MovementGone,
+            WhyRefused::MovementLogged => RefusedWhy::MovementLogged,
+            WhyRefused::ProposalSettled => RefusedWhy::ProposalSettled,
+            WhyRefused::ProposalOutdated => RefusedWhy::ProposalOutdated,
+            WhyRefused::Other => RefusedWhy::Other,
+        }
     }
 }
 
@@ -117,6 +199,12 @@ impl Device {
         })
     }
 
+    pub fn close_refused_change(&self, gym: Arc<HeldGym>) -> GymAnswerOut {
+        GymAnswerOut::or_mistaken("gym.close_refused_change", || {
+            Some(self.0.close_refused_change(&gym.0))
+        })
+    }
+
     pub fn save_movement(&self, gym: Arc<HeldGym>, movement: TypedMovementIn) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.save_movement", || {
             Some(self.0.save_movement(&gym.0, movement.typed()?))
@@ -168,6 +256,13 @@ impl HeldGym {
     pub fn workout(&self) -> Result<WorkoutStateOut, FailureOut> {
         FailureOut::or_read("gym.workout", || {
             WorkoutStateOut::from(self.0.shown().workout())
+        })
+    }
+
+    // A change that the account did not take, and nobody has closed.
+    pub fn refused_change(&self) -> Result<Option<RefusedChangeOut>, FailureOut> {
+        FailureOut::or_read("gym.refused_change", || {
+            self.0.shown().refused().map(RefusedChangeOut::from)
         })
     }
 
@@ -849,6 +944,32 @@ mod tests {
         assert_eq!(
             refusal(&"a".repeat(61)),
             GymEndOut::Refused { refusal: too_long }
+        );
+    }
+
+    #[test]
+    fn each_reason_of_a_refusal_keeps_its_name() {
+        let whys = [
+            WhyRefused::ChangedElsewhere,
+            WhyRefused::Gone,
+            WhyRefused::ThereAlready,
+            WhyRefused::Full { cap: 100 },
+            WhyRefused::WeighInAhead,
+            WhyRefused::WorkoutFinished,
+            WhyRefused::WorkoutOpen,
+            WhyRefused::WorkoutOverlap,
+            WhyRefused::WorkoutChanged,
+            WhyRefused::WorkoutUndated,
+            WhyRefused::MovementGone,
+            WhyRefused::MovementLogged,
+            WhyRefused::ProposalSettled,
+            WhyRefused::ProposalOutdated,
+            WhyRefused::Other,
+        ];
+
+        assert_eq!(
+            whys.map(|why| format!("{:?}", RefusedWhy::from(why))),
+            whys.map(|why| format!("{why:?}"))
         );
     }
 }

@@ -347,6 +347,10 @@ class PicturesTest {
             picture("new-roadmap", "plan-german", german, emptyList()) { newRoadmap(); paste() } +
             picture("new-roadmap", "plan-text-200", largeText, emptyList()) { newRoadmap(); paste() } +
             picture("new-roadmap", "nothing-to-paste", day, emptyList()) { newRoadmap(); pasteNothing() } +
+            overlaid("new-roadmap", "question", day, emptyList()) { leaveNewRoadmap() } +
+            overlaid("new-roadmap", "question-night", night, emptyList()) { leaveNewRoadmap() } +
+            overlaid("new-roadmap", "question-german", german, emptyList()) { leaveNewRoadmap() } +
+            overlaid("new-roadmap", "question-text-200", largeText, emptyList()) { leaveNewRoadmap() } +
 
             overlaidEverywhere("new-step") { nameStep() } +
             overlaid("new-step", "empty", day) { tapSymbol("New step") } +
@@ -579,6 +583,12 @@ class PicturesTest {
     private fun ComposeUiTest.tapMore() = act(hasContentDescription("More"), SemanticsActions.OnClick)
 
     private fun ComposeUiTest.newRoadmap() = tap("New roadmap")
+
+    private fun ComposeUiTest.leaveNewRoadmap() {
+        newRoadmap()
+        type("Bake bread")
+        act(hasContentDescription("Close") or hasContentDescription("Schließen"), SemanticsActions.OnClick)
+    }
 
     private fun copy(words: String) {
         val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
