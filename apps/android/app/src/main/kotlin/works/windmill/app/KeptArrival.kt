@@ -17,18 +17,24 @@ fun FollowArrival(signIn: SignInKeeper, pages: Pages, enter: (Room) -> Unit) {
     val arrivals = signIn.arrivals
     val account = signIn.account
 
-    val isAtTheStart = pages.standsAtTheStart
+    val isAtTheStart = pages.standAt(Page.WhereToStart)
     LaunchedEffect(isAtTheStart, account.progress) {
         if (isAtTheStart && account.progress == AccountProgress.Rests) arrivals.begin()
     }
 
+    // Whoever went into a room by themselves meanwhile stays there.
     val opening = arrivals.opening
-    LaunchedEffect(opening, arrivals.arrival != null) {
-        if (opening != null) {
-            enter(opening.room)
-            arrivals.follow()
-        } else if (arrivals.arrival != null) {
-            pages.replaceAll(Page.BringingBack)
+    val isComing = opening != null || arrivals.arrival != null
+    val isLed = isAtTheStart || pages.standAt(Page.BringingBack)
+    LaunchedEffect(opening, isComing, isLed) {
+        when {
+            !isComing -> Unit
+            !isLed -> arrivals.follow()
+            opening == null -> pages.replaceAll(Page.BringingBack)
+            else -> {
+                enter(opening.room)
+                arrivals.follow()
+            }
         }
     }
 }

@@ -118,7 +118,9 @@ class AppLifeTest {
             app.life.comeToFront()
             app.life.networkIsGone()
             app.life.networkIsBack()
+            assertEquals(true, app.signIn.arrivals.isInFront)
             app.life.goBehind()
+            assertEquals(false, app.signIn.arrivals.isInFront)
             delay(500)
             assertEquals(emptyList<String>(), app.stores.words)
 

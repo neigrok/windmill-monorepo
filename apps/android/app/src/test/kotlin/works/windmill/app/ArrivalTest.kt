@@ -42,6 +42,7 @@ import works.windmill.core.AccountProgress
 import works.windmill.core.AppEvent
 import works.windmill.core.Heard
 import works.windmill.core.JoinChoice
+import works.windmill.core.LeaveAnswer
 import works.windmill.core.RestoreStage
 import works.windmill.pictures.waitUntilSo
 import works.windmill.roadmap.kept.NewRoadmap
@@ -71,6 +72,7 @@ class ArrivalTest {
                 val opened = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"session of John Doe"}"""
                 return ServiceAnswer(200, opened.toByteArray())
             }
+            if (request.path == "/v1/auth/logout") return ServiceAnswer(204, ByteArray(0))
             if (request.path == "/$slow/v1/sync/pull") isThere.await()
 
             return plain.send(request)
@@ -220,6 +222,47 @@ class ArrivalTest {
         waitALittle()
         assertEquals(listOf<Page>(Page.InRoom(Room.Roadmap)), pages.all.toList())
         assertEquals(emptyList<RestoreStage>(), app.restored)
+    }
+
+    @Test
+    fun `whoever taps a room before the first look is answered stays there, and nobody looks while the app is behind`() = played(
+        records = mapOf("journal" to 1),
+        make = { phone -> checkNotNull(StoredJournal(phone).read()).save(LocalDate.parse("2026-01-01"), "Big task", over = "") },
+    ) { app, pages ->
+        app.server.slow = "journal"
+        app.signIn.arrivals.hearFront(isInFront = false)
+        signIn(pages)
+        waitUntilSo { app.account.progress == AccountProgress.Rests && pages.standAt(Page.WhereToStart) }
+        waitALittle()
+        assertEquals(emptyList<RestoreStage>(), app.restored)
+
+        pages.replaceAll(Page.InRoom(Room.Roadmap))
+        waitForIdle()
+        app.signIn.arrivals.hearFront(isInFront = true)
+        waitUntilSo { app.restored == listOf(RestoreStage.STARTED) }
+        waitALittle()
+        assertEquals(listOf<Page>(Page.InRoom(Room.Roadmap)), pages.all.toList())
+
+        app.server.isThere.complete(Unit)
+        waitUntilSo { app.restored == listOf(RestoreStage.STARTED, RestoreStage.COMPLETE) }
+        assertEquals(listOf<Page>(Page.InRoom(Room.Roadmap)), pages.all.toList())
+    }
+
+    @Test
+    fun `whoever leaves and comes back at once is led into their room again`() = played(
+        records = mapOf("journal" to 1),
+        make = { phone -> checkNotNull(StoredJournal(phone).read()).save(LocalDate.parse("2026-01-01"), "Big task", over = "") },
+    ) { app, pages ->
+        signIn(pages)
+        waitUntilSo { pages.standAt(Page.InRoom(Room.Journal)) }
+
+        val leaving = app.scope.async { app.account.askToLeave("John Doe") }
+        waitUntilSo { app.account.progress is AccountProgress.AsksToLeave || leaving.isCompleted }
+        if (!leaving.isCompleted) app.account.answer(LeaveAnswer.DISCARD)
+        waitUntilSo { leaving.isCompleted && pages.standAt(Page.WhereToStart) }
+
+        signIn(pages)
+        waitUntilSo { pages.standAt(Page.InRoom(Room.Journal)) }
     }
 
     @Test

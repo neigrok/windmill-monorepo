@@ -73,7 +73,7 @@ word of the library's own list or a number (`device_android/src/events.rs`), so 
 | `auth_signed_in` | method; outcome: ok, failed, cancelled | all three rooms are the account's, or it came to nothing |
 | `room_adoption_answered` | room; action: add, discard | the question at a sign-in is answered, once for each room it named |
 | `auth_signed_out` | outcome: refused | a store or the phone's file held a sign-out up |
-| `sign_in_restore` | stage: started, room_opened, complete; no counts, names or rooms | a sign-in from *Where to start?* brings back what is counted; the room last written to opens, since its records are in, nothing can come, or nothing lands for 10 s; every room’s records are in |
+| `sign_in_restore` | stage: started, room_opened, complete; no counts, names or rooms | a sign-in from *Where to start?* brings back what is counted; the room last written to opens by itself, since its records are in, nothing can come, or nothing lands for 10 s; every room’s records are in |
 | `client_update_required` | trigger; state, with status 426; action: update, keep; outcome: failed | the page about a newer app |
 | `first_run_screen_viewed` | screen | a screen of the account is shown |
 | `first_run_choice` | screen; action | something is chosen there |

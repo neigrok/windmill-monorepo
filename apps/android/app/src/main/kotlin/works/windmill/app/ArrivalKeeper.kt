@@ -5,9 +5,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import works.windmill.core.AppEvent
 import works.windmill.core.Arrival
@@ -23,6 +26,11 @@ class ArrivalKeeper(private val phone: PhoneDevice, private val tell: (AppEvent)
     private val lane = phone.Lane()
     private var looking: Job? = null
 
+    // Whether a room is open already: the one it leads to, or another that the person went into.
+    private var isOpen = false
+    private val front = MutableStateFlow(true)
+    val isInFront get() = front.value
+
     // What stands on the page, and none before anything is known or once a room was gone into.
     var arrival by mutableStateOf<Arrival?>(null)
         private set
@@ -31,27 +39,37 @@ class ArrivalKeeper(private val phone: PhoneDevice, private val tell: (AppEvent)
     var opening by mutableStateOf<LaneName?>(null)
         private set
 
-    // Nothing comes of it where no sign-in brings anything back.
+    // Nothing comes of it where no sign-in brings anything back. One whose room is open may still wait for its end, and
+    // gives way to the next.
     fun begin() {
-        if (looking?.isActive == true) return
+        if (looking?.isActive == true && !isOpen) return
 
+        looking?.cancel()
+        isOpen = false
         looking = scope.launch { bringBack() }
     }
 
+    // The person is in a room, and nothing leads them any more.
     fun follow() {
+        isOpen = true
         opening = null
         arrival = null
     }
 
-    private suspend fun bringBack() {
-        var isOpen = false
-        fun open(room: LaneName) {
-            isOpen = true
-            opening = room
-        }
+    // Nobody looks while the app is behind.
+    fun hearFront(isInFront: Boolean) {
+        front.value = isInFront
+    }
 
+    private fun open(room: LaneName) {
+        isOpen = true
+        opening = room
+    }
+
+    private suspend fun bringBack() {
         var last: LaneName? = null
         while (true) {
+            front.first { it }
             val looked = lane.ask(Device::lookAtArrival)
             phone.tell(looked.turn)
             val found = looked.arrival ?: break
@@ -70,7 +88,7 @@ class ArrivalKeeper(private val phone: PhoneDevice, private val tell: (AppEvent)
             }
             if (step is ArrivalStep.Whole) told(RestoreStage.COMPLETE)
 
-            delay(BETWEEN_LOOKS)
+            delay(if (isOpen) ONCE_OPEN else BEFORE_IT_OPENS)
         }
 
         // A store that does not say any more keeps nobody on the page.
@@ -80,7 +98,10 @@ class ArrivalKeeper(private val phone: PhoneDevice, private val tell: (AppEvent)
     private fun told(stage: RestoreStage) = tell(AppEvent.SignInRestore(stage))
 
     private companion object {
-        val BETWEEN_LOOKS = 500.milliseconds
+        val BEFORE_IT_OPENS = 500.milliseconds
+
+        // Nobody sees the count any more, and only its end is told.
+        val ONCE_OPEN = 5.seconds
     }
 }
 

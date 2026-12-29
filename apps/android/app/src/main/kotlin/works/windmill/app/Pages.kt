@@ -63,8 +63,7 @@ class Pages private constructor(private val stack: SnapshotStateList<Page>) {
     val all: List<Page>
         get() = stack
 
-    // Nobody has gone into a room yet.
-    val standsAtTheStart get() = stack.toList() == listOf(Page.WhereToStart)
+    fun standAt(page: Page): Boolean = stack.toList() == listOf(page)
 
     // A second tap, while the first is still on its way, asks for what is there already.
     fun open(page: Page) {
