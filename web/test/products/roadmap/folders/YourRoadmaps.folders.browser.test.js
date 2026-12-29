@@ -97,6 +97,11 @@ async function reads(page, expected) {
 }
 
 const folderSteps = (page) => page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_folder').map(({ props }) => props));
+// The steps told once there are `count` of them: an act is told a beat after the page shows it.
+async function toldSteps(page, count) {
+  await page.waitForFunction((least) => window.events.filter(({ name }) => name === 'roadmap_folder').length >= least, count);
+  return folderSteps(page);
+}
 const focused = (page) => page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent);
 
 test('a folder is made, filled from a row, renamed in place and deleted with its roadmap, and Undo brings both back', async () => {
@@ -133,7 +138,7 @@ test('a folder is made, filled from a row, renamed in place and deleted with its
 
       await page.getByRole('button', { name: 'Undo', exact: true }).click();
       await reads(page, ['On the water, 1 roadmap', 'Learn to sail', 'No folder 1', 'Learn to row']);
-      assert.deepEqual({ steps: await folderSteps(page), issues: await page.evaluate(() => window.issues ?? []) }, {
+      assert.deepEqual({ steps: await toldSteps(page, 8), issues: await page.evaluate(() => window.issues ?? []) }, {
         steps: [
           { step: 'create', door: 'page', guide: 'none', place: 'device' },
           { step: 'move', door: 'row', to: 'folder', place: 'device' },
@@ -178,7 +183,7 @@ test('a row is carried into a folder, a folded one too, and out to No folder, wh
 
       await page.getByRole('button', { name: 'Undo', exact: true }).click();
       await reads(page, ['Water, 2 roadmaps', 'Learn to row', 'Learn to sail']);
-      assert.deepEqual((await folderSteps(page)).filter(({ step }) => step.startsWith('move')), [
+      assert.deepEqual((await toldSteps(page, 7)).filter(({ step }) => step.startsWith('move')), [
         { step: 'move', door: 'drag', to: 'folder', place: 'device' },
         { step: 'move', door: 'drag', to: 'folder', place: 'device' },
         { step: 'move', door: 'drag', to: 'none', place: 'device' },
