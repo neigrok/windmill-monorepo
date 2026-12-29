@@ -939,7 +939,7 @@ They come in three pull requests: a conversation read, with its photos, what it 
 the notes; and the field, with its photo and the first chat. They stand in `gym/coach`, and Coach's words are read into
 blocks in `gym/coach/answer`, by the app's own reader of Markdown, which the iPhone's cases hold.
 
-**Nothing in the app leads to them until this step turns them on.** One value in `GymRoom.kt`, `COACH_IS_OPEN`, is off, and with it Coach's
+**Nothing in the app leads to them until step 27.** One value in `GymRoom.kt`, `COACH_IS_OPEN`, is off, and with it Coach's
 tab, its button on the rack and its pages are absent. Whoever turns it gives the screens the acts they have as values
 already: to send, to stop, to sign in and to report. One that is none has no button.
 
@@ -949,7 +949,7 @@ review has Apply under all the changes. A removal is asked about there too.
 **The field keeps each letter.** `TypedQuestion` holds what is typed and chosen in one conversation for as long as the
 app lives, and writes it down as it changes, so what was on its way as a screen closed still comes to its own
 conversation. Whoever signs out takes it along (`GymKeeper.forgetQuestions`); what was kept stays in that person's store.
-What the network and an account give stands in `CoachCalls`, all of it none until step 25.
+What the network and an account give stands in `CoachCalls`, all of it none until step 27.
 
 **A photo leaves its file behind.** It is drawn anew, upright, in the two sizes of the iPhone, from the phone's own picker,
 camera or files, so neither the place it was taken at nor anything else its file said goes on. The camera writes to one
