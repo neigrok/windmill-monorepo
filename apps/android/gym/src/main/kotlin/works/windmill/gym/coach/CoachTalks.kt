@@ -7,9 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import java.time.LocalDate
+import works.windmill.gym.coach.field.QuestionField
 
 // All that was said with Coach as it stands now, and the work on it, which outlives the screen.
-class Coach(val talks: Talks, val work: CoachWork)
+class Coach(val talks: Talks, val work: CoachWork, val calls: CoachCalls = CoachCalls())
 
 // What was said at one moment. A newer moment is another one of these. Each reading is none where it could not be read.
 interface Talks {
@@ -48,6 +49,18 @@ interface TalkStore {
 
     // How long a note's text is by the measure of a save.
     fun length(note: String): NoteLength
+
+    // What is typed in a conversation, or in the one that its question will begin, where none is named.
+    suspend fun question(conversation: String?): QuestionField?
+
+    // The most bytes a question may have.
+    val questionBytes: Int
+
+    // Whether Coach speaks first, in a gym that nobody has used yet.
+    suspend fun offersSetup(): Boolean
+
+    // The person begins without Coach.
+    suspend fun keepSetupAnswered()
 
     // Reads once more what could not be read.
     suspend fun readAgain()

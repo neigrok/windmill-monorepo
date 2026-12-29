@@ -58,6 +58,8 @@ class RoutinePages(kept: OpenPages = OpenPages()) {
         open = open.copy(form = MovementDraft(movement, if (change == null) movement else change.opened, line, plan))
     }
 
+    val isAnyOpen get() = open != OpenPages()
+
     // A movement that nobody has made yet begins with a bar.
     fun createMovement(id: String, name: String) {
         val movement = Movement(id, name, Equipment.Barbell)

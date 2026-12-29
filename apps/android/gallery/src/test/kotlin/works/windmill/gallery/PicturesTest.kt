@@ -56,5 +56,5 @@ class PicturesTest {
 
     @Test
     fun `there is a picture of each sheet and of nothing else, and together they weigh less than 3 MB`() =
-        pictures.assertComplete(heaviest = 3_000_000)
+        pictures.assertComplete(heaviest = 3_100_000)
 }

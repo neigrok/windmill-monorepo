@@ -37,7 +37,7 @@ import works.windmill.gym.R
 
 private val Side = 132.dp
 
-private sealed interface Shown {
+internal sealed interface Shown {
     data object Waiting : Shown
 
     data object Absent : Shown
@@ -50,7 +50,7 @@ private sealed interface Shown {
 private fun shown(id: String, talks: Talks, side: Int): Shown {
     val shown by produceState<Shown>(Shown.Waiting, id, side) {
         value = when (val sent = talks.sentPicture(id)) {
-            is SentPicture.Here -> decoded(sent.bytes, side)?.let(Shown::Here) ?: Shown.Absent
+            is SentPicture.Here -> decoded(sent.bytes, side)
             SentPicture.Elsewhere, SentPicture.Unread -> Shown.Absent
         }
     }
@@ -58,15 +58,15 @@ private fun shown(id: String, talks: Talks, side: Int): Shown {
 }
 
 // No larger than it is drawn: its shorter side is `side` long at least, as far as it has that many.
-private suspend fun decoded(bytes: ByteArray, side: Int): ImageBitmap? = withContext(Dispatchers.Default) {
+internal suspend fun decoded(bytes: ByteArray, side: Int): Shown = withContext(Dispatchers.Default) {
     try {
         val picture = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
             decoder.setTargetSampleSize(maxOf(1, minOf(info.size.width, info.size.height) / side))
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
-        picture.asImageBitmap()
+        Shown.Here(picture.asImageBitmap())
     } catch (_: IOException) {
-        null
+        Shown.Absent
     }
 }
 

@@ -1,0 +1,148 @@
+package works.windmill.gym.coach.field
+
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import works.windmill.gym.coach.AskedPicture
+import works.windmill.gym.coach.FieldFake
+import works.windmill.gym.coach.KeptPicture
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TypedQuestionTest {
+    private val field = FieldFake()
+
+    private fun photo(id: String) = AskedPicture.Chosen(id, "image/png", byteArrayOf(1), byteArrayOf(2))
+
+    private fun TestScope.type(question: TypedQuestion, words: String) {
+        question.words.setTextAndPlaceCursorAtEnd(words)
+        Snapshot.sendApplyNotifications()
+        runCurrent()
+    }
+
+    @Test
+    fun `what is typed is kept, once for all that came while it was being written, and the last of it after nobody looks`() = runTest {
+        field.text = "Big"
+        val question = TypedQuestion(backgroundScope) { field }
+        val sight = launch { question.keepAsTyped() }
+        runCurrent()
+        assertEquals("Big", question.words.text)
+
+        field.slowly.lock()
+        type(question, "Big g")
+        type(question, "Big go")
+        type(question, "Big goal")
+        field.slowly.unlock()
+        runCurrent()
+        assertEquals(listOf("Big g", "Big goal"), field.writings)
+
+        question.words.setTextAndPlaceCursorAtEnd("Big goals")
+        sight.cancel()
+        runCurrent()
+        assertEquals(listOf("Big g", "Big goal", "Big goals"), field.writings)
+    }
+
+    // Its bytes go with it once. Until a new one is ready the one before it stays kept beside the words.
+    @Test
+    fun `a photo is kept with the words, and one that is none leaves the one before it`() = runTest {
+        val question = TypedQuestion(backgroundScope) { field }
+        backgroundScope.launch { question.keepAsTyped() }
+
+        question.choose { photo("big") }
+        runCurrent()
+        type(question, "Big goal")
+
+        val ready = CompletableDeferred<AskedPicture.Chosen?>()
+        question.choose { ready.await() }
+        runCurrent()
+        type(question, "Bigger goal")
+        ready.complete(null)
+        runCurrent()
+
+        assertEquals(QuestionFault.NoPhoto, question.fault)
+        assertEquals("big", (question.photo as TypedPhoto.Here).asked.id)
+
+        question.choose { photo("small") }
+        runCurrent()
+        assertEquals(null, question.fault)
+
+        question.removePhoto()
+        runCurrent()
+        val writings = listOf(" + Chosen big", "Big goal + Kept big", "Bigger goal + Kept big", "Bigger goal + Chosen small", "Bigger goal")
+        assertEquals(writings, field.writings)
+    }
+
+    // Android may have ended the app under the camera, and then the photo is back before the field is read.
+    @Test
+    fun `a photo waits for the field to be read, and one that comes while it is prepared is read and let go`() = runTest {
+        val opened = CompletableDeferred<QuestionField>()
+        val ready = CompletableDeferred<Unit>()
+        val question = TypedQuestion(backgroundScope) { opened.await() }
+        val read = mutableListOf<String>()
+
+        question.choose {
+            read += "big"
+            ready.await()
+            photo("big")
+        }
+        question.choose { photo("small").also { read += it.id } }
+        runCurrent()
+        assertEquals(emptyList<String>(), read)
+
+        field.text = "Big goal"
+        opened.complete(field)
+        runCurrent()
+        assertEquals(listOf("big", "small"), read)
+
+        ready.complete(Unit)
+        runCurrent()
+        assertEquals("Big goal", question.words.text)
+        assertEquals(listOf("Big goal + Chosen big"), field.writings)
+    }
+
+    @Test
+    fun `what is not kept is said until it is, and nothing is sent before`() = runTest {
+        field.picture = KeptPicture("big", bytes = null)
+        val question = TypedQuestion(backgroundScope) { field }
+        backgroundScope.launch { question.keepAsTyped() }
+        runCurrent()
+        var sent = 0
+
+        field.writes = false
+        type(question, "Big goal")
+        question.send { sent += 1 }
+        runCurrent()
+        assertEquals(QuestionFault.NotKept to 0, question.fault to sent)
+
+        field.writes = true
+        question.send { sent += 1 }
+        runCurrent()
+        assertEquals(null to 1, question.fault to sent)
+        assertEquals(listOf("Big goal + Kept big"), field.writings)
+    }
+
+    @Test
+    fun `a field that could not be read keeps nothing over what is there, and is read again`() = runTest {
+        field.text = "Big goal"
+        var reads = false
+        val question = TypedQuestion(backgroundScope) { field.takeIf { reads } }
+        backgroundScope.launch { question.keepAsTyped() }
+        runCurrent()
+        assertEquals(TypedQuestion.Stands.Unread, question.stands)
+        assertEquals(emptyList<String>(), field.writings)
+
+        reads = true
+        question.readAgain()
+        runCurrent()
+        assertEquals(TypedQuestion.Stands.Here, question.stands)
+
+        type(question, "Bigger goal")
+        assertEquals(listOf("Bigger goal"), field.writings)
+    }
+}

@@ -88,6 +88,9 @@ class GymKeeper(
         return newest.moment != null
     }
 
+    // Whoever was signed in has left, and what was typed for Coach goes from the screen with them.
+    fun forgetQuestions() = coachWork.forgetQuestions()
+
     // For what stands outside the app, which may be the first to ask in this process.
     override suspend fun readOnce() {
         if (newest.moment == null) newest.read()

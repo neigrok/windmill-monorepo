@@ -21,6 +21,7 @@ import works.windmill.core.Cause
 import works.windmill.core.LaneName
 import works.windmill.core.Report
 import works.windmill.core.maxPageBytes
+import works.windmill.gym.coach.field.TakenPhotos
 import works.windmill.shell.SignInOffer
 import works.windmill.system.KeystoreSeal
 import works.windmill.system.NetworkWatch
@@ -83,6 +84,12 @@ class WindmillApplication : Application() {
                 },
             ),
         )
+    }
+
+    // Whoever was signed in has left. The page that asked for a photo goes with them, and here goes all that it left behind.
+    fun followLeaving() {
+        gym.forgetQuestions()
+        TakenPhotos(this).clear()
     }
 
     // Whoever closes this offer is not made it again.
