@@ -86,6 +86,12 @@ type, labelled as composed. It rests still and moves only with motion its own ro
 pointer, and once as it comes into view on a phone
 ([Motion language §8](guidelines/motion-language.md#8-pictures-on-public-pages)).
 
+**The one exception: the land.** The front page's first screen is an invented illustration (owner, 2026-12-27: "front page -
+yes A"): flat fields outlined in lead under the heading, one field per room and each field the link to that room's page,
+drawn in [F.1, F.4, F.5 and F.6](https://www.figma.com/design/uWLMdVmzTcobOh8hbeem81?node-id=542-2508) and built in
+`web/src/shell/marketing/FrontLand.jsx`. It is vector on tokens, so night is the same fields under a veil. The exception
+holds for that screen alone: the page below it, the room pages and every other public page keep the moat rule.
+
 ## Visual foundations
 
 - **Colors**: warm Tuscan cream/sand canvas (`--neutral-50`, `#F9F5EB`) — never cold gray.
@@ -116,7 +122,8 @@ pointer, and once as it comes into view on a phone
   and **Caveat** is the ink-notes hand, used only for Journal's ink notes (the first-run notes under
   Product principles) and bundled in the iOS app under the SIL Open Font License.
   The public front page wears the Instrument look (`web/src/styles/tokens/looks.css`): one ground,
-  hairlines in place of shadows and card outlines, and a room's hue only inside its own picture.
+  hairlines in place of shadows and card outlines, and a room's hue only inside its own picture and its field of the
+  front page's land (Landings).
 - **Spacing**: 4px base unit, scale runs 4→128px (`--space-1`…`--space-32`). Generous padding
   throughout — nothing feels cramped.
 - **Backgrounds**: flat color, no photography, no gradients as backgrounds. The one gradient
@@ -233,6 +240,14 @@ artwork. Child node `9:108` is the standalone mark.
 What each product keeps whatever its screens become. Behaviour is the code's; these are the lines
 a change must not cross.
 
+### Home
+
+Home is today: the date, and one row per room with the one thing to do there. Each room answers for its own row: Roadmap
+names the first step in Up next on the roadmap that changed last, Journal today's page, begun or not, and Gym the workout
+running, or the routine trained longest ago. A press goes straight to the thing named. A row says only what the device
+knows: while its room is still being read it holds its place, and one that could not be read never blocks the others. The
+words of a journal page never show here.
+
 ### Roadmap
 
 - **Colour and state are decoupled.** A node's hue comes from its kind — one of six palette hues
@@ -267,20 +282,17 @@ habit tracker (no goals, no chains); not a therapist (it never interprets, advis
 not social (no sharing, no export-to-post, no gallery); and **not a feeder for the tree** —
 reflections do not become steps, and no agent reads the pages to plan a roadmap.
 
-**The two scales.** Mood and energy, each 0–10, are optional forever. **0 is a real answer**; unset
-is a third state, stored as SQL `NULL`, and set-but-zero is distinguishable from unset everywhere a
-value is drawn. The rules that keep them honest:
+**Mood and energy.** No room draws them and none asks for them (owner: the iPhone on 2026-11-08, the web on
+2026-12-27). A page that was answered keeps its values, integers 0–10 or null, through every write either client makes, and
+the export gives them back as they are stored: **0 is a real answer**, and an unset value prints nothing. The months, the
+week and the year say one thing of a day, whether it was written, in one lamp colour. The page has no lamp of its own: the
+lamp's colour is ink there, for dates, links and the caret, and the light of the microphone while Talk runs.
 
-1. **A zero pays exactly what a ten pays.** Motion strength follows `|v−5|/5`; no direction is
-   rewarded more.
-2. **Both ends of both scales carry a named event** of equal duration and equal permanence of mark,
-   different in texture. Never build one end's event without the other's.
-3. **Every end carries a permanent mark, and the middle carries none.** Values 1–9 rest unmarked.
-4. **The numeral is never dressed up** — one lamp colour at every set value.
-5. **No streak, no scarcity, no combination bonus.** 10/10 gets nothing 0/0 doesn't.
-6. **You cannot farm it.** Re-committing the value already set fires nothing.
-7. **No copy praises a value.** No "nice", no "great day", no emoji, no sound.
-8. **Nothing reacts to the combination of the two values.** The interface never interprets.
+**Echoes on the web.** An echo is a note beside its page, at the page's date line, and scrolls with it: the older passage and
+its day, in the lamp's ink. The margin it stands in is reserved wherever the window has the width, so no echo moves the
+writing. At rest a note takes one line more than its page and counts what it leaves out; a pointer or the keyboard opens it,
+with Useful and Not useful. A narrow window keeps the count on the date line, and a press opens the passages under the page.
+Nothing says that a page has no echo.
 
 **The first run.** Journal opens on a live page with hand-drawn ink notes over the real canvas, once
 per install, only on a first open with no pages. The notes never block writing — the first keystroke

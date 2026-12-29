@@ -36,11 +36,11 @@ extension Plan {
     }
   }
 
-  // Rule 3: a held plan removes held types and writes device rows, and nothing else.
+  // Rule 3: a held plan holds removals and writes device rows, and nothing else.
   func checkHeldPlan() throws(PlanError) {
     guard isHeld else { return }
     for operation in operations {
-      guard case .remove = operation.kind, operation.entity.heldRemoval == true else {
+      guard case .remove(held: true) = operation.kind else {
         throw PlanError(rule: 3, "a held plan holds an operation on \(operation.ref) other than a held removal")
       }
     }

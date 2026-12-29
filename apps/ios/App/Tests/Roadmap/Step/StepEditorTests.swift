@@ -930,7 +930,7 @@ import SyncTesting
     #expect(DeleteStepsQuestion.message([tie, wind], in: model) == "Your unsaved words go too. You can’t undo this.")
     #expect(DeleteStepsQuestion.message([wind], in: model) == "You can’t undo this.")
     model.askDelete(try #require(model.shown?.listed), from: .details)
-    #expect(DeleteRoadmapQuestion(roadmap: model, row: nil).asked?.message == "Your unsaved words go too. You can’t undo this.")
+    #expect(DeleteRoadmapQuestion(roadmap: model, from: .details).asked?.message == "Your unsaved words go too. You can’t undo this.")
     model.answer(delete: true)
     #expect(model.keptDrafts(of: sail.tree)?.drafts.isEmpty == true)
   }

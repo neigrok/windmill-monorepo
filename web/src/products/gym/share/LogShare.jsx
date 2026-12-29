@@ -5,7 +5,7 @@ import { Back } from '../Back.jsx';
 import { DateButton } from '../DateButton.jsx';
 import { failureReason } from '../errors.js';
 import { t } from '../i18n/index.js';
-import { historyQuery, historyTotals, monthLabel } from '../logbook/history.js';
+import { historyQuery, historyTotals, monthLabel, sharedRowTotals } from '../logbook/history.js';
 import { useHistory, useHistoryDates } from '../logbook/useHistory.js';
 import { DateList, FilterControl, MovementList, RoutineList } from '../logbook/Filters.jsx';
 import { LogTable } from '../logbook/LogTable.jsx';
@@ -217,6 +217,8 @@ export function ReadOnlyLog({ token = null, preview = null, hash = '', onReady =
       list={(close) => <MovementList options={catalog} value={filters.exercise} onPick={(exercise) => { close(false); move({ exercise }); }} />} />,
   };
   const ready = history.phase === 'ready';
+  const totals = history.data?.summary && (preview ? history.data.summary : sharedRowTotals(history.data, filters.exercise));
+  const caption = !history.data?.summary ? t('gym.share.openingLog') : totals ? historyTotals(totals, 'kg') : t('gym.logbook.loadsIn', { unit: 'kg' });
   const rail = railFits
     ? <><div className="gym-progress-head"><h2 className="gym-section-title">{t('gym.share.progress')}</h2>{consistency && <p className="gym-consistency">{consistency}</p>}</div>
       <ProgressCards log={progressLog} readOnly unit="kg" /></>
@@ -230,7 +232,7 @@ export function ReadOnlyLog({ token = null, preview = null, hash = '', onReady =
       <div className="gym-log-main">
         {narrow && <div className="gym-log-chips">{controls.date}{controls.routine}{controls.movement}</div>}
         {!railFits && rail}
-        <div className="gym-log-caption"><span className="gym-log-count">{history.data?.summary ? historyTotals(history.data.summary, 'kg') : t('gym.share.openingLog')}</span></div>
+        <div className="gym-log-caption"><span className="gym-log-count">{caption}</span></div>
         <LogTable bands={bands} view={filters.exercise ? 'folded' : 'days'} heads={narrow ? null : controls} narrow={narrow} density={filters.density} unit="kg"
           highlight={filters.selected} foot={ready && bands.length && history.data?.next ? { state: { idle: 'more', loading: 'loading', failed: 'failed' }[history.more], onLoad: history.load } : null} />
         {ready && bands.length === 0 && <section className="gym-log-state gym-log-empty"><p>{t('gym.logbook.noMatches')}</p>

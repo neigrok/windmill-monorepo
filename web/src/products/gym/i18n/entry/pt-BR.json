@@ -1,9 +1,8 @@
 {
   "gym.units.symbol": "{unit, select, lb {lb} other {kg}}",
   "gym.product.name": "Treino",
-  "gym.product.tagline": "Anota seus treinos",
   "gym.root.kind": "caderno de treino",
-  "gym.root.line": "Um coach que lê seus treinos antes de responder.",
+  "gym.root.verb": "Treina.",
   "gym.root.link": "Abrir o caderno",
   "gym.root.title": "Um coach que lê seus treinos {break}antes de responder.",
   "gym.root.paragraph": "Pergunta o que quiser sobre seus treinos. A resposta sai do que você anotou, e o Coach mostra o que leu. Ele sugere uma mudança na sua ficha, e nada muda até você aceitar. Usa o Coach do Windmill, ou conecta nos mesmos treinos o assistente que você já usa.",
@@ -175,5 +174,9 @@
   "gym.landingHead.operatingSystem": "Navegador",
   "gym.routines.movementsHeading": "Exercícios",
   "gym.routines.addMovement": "Adicionar exercício",
-  "gym.runtime.setNoWorkout": "Esse treino não tá mais entre os seus, então a série não entrou."
+  "gym.runtime.setNoWorkout": "Esse treino não tá mais entre os seus, então a série não entrou.",
+  "gym.routines.start": "Começar",
+  "gym.routines.inProgress": "Acontecendo agora",
+  "gym.routines.loadFailed": "As fichas não carregaram.",
+  "gym.routines.notStarted": "O treino não começou: {reason}."
 }

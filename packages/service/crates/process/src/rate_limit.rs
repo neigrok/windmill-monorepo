@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -7,41 +8,52 @@ use axum::http::header::CONTENT_TYPE;
 use axum::response::{IntoResponse, Response};
 use sync_server::client::ClientAddress;
 
-// 25 requests a second per client address in bursts of 50: each keeps when its allowance is whole again.
-pub struct RateLimit {
-    full_at: Mutex<HashMap<ClientAddress, Instant>>,
+// An allowance per key, by default a client's address, that comes back at a steady pace: each key keeps when its own is whole again.
+pub struct RateLimit<K = ClientAddress> {
+    turn: Duration,
+    burst_span: Duration,
+    full_at: Mutex<HashMap<K, Instant>>,
 }
 
+// What a public listener gives each client: 25 requests a second in bursts of 50.
 impl RateLimit {
     pub const PER_SECOND: u32 = 25;
     pub const BURST: u32 = 50;
 
-    // Past this many addresses the idle go; while none is idle a new one passes uncounted, not refused for others.
-    pub const MAX_ADDRESSES: usize = 100_000;
-
-    const TURN: Duration = Duration::from_millis(1_000 / Self::PER_SECOND as u64);
-    const BURST_SPAN: Duration =
-        Duration::from_millis(1_000 * Self::BURST as u64 / Self::PER_SECOND as u64);
-
     pub fn new() -> Self {
+        Self::with_pace(
+            Duration::from_millis(1_000 / u64::from(Self::PER_SECOND)),
+            Self::BURST,
+        )
+    }
+}
+
+impl<K: Eq + Hash> RateLimit<K> {
+    // Past this many keys the idle go; while none is idle a new one passes uncounted, not refused for others.
+    pub const MAX_KEYS: usize = 100_000;
+
+    // One more is let through after every `turn`, and `burst` of them at once from a key that has rested.
+    pub fn with_pace(turn: Duration, burst: u32) -> Self {
         Self {
+            turn,
+            burst_span: turn * burst,
             full_at: Mutex::new(HashMap::new()),
         }
     }
 
-    pub fn admit(&self, client: ClientAddress, now: Instant) -> bool {
+    pub fn admit(&self, key: K, now: Instant) -> bool {
         let mut full_at = self.full_at.lock().unwrap_or_else(PoisonError::into_inner);
 
-        if full_at.len() >= Self::MAX_ADDRESSES && !full_at.contains_key(&client) {
+        if full_at.len() >= Self::MAX_KEYS && !full_at.contains_key(&key) {
             full_at.retain(|_, whole_at| *whole_at > now);
-            if full_at.len() >= Self::MAX_ADDRESSES {
+            if full_at.len() >= Self::MAX_KEYS {
                 return true;
             }
         }
 
-        let whole_at = full_at.entry(client).or_insert(now);
-        let taken = (*whole_at).max(now) + Self::TURN;
-        if taken > now + Self::BURST_SPAN {
+        let whole_at = full_at.entry(key).or_insert(now);
+        let taken = (*whole_at).max(now) + self.turn;
+        if taken > now + self.burst_span {
             return false;
         }
         *whole_at = taken;
@@ -97,6 +109,17 @@ mod tests {
         assert!(jane_meanwhile);
         assert_eq!(after_a_turn, [false, true, false]);
         assert_eq!(rested, expected_burst);
+    }
+
+    #[test]
+    fn a_slower_pace_is_kept_for_everyone_together() {
+        let limit = RateLimit::with_pace(Duration::from_secs(6), 2);
+        let start = Instant::now();
+
+        let admitted =
+            [0, 0, 0, 5, 6].map(|second| limit.admit((), start + Duration::from_secs(second)));
+
+        assert_eq!(admitted, [true, true, false, false, true]);
     }
 
     #[test]

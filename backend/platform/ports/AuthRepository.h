@@ -2,7 +2,6 @@
 
 #include "platform/domain/Auth.h"
 #include "platform/domain/Ids.h"
-#include "platform/ports/AccountFootprint.h"
 #include "platform/ports/Clock.h"
 #include "platform/ports/SessionReplicas.h"
 
@@ -128,8 +127,8 @@ struct AuthRepository : SessionReplicas {
   virtual void bindIdentity(Provider provider, const std::string& subject, const UserId& userId,
                             const std::string& emailAtLink) = 0;
   virtual bool tryBindIdentity(const ProviderIdentity& identity, const UserId& userId) = 0;
-  // The account's erasure is owed to a product service, or was when the act that answers this began: its final close ends
-  // whatever fence it has, no link drops it and no sign-in revives it, and its rows go once every service erased it.
+  // The account's erasure is owed to a product service, or was when the act that answers this began: no
+  // sign-in revives it, and its rows go once every service erased it.
   struct ErasureOwed {};
   // The account with its door bound, its close cleared and its session stored, in one transaction; nullopt where the
   // account is gone or the door opens another. ErasureOwed as reviveUser answers it, with nothing written.
@@ -138,37 +137,6 @@ struct AuthRepository : SessionReplicas {
       UnixMs now) = 0;
   virtual std::vector<SignInMethod> signInMethods(const UserId& userId) = 0;
   virtual bool unbindIdentity(Provider provider, const UserId& userId) = 0;
-  // How a door that drops an account ended. Folded: it is gone, its sessions with it. Refused: it holds data by then, or
-  // nothing can prove it empty. Gone: a concurrent link dropped it first. Spent: a concurrent use of the link spent it
-  // first. ReleaseMoved: the release of the account's fence its link owed moved before the link held the account's row,
-  // before its fence stood or before the drop committed, so the same request may go through in a moment. The door's own
-  // writes all roll back but by Folded.
-  struct Folded {};
-  struct FoldRefused {};
-  struct FoldedAccountGone {};
-  struct FoldLinkSpent {};
-  // The release still owes this link's order at a later version: the link outlasted its hold, `holdMs`, and a sweep
-  // took the release to the service.
-  struct HoldOutlasted {
-    std::int64_t holdMs = 0;
-  };
-  // The release owes a later link's `order`, above this link's: that link took it over.
-  struct OvertakenByLink {
-    FenceOrder order;
-  };
-  // The release is owed no more, its row gone or made again by an earlier link's ending, with no erasure owed: the
-  // `service` answered one at this link's order or a later link's.
-  struct ReleaseAnswered {
-    ProductService service = ProductService::roadmap;
-  };
-  using ReleaseMoved = std::variant<HoldOutlasted, OvertakenByLink, ReleaseAnswered, ErasureOwed>;
-  using TakeOverOutcome = std::variant<Folded, FoldRefused, ReleaseMoved>;
-  using FoldOutcome = std::variant<Folded, FoldRefused, FoldedAccountGone, FoldLinkSpent, ReleaseMoved>;
-
-  // Rechecks emptiness and ownership at `now` while moving the door and deleting its old account atomically; refused
-  // where either account is gone or the door is no longer `from`'s.
-  virtual TakeOverOutcome takeOverIdentity(const ProviderIdentity& identity, const UserId& from, const UserId& to,
-                                           UnixMs now) = 0;
   virtual void insertAppleTicket(const std::string& digest, const StoredAppleTicket& ticket) = 0;
   virtual std::optional<StoredAppleTicket> findAppleTicket(const std::string& digest, UnixMs now) = 0;
   // Spends every ticket of `subject` not yet spent, the sign-in a ticket held having ended on the subject's bound door
@@ -179,11 +147,6 @@ struct AuthRepository : SessionReplicas {
   virtual AppleTicketResult redeemAppleTicket(const std::string& digest, UnixMs now,
       const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,
       UnixMs expiresAt, const std::string& userAgent, const std::string& codeLinkDigest = "") = 0;
-  // The link's fold at `now`, in one transaction that spends the link `linkDigest` names and holds both accounts: `from`
-  // is found holding nothing under its lock, every door of it opens `to` afterwards, its credentials end, its end is told
-  // the product services, and its row goes. Anything but Folded leaves the link unspent. `to` gone by then throws.
-  virtual FoldOutcome foldAccount(const UserId& from, const UserId& to, const std::string& linkDigest, UnixMs now) = 0;
-
   // One row carries both credentials: the link digest (the key) and its 6-digit code twin's.
   // Either burns the row through the same consumed_ms flip.
   virtual void insertLink(const std::string& digest, const std::string& codeDigest,

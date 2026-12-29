@@ -427,6 +427,8 @@
     <string name="save_and_retry">Speichern und wiederholen</string>
     <string name="save_to_routine">In %1$s speichern</string>
     <string name="saved_a_note">Notiz gespeichert</string>
+    <string name="edited_a_note">Notiz bearbeitet</string>
+    <string name="deleted_a_note">Notiz gelöscht</string>
     <string name="search_movements">Übungen durchsuchen</string>
     <string name="select_text">Text auswählen</string>
     <string name="send">Senden</string>

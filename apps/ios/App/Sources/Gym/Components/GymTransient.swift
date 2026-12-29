@@ -89,5 +89,8 @@ struct GymTransient: View {
           .accessibilityIdentifier(errorIdentifier)
       }
     }.roomMotion(shown)
+      // In a column the band takes what its neighbours leave, so their keys and fields stand still. The stack says so, and not
+      // the band: its transition's `.move` keeps the band's own priority back.
+      .layoutPriority(-1)
   }
 }

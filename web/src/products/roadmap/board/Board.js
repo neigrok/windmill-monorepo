@@ -93,13 +93,19 @@ export class BoardQuery {
 
 // The domain's Board of the room's roadmap, its cards by step.
 export class Board {
+  #tree;
+  #graph;
+
   constructor(tree, progress, options = new BoardQuery()) {
     const query = options instanceof BoardQuery ? options : new BoardQuery(options);
     const read = readBoard(tree, progress, { sort: query.sort, kinds: query.kinds, search: query.search, branch: query.branch }).result();
     const cards = new Map(read.cards.map((card) => [card.id, new BoardCard(tree, card)]));
 
     this.treeId = tree.id;
-    this.states = domainReading(tree, progress).states;
+    const reading = domainReading(tree, progress);
+    this.#tree = tree;
+    this.#graph = reading.graph;
+    this.states = reading.states;
     this.overall = read.overall;
     this.sort = read.sort;
     this.branch = read.branch === null ? null : tree.nodesById.get(read.branch);
@@ -115,6 +121,12 @@ export class Board {
     return COLUMN_OF_STATE[this.states.get(id)] ?? null;
   }
 
+  // The steps one step still needs first and the ones that come right after it, by id.
+  around(id) {
+    if (!this.states.has(id)) return { needed: [], after: [] };
+    return { needed: this.#graph.unmet(id), after: this.#tree.childrenOf(id).map((step) => step.id) };
+  }
+
   // The cards a column shows: above twelve, Done folds to its twelve newest completions and a Show all row until expanded.
   shownCards(name, { doneExpanded = false } = {}) {
     const column = this[name];
@@ -127,9 +139,10 @@ export class Board {
   }
 }
 
+// `leaving` holds each step that leaves its column with the column it goes to, null where the roadmap no longer holds it.
 export function regroup(previous, next) {
   const arrived = new Set();
-  const leaving = new Set();
+  const leaving = new Map();
   const moved = [];
   if (previous.treeId !== next.treeId) return { arrived, leaving, moved };
   for (const [id, state] of next.states) {
@@ -137,10 +150,11 @@ export function regroup(previous, next) {
     if (state === 'available' && before === 'locked') arrived.add(id);
     if (state !== 'complete' && before === undefined) arrived.add(id);
     if (before !== undefined && state !== before) {
-      leaving.add(id);
-      moved.push({ id, from: previous.columnOf(id), to: next.columnOf(id) });
+      const to = next.columnOf(id);
+      leaving.set(id, to);
+      moved.push({ id, from: previous.columnOf(id), to });
     }
   }
-  for (const id of previous.states.keys()) if (!next.states.has(id)) leaving.add(id);
+  for (const id of previous.states.keys()) if (!next.states.has(id)) leaving.set(id, null);
   return { arrived, leaving, moved };
 }

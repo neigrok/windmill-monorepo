@@ -69,7 +69,7 @@ for (const engine of [chromium, webkit]) {
         if (door === 'backdrop') await page.mouse.click(10, 10);
         await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
         assert.deepEqual(await events(page), [
-          { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' },
+          { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none', folder: 'no' },
           { step: 'edit', via: 'pencil' },
           { step: 'cancel' },
         ], door);

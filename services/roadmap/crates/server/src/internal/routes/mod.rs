@@ -37,7 +37,7 @@ mod tests {
     use product_roadmap::plans::fork::{ForkDescription, Forked, SourceHeads};
     use serde_json::{Value, json};
     use service_shell::internal::secret::InternalSecret;
-    use service_shell::settings::Secret;
+    use service_web::secret::Secret;
     use sync_server::errors::{AdapterReport, FaultCause, StoreFault};
     use tower::ServiceExt;
 

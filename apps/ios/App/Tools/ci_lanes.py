@@ -6,9 +6,9 @@ import re
 import sys
 
 # What each iOS CI run tests, one lane per simulator. A pull request and main run the App's unit tests in one lane and the smoke
-# methods with SyncProbe's own tests in another; iOS nightly runs every standard UI class exactly once across two lanes balanced
-# on measured class times, the unit tests in one and SyncProbe's tests in the other, and the nightly classes in a third. A pull
-# request that changes only the App's own files skips iOS CI's packages job.
+# methods with SyncProbe's own tests in another; iOS nightly runs every standard UI class exactly once across three lanes balanced
+# on measured class times: the unit tests in one, SyncProbe's tests in another, the nightly classes in the third. A pull request
+# that changes only the App's own files skips iOS CI's packages job.
 
 SMOKE = {
     "OnboardingFlowTests": ["testFirstLaunchFourScreensThenWhereToStart"],
@@ -28,8 +28,8 @@ SMOKE = {
     "RoadmapCoachFlowTests": ["testAQuestionFromTheBoardStreamsItsAnswerIntoItsChat"],
 }
 
-# Median minutes over five runs on the xcode-27 image: gym-journal holds 42 of UI and the unit tests' 16, roadmap-shell 58 of UI
-# and SyncProbe's build and tests' 3.
+# Minutes by the class times of 2026-12-27 on the xcode-27 image: gym-journal holds 51 of UI and the unit tests' 19, roadmap-shell
+# 57 of UI and SyncProbe's build and tests' 4, nightly 41 of UI, the nightly classes' 22 among them.
 FULL = {
     "gym-journal": [
         "GymWorkoutFlowTests", "GymIntegrationFlowTests", "GymCoachFlowTests", "GymAnonymousCoachFlowTests", "GymCoachIntegrationFlowTests",
@@ -37,14 +37,16 @@ FULL = {
         "JournalIntegrationFlowTests", "JournalTalkFlowTests", "JournalTalkIntegrationFlowTests", "JournalEchoFlowTests",
     ],
     "roadmap-shell": [
-        "ShellFlowTests", "AccountFlowTests", "OfflineFlowTests", "OnboardingFlowTests", "RoadmapFlowTests",
+        "AccountFlowTests", "OfflineFlowTests", "OnboardingFlowTests", "RoadmapFlowTests",
         "RoadmapNestedFlowTests", "RoadmapSharingFlowTests", "RoadmapProposalFlowTests", "RoadmapCoachFlowTests",
         "RoadmapLandingFlowTests", "RoadmapIntegrationFlowTests", "RoadmapCoachIntegrationFlowTests",
         "RoadmapSyncIntegrationFlowTests", "RoomsIntegrationFlowTests", "ReleaseFlowTests",
     ],
+    "nightly": ["ShellFlowTests"],
 }
 UNIT_LANE = "gym-journal"
 PROBE_LANE = "roadmap-shell"
+NIGHTLY_LANE = "nightly"
 
 # The opt-in classes skip unless the runner sees their variable: the design captures and the Graph's and the Board's benchmarks,
 # which Tools/graph_bench.sh and Tools/board_bench.sh run, and the nightly classes, which iOS nightly runs.
@@ -72,8 +74,8 @@ def lanes(run):
     if run in ("pull-request", "main"):
         return [lane("unit", unit=True), lane("smoke", ui=only_testing(methods=SMOKE), probe=True)]
     if run == "nightly":
-        full = [lane(name, ui=only_testing(classes), unit=name == UNIT_LANE, probe=name == PROBE_LANE) for name, classes in FULL.items()]
-        return full + [lane("nightly", ui=only_testing(NIGHTLY), nightly=True)]
+        return [lane(name, ui=only_testing(classes + NIGHTLY if name == NIGHTLY_LANE else classes), unit=name == UNIT_LANE,
+                     probe=name == PROBE_LANE, nightly=name == NIGHTLY_LANE) for name, classes in FULL.items()]
     raise SystemExit(f"Unknown run {run!r}: pull-request, main or nightly.")
 
 
@@ -101,7 +103,8 @@ def check(tests):
     full = [name for classes in FULL.values() for name in classes]
     assert declared and Counter(full) == declared, \
         f"FULL in apps/ios/App/Tools/ci_lanes.py must name each standard UI class once: {differences(declared, full)}"
-    assert UNIT_LANE in FULL and PROBE_LANE in FULL, f"The unit tests' lane {UNIT_LANE} or SyncProbe's {PROBE_LANE} is not a lane of the full run"
+    absent = sorted({UNIT_LANE, PROBE_LANE, NIGHTLY_LANE} - set(FULL))
+    assert not absent, f"The unit tests, SyncProbe's tests or the nightly classes run in {absent}, which the full run does not name"
     assert set(NIGHTLY) == {name for name, (_, variable) in OPT_IN.items() if variable == "WM_NIGHTLY_UI"}, f"Nightly runs {NIGHTLY}"
     for name, methods in SMOKE.items():
         assert name in declared, f"SMOKE in apps/ios/App/Tools/ci_lanes.py names {name}, which is not a standard UI class"

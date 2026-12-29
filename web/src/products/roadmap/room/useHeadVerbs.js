@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { Activity, Download, GitFork, Keyboard, Plus, Settings2, Share2, Sparkle } from 'lucide-react';
+import { Activity, Download, FolderInput, GitFork, Keyboard, Plus, Settings2, Share2, Sparkle } from 'lucide-react';
 import { requestNavigation } from '../../../shell/navigation.js';
 import { focusRoomAction, registerRoomActions } from '../../../shell/roomActions.jsx';
 import { track } from '../../../telemetry/beacon.js';
@@ -25,11 +25,12 @@ const finePointer = {
 // The room's verbs in the Shell's head, published through its room-actions lease once the room stands on a roadmap it has
 // read; each tells one `roadmap_verb`, `door: 'head'` from its own control and `'more'` from a row of the head's ⋯, whose
 // opening tells `verb: 'more'` from the head. Share,
-// ✦ and Activity say whether what they opened stands open (`shareOpen`, Coach's own, Activity's feed).
+// ✦ and Activity say whether what they opened stands open (`shareOpen`, Coach's own, Activity's feed). Move to folder
+// opens the places a roadmap can go in the ⋯'s own list (`folders`, `useRoomFolders`), and tells only the move.
 export function useHeadVerbs({
   treeId, standing, who, view, shareable, forkable, canAddStep, coach, graphUnavailable,
   openShare, openFork, openShortcuts, newStep, activity, address, graphStepReturnRef, setSelectedId,
-  projectionRef, boardTree, completed, showToast, shareOpen,
+  projectionRef, boardTree, completed, showToast, shareOpen, folders,
 }) {
   const { owner, breakpoint } = who;
   const { boardActive, canvasView, switchView } = view;
@@ -105,7 +106,7 @@ export function useHeadVerbs({
   }, [hideActivity, canvasView, address.open]);
 
   const latest = useRef(null);
-  latest.current = { owner, boardActive, breakpoint, coach, openShare, copyLink, newStep, openFork, openActivity, exportRoadmap, openShortcuts };
+  latest.current = { owner, boardActive, breakpoint, coach, openShare, copyLink, newStep, openFork, openActivity, exportRoadmap, openShortcuts, folders };
   // What each action does, the same function for as long as the room stands, so a publication changes only with its shape.
   const select = useMemo(() => {
     const told = (verb, anchor) => track('roadmap_verb', {
@@ -135,6 +136,7 @@ export function useHeadVerbs({
         told('export', anchor);
         latest.current.exportRoadmap();
       },
+      folder: (anchor, place) => latest.current.folders.choose(place),
       settings: (anchor) => requestNavigation({ key: 'head:settings', run: (tx) => {
         told('settings', anchor);
         return tx.navigate(ROADMAP_SETTINGS);
@@ -155,6 +157,7 @@ export function useHeadVerbs({
   }, []);
   const coachOn = coach !== null;
   const coachOpen = coach?.open === true;
+  const filing = folders.head;
   // ✦ is Coach wherever the room has it, an owner's after Share and a reader's before it.
   useEffect(() => {
     const shareVerb = shareable && { id: 'share', label: ROADMAP_VERBS.shareRoadmap, icon: Share2, popup: 'dialog', expanded: shareOpen };
@@ -165,6 +168,7 @@ export function useHeadVerbs({
       canAddStep && { id: 'newStep', label: LABELS.newStep, icon: Plus, labelled: true },
       activityEnabled && { id: 'activity', label: ROADMAP_VERBS.activity, icon: Activity, overflow: true, keys: 'A', expanded: feedVisible },
       canAddStep && { id: 'export', label: ROADMAP_VERBS.export, icon: Download, overflow: true },
+      filing && { id: 'folder', label: t('roadmap.folder.move'), icon: FolderInput, overflow: true, detail: filing.detail, page: filing.page },
       { id: 'settings', label: ROADMAP_VERBS.settings, icon: Settings2, overflow: true },
       pointerFine && { id: 'shortcuts', label: ROADMAP_VERBS.keyboardShortcuts, icon: Keyboard, overflow: true, keys: '?' },
     ] : [
@@ -174,7 +178,7 @@ export function useHeadVerbs({
     ];
     const actions = standing ? verbs.filter(Boolean) : [];
     lease.current.publish(actions.map((action) => ({ ...action, onSelect: select[action.id] })), { onOverflow: select.more });
-  }, [standing, shareable, owner, coachOn, canAddStep, forkable, activityEnabled, pointerFine, shareOpen, coachOpen, feedVisible]);
+  }, [standing, shareable, owner, coachOn, canAddStep, forkable, activityEnabled, pointerFine, shareOpen, coachOpen, feedVisible, filing]);
 
   return { activityEnabled, openActivity, closeActivity, openActivityStep };
 }

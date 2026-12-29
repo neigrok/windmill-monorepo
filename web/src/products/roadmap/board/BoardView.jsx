@@ -203,6 +203,11 @@ function BoardView({
   };
 
   const onExpandDone = () => setDoneExpanded(true);
+  const latestComplete = useRef(onComplete);
+  latestComplete.current = onComplete;
+  // The Board's cards hold on to this one, so it keeps its identity through unrelated renders.
+  const completeStep = useCallback((id, door) => latestComplete.current?.(id, door) ?? false, []);
+  const completable = onComplete && !preview ? completeStep : undefined;
   const complete = board !== null && board.overall.total > 0 && board.overall.done === board.overall.total;
   const settleFocus = (id) => {
     if (revealFocus.current?.dataset.stepId !== id) settleWake(id);
@@ -238,7 +243,7 @@ function BoardView({
     <div
       ref={boardRef}
       onFocus={(event) => { lastFocus.current = event.target; }}
-      onPointerDown={(event) => settleWake(event.target.closest('.st-board-card')?.dataset.stepId)}
+      onPointerDown={(event) => settleWake(event.target.closest('.st-board-item')?.dataset.stepId)}
       className={`st-board ${phone ? 'st-board--phone' : 'st-board--columns'}`}
       style={{ paddingTop: topInset > 0 ? `calc(${topInset}px + ${topGap})` : undefined }}
     >
@@ -257,7 +262,7 @@ function BoardView({
                 {...cards}
                 beforeBand={phoneNotices}
                 pinned={selectionPins}
-                onComplete={selecting || preview ? undefined : onComplete}
+                onComplete={selecting ? undefined : completable}
                 onDelete={editable && !selecting && !preview ? selection.deleteFromKey : undefined}
                 selection={selecting}
                 selectionAnnouncement={selectionOpen ? selection.announcement : null}
@@ -287,7 +292,7 @@ function BoardView({
                 <BoardColumns
                   {...cards}
                   pinned={motion.pinned}
-                  onComplete={preview ? undefined : onComplete}
+                  onComplete={completable}
                   onDelete={editable && !preview ? selection.deleteFromKey : undefined}
                   band={breakpoint}
                   railed={railed}

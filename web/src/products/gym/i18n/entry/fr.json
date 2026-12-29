@@ -1,9 +1,8 @@
 {
   "gym.units.symbol": "{unit, select, lb {lb} other {kg}}",
   "gym.product.name": "Muscu",
-  "gym.product.tagline": "Noter tes séances de muscu",
   "gym.root.kind": "carnet de muscu",
-  "gym.root.line": "Un coach qui lit ton carnet avant de répondre.",
+  "gym.root.verb": "Soulève.",
   "gym.root.link": "Ouvrir le carnet",
   "gym.root.title": "Un coach qui lit ton carnet {break}avant de répondre.",
   "gym.root.paragraph": "Pose-lui une question sur ta muscu : il te répond avec ton carnet, et il te montre ce qu’il a lu. Il peut te proposer de changer ta routine, mais rien ne bouge tant que t’as pas validé. Prends le Coach de Windmill, ou connecte ton IA à toi sur le même carnet.",
@@ -175,5 +174,9 @@
   "gym.landingHead.operatingSystem": "Navigateur web",
   "gym.routines.movementsHeading": "Exos",
   "gym.routines.addMovement": "Ajouter un exo",
-  "gym.runtime.setNoWorkout": "Cette séance a été enlevée du carnet, donc la série s’est pas ajoutée."
+  "gym.runtime.setNoWorkout": "Cette séance a été enlevée du carnet, donc la série s’est pas ajoutée.",
+  "gym.routines.start": "C’est parti",
+  "gym.routines.inProgress": "En cours",
+  "gym.routines.loadFailed": "Tes routines se sont pas chargées.",
+  "gym.routines.notStarted": "La séance a pas démarré : {reason}."
 }

@@ -1,7 +1,8 @@
+use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
 use crate::errors::{RecordRef, Refusal, ValueError};
-use crate::ids::{RoutineId, RoutineProposalId};
+use crate::ids::{MovementId, RoutineId, RoutineProposalId};
 use crate::intent::{Guard, Named, Origin};
 use crate::movement::Movements;
 use crate::plan::PlanEntry;
@@ -11,21 +12,27 @@ use crate::rules::routine_proposals::propose_for_routine;
 use crate::time::EpochMillis;
 use crate::values::{EnteredText, Name, Words};
 
-// What an agent would make of a routine: its whole document, under a name or its own, or its removal.
+// What an agent would make of a routine: its whole document, naming the movements it takes out, or its removal.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RoutineAsk {
     Revise {
         name: Option<Name>,
         entries: Vec<PlanEntry>,
+        removes: BTreeSet<MovementId>,
     },
     Remove,
 }
 
 impl RoutineAsk {
-    pub fn revise(name: Option<&str>, entries: Vec<PlanEntry>) -> Result<RoutineAsk, ValueError> {
+    pub fn revise(
+        name: Option<&str>,
+        entries: Vec<PlanEntry>,
+        removes: BTreeSet<MovementId>,
+    ) -> Result<RoutineAsk, ValueError> {
         Ok(RoutineAsk::Revise {
             name: name.map(Name::entered).transpose()?,
             entries,
+            removes,
         })
     }
 
@@ -129,6 +136,10 @@ impl ProposeRoutine {
             &[],
             now,
         )?;
+        if let RoutineAsk::Revise { removes, .. } = &self.ask {
+            proposal.proposal().changes().refuse_unnamed(removes)?;
+        }
+
         Ok(proposal.with_base(&base, routine.name().clone()))
     }
 
@@ -155,17 +166,19 @@ mod tests {
     use crate::proposal::{Door, ProposalBase};
     use crate::values::{RestSeconds, Revision};
 
-    fn line(rest: i64) -> PlanEntry {
+    fn line(movement: &str, rest: i64) -> PlanEntry {
         let rest = RestSeconds::new(rest).unwrap();
-        PlanEntry::new(
-            MovementId::new("bench-press").unwrap(),
-            Targets::new(None, Some(rest)),
-        )
+        PlanEntry::new(movement_id(movement), Targets::new(None, Some(rest)))
+    }
+
+    fn movement_id(movement: &str) -> MovementId {
+        MovementId::new(movement).unwrap()
     }
 
     fn routine() -> Routine {
         let id = RoutineId::new("push-day-1").unwrap();
-        Routine::new(id, Name::new("Push"), vec![line(120)]).with_revision(Revision::FIRST)
+        let entries = vec![line("bench-press", 120), line("dip", 90)];
+        Routine::new(id, Name::new("Push"), entries).with_revision(Revision::FIRST)
     }
 
     fn propose(ask: RoutineAsk) -> ProposeRoutine {
@@ -181,15 +194,17 @@ mod tests {
     }
 
     fn run(proposed: &ProposeRoutine) -> Result<RoutineProposal, Refusal> {
-        let bench = SeedMovement::new(
-            MovementId::new("bench-press").unwrap(),
-            Name::new("Bench press"),
-            Pattern::Press,
-            Equipment::Barbell,
-            Equipment::Barbell.step(),
-            None,
-        );
-        let seeds = Seeds::new(vec![bench]);
+        let seed = |movement: &str| {
+            SeedMovement::new(
+                movement_id(movement),
+                Name::new(movement),
+                Pattern::Press,
+                Equipment::Barbell,
+                Equipment::Barbell.step(),
+                None,
+            )
+        };
+        let seeds = Seeds::new(vec![seed("bench-press"), seed("dip")]);
         let movements = Movements::new(&seeds, vec![], vec![]);
         let stands = Named::Alive(routine());
         proposed.run(
@@ -202,8 +217,10 @@ mod tests {
 
     #[test]
     fn a_proposal_that_changes_nothing_is_refused_and_a_rename_alone_is_a_change() {
-        let revise =
-            |name: Option<&str>| propose(RoutineAsk::revise(name, vec![line(120)]).unwrap());
+        let revise = |name: Option<&str>| {
+            let entries = routine().entries().to_vec();
+            propose(RoutineAsk::revise(name, entries, BTreeSet::new()).unwrap())
+        };
 
         let nothing = Err(Refusal::ProposalChangesNothing(RecordRef::Routine(
             routine().id().clone(),
@@ -216,5 +233,37 @@ mod tests {
         let expected =
             revise(Some("Press")).proposal(&routine()).with_base(&base, Name::new("Push"));
         assert_eq!(made, expected);
+    }
+
+    #[test]
+    fn a_line_left_out_is_taken_out_only_where_the_ask_names_its_movement() {
+        let heavier = || line("bench-press", 180);
+        let revise = |entries: Vec<PlanEntry>, removes: &[&str]| {
+            let removes = removes.iter().map(|movement| movement_id(movement)).collect();
+            run(&propose(
+                RoutineAsk::revise(None, entries, removes).unwrap(),
+            ))
+        };
+
+        let made = revise(vec![heavier()], &["dip"]).unwrap();
+        assert_eq!(
+            made.proposal().changes().removed(),
+            BTreeSet::from([movement_id("dip")])
+        );
+
+        let refused = [
+            revise(vec![heavier()], &[]),
+            revise(vec![heavier(), line("dip", 90)], &["dip"]),
+            revise(vec![heavier()], &["bench-press"]),
+        ];
+        assert_eq!(
+            refused.map(|answer| answer.unwrap_err().to_string()),
+            [
+                "the proposal leaves out dip, which it does not name as removed",
+                "the proposal names as removed dip, which it does not take out",
+                "the proposal leaves out dip, which it does not name as removed, and names as removed bench-press, which \
+                 it does not take out",
+            ]
+        );
     }
 }

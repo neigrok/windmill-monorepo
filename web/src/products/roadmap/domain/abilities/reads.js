@@ -41,7 +41,7 @@ function getTree(standing, { treeId, fields = STEP_LINE, cursor }, about) {
   const order = roadmap.order();
   const opening = [{ under: 'tree', make: () => roadmap.header }, ...guides.map((guide) => ({ under: 'guides', make: () => guide }))];
   return paged(new Pages({ lists: ['guides', 'steps'], entries: [...opening, ...stepEntries(roadmap, order, fields)],
-    read: [...guides.map((guide) => guide.treeId), ...order], opening: opening.length }), cursor, treeId);
+    read: [...guides.map((guide) => ('folderId' in guide ? guide.folderId : guide.treeId)), ...order], opening: opening.length }), cursor, treeId);
 }
 
 // `get_nodes`: the steps by exact id, in the order asked. An id asked twice is malformed, and one the roadmap does not

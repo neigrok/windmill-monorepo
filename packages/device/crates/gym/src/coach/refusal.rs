@@ -16,6 +16,8 @@ pub enum CoachRefusal {
     InvalidArguments,
     LoadFloor,
     LoadBound,
+    // A proposal that takes out other movements than the call names.
+    RemovesDiffer,
     // Any other rule of the gym's, which the model is not told apart.
     Refused,
     ResultTooLarge,
@@ -30,6 +32,7 @@ impl CoachRefusal {
             CoachRefusal::InvalidArguments => CallOutcome::InvalidArguments,
             CoachRefusal::LoadFloor => CallOutcome::LoadFloor,
             CoachRefusal::LoadBound => CallOutcome::LoadBound,
+            CoachRefusal::RemovesDiffer => CallOutcome::RemovesDiffer,
             CoachRefusal::Refused => CallOutcome::Refused,
             CoachRefusal::ResultTooLarge => CallOutcome::ResultTooLarge,
         }
@@ -47,6 +50,7 @@ impl From<&Refusal> for CoachRefusal {
         match refusal {
             Refusal::LoadFloor(_) => CoachRefusal::LoadFloor,
             Refusal::LoadBound(_) => CoachRefusal::LoadBound,
+            Refusal::ProposalRemovesDiffer { .. } => CoachRefusal::RemovesDiffer,
             Refusal::SetRefused { because, .. } => CoachRefusal::from(&**because),
             Refusal::ServerField(_)
             | Refusal::MissingRegister { .. }

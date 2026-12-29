@@ -55,26 +55,23 @@ test('StepDraft — its minted id survives edits and its request owns frozen, de
   assert.deepEqual(draft.toCreateRequest(sailing()), request);
 });
 
-test('StepDraft — placement derives an extra root, all-done prerequisites and each unmet count', () => {
+test('StepDraft — lands in Up next until a prerequisite is not done, then in Locked with every step before it to go', () => {
   const tree = sailing();
   const draft = new StepDraft({ id: 'new' });
-  const completed = new Set(['parts']);
-  assert.deepEqual(draft.placement(tree, completed), { column: 'upNext', body: 'No prerequisites: lands in Up next.' });
-  assert.deepEqual(draft.with({ prerequisites: ['parts'] }).placement(tree, completed), {
-    column: 'upNext', body: 'Prerequisites done: lands in Up next.',
-  });
-  assert.deepEqual(draft.with({ prerequisites: ['parts', 'wind'] }).placement(tree, completed), {
-    column: 'locked', body: 'Read the wind isn’t done',
-  });
-  assert.deepEqual(draft.with({ prerequisites: ['bowline', 'parts', 'wind'] }).placement(tree, completed), {
-    column: 'locked', body: 'Tie a bowline and Read the wind aren’t done',
-  });
-  assert.deepEqual(draft.with({ prerequisites: ['wind', 'dock', 'bowline', 'parts'] }).placement(tree, completed), {
-    column: 'locked', body: 'Read the wind and 2 more aren’t done',
-  });
-  assert.deepEqual(draft.placement(new SkillTree({ id: 'empty', title: '', nodes: [] }), new Set()), {
-    column: 'upNext', body: 'No prerequisites: lands in Up next.',
-  });
+  const landing = (prerequisites) => draft.with({ prerequisites }).placement(tree, new Set(['parts']));
+  assert.deepEqual(landing([]), { column: 'upNext', toGo: 0 });
+  assert.deepEqual(landing(['parts']), { column: 'upNext', toGo: 0 });
+  assert.deepEqual(landing(['parts', 'wind']), { column: 'locked', toGo: 1 });
+  assert.deepEqual(landing(['bowline', 'dock']), { column: 'locked', toGo: 3 });
+  assert.deepEqual(landing(['wind', 'dock', 'bowline', 'parts']), { column: 'locked', toGo: 3 });
+  assert.deepEqual(draft.placement(new SkillTree({ id: 'empty', title: '', nodes: [] }), new Set()), { column: 'upNext', toGo: 0 });
+});
+
+test('StepDraft — reads its prerequisites back with what is left to do first', () => {
+  const draft = new StepDraft({ id: 'new', prerequisites: ['parts', 'wind', 'dock', 'bowline'] });
+  assert.deepEqual(draft.prerequisiteRows(sailing(), new Set(['parts'])).map((row) => `${row.label} · ${row.state}`), [
+    'Leave the dock · Locked', 'Read the wind · Up next', 'Tie a bowline · Up next', 'Name the boat parts · Done',
+  ]);
 });
 
 test('StepDraft — a remotely deleted prerequisite leaves the draft, preview and request silently', () => {
@@ -83,27 +80,9 @@ test('StepDraft — a remotely deleted prerequisite leaves the draft, preview an
   const reconciled = draft.reconcile(tree);
   assert.deepEqual({ ...reconciled }, { id: 'new', name: 'Reefing basics', description: '', color: 'sky', prerequisites: ['parts'] });
   assert.equal(reconciled.reconcile(tree), reconciled);
-  assert.deepEqual(draft.placement(tree, new Set(['parts'])), { column: 'upNext', body: 'Prerequisites done: lands in Up next.' });
+  assert.deepEqual(draft.placement(tree, new Set(['parts'])), { column: 'upNext', toGo: 0 });
   assert.deepEqual(draft.toCreateRequest(tree).prerequisites, ['parts']);
   assert.deepEqual(draft.prerequisites, ['gone', 'parts']);
-});
-
-test('StepDraft — placement names blank prerequisites without changing nonblank authored titles', () => {
-  const tree = new SkillTree({ id: 'blank', title: '', nodes: [
-    { id: 'empty', label: '', prerequisites: [] },
-    { id: 'missing', prerequisites: [] },
-    { id: 'spaces', label: '  ', prerequisites: [] },
-    { id: 'padded', label: '  Read the wind  ', prerequisites: [] },
-  ] });
-  const draft = new StepDraft({ id: 'new' });
-  for (const id of ['empty', 'missing', 'spaces']) {
-    assert.deepEqual(draft.with({ prerequisites: [id] }).placement(tree, new Set()), {
-      column: 'locked', body: 'Unnamed step isn’t done',
-    });
-  }
-  assert.deepEqual(draft.with({ prerequisites: ['padded'] }).placement(tree, new Set()), {
-    column: 'locked', body: '  Read the wind   isn’t done',
-  });
 });
 
 test('PrerequisiteChoices — results group Done, Up next, Locked with state words and authored order in each group', () => {

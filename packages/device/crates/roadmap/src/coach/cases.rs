@@ -3,7 +3,8 @@ use std::fs;
 use std::path::Path;
 
 use product_roadmap::account::Account;
-use product_roadmap::ids::{AccountId, FracKey, KindId, StepId, TreeId};
+use product_roadmap::folders::{Folder, FolderName, Folders};
+use product_roadmap::ids::{AccountId, FolderId, FracKey, KindId, StepId, TreeId};
 use product_roadmap::records::{
     Branch, Edge, Hue, Kind, Link, Mark, MarkStatus, Meta, Parent, Pointer, Step, Tree,
 };
@@ -198,7 +199,9 @@ fn standing(given: &Value) -> StandingRoadmaps {
         let id = tree(&held["id"]).unwrap();
         let parent = &held["parent"];
         let parent = tree(&parent["tree"]).map(|above| Parent::new(above, step(&parent["step"])));
-        trees.push(Tree::new(id, parent).with_present(held["present"].as_bool().unwrap()));
+        let folder = held["folder"].as_str().map(|folder| FolderId::new(folder).unwrap());
+        let listed = Tree::new(id, parent).with_folder(folder);
+        trees.push(listed.with_present(held["present"].as_bool().unwrap()));
         if held["read"] == "loaded" {
             roadmaps.push(roadmap(held));
         }
@@ -214,8 +217,19 @@ fn standing(given: &Value) -> StandingRoadmaps {
         copies.insert(id, if is_own { copy } else { copy.read_only() });
     }
 
+    let folders = list(&given["folders"]).iter().map(|held| {
+        let id = FolderId::new(held["id"].as_str().unwrap()).unwrap();
+        Folder::new(
+            id,
+            stamp(&held["born"]),
+            FolderName::new(&text(&held["name"])),
+        )
+        .with_present(held["present"].as_bool().unwrap())
+        .with_guide(text(&held["guide"]))
+    });
+    let folders = Folders::new(folders.collect()).unwrap();
     let account = Account::new(AccountId::new("John Doe"), trees, roadmaps).unwrap();
-    StandingRoadmaps::new(account, copies, true)
+    StandingRoadmaps::new(account.with_folders(folders), copies, true)
 }
 
 fn reads(given: &Value) -> TurnReads {
@@ -458,7 +472,7 @@ fn coach_reads_and_writes_as_every_shared_case_says() {
             "get_diagnostics 3",
             "get_nodes 7",
             "get_progress 6",
-            "get_tree 14",
+            "get_tree 15",
             "list_trees 3",
             "propose_roadmap_change 62",
             "seen 7",

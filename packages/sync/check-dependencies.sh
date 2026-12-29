@@ -175,7 +175,8 @@ HOST_SOURCES='crates/replica_sqlite/src'
 
 # Workspaces of servers whose lock names an SQLite that sqlx's macros may read and no server builds, one per line. A
 # server keeps its store in PostgreSQL, so no other's names one: it would be a phone's store, come by the library.
-SQLITE_LOCKED_BY='services/ai
+SQLITE_LOCKED_BY='services/accounts
+services/ai
 services/analytics
 services/subscriptions'
 

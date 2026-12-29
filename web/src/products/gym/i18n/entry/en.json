@@ -1,9 +1,8 @@
 {
   "gym.units.symbol": "{unit, select, lb {lb} other {kg}}",
   "gym.product.name": "Gym",
-  "gym.product.tagline": "Keep a training log",
   "gym.root.kind": "workout log",
-  "gym.root.line": "A coach that answers from your log.",
+  "gym.root.verb": "Lift.",
   "gym.root.link": "Open the log",
   "gym.root.title": "A coach that answers {break}from your log.",
   "gym.root.paragraph": "Ask about your training and the answer comes from your own log, with a receipt of what it read. It proposes a change to your routine, and nothing changes until you apply it. Use Windmill’s Coach, or connect your own assistant to the same log.",
@@ -175,5 +174,9 @@
   "gym.landingHead.operatingSystem": "Web browser",
   "gym.routines.movementsHeading": "Movements",
   "gym.routines.addMovement": "Add movement",
-  "gym.runtime.setNoWorkout": "That workout isn’t in the log any more, so the set wasn’t added."
+  "gym.runtime.setNoWorkout": "That workout isn’t in the log any more, so the set wasn’t added.",
+  "gym.routines.start": "Start",
+  "gym.routines.inProgress": "In progress",
+  "gym.routines.loadFailed": "The routines didn’t load.",
+  "gym.routines.notStarted": "The workout didn’t start — {reason}."
 }

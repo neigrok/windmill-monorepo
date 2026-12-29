@@ -27,6 +27,8 @@ internal fun Ability.words(): String = stringResource(
         Ability.MakeRoutine -> R.string.created_a_routine
         Ability.MakeMovement -> R.string.created_a_movement
         Ability.SaveNote -> R.string.saved_a_note
+        Ability.EditNote -> R.string.edited_a_note
+        Ability.DeleteNote -> R.string.deleted_a_note
         Ability.ProposeRoutineChange -> R.string.proposed_routine_change
         Ability.ProposeRoutineRemoval -> R.string.proposed_routine_removal
         Ability.ProposeWorkoutChange -> R.string.proposed_workout_change

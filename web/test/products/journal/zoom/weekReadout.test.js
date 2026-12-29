@@ -5,10 +5,10 @@ import { weekReadout } from '../../../../src/products/journal/zoom/weekReadout.j
 
 test('weekReadout — the seven days ending today, oldest first, counting only what was written', () => {
   const pages = [
-    { day: '2026-07-28', body: 'a b c', mood: 5, energy: 3 },
-    { day: '2026-07-26', body: 'one two', mood: 2, energy: 1 },
-    { day: '2026-07-22', body: 'far', mood: 1, energy: 1 },
-    { day: '2026-07-21', body: 'outside the week', mood: 3, energy: 2 },
+    { day: '2026-07-28', body: 'a b c' },
+    { day: '2026-07-26', body: 'one two' },
+    { day: '2026-07-22', body: 'far' },
+    { day: '2026-07-21', body: 'outside the week' },
   ];
   const week = weekReadout(pages, '2026-07-28');
   assert.equal(week.of, 7);
@@ -17,7 +17,6 @@ test('weekReadout — the seven days ending today, oldest first, counting only w
   assert.equal(week.days[6].date, '2026-07-28');
   assert.equal(week.written, 3, '21st is a day too early and is not counted');
   assert.equal(week.totalWords, 6, '3 + 2 + 1 words');
-  assert.equal(week.days[6].mood, 5);
   assert.equal(week.days[1].written, false);   // the 23rd, blank
 });
 

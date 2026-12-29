@@ -2,7 +2,6 @@
 #include "platform/adapters/clock/SystemClock.h"
 #include "platform/adapters/oidc/AppleOAuthClient.h"
 #include "platform/adapters/oidc/GoogleOAuthClient.h"
-#include "platform/adapters/postgres/PgAccountFootprint.h"
 #include "platform/ai_consent/AiConsentApi.h"
 #include "platform/ai_consent/PgAiConsent.h"
 #include "platform/ai_installations/AiInstallationApi.h"
@@ -157,8 +156,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
 
   // The product services this backend works with (roadmap-service.md §8.5, gym-service.md §8.4, journal-service.md §8.4).
   // With a service's INTERNAL_URL and INTERNAL_SECRET set, every session, key and grant that ends is marked and its
-  // revocation owed to it, each new account's name, rename and end are owed to it, and a link asks it for the account's
-  // footprint; roadmap is owed the plant of a fork a sign-in followed too, and journal each answer about Echoes. Off while
+  // revocation owed to it, each new account's name, rename and end are owed to it; roadmap is owed the plant of a fork a sign-in followed too, and journal each answer about Echoes. Off while
   // neither is set for any: nothing is owed and every credential goes at once. One without the other refuses to start, and
   // so do two equal secrets. Which one of the two `owing` is, is decided here once.
   product_services::ServiceSettings serviceSettings;
@@ -174,11 +172,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     return 1;
   }
   std::map<ProductService, std::shared_ptr<product_services::ServiceDoorsClient>> serviceDoors;
-  std::vector<std::shared_ptr<ServiceFootprint>> serviceFootprints;
-  for (const auto& [service, address] : serviceSettings.addresses) {
+  for (const auto& [service, address] : serviceSettings.addresses)
     serviceDoors[service] = std::make_shared<product_services::ServiceDoorsClient>(service, address);
-    serviceFootprints.push_back(serviceDoors[service]);
-  }
   std::shared_ptr<product_services::PgOwedCalls> owedCalls;
   std::shared_ptr<ServiceOwing> owing = std::make_shared<OwingNothing>();
   if (!serviceDoors.empty()) {
@@ -198,20 +193,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto mcpKeyRepo = std::make_shared<PgMcpKeyRepository>(pool, owing);
   auto mcpKeyService = std::make_shared<McpKeyService>(*mcpKeyRepo, *tokens, *systemClock, mcp);
 
-  // Does this account hold anything. Every table of the platform's own that a link would lose must appear: one missing
-  // reports an account empty that is not, and the link door then deletes real data. Every product service configured is
-  // asked for its product.
-  auto accountFootprint = std::make_shared<PgAccountFootprint>(
-      pool, std::vector<OwnedTable>{
-                {"feedback", "user_id"},
-                {"account_entitlements", "account_id"},
-                {"period_grants", "account_id"},  // a fold would close its paid grants in the AI service
-                {"mcp_keys", "user_id"},
-                {"oauth_grants", "user_id"},
-                {"oauth_codes", "user_id"},
-                {"oauth_tokens", "user_id"},
-            },
-      serviceFootprints);
   // The subscription service's internal doors (docs/foundation/subscriptions.md §5.2), which the feed follower below and
   // an erasure's unbind call. Off while neither variable is set; one without the other refuses to start.
   std::shared_ptr<subscriptions::SubscriptionServiceClient> subscriptionService;
@@ -307,8 +288,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     return 1;
   }
   auto authRepo =
-      std::make_shared<PgAuthRepository>(pool, accountFootprint, tryOwedEnds, oauthRepo, mcpKeyRepo, owing);
-  auto authService = std::make_shared<AuthService>(*authRepo, *emailSender, *tokens, *systemClock, *accountFootprint,
+      std::make_shared<PgAuthRepository>(pool, tryOwedEnds, oauthRepo, mcpKeyRepo, owing);
+  auto authService = std::make_shared<AuthService>(*authRepo, *emailSender, *tokens, *systemClock,
                                                    appBaseUrl, reviewer);
   // Empty client id/secret leaves configured() false and the routes bounce to the app. The redirect
   // URI must be registered verbatim in the Google Cloud console.
@@ -805,11 +786,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
       "/v1/me/sign-in-methods/apple",
       [authApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) { authApi->removeApple(req, std::move(cb)); },
       {drogon::Delete});
-  // Folds this (empty) account into the one the magic link names.
-  routes.registerHandler(
-      "/v1/auth/link",
-      [authApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) { authApi->link(req, std::move(cb)); },
-      {drogon::Post});
   routes.registerHandler(
       "/v1/auth/logout",
       [authApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
@@ -927,8 +903,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
       },
       {drogon::Put});
 
-  lifetime.onStop([] {}, authService, systemClock, authRepo, emailSender, resendClient, tokens, oauthService, oauthRepo,
-                  accountFootprint);
+  lifetime.onStop([] {}, authService, systemClock, authRepo, emailSender, resendClient, tokens, oauthService, oauthRepo);
 
   LOG_INFO << "windmill-backend listening on :" << port;
   // Backstop cap: above it Drogon answers a bare 413 before any handler runs.

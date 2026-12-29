@@ -4,22 +4,22 @@ import { LABELS, LINK_COPIED, ROADMAP_VERBS } from '../../../../src/products/roa
 import { closuresIn } from '../sourceClosures.js';
 
 const verbs = await closuresIn('room/useHeadVerbs.js');
-const icons = Object.fromEntries(['Activity', 'Download', 'GitFork', 'Keyboard', 'Plus', 'Settings2', 'Share2', 'Sparkle'].map((name) => [name, name]));
+const icons = Object.fromEntries(['Activity', 'Download', 'FolderInput', 'GitFork', 'Keyboard', 'Plus', 'Settings2', 'Share2', 'Sparkle'].map((name) => [name, name]));
 
 // What the room publishes through the head's lease as it stands, each action as the head reads it.
-function published(room) {
+function published(room, read = ({ id, label, icon, labelled, overflow, keys, popup, expanded, onSelect }) => ({ id, label, icon, labelled, overflow, keys, popup, expanded, onSelect })) {
   const leased = [];
   const select = new Proxy({}, { get: (_, id) => `select:${id}` });
   const publish = verbs.effectWith('lease.current.publish(actions', {
     ...icons, ROADMAP_VERBS, LABELS, t: (key) => key, select,
     lease: { current: { publish: (actions, { onOverflow }) => leased.push(...actions, { onOverflow }) } },
     standing: true, shareable: true, owner: true, coachOn: false, canAddStep: true, forkable: false,
-    activityEnabled: true, pointerFine: true, shareOpen: false, coachOpen: false, feedVisible: false, ...room,
+    activityEnabled: true, pointerFine: true, shareOpen: false, coachOpen: false, feedVisible: false, filing: null, ...room,
   });
   publish();
   const heard = leased.pop();
   assert.deepEqual(heard, { onOverflow: 'select:more' }, 'the room hears its ⋯ open');
-  return leased.map(({ id, label, icon, labelled, overflow, keys, popup, expanded, onSelect }) => ({ id, label, icon, labelled, overflow, keys, popup, expanded, onSelect }));
+  return leased.map(read);
 }
 
 const plain = { labelled: undefined, overflow: undefined, keys: undefined, popup: undefined, expanded: undefined };
@@ -48,6 +48,13 @@ test('Share says it opens a dialog, and Share, ✦ and Activity each say whether
   assert.deepEqual(published({ coachOn: true, coachOpen: true }), [share, standingOpen(coach), newStep, activity, exporting, settings, shortcuts]);
   assert.deepEqual(published({ owner: false, canAddStep: false, activityEnabled: false, forkable: true, coachOn: true, coachOpen: true, shareOpen: true }),
     [standingOpen(coach), standingOpen(share), fork], 'a reader\'s too');
+});
+
+test('an owner\'s ⋯ says which folder the roadmap is in, and opens the places it can go', () => {
+  const page = [{ id: 'f_work', label: 'Work', icon: 'Folder', checked: true, startsGroup: false }];
+  const [filing] = published({ filing: { detail: 'Work', page } }, ({ id, label, icon, overflow, detail, page: places, onSelect }) => ({ id, label, icon, overflow, detail, page: places, onSelect }))
+    .filter(({ id }) => id === 'folder');
+  assert.deepEqual(filing, { id: 'folder', label: 'roadmap.folder.move', icon: 'FolderInput', overflow: true, detail: 'Work', page, onSelect: 'select:folder' });
 });
 
 test('a visitor\'s head carries Share and the labelled Fork, Coach\'s ✦ before them where the room has Coach, and nothing stands while the roadmap loads', () => {

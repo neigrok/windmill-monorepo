@@ -1,6 +1,5 @@
 {
-  "journal.home.newBody": "Сегодня хватит и трёх строчек.",
-  "journal.home.newLink": "Начать писать →",
-  "journal.home.writerBody": "Курсор уже ждёт.",
-  "journal.home.writerLink": "Открыть дневник →"
+  "journal.home.start": "Начать писать",
+  "journal.home.keep": "Писать дальше",
+  "journal.home.today": "Сегодняшняя страница"
 }

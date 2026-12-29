@@ -54,8 +54,7 @@ The composition root is `platform/infra/main.cpp`: it builds every collaborator,
 `windmill_server` alone.
 
 `db/schema.sql` builds the whole database, in order and idempotent (`create … if not exists`); the deploy re-applies it every
-time, and it drops none of the old products' tables. `db/old_products.sql` holds the tables the products left behind, frozen, for the tools that copy
-their data, and `db/drop_old_products.sql` drops them, by hand (RUNNING.md, The old products' tables).
+time.
 
 ## Build and test
 

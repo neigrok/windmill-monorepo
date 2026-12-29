@@ -1,6 +1,7 @@
 // §2.5 of the wave-8 architecture: every way to edit a step has its Board home.
 
 import assert from 'node:assert/strict';
+import { openPicker } from './browserFixture.js';
 import { chooseInHead, hostTest, landed, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 import { COMPOSER, LABELS, PICKER } from '../../../src/products/roadmap/copy.js';
 
@@ -82,7 +83,7 @@ for (const width of everyWidth) {
       if (width >= 744 && width < 760) await chooseInHead(page, LABELS.newStep);
       else await page.getByRole('button', { name: LABELS.newStep, exact: true }).first().click();
       await page.getByRole('textbox', { name: COMPOSER.name, exact: true }).fill('Reef the sail');
-      await page.locator('.st-board-draft-needs').click();
+      await openPicker(page);
       await page.getByRole('checkbox', { name: /^Read the wind/ }).click();
       await page.getByRole('button', { name: PICKER.apply, exact: true }).click();
       await page.getByRole('button', { name: COMPOSER.create, exact: true }).click();

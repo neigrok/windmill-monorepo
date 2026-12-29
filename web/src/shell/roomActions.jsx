@@ -5,12 +5,14 @@ import { t } from './i18n/app/index.js';
 import './roomActions.css';
 
 // The active room's verbs in the head it sits under, through one lease at a time as roomStatus.js publishes its status.
-// An action is `{ id, label, icon, labelled, overflow, keys, popup, expanded, onSelect }`: `label` is the room's own
+// An action is `{ id, label, icon, labelled, overflow, keys, popup, expanded, detail, page, onSelect }`: `label` is the room's own
 // translated words, `icon` a component the head draws at 16px, and the one `labelled` action shows its words beside its
 // icon. An `overflow` action is a row of the head's own ⋯, drawn last, nearest the seat. `keys` is its shortcut as
 // `aria-keyshortcuts` writes it, marked on its row, or named in an icon's tooltip. `popup` ('dialog' or 'menu') says what
 // it opens and `expanded` whether what it opened stands open: an icon says both and is pressed while it does, and a ⋯ is
-// pressed while a row it holds stands open. `onSelect` is handed the control that chose it, so a room can hang a popover
+// pressed while a row it holds stands open. A ⋯ row says its `detail` under its words, and one with a `page`, rows of
+// `{ id, label, icon, checked, startsGroup }`, opens those in the list's place, whose choice its `onSelect` is handed as
+// the second argument. `onSelect` is handed the control that chose it, so a room can hang a popover
 // from it; from a menu row, which is gone as it runs, it is handed none. A room may hear its ⋯ open (`onOverflow`, beside
 // the actions it publishes). The head knows nothing of any room.
 let current = null;
@@ -27,8 +29,11 @@ export function subscribeRoomActions(listener) {
   return () => listeners.delete(listener);
 }
 
+const samePage = (a, b) => a === b || (Boolean(a && b) && a.length === b.length && a.every((row, index) => ['id', 'label', 'icon', 'checked', 'startsGroup']
+  .every((field) => row[field] === b[index][field])));
 const sameAction = (a, b) => a.id === b.id && a.label === b.label && a.icon === b.icon && a.labelled === b.labelled
-  && a.overflow === b.overflow && a.keys === b.keys && a.popup === b.popup && a.expanded === b.expanded && a.onSelect === b.onSelect;
+  && a.overflow === b.overflow && a.keys === b.keys && a.popup === b.popup && a.expanded === b.expanded && a.detail === b.detail
+  && samePage(a.page, b.page) && a.onSelect === b.onSelect;
 
 export function registerRoomActions() {
   const lease = {};
@@ -92,7 +97,10 @@ export function RoomActions({ actions }) {
   const overflow = actions.filter((action) => action.overflow);
   const glyph = (ActionIcon) => <ActionIcon size={16} aria-hidden="true" />;
   const heard = () => overflowHeard?.();
-  const row = ({ id, label, icon, onSelect }) => ({ id, label, icon: glyph(icon), run: () => onSelect(null) });
+  const row = ({ id, label, icon, detail, page, onSelect }) => ({
+    id, label, icon: glyph(icon), detail, run: () => onSelect(null),
+    page: page?.map((choice) => ({ ...choice, icon: glyph(choice.icon), run: () => onSelect(null, choice.id) })),
+  });
   // A ⋯ is pressed while a row it holds stands open, and says nothing of it where none of its rows can.
   const openerOf = (held) => ({ open, ...wiring }) => (
     <Tooltip label={more} side="bottom" disabled={open}>

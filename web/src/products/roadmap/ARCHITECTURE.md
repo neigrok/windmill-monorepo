@@ -11,7 +11,7 @@ point for the component showcase.
 | Area | Responsibility |
 |---|---|
 | `SkillTreeView.jsx` | The room's composition: it wires the hooks in `room/` and mounts every surface below |
-| `i18n/`, `copy.js`, `resume.js`, `reportFailure.js` | The catalogs every visible string reads from; the words and count sentences several surfaces read; the newest roadmap as the home card and the landing offer it back, and the person's roadmaps it is read from; the static-name Sentry report |
+| `i18n/`, `copy.js`, `reportFailure.js` | The catalogs every visible string reads from; the words and count sentences several surfaces read; the static-name Sentry report |
 | `registry.js`, `rails.js` | Roadmap's registry, and its rails: that registry, the store `wm-sync/roadmap`, the address `/roadmap` its replica syncs under, and the key `/v1/me` names its replica by |
 | `accountAnswers.js` | Roadmap's part in a sign-in, a sign-out and an account closure: the words its question asks, what it counts, and what the browser forgets |
 | `OpeningMarks.jsx` | The marks of a step that opens a tree, its subtree or the tree its pointer names: one glyph and one bar for the Board, the step, the Graph's chrome and a node's centre |
@@ -19,6 +19,7 @@ point for the component showcase.
 | `room/` | What the room holds: the load and its reading of a roadmap on the device's copy, with a roadmap's birth there, and where the tree sits, the view, progress, the scene, the open step, the tree a step opens and the way back, the row's reads and the verbs it publishes in the Shell's head, the band, who holds the roadmap and the lines that tell its owner a change of theirs landed |
 | `model/` | Graph validation, trunk selection, unlock rules, what a step's tree has come to and where a tree sits among the trees, what attaching one sets aside, the owner's marks as the progress route answers them (`ProgressMarks.js`), legend, workspace and spatial queries, and the domain's read of what a delete or a Reset would do (`effects.js`). Independent of React and WebGL |
 | `identity/` | The row above both views: title, roadmap sheet and switcher, progress, view switch, Find and the slot Display stands in |
+| `folders/` | The person's folders of roadmaps: the page's folder sections, their ⋯, name, guide and delete question, the one picker a roadmap moves by, what each act says and tells (`FolderActs.js`), and what this browser keeps of a fold |
 | `display/`, `RoomMenu.jsx` | Display ⌄, how the room shows its roadmap: the Board's Sort and Filter by kind with its chips, the Graph's highlight, legend and minimap, and the phone dock's Display sheet; the room's menus that Display and Focus ⌄ open |
 | `guide/` | The tree's guide: its draft and bound, who sees it and where a save goes, the guides of the holder's trees above it, its entry on the tree (in an owner's title menu from 744px, in the owner’s Roadmap sheet on phones, beside a visitor's title from 744px, below the head for phone readers) and the note it opens |
 | `board/` | Query and columns, regroup, held actions, the shared toast, card gestures and selection |
@@ -36,8 +37,8 @@ point for the component showcase.
 | `marketing/` | Product landing, metadata and self-playing scenes |
 
 Every string a person sees is a `roadmap.*` message: in `i18n/entry/en.json` when a file the brand root loads shows
-it (the route table, the landing head, the brand root's picture and `resume.js`, which the
-home card and the landing share), in `i18n/app/en.json` when the home card shows it, in `i18n/settings/en.json`
+it (the route table, the landing head and the brand root's picture) or when Home's row and the room share it, in
+`i18n/app/en.json` when only Home's row shows it, in `i18n/settings/en.json`
 when a settings section or a module it imports shows it, in `i18n/landing/en.json` when the landing page shows it,
 and in `i18n/en.json` otherwise. A surface's own copy is a `t()` call at
 its site; a word or a count sentence several surfaces read is a `copy.js` export. A count, a date or a clock is spelled
@@ -223,14 +224,16 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
   the snapshot's `pending`), the domain's `RoadmapAccount` reads them, and the open roadmap comes out as the room's tree data: present steps in authored order, each following what `FollowGraph` reads it follows through
   absent steps (D-5), a step's `opening` from the account's `openingsOf`, the kinds that own their hue (`LegendRead`),
   its name and `TreePlace` from where the account locates it, the owner's marks with the dates `RoadmapAccount.progress`
-  reads, the owner's workspace from the overlay, the guides above from `RoadmapAccount.guides` (`useRoomGuide` asks the
-  server nothing), and the switcher's and the sheet's list in the order of `RoadmapAccount.list`. A reader's roadmap is
+  reads, the owner's workspace from the overlay, the guides above from `RoadmapAccount.guides`, the roadmaps' alone
+  (`useRoomGuide` asks the server nothing), and the switcher's and the sheet's list in the order of `RoadmapAccount.list`;
+  `groupedList` gives the same rows in the person's folders and those in none, and `ReplicaRoadmap.filed` the folders an
+  owner's open root can move between and the one it is in. A reader's roadmap is
   read without its overlay: the room shows a reader the owner's marks. It decides nothing: a rule it would need belongs
   in `domain/`.
 - **Following.** Each publication of an observed scope is read once it has reached every observation; a roadmap whose
   records did not change answers the reading it answered before. A changed one stands through the room's `onTreeChanged`;
-  the owner's marks go to `RoomProgress.adoptRemote`, as another device's do, and the workspace and guides are seated
-  again. A roadmap that stops standing while the room is open keeps its last picture; the next load says it is not there.
+  the owner's marks go to `RoomProgress.adoptRemote`, as another device's do, with the marks still being written laid
+  over them, and the workspace and guides are seated again. A roadmap that stops standing while the room is open keeps its last picture; the next load says it is not there.
   The room's activity feed is the server's (`GET /v1/trees/{id}/activity`), asked only where the server holds the
   roadmap as the room opens (`served`): a reader's, or one of the account's whose row in the list it has received, whose
   failed read reports once a visit (`roadmap-activity-load`). A roadmap the server has not received, the browser's own
@@ -333,15 +336,13 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
   device can say what each roadmap is. Where the copy does not open within `FIRST_COPY_MS` the reading tells why
   (`roadmap_load`) and the door waits, going once the copy opens, however late; where the copy cannot open at all it
   cannot say which, so it stays.
-- **The person's roadmaps outside the room.** The home card and the landing offer the newest of the person's roadmaps
-  back through `useYourRoadmaps` (`resume.js`), which reads the copy's list (`ReplicaReading.followRoadmaps`, a reading
-  of no roadmap) once the device can say what each roadmap is, and again as it changes: the account's signed in and the
-  browser's own signed out. It loads the reading with its first use, so neither surface carries the room's modules; the
-  landing's cache of the list
-  still stands for the first paint of a person signed in. A list the copy has not read is unread, not empty: the home
-  card and the landing keep what they held, so the cache stands and nothing overwrites it, and the landing's chrome
-  waits on the copy, signed out too, until the copy lists the roadmaps, does not open within
-  `FIRST_COPY_MS`, or cannot open at all; a copy that opens after its bound is listed then. The demo's coach reads the
+- **What to do next, outside the room.** Home's row (`HomeRow.jsx`) names the first step in Up next, in the Board's
+  order, on the person's own roadmap that changed last: the domain's answer (`RoadmapAccount.nextUp`), read through
+  `ReplicaReading.nextUp` once the device can say what each roadmap is and again as it changes, the account's signed in
+  and the browser's own signed out. With every step done it says how many, on a roadmap nobody has written it names the
+  roadmap, and with none it goes to the quests; a roadmap the person only reads is never named. The row loads the reading
+  with its first use, so Home carries none of the room's modules. It holds its place until the copy answers; a copy that
+  cannot is unread, not empty, and the row says so with Retry, which pulls and reads again. The demo's coach reads the
   copy's list to know whether a person signed in owns a roadmap. Each row carries the hue most of its roadmap's steps
   wear as `dominantKind` (the domain's `listing`), none while the device has not read it.
   The rows run newest first by the server's last receipt of each roadmap or, of one the server has received nothing of,
@@ -356,6 +357,12 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
     the domain's workspace actions and the note through a draft of it, opened on the note its field opened on and saved
     in place. Each such act is
     released at once, so the engine keeps no Undo of it.
+  - *Folders:* `session.folders` (`room/ReplicaFolders.js`) writes the person's folders from any surface that lists their
+    roadmaps, out of the Undo stack. Making, changing and filing answer the surface what the act answered or the domain's
+    refusal, which the surface says beside its field; a delete and an ungroup are held nine seconds, and `restore` within
+    the hold takes one back whole. `followRoadmaps` settles twins, the folders two devices made under one name, once the
+    device has read the whole list and again as it changes: silently, one settle at a time, and none after one the store
+    or the domain did not take.
   - *Gestures:* `dispatch(gesture)`, each one or more of the domain's acts. They are decided first over what
     the replica holds (`ReplicaSession.decide`, the kit runner's `decideAct` and gone check, each act on its own, before
     anything is written): a gesture the domain refuses is null, so the room shows that gesture's failure, and its refusal
@@ -449,7 +456,7 @@ the person's own marks to what the ledger holds, and a load in that state leaves
 
 | Surface | What it shows of the tree |
 |---|---|
-| Card | A pill between the reason and the excerpt: done of total with a bar, *No steps*, *Loops back* or *Not found*, led by the tree's title where it differs from the step's. A press on it goes in. On phones an Up next card's swipe reveals Open in place of Complete |
+| Up next card | A pill between the reason and the excerpt: done of total with a bar, *No steps*, *Loops back* or *Not found*, led by the tree's title where it differs from the step's. A press on it goes in. The kind's dot stands where the ring would, and on phones the swipe reveals Open in place of Complete. A Locked or Done row shows nothing of the tree |
 | C on a card | Completes nothing: a toast says what completes the step, with Open tree where the tree can be gone into. A tree that is not found has the toast without the action, and an `unread` one has no toast |
 | Step page | The meta line's count says how far the tree is (or that it loops back, or that nothing is at the other end); the step's verb is Open tree, ink while going in is the next thing to do, and no Complete or Reset |
 | Graph node | The tree's mark at its centre (a loop's, or an alert where nothing is found) and done of total on the sub-task arc |
@@ -648,13 +655,15 @@ save through the room's session (`setGuide`). A save answers null once the sessi
 did not: `refused` for text the guide does not admit (`InadmissibleGuide`), or `device` for a
 session that could not take it.
 
-Guides add downward: an agent working a tree is given the guides of its owner's trees above it, farthest first, and
-then the tree's own, and the note shows its holder the same stack. They come with the roadmap from the device's copy
-(`RoadmapAccount.guides`), and `useRoomGuide` hands them on as `above`, each `{ treeId, title, text }` (`guidesAbove` in
-`guide/GuidesAbove.js`): the stack without the tree's own entry, since the room holds that guide and a save shows at once.
+Guides add downward: an agent working a tree is given the guide of the folder its root is filed in, then those of its
+owner's trees above it, farthest first, and then the tree's own, and the note shows its holder the same stack. They come with the roadmap from the device's copy
+(`RoadmapAccount.guides`), and `useRoomGuide` hands them on as `above`, each `{ treeId, title, text }`, a folder's naming
+its `folder` in the tree's place (`guidesAbove` in `guide/GuidesAbove.js`): the stack without the tree's own entry, since the room holds that guide and a save shows at once.
 Anyone but the holder is shown nothing from above. A tree answered twice stands once, where it stood farthest, a guide a fork brought with it stands
 among the others, and a tree with no title takes *Untitled roadmap*. The open event says what the entry knew at the
-press: `none` or `some`.
+press: `none` or `some`, and whether a folder's guide was among them. A folder's block wears the folder glyph and *Windmill ·
+folder*, counts in *+N above*, and its name leads to the folder on the page of roadmaps, where its ⋯ edits it: one note,
+`GuideNote`, writes a tree's guide and a folder's (`FolderGuide`).
 
 The guide is a note on the tree, and `GuideEntry` is its door, which `door` names, on Board and Graph alike. From 744px
 an owner's is `menu`: the last row of the title menu, after a hairline (`TreeSwitcher`'s `guide`), a 16px book beside
@@ -769,14 +778,51 @@ and every roadmap of theirs that is alive, as a step that opens the tree may sta
 **A held deletion on the device's copy.** The confirmed delete is the domain's
 `DeleteRoadmap` (`ReplicaSession.deleteRoadmap`), held nine seconds and permanent once the hold ends (R-7): the roadmap
 and its branch leave every list at once, and no request is made. The deletion answers itself as a `HeldDeletion`
-(`identity/HeldDeletion.js`). A row that is not the open roadmap leaves the menu. The open roadmap's lands the person on
-their roadmaps (`#/app/roadmaps`, `identity/YourRoadmaps.jsx`, flow 51), the deletion in that history entry: the page
+(`identity/heldActs.js`). A row that is not the open roadmap leaves the menu. The open roadmap's lands the person on
+their roadmaps (`#/app/roadmaps`, `identity/YourRoadmaps.jsx`, flow 51), the deletion kept in `heldActs`: the page
 lists the person's roots as the replica keeps them (`ReplicaReading.followRoadmaps`, once the device can say what each
 is, however late its copy opens; the title alone until then), one row each leading into it (a chevron from 744px), and while the
-hold stands says *Roadmap deleted* with Undo in the room's toast, for what is left of the hold, with no countdown, its
-280 ms fade and a polite word that moves no focus. Undo is the engine's `cancelHeld` (`undeleteRoadmap`), true only
+hold stands says *Roadmap deleted* with Undo in the room's toast, with no countdown, its 280 ms fade and a polite word
+that moves no focus. Undo is the engine's `cancelHeld` (`undeleteRoadmap`), true only
 while every entry of the deletion is still held; it returns the person to the roadmap, whose room says *Deletion undone*
-once its view stands. A page reached after the hold, or reloaded, offers no Undo.
+once its view stands.
+
+**The Undo of a held act.** A roadmap's deletion and a folder's Delete and Ungroup are offered one way (`useHeldUndo`). The
+engine alone says which stand: `ReplicaReading.undoOffers` reads the act ids its observation of the person's list still
+holds, and the toast stands exactly while its act is among them, on no timer of its own. The engine ends a hold after nine
+seconds, and sooner as the last tab goes out of sight or the first one starts, so a page hidden or loaded again offers
+nothing it could not take back. Of several held at once the newest shows, and the one before it once that one is undone or
+permanent; every other toast of the page waits (`waits`) until none is held. An Undo that comes too late says the act is
+permanent. `heldActs` keeps them for this document alone, across the rooms it opens and never in the history, so no
+folder's name stays there, and a sign-out forgets them.
+
+**Folders.** Your roadmaps groups the person's roots by folder (Figma F.01–F.07): folders by name, roadmaps in each in the
+list's order, then those in none under *No folder*, a label that stands only beside a folder. `RoadmapFolders` draws
+`ReplicaReading.groupedList`; a head folds its rows, which this browser keeps (`FoldedFolders`, forgotten with the room's
+copy). A folder has a name and a guide: New folder asks the name alone, a name another folder holds is refused as it is typed
+(`Folders.takenBy`), Rename stands in the head's place from 744px and in a sheet on a phone, and the guide is reached from the ⋯.
+Ungroup and Delete are held nine seconds by the domain, and their Undo outlives leaving the page and coming back within the
+hold; an empty folder goes with no question, and a full one's question names its roadmaps and the steps elsewhere that go
+with them. The question is one value (`FolderActs.question`), so its Delete takes the roadmaps it names and no other: one that
+another device moves in meanwhile stays, in no folder, and an empty folder takes none. What stands open for a folder follows it (`useOpenedFolder`): to the folder a twin is read as; a guide whose
+folder goes keeps its draft to copy; the question is asked again where the folder holds other roadmaps now, and closes where
+it is gone or empty. `AdaptiveDialog` draws the question and the name form, a dialog from 744px and a sheet on a phone, and
+owns their focus. `useLanding` brings what an act changed into view, marks it and rests the
+focus on it.
+
+A roadmap moves by one picker, `moveSections`: a row's Move to folder, a page of the head's ⋯ from 744px and a phone's
+Folder row in the Roadmap sheet, which closes for it. The picker's New folder makes the folder and files the roadmap in one
+save. Only an open root of the person's has it (`RoomFolders.jsx`). `FolderActs` is where every surface's act is written, told
+as `roadmap_folder` and said in the toast, with the Undo a move, an ungroup and a delete have; the Undo of a roadmap filed in a new folder
+moves it back and keeps the folder. The title menu and the Roadmap sheet list the same groups, the open roadmap's first
+(`roadmapGroups`), and a search lists them flat in the list's own order, each row saying its folder.
+
+From 744px a row is also carried to a folder by the pointer, on the page and in the title menu (`useFolderDrag`, the browser's
+own drag): a list names each folder's group `data-folder`, the one under the pointer is washed and takes the drop, a folded
+one too, and *No folder* stands for as long as a filed roadmap is carried where the list had none. A phone keeps the picker,
+which is also the way with a keyboard. The title menu's New folder becomes the name's field where it stands
+(`FolderNameField`), and the menu lists the folders with no roadmap in them; what it reads and does is the room's `shelf`
+(`useRoomFolders`).
 
 **Export** builds one Markdown file through `buildRoadmapExport` in `exportArchive.js`, in the plan grammar's second
 edition (`<!-- windmill:roadmap 2 -->`, `packages/api-contract/roadmap/plan/README.md`): its title is metadata, its guide a
@@ -846,6 +892,18 @@ as the others scroll, Done first; Show swaps which one, a rail offers Show only 
 pane the one scroll (`PhoneSegments.jsx`). Shown with a step selected, the Board opens that step's column (its tab, past the Done
 fold, or out of the rail) and scrolls its card into view.
 
+Up next is the wider column where all three stand and the only one of cards; Locked and Done are lists of rows
+(`StepCard.jsx` draws both). A step is one `<li>` holding its own button and, on an Up next card, the ring beside it that
+completes the step (`BoardActs.complete`, door `ring`): the same act, regroup and toast as C and the swipe. The ring
+stands only where a press on it completes; for a reader, a step that opens a tree, a selection and a Preview the kind's
+dot takes its place. A row's state and what it needs are in its button's name, unseen.
+
+The step a pointer or the keyboard stands on lights the steps around it from 744px (`lighting.js`): `Board.around` names
+its unfinished prerequisites and its direct dependents, and `Lighting` holds the lights outside React's tree, so each card
+reads only its own and a move from step to step draws again only the cards whose light changed. The words stand over the
+row out of the flow, so nothing moves. The latest of pointer and keyboard wins; a touch lights nothing, nor does a card
+a scroll brings under a still pointer, and a step that leaves its column goes dark.
+
 Each column renders only the cards within a view's height of the scroller's view on either side, never less than
 600px, so a fast notch of the wheel lands among cards already drawn (`ColumnCards.jsx`), estimating
 an unmeasured card's height from its text and the column's width, measuring each card as it renders and
@@ -864,8 +922,8 @@ completions and Show all (`Board.shownCards`).
 
 ### Keyboard traversal
 
-The columns are one tab stop with roving focus (`traversal.js`). A stop is a card, Show all or a
-rail's Show. Tab enters on the stop last focused while it still stands, else the stop a column last held (Up
+The columns are entered at one stop with roving focus (`traversal.js`). A stop is a step, Show all or a
+rail's Show; an Up next step's stop is its card and then its ring, where every key acts as it does on the card. Tab enters on the stop last focused while it still stands, else the stop a column last held (Up
 next's before the others'), else the first Up next card, else the first stop of any column. Up and Down move
 within a column, Home and End to its ends, and Left and Right to the neighbouring column's stop at the nearest
 height, skipping an empty column; a rail offers only its Show. Enter is the stop's own button, so a card opens
@@ -877,8 +935,8 @@ column folding to the rail) hands focus to the stop already in the scroller's vi
 own column while that stands, else in Up next, else in any column (`stopInView`); with none in view it rests on
 the phone's column tab, else on the columns' scroller, never on a stop out of view, so a key such as C then has no
 card to act on. C completes the card into Done
-and leaves focus in Up next on the card that takes its place; a refused action moves no focus. A swiped card
-hands focus the same way once it reaches Done. After Try again focus rests on the skeleton until the roadmap
+and leaves focus in Up next on the card that takes its place; a refused action moves no focus. A card completed by its
+ring or its swipe hands focus the same way once it reaches Done. After Try again focus rests on the skeleton until the roadmap
 loads. `boardFocusTarget` owns fallback targets on the displayed Board, never a card out of view: the card asked
 for while it is in view, the roving stop while it is, else the stop in view nearest where the card asked for or
 let go of stood, else the phone's column tab or the columns' scroller, excluding covered, hidden and leaving
@@ -909,8 +967,9 @@ delays only a new toast's entry: a visible toast and its Undo stay available dur
 `gestures.js` owns the phone card's reveal-only swipe. Only Up next cards offer it, and a card that opens a tree
 reveals Open in the same slot. The card preserves
 vertical scrolling, leaves the OS edge alone, claims a horizontal drag after 10px within 30 degrees, tracks to
-96px and resists beyond it. Release settles open or closed and never completes. A real Complete button follows
-the card in DOM order; Tab reveals it, and Escape or leaving focus closes it. Crossing the threshold offers
+96px and resists beyond it. Release settles open or closed and never completes. The ring moves with its card. Complete
+repeats the ring, so while the swipe is closed it is out of the tab order and unheard; Open, which nothing repeats, is
+revealed by Tab. Escape or leaving focus closes the swipe. Crossing the threshold offers
 one 8ms haptic where supported.
 
 On an active owner phone Board, a 500ms touch hold within 10px starts pane-scoped selection. Board and Graph
@@ -1053,7 +1112,7 @@ release that fails as its toast is replaced or left emits the event and says not
 
 ### States
 
-`BoardStates.jsx` draws them. While the roadmap loads, still skeleton cards hold the columns under the identity row
+`BoardStates.jsx` draws them. While the roadmap loads, still skeletons, cards in Up next and rows beside it, hold the columns under the identity row
 and band, with no counts, no spinner and no motion. A failed load says *Couldn't load this roadmap* with Try again, which
 reruns the load. An owner's empty roadmap shows *Your first step* and New step on every band. An empty reader
 roadmap without WebGL2 keeps its identity and zero-step count without the owner title, body or New step offer.
@@ -1064,7 +1123,8 @@ the title alone.
 ## Creating and editing steps
 
 New step in the head, on the phone band, in the empty state or in the complete state opens the creation-only `StepComposer`.
-`StepDraft` owns its validation, dirty comparison and stable identity; where it lands is the domain's (`EffectsRead.lands`, read by `StepDraft.placement`). The picker changes draft
+It shows the name, the description and the line that says where the step lands; the kind and the prerequisites open behind that line, whose
+glyph and words read them back closed. `StepDraft` owns its validation, dirty comparison and stable identity; where it lands is the domain's (`EffectsRead.lands`, read by `StepDraft.placement`, which counts the steps to go as a Locked step does). The picker changes draft
 prerequisites until Create; a view change or owner loss removes this composer. The host dispatches one
 `CreateNode` with all prerequisite edges stamped together. Failure retains the exact request for Retry. A
 successful create reveals the step in its derived column, clears only hiding query dimensions and offers targeted
@@ -1090,10 +1150,10 @@ invalidates the slot. Stale clipboard, return and focus callbacks cannot affect 
 The composer sits inside its error boundary and portals to `document.body`, covering the viewport
 independently of the shell's containing blocks. In a window of 1440px and wider the picker is anchored beside the form;
 below that it replaces the form, as a page in the 600px dialog from 744px and a full-screen page on phones.
-`StepComposer` owns picker selection and query, so resizing keeps them. With zero candidates the Prerequisites
-row stays focusable but cannot open the picker. The draft starts in Sky; Graph roots start in the first legend
+`StepComposer` owns picker selection and query, so resizing keeps them. With zero candidates Add
+stays focusable but cannot open the picker. The draft starts in Sky; Graph roots start in the first legend
 kind. `composerFocus.js` owns shared layer focus, viewport hooks and `coverBeneath`. The shared `KindChoice`
-lives in `BoardControls.jsx`, and every surface fills it from `kindChoices` in `model/Legend.js` (the domain's `LegendRead.choices`), so the composer, the
+lives in `BoardControls.jsx`, and every surface fills it from `kindChoices` in `model/Legend.js` (the domain's `LegendRead.choices`), as New step fills its list, so the composer, the
 bulk bars, the Graph's dock and its tablet panel show one order and a choice never reorders the row. The dock and the
 tablet panel use it with `follow={false}`: arrow keys only move focus, a press saves at once and the kind in force writes
 nothing. The dock previews a hovered kind on the node and adds Manage kinds beside the heading, which turns the legend on.
@@ -1290,7 +1350,7 @@ and takes no pick, edit, long press or activation. What the room hands the scene
 (`setModel`) ends a preview.
 
 `BoardView` takes `preview`, each marked step's mark, with `preview.board`'s tree and done steps. A step the proposal
-adds is a dashed ghost card in its column, last in it; one it removes is struck where it stood; one it changes, or whose
+adds is a dashed ghost in its column, last in it; one it removes is struck where it stood; one it changes, or whose
 links change, wears a dot; each says its mark under its title. While `preview` stands every card is `aria-disabled` and
 no card opens, completes, deletes or starts a selection.
 

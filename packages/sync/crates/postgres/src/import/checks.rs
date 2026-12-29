@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use sync_core::clock::EpochMs;
 use sync_core::declarations::fields::FieldDecl;
@@ -7,9 +7,7 @@ use sync_core::declarations::registry::Registry;
 use sync_core::digest::{AccountMark, RowHash};
 use sync_core::id::{AccountId, ScopeKey, ScopePlace, TypeId};
 use sync_core::limits::TOOL_FINDINGS;
-use sync_server::ports::store::{
-    Account, AccountState, Revision, RowWrite, ScopeHead, ScopeState, Stored,
-};
+use sync_server::ports::store::{Account, Revision, RowWrite, ScopeHead, ScopeState, Stored};
 
 use crate::import::errors::{ImportFault, ImportRefusal, ImportRule};
 use crate::import::form::{
@@ -31,7 +29,7 @@ pub enum ImportWrite {
 // Every import rule over its lines, read once in order; a rule across lines faults the line that could not be read.
 pub struct ImportChecks<'r> {
     registry: &'r Registry,
-    closed: BTreeMap<AccountMark, AccountState>,
+    erased: BTreeSet<AccountMark>,
     record_rules: RecordRules<'r>,
     parent_types: HashSet<TypeId>,
     faults: Vec<ImportFault>,
@@ -46,15 +44,11 @@ pub struct ImportChecks<'r> {
 }
 
 impl<'r> ImportChecks<'r> {
-    pub fn new(
-        registry: &'r Registry,
-        now: EpochMs,
-        closed: BTreeMap<AccountMark, AccountState>,
-    ) -> Self {
+    pub fn new(registry: &'r Registry, now: EpochMs, erased: BTreeSet<AccountMark>) -> Self {
         let parents = registry.types().iter().filter_map(|declared| declared.parent());
         Self {
             registry,
-            closed,
+            erased,
             record_rules: RecordRules::new(registry, now),
             parent_types: parents.filter_map(FieldDecl::target).collect(),
             faults: Vec::new(),
@@ -148,14 +142,8 @@ impl<'r> ImportChecks<'r> {
             let after = last.as_str().into();
             self.refuse(None, ImportRule::OutOfOrder { after });
         }
-        match self.closed.get(&AccountMark::new(account.id())) {
-            Some(AccountState::Erased) => {
-                self.refuse(None, ImportRule::Erased(account.id().clone()))
-            }
-            Some(AccountState::Fenced) => {
-                self.refuse(None, ImportRule::Fenced(account.id().clone()))
-            }
-            Some(AccountState::Open) | None => {}
+        if self.erased.contains(&AccountMark::new(account.id())) {
+            self.refuse(None, ImportRule::Erased(account.id().clone()));
         }
 
         self.accounts.insert(account.id().clone());
@@ -408,15 +396,15 @@ mod tests {
 
     // The faults of an import read at 10,000 ms, each as an operator reads it.
     fn faults(input: &str) -> Vec<String> {
-        faults_beside(input, BTreeMap::new())
+        faults_beside(input, BTreeSet::new())
     }
 
-    // The faults of an import into a store that closed the accounts of these marks.
-    fn faults_beside(input: &str, closed: BTreeMap<AccountMark, AccountState>) -> Vec<String> {
+    // The faults of an import into a store that erased the accounts of these marks.
+    fn faults_beside(input: &str, erased: BTreeSet<AccountMark>) -> Vec<String> {
         let registry = probe();
         let mut input = BufReader::new(input.as_bytes());
         let mut lines = ImportLines::new(&mut input);
-        let mut checks = ImportChecks::new(&registry, EpochMs::new(10_000).unwrap(), closed);
+        let mut checks = ImportChecks::new(&registry, EpochMs::new(10_000).unwrap(), erased);
         while let Some(line) = lines.read().unwrap() {
             checks.read(&line);
         }
@@ -440,22 +428,15 @@ mod tests {
         );
     }
 
-    // The import is refused at the erased or fenced account's line, whatever else the account holds.
+    // The import is refused at the erased account's line, whatever else the account holds.
     #[test]
-    fn an_account_the_store_erased_or_fenced_is_refused_where_it_stands() {
+    fn an_account_the_store_erased_is_refused_where_it_stands() {
         let john = AccountId::new("John Doe").unwrap();
-        let erased = BTreeMap::from([(AccountMark::new(&john), AccountState::Erased)]);
-        let fenced = BTreeMap::from([(AccountMark::new(&john), AccountState::Fenced)]);
-
-        let refused =
-            [erased, fenced].map(|closed| faults_beside(&hashed(&summed(&whole_import())), closed));
+        let erased = BTreeSet::from([AccountMark::new(&john)]);
 
         assert_eq!(
-            refused,
-            [
-                ["line 2: account John Doe is erased in this store"],
-                ["line 2: account John Doe is fenced in this store"]
-            ]
+            faults_beside(&hashed(&summed(&whole_import())), erased),
+            ["line 2: account John Doe is erased in this store"]
         );
     }
 
@@ -1382,7 +1363,7 @@ mod tests {
     fn the_first_hundred_faults_are_told_and_the_line_it_stopped_at() {
         let registry = probe();
         let mut checks =
-            ImportChecks::new(&registry, EpochMs::new(10_000).unwrap(), BTreeMap::new());
+            ImportChecks::new(&registry, EpochMs::new(10_000).unwrap(), BTreeSet::new());
         // The hundredth line breaks two rules: a product's scope is dead, and its clock past now.
         let dead_product = changed(
             "acct:John Doe/probe",

@@ -142,7 +142,10 @@ struct MovementForm: View {
         .navigationTitle(title)
         .sheetCommit(draft.adding ? "Add" : "Save", identifier: "gym-movement-editor-commit", dismissalIdentifier: "gym-movement-editor-cancel",
                      disabled: gym.accountTransition || draft.problem != nil, style: .word, dismiss: cancel, commit: commit)
-        .reachBand { GymTransient(gym: gym, message: refusal, errorIdentifier: "gym-movement-editor-refusal") }
+        // Its loads draw no well: the least height of their row stands for one.
+        .reachBand(keepsTypingInSight: RoomSpace.minimumTarget) {
+          GymTransient(gym: gym, message: refusal, errorIdentifier: "gym-movement-editor-refusal")
+        }
     }.modifier(GymPage()).presentationDetents([.large])
       .interactiveDismissDisabled(draft.isDirty).holdsWords(draft.isDirty, discard: discard)
       .confirmationDialog("Discard movement changes?", isPresented: $discardChanges, titleVisibility: .visible) {

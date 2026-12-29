@@ -249,12 +249,14 @@ struct WorkoutLive: View {
         }
       }
       .padding(.bottom, rackHeight)
+      // The page is as tall as it is offered. Its own height would hold the screen at the most the rack ever took: the rack
+      // would be offered that height, and take it.
+      .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
       .ignoresSafeArea(.keyboard)
       .modifier(GymPage())
       VStack(spacing: 0) {
         GymTransient(gym: gym, message: workout.message, dismiss: { workout.message = nil }, noticeMessage: gym.workoutNotice,
                      retry: { gym.workout.retryRead() }, errorIdentifier: "workout-refusal")
-          .modifier(BoundedBand())
         if workout.selected != nil {
           WorkoutRack(workout: workout, loadFocused: loadFocused, editReps: { present(.wheel) })
             .padding(RoomSpace.inset)

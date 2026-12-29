@@ -171,7 +171,7 @@ pub struct ReadPages<'a> {
 
 impl<'a> ReadPages<'a> {
     pub const MAX_BYTES: usize = 16_384;
-    const NAMES: [&'static str; 2] = ["id", "treeId"];
+    const NAMES: [&'static str; 3] = ["id", "treeId", "folderId"];
     // Past so many cuts of one object the pager is at fault, and not the object.
     const MAX_CUTS: usize = 8;
 

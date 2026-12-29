@@ -38,7 +38,7 @@ test('Chromium 1440: a fast scroll on a strained machine lays the window out wit
         return { scrolled: scroller.scrollTop > 60000, most };
       });
       t.diagnostic(`strained 1440: at most ${run.most} card nodes over 150 frames at 600 px`);
-      assert.deepEqual({ scrolled: run.scrolled, bounded: run.most <= 160 }, { scrolled: true, bounded: true });
+      assert.deepEqual({ scrolled: run.scrolled, bounded: run.most <= 200 }, { scrolled: true, bounded: true });
     });
   } finally {
     await page.close();

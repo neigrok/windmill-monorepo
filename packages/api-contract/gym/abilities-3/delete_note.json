@@ -1,0 +1,76 @@
+[
+  {
+    "case": "a note leaves the page and the others stay as they are",
+    "seat": "bound",
+    "now": 1790000000000,
+    "zone": "UTC",
+    "given": {
+      "records": [
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Blunt.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a1","1789136000000:0:r_aaaaaaaaaaaa"],"title":["How I want to be talked to","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteBBBBBBBBBBB1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":1,"t":"note"},
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Keep the bar path straight 👍 — no q̇ wobble, café first.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a0","1789136000000:0:r_aaaaaaaaaaaa"],"title":["Café q̇ 🏋️‍♀️","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteAAAAAAAAAAA1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":2,"t":"note"}
+      ]
+    },
+    "call": {
+      "input": {"id":"noteBBBBBBBBBBB1"},
+      "name": "delete_note"
+    },
+    "expect": {
+      "result": {
+        "deleted": true,
+        "noteId": "noteBBBBBBBBBBB1"
+      },
+      "sha256": "c1a86ffdae4ed8d99634548c9cd0a5db2f74dbb263506df7eed096be6bad785c",
+      "writes": [
+        {
+          "f": {},
+          "id": "noteBBBBBBBBBBB1",
+          "life": "dead",
+          "t": "note"
+        }
+      ]
+    }
+  },
+  {
+    "case": "a note deleted already is done with",
+    "seat": "bound",
+    "now": 1790000000000,
+    "zone": "UTC",
+    "given": {
+      "records": [
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","id":"noteBBBBBBBBBBB1","life":["dead","1789222400000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":1,"t":"note"},
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Keep the bar path straight 👍 — no q̇ wobble, café first.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a0","1789136000000:0:r_aaaaaaaaaaaa"],"title":["Café q̇ 🏋️‍♀️","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteAAAAAAAAAAA1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":2,"t":"note"}
+      ]
+    },
+    "call": {
+      "input": {"id":"noteBBBBBBBBBBB1"},
+      "name": "delete_note"
+    },
+    "expect": {
+      "result": {
+        "deleted": true,
+        "noteId": "noteBBBBBBBBBBB1"
+      },
+      "sha256": "c1a86ffdae4ed8d99634548c9cd0a5db2f74dbb263506df7eed096be6bad785c",
+      "writes": []
+    }
+  },
+  {
+    "case": "a note the page never held is refused",
+    "seat": "bound",
+    "now": 1790000000000,
+    "zone": "UTC",
+    "given": {
+      "records": [
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Blunt.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a1","1789136000000:0:r_aaaaaaaaaaaa"],"title":["How I want to be talked to","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteBBBBBBBBBBB1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":1,"t":"note"},
+        {"born":"1789136000000:0:r_aaaaaaaaaaaa","f":{"body":["Keep the bar path straight 👍 — no q̇ wobble, café first.","1789136000000:0:r_aaaaaaaaaaaa"],"ord":["a0","1789136000000:0:r_aaaaaaaaaaaa"],"title":["Café q̇ 🏋️‍♀️","1789136000000:0:r_aaaaaaaaaaaa"],"updatedAt":[1789136000000,"1789136000000:0:r_aaaaaaaaaaaa"]},"id":"noteAAAAAAAAAAA1","life":["alive","1789136000000:0:r_aaaaaaaaaaaa"],"rc":1789136000000,"ru":1789136000000,"seq":2,"t":"note"}
+      ]
+    },
+    "call": {
+      "input": {"id":"noteZZZZZZZZZZZ1"},
+      "name": "delete_note"
+    },
+    "expect": {
+      "refused": "refused"
+    }
+  }
+]

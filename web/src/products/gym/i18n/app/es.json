@@ -1,4 +1,5 @@
 {
-  "gym.home.body": "Empieza un entreno aquí o en tu teléfono. Aquí están tus entrenos, tus rutinas y todas las veces que fuiste.",
-  "gym.home.link": "Abrir Gym →"
+  "gym.home.start": "Empezar un entreno",
+  "gym.home.trained": "Última vez: {ago}",
+  "gym.home.continue": "Seguir"
 }

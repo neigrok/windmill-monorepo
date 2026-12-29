@@ -25,8 +25,7 @@ struct PassFixture {
   FakeTokens authTokens;
   OpenSslTokenGenerator tokens;
   FakeClock clock;
-  FakeAccountFootprint footprint;
-  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(accounts, email, authTokens, clock, footprint, "https://windmill.works");
+  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(accounts, email, authTokens, clock, "https://windmill.works");
   FakeEntitlementCopy subscriptions;
   std::shared_ptr<Entitlements> entitlements = std::make_shared<Entitlements>(subscriptions, clock);
   FakeAiInstallationRepository rows;

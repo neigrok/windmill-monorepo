@@ -58,7 +58,7 @@ for (const engine of [chromium, webkit]) {
         await page.keyboard.type('Then ');
         assert.equal(await field(page).inputValue(), GUIDE.replace('A step', 'Then A step'));
         assert.deepEqual(await events(page), [
-          { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' },
+          { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none', folder: 'no' },
           { step: 'edit', via: 'click' },
         ]);
       });
@@ -128,7 +128,7 @@ for (const engine of [chromium, webkit]) {
         assert.equal(await prose(page).textContent(), GUIDE.replace('A step', 'Then A step'));
         assert.equal(await focusedName(page), 'st-guide-prose st-guide-prose--owner');
         assert.deepEqual(await events(page), [
-          { step: 'open', door: 'icon', view: 'graph', role: 'owner', above: 'none' },
+          { step: 'open', door: 'icon', view: 'graph', role: 'owner', above: 'none', folder: 'no' },
           { step: 'edit', via: 'tap' },
           { step: 'save', outcome: 'saved', length: '1-500' },
         ]);
@@ -203,7 +203,7 @@ test('Chromium: the pencil writes from the end, Save waits for a change, and the
       await page.waitForFunction(() => document.activeElement.matches('.st-roadmap-switcher [aria-haspopup="menu"]'));
       assert.equal(await titleMenu(page).getAttribute('aria-expanded'), 'false');
       assert.deepEqual(await events(page), [
-        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' },
+        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none', folder: 'no' },
         { step: 'edit', via: 'pencil' },
         { step: 'save', outcome: 'saved', length: '1-500' },
       ]);
@@ -350,13 +350,13 @@ test('Chromium: an owner with no guide adds one from the title menu, an untouche
       assert.deepEqual(await said(), ['Add guide', 'Add guide']);
       assert.deepEqual(await page.evaluate(() => window.writes), ['Written on the dock.', '']);
       assert.deepEqual(await events(page), [
-        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' },
+        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none', folder: 'no' }, { step: 'edit', via: 'add' },
         { step: 'cancel' },
-        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' },
+        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none', folder: 'no' }, { step: 'edit', via: 'add' },
         { step: 'cancel' },
-        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' },
+        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none', folder: 'no' }, { step: 'edit', via: 'add' },
         { step: 'save', outcome: 'saved', length: '1-500' },
-        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'pencil' },
+        { step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none', folder: 'no' }, { step: 'edit', via: 'pencil' },
         { step: 'save', outcome: 'cleared', length: '0' },
       ]);
     });
@@ -372,7 +372,7 @@ test('Chromium: a reader opens the author\'s note from the Guide icon, a reader 
       await entry.click();
       await reader.getByRole('dialog', { name: 'Author’s note' }).waitFor();
       assert.equal(await prose(reader).textContent(), GUIDE);
-      assert.deepEqual(await events(reader), [{ step: 'open', door: 'icon', view: 'graph', role: 'reader', above: 'none' }]);
+      assert.deepEqual(await events(reader), [{ step: 'open', door: 'icon', view: 'graph', role: 'reader', above: 'none', folder: 'no' }]);
       await reader.evaluate(() => window.setElsewhere(''));
       await reader.getByRole('dialog').waitFor({ state: 'detached' });
       assert.equal(await reader.locator('.st-guide-icon').count(), 0);
@@ -449,9 +449,9 @@ test('Chromium: a phone owner with no guide adds the first from the Add guide ro
       assert.equal(await page.getByRole('dialog').count(), 0);
       assert.deepEqual(await page.evaluate(() => window.writes), ['Maya and I take the dinghy out on Sundays.']);
       assert.deepEqual(await events(page), [
-        { step: 'open', door: 'icon', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' },
+        { step: 'open', door: 'icon', view: 'graph', role: 'owner', above: 'none', folder: 'no' }, { step: 'edit', via: 'add' },
         { step: 'cancel' },
-        { step: 'open', door: 'icon', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'add' },
+        { step: 'open', door: 'icon', view: 'graph', role: 'owner', above: 'none', folder: 'no' }, { step: 'edit', via: 'add' },
         { step: 'save', outcome: 'saved', length: '1-500' },
       ]);
     });
@@ -482,7 +482,7 @@ test('Chromium: a phone reader opens the author\'s note from its row, a note set
       await page.keyboard.press('Escape');
       await sheet.waitFor({ state: 'detached' });
       await page.waitForFunction(() => document.activeElement.matches('.st-guide-row'));
-      assert.deepEqual(await events(page), [{ step: 'open', door: 'icon', view: 'graph', role: 'reader', above: 'none' }]);
+      assert.deepEqual(await events(page), [{ step: 'open', door: 'icon', view: 'graph', role: 'reader', above: 'none', folder: 'no' }]);
     });
   } finally { await page.close(); }
 });
@@ -531,7 +531,7 @@ test('Chromium: the note stays open with its draft when the window crosses 744px
       await page.setViewportSize({ width: 1024, height: 800 });
       await page.evaluate(() => window.setRoom({ band: 'desktop' }));
       assert.equal(await field(page).inputValue(), `${GUIDE} Written`);
-      assert.deepEqual(await events(page), [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' }, { step: 'edit', via: 'pencil' }]);
+      assert.deepEqual(await events(page), [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none', folder: 'no' }, { step: 'edit', via: 'pencil' }]);
 
       await page.evaluate(() => window.setRoom({ shared: true }));
       await page.getByRole('dialog').waitFor({ state: 'detached' });
@@ -628,7 +628,7 @@ test('Chromium: Enter held on the entry opens the note once: it neither runs on 
       await page.keyboard.up('Enter');
       await page.getByRole('dialog', { name: 'Guide', exact: true }).waitFor();
       assert.equal(await field(page).count(), 0);
-      assert.deepEqual(await events(page), [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none' }]);
+      assert.deepEqual(await events(page), [{ step: 'open', door: 'menu', view: 'graph', role: 'owner', above: 'none', folder: 'no' }]);
     });
   } finally { await page.close(); }
   const empty = await open({});
