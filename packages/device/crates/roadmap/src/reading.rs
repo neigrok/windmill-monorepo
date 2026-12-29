@@ -236,12 +236,25 @@ impl ReadingFunction for ReadUnfinished {
 #[derive(Clone)]
 pub struct ReadRoadmap {
     tree: TreeId,
+    opening: BTreeSet<TreeId>,
     awaits: Awaits,
 }
 
 impl ReadRoadmap {
     pub fn new(tree: TreeId, awaits: Awaits) -> ReadRoadmap {
-        ReadRoadmap { tree, awaits }
+        ReadRoadmap {
+            tree,
+            opening: BTreeSet::new(),
+            awaits,
+        }
+    }
+
+    // One that a step is about to open is read with them.
+    pub fn with_opening(self, opening: Option<TreeId>) -> ReadRoadmap {
+        ReadRoadmap {
+            opening: opening.into_iter().collect(),
+            ..self
+        }
     }
 }
 
@@ -250,8 +263,8 @@ impl ReadingFunction for ReadRoadmap {
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let asked = RoadmapReading::new(store).and_then(|mut reading| {
-            let account = reading.around(self.tree, &BTreeSet::new())?;
-            let names = reading.names(&account, self.tree)?;
+            let account = reading.around(self.tree, &self.opening)?;
+            let names = reading.names(&account, self.tree, &self.opening)?;
             let workspaces = reading.workspaces(self.tree)?;
             let drafts = reading.drafts(self.tree)?;
             let outstanding = reading.outstanding(self.awaits)?;
@@ -359,15 +372,20 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
     }
 
     // The titles that several roadmaps go by, which nothing but the name of a subtree that a step elsewhere opens asks for. Of each roadmap only what names it is read.
-    pub fn names(&mut self, account: &Account, tree: TreeId) -> Result<RoadmapNames, ReadingError> {
-        let openings = account.openings(tree);
-        let opens_subtree = openings.into_iter().any(|opening| match opening.kind() {
-            OpeningKind::Pointer => {
-                account.tree(opening.tree()).is_some_and(|opened| opened.parent().is_some())
-            }
-            OpeningKind::Subtree => false,
-        });
-        if !opens_subtree {
+    pub fn names(
+        &mut self,
+        account: &Account,
+        tree: TreeId,
+        opening: &BTreeSet<TreeId>,
+    ) -> Result<RoadmapNames, ReadingError> {
+        let is_subtree =
+            |tree: TreeId| account.tree(tree).is_some_and(|tree| tree.parent().is_some());
+        let opens_subtree =
+            account.openings(tree).into_iter().any(|opening| match opening.kind() {
+                OpeningKind::Pointer => is_subtree(opening.tree()),
+                OpeningKind::Subtree => false,
+            });
+        if !opens_subtree && !opening.iter().any(|&tree| is_subtree(tree)) {
             return Ok(RoadmapNames::default());
         }
 

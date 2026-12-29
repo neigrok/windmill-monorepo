@@ -332,7 +332,7 @@ to: the ring carries the meaning.
 | | Screen or state | Signed | iPhone board | iPhone source | On Android | How, where it differs |
 |---|---|---|---|---|---|---|
 | RM-053 | New Step, and where it lands | both | [S.13](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2005-80337), [Dark](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2005-81141) | `Roadmap/Step/NewStep.swift` | **Android's way** | A bottom sheet over the keyboard, as on the iPhone. Closing it with words in it asks *Discard Step?* |
-| RM-054 | New Step with its details open | both | [S.14](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2005-80490) | `Roadmap/Step/NewStep.swift` | **Same** |  |
+| RM-054 | New Step with its details open | both | [S.14](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2005-80490) | `Roadmap/Step/NewStep.swift` | **Same** | The rows are those of RM-048. A tap on the name folds them, and the keyboard is back. |
 | RM-055 | No name yet; created and shown in its place | both | [05.6a](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1465-39156), [05.7](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1465-40045) | `Roadmap/Step/NewStep.swift` | **Same** |  |
 | RM-056 | New Step at the largest text | both | [12.3](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-63003) | `Roadmap/Step/NewStep.swift` | **Same** |  |
 | RM-057 | Coach inside New Step | both | [05.9](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1465-40530) | — | **Not at all** | The iPhone took it out of the form; a step is asked for in Coach. |

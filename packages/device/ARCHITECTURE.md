@@ -474,7 +474,7 @@ product's too (`written_plan`).
 - **RoadmapList** (`list.rs`): the person's own top-level roadmaps, the last changed first, by the `list` and `listing`
   cases.
 - **OpenRoadmap** (`open.rs`): one roadmap at one moment, with a `BoardRow` for each step, and the steps it has that an
-  earlier moment had not. **NewStepLanding**: where a step will stand, and in which colour. **Board** (`board.rs`): what a
+  earlier moment had not. **NewStepLanding**: where a step will stand. **Board** (`board.rs`): what a
   `BoardQuery` keeps of it, in three columns that are frozen and read in windows (D-8), by `board.json`. A query asks
   nothing of the store, so the words being typed cost a fraction of a millisecond. **FoundLine** (`found_line.rs`) is the
   part of a description that the words were found in. **ChosenSteps** (`chosen_steps.rs`) are those ticked on a Board, or
@@ -489,7 +489,9 @@ product's too (`written_plan`).
   nothing but marks has changed, and is refused where the steps go round in a circle or `device_graph` cannot seat them.
 - **StepPage** (`step/page.rs`): one step with all that is said of it: the steps on both of its sides, its links, and what the
   person keeps beside it (`step/workspace.rs`), with a note as it reads (`step/note_text.rs`). **StepChoices** are the steps
-  it can be linked to, those that would close a loop apart.
+  it can be linked to, those that would close a loop apart. A **NewStep** (`step/new_step.rs`) is one still to be made with all
+  its places, and has the same page and the same choices. `CreateStep` writes it with its links in one write; the pointer to the
+  roadmap that it opens lies in another scope, and is left to the note that a pasted plan leaves its rest in.
 - **RoadmapDetails** (`details.rs`): what a roadmap says of itself: its guide, the guides of the roadmaps above it, its
   kinds with how many steps wear each, and what one more kind would wear. **ExportedRoadmap** (`export.rs`) is all of it
   as the written plan that a new roadmap can be made of. A guide that changed meanwhile is joined, as a step's long texts

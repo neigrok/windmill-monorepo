@@ -122,6 +122,18 @@ impl Roadmaps {
         self.store.read(ReadRoadmap::new(tree, awaits))
     }
 
+    // The same with the roadmap that a step still to be made is to open, which no step of it opens yet.
+    pub fn open_with(
+        &self,
+        tree: TreeId,
+        opening: Option<TreeId>,
+        app_version: &str,
+    ) -> Result<Observed<Result<Asked, Unreadable>>, StoreError> {
+        let awaits = self.store.awaits(app_version)?;
+
+        self.store.read(ReadRoadmap::new(tree, awaits).with_opening(opening))
+    }
+
     pub fn step_losses(
         &self,
         tree: TreeId,
@@ -307,15 +319,17 @@ mod tests {
     use crate::acts::save_beside::SaveBeside;
     use crate::acts::save_step::SaveStep;
     use crate::acts::write_guide::WriteGuide;
-    use crate::board::{Board, BoardQuery};
+    use crate::board::{Board, BoardQuery, BoardRow};
     use crate::errors::ReadingError;
     use crate::held_kind::KindWords;
     use crate::losses::Beside;
     use crate::made_note::MadeNote;
     use crate::open::OpenRoadmap;
+    use crate::opened_roadmap::OpenedRoadmap;
     use crate::read_plan::ReadPlan;
     use crate::reading::RoadmapReading;
     use crate::step::draft::{DraftLine, LineTarget, Saving, StepDraft, StepDrafts, Typed};
+    use crate::step::new_step::NewStep;
     use crate::step::page::StepPage;
     use crate::step::workspace::{OwnLink, Subtask, Workspace};
     use crate::words::StepWords;
@@ -462,7 +476,7 @@ mod tests {
         fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
             let asked = RoadmapReading::new(store).and_then(|mut reading| {
                 let loses_words = reading.loses_words(self.account, &[self.tree])?;
-                let names = reading.names(self.account, self.tree)?;
+                let names = reading.names(self.account, self.tree, &BTreeSet::new())?;
                 Ok((loses_words, names.is_shared("Own")))
             });
             Ok(ReadingError::answered(asked)?.unwrap())
@@ -668,6 +682,70 @@ mod tests {
             labels(&board, StepState::Available),
             ["Second small task", "Revived small task"]
         );
+    }
+
+    #[test]
+    fn a_step_is_made_in_all_its_places_though_the_app_died_as_it_was_made() {
+        let mut phone = Phone::new("places");
+        let id = |step: &str| StepId::new(step).unwrap();
+        let tree = TreeId::new("t_000000000000000a").unwrap();
+        let other = TreeId::new("t_000000000000000b").unwrap();
+        let steps = vec![
+            step("small", "Small task", "a0"),
+            step("big", "Big task", "a1"),
+            step("last", "Last task", "a2"),
+            link("small", "big"),
+            link("big", "last"),
+        ];
+        phone.make(5000, "t_000000000000000a", "Original roadmap", steps);
+        let upper = vec![step("upper", "Upper task", "a0")];
+        phone.make(6000, "t_000000000000000b", "Other roadmap", upper);
+
+        let words = || StepWords::default().with_label("New task").unwrap();
+        let act = |follows: &str| CreateStep::new(tree, words(), vec![id(follows)]);
+
+        for follower in ["small", "big"] {
+            let looping = act("big").with_followers(vec![id(follower)]);
+            let refused = Outcome::Refused(Refusal::ClosesLoop(id(follower)));
+            assert_eq!(phone.act(7000, looping).outcome(), refused);
+        }
+        let missing = act("big").with_followers(vec![id("missing")]);
+        let refused = Outcome::Refused(Refusal::Gone(id("missing")));
+        assert_eq!(phone.act(7000, missing).outcome(), refused);
+        let itself = Refusal::LeadsBack {
+            tree,
+            reason: LeadsBack::This,
+        };
+        let refused = phone.act(7000, act("big").opening(Some(tree))).outcome();
+        assert_eq!(refused, Outcome::Refused(itself));
+        assert_eq!(phone.open("t_000000000000000a").shown().rows().len(), 3);
+
+        let typed = NewStep::new(id("new")).with_roadmap(Some(other));
+        let read = phone.roadmaps.open_with(tree, typed.roadmap(), "1.0.0").unwrap();
+        let Asked::Open(read) = read.into_parts().0.unwrap() else {
+            panic!("the roadmap is not open");
+        };
+        let page = read.shown().new_page(&typed);
+        assert_eq!(
+            page.row().opens().and_then(OpenedRoadmap::title),
+            Some("Other roadmap")
+        );
+
+        let new = act("small").with_followers(vec![id("last"), id("last")]);
+        let new = new.opening(Some(other)).with_id(id("new"));
+        assert_eq!(phone.act(8000, new).outcome(), Outcome::Done(id("new")));
+        phone.restart();
+        assert_eq!(phone.finish(9000), []);
+
+        let page = phone.page("t_000000000000000a", "new");
+        let names = |rows: &[Arc<BoardRow>]| -> Vec<String> {
+            rows.iter().map(|row| row.label().to_owned()).collect()
+        };
+        assert_eq!(names(page.requires()), ["Small task"]);
+        assert_eq!(names(page.opens()), ["Last task"]);
+        let opened = page.row().opens().map(|opened| opened.tree());
+        assert_eq!(opened, Some(other));
+        assert_eq!(phone.left("t_000000000000000a"), None);
     }
 
     #[test]

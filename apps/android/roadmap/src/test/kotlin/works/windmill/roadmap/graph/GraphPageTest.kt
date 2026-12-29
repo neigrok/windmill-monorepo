@@ -179,7 +179,7 @@ class GraphPageTest {
         onNode(hasText("Create") and hasClickAction()).performClick()
         waitForIdle()
 
-        assertEquals(listOf("Fourth task, Locked, Build"), selected())
+        assertEquals(listOf("Fourth task, Locked, Sky"), selected())
         assertEquals(Offset(206f, 418f), place("Fourth task"))
         assertEquals("three", store.steps("big").last().after.single())
     }
