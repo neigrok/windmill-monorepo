@@ -138,13 +138,9 @@ impl Device {
         GymAnswerOut::or_mistaken("gym.correct_set", || {
             let workout = WorkoutId::new(&workout).ok()?;
             let id = SetId::new(&set).ok()?;
-            let values = |set: &SetValuesIn| {
-                let load = HeldLoad::new(set.load_kg).ok()?;
-                Some(SetValues::new(load, i64::from(set.reps), &set.note))
-            };
-            let opened = values(&opened)?.ok()?;
+            let opened = opened.values()?.ok()?;
 
-            Some(self.0.correct_set(&gym.0, workout, id, opened, values(&left)?))
+            Some(self.0.correct_set(&gym.0, workout, id, opened, left.values()?))
         })
     }
 
@@ -257,6 +253,15 @@ pub struct SetValuesIn {
     pub load_kg: f64,
     pub reps: u32,
     pub note: String,
+}
+
+impl SetValuesIn {
+    // None of a load that is no number, which no form can give.
+    pub fn values(&self) -> Option<Result<SetValues, Refused>> {
+        let load = HeldLoad::new(self.load_kg).ok()?;
+
+        Some(SetValues::new(load, i64::from(self.reps), &self.note))
+    }
 }
 
 #[derive(uniffi::Record)]
@@ -375,6 +380,8 @@ pub struct RackOut {
     pub selected: Option<String>,
     // Whether they have put it out of their sight.
     pub is_hidden: bool,
+    // The ids of the sets that something keeps on this phone.
+    pub unsent_sets: Vec<String>,
 }
 
 impl From<&OpenWorkout> for RackOut {
@@ -388,6 +395,7 @@ impl From<&OpenWorkout> for RackOut {
             movements: open.movements().iter().map(RackMovementOut::from).collect(),
             selected: open.selected().map(|id| id.as_str().to_owned()),
             is_hidden: open.is_hidden(),
+            unsent_sets: open.unsent_sets().into_iter().map(|id| id.as_str().to_owned()).collect(),
         }
     }
 }

@@ -10,6 +10,7 @@ pub mod gym_coach;
 pub mod gym_proposals;
 pub mod history;
 pub mod journal;
+pub mod not_taken;
 pub mod notes;
 #[cfg(feature = "probe")]
 pub mod probe;

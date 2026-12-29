@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use device_kit::refusals::Refusals;
 use product_gym::ids::{MovementId, SetId, WorkoutId};
 use product_gym::time::EpochMillis;
-use product_gym::values::HeldLoad;
+use product_gym::values::{HeldLoad, Reps};
+use product_gym::workout::{ClosedBy, Finish, LoggedSet, NotedSet, Workout};
 use serde_json::{Value, json};
 use sync_core::declarations::registry::Registry;
 use sync_core::id::ReplicaId;
@@ -21,10 +22,11 @@ use crate::not_taken::fix::{FixedSet, WorkoutFix};
 use crate::not_taken::resend::WorkoutResend;
 use crate::not_taken::workouts::{GymBeside, NotTakenWorkouts, Remedy, WhyNotTaken};
 use crate::records::GymScope;
+use crate::refused_change::{RefusedChange, WhyRefused};
 use crate::routines::Routines;
 use crate::seeds::SeedList;
 use crate::workout::discards::Discards;
-use crate::workout::log::{HeldLog, WorkoutLog};
+use crate::workout::log::{HeldLog, StoredWorkout, WorkoutLog};
 use crate::workout::sets::SetValues;
 
 fn value(json: &Json) -> Value {
@@ -437,4 +439,53 @@ fn a_refused_start_is_read_as_it_was_trained_and_goes_by_itself_only_for_an_open
     let discards = Discards::new(Some(&discarded));
     let told = NotTakenWorkouts::new(&refused("session-open", true), &discards, &beside);
     assert_eq!(told.all(), []);
+}
+
+// Its sets came to the log another way, so there is no workout to send, and only the line can say why it was refused.
+#[test]
+fn a_refused_correction_whose_sets_the_log_has_is_no_workout_and_is_told_in_the_line() {
+    let file = CaseFile::new("[]");
+    let workout = WorkoutId::new("workout-1").unwrap();
+    let done_at = EpochMillis::new(1_799_990_500_000);
+    let set = LoggedSet::new(
+        SetId::new("big-set1").unwrap(),
+        workout.clone(),
+        MovementId::new("back-squat").unwrap(),
+        HeldLoad::new(100.0).unwrap(),
+        Reps::new(5).unwrap(),
+        done_at,
+    );
+    let finished = Workout::new(workout, EpochMillis::new(1_799_990_000_000))
+        .with_finish(Finish::new(done_at, Some(ClosedBy::Finish)));
+
+    let named = json!({
+        "id": "big-set1", "exerciseId": "back-squat", "weightKg": 100, "reps": 5, "note": "",
+        "completedAt": 1_799_990_500_000_u64, "setNumber": 1,
+    });
+    let args = json!({
+        "requestId": "big-request", "sessionId": "workout-1", "sets": [named],
+        "startedAt": 1_799_990_000_000_u64, "finishedAt": 1_799_990_500_000_u64,
+    });
+    let content = json!({ "cmd": { "name": "gym.correctSession", "args": args }, "d": [] });
+    let refused = json!({ "code": "session-overlap", "content": content });
+    let refusals = refusals(&[refused], file.registry());
+    let catalogue = Catalogue::new(&SeedList::seeds(), vec![], vec![], &FormerNames::new(None));
+    let discards = Discards::default();
+    let line = |sets: Vec<NotedSet>| {
+        let log = WorkoutLog::new(vec![StoredWorkout::new(finished.clone(), None)], sets);
+        let log = HeldLog::new(log, None, EpochMillis::new(1_800_000_000_000));
+        let beside = GymBeside {
+            log: &log,
+            routines: &Routines::new(vec![]),
+            catalogue: &catalogue,
+            is_whole: true,
+        };
+        let not_taken = NotTakenWorkouts::new(&refusals, &discards, &beside);
+        let line = RefusedChange::newest(&refusals, &discards, &not_taken, &catalogue);
+        (not_taken.all().len(), line.map(|line| line.why()))
+    };
+
+    let noted = NotedSet::new(set, String::new());
+    assert_eq!(line(vec![noted]), (0, Some(WhyRefused::WorkoutOverlap)));
+    assert_eq!(line(vec![]), (1, None));
 }

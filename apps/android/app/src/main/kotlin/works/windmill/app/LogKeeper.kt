@@ -52,12 +52,12 @@ class LogKeeper(private val newest: NewestGym, limits: () -> WeightLimits) : Log
         write: suspend (GymMoment) -> GymEnd<WorkoutRefusal>,
         stands: (now: History) -> Boolean,
     ): LogEnd = outcome(newest.write(write) { _, now -> now.log.read()?.let(stands) == true })
+}
 
-    private fun outcome(end: GymEnd.Known<WorkoutRefusal>): LogEnd = when (end) {
-        GymEnd.Done -> LogEnd.Done
-        is GymEnd.Refused -> LogEnd.Refused(end.why)
-        GymEnd.NotWritten -> LogEnd.NotWritten
-    }
+internal fun outcome(end: GymEnd.Known<WorkoutRefusal>): LogEnd = when (end) {
+    GymEnd.Done -> LogEnd.Done
+    is GymEnd.Refused -> LogEnd.Refused(end.why)
+    GymEnd.NotWritten -> LogEnd.NotWritten
 }
 
 private fun History.kg(day: LocalDate): Double? = weighed(day)?.kg
