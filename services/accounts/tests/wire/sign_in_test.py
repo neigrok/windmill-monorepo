@@ -85,6 +85,11 @@ class SignInTest(WireTest):
         self.assertEqual(self.ask("POST", "/v1/auth/verify-code", {"email": "john.doe@example.com"}).said,
                          (400, {"code": "bad_request", "error": "Missing code"}))
 
+    def test_what_is_not_a_public_door_is_not_found(self):
+        paths = ["/v1/nothing", "/health", "/internal/credentials/resolve"]
+
+        self.assertEqual([self.ask("GET", path).status for path in paths], [404, 404, 404])
+
     def test_a_credential_counts_only_when_all_that_is_sent_agrees(self):
         john = self.person()
         jane = self.person("jane.doe")

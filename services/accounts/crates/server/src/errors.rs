@@ -1,0 +1,166 @@
+use std::error::Error;
+use std::fmt;
+use std::io;
+use std::sync::Arc;
+
+use actions::action::ActionError;
+use axum::Json;
+use axum::http::StatusCode;
+use axum::http::header::{HeaderValue, RETRY_AFTER};
+use axum::response::{IntoResponse, Response};
+use domain::mail::Undelivered;
+use serde::Serialize;
+use service_process::environment::ListenAddress;
+use service_web::failure::{Failure, Sender};
+use sqlx::migrate::MigrateError;
+use storage::errors::StoreFault;
+
+use crate::app::App;
+
+// Why a request is answered no: what its sender reads, and what its line tells.
+#[derive(Debug)]
+pub struct ApiError {
+    body: ErrorOut,
+    failure: Arc<Failure>,
+    is_retried: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ErrorOut {
+    error: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<&'static str>,
+}
+
+impl ApiError {
+    // A refusal the apps tell by its status alone.
+    pub fn uncoded(status: StatusCode, sentence: &'static str) -> Self {
+        Self {
+            body: ErrorOut {
+                error: sentence.to_owned(),
+                detail: None,
+                code: None,
+            },
+            failure: Arc::new(Failure::refused(status, "refused", &sentence)),
+            is_retried: false,
+        }
+    }
+
+    pub fn refused(status: StatusCode, code: &'static str, sentence: &'static str) -> Self {
+        Self {
+            body: ErrorOut {
+                error: sentence.to_owned(),
+                detail: None,
+                code: Some(code),
+            },
+            failure: Arc::new(Failure::refused(status, code, &sentence)),
+            is_retried: false,
+        }
+    }
+
+    pub fn with_detail(mut self, detail: &'static str) -> Self {
+        self.body.detail = Some(detail);
+        self
+    }
+
+    pub fn unauthorized(sentence: &'static str) -> Self {
+        Self::uncoded(StatusCode::UNAUTHORIZED, sentence)
+    }
+
+    pub fn rate_limited(sentence: &'static str) -> Self {
+        Self::refused(StatusCode::TOO_MANY_REQUESTS, "rate_limited", sentence)
+    }
+
+    // The next try finds the account gone, and begins a new one.
+    pub fn erasing() -> Self {
+        let sentence = "the account at this address is still being erased";
+        Self {
+            is_retried: true,
+            ..Self::refused(StatusCode::SERVICE_UNAVAILABLE, "account-erasing", sentence)
+        }
+    }
+
+    pub fn undelivered(cause: &Undelivered) -> Self {
+        let code = "unreachable";
+        Self {
+            body: ErrorOut {
+                error: "Can't reach windmill.works".to_owned(),
+                detail: Some("Nothing you've written is lost."),
+                code: Some(code),
+            },
+            failure: Arc::new(Failure::failed(StatusCode::BAD_GATEWAY, code, cause)),
+            is_retried: false,
+        }
+    }
+}
+
+impl From<ActionError> for ApiError {
+    fn from(error: ActionError) -> Self {
+        let failure = match &error {
+            ActionError::Contended { .. } | ActionError::Store(StoreFault::Unreachable) => {
+                Failure::busy(&error)
+            }
+            ActionError::Store(StoreFault::Refused { .. } | StoreFault::Unread { .. }) => {
+                Failure::fault(&error)
+            }
+        };
+
+        Self {
+            body: ErrorOut {
+                error: failure.sentence(App::NAME, Sender::App),
+                detail: None,
+                code: Some(failure.code()),
+            },
+            failure: Arc::new(failure),
+            is_retried: false,
+        }
+    }
+}
+
+// The failure goes with the answer to the request's line, which is written once it is whole.
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let mut response = (self.failure.status(), Json(self.body)).into_response();
+        if self.is_retried {
+            response.headers_mut().insert(RETRY_AFTER, HeaderValue::from_static("1"));
+        }
+        response.extensions_mut().insert(self.failure);
+        response
+    }
+}
+
+#[derive(Debug)]
+pub enum StartError {
+    Mail(reqwest::Error),
+    Store(StoreFault),
+    Migrate(MigrateError),
+    Threads(io::Error),
+    Signals(io::Error),
+    Bind {
+        address: ListenAddress,
+        error: io::Error,
+    },
+}
+
+impl fmt::Display for StartError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Mail(error) => write!(formatter, "no client for the mail service: {error}"),
+            Self::Store(fault) => write!(formatter, "{fault}"),
+            Self::Migrate(error) => write!(formatter, "the database is not migrated: {error}"),
+            Self::Threads(error) => write!(formatter, "no thread starts: {error}"),
+            Self::Signals(error) => write!(formatter, "no signal is listened for: {error}"),
+            Self::Bind { address, error } => {
+                write!(
+                    formatter,
+                    "{} is not listened on: {error}",
+                    address.as_str()
+                )
+            }
+        }
+    }
+}
+
+impl Error for StartError {}

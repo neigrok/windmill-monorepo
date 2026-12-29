@@ -126,8 +126,30 @@ impl SentCredentials {
 
     // ASCII case-folded names, space and tab trimmed; `Bearer` takes an RFC 6750 b64token, a cookie its raw value.
     pub fn new(headers: &[(&str, &[u8])]) -> Self {
-        let mut bearers: Vec<Option<&str>> = Vec::new();
-        let mut cookies: Vec<Option<&str>> = Vec::new();
+        let (bearers, cookies) = Self::read(headers);
+
+        match (bearers.as_slice(), cookies.as_slice()) {
+            ([], []) => Self::None,
+            ([Some(bearer)], []) => Self::Bearer(Box::from(*bearer)),
+            ([], [Some(cookie)]) => Self::Cookie(Box::from(*cookie)),
+            ([Some(bearer)], [Some(cookie)]) => Self::Both {
+                cookie: Box::from(*cookie),
+                bearer: Box::from(*bearer),
+            },
+            (_, _) => Self::Unresolvable,
+        }
+    }
+
+    // Every token sent, even among credentials that together resolve to no one: a sign-out ends the session of each.
+    pub fn tokens<'h>(headers: &[(&str, &'h [u8])]) -> Vec<&'h str> {
+        let (bearers, cookies) = Self::read(headers);
+        bearers.into_iter().chain(cookies).flatten().collect()
+    }
+
+    // The bearers and the session cookies in the order sent, none where one's shape carries no token.
+    fn read<'h>(headers: &[(&str, &'h [u8])]) -> (Vec<Option<&'h str>>, Vec<Option<&'h str>>) {
+        let mut bearers = Vec::new();
+        let mut cookies = Vec::new();
 
         for &(name, value) in headers {
             let value = Self::trimmed(value);
@@ -161,16 +183,7 @@ impl SentCredentials {
             }
         }
 
-        match (bearers.as_slice(), cookies.as_slice()) {
-            ([], []) => Self::None,
-            ([Some(bearer)], []) => Self::Bearer(Box::from(*bearer)),
-            ([], [Some(cookie)]) => Self::Cookie(Box::from(*cookie)),
-            ([Some(bearer)], [Some(cookie)]) => Self::Both {
-                cookie: Box::from(*cookie),
-                bearer: Box::from(*bearer),
-            },
-            (_, _) => Self::Unresolvable,
-        }
+        (bearers, cookies)
     }
 
     // Anonymous with none sent; else the account its sessions all sign in; else none, a 401.
@@ -424,6 +437,26 @@ mod tests {
                 SentCredentials::Unresolvable,
                 SentCredentials::None,
             ]
+        );
+    }
+
+    #[test]
+    fn every_token_is_told_even_where_two_cookies_resolve_to_no_one() {
+        let headers: [(&str, &[u8]); 2] = [
+            (
+                "Cookie",
+                b"wm_session=john-web; wm_session=john-old; wm_session",
+            ),
+            ("Authorization", b"Bearer john-phone"),
+        ];
+
+        assert_eq!(
+            SentCredentials::new(&headers),
+            SentCredentials::Unresolvable
+        );
+        assert_eq!(
+            SentCredentials::tokens(&headers),
+            ["john-phone", "john-web", "john-old"]
         );
     }
 
