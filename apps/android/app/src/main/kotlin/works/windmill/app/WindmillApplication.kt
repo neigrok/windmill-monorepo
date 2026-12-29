@@ -7,11 +7,13 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.events.EventKeeper
 import works.windmill.app.outside.NoticeKeeper
 import works.windmill.app.outside.Outside
 import works.windmill.app.outside.OutsideActs
 import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.FrontWatch
+import works.windmill.core.AppBuild
 import works.windmill.core.Cause
 import works.windmill.core.Heard
 import works.windmill.core.LaneName
@@ -39,7 +41,14 @@ class WindmillApplication : Application() {
 
     private val network = OkHttpNetwork(BuildConfig.SERVICES)
     private val vault = SessionVault({ File(noBackupFilesDir, "sessions") }, KeystoreSeal("sessions")) { fault -> failures.send(told(fault)) }
-    val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, scope)
+    private val build = AppBuild(
+        version = BuildConfig.VERSION_NAME,
+        build = BuildConfig.VERSION_CODE.toString(),
+        release = "android-${BuildConfig.VERSION_NAME}-${BuildConfig.VERSION_CODE}",
+        environment = if (BuildConfig.BUILD_TYPE == "release") "production" else "development",
+    )
+    val events = EventKeeper(phone, network, vault, build, scope)
+    val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, events::tell, scope)
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
 
     override fun onCreate() {
@@ -71,10 +80,12 @@ class WindmillApplication : Application() {
                 onFront = {
                     hear(Heard.InFront)
                     account.endSessions()
+                    events.begin()
                     watch.start()
                 },
                 onBehind = {
                     watch.stop()
+                    events.end()
                     hear(Heard.Behind)
                 },
             ),
