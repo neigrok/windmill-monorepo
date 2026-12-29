@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Barrier};
 use std::thread;
@@ -7,6 +8,7 @@ use device_ai::passes::{PassNumber, PassSeat};
 use device_app::account::Progress;
 use device_app::coach_turn::{CoachAsk, CoachTurn, TurnNext};
 use device_app::device::{Device, DeviceStart};
+use device_app::report::Cause;
 use device_app::service_line::SentCall;
 use device_app::turn::Lane;
 use device_coach::end::TurnOver;
@@ -253,4 +255,29 @@ fn a_question_goes_back_to_its_field_once_coach_is_turned_off() {
     run(&turn, &process.life);
     assert_eq!(process.product.held().told(), "draft");
     assert_eq!(process.life.ledger(), ["sweep"]);
+}
+
+#[test]
+fn an_ability_that_panics_ends_the_turn_and_is_told_by_its_place_alone() {
+    let folder = Folder::new("panics");
+    let process = Process::new(&folder);
+    let (turn, sent) = process.sending();
+    hear_reply(&turn, Script::TwoRounds.reply(&process.life, &sent), || {});
+
+    // The ability writes a line into the ledger, which is no file any more.
+    fs::remove_file(folder.0.join("ledger")).unwrap();
+    fs::create_dir(folder.0.join("ledger")).unwrap();
+    let mut reports = vec![];
+    while let TurnNext::Steps = turn.next().0 {
+        reports.extend(turn.step().reports().to_vec());
+    }
+
+    let told = reports.iter().map(|report| (report.call().as_str(), report.cause()));
+    let told: Vec<_> = told.collect();
+    assert!(
+        matches!(told[..], [("coach.step", Cause::Panic(Some(_)))]),
+        "{told:?}"
+    );
+    assert_eq!(process.product.held().told(), r#"failed "One ""#);
+    assert_eq!(process.product.held().effects, [""; 0]);
 }

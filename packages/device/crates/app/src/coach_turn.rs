@@ -412,27 +412,22 @@ impl CoachDesk {
 impl Device {
     // Sends the question that waits in its field. None while another turn runs, before what an earlier process left was taken up, and for whoever is not the one the phone is used by.
     pub fn ask_coach(&self, ask: CoachAsk) -> Option<Arc<CoachTurn>> {
-        self.begin_coach(ask, true, CoachTurn::new)
+        self.begin_coach(ask, true)
     }
 
     // Ends what an earlier process left running, which is done once for each person: by the job that found it, or by whoever opened the app. None for the other of them.
     pub fn take_up_coach(&self, ask: CoachAsk) -> Option<Arc<CoachTurn>> {
-        self.begin_coach(ask, false, CoachTurn::taking_up)
+        self.begin_coach(ask, false)
     }
 
-    fn begin_coach(
-        &self,
-        ask: CoachAsk,
-        is_taken_up: bool,
-        begin: fn(CoachAsk, TurnPorts, Arc<Mutex<PassDesk>>, Box<dyn Clock>) -> CoachTurn,
-    ) -> Option<Arc<CoachTurn>> {
+    fn begin_coach(&self, ask: CoachAsk, asks_anew: bool) -> Option<Arc<CoachTurn>> {
         // A change of account goes on whole before a turn begins, or finds the turn and ends it.
         let _account = self.account.lock().unwrap_or_else(PoisonError::into_inner);
         let mut desk = self.coach.lock().unwrap_or_else(PoisonError::into_inner);
 
         let consent = PhoneConsent::new(&self.phone, ask.seat.clone(), AiFeature::Coach);
         let may_begin = desk.is_free()
-            && desk.taken_up.contains(&ask.product.lane()) == is_taken_up
+            && desk.taken_up.contains(&ask.product.lane()) == asks_anew
             && consent.is_seated();
         if !may_begin {
             return None;
@@ -444,6 +439,11 @@ impl Device {
             Box::new(DrawnCallIds),
         );
         let passes = Arc::clone(&self.passes);
-        Some(desk.keep(begin(ask, ports, passes, Box::new(self.clock.clone()))))
+        let clock = Box::new(self.clock.clone());
+        let turn = match asks_anew {
+            true => CoachTurn::new(ask, ports, passes, clock),
+            false => CoachTurn::taking_up(ask, ports, passes, clock),
+        };
+        Some(desk.keep(turn))
     }
 }

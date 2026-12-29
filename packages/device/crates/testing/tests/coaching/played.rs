@@ -599,12 +599,11 @@ impl Played {
                         asked_after.push(sent.path().to_owned());
                     }
                     let (exchange, reply) = service.answer(&sent);
-                    match reply {
-                        Reply::Kept if playing.loses_picture => {
-                            playing.clock.goes_on(left);
-                            playing.heard(&playing.turn.wake());
-                        }
-                        reply => playing.hear_reply(exchange, reply),
+                    if playing.loses_picture && matches!(reply, Reply::Kept) {
+                        playing.clock.goes_on(left);
+                        playing.heard(&playing.turn.wake());
+                    } else {
+                        playing.hear_reply(exchange, reply);
                     }
                 }
             }

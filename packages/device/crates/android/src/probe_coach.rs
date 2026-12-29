@@ -212,7 +212,7 @@ impl TurnRecords for ChatFile {
         }
 
         let bytes = usize::try_from(chat.bytes_before).map_err(|_| ProductFailure::Fault)?;
-        let call = chat.call.and_then(|call| CallId::new(&call).ok());
+        let call = chat.call.and_then(|call| CallId::new(&call));
         let round = call.map(|call| RoundMark::new(call, bytes));
         Ok(Some(MarkedTurn::new(Words::new(chat.answer), round)))
     }
