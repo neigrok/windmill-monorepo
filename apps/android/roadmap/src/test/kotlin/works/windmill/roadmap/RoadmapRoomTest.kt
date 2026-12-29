@@ -44,6 +44,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.pictures.waitFor
 import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.FakePlan
@@ -286,11 +287,11 @@ class RoadmapRoomTest {
             tap("New roadmap")
             copy("nothing of a plan")
             tap("A copied plan")
-            onNodeWithText("No text to paste").assertIsDisplayed()
+            waitFor(hasText("No text to paste"))
 
             copy("# Learn to sail")
             tap("A copied plan")
-            onNodeWithText("Tie a knot").assertIsDisplayed()
+            waitFor(hasText("Tie a knot"))
             tap("Create")
             assertEquals(listOf("Learn to sail"), store.moment.roadmaps.map { it.title })
             assertEquals(listOf("Up next", "Tie a knot"), list())
@@ -314,7 +315,7 @@ class RoadmapRoomTest {
             onNodeWithContentDescription("New step").performTouchInput { longClick() }
             waitForIdle()
             tap("Paste steps")
-            onNodeWithText("Buy paint").assertIsDisplayed()
+            waitFor(hasText("Buy paint"))
             assertEquals(4, store.steps("big").size)
 
             tap("Add")
