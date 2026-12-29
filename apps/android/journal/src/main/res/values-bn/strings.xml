@@ -9,6 +9,8 @@
     <string name="just_start_typing">শুধু লিখতে শুরু করুন</string>
     <string name="just_start_typing_on_two_lines">শুধু লিখতে\nশুরু করুন</string>
     <string name="page_full">এই পাতা ভরে গেছে। যা লিখেছেন তা সেভ করতে পাতাটি ছোট করুন।</string>
+    <string name="page_not_backed_up">আপনার লেখা এখনো এই ফোনে আছে। এই পাতার ব্যাকআপ হয়নি।</string>
+    <string name="page_not_backed_up_on_device">আপনার লেখা এখনো এই ডিভাইসে আছে। এই পাতার ব্যাকআপ হয়নি।</string>
     <string name="page_not_deleted">পাতাটি মোছা যায়নি। আবার চেষ্টা করুন।</string>
     <string name="page_not_saved">এই পাতাটি সেভ করা যায়নি। আপনার লেখা এডিটরেই আছে।</string>
     <string name="read_only">%1$s, শুধু পড়ার জন্য</string>

@@ -50,7 +50,7 @@ class WindmillApplication : Application() {
     val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, events::tell, scope)
     val signIn = SignInKeeper(AccountDoors(network, events::tell), account, events::tell, scope)
 
-    val gym = GymKeeper(StoredGym(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
+    val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
     val outsideActs = OutsideActs(gym, outside, notice)
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 

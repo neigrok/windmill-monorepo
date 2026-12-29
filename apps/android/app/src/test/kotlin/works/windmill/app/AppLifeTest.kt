@@ -26,6 +26,7 @@ import works.windmill.system.Network
 import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
+import works.windmill.system.ServiceSocket
 import works.windmill.system.Session
 import works.windmill.system.SessionVault
 
@@ -44,6 +45,8 @@ class AppLifeTest {
             asked += request.path
             return if (request.path == "/v1/events") ServiceAnswer(202, """{"accepted":1}""".toByteArray()) else ServiceAnswer(204, ByteArray(0))
         }
+
+        override suspend fun open(path: String, credential: Credential): ServiceSocket? = null
     }
 
     // The stores do not know where the account stands before the phone's key is there.

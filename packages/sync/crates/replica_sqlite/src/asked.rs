@@ -5,6 +5,7 @@ use sync_replica::call::{Query, Request};
 use sync_replica::clock::ClockReading;
 use sync_replica::decisions::commit::Commit;
 use sync_replica::decisions::commit_act::CommitAct;
+use sync_replica::decisions::dismiss::Dismiss;
 use sync_replica::decisions::holds::release_all::ReleaseAll;
 use sync_replica::decisions::holds::release_due::ReleaseDue;
 use sync_replica::decisions::lifecycle::ask_sign_in::AskSignIn;
@@ -90,6 +91,8 @@ pub enum AskedRequest {
     ClearCleanup(CleanupToken),
     // The app is left, or its account is about to be: every hold ends, so what it held is sent with the rest.
     ReleaseAll,
+    // A product lets go of notices by themselves, as where the person discards what one tells of.
+    Dismiss(Dismiss),
     // The first hold may have ended: each whose deadline has come does, and what it held is sent.
     ReleaseDue(ClockReading),
     // A person gives up what an account that signed out left here.
@@ -227,6 +230,7 @@ impl AskedRequest {
             }
             Self::ClearCleanup(token) => Request::ClearCleanup(ClearCleanup::new(token)),
             Self::ReleaseAll => Request::ReleaseAll(ReleaseAll),
+            Self::Dismiss(dismiss) => Request::Dismiss(dismiss),
             Self::ReleaseDue(moment) => Request::ReleaseDue(ReleaseDue::new(moment)),
             Self::CancelSignIn(account) => {
                 Request::CancelSignIn(CancelSignIn::new(SignInAs::Account(account)))

@@ -17,6 +17,7 @@ import works.windmill.core.GymRecord
 import works.windmill.core.GymRefusal
 import works.windmill.gym.routines.Equipment
 import works.windmill.gym.routines.Kept
+import works.windmill.gym.routines.LastTrained
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.MovementChange
 import works.windmill.gym.routines.PlanLine
@@ -50,7 +51,7 @@ class WorkoutKeeperTest {
     private inner class Opened(scope: CoroutineScope) {
         private val device = phoneDevice(phone.root)
         val store = UnsteadyGym(StoredGym(device))
-        val keeper = GymKeeper(store, LibraryRules, LibraryWorkoutRules(device), ::libraryWeights, NothingOutside, scope)
+        val keeper = GymKeeper(store, StoredCoach(device), LibraryRules, LibraryWorkoutRules(device), ::libraryWeights, NothingOutside, scope)
 
         val gym get() = checkNotNull(keeper.gym)
         val workouts get() = checkNotNull(gym.workouts)
@@ -91,6 +92,7 @@ class WorkoutKeeperTest {
         val before = opened()
         val routine = before.addDay(squats, rows)
         val id = before.start(routine)
+        assertEquals(LastTrained.Never, before.gym.program.lastTrained(routine))
         assertEquals(listOf(Outcome.Made(id), Outcome.Made(id)), listOf(before.log("back-squat", 1), before.log("back-squat", 2, 82.5)))
         val first = before.open.movements.first().logged.first()
         assertEquals(Outcome.Made(id), before.work.fix(id, first, Lift(77.5, 6), "Slow"))
@@ -117,6 +119,7 @@ class WorkoutKeeperTest {
         assertEquals(Outcome.Made(id), after.work.finish(id))
         assertNull(after.workouts.open)
         assertTrue(after.workouts.isRead)
+        assertEquals(LastTrained.DaysAgo(0), after.gym.program.lastTrained(routine))
 
         val receipt = checkNotNull(after.work.receipt(id))
         val lines = listOf(

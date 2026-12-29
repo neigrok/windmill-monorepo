@@ -1,6 +1,7 @@
 package works.windmill.app.account
 
 import java.io.File
+import java.io.IOException
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -8,6 +9,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -45,6 +48,7 @@ import works.windmill.system.Network
 import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
+import works.windmill.system.ServiceSocket
 import works.windmill.system.Session
 import works.windmill.system.SessionVault
 
@@ -68,6 +72,32 @@ class AccountKeeperTest {
             ended += request.credential?.token
             return ServiceAnswer(204, ByteArray(0))
         }
+
+        override suspend fun open(path: String, credential: Credential): ServiceSocket? =
+            if (isThere) services.open(path, credential) else null
+    }
+
+    // Tells by whose session each socket opens, and as it closes. One of them may bring a text though it is closed.
+    private class Overheard(private val server: Server, private val scope: CoroutineScope) : Network by server {
+        val told = mutableListOf<String>()
+        val brought = mutableListOf<Channel<String>>()
+
+        override suspend fun open(path: String, credential: Credential): ServiceSocket? {
+            val socket = server.open(path, credential) ?: return null
+            val texts = Channel<String>(Channel.UNLIMITED)
+            scope.launch { for (text in socket.said) texts.trySend(text) }
+            told += "${credential.token} opens"
+            brought += texts
+
+            return object : ServiceSocket by socket {
+                override val said = texts
+
+                override fun close() {
+                    socket.close()
+                    told += "${credential.token} closes"
+                }
+            }
+        }
     }
 
     private object NoSeal : Seal {
@@ -76,13 +106,34 @@ class AccountKeeperTest {
         override fun open(closed: ByteArray) = closed
     }
 
+    // The phone's key, which may be out of reach for a while.
+    private class FailingSeal : Seal {
+        var isInReach = true
+
+        override fun close(bytes: ByteArray) = if (isInReach) bytes else throw IOException()
+
+        override fun open(closed: ByteArray) = if (isInReach) closed else throw IOException()
+    }
+
     // The app of one process, without its screens.
-    private inner class App(network: Network, private val scope: CoroutineScope, private val phone: PhoneDevice = phoneDevice(folder.root)) {
+    private inner class App(
+        network: Network,
+        private val scope: CoroutineScope,
+        seal: Seal = NoSeal,
+        private val phone: PhoneDevice = phoneDevice(folder.root),
+    ) {
         val cleared = mutableListOf<LaneName>()
         val told = mutableListOf<AppEvent>()
-        val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
-        val account = AccountKeeper(phone, network, vault, cleared::add, { }, told::add, scope)
+        val readAgain = mutableSetOf<LaneName>()
+        var asItClears: suspend () -> Unit = { }
+        val vault = SessionVault({ File(folder.root, "sessions") }, seal) { if (seal === NoSeal) throw AssertionError(it.word) }
+        val account = AccountKeeper(phone, network, vault, ::clears, readAgain::add, told::add, scope)
         val driver = Driver(phone, network, vault::holding, { }, scope)
+
+        private suspend fun clears(lane: LaneName) {
+            cleared += lane
+            asItClears()
+        }
 
         suspend fun starts() {
             account.resume()
@@ -134,9 +185,11 @@ class AccountKeeperTest {
 
             app.leaves("John Doe")
             assertEquals(AccountProgress.AsksToLeave(NOTHING_WAITS), app.rests())
+            app.readAgain.clear()
             app.account.answer(LeaveAnswer.KEEP)
             assertEquals(AccountProgress.Rests, app.rests())
             assertEquals("", app.words())
+            until { app.readAgain == LaneName.entries.toSet() }
             assertEquals(listOf(LaneName.ROADMAP, LaneName.JOURNAL, LaneName.GYM), app.cleared)
             until { server.ended == listOf<String?>("session of John Doe") }
             assertEquals(emptyList<Session>(), app.vault.sessions())
@@ -166,6 +219,30 @@ class AccountKeeperTest {
             app.account.answer(JoinChoice.DISCARD)
             assertEquals(AccountProgress.Rests, app.rests())
             until { app.words() == "Big task" }
+        }
+
+    @Test
+    fun `the sockets of an account close before the next one's open, and what still comes over them reaches nobody`() =
+        played { _, server ->
+            val overheard = Overheard(server, this)
+            val app = App(overheard, this)
+            app.starts()
+            app.signsIn("John Doe")
+            until { overheard.told.size == 3 }
+
+            app.leaves("John Doe")
+            app.rests()
+            app.account.answer(LeaveAnswer.KEEP)
+            assertEquals(AccountProgress.Rests, app.rests())
+            app.signsIn("Jane Doe")
+            until { overheard.told.count { it == "session of Jane Doe opens" } == 3 }
+
+            // Whoever took it in would fail to read it, tell of that, and let go of the socket.
+            overheard.brought.take(3).forEach { it.trySend("nothing that a service says") }
+            delay(500)
+            val johns = List(3) { "session of John Doe opens" } + List(3) { "session of John Doe closes" }
+            assertEquals(johns + List(3) { "session of Jane Doe opens" }, overheard.told)
+            assertEquals("", app.words())
         }
 
     @Test
@@ -246,8 +323,9 @@ class AccountKeeperTest {
     }
 
     @Test
-    fun `a start knows where the account stands though another word follows in the same moment`() = played { _, server ->
+    fun `a start knows where the account stands though one word is under way and another follows in the same moment`() = played { _, server ->
         val app = App(server, this)
+        app.account.goOnAsBefore()
         val resumed = launch(start = CoroutineStart.UNDISPATCHED) { app.account.resume() }
         app.account.goOnAsBefore()
 
@@ -256,17 +334,76 @@ class AccountKeeperTest {
     }
 
     @Test
-    fun `an answer reaches the stores though another word follows in the same moment`() = played { _, server ->
+    fun `an answer reaches the stores though one word is under way and another follows in the same moment`() = played { _, server ->
         val app = App(server, this)
         app.starts()
         app.signsIn("John Doe")
         app.leaves("John Doe")
         app.rests()
 
+        app.leaves("John Doe")
         app.account.answer(LeaveAnswer.KEEP)
         app.account.goOnAsBefore()
         assertEquals(AccountProgress.Rests, app.rests())
         assertEquals(emptyList<Session>(), app.vault.sessions())
+    }
+
+    @Test
+    fun `a word that was replaced takes no further step`() = played { _, server ->
+        val app = App(server, this)
+        app.starts()
+        app.signsIn("John Doe")
+        app.leaves("John Doe")
+        app.rests()
+
+        val steps = mutableListOf<Job>()
+        app.asItClears = {
+            steps += currentCoroutineContext().job
+            if (steps.size == 1) app.account.goOnAsBefore()
+        }
+        app.account.answer(LeaveAnswer.KEEP)
+        until { app.account.progress == AccountProgress.Rests }
+        assertEquals(listOf(LaneName.ROADMAP, LaneName.JOURNAL, LaneName.GYM), app.cleared)
+        assertEquals(listOf(true, false, false), steps.map { it === steps.first() })
+    }
+
+    @Test
+    fun `an account stays while its credential cannot be let go, and goes once it can`() = played { _, server ->
+        val seal = FailingSeal()
+        val app = App(server, this, seal)
+        app.starts()
+        app.signsIn("John Doe")
+        app.leaves("John Doe")
+        app.rests()
+
+        seal.isInReach = false
+        app.account.answer(LeaveAnswer.KEEP)
+        assertEquals(AccountProgress.Failed, app.rests())
+        assertEquals(emptyList<LaneName>(), app.cleared)
+        assertEquals(emptyList<String?>(), server.ended)
+
+        seal.isInReach = true
+        app.account.goOnAsBefore()
+        assertEquals(AccountProgress.Rests, app.rests())
+        until { server.ended == listOf<String?>("session of John Doe") }
+    }
+
+    @Test
+    fun `nothing is decided for an account while its credential is out of reach`() = played { _, server ->
+        val first = App(server, this)
+        first.starts()
+        first.signsIn("John Doe")
+
+        val seal = FailingSeal()
+        seal.isInReach = false
+        val next = App(server, this, seal)
+        next.starts()
+        assertEquals(AccountProgress.Failed, next.rests())
+
+        seal.isInReach = true
+        next.account.goOnAsBefore()
+        assertEquals(AccountProgress.Rests, next.rests())
+        assertEquals(listOf("John Doe"), next.vault.sessions()?.map(Session::account))
     }
 
     @Test
@@ -306,7 +443,7 @@ class AccountKeeperTest {
     fun `a sign-in that a shut store held up can be tried again, and begins once the store opens`() = played { _, server ->
         val gym = File(folder.newFolder("backed_up"), "gym.db")
         gym.writeText("Original entity ".repeat(100))
-        val app = App(server, this, phoneDevice(folder.root) { })
+        val app = App(server, this, phone = phoneDevice(folder.root) { })
         val shut = AccountProgress.Shut(listOf(LaneName.GYM))
         app.starts()
         assertEquals(shut, app.rests())

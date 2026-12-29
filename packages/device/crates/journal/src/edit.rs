@@ -1,7 +1,6 @@
 use device_kit::draft::RecordWrite;
-use product_journal::errors::Violation;
 use product_journal::first_run::FirstRun;
-use product_journal::page::{Answer, Page, WrittenPage};
+use product_journal::page::{Answer, Page};
 use sync_core::json::Json;
 use sync_core::number::Number;
 use sync_core::text::diff3::Diff3;
@@ -89,30 +88,20 @@ impl PageEdit {
     }
 
     // A page with this edit in it, whatever has come to it since: its words join by the one text merge, and what else the edit changed takes the edit's value.
-    pub fn joined_to(&self, page: &Page) -> Result<Page, Violation> {
-        let mood_from = if self.changes_mood() {
-            &self.typed
-        } else {
-            page
-        };
-        let energy_from = if self.changes_energy() {
-            &self.typed
-        } else {
-            page
-        };
-        let source_from = if self.changes_source() {
-            &self.typed
-        } else {
-            page
-        };
-        let written = WrittenPage {
-            body: Some(self.joined_body(page.document().body())),
-            mood: mood_from.mood().map(|answer| i64::from(answer.number())),
-            energy: energy_from.energy().map(|answer| i64::from(answer.number())),
-            source: Some(source_from.document().source().name().to_owned()),
-        };
+    pub fn joined_to(&self, page: &Page) -> Page {
+        let mut joined = page.with_joined_body(self.joined_body(page.document().body()));
 
-        Page::new(page.day(), written)
+        if self.changes_mood() {
+            joined = joined.with_mood(self.typed.mood());
+        }
+        if self.changes_energy() {
+            joined = joined.with_energy(self.typed.energy());
+        }
+        if self.changes_source() {
+            joined = joined.with_source(self.typed.document().source());
+        }
+
+        joined
     }
 
     fn joined_body(&self, body: &str) -> String {
@@ -153,6 +142,8 @@ impl PageEdit {
 mod tests {
     use product_journal::day::Day;
 
+    use product_journal::page::WrittenPage;
+
     use super::*;
 
     fn page(body: &str, mood: Option<i64>, energy: Option<i64>, source: &str) -> Page {
@@ -173,7 +164,7 @@ mod tests {
             page("Big task", None, None, "typed"),
             page("Big", None, None, "typed"),
         );
-        let joined = words.joined_to(&since).unwrap();
+        let joined = words.joined_to(&since);
         assert_eq!(joined.mood(), since.mood());
         assert_eq!(joined.energy(), since.energy());
         assert_eq!(joined.document().source(), since.document().source());
@@ -184,7 +175,7 @@ mod tests {
         );
         assert_eq!(
             answers.joined_to(&since),
-            Ok(page("Small task", Some(10), Some(0), "spoken"))
+            page("Small task", Some(10), Some(0), "spoken")
         );
     }
 }

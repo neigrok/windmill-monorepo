@@ -28,7 +28,9 @@ import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.gym.coach.CoachPicturesTest
 import works.windmill.gym.log.LogPicturesTest
+import works.windmill.gym.routines.LastTrained
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
@@ -56,6 +58,12 @@ class PicturesTest {
         legs,
         legs.copy(id = "arms", name = "Arms", lines = legs.lines.take(1)),
         legs.copy(id = "long", name = "Everything I can do at home without a rack", lines = legs.lines.take(3)),
+    )
+
+    private val lastTrained = mapOf(
+        "legs" to LastTrained.DaysAgo(1),
+        "arms" to LastTrained.DaysAgo(3),
+        "long" to LastTrained.Never,
     )
 
     private val night = Phone(412, 839, night = true)
@@ -194,7 +202,7 @@ class PicturesTest {
     @Composable
     private fun Room(routines: List<Routine>) {
         val scope = rememberCoroutineScope()
-        val store = remember { ProgramFake(routines, foremost = listOf("back-squat", "chin-up")) }
+        val store = remember { ProgramFake(routines, foremost = listOf("back-squat", "chin-up"), lastTrained = lastTrained) }
         val work = remember { ProgramWork(store, scope) }
 
         WindmillTheme(Palette.Gym) {
@@ -219,5 +227,5 @@ class PicturesTest {
 
     @Test
     fun `every picture of the gym is taken and none is left over`() =
-        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all).assertComplete(heaviest = 5_000_000)
+        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + CoachPicturesTest().all).assertComplete(heaviest = 6_000_000)
 }

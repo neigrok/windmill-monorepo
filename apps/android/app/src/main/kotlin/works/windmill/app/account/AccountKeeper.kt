@@ -8,7 +8,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -137,7 +136,7 @@ class AccountKeeper(
         }
     }
 
-    // Held for as long as the person sees that they are asked, and over with their answer. While the question stands no store asks a service for anything, so whoever goes without a word stays signed in, and the stores go on.
+    // Held for as long as the person sees that they are asked, and over with their answer. While the question stands no store asks a service for anything, so whoever goes without a word stays signed in, and the stores go on. An answer that was given goes on too.
     suspend fun askToLeave(account: String) {
         val asked = Leaving()
         leaving = asked
@@ -147,13 +146,12 @@ class AccountKeeper(
             asked.isOver.await()
         } finally {
             if (leaving === asked) leaving = null
-            if (!asked.isOver.isCompleted && !asked.isAnswered) goOnAsBefore()
+            if (!asked.isOver.isCompleted) goOnAsBefore()
         }
     }
 
     // Where more was made since it was counted, the person is asked once more, and the question is held on.
     fun answer(answer: LeaveAnswer) {
-        leaving?.isAnswered = true
         carry { device, kept -> device.answerSignOut(answer, kept) }
     }
 
@@ -183,12 +181,12 @@ class AccountKeeper(
         }
     }
 
-    // What is said last takes the place of whatever was still under way: the library reads anew where that stands. Each word begins at once and reaches the library, in its order, though another follows in the same moment.
+    // What is said last takes the place of whatever was still under way: the library reads anew where that stands. Each word reaches the library, in its order, though another follows in the same moment: the scope runs them on one thread, as they came.
     private fun carry(isKnown: CompletableDeferred<Unit>? = null, said: (Device, List<String>) -> AccountTurn): Job {
         val before = carrying
         progress = null
 
-        return scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        return scope.launch {
             try {
                 var reached = withContext(NonCancellable) {
                     before?.cancelAndJoin()
@@ -208,7 +206,6 @@ class AccountKeeper(
                 told(reached)
 
                 val isAsked = reached is AccountProgress.AsksToLeave
-                leaving?.isAnswered = false
                 if (!isAsked) leaving?.isOver?.complete(Unit)
                 if (isAsked && leaving == null) goOnAsBefore()
             } finally {
@@ -343,7 +340,6 @@ class AccountKeeper(
     // One asking, for as long as somebody shows it.
     private class Leaving {
         val isOver = CompletableDeferred<Unit>()
-        var isAnswered = false
     }
 
     // Counts from the first time it is asked.

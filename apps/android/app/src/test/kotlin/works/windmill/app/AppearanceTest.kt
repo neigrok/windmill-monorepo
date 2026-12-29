@@ -18,6 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
+import works.windmill.pictures.waitUntilSo
 import works.windmill.shell.R as Shell
 
 // Colours are seen in the pictures. What Android draws around the app is not, so it is asked for here.
@@ -63,7 +64,7 @@ class AppearanceTest {
     fun `the clock and the next splash are as light as the app, whatever the phone turns to`() =
         runEmptyComposeUiTest {
             phone = Robolectric.buildActivity(MainActivity::class.java).setup()
-            waitUntil { (phone.get().application as WindmillApplication).remembered.firstPage != null }
+            waitUntilSo { (phone.get().application as WindmillApplication).remembered.firstPage != null }
             assertEquals(listOf(true, false, UiModeManager.MODE_NIGHT_AUTO), aroundTheApp())
 
             tap(Shell.string.skip)

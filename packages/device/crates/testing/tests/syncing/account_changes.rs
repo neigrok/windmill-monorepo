@@ -30,7 +30,8 @@ fn an_answer_to_an_account_that_left_writes_nothing_and_is_not_waited_for() {
     phone.signs_in("Jane Doe");
     phone.writes_page("2026-01-02");
     phone.run(1_000);
-    assert_eq!(phone.given_up(), [AskId::new(3)]);
+    // The hello was the first, and the pull and the socket took the two between.
+    assert_eq!(phone.given_up(), [AskId::new(4)]);
 
     let before = phone.whole();
     phone.run(10_000);

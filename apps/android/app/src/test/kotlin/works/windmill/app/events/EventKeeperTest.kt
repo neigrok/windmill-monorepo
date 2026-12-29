@@ -19,6 +19,7 @@ import works.windmill.system.Network
 import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
+import works.windmill.system.ServiceSocket
 import works.windmill.system.Session
 import works.windmill.system.SessionVault
 
@@ -37,6 +38,8 @@ class EventKeeperTest {
             taken += "${request.path} by ${request.credential?.token}: ${names.joinToString()}"
             return ServiceAnswer(202, """{"accepted":${names.size}}""".toByteArray())
         }
+
+        override suspend fun open(path: String, credential: Credential): ServiceSocket? = null
     }
 
     private object NoSeal : Seal {

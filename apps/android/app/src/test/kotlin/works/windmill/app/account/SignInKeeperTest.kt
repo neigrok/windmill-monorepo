@@ -18,10 +18,12 @@ import org.robolectric.RobolectricTestRunner
 import works.windmill.app.Page
 import works.windmill.app.phoneDevice
 import works.windmill.shell.SignInRefusal
+import works.windmill.system.Credential
 import works.windmill.system.Network
 import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
+import works.windmill.system.ServiceSocket
 import works.windmill.system.SessionVault
 
 @RunWith(RobolectricTestRunner::class)
@@ -53,6 +55,8 @@ class SignInKeeperTest {
             answers.removeFirst().complete(answer)
             repeat(10) { yield() }
         }
+
+        override suspend fun open(path: String, credential: Credential): ServiceSocket? = null
     }
 
     private object NoSeal : Seal {

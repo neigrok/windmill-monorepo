@@ -8,6 +8,7 @@ use device_app::turn::{Answer, End, Turn};
 use device_gym::errors::Refused;
 use device_gym::picture::GymPicture;
 use device_gym::routine_save::RoutineSave;
+use device_gym::routines::{LastTrained, ListedRoutine};
 use device_kit::acts::Held;
 use product_gym::errors::{RecordRef, ValueError};
 use product_gym::ids::{MovementId, RoutineId};
@@ -20,7 +21,7 @@ use product_gym::values::{HeldLoad, Load, Name, RestSeconds, TargetReps};
 use crate::device::Device;
 use crate::gym_proposals::{OutdatedBy, ProposalVerdict};
 use crate::turn::{FailureOut, TurnOut};
-use crate::workout::WorkoutStateOut;
+use crate::workout::{EpochOut, WorkoutStateOut};
 
 // What a routine may hold, for a form to say before it is handed back.
 #[derive(Debug, PartialEq, uniffi::Record)]
@@ -108,15 +109,6 @@ impl Device {
         })
     }
 
-    // Every routine that is shown, in the order they now stand.
-    pub fn reorder_routines(&self, gym: Arc<HeldGym>, order: Vec<String>) -> GymAnswerOut {
-        GymAnswerOut::or_mistaken("gym.reorder_routines", || {
-            let order = order.iter().map(|id| RoutineId::new(id).ok()).collect::<Option<_>>()?;
-
-            Some(self.0.reorder_routines(&gym.0, order))
-        })
-    }
-
     pub fn delete_routine(&self, gym: Arc<HeldGym>, id: String) -> GymAnswerOut {
         GymAnswerOut::or_mistaken("gym.delete_routine", || {
             let id = RoutineId::new(&id).ok()?;
@@ -184,10 +176,10 @@ impl HeldGym {
         FailureOut::or_read("gym.is_whole", || self.0.shown().is_whole())
     }
 
-    // In the order the person put them.
-    pub fn routines(&self) -> Result<Vec<RoutineOut>, FailureOut> {
+    // The one trained last first, once the whole log is here.
+    pub fn routines(&self) -> Result<Vec<ListedRoutineOut>, FailureOut> {
         FailureOut::or_read("gym.routines", || {
-            self.0.shown().program().routines().all().iter().map(RoutineOut::from).collect()
+            self.0.shown().listed_routines().iter().map(ListedRoutineOut::from).collect()
         })
     }
 
@@ -243,6 +235,44 @@ impl From<&Routine> for RoutineOut {
             id: routine.id().as_str().to_owned(),
             name: routine.name().as_str().to_owned(),
             lines: routine.entries().iter().map(PlanLine::from).collect(),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "LastTrained")]
+pub enum LastTrainedOut {
+    // Until the whole log is here.
+    NotKnown,
+    Never,
+    At { started_at_ms: i64 },
+}
+
+impl From<LastTrained> for LastTrainedOut {
+    fn from(last_trained: LastTrained) -> Self {
+        match last_trained {
+            LastTrained::NotKnown => LastTrainedOut::NotKnown,
+            LastTrained::Never => LastTrainedOut::Never,
+            LastTrained::At(at) => LastTrainedOut::At {
+                started_at_ms: EpochOut::millis(at),
+            },
+        }
+    }
+}
+
+// A routine as the list of them shows it.
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "ListedRoutine")]
+pub struct ListedRoutineOut {
+    pub routine: RoutineOut,
+    pub last_trained: LastTrainedOut,
+}
+
+impl From<&ListedRoutine<'_>> for ListedRoutineOut {
+    fn from(listed: &ListedRoutine<'_>) -> Self {
+        ListedRoutineOut {
+            routine: RoutineOut::from(listed.routine()),
+            last_trained: LastTrainedOut::from(listed.last_trained()),
         }
     }
 }

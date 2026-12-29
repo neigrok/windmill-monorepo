@@ -14,10 +14,12 @@ import works.windmill.core.Heard
 import works.windmill.core.LaneName
 import works.windmill.core.Order
 import works.windmill.core.SyncRequest
+import works.windmill.core.SyncSocket
 import works.windmill.core.Turn
 import works.windmill.system.Holding
 import works.windmill.system.Network
 import works.windmill.system.ServiceRequest
+import works.windmill.system.ServiceSocket
 
 // The sessions this phone holds, each by the name of its account.
 fun interface Sessions {
@@ -40,6 +42,10 @@ class Driver(
 ) : Stores {
     // The requests that are out, each by the number its store gave it: a store may have two at once.
     private val sending = LaneName.entries.associateWith { mutableMapOf<ULong, Job>() }
+
+    // The sockets that open or are open, by their numbers, and those that something can be said over.
+    private val listening = LaneName.entries.associateWith { mutableMapOf<ULong, Job>() }
+    private val sockets = LaneName.entries.associateWith { mutableMapOf<ULong, ServiceSocket>() }
     private val timers = mutableMapOf<LaneName, Job>()
 
     // Of the changes that come while one is read only the last matters.
@@ -62,6 +68,9 @@ class Driver(
                 is Order.GiveUp -> sending.getValue(order.lane).remove(order.ask)?.cancel()
                 is Order.WakeAfter -> timers.put(order.lane, scope.launch { wake(order.lane, order.millis) })?.cancel()
                 is Order.Rest -> timers.remove(order.lane)?.cancel()
+                is Order.OpenLive -> listening.getValue(order.lane)[order.socket.socket] = scope.launch { listen(order.lane, order.socket) }
+                is Order.SendLive -> sockets.getValue(order.lane)[order.socket]?.send(order.text)
+                is Order.CloseLive -> listening.getValue(order.lane).remove(order.socket)?.cancel()
             }
         }
 
@@ -122,6 +131,29 @@ class Driver(
         val now = phone.moment()
 
         return Heard.Received(phone.receive(lane, request.ask, UNAUTHENTICATED, ByteArray(0), now, now))
+    }
+
+    // Says all that comes over a socket to its lane, a text at a time, until it ends or is closed.
+    private suspend fun listen(lane: LaneName, opening: SyncSocket) {
+        val id = opening.socket
+        val opened = when (val holding = sessions.holding(opening.account)) {
+            is Holding.Kept -> network.open(opening.path, holding.credential)
+            // A pull follows, and hears why.
+            Holding.Nothing, Holding.Unknown -> null
+        }
+        opened?.let { socket ->
+            try {
+                sockets.getValue(lane)[id] = socket
+                say(lane, Heard.LiveOpened(id))
+                for (text in socket.said) say(lane, Heard.LiveMessage(id, text))
+            } finally {
+                sockets.getValue(lane).remove(id)
+                socket.close()
+            }
+        }
+
+        listening.getValue(lane).remove(id)
+        say(lane, Heard.LiveEnded(id))
     }
 
     // The store compares the clock itself, so a timer that slept with the phone does no harm.

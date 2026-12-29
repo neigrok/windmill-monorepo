@@ -10,6 +10,7 @@ use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::acts::PageAct;
+use crate::drawn::JournalScope;
 use crate::room::{ReadRoom, Room};
 
 // The journal of a phone: its pages, over a store of their own.
@@ -23,7 +24,13 @@ impl Journal {
 
     pub fn new(place: &DataPlace, presence: Presence) -> Result<Journal, StoreError> {
         let rows = Arc::new(NoOwnRows);
-        let store = ProductStore::new(place, "journal", Journal::REGISTRY, presence, rows)?;
+        let store = ProductStore::new(
+            place,
+            JournalScope::PRODUCT,
+            Journal::REGISTRY,
+            presence,
+            rows,
+        )?;
 
         Ok(Journal { store })
     }
