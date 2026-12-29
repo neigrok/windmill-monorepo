@@ -1131,7 +1131,7 @@
       "fr": "Le fichier est abîmé. Tu peux le mettre de côté et repartir avec de nouveaux réglages. Ton travail n’est pas dedans.",
       "id": "File-nya rusak. Kamu bisa menyisihkannya dan mulai dengan pengaturan baru. Pekerjaanmu tidak ada di situ.",
       "pt-BR": "O arquivo está danificado. Você pode deixá-lo de lado e começar com ajustes novos. Seu trabalho não está nele.",
-      "ru": "Файл повреждён. Его можно отложить и начать с новыми настройками. Твоей работы в нём нет."
+      "ru": "Файл повреждён. Его можно убрать в сторону и начать с новыми настройками. Твоей работы в нём нет."
     }
   },
   {
@@ -1145,7 +1145,7 @@
       "fr": "Le fichier est abîmé. Tu peux le mettre de côté et repartir avec un fichier vide. Ce qui est dans ton compte revient dès que tu es connecté. Rien n’est supprimé, mais ce qui n’a jamais été envoyé reste dans l’ancien fichier, et cette app ne peut pas l’afficher pour le moment.",
       "id": "File-nya rusak. Kamu bisa menyisihkannya dan mulai dengan yang kosong. Yang ada di akunmu kembali begitu kamu masuk. Tidak ada yang dihapus, tapi pekerjaan yang belum pernah terkirim tetap di file lama, dan aplikasi ini tidak bisa menampilkannya sekarang.",
       "pt-BR": "O arquivo está danificado. Você pode deixá-lo de lado e começar com um vazio. O que está na sua conta volta assim que você entrar. Nada é apagado, mas o que nunca foi enviado fica no arquivo antigo, e este app não consegue mostrar isso agora.",
-      "ru": "Файл повреждён. Его можно отложить и начать с пустого. То, что есть в аккаунте, вернётся, как только ты войдёшь. Ничего не удаляется, но то, что так и не отправилось, остаётся в старом файле, и показать его это приложение сейчас не может."
+      "ru": "Файл повреждён. Его можно убрать в сторону и начать с пустого. То, что есть в аккаунте, вернётся, как только ты войдёшь. Ничего не удаляется, но то, что так и не отправилось, остаётся в старом файле, и показать его это приложение сейчас не может."
     }
   },
   {
@@ -1159,7 +1159,7 @@
       "fr": "Mettre de côté",
       "id": "Sisihkan",
       "pt-BR": "Deixar de lado",
-      "ru": "Отложить"
+      "ru": "Убрать в сторону"
     }
   },
   {
