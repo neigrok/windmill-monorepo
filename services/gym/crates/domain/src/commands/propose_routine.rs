@@ -12,8 +12,7 @@ use crate::rules::routine_proposals::propose_for_routine;
 use crate::time::EpochMillis;
 use crate::values::{EnteredText, Name, Words};
 
-// What an agent would make of a routine: its whole document, under a name or its own, with the movements it takes out
-// named, or its removal.
+// What an agent would make of a routine: its whole document, naming the movements it takes out, or its removal.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RoutineAsk {
     Revise {
@@ -59,8 +58,7 @@ impl RoutineAsk {
         }
     }
 
-    // A document reads a line it lacks as one taken out, so one that forgot a line would lose it: it takes out the
-    // movements its ask names and no other.
+    // A line the document lacks is one taken out, so a forgotten line would be lost: it takes out what the ask names alone.
     pub fn refuse_unnamed(&self, changes: &Diff) -> Result<(), Refusal> {
         let RoutineAsk::Revise { removes, .. } = self else {
             return Ok(());

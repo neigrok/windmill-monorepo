@@ -84,8 +84,7 @@ impl Refusal {
         }
     }
 
-    // A load past its bound or under its movement's floor, and a proposal that takes out other movements than its call
-    // named, have codes of their own, as every client's Coach answers them.
+    // A load out of bounds and a proposal that takes out what it does not name have codes of their own, as on every device.
     pub fn outcome(&self) -> &'static str {
         match self {
             Refusal::Argument(refusal) => refusal.outcome(),

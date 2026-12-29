@@ -36,8 +36,8 @@ struct Expected {
 
 impl AbilityCase {
     // A repeat is known by the receipt of the call it repeats, which no record tells of: the harness sends that call first.
-    // An edit or a deletion names a note that stands, and makes none.
     fn is_repeat(&self) -> bool {
+        // An edit or a deletion names a note that stands, and makes none.
         if ["edit_note", "delete_note"].contains(&self.call.name.as_str()) {
             return false;
         }
