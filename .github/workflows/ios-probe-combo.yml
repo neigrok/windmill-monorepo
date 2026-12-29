@@ -71,9 +71,9 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "18.6, passages", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: passages, limit: 130, artifact: passages-18 }
-          - { name: "26.5, passages", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: passages, limit: 130, artifact: passages-26 }
-          - { name: "27.2, passages", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: passages, limit: 130, artifact: passages-27 }
+          - { name: "18.6, passages", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: passages, limit: 175, artifact: passages-18 }
+          - { name: "26.5, passages", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: passages, limit: 175, artifact: passages-26 }
+          - { name: "27.2, passages", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: passages, limit: 175, artifact: passages-27 }
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -169,21 +169,21 @@ jobs:
           walk begins-held 600 "days=3 pace=held" "$hold $near"
           for pace in "" " pace=held"; do walk "begins-cuts${pace:+-held}" 600 "wrong=cuts$pace" "$hold $near"; done
 
-      - name: Echoes opened by the app itself with the main thread held, 1.0, the new one and the new one with the candidate by turns
+      - name: Echoes opened by the app itself with the main thread held, 1.0, the new one and the new one with either candidate by turns
         run: |
           source "$RUNNER_TEMP/walk.sh"
-          for size in large-16 medium-16 medium-15; do walk held-$size 1500 "rounds=2 motion=on sizes=$size" WindmillUITests/PagesProbeTests/testPassagesWithAStandstill; done
+          for size in large-16 large-16-below medium-16-below medium-16 medium-15; do walk held-$size 1500 "rounds=2 motion=on sizes=$size" WindmillUITests/PagesProbeTests/testPassagesWithAStandstill; done
 
       - name: Who takes the canvas on an echo's way, with the candidate
         run: |
           source "$RUNNER_TEMP/walk.sh"
-          walk takers 900 "rounds=2 motion=on" WindmillUITests/PagesProbeTests/testTakersOfAnEchosWay
+          for cure in anew again; do walk takers-$cure 900 "rounds=2 motion=on cure=$cure" WindmillUITests/PagesProbeTests/testTakersOfAnEchosWay; done
 
       - name: A sheet that sinks at one moment or another, by a hosted test, with the candidate and without
         run: |
           source "$RUNNER_TEMP/walk.sh"
           walk sinks 600 "days=3" "WindmillTests/JournalCanvasTests/aPassageWhoseSheetSinks()"
-          walk sinks-again 600 "days=3 cure=again" "WindmillTests/JournalCanvasTests/aPassageWhoseSheetSinks()"
+          for cure in anew again; do walk sinks-$cure 600 "days=3 cure=$cure" "WindmillTests/JournalCanvasTests/aPassageWhoseSheetSinks()"; done
 
       - name: Every plain round is green, and none was cut off
         if: ${{ !cancelled() }}

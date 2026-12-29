@@ -343,7 +343,7 @@ nonisolated final class PageHeights: Sendable {
       return
     }
 
-    if way == nil || !YearProbe.wrong.contains("wrong=replaced") { way = Way(place: place, edge: edge, glides: glides, sheet: sheet, covered: ground?.scroll?.adjustedContentInset.bottom ?? 0) }
+    if way == nil || !YearProbe.wrong.contains("wrong=replaced") { way = Way(place: place, edge: edge, glides: glides, sheet: sheet, covered: ground?.scroll?.adjustedContentInset.bottom ?? 0, ends: YearProbe.anew && way?.place == place ? way?.ends ?? [] : []) }
     if !YearProbe.wrong.contains("wrong=unwatched") { Task { await endsItsWay() } }
   }
 
@@ -368,7 +368,7 @@ nonisolated final class PageHeights: Sendable {
       await frames.next()
       still = (shown, ways) == stood ? still + 1 : 0
       stood = (shown, ways)
-      guard still == 60, !YearProbe.wrong.contains("wrong=limit") else { continue }
+      guard still == Passages.limit, !YearProbe.wrong.contains("wrong=limit") else { continue }
       Passages.stoodSixty()
       guard let way, way.glides, !way.hasSetOut || YearProbe.wrong.contains("wrong=again"), !YearProbe.wrong.contains("wrong=lost") else { break }
       setOut(for: way.place, to: way.edge, glides: false, from: way.sheet)
@@ -384,21 +384,42 @@ nonisolated final class PageHeights: Sendable {
     guard !YearProbe.wrong.contains("wrong=arrives"), let way, let end = end(of: way, in: scroll) else { return false }
     let stands = scroll.contentOffset.y
     Passages.wayIs(end, way.ends, stands, phase)
-    let isThere = abs(end - stands) < 1 && (way.glides || !rolls)
-    if YearProbe.cured, isThere, scroll.contentInset.bottom > way.sheet + 1 {
+    if YearProbe.cured { return arrives(way, at: end, in: scroll) }
+    guard abs(end - stands) >= 1 || !way.glides && rolls && !YearProbe.wrong.contains("wrong=over") else { if !YearProbe.wrong.contains("wrong=goes") { self.way = nil }; return true }
+
+    if way.ends.last != end { self.way?.ends.append(end) }
+    guard !way.glides && !YearProbe.wrong.contains("wrong=cut") || !YearProbe.wrong.contains("wrong=last") && phase == .idle && way.ends.contains(where: { abs($0 - stands) < 1 }) else { return false }
+    YearProbe.cuts(scroll, way.glides)
+    if YearProbe.wrong.contains("wrong=rolls") { scroll.contentOffset.y = end } else { scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: end), animated: false) }
+    return true
+  }
+
+  // As `arrives(in:)`, with a candidate. A glide has arrived once SwiftUI has ended it: one aimed under a larger cover may roll over its place.
+  private func arrives(_ way: Way, at end: CGFloat, in scroll: UIScrollView) -> Bool {
+    let stands = scroll.contentOffset.y
+    if abs(end - stands) < 1, way.glides ? phase == .idle : !rolls {
+      guard scroll.contentInset.bottom > way.sheet + 1 else { self.way = nil; return true }
       Passages.waits(way.hasArrived)
       if way.ends.last != end { self.way?.ends.append(end) }
       self.way?.hasArrived = true
       return true
     }
-    guard abs(end - stands) >= 1 || !way.glides && rolls && !YearProbe.wrong.contains("wrong=over") else { if !YearProbe.wrong.contains("wrong=goes") { self.way = nil }; return true }
 
-    if YearProbe.cured, way.glides, way.ends.isEmpty, let aimed = self.end(of: way, in: scroll, over: way.covered) { self.way?.ends.append(aimed) }
+    if way.glides, let aimed = self.end(of: way, in: scroll, over: way.covered), !way.ends.contains(aimed) { self.way?.ends.append(aimed) }
     if way.ends.last != end { self.way?.ends.append(end) }
-    guard !way.glides && !way.hasArrived && !YearProbe.wrong.contains("wrong=cut") || !YearProbe.wrong.contains("wrong=last") && phase == .idle && way.ends.contains(where: { abs($0 - stands) < 1 }) else { return false }
+    let rests = phase == .idle && way.ends.contains(where: { abs($0 - stands) < 1 }) && (!YearProbe.anew || scroll.adjustedContentInset.bottom == way.covered)
+    guard !way.glides && !way.hasArrived || rests else { return false }
     YearProbe.cuts(scroll, way.glides)
-    if YearProbe.wrong.contains("wrong=rolls") { scroll.contentOffset.y = end } else { scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: end), animated: false) }
+    scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: end), animated: false)
     return true
+  }
+
+  // Whether a way from a sheet still leads the canvas, or has led it to where it stands: nobody else has moved it from there.
+  var goesOnFromASheet: Bool {
+    guard YearProbe.anew, let way, way.sheet < .infinity, !isHeld, let scroll = ground?.scroll else { return false }
+    let stands = scroll.contentOffset.y, goesOn = phase == .animating || !way.hasSetOut || way.ends.contains { abs($0 - stands) < 1 }
+    Passages.asksAnew(goesOn)
+    return goesOn
   }
 
   var isOnItsWay: Bool { (ground?.scroll != nil || YearProbe.wrong.contains("wrong=gone")) && (way != nil || rolls) }

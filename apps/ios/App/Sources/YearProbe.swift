@@ -19,7 +19,7 @@ import UIKit
   // Each looked up once, for the canvas asks them page by page.
   nonisolated static let before = value("before") != nil, late = value("late") != nil || wrong.contains("wrong=late"), newest = value("newest") != nil, oldkeys = value("oldkeys") != nil
   nonisolated static let wrong = ProcessInfo.processInfo.environment["WM_PROBE"] ?? ""
-  nonisolated static let filmed = value("film") != nil, cured = value("cure") == "again" || wrong.contains("cure=again")
+  nonisolated static let filmed = value("film") != nil, anew = value("cure") == "anew" || wrong.contains("cure=anew"), cured = anew || value("cure") == "again" || wrong.contains("cure=again")
   // A far place mounts all its pages at once, as before the pages that show came first.
   nonisolated static let allAtOnce = value("allatonce") != nil || wrong.contains("wrong=far")
   // The screen's own road to a place on the canvas.
@@ -304,7 +304,7 @@ import UIKit
   static var aim: (day: String, text: String)?
   static var askedAt = 0.0
   static weak var aimed: UIScrollView?
-  static func wayIsOver() { Passages.note("the way is over"); tellsCover("the way is over") }
+  static func wayIsOver() { Passages.over(); tellsCover("the way is over") }
   static func tellsCover(_ what: String) {
     if let aimed { say("PLACE \(what): \(Int(now() - askedAt)) ms, \(Int(aimed.adjustedContentInset.bottom)) at the foot, the canvas at \(Int(aimed.contentOffset.y))") }
   }
@@ -896,7 +896,10 @@ nonisolated enum Asked {
     events.append("\(run.begins) to \(run.ends): to \(Int(run.to)), \(Int(run.to - run.from)) on in \(run.steps) steps, by \(run.maker)")
   }
 
-  static func phase(_ phase: ScrollPhase) { note("SwiftUI's phase is \(phase)") }
+  static var glides = "idle", limit = 60
+  static func phase(_ phase: ScrollPhase) { glides = "\(phase)"; note("SwiftUI's phase is \(phase)") }
+  static func over() { note("the way is over, SwiftUI's phase \(glides)\(scroll?.isScrollAnimating == true ? ", the scroll view animates" : "")") }
+  static func asksAnew(_ goesOn: Bool) { note("the sheet sinks, the way is \(goesOn ? "asked for again" : "left where it is")") }
   static func stoodSixty() { note("sixty still frames") }
   static func waits(_ already: Bool) { if !already { note("stands at its place and waits for the sheet to sink") } }
 
@@ -991,13 +994,13 @@ nonisolated enum Asked {
 
   static func run(_ asked: String) {
     guard let app = YearProbe.app else { return }
-    let side = YearProbe.before ? "1.0" : YearProbe.cured ? "cure" : "ours", echoes = app.journal.echoes, trigger = app.journal.today.adding(days: -14).text
+    let side = YearProbe.before ? "1.0" : YearProbe.anew ? "anew" : YearProbe.cured ? "again" : "ours", echoes = app.journal.echoes, trigger = app.journal.today.adding(days: -14).text
     Task {
       for _ in 0..<100 where echoes.pages[trigger] == nil { try? await Task.sleep(for: .milliseconds(100)) }
       watch()
       YearProbe.say("AIM \(side) at the start: \(made()); \(home())")
       let takers = asked.hasPrefix("taker"), named = asked.split(separator: ",").map(String.init)
-      let cases = takers ? ["finger mid", "finger rest", "clock mid", "clock rest", "tap low", "voice mid", "voice rest"] : named
+      let cases = takers ? ["nobody mid", "nobody rest", "finger mid", "finger rest", "clock mid", "clock rest", "tap low", "voice mid", "voice rest"] : named
       for one in cases { await opens(one, side, echoes, trigger, takers) }
       YearProbe.say("AIMS END")
     }
@@ -1013,6 +1016,8 @@ nonisolated enum Asked {
     YearProbe.bring?(is14, .center, nil); try? await Task.sleep(for: .milliseconds(1_500))
     detent?(.medium); echoes.open(trigger); try? await Task.sleep(for: .milliseconds(1_800))
     if parts[1] == "large" { detent?(.large); try? await Task.sleep(for: .milliseconds(1_500)) }
+    // The canvas above the passage, as somebody leaves it who has read on over the sheet: the way leads down.
+    if parts.last == "below" { YearProbe.bring?(LocalDay(aim.day)?.adding(days: -1), .center, nil); try? await Task.sleep(for: .milliseconds(1_000)) }
 
     (events, steps, ours, way, last) = ([], 0, 0, "", scroll.contentOffset.y)
     (stall, armed, foot, from) = (takers ? "" : parts[0], true, tells(), YearProbe.now())
@@ -1020,7 +1025,7 @@ nonisolated enum Asked {
     frames = [scroll.contentOffset.y]
     Task { await Ticks.run { frames.append(scroll.contentOffset.y); return from > 0 } }
     let isLow = parts[1] == "low", late = takers ? isLow ? 0 : 5_000 : parts[0] == "late" ? 700 : 0
-    glide = takers && parts[1] != "rest" ? 3 : 0.35
+    glide = takers && parts[1] != "rest" ? 3 : 0.35; limit = takers ? 900 : 60
     if echoes.walk(from: trigger, to: match) {
       if late == 0 { detent?(JournalEchoSheet.lowered) }
       holds("tapped")
@@ -1043,17 +1048,11 @@ nonisolated enum Asked {
     }
     try? await Task.sleep(for: .milliseconds(3_000))
     let rest = scroll.contentOffset.y
-    YearProbe.say("AIM \(side) \(one): \(stands(aim)); at rest \(made()); the sheet from \(Int(sheetTop())); turned back \(back())")
-    through(); glide = 0.35
+    YearProbe.say("AIM \(side) \(one): \(stands(aim)); at rest \(made()); the sheet from \(Int(sheetTop())); turned back \(back()); led from \(Int(frames.first ?? 0)) to \(Int(rest))")
+    through(); glide = 0.35; limit = 60
     for event in events { YearProbe.say("AIM| \(side) \(one) | \(event)") }
     from = 0
 
-    if !takers {
-      detent?(.medium); try? await Task.sleep(for: .milliseconds(1_200))
-      let raised = scroll.contentOffset.y
-      detent?(JournalEchoSheet.lowered); try? await Task.sleep(for: .milliseconds(1_200))
-      YearProbe.say("AIM \(side) \(one): RAISED by hand the canvas moves \(Int(raised - rest)), lowered again \(Int(scroll.contentOffset.y - raised)), then \(stands(aim))")
-    }
     if parts[0] == "none", !takers {
       let stood = scroll.contentOffset.y
       YearProbe.say("TAKE swipe \(Int(sheetTop()))"); try? await Task.sleep(for: .milliseconds(4_000))

@@ -107,6 +107,10 @@ struct JournalScreen: View {
         .onAppear { Passages.detent = { echoDetent = $0 }; YearProbe.bring = { day, edge, motion in bring(day.map { .page($0) } ?? .today, to: edge, by: scroll, motion ?? .easeOut(duration: 0.3)) } }
         .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { canvas.scrolled(to: $1) }
         .onScrollPhaseChange { canvas.phase = $1 }
+        // The sheet an echo was opened from sinks while the canvas is on its way: the way goes on to the middle of what shows now.
+        .onScrollGeometryChange(for: CGFloat.self) { YearProbe.anew ? $0.contentInsets.bottom : 0 } action: { was, foot in
+          if foot < was, canvas.goesOnFromASheet, let echoDestination { follow(echoDestination, by: scroll) }
+        }
         .defaultScrollAnchor(model.compactAccountSheet ? .top : .bottom)
         .defaultScrollAnchor(.bottom, for: .alignment)
         .contentMargins(.bottom, model.compactAccountSheet ? Self.compactSheetClearance : echoesVisible && model.echoes.sheetDay != nil ? echoSheetHeight : 0, for: .scrollContent)

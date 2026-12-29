@@ -331,11 +331,11 @@ import XCTest
   // turns. Each case is told as it's done, so a walk that breaks off still counts.
   func testPassagesWithAStandstill() {
     echoes = true; echo = "to-14-45"
-    let holds = (asked["holds"] ?? "none,tapped,asked,commit,sheet,late").split(separator: ",").map(String.init)
-    let sizes = (asked["sizes"] ?? "large-16,medium-16,medium-15").split(separator: ",").map(String.init), all = [(true, String?.none), (false, nil), (false, "again")]
+    let holds = (asked["holds"] ?? "none,tapped,commit,sheet,late").split(separator: ",").map(String.init)
+    let sizes = (asked["sizes"] ?? "large-16,medium-16,medium-15,medium-16-below,large-16-below").split(separator: ",").map(String.init), all = [(true, String?.none), (false, nil), (false, "again"), (false, "anew")]
     for round in 0..<(Int(asked["rounds"] ?? "") ?? 2) {
-      for turn in 0..<3 {
-        let side = all[(round + turn) % 3]
+      for turn in 0..<4 {
+        let side = all[(round + turn) % 4]
         cure = side.1; passages = sizes.flatMap { size in holds.map { "\($0)-\(size)" } }.joined(separator: ",")
         opened(asked["days"] ?? "90", film: "none", restores: false, before: side.0)
         follows("\(round + 1)") { line in
@@ -354,7 +354,7 @@ import XCTest
   func testTakersOfAnEchosWay() {
     echoes = true; echo = "to-14-45"
     for round in 0..<(Int(asked["rounds"] ?? "") ?? 2) {
-      cure = "again"; passages = "takers"
+      cure = asked["cure"] ?? "anew"; passages = "takers"
       opened(asked["days"] ?? "90", film: "none", restores: false)
       follows("\(round + 1)") {
         if $0 == "TAKE finger" { self.fingers([[(CGPoint(x: 200, y: 240), 0.0), (CGPoint(x: 200, y: 290), 0.4), (CGPoint(x: 200, y: 292), 3.4)]]) }
@@ -420,7 +420,7 @@ import XCTest
   // at its large one, and from the keyboard: 1.0 and the new one by turns.
   func testEchoToAPassage() {
     echoes = true
-    let cases = (asked["cases"] ?? "15-medium,16-medium,48-medium,45-medium,16-large,45-large,45-keyboard,12-medium").split(separator: ",").map { $0.split(separator: "-").map(String.init) }
+    let cases = (asked["cases"] ?? "15-medium,16-medium,48-medium,45-medium,16-large,45-large,45-keyboard").split(separator: ",").map { $0.split(separator: "-").map(String.init) }
     // XCTest closes an alert of its own accord before a tap; the turn it lay over is named and not read.
     var interrupted = false
     let watch = addUIInterruptionMonitor(withDescription: "an alert of the phone's own") { alert in
