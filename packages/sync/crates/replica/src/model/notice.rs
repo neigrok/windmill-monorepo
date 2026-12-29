@@ -227,6 +227,59 @@ impl Told {
     }
 }
 
+// A notice as someone read it: by its id, with how many dependents it held. What folds into it after that reading, the reader has not met.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadNotice {
+    id: Box<str>,
+    // None for all that it holds, however much came to it.
+    dependents: Option<u64>,
+}
+
+impl ReadNotice {
+    pub fn new(id: &str, dependents: u64) -> Self {
+        Self {
+            id: id.into(),
+            dependents: Some(dependents),
+        }
+    }
+
+    pub fn whole(id: &str) -> Self {
+        Self {
+            id: id.into(),
+            dependents: None,
+        }
+    }
+
+    pub fn decode(read: &Json) -> Option<Self> {
+        let members = read.as_object()?;
+        if !members.holds_only(&["id", "dependents"]) {
+            return None;
+        }
+
+        let id = members.get("id")?.as_str()?;
+        let dependents = members.get("dependents")?.as_number()?.safe_count()?;
+        Some(Self::new(id, dependents))
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn dependents(&self) -> Option<u64> {
+        self.dependents
+    }
+
+    pub fn to_json(&self) -> Json {
+        match self.dependents {
+            Some(dependents) => {
+                let read = ObjectBuilder::new().str("id", &self.id);
+                read.count("dependents", dependents).object()
+            }
+            None => Json::String(self.id.clone()),
+        }
+    }
+}
+
 // A refusal a person is told of, with what was refused. Its position keeps the order its replica's notices were written in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notice {
@@ -234,7 +287,7 @@ pub struct Notice {
     position: u64,
     id: Box<str>,
     told: Told,
-    // How many of its dependents its last dismissal had met, where content folded into it since. A store keeps it beside the position, and the law's form has neither.
+    // How many of its dependents its last dismissal had met, where it holds more than those. A store keeps it beside the position, and the law's form has neither.
     dismissed_dependents: Option<u64>,
 }
 
@@ -433,6 +486,27 @@ impl Notice {
         self
     }
 
+    // The notice once its product dismissed what it had read of it. Where more folded in since, the notice stands and tells that alone. A reading older than the last dismissal takes nothing of that back.
+    pub fn dismissed_as_read(self, read: &ReadNotice) -> Self {
+        let held = self.content().map_or(0, |content| content.dependents().len() as u64);
+        let Some(met) = read.dependents().filter(|met| *met < held && !self.is_dismissed()) else {
+            return self.dismissed();
+        };
+
+        Self {
+            dismissed_dependents: self.dismissed_dependents.max(Some(met)),
+            ..self
+        }
+    }
+
+    // The notice as whoever reads it now met it.
+    pub fn as_read(&self) -> ReadNotice {
+        match self.content() {
+            Some(content) => ReadNotice::new(&self.id, content.dependents().len() as u64),
+            None => ReadNotice::whole(&self.id),
+        }
+    }
+
     // The law's form: what the notice tells, or what a hidden one holds as it came.
     pub fn to_json(&self) -> Json {
         match &self.told {
@@ -619,7 +693,12 @@ mod tests {
             vec![folded.content().unwrap()]
         );
 
-        let folded = folded.dismissed().with_folded(vec![content("Newer title")]);
+        // A reading from before the fold finds a dismissed notice the same, so it is written no second time.
+        let dismissed = folded.dismissed();
+        let before = ReadNotice::new(dismissed.id(), 0);
+        assert_eq!(dismissed.clone().dismissed_as_read(&before), dismissed);
+
+        let folded = dismissed.with_folded(vec![content("Newer title")]);
         let moved = folded.moved_to(handle("rp_00000000000000000000000000000002"), 4);
         let stored = moved.stored();
         let read = Notice::read(stored[0].body(), &[], &registry).unwrap();

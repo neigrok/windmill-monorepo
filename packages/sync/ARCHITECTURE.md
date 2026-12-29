@@ -1032,7 +1032,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     id is its form's, which its key is held to; a scope of no product the registry declares is such a form;
     `Notice::decoded` is what a read or a dismissal meets under a key, none where it is hidden or its bytes do
     not parse, `is_shown_to` and `dismissed` are a product's read of it and its dismissal, and
-    `undismissed_content` is what folded into it since, by a count its store keeps beside the position) and
+    `undismissed_content` is what folded into it since, by a count its store keeps beside the position. A
+    `ReadNotice` is the notice as someone read it: a dismissal that names it so takes no more than was read) and
     `device_row` (a product's row under its key, with its kind: the name the registry declares its key's pattern
     under, which its search key is made of, `SearchKey::kind`, so the rows of one kind are one range,
     `KeySet::device_rows`; a row under a key no pattern takes carries none). An entry's local id is its intent's gesture id and an index (engine.md §2.5): one that names

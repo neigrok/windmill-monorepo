@@ -14,6 +14,7 @@ use sync_core::record::Text;
 
 use crate::errors::FrameFault;
 use crate::gestures::command::{Command, Prediction, Projection};
+use crate::model::notice::ReadNotice;
 use crate::model::references::RecordName;
 
 // What a change does to its record. A delete of a keyed record is a put that removes it, and a move is dropped at its anchor and writes the one field that places it.
@@ -410,7 +411,7 @@ pub struct Gesture<C> {
     device_rows: Vec<(Box<str>, Option<Json>)>,
     retired: BTreeSet<RecordName>,
     superseded: Vec<GestureId>,
-    let_go: Vec<Box<str>>,
+    let_go: Vec<ReadNotice>,
     atomic: bool,
     hold: bool,
     gesture_id: Option<GestureId>,
@@ -585,16 +586,19 @@ impl Gesture<SaidChange> {
             superseded.push(gesture);
         }
 
-        // The notices whose content the gesture carries again, by their ids, each once.
-        let no_let_go = shape("args.opts.letGo", "the ids of notices, each once");
+        // The notices whose content the gesture carries again, as they were read, each once.
+        let no_let_go = shape(
+            "args.opts.letGo",
+            "notices by their ids and how many dependents each was read with, each once",
+        );
         let listed = match member("letGo") {
             Some(let_go) => let_go.as_array().ok_or(no_let_go.clone())?,
             None => &[],
         };
-        let mut let_go: Vec<Box<str>> = Vec::new();
+        let mut let_go: Vec<ReadNotice> = Vec::new();
         for notice in listed {
-            let notice = Box::from(notice.as_str().ok_or(no_let_go.clone())?);
-            if let_go.contains(&notice) {
+            let notice = ReadNotice::decode(notice).ok_or(no_let_go.clone())?;
+            if let_go.iter().any(|named| named.id() == notice.id()) {
                 return Err(no_let_go);
             }
             let_go.push(notice);
@@ -734,8 +738,8 @@ impl<C> Gesture<C> {
         &self.superseded
     }
 
-    // The notices it lets go of as it commits, by their ids: what they held is in the gesture, or the person has had enough of it.
-    pub fn let_go(&self) -> &[Box<str>] {
+    // The notices it lets go of as it commits, as they were read: what they held then is in the gesture, or the person has had enough of it.
+    pub fn let_go(&self) -> &[ReadNotice] {
         &self.let_go
     }
 

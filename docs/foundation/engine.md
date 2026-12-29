@@ -178,15 +178,21 @@ dismissed. A notice the active replica does not hold (another replica's, once th
 changed, or an id no notice has) is left alone: its dismissal answers false, as a release does for an
 entry no longer held, changes nothing and is no failure, neither throwing nor reporting. A notice that
 an outbox entry's `orphanOf` names is never deleted.
+A person who discards what they were shown has read the notice some time before. A client MAY dismiss it as it was
+read, by its id and the number of `dependents` it held then, and tell what folded in since alone. A dismissal by
+the id takes all that the notice holds by then, words nobody was shown among them.
 A text in a notice SHOULD be based on the text it was edited from (`{text}`, from the entry's `baseTexts`) and not on
 its revision: the entry that kept the text is gone, and the revision may be too. A product that joins the refused text
 to a record that has changed since would otherwise say twice what both hold.
 
 A product that carries a notice's content on in a new gesture SHOULD let go of the notice in that gesture's
-own commit (`letGo`, §7.1), where its client offers it. In two commits, the save and then the dismissal, an
-app that dies between them holds the content twice, in the queue and in a notice still told, and its next save
-says it twice; in the other order it loses it. The iPhone's journal dismisses in a second step and has that gap.
-Letting go happens on the device alone: nothing of it goes over the wire, and a client without it is lawful.
+own commit (`letGo`, §7.1), where its client offers it. It names the notice as it read it, by its id and the
+number of `dependents` it held then: content MAY fold in between that reading and the commit, the person was
+told nothing of it, and it is told after the commit as after any dismissal. In two commits, the save and then
+the dismissal, an app that dies between them holds the content twice, in the queue and in a notice still told,
+and its next save says it twice; in the other order it loses it. The iPhone's journal dismisses in a second
+step and has that gap. Letting go happens on the device alone: nothing of it goes over the wire, and a client
+without it is lawful.
 
 **D-18 Seq, epoch, cursor.**
 - `seq`: a per-scope counter, incremented once per committed intent that changes the scope.
@@ -589,7 +595,7 @@ type VersionReference = { kind: 'accepted', epoch: string | null, version: E7Ver
   (D-17).
 - A replica's notices keep the order they were written in. A store keeps a position for it beside each
   notice, which is no part of the `Notice` and which the canonical form of a device (§11.1) leaves out.
-  Beside it a store MAY keep how many of its `dependents` a notice held when it was last dismissed, once
+  Beside it a store MAY keep how many of its `dependents` the last dismissal of a notice had met, once
   content folds into it again. The notice is shown whole, as D-17 has it, and a product that carried on or
   gave up what it held before can tell what came since from what it has met.
 - `OutboxEntry.stamp`: the gesture's stamp (§7.1 step 3), which only `clock-skew` recovery moves
@@ -1993,14 +1999,17 @@ One local transaction:
     is legal. A key that matches no device row of the product's registry (`keyPattern`) throws.
 11. **Clock.** Write `meta.hlc` back, and `hlcHigh := s`.
 
-**Notices let go of.** A client MAY take `letGo`, the ids of notices, each once: another list throws, and so does
-one in a gesture or an act that is held, since an Undo would take back what it carried on. The transaction that
-commits the gesture dismisses each (D-17). One the active replica does not hold, or that is dismissed or does not
-decode, is passed over and the gesture commits all the same, as a dismissal passes over it. A gesture that step 8
-keeps in a notice of its own lets go of them too, since its content is told there. Any other refusal, any throw,
-and an act that rolls back let go of nothing. A value that `drawn` holds already is written by no delta (step 4),
-so a product names a notice only where the gesture itself writes what the notice held. If the server refuses the
-gesture later, its notice holds everything the gesture carried, and the old ones stay dismissed.
+**Notices let go of.** A client MAY take `letGo`, a list of `{id, dependents}`, notices as they were read,
+each once: another list throws, an id alone among them, and so does one in a gesture or an act that is held,
+since an Undo would take back what it carried on. The transaction that commits the gesture dismisses each
+(D-17). Where a notice holds more dependents than it was read with, only those read count as met: it stays,
+and its product is told the rest alone. One the active replica does not hold, or that is dismissed or does not
+decode, is passed over and the gesture commits all the same, as a dismissal passes over it. A gesture that
+step 8 keeps in a notice of its own lets go of them too, since its content is told there. Any other refusal,
+any throw, and an act that rolls back let go of nothing. A value that `drawn` holds already is written by no
+delta (step 4), so a product names a notice only where the gesture itself writes what the notice held. If the
+server refuses the gesture later, its notice holds everything the gesture carried, and the old ones stay
+dismissed.
 
 After the commit: notify tabs (§7.8), kick the sender, and schedule release timers.
 

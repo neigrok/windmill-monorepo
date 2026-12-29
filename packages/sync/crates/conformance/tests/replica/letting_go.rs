@@ -18,7 +18,7 @@ use sync_replica::door::Door;
 use sync_replica::errors::FrameFault;
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::limits::Limits;
-use sync_replica::model::notice::{Notice, NoticeContent};
+use sync_replica::model::notice::{Notice, NoticeContent, ReadNotice};
 use sync_replica::outcome::Answer;
 use sync_replica::queries::notices::NoticesQuery;
 use sync_replica::replica::Replica;
@@ -159,7 +159,7 @@ fn a_gesture_lets_go_of_the_notices_it_names_as_it_is_queued_and_of_no_other() {
     let device = two_replicas(&johns, "");
     let step = r#"{"op":"commit","scope":"self/probe",
         "changes":[{"op":"create","t":"card","id":"card0001","f":{"title":"First task"}}],
-        "opts":{"letGo":["notice:g_first/0","notice:g_seen/0","notice:g_jane/0","notice:g_none/0"]}}"#;
+        "opts":{"letGo":[{"id":"notice:g_first/0","dependents":0},{"id":"notice:g_seen/0","dependents":0},{"id":"notice:g_jane/0","dependents":0},{"id":"notice:g_none/0","dependents":0}]}}"#;
 
     let mut by_calls = MemoryHost::new(&replica);
     let mut through_the_door = DoorHost::new(&door);
@@ -218,8 +218,10 @@ fn a_gesture_that_is_kept_nowhere_lets_go_of_nothing_and_one_kept_in_a_notice_of
         })
         .collect();
     let new_title = r#"{"op":"write","t":"meta","id":"meta","f":{"title":"First tree"}}"#;
-    let first = r#""notice:g_first/0""#;
-    let twice = r#""notice:g_first/0","notice:g_first/0""#;
+    let first = r#"{"id":"notice:g_first/0","dependents":0}"#;
+    let twice =
+        r#"{"id":"notice:g_first/0","dependents":0},{"id":"notice:g_first/0","dependents":1}"#;
+    let unread = r#""notice:g_first/0""#;
 
     let of_a_tree_gone = two_replicas(&johns, r#","known":{"tree/b_00000001":"gone"}"#);
     let empty = two_replicas(&johns, "");
@@ -228,7 +230,8 @@ fn a_gesture_that_is_kept_nowhere_lets_go_of_nothing_and_one_kept_in_a_notice_of
         ("g_first/0", true, "First task"),
         ("g_again/0", false, "First task"),
     ];
-    let no_ids = FrameFault::shape("args.opts.letGo", "the ids of notices, each once");
+    let as_read = "notices by their ids and how many dependents each was read with, each once";
+    let not_as_read = FrameFault::shape("args.opts.letGo", as_read);
     let held = step("self/probe", new_card, first).replace(r#""letGo""#, r#""hold":true,"letGo""#);
     let no_undo = FrameFault::shape("args.opts.letGo", "none in a gesture an Undo may take back");
     let refused = |code: &str| Ok(json(&format!(r#"{{"refused":"{code}"}}"#)));
@@ -260,7 +263,14 @@ fn a_gesture_that_is_kept_nowhere_lets_go_of_nothing_and_one_kept_in_a_notice_of
             device: &empty,
             push_max_bytes: 10_000,
             step: step("self/probe", new_card, twice),
-            answer: Err(HostError::Arguments(no_ids)),
+            answer: Err(HostError::Arguments(not_as_read.clone())),
+            left: &kept,
+        },
+        Case {
+            device: &empty,
+            push_max_bytes: 10_000,
+            step: step("self/probe", new_card, unread),
+            answer: Err(HostError::Arguments(not_as_read)),
             left: &kept,
         },
         Case {
@@ -304,8 +314,8 @@ fn an_act_lets_go_of_all_its_gestures_name_or_of_nothing() {
 
     let carried_on = r#"{"scope":"self/probe",
         "changes":[{"op":"create","t":"card","id":"card0001","f":{"title":"First task"}}],
-        "opts":{"letGo":["notice:g_first/0"]}}"#;
-    let given_up = r#"{"scope":"self/probe","changes":[],"opts":{"letGo":["notice:g_second/0"]}}"#;
+        "opts":{"letGo":[{"id":"notice:g_first/0","dependents":0}]}}"#;
+    let given_up = r#"{"scope":"self/probe","changes":[],"opts":{"letGo":[{"id":"notice:g_second/0","dependents":0}]}}"#;
     let in_a_tree_gone = r#"{"scope":"tree/b_00000001",
         "changes":[{"op":"write","t":"meta","id":"meta","f":{"title":"First tree"}}]}"#;
     let held = r#"{"scope":"self/probe",
@@ -412,7 +422,7 @@ fn a_newer_value_of_a_field_he_let_go_of_is_told_and_the_older_one_is_not() {
     );
     let carried_on = step(
         r#"{"op":"create","t":"card","id":"card0003","f":{"title":"Both cards"}}"#,
-        r#""letGo":["notice:g_written/0"]"#,
+        r#""letGo":[{"id":"notice:g_written/0","dependents":1}]"#,
     );
     let newer = step(
         r#"{"op":"update","t":"card","id":"card0002","f":{"title":"Newer title"}}"#,
@@ -454,13 +464,81 @@ fn a_newer_value_of_a_field_he_let_go_of_is_told_and_the_older_one_is_not() {
     assert_eq!(titles_not_met(&replica, &host), Vec::<String>::new());
 }
 
+// John reads a notice. Before he lets go of what he read, the server answers and more folds into it. That stands and is told, whether he carries the rest on or gives it up, and letting go by the same reading once more takes nothing of it.
+#[test]
+fn what_came_to_a_notice_after_it_was_read_is_told_whichever_way_it_is_let_go_of() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let step = |changes: &str, opts: &str| {
+        format!(r#"{{"op":"commit","scope":"self/probe","changes":[{changes}],"opts":{{{opts}}}}}"#)
+    };
+    let written = step(
+        r#"{"op":"create","t":"card","id":"card0001","f":{"title":"First card"}}"#,
+        "",
+    );
+    let beside = step(
+        r#"{"op":"update","t":"card","id":"card0001","f":{"title":"First again"}},
+           {"op":"create","t":"card","id":"card0002","f":{"title":"Next card"}}"#,
+        r#""atomic":true"#,
+    );
+    let newer = step(
+        r#"{"op":"update","t":"card","id":"card0002","f":{"title":"Newer title"}}"#,
+        "",
+    );
+
+    for is_carried_on in [true, false] {
+        let mut host = MemoryHost::new(&replica);
+        host.request(&StepCall::seed_device(&two_replicas(&[], ""))).unwrap();
+        host.request(&asked(&host, &written, "g_written", 0)).unwrap();
+        host.request(&asked(&host, &beside, "g_beside", 1)).unwrap();
+        Server::push(&mut host, 2);
+        Server::answer(
+            &mut host,
+            3,
+            r#""lastN":1,"results":[{"n":1,"s":"refused","code":"invalid"}],"retry":{"n":2,"retryAfterMs":0}"#,
+        );
+        let read = shown(&replica, &host)[0].as_read();
+        assert_eq!(read, ReadNotice::new("notice:g_written/0", 1));
+
+        host.request(&asked(&host, &newer, "g_newer", 4)).unwrap();
+        Server::push(&mut host, 5);
+        Server::answer(
+            &mut host,
+            6,
+            r#""lastN":3,"results":[{"n":2,"s":"refused","code":"unknown-record"},{"n":3,"s":"ok","seq":1}]"#,
+        );
+        assert_eq!(
+            titles_not_met(&replica, &host),
+            ["First card", "First again", "Next card", "Newer title"]
+        );
+
+        if is_carried_on {
+            let carried_on = step(
+                r#"{"op":"create","t":"card","id":"card0003","f":{"title":"All three"}}"#,
+                &format!(r#""letGo":[{}]"#, Canonical::new(&read.to_json()).as_str()),
+            );
+            host.request(&asked(&host, &carried_on, "g_carried_on", 7)).unwrap();
+        } else {
+            host.request(&StepCall::dismiss_as_read(std::slice::from_ref(&read))).unwrap();
+        }
+        assert_eq!(titles_not_met(&replica, &host), ["Newer title"]);
+
+        let before = ReadNotice::new("notice:g_written/0", 0);
+        host.request(&StepCall::dismiss_as_read(&[before])).unwrap();
+        assert_eq!(titles_not_met(&replica, &host), ["Newer title"]);
+
+        let read = shown(&replica, &host)[0].as_read();
+        host.request(&StepCall::dismiss_as_read(&[read])).unwrap();
+        assert_eq!(titles_not_met(&replica, &host), Vec::<String>::new());
+    }
+}
+
 // The words of a text, in the order they stand in it.
 fn words(text: &str) -> Vec<String> {
     let after = text.split("\"word").skip(1);
     after.map(|after| format!("word{}", &after[..4])).collect()
 }
 
-// A walk of one seed: John writes words, his server takes and refuses them as it likes, and he carries refused ones on or gives them up. At every step each word he wrote stands in one place: in the queue, in a notice no dismissal met, on the server, or given up.
+// A walk of one seed: John writes words, his server takes and refuses them as it likes, and he reads what was refused and later carries it on or gives it up. At every step each word he wrote stands in one place: in the queue, in a notice no dismissal met, on the server, or given up.
 struct Walk<'r> {
     replica: &'r Replica,
     host: MemoryHost<'r>,
@@ -472,6 +550,8 @@ struct Walk<'r> {
     held: BTreeSet<String>,
     // What each intent the last push carried writes, by its number, until it is answered.
     pushed: BTreeMap<u64, String>,
+    // The notices as he last read them, until he does something about them.
+    read: Vec<Notice>,
     // The runs whose making was refused: what writes to one is refused as well.
     unmade: BTreeSet<String>,
     // How often each thing happened that the walk is for.
@@ -491,6 +571,7 @@ impl<'r> Walk<'r> {
             written: 0,
             held: BTreeSet::new(),
             pushed: BTreeMap::new(),
+            read: Vec::new(),
             unmade: BTreeSet::new(),
             met: BTreeMap::new(),
         }
@@ -499,11 +580,11 @@ impl<'r> Walk<'r> {
     fn step(&mut self) {
         self.now += 1 + self.draws.below(40_000);
         match self.draws.below(100) {
-            0..=29 => self.write(),
-            30..=49 => self.write_more(),
-            50..=69 if self.pushed.is_empty() => self.push(),
-            50..=69 => self.answer(),
-            70..=89 => self.carry_on(),
+            0..=9 => self.write(),
+            10..=39 => self.write_more(),
+            40..=79 if self.pushed.is_empty() => self.push(),
+            40..=79 => self.answer(),
+            80..=92 => self.carry_on(),
             _ => self.give_up(),
         }
     }
@@ -523,9 +604,10 @@ impl<'r> Walk<'r> {
         )
     }
 
-    fn commit(&mut self, changes: &[String], let_go: &[String]) -> Json {
+    fn commit(&mut self, changes: &[String], let_go: &[ReadNotice]) -> Json {
         self.gestures += 1;
-        let let_go: Vec<String> = let_go.iter().map(|id| format!(r#""{id}""#)).collect();
+        let let_go = let_go.iter().map(|read| Canonical::new(&read.to_json()).into_string());
+        let let_go: Vec<String> = let_go.collect();
         let step = format!(
             r#"{{"op":"commit","scope":"self/probe","changes":[{}],"opts":{{"atomic":true,"letGo":[{}]}}}}"#,
             changes.join(","),
@@ -545,7 +627,10 @@ impl<'r> Walk<'r> {
     // A word over one that is still queued, and often a new run beside it: refused with the first, or after it.
     fn write_more(&mut self) {
         let queued = self.queued();
-        let runs: Vec<String> = queued.iter().flat_map(|(_, intent)| Self::runs(intent)).collect();
+        // What is written over an entry that a notice tells already comes to that notice later.
+        let over_told = self.draws.percent(80) && queued.iter().any(|(is_told, _)| *is_told);
+        let written_over = queued.iter().filter(|(is_told, _)| *is_told || !over_told);
+        let runs: Vec<String> = written_over.flat_map(|(_, intent)| Self::runs(intent)).collect();
         let Some(run) = self.draws.pick(&runs) else {
             return;
         };
@@ -553,7 +638,7 @@ impl<'r> Walk<'r> {
         let word = self.word();
         let update =
             format!(r#"{{"op":"update","t":"run","id":"{run}","f":{{"label":"{word}"}}}}"#);
-        let beside = self.draws.percent(50).then(|| self.word());
+        let beside = self.draws.percent(80).then(|| self.word());
         let beside = beside.map(|word| self.new_run(&word));
         let changes: Vec<String> = [update].into_iter().chain(beside).collect();
         self.commit(&changes, &[]);
@@ -566,7 +651,10 @@ impl<'r> Walk<'r> {
     // The server answers the first of what was pushed, or more, and has the rest sent again.
     fn answer(&mut self) {
         let pushed: Vec<(u64, String)> = std::mem::take(&mut self.pushed).into_iter().collect();
-        let answered = 1 + self.draws.below(pushed.len() as u64) as usize;
+        let answered = match self.draws.percent(60) {
+            true => 1,
+            false => 1 + self.draws.below(pushed.len() as u64) as usize,
+        };
 
         let mut results = Vec::new();
         for (n, written) in &pushed[..answered] {
@@ -608,7 +696,7 @@ impl<'r> Walk<'r> {
 
     // Some of the notices are carried on as runs of their own, in one gesture that lets go of them, which may not fit a push.
     fn carry_on(&mut self) {
-        let mut told = shown(self.replica, &self.host);
+        let mut told = self.reading();
         told.retain(|_| self.draws.percent(60));
         if told.is_empty() {
             return;
@@ -616,8 +704,8 @@ impl<'r> Walk<'r> {
 
         let runs: Vec<String> =
             told.iter().flat_map(Self::words_told).map(|word| self.new_run(&word)).collect();
-        let let_go = told.iter().map(|notice| notice.id().to_string());
-        let let_go: Vec<String> = let_go.chain(["notice:g_none/0".into()]).collect();
+        let none = ReadNotice::new("notice:g_none/0", 0);
+        let let_go: Vec<ReadNotice> = told.iter().map(Notice::as_read).chain([none]).collect();
         let answer = self.commit(&runs, &let_go);
 
         let kept = match answer.get("refused") {
@@ -627,16 +715,33 @@ impl<'r> Walk<'r> {
         *self.met.entry(kept).or_default() += 1;
     }
 
+    // What he read some steps ago, or nothing where he only reads now. More may have come to it since.
+    fn reading(&mut self) -> Vec<Notice> {
+        let now = shown(self.replica, &self.host);
+        if self.read.is_empty() {
+            self.read = now;
+            return Vec::new();
+        }
+
+        let read = std::mem::take(&mut self.read);
+        let more = read.iter().filter(|read| {
+            let held = now.iter().find(|notice| notice.id() == read.id());
+            held.is_some_and(|held| held.as_read() != read.as_read())
+        });
+        *self.met.entry("more came after the reading").or_default() += more.count() as u64;
+        read
+    }
+
     fn give_up(&mut self) {
-        let told = shown(self.replica, &self.host);
-        let Some(notice) = self.draws.pick(&told) else {
+        let told = self.reading();
+        let Some(notice) = self.draws.pick(&told).cloned() else {
             return;
         };
 
-        for word in Self::words_told(notice) {
+        for word in Self::words_told(&notice) {
             self.held.remove(&word);
         }
-        self.host.request(&StepCall::dismiss(&[notice.id()])).unwrap();
+        self.host.request(&StepCall::dismiss_as_read(&[notice.as_read()])).unwrap();
         *self.met.entry("given up").or_default() += 1;
     }
 
@@ -702,6 +807,7 @@ fn on_any_walk_of_refusals_each_word_that_was_carried_on_stands_in_one_place() {
         "carried on into the queue",
         "given up",
         "told again after a dismissal",
+        "more came after the reading",
     ];
     assert!(
         ways.iter().all(|way| met.get(way).is_some_and(|times| *times > 0)),

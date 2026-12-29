@@ -285,7 +285,7 @@ impl Turn {
         minted: "g1",
         args: r#"{"binding":{"handle":"rp_000000000000000000000000000000b1","account":"John Doe"},"scope":"self/probe",
                   "changes":[{"op":"create","t":"card","id":"card0001","f":{"title":"Johns page"}}],
-                  "opts":{"letGo":["notice:nb1/0"]}}"#,
+                  "opts":{"letGo":[{"id":"notice:nb1/0","dependents":0}]}}"#,
     };
 
     fn run(&self, writer: &mut Writer, replica: &Replica) {
