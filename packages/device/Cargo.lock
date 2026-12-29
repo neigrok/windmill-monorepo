@@ -332,6 +332,7 @@ version = "0.0.0"
 dependencies = [
  "device_kit",
  "product_journal",
+ "serde_json",
  "sync_core",
  "sync_replica",
  "sync_replica_sqlite",
@@ -383,6 +384,7 @@ dependencies = [
  "journal_binding",
  "product_gym",
  "product_journal",
+ "product_roadmap",
  "roadmap_binding",
  "rusqlite",
  "sync_core",

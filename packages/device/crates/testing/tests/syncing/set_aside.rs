@@ -1,0 +1,153 @@
+use device_app::turn::{Answer, End, Lane};
+use device_kit::acts::Held;
+use device_kit::syncing::orders::Heard;
+use device_roadmap::errors::Refusal;
+use device_roadmap::list::RoadmapList;
+use device_roadmap::open::OpenRoadmap;
+use device_roadmap::set_aside::changes::SetAside;
+use device_roadmap::step::draft::{Saving, StepDraft, Typed};
+use product_roadmap::ids::StepId;
+
+use crate::pages::Folder;
+use crate::whole_phone::{Services, WholePhone};
+
+fn did(phone: &mut WholePhone<'_>, answer: Answer<Refusal>) {
+    assert_eq!(answer.end(), &End::Done(()));
+    phone.follow(answer.turn().clone());
+}
+
+// A delete waits on the phone until its app is left.
+fn deletes(phone: &mut WholePhone<'_>, answer: Answer<Refusal>) {
+    did(phone, answer);
+    let left = phone.device.hear(Lane::Roadmap, Heard::Behind);
+    phone.follow(left);
+}
+
+fn step(open: &Held<OpenRoadmap>, label: &str) -> StepId {
+    let mut rows = open.shown().rows().iter();
+    rows.find(|row| row.label() == label).unwrap().step().clone()
+}
+
+fn note(words: &str) -> StepDraft {
+    StepDraft::default().with_note(Some(Typed::new(words.to_owned(), String::new())))
+}
+
+fn list(phone: &WholePhone<'_>) -> Held<RoadmapList> {
+    phone.device.roadmaps().0.unwrap()
+}
+
+// Each change under its roadmap and why it stands there, with its title and its words.
+fn told(set_aside: &SetAside) -> Vec<String> {
+    let changes = set_aside.groups().iter().flat_map(|group| {
+        let head = format!("{:?}, {:?}", group.roadmap(), group.reason());
+        let changes = group.changes().iter();
+        changes.map(move |change| {
+            let words = change.words().replace("\n\n", " | ");
+            format!("{head}: {} {:?}: {words}", change.title(), change.deed())
+        })
+    });
+    changes.collect()
+}
+
+fn ids(set_aside: &SetAside) -> Vec<String> {
+    let changes = set_aside.groups().iter().flat_map(|group| group.changes());
+    changes.map(|change| change.id()).collect()
+}
+
+// John writes in a roadmap that he deleted on his other phone. His words stand in no roadmap any more. Each change is told once, by the name its step had, until he discards it, and what he discarded does not come back with the app.
+#[test]
+fn what_was_written_in_a_roadmap_deleted_elsewhere_is_kept_until_it_is_discarded() {
+    let services = Services::new();
+    let first_folder = Folder::new("set_aside_first");
+    let second_folder = Folder::new("set_aside_second");
+    let mut first = WholePhone::signed_in(&first_folder, &services);
+    let mut second = WholePhone::signed_in(&second_folder, &services);
+    first.comes_to_the_front();
+    first.plants_roadmap("# Original roadmap\n\n- Big task\n- Small task\n- Last task\n");
+    second.comes_to_the_front();
+
+    second.down = Some(Lane::Roadmap);
+    let open = second.first_roadmap();
+    let renamed = second.device.rename_step(&open, step(&open, "Big task"), "Bigger task");
+    did(&mut second, renamed);
+    second.marks_the_first_step();
+    let saving = Saving::new(note("Two at a time."), StepDraft::default());
+    let noted = second.device.save_step(&open, step(&open, "Small task"), saving);
+    did(&mut second, noted);
+    let typed = second.device.keep_draft(&open, step(&open, "Last task"), note("Not saved."));
+    did(&mut second, typed);
+    assert_eq!(list(&second).shown().set_aside().count(), 0);
+
+    let deleted = {
+        let list = list(&first);
+        first.device.delete_roadmap(&list, open.shown().tree())
+    };
+    deletes(&mut first, deleted);
+    second.down = None;
+    second.comes_to_the_front();
+
+    let read = list(&second);
+    let kept = read.shown().set_aside();
+    let head = r#"Some("Original roadmap"), RoadmapDeleted"#;
+    assert_eq!(
+        told(kept),
+        [
+            format!("{head}: Bigger task StepEdited: Bigger task"),
+            format!("{head}: Small task NoteEdited: Two at a time."),
+            format!("{head}: Last task StepEdited: Not saved."),
+        ]
+    );
+    assert_eq!(list(&first).shown().set_aside().count(), 0);
+
+    let some = [ids(kept)[0].clone(), ids(kept)[2].clone()];
+    let discarded = second.device.discard_set_aside(&read, &some);
+    did(&mut second, discarded);
+    let left = [format!("{head}: Small task NoteEdited: Two at a time.")];
+    assert_eq!(told(list(&second).shown().set_aside()), left);
+
+    // Nothing of the roadmap is known to an app that starts now, so the note goes by its own first line.
+    let mut second = WholePhone::new(&second_folder, &services);
+    let read = list(&second);
+    let left = ["None, RoadmapDeleted: Two at a time. NoteEdited: Two at a time."];
+    assert_eq!(told(read.shown().set_aside()), left);
+    let all = ids(read.shown().set_aside());
+    let discarded = second.device.discard_set_aside(&read, &all);
+    did(&mut second, discarded);
+    assert_eq!(list(&second).shown().set_aside(), &SetAside::default());
+}
+
+// The step alone was deleted. What was typed on its page and not saved is told, and what another step's page keeps is not.
+#[test]
+fn what_was_typed_on_a_step_deleted_elsewhere_is_kept_until_it_is_discarded() {
+    let services = Services::new();
+    let first_folder = Folder::new("lost_draft_first");
+    let second_folder = Folder::new("lost_draft_second");
+    let mut first = WholePhone::signed_in(&first_folder, &services);
+    let mut second = WholePhone::signed_in(&second_folder, &services);
+    first.comes_to_the_front();
+    first.plants_roadmap("# Original roadmap\n\n- Big task\n- Small task\n- Last task\n");
+    second.comes_to_the_front();
+
+    let open = second.first_roadmap();
+    for (label, words) in [("Big task", "Kept."), ("Small task", "Lost.")] {
+        let typed = second.device.keep_draft(&open, step(&open, label), note(words));
+        did(&mut second, typed);
+    }
+    assert_eq!(list(&second).shown().set_aside().count(), 0);
+
+    let open = first.first_roadmap();
+    let deleted = first.device.delete_steps(&open, vec![step(&open, "Small task")]);
+    deletes(&mut first, deleted);
+    second.comes_to_the_front();
+    let read = list(&second);
+    let kept = r#"Some("Original roadmap"), StepDeleted: Small task StepEdited: Lost."#;
+    assert_eq!(told(read.shown().set_aside()), [kept]);
+
+    let all = ids(read.shown().set_aside());
+    let discarded = second.device.discard_set_aside(&read, &all);
+    did(&mut second, discarded);
+    assert_eq!(list(&second).shown().set_aside().count(), 0);
+    let open = second.first_roadmap();
+    let page = open.shown().page(&step(&open, "Big task")).unwrap();
+    assert_eq!(page.draft(), &note("Kept."));
+}

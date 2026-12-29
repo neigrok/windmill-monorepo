@@ -87,9 +87,11 @@ impl Refusals {
         let query = NoticesQuery::new(store.registry(), product)?;
         let notices = store.read(&query)?;
 
-        Ok(Refusals(
-            notices.shown().iter().filter_map(Refusal::new).collect(),
-        ))
+        Ok(Refusals::new(notices.shown()))
+    }
+
+    pub fn new(notices: &[Notice]) -> Refusals {
+        Refusals(notices.iter().filter_map(Refusal::new).collect())
     }
 
     pub fn all(&self) -> &[Refusal] {

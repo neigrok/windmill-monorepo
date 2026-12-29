@@ -14,7 +14,10 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runEmptyComposeUiTest
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,7 +39,7 @@ import works.windmill.gym.workout.Workout
 
 // The app itself, opened and used from outside it.
 @RunWith(RobolectricTestRunner::class)
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
 class WaysInTest {
     private val app = RuntimeEnvironment.getApplication() as WindmillApplication
     private val workout: Workout? get() = app.gym.gym?.workouts?.open
@@ -58,6 +61,14 @@ class WaysInTest {
     private fun ComposeUiTest.soon(isSo: () -> Boolean) = waitUntil(timeoutMillis = 5_000) {
         shadowOf(Looper.getMainLooper()).idle()
         isSo()
+    }
+
+    // The main thread goes on meanwhile, as on a phone: what is asked may wait for what the app has begun there.
+    private fun <Answer> ComposeUiTest.answered(ask: suspend () -> Answer): Answer {
+        val asked = app.scope.async { ask() }
+        soon { asked.isCompleted }
+
+        return asked.getCompleted()
     }
 
     // Answers the workout.
@@ -107,14 +118,14 @@ class WaysInTest {
         waitFor("New routine")
         assertEquals(false, isAsked())
 
-        val first = runBlocking { start() }
+        val first = answered { start() }
         phone.newIntent(Way.InGym(GymWay.OpenWorkout(first)).intent(app))
         waitFor(question)
         waitUntil { !app.notice.asksIn("another workout") }
         onNode(hasContentDescription("Close")).performClick()
         waitUntil { !isAsked() }
 
-        val second = runBlocking {
+        val second = answered {
             checkNotNull(app.gym.gym?.workouts).work.store.finish(first)
             start()
         }
@@ -128,11 +139,21 @@ class WaysInTest {
     fun `the open workout comes in front of whatever page the app was left on`() = runEmptyComposeUiTest {
         val phone = begin(Way.WriteTonight.intent(app))
         waitFor("Write")
-        val id = runBlocking { start() }
+        val id = answered { start() }
 
         phone.newIntent(Way.InGym(GymWay.OpenWorkout(id)).intent(app))
         waitFor("Add movement")
         phone.close()
+    }
+
+    @Test
+    fun `a workout begins though the app is reading the gym again`() = runEmptyComposeUiTest {
+        answered { app.gym.readOnce() }
+        val reading = app.scope.launch(start = CoroutineStart.UNDISPATCHED) { app.gym.readAgain() }
+        assertEquals(true, reading.isActive)
+
+        val id = answered { start() }
+        assertEquals(id, workout?.id)
     }
 
     // Whether a locked phone shows notifications, and all of them.
@@ -171,7 +192,7 @@ class WaysInTest {
         assertEquals(listOf("Start workout", null, Tile.STATE_INACTIVE), drawn())
 
         locks(isShown = true, isWhole = true)
-        runBlocking {
+        answered {
             val routine = checkNotNull(app.gym.newRoutineId())
             val squats = PlanLine("back-squat", List(3) { SetTarget(reps = 5, loadKg = 80.0) })
             app.gym.save(RoutineSave(null, routine, "Big day", listOf(squats), emptyList()))
@@ -198,7 +219,7 @@ class WaysInTest {
 
     @Test
     fun `the receiver of the system's own broadcast ends the notification for this workout`() = runEmptyComposeUiTest {
-        val id = runBlocking { start() }
+        val id = answered { start() }
         val manager = app.getSystemService(NotificationManager::class.java)
         val shown = shadowOf(manager).allNotifications.single()
 

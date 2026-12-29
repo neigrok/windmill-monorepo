@@ -8,6 +8,7 @@ use device_roadmap::acts::create_roadmap::CreateRoadmap;
 use device_roadmap::acts::create_step::CreateStep;
 use device_roadmap::acts::delete_roadmap::DeleteRoadmap;
 use device_roadmap::acts::delete_steps::DeleteSteps;
+use device_roadmap::acts::discard_set_aside::DiscardSetAside;
 use device_roadmap::acts::import_steps::ImportSteps;
 use device_roadmap::acts::mark_step::{MarkStep, StepMark};
 use device_roadmap::acts::mint_id::{MintRoadmapId, MintStepId};
@@ -123,11 +124,22 @@ impl Device {
     // The person's roadmaps, or none where they could not be read.
     pub fn roadmaps(&self) -> (Option<Held<RoadmapList>>, Turn) {
         let finished = self.finish_roadmaps();
-        let (list, turn) = self.roadmap.read(CallName::new("roadmap.list"), |roadmaps| {
-            Ok(roadmaps.list(&self.app_version)?.into_parts().0.ok())
+        let call = CallName::new("roadmap.list");
+        let (list, turn) = self.roadmap.read(call, |roadmaps| {
+            let list = roadmaps.list(&self.app_version)?.into_parts().0.ok();
+            let is_met =
+                list.as_ref().is_some_and(|list| roadmaps.first_met_unexpected(list.shown()));
+            Ok(list.map(|list| (list, is_met)))
         });
+        let Some((list, is_met)) = list else {
+            return (None, finished.followed_by(turn));
+        };
 
-        (list, finished.followed_by(turn))
+        let turn = match is_met {
+            true => turn.with_report(Report::new(call, Cause::word("roadmap.unexpected_refusal"))),
+            false => turn,
+        };
+        (Some(list), finished.followed_by(turn))
     }
 
     // The one of them that is shown before a person chooses. Where the phone cannot say which was open last, it is the last changed.
@@ -337,6 +349,23 @@ impl Device {
             CallName::new("roadmap.delete_steps"),
             self.roadmap_plan(open),
             || Ok(DeleteSteps::new(open.shown().tree(), steps)),
+        )
+    }
+
+    // Lets go of the changes named among those the list shows, and of nothing that came to them since.
+    pub fn discard_set_aside(
+        &self,
+        list: &Held<RoadmapList>,
+        changes: &[String],
+    ) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.discard_set_aside"),
+            self.roadmap_plan(list),
+            || {
+                Ok(DiscardSetAside::new(
+                    list.shown().set_aside().sources(changes),
+                ))
+            },
         )
     }
 

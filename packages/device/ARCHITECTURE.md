@@ -290,6 +290,11 @@ of those it is given.
   there is no server to join two edits, so the phone joins them and writes the day whole in the place of its earlier
   saves. Both answer the contract's `page-actions.json`.
 - **PageAct** (`acts.rs`): a page saved or deleted, and its `JournalOutcome`.
+- **RefusedSave** (`refused.rs`): a save that the account did not take, for one with another device's words in it was longer
+  than a page may be. No record holds its words, so the room shows the page with them joined in, by the shared text merge and
+  whatever its length, and says that it does (`Room::holds_refused`). The next save of that day writes the page whole over
+  what the account has, and lets go of the refusal in the same write (`HeldDay::draft`), so no word is lost and none said
+  twice. A deletion lets go of them too, and so does a save that only takes the refused words out, which writes nothing else.
 - **DrawnRecord** (`drawn.rs`): a stored record read into the journal's values.
 - **Room** (`room.rs`): `tonight` is the page of the day it is asked for, an empty one where there is none, and whether
   the placeholder and the first open's note belong beside it. `Reach` says whether all that the account has is on this
@@ -515,6 +520,12 @@ product's too (`written_plan`).
   that is not taken: that one and those after it stay in the note, and the roadmap is told of once and tried again when its
   note says something else or the app starts anew. What is left of a roadmap that is gone goes with its note (`DropLeft`).
   Steps pasted into a roadmap with something left go behind it, and are not pasted where that is refused.
+- **SetAside** (`set_aside/`): what a person wrote that no roadmap holds: a change the service refused, or a **LostDraft**, typed
+  on the page of a step that is gone by now. The list of roadmaps carries it, by roadmap and by why, as the `cannotLand` cases
+  of `landing-actions.json` say it. A change goes by the first of its records that has words, and Copy has the words of all.
+  A refused mark or link between steps has none and is not listed, and a code that no person brings about is told to us, once.
+  A roadmap that is gone is named by what the phone read of it since the app started (`KnownNames`), which nothing keeps.
+  `DiscardSetAside` takes the changes as the list showed them, so what comes to one meanwhile stays.
 - **StepLosses** and **Openers** (`losses.rs`): what goes with a delete, told before it is asked: the roadmaps the steps
   own, what the person keeps beside them, and the steps elsewhere that open what goes. Of the last nothing is said until
   every roadmap of the person's is on the phone. All of them are read only where a roadmap goes.
@@ -638,7 +649,7 @@ the load changes (`load_steps`).
 | `device_gym` | `device_ai`, `device_coach`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
 | `device_roadmap` | `device_ai`, `device_coach`, `device_graph`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
-| `device_android` | `device_account`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core`; its tests, `sync_core` and `sync_replica_sqlite` |
+| `device_android` | `device_account`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_core`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`; its tests, `sync_replica_sqlite` |
 
 | `device_testing` | anything here but `device_android`, and the services with what they stand on; no crate but its own tests may name it |
 

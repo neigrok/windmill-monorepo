@@ -4,6 +4,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::{env, fs, process};
 
+use device_journal::acts::PageAct;
+use device_journal::edit::PageEdit;
+use device_journal::room::ReadRoom;
 use device_kit::errors::StoreError;
 use device_kit::own_rows::NoOwnRows;
 use device_kit::store::{DataPlace, ProductStore};
@@ -11,6 +14,7 @@ use device_kit::syncing::orders::Question;
 use device_testing::line::Line;
 use device_testing::phone::Phone;
 use device_testing::service::Service;
+use product_journal::day::Day;
 use sync_core::id::{AccountId, ScopeRef};
 use sync_core::json::Json;
 use sync_replica::gestures::gesture::Gesture;
@@ -173,6 +177,12 @@ pub trait Person {
 
     // The scopes each pull asked for, those with a cursor by a plus.
     fn pulls(&mut self) -> Vec<String>;
+
+    // A day as the journal's own room shows it.
+    fn shown_words(&self, day: Day) -> String;
+
+    // Other words, typed over all that is shown.
+    fn saves_words(&mut self, day: Day, words: &str);
 }
 
 impl Person for Phone {
@@ -211,6 +221,22 @@ impl Person for Phone {
         let plan = WritePlan::new(whose, self.moment());
         let is_held = true;
         self.store().write(plan, WritePage::new(day, is_held)).unwrap();
+        self.step();
+    }
+
+    fn shown_words(&self, day: Day) -> String {
+        let room = self.store().read(ReadRoom).unwrap().into_parts().0.unwrap();
+        room.shown().page(day).document().body().to_owned()
+    }
+
+    fn saves_words(&mut self, day: Day, words: &str) {
+        let room = self.store().read(ReadRoom).unwrap().into_parts().0.unwrap();
+        let shown = room.shown().page(day);
+        let edit = PageEdit::new(shown.with_body(words.to_owned()).unwrap(), shown);
+
+        let plan = WritePlan::new(room.binding().cloned(), self.moment());
+        let saved = self.store().write(plan, PageAct::Save(edit)).unwrap();
+        assert_eq!(*saved.answer(), Ok(()));
         self.step();
     }
 

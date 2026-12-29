@@ -59,7 +59,7 @@ class ProbeActivity : ComponentActivity() {
         lifecycleScope.launch {
             val found = withContext(Dispatchers.Default) {
                 val bridge = BridgeFigures.measure(applicationContext)
-                Probe().use { probe -> ProbeReport.measure(probe, bridge) }
+                Probe().use { probe -> ProbeReport.measure(probe, bridge) }.put("sessions", SealTrial.run(applicationContext))
             }
 
             shown.value = found.toString(2)

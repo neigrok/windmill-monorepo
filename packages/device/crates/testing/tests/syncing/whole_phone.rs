@@ -31,7 +31,7 @@ use device_testing::service::{self, Service};
 use product_gym::ids::MovementId;
 use product_gym::plan::{PlanEntry, Targets};
 use product_journal::day::Day;
-use sync_core::id::{AccountId, ProductName};
+use sync_core::id::AccountId;
 use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
 use sync_replica::instance::presence::Presence;
@@ -225,7 +225,7 @@ impl<'s> WholePhone<'s> {
                 }
                 Progress::Stands(Standstill::Clears(product)) => {
                     self.cleared.push(product.as_str().to_owned());
-                    self.device.clear_showings(product, &self.credentials)
+                    self.device.clear_showings(Lane::serving(&product), &self.credentials)
                 }
                 Progress::Stands(
                     Standstill::Rests
@@ -240,18 +240,16 @@ impl<'s> WholePhone<'s> {
         }
     }
 
-    fn greet(&self, hello: &FirstHello) -> (ProductName, Option<ServerAnswer>) {
-        let lanes = [Lane::Journal, Lane::Gym, Lane::Roadmap];
-        let lane = lanes.into_iter().find(|lane| lane.product() == hello.product().as_str());
-        let lane = lane.unwrap();
+    fn greet(&self, hello: &FirstHello) -> (Lane, Option<ServerAnswer>) {
+        let lane = Lane::serving(hello.product());
         if self.down == Some(lane) {
-            return (hello.product().clone(), None);
+            return (lane, None);
         }
 
         let sent_at = self.device.moment();
         let (status, body) = self.services.behind(lane).answer(hello.request(), sent_at.wall());
         let answer = ServerAnswer::new(status, &body, sent_at, self.device.moment());
-        (hello.product().clone(), Some(answer))
+        (lane, Some(answer))
     }
 
     pub fn comes_to_the_front(&mut self) {

@@ -10,6 +10,7 @@ use product_roadmap::roadmap::Roadmap;
 use product_roadmap::time::EpochMillis;
 
 use crate::held::RoadmapDates;
+use crate::set_aside::changes::SetAside;
 
 // A roadmap that stands, as a list shows it. One still on its way has no title, no counts and no hue.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,6 +81,7 @@ pub struct RoadmapList {
     listings: Vec<Listing>,
     // What the rest of the list waits for. None where all of it is here.
     awaits: Option<Awaits>,
+    set_aside: SetAside,
 }
 
 impl RoadmapList {
@@ -101,7 +103,17 @@ impl RoadmapList {
         RoadmapList {
             listings: listings.collect(),
             awaits: None,
+            set_aside: SetAside::default(),
         }
+    }
+
+    pub fn with_set_aside(self, set_aside: SetAside) -> RoadmapList {
+        RoadmapList { set_aside, ..self }
+    }
+
+    // What the person wrote that none of their roadmaps holds.
+    pub fn set_aside(&self) -> &SetAside {
+        &self.set_aside
     }
 
     pub fn with_awaits(self, awaits: Option<Awaits>) -> RoadmapList {

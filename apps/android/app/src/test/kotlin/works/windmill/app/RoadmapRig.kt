@@ -48,6 +48,8 @@ internal class Unsteady(private val shelf: RoadmapShelf) : RoadmapShelf by shelf
         override suspend fun create(roadmap: NewRoadmap) = ended { list.create(roadmap) }
 
         override suspend fun delete(roadmap: String) = ended { list.delete(roadmap) }
+
+        override suspend fun discard(changes: Set<String>) = ended { list.discard(changes) }
     }
 
     private inner class Moment(private val moment: RoadmapMoment) : RoadmapMoment by moment {

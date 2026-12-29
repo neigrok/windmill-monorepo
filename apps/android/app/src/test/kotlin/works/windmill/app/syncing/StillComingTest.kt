@@ -1,5 +1,6 @@
 package works.windmill.app.syncing
 
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
@@ -10,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.rules.Timeout
 import works.windmill.app.GymEnd
 import works.windmill.app.PhoneDevice
 import works.windmill.app.RoadmapKeeper
@@ -21,6 +23,7 @@ import works.windmill.gym.log.LogRow
 import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Opening
 import works.windmill.system.Credential
+import works.windmill.system.Holding
 import works.windmill.system.Network
 import works.windmill.system.ServiceRequest
 
@@ -28,6 +31,9 @@ import works.windmill.system.ServiceRequest
 class StillComingTest {
     @get:Rule
     val folder = TemporaryFolder()
+
+    @get:Rule
+    val limit: Timeout = Timeout.builder().withTimeout(2, TimeUnit.MINUTES).withLookingForStuckThread(true).build()
 
     // What the rooms are given of a phone where nothing was written.
     private data class Told(val isGymWhole: Boolean, val isLogWhole: Boolean, val list: Awaits?, val unknown: Opening)
@@ -56,7 +62,7 @@ class StillComingTest {
         ServicesOnLoopback(listOf(folder.root)).use { services ->
             val phone = phoneDevice(folder.root)
             val gym = StoredGym(phone)
-            val sessions = Sessions { account -> Credential("session of $account") }
+            val sessions = Sessions { account -> Holding.Kept(Credential("session of $account")) }
             val driver = Driver(phone, PlainNetwork(services.origin, lostAnswers = 0), sessions, { }, this)
             driver.start()
             driver.hear(Heard.InFront)
@@ -86,7 +92,7 @@ class StillComingTest {
             val phone = phoneDevice(folder.root)
             assertEquals(Told(false, false, Awaits.Answers, Opening.OnItsWay(Awaits.Answers)), told(phone))
 
-            val sessions = Sessions { account -> Credential("session of $account") }
+            val sessions = Sessions { account -> Holding.Kept(Credential("session of $account")) }
             val plain = PlainNetwork(services.origin, lostAnswers = 0)
             var isThere = false
             val network = object : Network by plain {

@@ -57,6 +57,7 @@ class JournalPageTest {
     private val tonight = LocalDate.of(2026, 10, 4)
 
     private var keepsPages = false
+    private var holdsRefused by mutableStateOf(false)
     private var saved: (String) -> Saved = Saved::Made
     private val pages = object : Pages {
         override val maxBytes = 20
@@ -98,7 +99,7 @@ class JournalPageTest {
     ) = runAndroidComposeUiTest<ComponentActivity> {
         shown = earlier
         setContent {
-            WindmillTheme(Palette.Journal) { JournalPage(writing, deletion, Given(shown), activity!!.window) {} }
+            WindmillTheme(Palette.Journal) { JournalPage(writing, deletion, Given(shown), activity!!.window, holdsRefused) {} }
         }
         waitForIdle()
         steps()
@@ -407,6 +408,31 @@ class JournalPageTest {
         onNodeWithText("This page is full. Shorten it to save what you typed.").assertIsDisplayed()
         onNodeWithText("Try again").assertDoesNotExist()
         assertEquals("Big task, done", field.text.toString())
+    }
+
+    @Test
+    fun `words that the account refused are said to be on this phone, unless the page itself could not be saved`() = onPage {
+        val sentence = "Your writing is still on this phone. This page hasn't been backed up."
+        onNodeWithText(sentence).assertDoesNotExist()
+        holdsRefused = true
+        waitForIdle()
+        onNodeWithText(sentence).assertIsDisplayed()
+        onNodeWithText("Try again").assertDoesNotExist()
+
+        saved = { Saved.NotWritten }
+        runOnUiThread {
+            field.append(", done")
+            writing.save()
+        }
+        waitForIdle()
+        onNodeWithText(sentence).assertDoesNotExist()
+        onNodeWithText("This page couldn't be saved. Your writing stays in the editor.").assertIsDisplayed()
+
+        saved = Saved::Made
+        holdsRefused = false
+        onNodeWithText("Try again").performClick()
+        waitForIdle()
+        onNodeWithText(sentence).assertDoesNotExist()
     }
 
     @Test
