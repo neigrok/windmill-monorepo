@@ -123,6 +123,8 @@
     </plurals>
     <string name="description">Description</string>
     <string name="deselect_all">Deselect all</string>
+    <string name="discard_draft">Discard</string>
+    <string name="discard_draft_question">Discard draft?</string>
     <string name="discard_step">Discard step</string>
     <string name="discard_step_question">Discard step?</string>
     <string name="steps_done">Done</string>
@@ -139,6 +141,7 @@
     <string name="gold">Gold</string>
     <string name="graph">Graph</string>
     <string name="it_goes">Its %1$s goes with it.</string>
+    <string name="keep_writing">Keep editing</string>
     <string name="keeps_one_starting_step">A roadmap keeps one starting step</string>
     <string name="lands_in_locked">Lands in Locked · Needs %1$s</string>
     <plurals name="lands_in_locked_after">
