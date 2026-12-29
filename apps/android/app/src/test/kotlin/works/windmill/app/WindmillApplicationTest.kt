@@ -7,6 +7,7 @@ import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import java.io.File
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -103,14 +104,14 @@ class WindmillApplicationTest {
         val jobs = app.getSystemService(JobScheduler::class.java)
         assertEquals(null, jobs.getPendingJob(WorkBehind.NUMBER))
 
-        val sent = app.scope.async {
+        var isSent = false
+        app.scope.launch {
             app.aiAnswers.turn(AiFeature.COACH, isOn = true)
             app.coachTurns.finish()
             app.chat.typeQuestion("Big task")
-            app.coachTurns.ask { device, account -> app.chat.ask(device, account) }
+            isSent = app.coachTurns.ask { device, account -> app.chat.ask(device, account) }
         }
-        waitUntilSo { app.services.openStreams == 1 }
-        assertEquals(true, sent.await())
+        waitUntilSo { isSent && app.services.openStreams == 1 }
         val asked = checkNotNull(jobs.getPendingJob(WorkBehind.NUMBER))
         assertEquals(true, asked.isExpedited)
         assertEquals(BehindService::class.java.name, asked.service.className)
