@@ -1,5 +1,8 @@
+use std::iter;
 use std::path::Path;
 use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
 
 use device_account::ai_answers::AiFeature;
 use device_account::event_queue::EventSource;
@@ -138,24 +141,17 @@ fn call(sent: &SentCall) -> &str {
     sent.path().split('/').nth(3).unwrap()
 }
 
-// The events of one answer: a few words, and then the parts of the whole message.
-fn answer(sent: &SentCall, words: &str, stop: &str, parts: &str) -> Vec<Vec<u8>> {
+// The events of one answer: its words, piece by piece, and then the parts of the whole message.
+fn answer(sent: &SentCall, words: &[&str], stop: &str, parts: &str) -> Vec<Vec<u8>> {
     let call = call(sent);
-    let events = [
-        (
-            "started",
-            format!(r#"{{"callId":"{call}","served":"medium","maxTokens":2000}}"#),
-        ),
-        ("text", format!(r#"{{"delta":"{words}"}}"#)),
-        (
-            "ended",
-            format!(
-                r#"{{"stop":"{stop}","message":{{"role":"assistant","parts":[{parts}],"carry":"opaque"}},"charged":"0","allowance":null}}"#
-            ),
-        ),
-    ];
+    let started = format!(r#"{{"callId":"{call}","served":"medium","maxTokens":2000}}"#);
+    let ended = format!(
+        r#"{{"stop":"{stop}","message":{{"role":"assistant","parts":[{parts}],"carry":"opaque"}},"charged":"0","allowance":null}}"#
+    );
+    let words = words.iter().map(|words| ("text", format!(r#"{{"delta":"{words}"}}"#)));
+    let events = iter::once(("started", started)).chain(words).chain([("ended", ended)]);
 
-    let numbered = events.into_iter().zip(1..);
+    let numbered = events.zip(1..);
     numbered
         .map(|((name, data), id)| Reply::event(id, name, &Json::parse(data.as_bytes()).unwrap()))
         .collect()
@@ -180,11 +176,11 @@ fn a_question_to_the_gyms_coach_is_answered_over_its_real_store_and_found_again_
     let first = sent(&turn);
     assert!(String::from_utf8_lossy(first.body()).contains("Big task?"));
     let note = r#"{"toolCall":{"id":"one","name":"save_note","input":{"id":"note_1","title":"Big note","body":"Big words"}}}"#;
-    let calls = answer(&first, "One ", "tool_calls", note);
+    let calls = answer(&first, &["One "], "tool_calls", note);
     hear_reply(&turn, Reply::Events(calls), || {});
     let second = sent(&turn);
     assert_ne!(first.path(), second.path());
-    let end = answer(&second, "two", "completed", r#"{"text":"two"}"#);
+    let end = answer(&second, &["two"], "completed", r#"{"text":"two"}"#);
     hear_reply(&turn, Reply::Events(end), || {});
 
     let over = go_on(&turn);
@@ -204,9 +200,8 @@ fn a_question_to_the_gyms_coach_is_answered_over_its_real_store_and_found_again_
     process.types("Small task?");
     let turn = process.ask().unwrap();
     let left = sent(&turn);
-    let mut events = answer(&left, "Three", "completed", r#"{"text":"Three"}"#);
+    let mut events = answer(&left, &["Three"], "completed", r#"{"text":"Three"}"#);
     let unheard = events.split_off(1);
-    process.0.step(Lane::Gym);
     turn.begin_answer(200, "text/event-stream");
     let (_, heard) = wire::hear(&turn, &events[0]);
     assert!(heard.iter().all(|turn| turn.changed().is_empty()));
@@ -231,4 +226,43 @@ fn a_question_to_the_gyms_coach_is_answered_over_its_real_store_and_found_again_
         ]
     );
     assert!(process.take_up().is_none());
+}
+
+#[test]
+fn a_growing_answer_changes_its_words_alone_and_the_gym_once_it_ends() {
+    let folder = Folder::new("growing");
+    let process = Process::new(&folder);
+    let nothing_left = process.take_up().unwrap();
+    go_on(&nothing_left);
+    process.types("Big task?");
+    let turn = process.ask().unwrap();
+    let first = sent(&turn);
+    let writes_before = turn.text_writes();
+
+    let whole = r#"{"text":"One two three"}"#;
+    let events = answer(&first, &["One ", "two ", "three"], "completed", whole);
+    let [started, one, two, three, ended] = <[Vec<u8>; 5]>::try_from(events).unwrap();
+    turn.begin_answer(200, "text/event-stream");
+    wire::hear(&turn, &started);
+
+    // Words are written once a second.
+    let grown = [one, two].map(|piece| {
+        thread::sleep(Duration::from_millis(1100));
+        let (_, heard) = wire::hear(&turn, &piece);
+        let changed = heard.iter().flat_map(|turn| turn.changed().to_vec());
+        (turn.text_writes() - writes_before, changed.collect::<Vec<Lane>>())
+    });
+    assert_eq!(grown, [(1, vec![]), (2, vec![])]);
+
+    // The last of them come with the end.
+    wire::hear(&turn, &[three, ended].concat());
+    let mut changed = Vec::new();
+    while let TurnNext::Steps = turn.next().0 {
+        changed.extend_from_slice(turn.step().changed());
+    }
+    assert!(changed.contains(&Lane::Gym));
+    assert_eq!(
+        process.conversations(),
+        [["Big task?", "whole: One two three"]]
+    );
 }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use device_ai::ids::CallId;
 use device_coach::asked::ChatDraft;
 use device_gym::coach::ability::GymAbility;
-use device_gym::coach::records::act::{CoachAct, Decision};
+use device_gym::coach::records::act::{Changes, CoachAct, Decision};
 use device_gym::coach::records::chat::Chat;
 use device_gym::coach::records::keep_chat_draft::KeepChatDraft;
 use device_gym::coach::records::open_turn::OpenTurn;
@@ -41,6 +41,8 @@ struct Filled(Draft);
 
 impl CoachAct for Filled {
     type Made = ();
+
+    const CHANGES: Changes = Changes::Gym;
 
     fn decide(self, _: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ReadError> {
         Ok(Decision::new((), self.0))

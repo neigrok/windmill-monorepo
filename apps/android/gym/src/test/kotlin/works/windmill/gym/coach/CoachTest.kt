@@ -91,6 +91,7 @@ class CoachTest {
 
     private var talks = TalksFake(listOf(bigRow, smallRow), mapOf("big" to bigTalk))
     private val work by lazy { CoachWork(talks, scope) }
+    private var calls by mutableStateOf(CoachCalls())
 
     @Before
     fun `the empty activity is known`() {
@@ -105,7 +106,7 @@ class CoachTest {
             restoration.setContent {
                 WindmillTheme(Palette.Gym) {
                     val workouts = Workouts(rack.open, workoutWork, rack.isRead)
-                    GymRoom(menu = {}, Gym(program.program, programWork, workouts, coach = Coach(talks.talks, work)))
+                    GymRoom(menu = {}, Gym(program.program, programWork, workouts, coach = Coach(talks.talks, work, calls)))
                 }
             }
             waitForIdle()
@@ -208,6 +209,37 @@ class CoachTest {
         tapSymbol("Jump to latest")
         assertShows("Part 42")
         onAllNodesWithContentDescription("Jump to latest").assertCountEquals(0)
+    }
+
+    @Test
+    fun `an answer that grows is read again in its conversation alone, and the last words come with its end`() = inTalk {
+        val at = "2030-06-15T12:00:10"
+        fun grows(text: String, conversation: String?, textWrites: Int) {
+            talks.grow("big", answer("a3", text, at, Standing.Working(latest = null)))
+            calls = CoachCalls(awaited = AwaitedAnswer(conversation, isStopping = false, textWrites))
+            waitForIdle()
+        }
+        talks.tell("big", answer("a3", "", at, Standing.Working(latest = null)))
+        waitForIdle()
+        talks.readings.clear()
+
+        grows("Great", conversation = "small", textWrites = 1)
+        assertEquals(emptyList<String>(), talks.readings)
+        grows("Great plan", conversation = null, textWrites = 1)
+        assertShows("Great plan")
+        grows("Great plan for", conversation = "big", textWrites = 2)
+        assertShows("Great plan for")
+        assertEquals(listOf("big", "big"), talks.readings)
+
+        talks.tell("big", answer("a3", "Great plan for two days", at))
+        calls = CoachCalls()
+        waitForIdle()
+        assertShows("Great plan for two days")
+
+        talks.readings.clear()
+        calls = CoachCalls(isSignedIn = true)
+        waitForIdle()
+        assertEquals(emptyList<String>(), talks.readings)
     }
 
     @Test

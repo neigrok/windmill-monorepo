@@ -111,9 +111,13 @@ impl GymTurn {
         }
     }
 
-    // Whether the store was written since this was asked last.
+    // Whether anything but the words of the answer was written since this was asked last.
     pub fn take_store_change(&mut self) -> bool {
         self.store.take_change()
+    }
+
+    pub fn text_writes(&self) -> u32 {
+        self.store.text_writes()
     }
 
     // What went wrong since this was asked last, for the app to report.

@@ -1,6 +1,7 @@
 package works.windmill.app.ai
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.time.Duration.Companion.milliseconds
@@ -40,6 +41,10 @@ interface Staying {
 class RunningTurn(val lane: LaneName) {
     // Where its question stands, once the turn waits for something. None of one that an earlier process left.
     var conversation by mutableStateOf<String?>(null)
+        internal set
+
+    // How often the words of its answer were written. Only its conversation is read again for them.
+    var textWrites by mutableIntStateOf(0)
         internal set
 
     // Whether it stands there now, or never will.
@@ -164,7 +169,9 @@ class CoachTurns(
         }
     }
 
-    // Whatever a call has written is shown again.
+    private class Done(val turn: Turn, val textWrites: Int)
+
+    // Whatever a call has written is shown again: of an answer that grows its words, and else the whole product.
     private fun tell(lane: LaneName, turn: Turn) {
         phone.tell(turn)
 
@@ -173,9 +180,13 @@ class CoachTurns(
 
     private suspend fun carryToItsEnd(turn: CoachTurn, shown: RunningTurn) {
         val lane = phone.lane(shown.lane)
-        val told = { turn: Turn -> tell(shown.lane, turn) }
+        suspend fun act(call: () -> Turn) {
+            val done = lane.ask { Done(call(), turn.textWrites().toInt()) }
+            tell(shown.lane, done.turn)
+            shown.textWrites = done.textWrites
+        }
         val way = AiWay(network, passes)
-        val reader = TurnReader(turn, lane, told)
+        val reader = TurnReader(turn, lane, ::act)
         var isStaying = false
 
         try {
@@ -200,18 +211,18 @@ class CoachTurns(
                         shown.ended.complete(next.over)
                         return
                     }
-                    is TurnNext.Steps -> told(lane.ask { turn.step() })
+                    is TurnNext.Steps -> act { turn.step() }
                     is TurnNext.Waits -> {
                         withTimeoutOrNull(left) { stops.receive() }
-                        told(lane.ask { turn.wake() })
+                        act { turn.wake() }
                     }
                     is TurnNext.NeedsPass -> {
                         val found = way.findPass(next.usage, next.expired, left)
-                        told(lane.ask { turn.heard(found) })
+                        act { turn.heard(found) }
                     }
                     is TurnNext.Sends -> {
                         val isInTime = way.isAnswered(next.request, left, reader)
-                        told(lane.ask { if (isInTime) turn.endAnswer() else turn.wake() })
+                        act { if (isInTime) turn.endAnswer() else turn.wake() }
                     }
                 }
             }
@@ -227,14 +238,22 @@ class CoachTurns(
         null -> wake()
     }
 
-    private class TurnReader(private val turn: CoachTurn, private val lane: PhoneDevice.Lane, private val told: (Turn) -> Unit) : AnswerReader {
+    private class TurnReader(
+        private val turn: CoachTurn,
+        private val lane: PhoneDevice.Lane,
+        private val act: suspend (() -> Turn) -> Unit,
+    ) : AnswerReader {
         override suspend fun begin(status: UShort, contentType: String) = lane.ask { turn.beginAnswer(status, contentType) }
 
         override suspend fun hear(bytes: ByteArray): Boolean {
-            val heard = lane.ask { turn.hearBytes(bytes) }
-            told(heard.turn)
+            var isOver = false
+            act {
+                val heard = turn.hearBytes(bytes)
+                isOver = heard.isOver
+                heard.turn
+            }
 
-            return heard.isOver
+            return isOver
         }
     }
 }

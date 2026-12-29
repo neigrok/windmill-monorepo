@@ -38,6 +38,10 @@ impl CoachProduct for GymTurn {
         self.take_store_change()
     }
 
+    fn text_writes(&self) -> u32 {
+        GymTurn::text_writes(self)
+    }
+
     fn hear_told(&mut self, told: &Told) -> Option<Event> {
         match told {
             Told::Ability { name, refused } => {

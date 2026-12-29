@@ -6,7 +6,7 @@ use sync_core::json::ObjectBuilder;
 use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::function::WritingDesk;
 
-use crate::coach::records::act::{CoachAct, Decision};
+use crate::coach::records::act::{Changes, CoachAct, Decision};
 use crate::coach::records::asked_question::TurnIds;
 use crate::coach::records::chat::Chat;
 use crate::coach::records::coach_message::CoachMessage;
@@ -136,6 +136,8 @@ impl WithdrawTurn {
 
 impl CoachAct for WithdrawTurn {
     type Made = Result<Chat, RecordRefusal>;
+
+    const CHANGES: Changes = Changes::Gym;
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<Self::Made>, ReadError> {
         let mut reading = CoachReading::new(desk.store())?;

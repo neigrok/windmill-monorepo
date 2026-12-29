@@ -30,7 +30,8 @@ class CoachCalls(
 enum class CoachStands { Open, AccountChanges, Absent }
 
 // Its conversation is none until the question stands there, and of one that an earlier process of the app asked for.
-class AwaitedAnswer(val conversation: String?, val isStopping: Boolean)
+// Each time its words were written, `textWrites` is another.
+class AwaitedAnswer(val conversation: String?, val isStopping: Boolean, val textWrites: Int = 0)
 
 // Why a question was not taken, and the day on which that is over, where it is known.
 data class CoachRefusal(val why: Why, val until: LocalDate? = null) {

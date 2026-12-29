@@ -195,6 +195,10 @@ impl CoachProduct for ChatFile {
         false
     }
 
+    fn text_writes(&self) -> u32 {
+        0
+    }
+
     fn hear_told(&mut self, _: &Told) -> Option<Event> {
         None
     }

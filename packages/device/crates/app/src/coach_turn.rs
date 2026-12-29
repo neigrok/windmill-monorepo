@@ -35,8 +35,11 @@ pub trait CoachProduct: TurnRecords + Abilities + Send {
     // The conversation that the question stands in, once it does. None of a turn that an earlier process left.
     fn conversation(&self) -> Option<&str>;
 
-    // Whether its store was written since this was asked last.
+    // Whether anything but the words of the answer was written since this was asked last.
     fn take_change(&mut self) -> bool;
+
+    // How often the words of the answer were written.
+    fn text_writes(&self) -> u32;
 
     // What the turn told of itself, as an event of the product's, where it has one for that.
     fn hear_told(&mut self, told: &Told) -> Option<Event>;
@@ -212,6 +215,11 @@ impl CoachTurn {
         self.standing().product.conversation().map(str::to_owned)
     }
 
+    // How often the words of the answer were written. They are read again as it grows, and nothing else of the product's.
+    pub fn text_writes(&self) -> u32 {
+        self.standing().product.text_writes()
+    }
+
     // How it ended, or none while it runs.
     pub fn over(&self) -> Option<TurnOver> {
         let standing = self.standing();
@@ -383,7 +391,7 @@ impl CoachTurn {
         };
 
         match standing.product.is_kicked() {
-            true => turn.followed_by(Turn::written(self.lane)),
+            true => turn.with_more(self.lane),
             false => turn,
         }
     }

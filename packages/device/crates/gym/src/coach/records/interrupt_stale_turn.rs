@@ -7,7 +7,7 @@ use sync_core::id::RecordId;
 use sync_core::json::Json;
 use sync_replica_sqlite::function::WritingDesk;
 
-use crate::coach::records::act::{CoachAct, Decision};
+use crate::coach::records::act::{Changes, CoachAct, Decision};
 use crate::coach::records::coach_reading::CoachReading;
 use crate::coach::records::turn_message::TurnMessage;
 use crate::errors::ReadError;
@@ -47,6 +47,8 @@ impl InterruptStaleTurn {
 
 impl CoachAct for InterruptStaleTurn {
     type Made = bool;
+
+    const CHANGES: Changes = Changes::Gym;
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<bool>, ReadError> {
         let replica = desk.head().replica().as_str().to_owned();
