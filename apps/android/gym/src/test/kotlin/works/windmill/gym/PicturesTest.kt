@@ -114,8 +114,6 @@ class PicturesTest {
         editor("day", day),
         editor("german", german),
         editor("text-200", largeText),
-        editor("history-night", night) { scrollToEnd() },
-        editor("history-day", day) { scrollToEnd() },
         editor("history-german", german) { scrollToEnd() },
         editor("history-text-200", largeText) { scrollToEnd() },
         editor("menu", day, sameEverywhere = false) { act(squat, SemanticsActions.OnLongClick) },

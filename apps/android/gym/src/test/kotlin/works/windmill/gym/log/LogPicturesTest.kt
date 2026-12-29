@@ -48,18 +48,14 @@ class LogPicturesTest {
     private val wide = Phone(840, 900)
 
     internal val all = listOf(
-        log("night", night),
-        log("day", day),
-        log("german", german),
-        log("bengali", bengali),
-        log("text-200", largeText),
-        log("small", small),
-        log("on-its-side", onItsSide),
-        log("wide", wide),
-        log("unsent-night", night, unsent()),
-        log("unsent-day", day, unsent()),
-        log("unsent-german", german, unsent()),
-        log("unsent-text-200", largeText, unsent()),
+        log("night", night, unsent("upper")),
+        log("day", day, unsent("upper")),
+        log("german", german, unsent("upper")),
+        log("bengali", bengali, unsent("upper")),
+        log("text-200", largeText, unsent("upper")),
+        log("small", small, unsent("upper")),
+        log("on-its-side", onItsSide, unsent("upper")),
+        log("wide", wide, unsent("upper")),
         log("empty", day, LogFake(ProgramFake(emptyList()), isEmpty = true)),
         log("unread", night, before = LogFake::lose),
         log("workout-menu", night, sameEverywhere = false) { act(hasText("Lower B"), SemanticsActions.OnLongClick) },
@@ -73,18 +69,14 @@ class LogPicturesTest {
             act(hasText("Delete weigh-in"))
         },
 
-        workout("night", night),
+        workout("night", night, unsent("legs")),
         workout("day", day),
-        workout("german", german),
-        workout("text-200", largeText),
+        workout("german", german, unsent("legs")),
+        workout("text-200", largeText, unsent("legs")),
         workout("small", small),
         workout("on-its-side", onItsSide),
         workout("menu", day, sameEverywhere = false) { act(says("More")) },
         workout("closed-itself", day, of = "Free workout"),
-        workout("unsent-night", night, unsent()),
-        workout("unsent-german", german, unsent()),
-        workout("unsent-text-200", largeText, unsent()),
-        workout("unsent-closed", day, unsent(), of = "Free workout"),
         workout("fix-set", night, sameEverywhere = false) { act(says("Set 2, logged, 105 kilograms, 5 reps, +5 over plan")) },
         workout("delete-set", night, sameEverywhere = false) {
             act(says("Set 2, logged, 105 kilograms, 5 reps, +5 over plan"), SemanticsActions.OnLongClick)
@@ -133,7 +125,7 @@ class LogPicturesTest {
     )
     private val pictures = Pictures(all)
 
-    private fun unsent() = LogFake(ProgramFake(emptyList()), unsent = setOf("legs", "upper", "closed"))
+    private fun unsent(workout: String) = LogFake(ProgramFake(emptyList()), unsent = setOf(workout))
 
     private fun log(
         name: String,
