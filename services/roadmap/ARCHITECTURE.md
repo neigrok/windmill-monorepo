@@ -549,7 +549,7 @@ In the order of the design: the sign-up fork doors.
 | `actions` | `domain`, `binding`, `sync_server` |
 | `mcp` | `domain`, `actions`, `service_mcp` |
 | `rest` | `domain` |
-| `server` | every crate above, `service_process`, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
+| `server` | every crate above, `service_process`, `service_shell`, `service_web`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
 
 `check-dependencies.sh` reads `cargo metadata` and fails, naming each offending edge, in two cases of edges:
 - a normal or build dependency between the service's crates, the shared service package's and the sync-server library's is

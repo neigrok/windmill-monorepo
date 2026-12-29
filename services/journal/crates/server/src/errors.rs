@@ -7,8 +7,8 @@ use axum::http::StatusCode;
 use binding::errors::BindError;
 use pages::errors::DayError;
 use service_shell::errors::{InternalError, StartError as HostError, UnservedRead};
-use service_shell::failure::Failure;
 use service_shell::public::app_admission::AppInadmissible;
+use service_web::failure::Failure;
 
 // Why the service never served: journal's own rails, the client Echoes asks through, or a step every product's start has.
 #[derive(Debug)]

@@ -120,7 +120,7 @@ services/roadmap/
 | `actions` | `domain`, `binding`, `sync_server` |
 | `mcp` | `domain`, `actions`, `service_mcp` |
 | `rest` | `domain` |
-| `server` | every crate above, `service_process`, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
+| `server` | every crate above, `service_process`, `service_shell`, `service_web`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
 
 `check-dependencies.sh` enforces the table. The domain owns the ports of the product's own tables,
 `ActivityRepository`, `ForkRepository` and `ListingRepository`. `storage` implements them, `actions` reads through them,
@@ -129,7 +129,7 @@ and `server` wires the two together.
 What every product's service has around its product is not roadmap's own: it is `packages/service`
 ([ARCHITECTURE.md](../../packages/service/ARCHITECTURE.md)), which journal's and gym's services stand on too. Its
 `service_mcp` is the MCP protocol (§7.1), its `service_process` the variables, the telemetry and the limit on an address,
-and its `service_shell` the credentials (§8.2), the service's own layer (§8.1), the internal doors every product has
+its `service_web` the layer before the routes (§8.1), and its `service_shell` the credentials (§8.2), the internal doors every product has
 (§8.5), the settings, the start and the stop.
 
 ## §5 Domain (`domain`)

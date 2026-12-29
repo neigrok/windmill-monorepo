@@ -2,9 +2,10 @@ use std::time::Duration;
 
 use reqwest::redirect::Policy;
 use reqwest::{Client, Method, RequestBuilder};
+use service_web::secret::Secret;
 use url::Url;
 
-use crate::settings::{PlatformConfig, Secret};
+use crate::settings::PlatformConfig;
 
 // The platform's internal doors, as every part of a service asks them. A request holds the platform's secret and may hold a person's token, so nobody else is sent one: no redirect is followed, and no proxy of the environment is used.
 pub struct PlatformClient {

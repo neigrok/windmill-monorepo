@@ -1,0 +1,25 @@
+[package]
+name = "service_web"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+service_process = { path = "../process" }
+sync_http = { path = "../../../sync/crates/http" }
+
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = { version = "0.11.3", default-features = false }
+subtle = "2.6.1"
+tracing = "0.1.44"
+
+[dev-dependencies]
+service_process = { path = "../process", features = ["testing"] }
+
+tokio = { version = "1.54.1", features = ["macros", "rt"] }
+tower = { version = "0.5.3", features = ["util"] }
+
+[lints]
+workspace = true

@@ -4,10 +4,10 @@ use std::time::Instant;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use service_web::failure::Failure;
 
 use crate::credentials::credential::CredentialId;
 use crate::engine::accounts::Accounts;
-use crate::failure::Failure;
 use crate::internal::routes::AccountDoors;
 
 // `POST /internal/credentials/{id}/revoke`: `204` once the credential is revoked here, also where its id names nothing.
