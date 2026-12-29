@@ -57,7 +57,6 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
             Reached.End -> {
                 pages.leaveSignIn()
                 if (account.standsBeforeItsEnd != null) pages.open(Page.You)
-                if (pages.standsAtTheStart) signIn.arrivals.expect()
             }
             null -> return@LaunchedEffect
         }

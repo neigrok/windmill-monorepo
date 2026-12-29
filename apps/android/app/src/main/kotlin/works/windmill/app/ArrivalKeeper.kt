@@ -23,10 +23,6 @@ class ArrivalKeeper(private val phone: PhoneDevice, private val tell: (AppEvent)
     private val lane = phone.Lane()
     private var looking: Job? = null
 
-    // A sign-in from Where to start? is on its way, and may still ask its person something.
-    var isExpected by mutableStateOf(false)
-        private set
-
     // What stands on the page, and none before anything is known or once a room was gone into.
     var arrival by mutableStateOf<Arrival?>(null)
         private set
@@ -35,14 +31,9 @@ class ArrivalKeeper(private val phone: PhoneDevice, private val tell: (AppEvent)
     var opening by mutableStateOf<LaneName?>(null)
         private set
 
-    fun expect() {
-        isExpected = true
-    }
-
-    // The sign-in has ended. Whoever went elsewhere meanwhile is not led away from there.
-    fun begin(leads: Boolean) {
-        isExpected = false
-        if (!leads || looking?.isActive == true) return
+    // Nothing comes of it where no sign-in brings anything back.
+    fun begin() {
+        if (looking?.isActive == true) return
 
         looking = scope.launch { bringBack() }
     }

@@ -15,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
@@ -40,6 +41,7 @@ import works.windmill.app.syncing.Sessions
 import works.windmill.core.AccountProgress
 import works.windmill.core.AppEvent
 import works.windmill.core.Heard
+import works.windmill.core.JoinChoice
 import works.windmill.core.RestoreStage
 import works.windmill.pictures.waitUntilSo
 import works.windmill.roadmap.kept.NewRoadmap
@@ -81,7 +83,7 @@ class ArrivalTest {
         override fun open(closed: ByteArray) = closed
     }
 
-    private inner class App(origin: String, root: File, scope: CoroutineScope) {
+    private inner class App(origin: String, root: File, val scope: CoroutineScope) {
         val server = Server(PlainNetwork(origin, lostAnswers = 0))
         val told = mutableListOf<AppEvent>()
         private val phone = phoneDevice(root)
@@ -90,6 +92,8 @@ class ArrivalTest {
         private val update = UpdateKeeper(phone, NoTraining(), told::add, scope)
         val signIn = SignInKeeper(AccountDoors(server, told::add), account, update, ArrivalKeeper(phone, told::add, scope), told::add, scope)
         val driver = Driver(phone, server, vault::holding, { }, scope)
+
+        suspend fun writes(words: String) = checkNotNull(StoredJournal(phone).read()).save(LocalDate.parse("2026-01-02"), words, over = "")
 
         val restored get() = told.filterIsInstance<AppEvent.SignInRestore>().map { it.stage }
     }
@@ -113,6 +117,7 @@ class ArrivalTest {
     private fun played(
         records: Map<String, Int>,
         make: suspend CoroutineScope.(PhoneDevice) -> Unit,
+        first: Page = Page.WhereToStart,
         uses: ComposeUiTest.(App, Pages) -> Unit,
     ) = runEmptyComposeUiTest {
         val (other, new) = listOf("other", "new").map(folder::newFolder)
@@ -124,7 +129,7 @@ class ArrivalTest {
 
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
             val app = App(services.origin, new, scope)
-            val pages = Pages(Page.WhereToStart)
+            val pages = Pages(first)
             scope.launch { app.account.resume() }
             app.driver.start()
             app.driver.hear(Heard.InFront)
@@ -145,6 +150,12 @@ class ArrivalTest {
         waitForIdle()
         onNode(hasSetTextAction()).performTextReplacement("123456")
         waitForIdle()
+    }
+
+    // For what must not happen: longer than the app takes between two looks.
+    private fun ComposeUiTest.waitALittle() {
+        val end = System.nanoTime() + 1_000_000_000
+        waitUntilSo { System.nanoTime() > end }
     }
 
     private fun ComposeUiTest.stands(words: String) = onAllNodes(hasText(words, substring = true)).fetchSemanticsNodes().isNotEmpty()
@@ -173,6 +184,7 @@ class ArrivalTest {
         waitUntilSo { stands("The gym") }
         waitUntilSo { app.restored.size == 3 }
         assertEquals(listOf(RestoreStage.STARTED, RestoreStage.ROOM_OPENED, RestoreStage.COMPLETE), app.restored)
+        assertEquals(null, app.signIn.arrivals.opening)
     }
 
     @Test
@@ -193,13 +205,35 @@ class ArrivalTest {
     }
 
     @Test
+    fun `whoever went into a room while they were asked something stays there`() = played(
+        records = mapOf("journal" to 1),
+        make = { phone -> checkNotNull(StoredJournal(phone).read()).save(LocalDate.parse("2026-01-01"), "Big task", over = "") },
+    ) { app, pages ->
+        val written = app.scope.async { app.writes("Small task") }
+        waitUntilSo { written.isCompleted }
+        signIn(pages)
+        waitUntilSo { app.account.progress is AccountProgress.Asks }
+
+        pages.replaceAll(Page.InRoom(Room.Roadmap))
+        app.account.answer(JoinChoice.ADD)
+        waitUntilSo { app.account.progress == AccountProgress.Rests }
+        waitALittle()
+        assertEquals(listOf<Page>(Page.InRoom(Room.Roadmap)), pages.all.toList())
+        assertEquals(emptyList<RestoreStage>(), app.restored)
+    }
+
+    @Test
+    fun `a page that Android kept without its app leads back to Where to start`() =
+        played(records = emptyMap(), make = { }, first = Page.BringingBack) { _, pages ->
+            waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+        }
+
+    @Test
     fun `whoever has nothing in their account chooses a room, as before`() = played(records = emptyMap(), make = { }) { app, pages ->
         signIn(pages)
         waitUntilSo { app.account.progress == AccountProgress.Rests && pages.all.toList() == listOf<Page>(Page.WhereToStart) }
-
-        val looked = System.nanoTime() + 1_000_000_000
-        waitUntilSo { System.nanoTime() > looked }
+        waitALittle()
         assertEquals(listOf<Page>(Page.WhereToStart), pages.all.toList())
-        assertEquals(listOf(false, emptyList<RestoreStage>()), listOf(app.signIn.arrivals.isExpected, app.restored))
+        assertEquals(emptyList<RestoreStage>(), app.restored)
     }
 }

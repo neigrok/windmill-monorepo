@@ -11,14 +11,15 @@ import works.windmill.shell.BringingBack
 import works.windmill.shell.Room
 import works.windmill.shell.RoomBack
 
-// Leads whoever signed in from Where to start? to what comes back, and from there into their room.
+// Leads whoever stands at Where to start? after a sign-in to what comes back, and from there into their room.
 @Composable
 fun FollowArrival(signIn: SignInKeeper, pages: Pages, enter: (Room) -> Unit) {
     val arrivals = signIn.arrivals
     val account = signIn.account
 
-    LaunchedEffect(arrivals.isExpected, account.progress) {
-        if (arrivals.isExpected && account.progress == AccountProgress.Rests) arrivals.begin(leads = pages.standsAtTheStart)
+    val isAtTheStart = pages.standsAtTheStart
+    LaunchedEffect(isAtTheStart, account.progress) {
+        if (isAtTheStart && account.progress == AccountProgress.Rests) arrivals.begin()
     }
 
     val opening = arrivals.opening
