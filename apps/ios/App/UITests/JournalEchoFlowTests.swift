@@ -76,7 +76,7 @@ import XCTest
   // An echo opened from the raised sheet: the canvas glides to the passage while the sheet sinks, and comes to rest with the foot it has over
   // the lowered sheet, which is as much taller as that sheet is.
   func testAnEchoOpenedFromTheRaisedSheetRestsOverTheLoweredOne() throws {
-    let canvas = EchoCanvas.launch("light", board: "journal-echoes-near", layout: true, arguments: ["-year-cure", ProcessInfo.processInfo.environment["WM_PROBE"]?.components(separatedBy: "cure=").last ?? "looks"]), app = canvas.app
+    let canvas = EchoCanvas.launch("light", board: "journal-echoes-near", layout: true, arguments: ["-year-wrong", ProcessInfo.processInfo.environment["WM_PROBE"] ?? "nothing"]), app = canvas.app
     let today = app.textViews["journal-editor"], passage = EchoCanvas.day(offset: -5)
     let foot = try XCTUnwrap(canvas.sourceMetrics(today)?["canvasFoot"] as? Double)
     canvas.reveal(app.buttons["journal-echo-\(EchoCanvas.today)"], towardTop: true)

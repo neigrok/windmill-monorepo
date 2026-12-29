@@ -18,8 +18,8 @@ import UIKit
   }
   // Each looked up once, for the canvas asks them page by page.
   nonisolated static let before = value("before") != nil, late = value("late") != nil || wrong.contains("wrong=late"), newest = value("newest") != nil, oldkeys = value("oldkeys") != nil
-  nonisolated static let wrong = ProcessInfo.processInfo.environment["WM_PROBE"] ?? ""
-  nonisolated static let filmed = value("film") != nil, anew = value("cure") == "anew" || wrong.contains("cure=anew"), looks = value("cure") == "looks" || wrong.contains("cure=looks"), sinks = looks || value("cure") == "sinks" || wrong.contains("cure=sinks"), foot = sinks || value("cure") == "foot" || wrong.contains("cure=foot")
+  nonisolated static let wrong = ProcessInfo.processInfo.environment["WM_PROBE"] ?? value("wrong") ?? ""
+  nonisolated static let filmed = value("film") != nil, draft = value("cure") == "draft"
   // A far place mounts all its pages at once, as before the pages that show came first.
   nonisolated static let allAtOnce = value("allatonce") != nil || wrong.contains("wrong=far")
   // The screen's own road to a place on the canvas.
@@ -881,9 +881,9 @@ nonisolated enum Asked {
   static func note(_ what: @autoclosure () -> String) { if from > 0, events.count < 160 { through(); events.append("\(Int(YearProbe.now() - from)): \(what())") } }
   // Steps of one maker in a row are one line.
   // Where the canvas stood in each frame, and how far it went against the way it took in the end.
-  static var frames: [CGFloat] = []
-  static func back() -> Int {
-    guard let first = frames.first, let last = frames.last else { return 0 }
+  static var frames: [CGFloat] = [], asked = 0
+  static func back(_ frames: ArraySlice<CGFloat>) -> Int {
+    guard let first = self.frames.first, let last = self.frames.last else { return 0 }
     let way: CGFloat = last < first ? -1 : 1
     var furthest = -CGFloat.infinity, back: CGFloat = 0
     for frame in frames { furthest = max(furthest, way * frame); back = max(back, furthest - way * frame) }
@@ -913,6 +913,7 @@ nonisolated enum Asked {
     armed = false; note("held as \(place)"); usleep(1_000_000); note("goes on")
   }
   static func asks() {
+    if asked == 0, from > 0, let scroll { asked = frames.count; frames.append(scroll.contentOffset.y) }
     note("the way is asked for, \(tells())"); holds("asked")
     if stall == "commit" { afterThisCommit { holds("commit") } }
   }
@@ -1025,7 +1026,7 @@ nonisolated enum Asked {
 
   static func run(_ asked: String) {
     guard let app = YearProbe.app else { return }
-    let side = YearProbe.before ? "1.0" : YearProbe.anew ? "anew" : YearProbe.looks ? "looks" : YearProbe.sinks ? "sinks" : YearProbe.foot ? "foot" : "ours", echoes = app.journal.echoes, trigger = app.journal.today.adding(days: -14).text, today = app.journal.today.text
+    let side = YearProbe.before ? "1.0" : YearProbe.draft ? "draft" : "ours", echoes = app.journal.echoes, trigger = app.journal.today.adding(days: -14).text, today = app.journal.today.text
     Task {
       for _ in 0..<100 where echoes.pages[trigger] == nil { try? await Task.sleep(for: .milliseconds(100)) }
       watch()
@@ -1055,9 +1056,17 @@ nonisolated enum Asked {
     (events, steps, ours, way, last) = ([], 0, 0, "", scroll.contentOffset.y)
     (stall, armed, foot, from) = (takers ? "" : parts[0], true, tells(), YearProbe.now())
     note("Open, \(foot), the canvas at \(Int(last)), \(stands(aim))")
-    frames = [scroll.contentOffset.y]
-    Task { await Ticks.run { frames.append(scroll.contentOffset.y); return from > 0 } }
-    let isLow = parts[1] == "low", late = takers ? isLow || YearProbe.foot ? 0 : 5_000 : parts[0] == "late" ? 700 : 0
+    (frames, asked) = ([scroll.contentOffset.y], 0)
+    // Every standstill of the main thread from 100 ms on, by the ticks that the display's link gets no turn for.
+    var ticked = YearProbe.now()
+    Task { await Ticks.run {
+      let now = YearProbe.now()
+      if from > 0, now - ticked >= 100 { note("the main thread stood for \(Int(now - ticked)) ms") }
+      ticked = now
+      frames.append(scroll.contentOffset.y)
+      return from > 0
+    } }
+    let isLow = parts[1] == "low", late = takers ? isLow || !YearProbe.before ? 0 : 5_000 : parts[0] == "late" ? 700 : 0
     glide = takers && parts[1] != "rest" ? 3 : 0.35; limit = takers ? 900 : 60
     if echoes.walk(from: trigger, to: match) {
       if late == 0 { detent?(JournalEchoSheet.lowered) }
@@ -1081,7 +1090,7 @@ nonisolated enum Asked {
     }
     try? await Task.sleep(for: .milliseconds(3_000))
     let rest = scroll.contentOffset.y
-    YearProbe.say("AIM \(side) \(one): \(stands(aim)); at rest \(made()); the sheet from \(Int(sheetTop())); turned back \(back()), at most \(leap()) in a frame; led from \(Int(frames.first ?? 0)) to \(Int(rest))")
+    YearProbe.say("AIM \(side) \(one): \(stands(aim)); at rest \(made()); the sheet from \(Int(sheetTop())); turned back \(back(frames[asked...])) since the asking and \(back(frames[...asked])) before it with \(foot) at Open, at most \(leap()) in a frame; led from \(Int(frames.first ?? 0)) to \(Int(rest))")
     through(); glide = 0.35; limit = 60
     for event in events { YearProbe.say("AIM| \(side) \(one) | \(event)") }
     from = 0
@@ -1089,7 +1098,8 @@ nonisolated enum Asked {
     if isBar { await bar("\(side) \(one)", echoes, swiped: parts.last == "swiped"); echoes.stand(on: echoes.access.today); return YearProbe.say("AIM DONE \(side) \(one)") }
 
     // A finger draws the lowered sheet up: what the foot does while the sheet's top is on its way.
-    if parts[0] == "none", !takers, page == 15 {
+    let swipes = !takers && (YearProbe.value("swipes") != nil || parts[0] == "none" && page != 15)
+    if parts[0] == "none", !takers, !swipes {
       let stood = scroll.contentOffset.y, until = YearProbe.now() + 3_500, began = YearProbe.now()
       var tops: [Int] = [], foots: [String] = [], foot = -1
       Task { await Ticks.run {
@@ -1100,12 +1110,12 @@ nonisolated enum Asked {
       } }
       YearProbe.say("TAKE raise \(Int(sheetTop()))"); try? await Task.sleep(for: .milliseconds(4_000))
       YearProbe.say("AIM \(side) \(one): RAISED by a finger, the sheet's top at \(tops.count) heights from \(tops.first ?? 0) to \(tops.last ?? 0); the foot \(foots.joined(separator: "; "))")
-    } else if parts[0] == "none", !takers {
+    } else if swipes {
       let stood = scroll.contentOffset.y
       YearProbe.say("TAKE swipe \(Int(sheetTop()))"); try? await Task.sleep(for: .milliseconds(4_000))
       YearProbe.say("AIM \(side) \(one): SWIPED away the sheet, \(echoes.sheetDay == nil ? "gone" : "STILL THERE"), the canvas moves \(Int(scroll.contentOffset.y - stood)), then \(stands(aim)); \(made())")
     }
-    echoes.stand(on: echoes.access.today); if echoes.sheetDay == nil, parts[0] == "none" { YearProbe.bring?(nil, .bottom, nil) }
+    echoes.stand(on: echoes.access.today); if echoes.sheetDay == nil, swipes || parts[0] == "none" { YearProbe.bring?(nil, .bottom, nil) }
     try? await Task.sleep(for: .milliseconds(2_500))
     YearProbe.say("AIM \(side) \(one): HOME \(home()); \(made())")
     YearProbe.say("AIM DONE \(side) \(one)")

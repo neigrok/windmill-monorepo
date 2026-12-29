@@ -1,4 +1,4 @@
-name: iOS probe, where an echo's passage stands
+name: iOS probe, a way named after its place
 
 # THROWAWAY, on a branch that is never merged: the journal's canvas with every page in its place and only the near ones views, beside 1.0's
 # own room (its stack, its ways, its text views), on iOS 27.2, 26.5 and 18.6. The app is built once, with the iOS 27 SDK.
@@ -12,7 +12,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: trials
+  group: trials-mac
   queue: max
 
 defaults:
@@ -68,12 +68,12 @@ jobs:
     timeout-minutes: ${{ matrix.limit }}
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 1
       matrix:
         include:
-          - { name: "18.6, passages", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: passages, limit: 175, artifact: passages-18 }
-          - { name: "26.5, passages", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: passages, limit: 175, artifact: passages-26 }
-          - { name: "27.2, passages", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: passages, limit: 175, artifact: passages-27 }
+          - { name: "18.6, names", runner: macos-26, xcode: "26.6", system: iOS-18-6, fetch: "18.6", phone: iPhone-16-Pro, part: "18", limit: 230, artifact: names-18 }
+          - { name: "26.5, names", runner: macos-26, xcode: "26.6", system: iOS-26-5, phone: iPhone-17-Pro, part: "26", limit: 110, artifact: names-26 }
+          - { name: "27.2, names", runner: xcode-27, xcode: "27.3", system: iOS-27-2, phone: iPhone-17-Pro, part: "27", limit: 130, artifact: names-27 }
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -99,7 +99,7 @@ jobs:
           exit 70
 
       - name: Unpack the build and prepare a phone, Apple's keyboard lesson counted as shown
-        timeout-minutes: 45
+        timeout-minutes: 75
         run: |
           mkdir -p "$OUT" "$RUNNER_TEMP/build/Build/Products"
           tar -C "$RUNNER_TEMP/build/Build/Products" -xzf "$RUNNER_TEMP/handoff/pages.tgz"
@@ -160,35 +160,38 @@ jobs:
           }
           EOF
 
-      - name: The app's own test of an echo opened from the raised sheet, with the wait and without
+      - name: Echoes opened by the app itself from the half sheet of an earlier page's count, 1.0, the draft and the names by turns
+        if: matrix.part == '18'
         run: |
           source "$RUNNER_TEMP/walk.sh"
-          for time in 1 2 3 4 5; do for cure in looks ours; do [ "$cure$time" = looks4 ] || [ "$cure$time" = looks5 ] || walk flow-$cure-$time 240 "cure=$cure" WindmillUITests/JournalEchoFlowTests/testAnEchoOpenedFromTheRaisedSheetRestsOverTheLoweredOne; done; done
+          walk held-names-1 3300 "rounds=2 motion=on swipes=yes sides=1.0,draft,ours sizes=medium-16,medium-15" WindmillUITests/PagesProbeTests/testPassagesWithAStandstill
+          walk held-names-2 3300 "rounds=3 motion=on swipes=yes sides=draft,ours sizes=medium-16,medium-15" WindmillUITests/PagesProbeTests/testPassagesWithAStandstill
 
-      - name: The three sides filmed, today's count from medium, nothing held
+      - name: A way nearby is a glide and one far away a cut, twice, and its two reds
+        if: matrix.part == '18'
         run: |
           source "$RUNNER_TEMP/walk.sh"
-          for side in 1.0 ours looks; do walk film-medium-$side 400 "rounds=1 motion=on sides=$side holds=none sizes=medium-1-today" WindmillUITests/PagesProbeTests/testPassagesWithAStandstill; done
-
-      - name: Echoes opened by the app itself with the main thread held, 1.0, ours and ours with the wait by turns
-        run: |
-          source "$RUNNER_TEMP/walk.sh"
-          for size in large-1-today medium-1-today large-16 medium-16 large-16-below medium-16-below medium-15; do walk held-$size 1500 "rounds=2 motion=on sides=1.0,ours,looks sizes=$size" WindmillUITests/PagesProbeTests/testPassagesWithAStandstill; done
-
-      - name: The end of a finger's hold and a way nearby, and their reds
-        run: |
-          source "$RUNNER_TEMP/walk.sh"
-          tests=WindmillTests/JournalCanvasTests; hold="$tests/aWayEndsAFingersHold()" near="$tests/aWayNearbyIsAGlideAndOneFarAwayACut()"
-          for time in 1 2; do walk begins-hold-$time 600 "days=3" "$hold $near"; done
-          for red in stays nowhere; do walk begins-$red 600 "wrong=$red" "$hold"; done
-          walk begins-held 600 "days=3 pace=held" "$hold $near"
+          near="WindmillTests/JournalCanvasTests/aWayNearbyIsAGlideAndOneFarAwayACut()"
+          for time in 1 2; do walk begins-near-$time 600 "days=3" "$near"; done
           for red in cuts glides; do walk begins-$red 600 "wrong=$red" "$near"; done
-          walk sinks 600 "days=3" "WindmillTests/JournalCanvasTests/aPassageWhoseSheetSinks()"
 
-      - name: Who takes the canvas on an echo's way, with the wait
+      - name: The same from today's count, whose page keeps its one name
+        if: matrix.part == '18'
         run: |
           source "$RUNNER_TEMP/walk.sh"
-          walk takers-looks 900 "rounds=2 motion=on cure=looks" WindmillUITests/PagesProbeTests/testTakersOfAnEchosWay
+          walk held-today 2400 "rounds=5 motion=on swipes=yes sides=ours sizes=medium-1-today" WindmillUITests/PagesProbeTests/testPassagesWithAStandstill
+
+      - name: The names alone
+        if: matrix.part == '26'
+        run: |
+          source "$RUNNER_TEMP/walk.sh"
+          walk held-names-1 2400 "rounds=3 motion=on swipes=yes sides=ours sizes=medium-16,medium-15" WindmillUITests/PagesProbeTests/testPassagesWithAStandstill
+
+      - name: The names, and the draft, which has never been asked with its wait on this system
+        if: matrix.part == '27'
+        run: |
+          source "$RUNNER_TEMP/walk.sh"
+          walk held-names-1 3300 "rounds=3 motion=on swipes=yes sides=draft,ours sizes=medium-16,medium-15" WindmillUITests/PagesProbeTests/testPassagesWithAStandstill
 
       - name: Every plain round is green, and none was cut off
         if: ${{ !cancelled() }}
@@ -197,7 +200,7 @@ jobs:
       - name: Take the crash reports along
         if: ${{ always() }}
         run: |
-          mkdir -p "$OUT/crashes"; find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name '*.ips' -mmin -180 -exec cp {} "$OUT/crashes/" \; 2>/dev/null || true; ls "$OUT/crashes"; ls -la "$OUT"
+          mkdir -p "$OUT/crashes"; find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name '*.ips' -mmin -240 -exec cp {} "$OUT/crashes/" \; 2>/dev/null || true; ls "$OUT/crashes"; ls -la "$OUT"
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:

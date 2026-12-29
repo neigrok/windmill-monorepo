@@ -9,7 +9,7 @@ struct EarlierPages: View {
   let model: JournalModel
   let canvas: CanvasStand
   let echoesVisible: Bool
-  // Where a way leads, which the mark stands at.
+  // The earlier place the last way led to, which the mark stands at.
   let led: CanvasPlace?
   // Where an echo led, while its light stands.
   let destination: JournalEchoDestination?
@@ -22,14 +22,18 @@ struct EarlierPages: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @JournalBodyFont private var bodyFont
   @ScaledMetric(relativeTo: .caption) private var echoCapsule = PageRoom.echoCapsule
-  static let mark = "journal-led"
 
   var body: some View {
     if !model.earlierPages.isEmpty {
       PageStack(rooms: rooms, heights: model.pageHeights, landed: model.pageHeights.landed.count, canvas: canvas) {
-        // The stack also needs a view that is always there: SwiftUI asks one without any for no places, and no page is near before its
-        // place is known.
-        Color.clear.allowsHitTesting(false).accessibilityHidden(true).id(Self.mark).layoutValue(key: PageStack.Led.self, value: led)
+        // The stack needs a view that is always there: SwiftUI asks one without any for no places, and no page is near before its place is
+        // known.
+        if YearProbe.draft {
+          Color.clear.allowsHitTesting(false).accessibilityHidden(true).id("journal-led").layoutValue(key: PageStack.Led.self, value: led)
+        } else {
+          Color.clear.allowsHitTesting(false).accessibilityHidden(true)
+          if let led { Color.clear.allowsHitTesting(false).accessibilityHidden(true).id(led).layoutValue(key: PageStack.Led.self, value: led) }
+        }
         pages
       }.onDisappear { canvas.places.tell([]) }
     }

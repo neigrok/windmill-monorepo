@@ -75,7 +75,7 @@ struct TodayPage: View {
       // Words written at the page's end stay in sight: once the page is laid out with them, the canvas stands at its foot.
       .onGeometryChange(for: WrittenPage.self) { [body = page.text] in WrittenPage(body: body, height: $0.size.height) } action: { written in
         guard focused, writtenAtEnd == written.body else { return }
-        scroll.scrollTo(JournalScreen.today, anchor: .bottom)
+        scroll.scrollTo(CanvasPlace.today, anchor: .bottom)
         writtenAtEnd = nil
       }
   }

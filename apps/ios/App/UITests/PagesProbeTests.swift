@@ -17,7 +17,7 @@ import XCTest
     app.launchArguments = ["-model-server", "-server", "https://journal.invalid", "-board", "probe-pages-\(days)-\(asked["parts"] ?? "uneven")-\(name.filter(\.isLetter).suffix(24))", "-onboarding-appearance", "light", "-AppleLocale", "en_US", "-AppleLanguages", "(en)",
                            "-year-days", days, "-year-parts", asked["parts"] ?? "uneven", "-year-film", film, "-year-log", log] + (restores ? ["-restore-board"] : [])
       + (before || asked["before"] != nil ? ["-year-before", "yes"] : []) + (commits || asked["commits"] != nil ? ["-year-commits", "yes"] : []) + (echoes ? ["-year-echo", echo] : [])
-      + ["oldkeys", "late", "counts", "allatonce", "aloud", "keep", "blank", "signs"].flatMap { asked[$0] == nil ? [] : ["-year-\($0)", "yes"] }
+      + ["oldkeys", "late", "counts", "allatonce", "aloud", "keep", "blank", "signs", "swipes"].flatMap { asked[$0] == nil ? [] : ["-year-\($0)", "yes"] }
     if let switches = asked["switches"] { app.launchArguments += ["-year-switches", switches] }
     if let rolls = asked["rolls"] { app.launchArguments += ["-year-rolls", rolls] }
     if asked["motion"] != "off" { app.launchArguments += ["-year-moves", "yes"] }

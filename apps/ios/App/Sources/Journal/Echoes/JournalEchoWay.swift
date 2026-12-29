@@ -5,7 +5,7 @@ import DomainKit
 extension JournalScreen {
   func follow(_ destination: JournalEchoDestination, by scroll: ScrollViewProxy) {
     guard let place = place(of: destination) else { return }
-    bring(place, to: place == .today ? .bottom : .center, by: scroll, .easeInOut(duration: Passages.glide), from: JournalEchoSheet.loweredHeight) { focus(destination) }
+    bring(place, to: place == .today ? .bottom : .center, by: scroll, .easeInOut(duration: Passages.glide)) { focus(destination) }
     Passages.asks()
   }
 

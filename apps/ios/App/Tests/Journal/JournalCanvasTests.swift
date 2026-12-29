@@ -1105,7 +1105,9 @@ import WindmillPlatform
     var stood: [CGFloat] = []
     for _ in 0..<100 {
       try await Task.sleep(for: .milliseconds(10))
-      if let line = try? canvas.place(of: matches[1].text), canvas.window.bounds.intersects(line) { stood.append(line.midY) }
+      guard canvas.earlier.contains(where: { $0.text.contains(matches[1].text) }) else { continue }
+      let line = try canvas.place(of: matches[1].text)
+      if canvas.window.bounds.intersects(line) { stood.append(line.midY) }
     }
     let first = try #require(stood.first, "The passage shows")
     #expect(stood.allSatisfy { abs($0 - first) < 1 }, "The passage came at \(first) and stood between \(stood.min() ?? 0) and \(stood.max() ?? 0)")

@@ -24,7 +24,7 @@ struct JournalScreen: View {
   @State var echoHighlight: JournalEchoDestination?
   @State var echoDestination: JournalEchoDestination?
   @State var canvas = CanvasStand()
-  // Where the last way led.
+  // The earlier place the last way led to.
   @State var led: CanvasPlace?
   @State var echoNavigationAccount: String?
   @State var echoDetent = PresentationDetent.medium
@@ -101,19 +101,15 @@ struct JournalScreen: View {
             .onGeometryChange(for: Bool.self) { page in
               page.bounds(of: .scrollView)?.intersects(CGRect(origin: .zero, size: page.size)) == true
             } action: { todayOnScreen = $0 }
-            .id(Self.today)
+            .id(CanvasPlace.today)
         }.padding(.top, Self.canvasTop).background { CanvasGround(canvas: canvas) }
       }.accessibilityIdentifier("journal-canvas")
         .onAppear { Passages.detent = { echoDetent = $0 }; YearProbe.bring = { day, edge, motion in bring(day.map { .page($0) } ?? .today, to: edge, by: scroll, motion ?? .easeOut(duration: 0.3)) } }
         .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { if !YearProbe.wrong.contains("wrong=barscrolled") || !canvas.isOnItsWay { canvas.scrolled(to: $1) } }
         .onScrollPhaseChange { canvas.phase = $1 }
-        // The sheet an echo was opened from sinks while the canvas is on its way: the way goes on to the middle of what shows now.
-        .onScrollGeometryChange(for: CGFloat.self) { YearProbe.anew ? $0.contentInsets.bottom : 0 } action: { was, foot in
-          if foot < was, canvas.goesOnFromASheet, let echoDestination { follow(echoDestination, by: scroll) }
-        }
         .defaultScrollAnchor(model.compactAccountSheet ? .top : .bottom)
         .defaultScrollAnchor(.bottom, for: .alignment)
-        .contentMargins(.bottom, model.compactAccountSheet ? Self.compactSheetClearance : echoesVisible && model.echoes.sheetDay != nil ? echoFoot : 0, for: .scrollContent)
+        .contentMargins(.bottom, model.compactAccountSheet ? Self.compactSheetClearance : echoesVisible && model.echoes.sheetDay != nil ? echoSheetHeight : 0, for: .scrollContent)
         .scrollDismissesKeyboard(.interactively)
         .background { JournalPalette.canvas.ignoresSafeArea() }
         .overlay { GeometryReader { geo in inkNotes(origin: geo.frame(in: .global).origin) } }
@@ -123,8 +119,10 @@ struct JournalScreen: View {
           guard let destination = echoDestination, validEchoDestination(destination) else { echoHighlight = nil; return }
           focused = false
           echoHighlight = destination
+          await canvas.lies(overAtMost: JournalEchoSheet.loweredHeight)
+          guard !Task.isCancelled else { return }
+          guard validEchoDestination(destination) else { echoHighlight = nil; return }
           if YearProbe.wrong.contains("wrong=barlate") { try? await Task.sleep(for: .milliseconds(200)) }
-          if YearProbe.sinks { await canvas.lies(overAtMost: JournalEchoSheet.loweredHeight); guard !Task.isCancelled else { return }; guard validEchoDestination(destination) else { echoHighlight = nil; return } }
           follow(destination, by: scroll)
           do { try await Task.sleep(for: .milliseconds(2600)) } catch { return }
           echoHighlight = nil
@@ -238,29 +236,24 @@ struct JournalScreen: View {
     }
   }
 
-  static let today = "journal-today"
-
   // The one road to a place on the canvas. Every page has its place from the start, so one step leads there: a glide to today's
   // page or to one near the screen, a cut to one far from it. SwiftUI leads a glide; the canvas makes a cut itself as its pages are laid
   // out, for SwiftUI loses a way asked for as the journal's pages change (iOS 18.6, 26.5, 27.0 and 27.2).
-  func bring(_ place: CanvasPlace, to edge: UnitPoint, by scroll: ScrollViewProxy, _ motion: Animation, from sheet: CGFloat = .infinity, then arrived: @escaping () -> Void = {}) {
+  func bring(_ place: CanvasPlace, to edge: UnitPoint, by scroll: ScrollViewProxy, _ motion: Animation, then arrived: @escaping () -> Void = {}) {
     let glides = canvas.isNear(place) && !reduceMotion && !YearProbe.still && (!canvas.isHeld || !YearProbe.wrong.contains("wrong=waits"))
-    canvas.setOut(for: place, to: edge, glides: glides, from: sheet)
-    led = place
+    canvas.setOut(for: place, to: edge, glides: glides)
+    led = place == .today ? nil : place
     if YearProbe.wrong.contains("pace=held") { afterThisCommit { usleep(1_000_000) } }
     guard glides else {
-      if YearProbe.wrong.contains("wrong=cut") { scroll.scrollTo(place == .today ? Self.today : EarlierPages.mark, anchor: edge) }
+      if YearProbe.wrong.contains("wrong=cut") { scroll.scrollTo(place, anchor: edge) }
       Task { await canvas.endsItsWay(); arrived() }; return
     }
-    withAnimation(motion) { scroll.scrollTo(place == .today ? Self.today : EarlierPages.mark, anchor: edge) } completion: {
+    withAnimation(motion) { if YearProbe.draft, place != .today { scroll.scrollTo("journal-led", anchor: edge) } else { scroll.scrollTo(place, anchor: edge) } } completion: {
       // As it was: the last step again in the completion, which SwiftUI tells at once.
-      if YearProbe.wrong.contains("wrong=second") { scroll.scrollTo(place == .today ? Self.today : EarlierPages.mark, anchor: edge) }
+      if YearProbe.wrong.contains("wrong=second") { scroll.scrollTo(place, anchor: edge) }
       arrived()
     }
   }
-
-  // What the sheet covers of the canvas. Told to sink, it stands lowered from then on, whatever was last measured of it.
-  var echoFoot: CGFloat { YearProbe.foot && !YearProbe.sinks && echoDetent == JournalEchoSheet.lowered ? min(echoSheetHeight, JournalEchoSheet.loweredHeight) : echoSheetHeight }
 
   func validEchoDestination(_ destination: JournalEchoDestination) -> Bool {
     guard app.account != nil, echoNavigationAccount == app.account else { return false }
