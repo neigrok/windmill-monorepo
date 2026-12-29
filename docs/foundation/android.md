@@ -973,6 +973,11 @@ The part of step 27 below the screens stands in `device_gym` (`packages/device/A
 and its records, the proposals and the notes. Its calls stand in `device_app` and `device_android`, and in Kotlin behind
 `CoachStore`, but for whatever starts or ends a turn, which is step 25's. *There* is written and tested; *to build* is not.
 
+An open point, for the day somebody asks: the model does not read an ability's properties in the order of the shared
+files. Both phones sort the members of every object by key as they read it, and the AI service sorts them once more
+before it asks the provider. In 7 places of Gym's catalog and 17 of Roadmap's the file has another order, which would
+reach the model only through a change on all three sides.
+
 | Boards | There | To build |
 |---|---|---|
 | GY-01, the greeting | `KeepChatDraft` for what is typed or chosen; `Chat::New` for a conversation not begun; `Gym::setup`, whose `offers_setup` is the iPhone's `CoachSetupEligibility`; `PhoneFile::{is_coach_setup_answered, keep_coach_setup_answered}`, one row of `phone.db` for each seat, by the handle of its replica | Nothing. The shell adds that nothing else is open |

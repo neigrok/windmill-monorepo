@@ -40,7 +40,7 @@ import works.windmill.system.VaultFault
 
 // Android makes it without a word. A test gives it a network and a seal of its own.
 open class WindmillApplication(private val network: Network, streams: StreamingNetwork, seal: Seal) : Application() {
-    private constructor(services: OkHttpNetwork) : this(services, services, KeystoreSeal("sessions"))
+    protected constructor(services: OkHttpNetwork) : this(services, services, KeystoreSeal("sessions"))
 
     constructor() : this(OkHttpNetwork(BuildConfig.SERVICES))
 
