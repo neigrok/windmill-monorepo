@@ -36,13 +36,13 @@ class AppLifeTest {
     @get:Rule
     val limit: Timeout = Timeout.builder().withTimeout(2, TimeUnit.MINUTES).withLookingForStuckThread(true).build()
 
-    // Takes whatever comes, and writes down where it went.
+    // Takes whatever comes, an event at a time, and writes down where it went.
     private class Server : Network {
         val asked = mutableListOf<String>()
 
         override suspend fun send(request: ServiceRequest): ServiceAnswer {
             asked += request.path
-            return ServiceAnswer(204, ByteArray(0))
+            return if (request.path == "/v1/events") ServiceAnswer(202, """{"accepted":1}""".toByteArray()) else ServiceAnswer(204, ByteArray(0))
         }
     }
 
