@@ -106,7 +106,8 @@ mod tests {
         let elsewhere = TreeId::new("t_00000000000000ff").unwrap();
 
         let typed = Typed::new("Big words".to_owned(), String::new());
-        let draft = StepDraft::default().with_note(Some(typed));
+        let saved = Typed::new("Big task".to_owned(), "Big task".to_owned());
+        let draft = StepDraft::default().with_name(Some(saved)).with_note(Some(typed));
         let steps = ["big-task", "old-task", "last-task"].map(|step| StepId::new(step).unwrap());
         let drafts = steps.iter().fold(StepDrafts::default(), |drafts, step| {
             drafts.with_draft(step.clone(), draft.clone())
@@ -128,6 +129,7 @@ mod tests {
             for lost in lost {
                 let place = trees.iter().position(|tree| *tree == lost.tree()).unwrap();
                 let name = ["Home", "Gone", "Below", "Coming", "Elsewhere"][place];
+                assert_eq!(lost.draft().words(), ["Big words"]);
                 told.push(format!(
                     "{name} {} {:?}",
                     lost.step().as_str(),
