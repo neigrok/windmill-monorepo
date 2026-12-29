@@ -47,7 +47,8 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `node drive/roadmap.mjs` | a roadmap made on a phone on the cable, with a step that is looked at on the Graph, whose unsaved note outlives the end of the app, and which is ticked off and there after another; and a second one whose step opens it, with the way back after Android has ended the app inside. It clears what the app has kept |
 | `node drive/workout.mjs` | a routine made on a phone on the cable and trained: two sets, the end of the app, one set more and the receipt; then the workout in the log and a weigh-in beside it, both there after the end of the app. It clears what the app has kept |
 | `node drive/outside.mjs` | a workout trained from outside the app at a phone on the cable: *Log set* in the shade with the process dead, the notification swiped away and had again, a locked phone, the tile and the launcher's menu. It clears what the app has kept, and sets a PIN that it takes away again |
-| `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, and that neither the probe nor the gallery is in it |
+| `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, that it speaks to the real services, and that neither the probe nor the gallery is in it |
+| `./check-address.sh release debug` | whom each of the named builds speaks to: the release to `https://windmill.works`, and every other build to this machine alone. Until somebody can sign in the small builds speak to nobody, and it says so |
 | `node drive/app.mjs` | builds the probe, waits for a phone on the cable, and goes through the app on it as a person does |
 | `node drive/probe.mjs` | the same with the probe's own page, and says what the library does and costs on that phone |
 
@@ -71,7 +72,7 @@ three pictures have it, and stripes stand for it in the others.
 
 `gym/pictures` holds the routines, one of them, its editor, the movements to choose from and a movement's form; and of a
 workout the rack, the sets it plans, its two sheets, the movement that comes next, the receipt, and what the room shows
-of it while it is hidden.
+of it while it is hidden; and of Coach a conversation in each of its states, what lies over it, and every conversation.
 `roadmap/pictures` holds the Board, the Graph, several steps chosen, a search, all roadmaps, a new roadmap, a new step, copied steps,
 a step's page, one that opens a roadmap, the roadmaps it may open, its details and the questions before a deletion, and a roadmap's details, its guide, its kinds and one of
 them: by day, by night, at the largest text, on a phone 320 dp wide, on its side and in German. The menus stand in a

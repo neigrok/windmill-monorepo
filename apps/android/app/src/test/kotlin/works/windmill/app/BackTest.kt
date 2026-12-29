@@ -26,6 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.android.controller.ActivityController
 import works.windmill.gym.R as Gym
+import works.windmill.pictures.waitUntilSo
 import works.windmill.shell.R as Shell
 
 // The way back, as Android asks for it: by the arrow, by a gesture it lets us follow, and after it has ended the app.
@@ -43,7 +44,7 @@ class BackTest {
     private fun ComposeUiTest.begin(kept: Bundle? = null) {
         val start = Robolectric.buildActivity(MainActivity::class.java)
         phone = if (kept == null) start.setup() else start.setup(kept)
-        waitUntil { (phone.get().application as WindmillApplication).remembered.firstPage != null }
+        waitUntilSo { (phone.get().application as WindmillApplication).remembered.firstPage != null }
         waitForIdle()
     }
 
@@ -66,7 +67,6 @@ class BackTest {
             Shell.string.about_windmill,
             Gym.string.routines,
             Gym.string.the_log,
-            Gym.string.coach,
         ).map(::words)
 
         return rooms.filter { exists(hasContentDescription(it)) } +
@@ -237,7 +237,7 @@ class BackTest {
         assertEquals(listOf("A page a night."), shown())
 
         enter(Shell.string.gym)
-        tap(Gym.string.coach)
+        tap(Gym.string.the_log)
         openMenu(Shell.string.gym)
         tap(Shell.string.you)
 
@@ -245,7 +245,7 @@ class BackTest {
         assertEquals(listOf("You"), shown())
 
         pressBack()
-        assertEquals(listOf("Gym", "Coach"), shown())
+        assertEquals(listOf("Gym", "The log"), shown())
         assertFalse(menuStandsOpen())
     }
 

@@ -45,7 +45,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.drop
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
@@ -71,7 +70,7 @@ enum class SignInRefusal(@StringRes internal val words: Int) {
     NotKept(R.string.account_unread),
 }
 
-private const val DIGITS = 6
+const val CODE_DIGITS = 6
 
 // Where the code goes. The address is typed once more only where this page is opened anew, and whoever signs in again
 // finds theirs.
@@ -125,7 +124,8 @@ fun AddressPage(
     }
 }
 
-// The code that went to `address`. It checks itself at the last digit. For `resendsIn` seconds no other is sent.
+// The code that went to `address`, told with each digit as it stands in the field. The keyboard's Done asks about it once more. For
+// `resendsIn` seconds no other is sent.
 @Composable
 fun CodePage(
     address: String,
@@ -133,15 +133,15 @@ fun CodePage(
     isChecking: Boolean,
     refusal: SignInRefusal?,
     onCode: (String) -> Unit,
+    onDone: () -> Unit,
     onResend: () -> Unit,
     onChange: () -> Unit,
     onBack: () -> Unit,
 ) {
     val code = rememberTextFieldState()
-    val check by rememberUpdatedState(onCode)
+    val tell by rememberUpdatedState(onCode)
     LaunchedEffect(code) {
-        // What stood there as the page came back was checked before.
-        snapshotFlow { code.text.toString() }.drop(1).collect { if (it.length == DIGITS) check(it) }
+        snapshotFlow { code.text.toString() }.collect { tell(it) }
     }
 
     OverKeyboard(R.string.check_your_email, onBack) {
@@ -163,6 +163,10 @@ fun CodePage(
             isWorking = isChecking,
             inputTransformation = DigitsAlone,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            onKeyboardAction = { hideKeyboard ->
+                onDone()
+                hideKeyboard()
+            },
         )
         if (!isWrong) UnderField(refusal, otherwise = R.string.code_lasts)
 
@@ -195,7 +199,7 @@ private fun ResendCode(resendsIn: Int, isFree: Boolean, onResend: () -> Unit) {
 private object DigitsAlone : InputTransformation {
     override fun TextFieldBuffer.transformInput() {
         val typed = asCharSequence().toString()
-        val digits = typed.filter(Char::isDigit).take(DIGITS).map(Char::digitToInt).joinToString("")
+        val digits = typed.filter(Char::isDigit).take(CODE_DIGITS).map(Char::digitToInt).joinToString("")
         if (digits != typed) replace(0, length, digits)
     }
 }

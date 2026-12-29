@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import java.time.LocalDate
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import works.windmill.gym.RefusedChange
 import works.windmill.gym.log.History
 import works.windmill.gym.log.Log
 import works.windmill.gym.routines.Movement
@@ -40,6 +41,9 @@ interface GymMoment {
     // The one that was trained last, or the first there is. None without a routine.
     val routineAtHand: Routine?
 
+    // What the account did not take, and nobody has closed.
+    val refused: RefusedChange?
+
     suspend fun newRoutineId(): String?
 
     suspend fun newMovementId(): String?
@@ -47,6 +51,9 @@ interface GymMoment {
     suspend fun save(save: RoutineSave): GymEnd<Refusal>
 
     suspend fun delete(routine: String): GymEnd<Refusal>
+
+    // What it tells is told no more.
+    suspend fun closeRefused(): GymEnd<Refusal>
 }
 
 // The workout that is under way in it. Where `isRead` is false nobody can say whether one is.

@@ -78,7 +78,7 @@ impl<'w> TypedPage<'w> {
     fn edit(&self, room: &Room) -> Result<PageEdit, Violation> {
         let shown = room.page(self.day);
         let typed = shown.with_body(self.words.to_owned())?;
-        let typed_over = shown.with_body(self.typed_over.to_owned())?;
+        let typed_over = shown.with_joined_body(self.typed_over.to_owned());
 
         Ok(PageEdit::new(typed, typed_over))
     }
@@ -271,6 +271,32 @@ mod tests {
         };
         let end = End::Refused(Violation::new(Field::Body, breach));
         assert_eq!(refused, Answer::new(end, Turn::default()));
+        assert_eq!(phone.room().shown().page(day).document().body(), "Big task");
+    }
+
+    #[test]
+    fn a_page_for_a_journal_that_does_not_open_is_not_written_and_is_saved_once_it_opens() {
+        let phone = Phone::new("shut");
+        let other = Phone::new("shut_other");
+        let day = Day::new("2026-10-04").unwrap();
+        let typed = TypedPage::new(day, "Big task", "");
+        let room = other.room();
+        let file = DataPlace::new(&phone.root, &phone.root).store("journal");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
+
+        let shut = phone.device.save_page(&room, typed);
+        let cause = Cause::Failure {
+            word: "store.damaged",
+            code: Some(26),
+        };
+        let report = Report::new(CallName::new("journal.open"), cause);
+        let turn = Turn::default().with_report(report);
+        assert_eq!(shut, Answer::new(End::NotWritten, turn));
+
+        fs::remove_file(&file).unwrap();
+        let saved = phone.device.save_page(&phone.room(), typed);
+        assert_eq!(saved.end(), &End::Done(()));
         assert_eq!(phone.room().shown().page(day).document().body(), "Big task");
     }
 

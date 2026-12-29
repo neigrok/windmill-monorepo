@@ -145,6 +145,8 @@
     </plurals>
     <string name="description">Description</string>
     <string name="deselect_all">Tout désélectionner</string>
+    <string name="discard_draft">Abandonner</string>
+    <string name="discard_draft_question">Abandonner le brouillon ?</string>
     <string name="discard_step">Abandonner l’étape</string>
     <string name="discard_step_question">Abandonner l’étape ?</string>
     <string name="steps_done">Terminé</string>
@@ -161,6 +163,7 @@
     <string name="gold">Or</string>
     <string name="graph">Graphe</string>
     <string name="it_goes">Supprime aussi : %1$s.</string>
+    <string name="keep_writing">Continuer à modifier</string>
     <string name="keeps_one_starting_step">Un parcours garde une étape de départ</string>
     <string name="lands_in_locked">Arrive dans Verrouillé · Nécessite %1$s</string>
     <plurals name="lands_in_locked_after">
@@ -461,4 +464,29 @@
     <string name="opened_roadmap">Parcours</string>
     <string name="opens_this_roadmap">Ouvre ce parcours</string>
     <string name="stays_and_is_ordinary">%1$s reste. Cette étape redevient ordinaire.</string>
+    <string name="access_ended">L’accès en modification a pris fin.</string>
+    <string name="copy_change">Copier</string>
+    <string name="deleted_elsewhere">Le parcours a été supprimé ailleurs.</string>
+    <string name="discard_change">Abandonner</string>
+    <string name="discard_all">Tout abandonner</string>
+    <plurals name="discard_set_aside_question">
+        <item quantity="one">Abandonner %1$s modification ?</item>
+        <item quantity="many">Abandonner %1$s de modifications ?</item>
+        <item quantity="other">Abandonner %1$s modifications ?</item>
+    </plurals>
+    <string name="guide_edited">Guide modifié</string>
+    <string name="kind_edited">Type modifié</string>
+    <string name="link_edited">Lien modifié</string>
+    <string name="new_kind">Nouveau type</string>
+    <string name="note_edited">Note modifiée</string>
+    <string name="combined_note_too_long">La note combinée est trop longue.</string>
+    <string name="reached_its_limit">Le parcours a atteint sa limite.</string>
+    <string name="one_removed_from_device">Ce contenu est supprimé de cet appareil.</string>
+    <string name="one_removed_from_phone">Ce contenu est supprimé de ce téléphone.</string>
+    <string name="removed_from_device">Ce contenu est supprimé de cet appareil.</string>
+    <string name="removed_from_phone">Ce contenu est supprimé de ce téléphone.</string>
+    <string name="roadmap_renamed">Parcours renommé</string>
+    <string name="set_aside_title">Mises de côté</string>
+    <string name="step_edited">Étape modifiée</string>
+    <string name="subtask_edited">Sous-tâche modifiée</string>
 </resources>

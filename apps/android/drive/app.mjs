@@ -143,10 +143,10 @@ async function goThroughRooms() {
   say(await shows('Routines', inBar), 'the menu leads to the gym');
   await keepPicture('gym');
 
-  const coach = find('Coach');
+  const log = find('The log');
   await tap('Gym', inBar);
   await shows('You');
-  phone(`input tap ${coach.x} ${coach.y}`);
+  phone(`input tap ${log.x} ${log.y}`);
   say((await shows('Routines', inBar)) && !find('You'), 'a tap beside the menu closes it and presses nothing there');
 }
 
@@ -293,8 +293,8 @@ async function lieOnItsSide() {
 
   await tap('Roadmap', inBar);
   await tap('Gym');
-  await tap('Coach');
-  say(await shows('Coach', inBar), 'the gym is whole, and its last place can be reached');
+  await tap('The log');
+  say(await shows('The log', inBar), 'the gym is whole, and its last place can be reached');
   await keepPicture('on-its-side');
   phone('settings put system user_rotation 0');
 }

@@ -46,6 +46,8 @@ class UnsteadyGym(private val store: GymStore) : GymStore by store {
         override suspend fun save(save: RoutineSave) = ended { moment.save(save) }
 
         override suspend fun delete(routine: String) = ended { moment.delete(routine) }
+
+        override suspend fun closeRefused() = ended { moment.closeRefused() }
     }
 
     inner class InWorkout(private val moment: WorkoutMoment) : WorkoutMoment by moment {

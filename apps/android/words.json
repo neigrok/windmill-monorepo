@@ -52,6 +52,28 @@
     }
   },
   {
+    "android": "Your writing is still on this phone. This page hasn't been backed up.",
+    "iphone": "Your writing is still on this phone. This page hasn't been backed up.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Dein Text ist noch auf diesem Smartphone. Diese Seite wurde noch nicht gesichert."
+    }
+  },
+  {
+    "android": "Your writing is still on this device. This page hasn't been backed up.",
+    "iphone": "Your writing is still on this phone. This page hasn't been backed up.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "আপনার লেখা এখনো এই ডিভাইসে আছে। এই পাতার ব্যাকআপ হয়নি।",
+      "de": "Dein Text ist noch auf diesem Gerät. Diese Seite wurde noch nicht gesichert.",
+      "es": "Lo que escribiste sigue en este dispositivo. No se ha hecho copia de seguridad de esta página.",
+      "fr": "Ton texte est toujours sur cet appareil. Cette page n’a pas été sauvegardée.",
+      "id": "Tulisanmu masih ada di perangkat ini. Halaman ini belum dicadangkan.",
+      "pt-BR": "O que você escreveu continua neste dispositivo. Esta página ainda não tem backup.",
+      "ru": "Твой текст всё ещё на этом устройстве. Эта страница не сохранена в резервной копии."
+    }
+  },
+  {
     "android": "Couldn’t open your work",
     "iphone": "Couldn't open the journal on this phone. %@",
     "why": "Here it stands for any room, on a tablet too, and never repeats what the system says of the failure.",
@@ -1109,7 +1131,7 @@
       "fr": "Le fichier est abîmé. Tu peux le mettre de côté et repartir avec de nouveaux réglages. Ton travail n’est pas dedans.",
       "id": "File-nya rusak. Kamu bisa menyisihkannya dan mulai dengan pengaturan baru. Pekerjaanmu tidak ada di situ.",
       "pt-BR": "O arquivo está danificado. Você pode deixá-lo de lado e começar com ajustes novos. Seu trabalho não está nele.",
-      "ru": "Файл повреждён. Его можно отложить и начать с новыми настройками. Твоей работы в нём нет."
+      "ru": "Файл повреждён. Его можно убрать в сторону и начать с новыми настройками. Твоей работы в нём нет."
     }
   },
   {
@@ -1123,7 +1145,7 @@
       "fr": "Le fichier est abîmé. Tu peux le mettre de côté et repartir avec un fichier vide. Ce qui est dans ton compte revient dès que tu es connecté. Rien n’est supprimé, mais ce qui n’a jamais été envoyé reste dans l’ancien fichier, et cette app ne peut pas l’afficher pour le moment.",
       "id": "File-nya rusak. Kamu bisa menyisihkannya dan mulai dengan yang kosong. Yang ada di akunmu kembali begitu kamu masuk. Tidak ada yang dihapus, tapi pekerjaan yang belum pernah terkirim tetap di file lama, dan aplikasi ini tidak bisa menampilkannya sekarang.",
       "pt-BR": "O arquivo está danificado. Você pode deixá-lo de lado e começar com um vazio. O que está na sua conta volta assim que você entrar. Nada é apagado, mas o que nunca foi enviado fica no arquivo antigo, e este app não consegue mostrar isso agora.",
-      "ru": "Файл повреждён. Его можно отложить и начать с пустого. То, что есть в аккаунте, вернётся, как только ты войдёшь. Ничего не удаляется, но то, что так и не отправилось, остаётся в старом файле, и показать его это приложение сейчас не может."
+      "ru": "Файл повреждён. Его можно убрать в сторону и начать с пустого. То, что есть в аккаунте, вернётся, как только ты войдёшь. Ничего не удаляется, но то, что так и не отправилось, остаётся в старом файле, и показать его это приложение сейчас не может."
     }
   },
   {
@@ -1137,7 +1159,219 @@
       "fr": "Mettre de côté",
       "id": "Sisihkan",
       "pt-BR": "Deixar de lado",
-      "ru": "Отложить"
+      "ru": "Убрать в сторону"
+    }
+  },
+  {
+    "android": "No conversations yet",
+    "iphone": "No conversations yet.\nWhat you ask Coach on this phone is listed here.",
+    "why": "The title of a page without anything is a line of its own.",
+    "words": {
+      "bn": "এখনো কোনো কথোপকথন নেই",
+      "de": "Noch keine Unterhaltungen",
+      "es": "Aún no hay conversaciones",
+      "fr": "Aucune conversation pour l’instant",
+      "id": "Belum ada percakapan",
+      "pt-BR": "Nenhuma conversa ainda",
+      "ru": "Разговоров пока нет"
+    }
+  },
+  {
+    "android": "What you ask Coach on this phone is listed here.",
+    "iphone": "No conversations yet.\nWhat you ask Coach on this phone is listed here.",
+    "why": "It stands under that title, and the German sentence names an iPhone.",
+    "words": {
+      "bn": "এই ফোনে Coach-কে যা জিজ্ঞেস করবেন, তা এখানে দেখা যাবে।",
+      "de": "Was du Coach auf diesem Smartphone fragst, steht hier.",
+      "es": "Lo que le preguntes a Coach en este teléfono aparecerá aquí.",
+      "fr": "Ce que tu demandes à Coach sur ce téléphone apparaît ici.",
+      "id": "Yang kamu tanyakan ke Coach di ponsel ini akan tercantum di sini.",
+      "pt-BR": "O que você pergunta ao Coach neste celular aparece aqui.",
+      "ru": "Здесь появится всё, о чём ты спрашиваешь Coach на этом телефоне."
+    }
+  },
+  {
+    "android": "What you ask Coach on this device is listed here.",
+    "iphone": "No conversations yet.\nWhat you ask Coach on this phone is listed here.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই ডিভাইসে Coach-কে যা জিজ্ঞেস করবেন, তা এখানে দেখা যাবে।",
+      "de": "Was du Coach auf diesem Gerät fragst, steht hier.",
+      "es": "Lo que le preguntes a Coach en este dispositivo aparecerá aquí.",
+      "fr": "Ce que tu demandes à Coach sur cet appareil apparaît ici.",
+      "id": "Yang kamu tanyakan ke Coach di perangkat ini akan tercantum di sini.",
+      "pt-BR": "O que você pergunta ao Coach neste dispositivo aparece aqui.",
+      "ru": "Здесь появится всё, о чём ты спрашиваешь Coach на этом устройстве."
+    }
+  },
+  {
+    "android": "Removed",
+    "iphone": "proposal-state.removed",
+    "name": "routine_removed",
+    "why": "The iPhone’s catalog keeps this one under a name: a routine is gone, and not a movement."
+  },
+  {
+    "android": "This conversation could not be deleted. Try again.",
+    "iphone": "Your deleted conversation couldn’t be cleared. Try again.",
+    "why": "Here it stands in the list still.",
+    "words": {
+      "bn": "এই কথোপকথনটা মোছা গেল না। আবার চেষ্টা করুন।",
+      "de": "Diese Unterhaltung ließ sich nicht löschen. Versuch es noch einmal.",
+      "es": "No se pudo eliminar esta conversación. Vuelve a intentarlo.",
+      "fr": "Impossible de supprimer cette conversation. Réessaie.",
+      "id": "Percakapan ini tidak bisa dihapus. Coba lagi.",
+      "pt-BR": "Não deu para excluir esta conversa. Tente de novo.",
+      "ru": "Не получилось удалить этот разговор. Попробуй ещё раз."
+    }
+  },
+  {
+    "android": "Select text",
+    "iphone": "Copy answer",
+    "why": "Only Android turns on the selection of an answer’s words from its menu.",
+    "words": {
+      "bn": "লেখা বাছাই করুন",
+      "de": "Text auswählen",
+      "es": "Seleccionar texto",
+      "fr": "Sélectionner du texte",
+      "id": "Pilih teks",
+      "pt-BR": "Selecionar texto",
+      "ru": "Выделить текст"
+    }
+  },
+  {
+    "android": "Report answer",
+    "iphone": "Copy answer",
+    "why": "Only Android reports an answer. Google Play asks for it.",
+    "words": {
+      "bn": "উত্তরটা রিপোর্ট করুন",
+      "de": "Antwort melden",
+      "es": "Reportar respuesta",
+      "fr": "Signaler la réponse",
+      "id": "Laporkan jawaban",
+      "pt-BR": "Denunciar resposta",
+      "ru": "Пожаловаться на ответ"
+    }
+  },
+  {
+    "android": "Report this answer",
+    "iphone": "Copy answer",
+    "why": "Only Android reports an answer. Google Play asks for it.",
+    "words": {
+      "bn": "এই উত্তরটা রিপোর্ট করুন",
+      "de": "Diese Antwort melden",
+      "es": "Reportar esta respuesta",
+      "fr": "Signaler cette réponse",
+      "id": "Laporkan jawaban ini",
+      "pt-BR": "Denunciar esta resposta",
+      "ru": "Пожаловаться на этот ответ"
+    }
+  },
+  {
+    "android": "Windmill gets your question, this answer and what you write here.",
+    "iphone": "Copy answer",
+    "why": "Only Android reports an answer. Google Play asks for it.",
+    "words": {
+      "bn": "আপনার প্রশ্ন, এই উত্তর আর এখানে যা লিখবেন, Windmill তা পাবে।",
+      "de": "Windmill bekommt deine Frage, diese Antwort und was du hier schreibst.",
+      "es": "Windmill recibe tu pregunta, esta respuesta y lo que escribas aquí.",
+      "fr": "Windmill reçoit ta question, cette réponse et ce que tu écris ici.",
+      "id": "Windmill menerima pertanyaanmu, jawaban ini, dan yang kamu tulis di sini.",
+      "pt-BR": "O Windmill recebe sua pergunta, esta resposta e o que você escrever aqui.",
+      "ru": "Windmill получит твой вопрос, этот ответ и то, что ты напишешь здесь."
+    }
+  },
+  {
+    "android": "What’s wrong? (optional)",
+    "iphone": "Copy answer",
+    "why": "Only Android reports an answer. Google Play asks for it.",
+    "words": {
+      "bn": "কী সমস্যা? (না লিখলেও চলে)",
+      "de": "Was stimmt nicht? (optional)",
+      "es": "¿Qué está mal? (opcional)",
+      "fr": "Qu’est-ce qui ne va pas ? (facultatif)",
+      "id": "Apa yang salah? (opsional)",
+      "pt-BR": "O que há de errado? (opcional)",
+      "ru": "Что не так? (можно не писать)"
+    }
+  },
+  {
+    "android": "Reporting needs a connection.",
+    "iphone": "Coach needs a connection.",
+    "why": "Only Android reports an answer. Google Play asks for it.",
+    "words": {
+      "bn": "রিপোর্ট করতে ইন্টারনেট লাগবে।",
+      "de": "Zum Melden brauchst du eine Verbindung.",
+      "es": "Para reportar necesitas conexión.",
+      "fr": "Il faut une connexion pour signaler.",
+      "id": "Untuk melapor perlu koneksi.",
+      "pt-BR": "Para denunciar, você precisa de conexão.",
+      "ru": "Чтобы пожаловаться, нужен интернет."
+    }
+  },
+  {
+    "android": "Set aside",
+    "iphone": "Set Aside",
+    "why": "Android writes the name of a page like a sentence."
+  },
+  {
+    "android": "Discard all",
+    "iphone": "Discard All",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "They’re removed from this phone.",
+    "iphone": "They’re removed from this iPhone.",
+    "why": "The iPhone’s sentence names an iPhone.",
+    "words": {
+      "bn": "এগুলো এই ফোন থেকে সরে যাবে।",
+      "de": "Sie werden von diesem Smartphone entfernt.",
+      "es": "Se quitan de este teléfono.",
+      "fr": "Ce contenu est supprimé de ce téléphone.",
+      "id": "Semuanya dihapus dari ponsel ini.",
+      "pt-BR": "Isso é removido deste celular.",
+      "ru": "Они удаляются с этого телефона."
+    }
+  },
+  {
+    "android": "They’re removed from this device.",
+    "iphone": "They’re removed from this iPhone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এগুলো এই ডিভাইস থেকে সরে যাবে।",
+      "de": "Sie werden von diesem Gerät entfernt.",
+      "es": "Se quitan de este dispositivo.",
+      "fr": "Ce contenu est supprimé de cet appareil.",
+      "id": "Semuanya dihapus dari perangkat ini.",
+      "pt-BR": "Isso é removido deste dispositivo.",
+      "ru": "Они удаляются с этого устройства."
+    }
+  },
+  {
+    "android": "It’s removed from this phone.",
+    "iphone": "They’re removed from this iPhone.",
+    "why": "Android asks before one change is discarded too.",
+    "words": {
+      "bn": "এটা এই ফোন থেকে সরে যাবে।",
+      "de": "Sie wird von diesem Smartphone entfernt.",
+      "es": "Se quita de este teléfono.",
+      "fr": "Ce contenu est supprimé de ce téléphone.",
+      "id": "Ini dihapus dari ponsel ini.",
+      "pt-BR": "Isso é removido deste celular.",
+      "ru": "Оно удалится с этого телефона."
+    }
+  },
+  {
+    "android": "It’s removed from this device.",
+    "iphone": "They’re removed from this iPhone.",
+    "why": "Android asks before one change is discarded too, on tablets and foldables as well.",
+    "words": {
+      "bn": "এটা এই ডিভাইস থেকে সরে যাবে।",
+      "de": "Sie wird von diesem Gerät entfernt.",
+      "es": "Se quita de este dispositivo.",
+      "fr": "Ce contenu est supprimé de cet appareil.",
+      "id": "Ini dihapus dari perangkat ini.",
+      "pt-BR": "Isso é removido deste dispositivo.",
+      "ru": "Оно удалится с этого устройства."
     }
   },
   {

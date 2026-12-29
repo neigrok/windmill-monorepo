@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -132,16 +133,16 @@ class PicturesTest {
 
     // The account's page as it rests, counts and was refused, and both halves of its question.
     private fun signingOut(folder: String, phone: Phone): List<Picture> {
-        fun shown(name: String, content: @Composable () -> Unit) =
-            Picture("sign-out-$folder", name, phone) { Shell(content) }
+        fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
+            Picture("sign-out-$folder", name, phone, sameEverywhere = sameEverywhere) { Shell(content) }
         fun account(name: String, email: String?, leaving: Leaving) = shown(name) { AccountPage(email, leaving, {}, {}) }
 
         return listOf(
             account("account", "john@example.com", Leaving.Not),
             account("account-refused", "john@example.com", Leaving.Refused),
             account("account-paused", email = null, Leaving.Not),
-            shown("question") { SignOutQuestion(unsent = 0, {}, {}, {}) },
-            shown("question-unsent") { SignOutQuestion(unsent = 3, {}, {}, {}) },
+            shown("question", sameEverywhere = false) { SignOutQuestion(unsent = 0, {}, {}, {}) },
+            shown("question-unsent", sameEverywhere = false) { SignOutQuestion(unsent = 3, {}, {}, {}) },
         )
     }
 
@@ -159,18 +160,23 @@ class PicturesTest {
         val address = "john@example.com"
         val asked = listOf(CountedWork(LaneName.GYM, mapOf("session" to 2uL, "routine" to 1uL), drafts = 0uL))
         val joining = listOf(CountedWork(LaneName.JOURNAL, mapOf("page" to 3uL), drafts = 0uL))
-        fun shown(name: String, lead: ComposeUiTest.() -> Unit = {}, content: @Composable () -> Unit) =
-            Picture("sign-in-$folder", name, phone, lead = lead) { Shell(content) }
+        fun shown(name: String, sameEverywhere: Boolean = true, lead: ComposeUiTest.() -> Unit = {}, content: @Composable () -> Unit) =
+            Picture("sign-in-$folder", name, phone, sameEverywhere = sameEverywhere, lead = lead) { Shell(content) }
         fun code(name: String, resendsIn: Int, isChecking: Boolean, refusal: SignInRefusal?) =
             shown(name, lead = { onNode(hasSetTextAction()).performTextReplacement("123456") }) {
-                CodePage(address, resendsIn, isChecking, refusal, {}, {}, {}, {})
+                CodePage(address, resendsIn, isChecking, refusal, {}, {}, {}, {}, {})
             }
-        fun question(name: String, isDiscarding: Boolean) = shown(name) {
+        // The corners of a dialog lie over a scrim.
+        fun question(name: String, isDiscarding: Boolean) = shown(name, sameEverywhere = false) {
             JoinQuestion(asked, joining, isDiscarding, {}, {}, {}, {})
         }
 
         return offers.map { offer ->
-            shown("offer-${offer.name.lowercase()}") { Surface { Offer(offer, isOffline = offer == SignInOffer.PickUp, onEmail = {}, address) } }
+            shown("offer-${offer.name.lowercase()}") {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Offer(offer, isOffline = offer == SignInOffer.PickUp, onEmail = {}, address)
+                }
+            }
         } + listOf(
             shown("address") { AddressPage(isSending = false, refusal = null, {}, {}) },
             shown("address-too-many-codes") { AddressPage(isSending = false, SignInRefusal.TooManyCodes, {}, {}) },
@@ -185,7 +191,7 @@ class PicturesTest {
         Picture("store-shut", name, phone) { Shell { StoreShut(onTryAgain = {}, menu) } }
 
     private fun broken(name: String, phone: Phone, store: StoreOnPhone) =
-        Picture("store-shut", name, phone) { Shell { BrokenStoreQuestion(store, onSetAside = {}, onLeave = {}) } }
+        Picture("store-shut", name, phone, sameEverywhere = false) { Shell { BrokenStoreQuestion(store, onSetAside = {}, onLeave = {}) } }
 
     @Composable
     private fun Menu() = IconButton(works.windmill.design.R.drawable.book_2, "Journal", {})

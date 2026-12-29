@@ -28,6 +28,9 @@ interface JournalMoment {
     // An account would keep these pages, and nobody has sent that offer away.
     val offersKeep: Boolean
 
+    // The days with words that the account did not take, so this phone alone keeps them.
+    val refusedDays: Set<LocalDate>
+
     fun tonight(today: LocalDate): Tonight
 
     fun earlier(before: LocalDate): EarlierPages
@@ -64,6 +67,8 @@ class JournalKeeper(private val store: JournalStore, private val scope: Coroutin
 
         // Before the day on the page, which goes on past midnight for as long as it is written.
         val earlier: EarlierPages by derivedStateOf { checkNotNull(moment).earlier(writing.given.day) }
+
+        val refusedDays: Set<LocalDate> by derivedStateOf { checkNotNull(moment).refusedDays }
     }
 
     private val pages = object : Pages {

@@ -17,23 +17,27 @@ function testFiles(directory) {
 
 function triggers(workflow, event) {
   const block = workflow.split(`\n  ${event}:\n`)[1].split(/\n {0,2}(?=\S)/)[0];
-  return [...block.matchAll(/^\s+- '([^']+)'$/gm)].map((match) => match[1]).filter((pattern) => !pattern.startsWith('!'));
+  return [...block.matchAll(/^\s+- '([^']+)'$/gm)].map((match) => match[1]);
 }
 
 const covers = (pattern, path) => (pattern.endsWith('/**') ? path.startsWith(pattern.slice(0, -2)) : pattern === path);
 
-test('Web CI runs on a change to every file outside web/ and packages/ that a web test reads', () => {
+// The last pattern that covers a path decides, as GitHub reads them; one with an exclamation mark leaves it out.
+const runsOn = (patterns, path) => patterns.reduce((runs, pattern) => (
+  covers(pattern.replace(/^!/, ''), path) ? !pattern.startsWith('!') : runs), false);
+
+test('Web CI runs on a change to every file outside web/ that a web test reads', () => {
   const read = new Set();
   for (const file of testFiles(join(web, 'test'))) {
     for (const match of readFileSync(file, 'utf8').matchAll(/new URL\('((?:\.\.\/)+[^']*[^'/])', import\.meta\.url\)/g)) {
       const path = relative(root, resolve(dirname(file), match[1]));
-      if (!path.startsWith('web/') && !path.startsWith('packages/') && !path.startsWith('..')) read.add(path);
+      if (!path.startsWith('web/') && !path.startsWith('..')) read.add(path);
     }
   }
   const workflow = readFileSync(join(root, '.github/workflows/web.yml'), 'utf8');
   const uncovered = Object.fromEntries(['push', 'pull_request'].map((event) => {
     const patterns = triggers(workflow, event);
-    return [event, [...read].filter((path) => !patterns.some((pattern) => covers(pattern, path))).sort()];
+    return [event, [...read].filter((path) => !runsOn(patterns, path)).sort()];
   }));
   assert.ok(read.size > 0);
   assert.deepEqual(uncovered, { push: [], pull_request: [] });

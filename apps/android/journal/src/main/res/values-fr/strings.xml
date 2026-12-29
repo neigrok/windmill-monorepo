@@ -9,6 +9,8 @@
     <string name="just_start_typing">Commence à écrire</string>
     <string name="just_start_typing_on_two_lines">Commence\nà écrire</string>
     <string name="page_full">Cette page est pleine. Raccourcis-la pour enregistrer ce que tu as écrit.</string>
+    <string name="page_not_backed_up">Ton texte est toujours sur ce téléphone. Cette page n’a pas été sauvegardée.</string>
+    <string name="page_not_backed_up_on_device">Ton texte est toujours sur cet appareil. Cette page n’a pas été sauvegardée.</string>
     <string name="page_not_deleted">Impossible de supprimer la page. Réessaie.</string>
     <string name="page_not_saved">Cette page n’a pas pu être enregistrée. Ton texte reste dans l’éditeur.</string>
     <string name="read_only">%1$s, lecture seule</string>

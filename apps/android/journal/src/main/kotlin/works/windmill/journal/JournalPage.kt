@@ -93,6 +93,7 @@ fun JournalPage(
     deletion: Deletion,
     earlier: EarlierPages,
     window: Window,
+    refusedDays: Set<LocalDate> = emptySet(),
     onKeep: (() -> Unit)? = null,
     asksToWrite: Boolean = false,
     onAsked: () -> Unit = {},
@@ -180,6 +181,7 @@ fun JournalPage(
                 list,
                 field,
                 earlier,
+                refusedDays,
                 onWrite = { field.write(window) },
                 onDelete = deletion::ask,
                 room = PaddingValues(top = bar + Space.side, bottom = underTonight),
@@ -203,7 +205,8 @@ fun JournalPage(
                     )
                     if (noteStands) InkNote(caret = PageField.lineHeight() / 2, bar = statusBar + bar)
                 }
-                writing.trouble?.let { NotKept(it, field.isWritten, onTryAgain = writing::save) }
+                val trouble = writing.trouble ?: Writing.Trouble.NotBackedUp.takeIf { writing.given.day in refusedDays }
+                trouble?.let { NotKept(it, comesIntoSight = !field.isWritten, onTryAgain = writing::save) }
                 // Its words, and not the ground they are pressed on, stand in line with the page's.
                 if (onKeep != null && !field.isWritten) KeepLine(onKeep, Modifier.offset(x = -Space.line))
             }
@@ -242,6 +245,7 @@ private fun Pages(
     list: LazyListState,
     field: PageField,
     earlier: EarlierPages,
+    refusedDays: Set<LocalDate>,
     onWrite: () -> Unit,
     onDelete: (LocalDate) -> Unit,
     room: PaddingValues,
@@ -279,7 +283,7 @@ private fun Pages(
             items(earlier.count, key = { earlier.page(it).day.toString() }) { at ->
                 val page = earlier.page(at)
 
-                Day(closingUp(closesUp)) { EarlierPage(page, onDelete = { onDelete(page.day) }) }
+                Day(closingUp(closesUp)) { EarlierPage(page, isBackedUp = page.day !in refusedDays, onDelete = { onDelete(page.day) }) }
             }
 
             item(TONIGHT) {

@@ -9,6 +9,7 @@ class ProgramFake(
     routines: List<Routine>,
     private val foremost: List<String> = emptyList(),
     private var isWhole: Boolean = true,
+    private val lastTrained: Map<String, LastTrained> = emptyMap(),
 ) : ProgramStore {
     val squat = Movement("back-squat", "Back Squat", Equipment.Barbell)
     val press = Movement("dumbbell-press", "Dumbbell Press", Equipment.Dumbbell)
@@ -66,6 +67,8 @@ class ProgramFake(
     private inner class Shown(override val routines: List<Routine>, override val movements: List<Movement>) : Program {
         override val isWhole = this@ProgramFake.isWhole
         override val foremost = this@ProgramFake.foremost.mapNotNull(::movement)
+
+        override fun lastTrained(routine: String) = this@ProgramFake.lastTrained[routine] ?: LastTrained.NotKnown
 
         override fun movement(id: String) = movements.find { it.id == id }
 

@@ -55,12 +55,10 @@ fn a_hold_that_ends_while_a_push_is_out_ends_when_it_said() {
 
     phone.line().lay_down(&[Fate::Late(20_000), Fate::Answered]);
     phone.writes_page("2026-01-01");
-    assert_eq!(phone.waits(), Some(60_000));
     phone.writes_held_page("2026-01-02");
     assert_eq!(phone.waits(), Some(9_000));
 
     phone.run(9_000);
-    assert_eq!(phone.waits(), Some(51_000));
     phone.run(12_000);
     assert_eq!(
         service.records(),

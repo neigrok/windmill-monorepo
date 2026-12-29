@@ -1,3 +1,4 @@
+import com.android.build.api.variant.BuildConfigField
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
@@ -19,7 +20,6 @@ android {
         versionName = "0.1.0"
 
         buildConfigField("String", "SENTRY_DSN", "\"${providers.gradleProperty("windmill.sentryDsn").get()}\"")
-        buildConfigField("String", "SERVICES", "\"https://windmill.works\"")
 
         ndk {
             abiFilters += providers.gradleProperty("windmill.abis").get().split(',')
@@ -58,6 +58,15 @@ android {
 
     // The build core is tested in too, so a test run makes one library for this machine and not two.
     testBuildType = "probe"
+}
+
+androidComponents {
+    // Said of each finished build, since the probe takes over whatever the release declares. Only the release speaks to
+    // the real services; every other build speaks to the machine it runs on.
+    onVariants { variant ->
+        val services = if (variant.buildType == "release") "https://windmill.works" else "http://127.0.0.1:8972"
+        variant.buildConfigFields?.put("SERVICES", BuildConfigField("String", "\"$services\"", null))
+    }
 }
 
 val hostLibrary = configurations.dependencyScope("hostLibrary")

@@ -1,5 +1,6 @@
 package works.windmill.app.syncing
 
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
@@ -10,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.rules.Timeout
 import works.windmill.app.PhoneDevice
 import works.windmill.app.RoadmapKeeper
 import works.windmill.app.StoredGym
@@ -27,6 +29,9 @@ import works.windmill.system.ServiceRequest
 class StillComingTest {
     @get:Rule
     val folder = TemporaryFolder()
+
+    @get:Rule
+    val limit: Timeout = Timeout.builder().withTimeout(2, TimeUnit.MINUTES).withLookingForStuckThread(true).build()
 
     // What the rooms are given of a phone where nothing was written.
     private data class Told(val isGymWhole: Boolean, val isLogWhole: Boolean, val list: Awaits?, val unknown: Opening)
@@ -52,7 +57,7 @@ class StillComingTest {
             val sessions = Sessions { account -> Holding.Kept(Credential("session of $account")) }
             val plain = PlainNetwork(services.origin, lostAnswers = 0)
             var isThere = false
-            val network = object : Network {
+            val network = object : Network by plain {
                 override suspend fun send(request: ServiceRequest) = if (isThere) plain.send(request) else null
             }
             val driver = Driver(phone, network, sessions, { }, this)

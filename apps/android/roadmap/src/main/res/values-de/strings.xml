@@ -123,6 +123,8 @@
     </plurals>
     <string name="description">Beschreibung</string>
     <string name="deselect_all">Auswahl aufheben</string>
+    <string name="discard_draft">Verwerfen</string>
+    <string name="discard_draft_question">Entwurf verwerfen?</string>
     <string name="discard_step">Schritt verwerfen</string>
     <string name="discard_step_question">Schritt verwerfen?</string>
     <string name="steps_done">Erledigt</string>
@@ -139,6 +141,7 @@
     <string name="gold">Gold</string>
     <string name="graph">Graph</string>
     <string name="it_goes">%1$s wird mitgelöscht.</string>
+    <string name="keep_writing">Weiter bearbeiten</string>
     <string name="keeps_one_starting_step">Eine Roadmap behält einen Startschritt</string>
     <string name="lands_in_locked">Landet in „Gesperrt“ · Braucht %1$s</string>
     <plurals name="lands_in_locked_after">
@@ -408,4 +411,28 @@
     <string name="opened_roadmap">Roadmap</string>
     <string name="opens_this_roadmap">Öffnet diese Roadmap</string>
     <string name="stays_and_is_ordinary">%1$s bleibt. Dieser Schritt wird ein normaler Schritt.</string>
+    <string name="access_ended">Bearbeitungszugriff beendet.</string>
+    <string name="copy_change">Kopieren</string>
+    <string name="deleted_elsewhere">Die Roadmap wurde anderswo gelöscht.</string>
+    <string name="discard_change">Verwerfen</string>
+    <string name="discard_all">Alle verwerfen</string>
+    <plurals name="discard_set_aside_question">
+        <item quantity="one">%1$s Änderung verwerfen?</item>
+        <item quantity="other">%1$s Änderungen verwerfen?</item>
+    </plurals>
+    <string name="guide_edited">Leitfaden bearbeitet</string>
+    <string name="kind_edited">Kategorie bearbeitet</string>
+    <string name="link_edited">Link bearbeitet</string>
+    <string name="new_kind">Neue Kategorie</string>
+    <string name="note_edited">Notiz bearbeitet</string>
+    <string name="combined_note_too_long">Die zusammengeführte Notiz ist zu lang.</string>
+    <string name="reached_its_limit">Die Roadmap hat ihre Grenze erreicht.</string>
+    <string name="one_removed_from_device">Sie wird von diesem Gerät entfernt.</string>
+    <string name="one_removed_from_phone">Sie wird von diesem Smartphone entfernt.</string>
+    <string name="removed_from_device">Sie werden von diesem Gerät entfernt.</string>
+    <string name="removed_from_phone">Sie werden von diesem Smartphone entfernt.</string>
+    <string name="roadmap_renamed">Roadmap umbenannt</string>
+    <string name="set_aside_title">Zurückgestellt</string>
+    <string name="step_edited">Schritt bearbeitet</string>
+    <string name="subtask_edited">Teilaufgabe bearbeitet</string>
 </resources>
