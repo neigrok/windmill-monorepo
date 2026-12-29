@@ -27,7 +27,9 @@ import works.windmill.design.theme.isTablet
 @Composable
 fun KeepLine(onKeep: () -> Unit, modifier: Modifier = Modifier) {
     val here = stringResource(R.string.only_here)
-    val keep = stringResource(R.string.keep_it)
+    // Two short words stay together at the end of a line. Where a language needs more of them, they break as they like.
+    val said = stringResource(R.string.keep_it)
+    val keep = if (said.count { it == ' ' } == 1) said.replace(' ', '\u00A0') else said
     val accent = SpanStyle(MaterialTheme.colorScheme.primary, fontWeight = MaterialTheme.typography.labelLarge.fontWeight)
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
 

@@ -135,7 +135,7 @@ class JournalPageTest {
     fun `the offer of an account waits while the page is written on`() {
         var asked = 0
         onPage(onKeep = { asked++ }) {
-            val offer = onNode(hasText("Keep it", substring = true))
+            val offer = onNode(hasText("Keep\u00A0it", substring = true))
             offer.performClick()
             assertEquals(1, asked)
 
