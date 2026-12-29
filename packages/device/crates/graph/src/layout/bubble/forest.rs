@@ -22,7 +22,7 @@ impl<'a> Forest<'a> {
         });
 
         let mut roots: Vec<Place> = trunk.roots().collect();
-        roots.sort_by(|a, b| {
+        order::sort_by(&mut roots, |a, b| {
             let larger_first = trunk.steps(*b).cmp(&trunk.steps(*a));
             larger_first.then_with(|| roadmap.step(*a).sibling_order(roadmap.step(*b)))
         });

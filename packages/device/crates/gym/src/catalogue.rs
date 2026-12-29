@@ -85,7 +85,7 @@ impl Catalogue {
         });
 
         let mut movements: Vec<Movement> = movements.collect();
-        movements.sort_by(|left, right| {
+        order::sort_by(&mut movements, |left, right| {
             (left.name().as_str(), left.id()).cmp(&(right.name().as_str(), right.id()))
         });
         Catalogue(movements)

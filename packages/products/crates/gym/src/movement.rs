@@ -555,7 +555,7 @@ impl<'a> Movements<'a> {
         let own = self.own.values().map(|own| Movement::own(own, self.overrides.get(&own.id)));
 
         let mut movements: Vec<Movement> = seeds.chain(own).collect();
-        movements.sort_by(|left, right| {
+        order::sort_by(&mut movements, |left, right| {
             let left_key = (left.pattern.name(), left.name.as_str(), &left.id);
             left_key.cmp(&(right.pattern.name(), right.name.as_str(), &right.id))
         });

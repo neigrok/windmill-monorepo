@@ -309,6 +309,7 @@ dependencies = [
 name = "device_graph"
 version = "0.0.0"
 dependencies = [
+ "order",
  "serde",
  "serde_json",
 ]
@@ -320,6 +321,7 @@ dependencies = [
  "device_ai",
  "device_coach",
  "device_kit",
+ "order",
  "product_gym",
  "serde_json",
  "sync_core",
@@ -361,6 +363,7 @@ dependencies = [
  "device_coach",
  "device_graph",
  "device_kit",
+ "order",
  "product_roadmap",
  "product_vectors",
  "serde_json",
@@ -659,6 +662,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "order"
+version = "0.0.0"
+
+[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -710,6 +717,7 @@ dependencies = [
 name = "product_gym"
 version = "0.0.0"
 dependencies = [
+ "order",
  "unicode-normalization",
 ]
 

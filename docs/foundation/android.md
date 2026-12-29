@@ -882,12 +882,21 @@ MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is 
   library writes its sort out for each type, and for a map once more for each kind of iterator it is collected from;
 - a record of a product 6 to 31 KB in the seven that were counted, most of it the sorts it is put through.
 
+**A sort is written out once** since 2026-12-29, where a list goes through `order` (`packages/products`): the standard
+library's own, over places, and the values are then swapped to where they belong. Each type then costs about 0.4 KB in
+place of 5. The members of a JSON object are gathered by `Object::by_name` for the same reason, where `collect` wrote a
+sort out for each of eleven iterators. The rows of the Board, the steps of the Graph, the gym's movements and those
+members take 86,784 bytes less together, and a Board of 5,000, fifty roadmaps in one, a proposal of 100 changes,
+Coach's reads and a year of the gym take 0.98 to 1.01 of the processor's cycles they took. By itself such a sort takes
+1.5 to 3 times the cycles, up to 100 for each value of 5,000 in no order, so a list that is long and sorted often is
+measured first.
+
 Where the library passes its budget again, there is a reserve, at a price. On 2026-12-28 all of it at `z`, but for the
 two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
 processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The
 binding is a part of it that is spent.
 
-Three more ways were looked into on 2026-12-29 and left:
+Two more ways were looked into on 2026-12-29 and left:
 
 - **Pieces of code that stand in many functions, kept once.** The compiler can lift them out
   (`-enable-machine-outliner=always`), and each such piece costs a call. By how much a piece has to save before it is
@@ -897,8 +906,6 @@ Three more ways were looked into on 2026-12-29 and left:
   that, the nearest being sixty workouts pushed at 1.050 (in time), Coach's reads at 1.049 and the Board at 1.041. That
   is no margin, since an M-series Mac foresees jumps better than a cheap phone does. So it is a reserve that is measured,
   and a phone has to confirm it.
-- **One sort for all types,** over their places in place of the values, takes up to 400 KB less by an estimate. It would
-  stand in the products' rules in place of the standard library's own, and is the next reserve.
 - **A standard library built with the app,** in place of the one that comes with Rust, would take 500 to 800 KB less by
   an estimate. It needs a Rust that is not released, so it is refused.
 

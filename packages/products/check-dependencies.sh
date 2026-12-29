@@ -7,7 +7,10 @@ PRODUCTS='product_roadmap
 product_gym
 product_journal'
 
-# The one crate here that is no product: it puts the contract's shared cases to the products, so it alone may depend on
+# The one sort of them all, which any product may stand on, and which stands on nothing.
+ORDER='order'
+
+# The other crate here that is no product: it puts the contract's shared cases to the products, so it alone may depend on
 # any of them, and nothing here may depend on it.
 VECTORS='product_vectors'
 
@@ -30,8 +33,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 metadata="$(cargo metadata --format-version 1 --no-deps)"
 
 workspace_crates="$(jq -r '.packages[].name' <<<"$metadata" | sort)"
-if [[ "$workspace_crates" != "$(sort <<<"$PRODUCTS"$'\n'"$VECTORS")" ]]; then
-  echo "check-dependencies.sh: the workspace's crates are not PRODUCTS, one for each product, and $VECTORS: ${workspace_crates//$'\n'/, }" >&2
+if [[ "$workspace_crates" != "$(sort <<<"$PRODUCTS"$'\n'"$ORDER"$'\n'"$VECTORS")" ]]; then
+  echo "check-dependencies.sh: the workspace's crates are not PRODUCTS, one for each product, $ORDER and $VECTORS: ${workspace_crates//$'\n'/, }" >&2
   exit 1
 fi
 
@@ -65,7 +68,10 @@ while IFS= read -r edge; do
   if [[ "${edge%% -> *}" == "$VECTORS" ]] && grep -qxF "${edge##* -> }" <<<"$PRODUCTS"; then
     continue
   fi
-  echo "check-dependencies.sh: $edge is another crate of this repository: $VECTORS may depend on a product, and a product on none, its tests included" >&2
+  if [[ "${edge##* -> }" == "$ORDER" ]] && grep -qxF "${edge%% -> *}" <<<"$PRODUCTS"; then
+    continue
+  fi
+  echo "check-dependencies.sh: $edge is another crate of this repository: $VECTORS may depend on a product, and a product on $ORDER alone, its tests included" >&2
   broken=1
 done <<<"$paths"
 
@@ -87,4 +93,4 @@ xargs awk -v place='the package' -f "$COMMENT_RULES" <<<"$rust_sources" >&2 || b
 if (( broken )); then
   exit 1
 fi
-echo "check-dependencies.sh: the products stand alone and apart, reach nothing outside, and the one-line comments hold"
+echo "check-dependencies.sh: the products stand apart, reach nothing outside, and the one-line comments hold"

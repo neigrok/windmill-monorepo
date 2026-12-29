@@ -752,11 +752,11 @@ the load changes (`load_steps`).
 | `device_account` | `device_kit`, `sync_replica_sqlite` |
 | `device_ai` | `sync_core` |
 | `device_coach` | `device_ai`, `sync_core` |
-| `device_graph` | nothing |
+| `device_graph` | `order` |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
-| `device_gym` | `device_ai`, `device_coach`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
+| `device_gym` | `device_ai`, `device_coach`, `device_kit`, `order`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
-| `device_roadmap` | `device_ai`, `device_coach`, `device_graph`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
+| `device_roadmap` | `device_ai`, `device_coach`, `device_graph`, `device_kit`, `order`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
 | `device_android` | `device_account`, `device_ai`, `device_app`, `device_coach`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_core`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`; its tests, `sync_replica_sqlite` |
 
 | `device_testing` | anything here but `device_android`, and the services with what they stand on; no crate but its own tests may name it |

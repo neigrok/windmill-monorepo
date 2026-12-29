@@ -146,12 +146,12 @@ impl BoardRow {
 
     // By a time of theirs. Those that tie keep the order they came in, and one without a time comes last.
     fn put_latest_first(rows: &mut [Arc<BoardRow>], moment: fn(&BoardRow) -> Option<EpochMillis>) {
-        rows.sort_by_key(|row| Reverse(moment(row)));
+        order::sort_by_key(rows, |row| Reverse(moment(row)));
     }
 
     // As a person looks for the next one among them: what can be done now, what waits, what is done.
     pub(crate) fn put_nearest_first(rows: &mut [Arc<BoardRow>]) {
-        rows.sort_by_key(|row| row.reach());
+        order::sort_by_key(rows, |row| row.reach());
     }
 
     fn reach(&self) -> u8 {
@@ -239,14 +239,14 @@ impl BoardOrder {
     // Steps that tie keep the order they came in, which is the authored one, and a step without a time comes last.
     fn arrange(self, rows: &mut [Arc<BoardRow>]) {
         match self {
-            BoardOrder::Nearest => rows.sort_by_key(|row| {
+            BoardOrder::Nearest => order::sort_by_key(rows, |row| {
                 let to_go = row.needs().map_or(0, Needs::to_go);
                 let unlocks = row.unlocks().map_or(0, |unlocks| unlocks.steps().len());
                 (to_go, Reverse(unlocks))
             }),
             BoardOrder::Newest => BoardRow::put_latest_first(rows, BoardRow::created_at),
             BoardOrder::Oldest => {
-                rows.sort_by_key(|row| (row.created_at.is_none(), row.created_at))
+                order::sort_by_key(rows, |row| (row.created_at.is_none(), row.created_at))
             }
         }
     }

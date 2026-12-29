@@ -8,6 +8,7 @@ publish.workspace = true
 device_ai = { path = "../ai" }
 device_coach = { path = "../coach" }
 device_kit = { path = "../kit" }
+order = { path = "../../../products/crates/order" }
 product_gym = { path = "../../../products/crates/gym" }
 sync_core = { path = "../../../sync/crates/core" }
 sync_replica = { path = "../../../sync/crates/replica" }

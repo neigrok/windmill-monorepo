@@ -1408,6 +1408,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
+name = "order"
+version = "0.0.0"
+
+[[package]]
 name = "os_info"
 version = "3.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1522,6 +1526,7 @@ dependencies = [
 name = "product_gym"
 version = "0.0.0"
 dependencies = [
+ "order",
  "unicode-normalization",
 ]
 

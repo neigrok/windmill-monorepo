@@ -50,7 +50,7 @@ impl Trunk {
         }
         for step in steps.places() {
             let children = &mut trunk.limbs.at_mut(step).children;
-            children.sort_by(|a, b| steps.at(*a).sibling_order(steps.at(*b)));
+            order::sort_by(children, |a, b| steps.at(*a).sibling_order(steps.at(*b)));
         }
         for step in trunk.order.clone().into_iter().rev() {
             trunk.count(step);

@@ -31,7 +31,9 @@ impl LayoutEngine for RadialLayout {
     fn seats(&self, roadmap: &Roadmap) -> Result<PerStep<Point>, AngleTooLarge> {
         let trunk = roadmap.trunk();
         let mut roots: Vec<Place> = trunk.roots().collect();
-        roots.sort_by(|a, b| roadmap.step(*a).sibling_order(roadmap.step(*b)));
+        order::sort_by(&mut roots, |a, b| {
+            roadmap.step(*a).sibling_order(roadmap.step(*b))
+        });
 
         let circle = Wedge {
             start: 0.0,

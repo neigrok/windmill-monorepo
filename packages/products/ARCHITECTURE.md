@@ -13,7 +13,10 @@ value. What puts a product on the sync engine, on PostgreSQL or on a screen belo
 | `product_gym` | routines, movements, workouts, proposals, and what a log says | [gym's service](../../services/gym/ARCHITECTURE.md) |
 | `product_journal` | a journal's day, its page and the first run | [journal's service](../../services/journal/ARCHITECTURE.md) |
 
-Beside them stands `product_vectors`, which is no product: it puts the contract's shared cases to them ([below](#product_vectors)).
+Beside them stand two that are no product. `product_vectors` puts the contract's shared cases to them
+([below](#product_vectors)). `order` sorts for them and for the phone's crates: the standard library writes its sort out
+once more, about 5 KB, for each type that is sorted, and `order` holds it once, over places. It is slower where a list is
+long, so what it may cost is measured before a long list goes through it.
 
 ## `product_roadmap`
 
@@ -312,7 +315,7 @@ nobody claims fails.
   `f64`: `serde_json` does so only with its `float_roundtrip` feature. That a door answers the same shape is proven at
   the door.
 
-A product's test depends on no other crate of the repository either: what a service sends of a read is the service's to
+A product's test depends on no other crate of the repository than `order` either: what a service sends of a read is the service's to
 prove.
 
 ## Dependency rule
@@ -320,8 +323,9 @@ prove.
 | Crate | May depend on |
 |---|---|
 | `product_roadmap` | `sha2` |
-| `product_gym` | `unicode-normalization` |
+| `product_gym` | `order`, `unicode-normalization` |
 | `product_journal` | nothing |
+| `order` | nothing |
 | `product_vectors` | any product, `serde`, `serde_json` |
 
 No product names another. `check-dependencies.sh` enforces the table, and fails at a crate it does not name, at any other

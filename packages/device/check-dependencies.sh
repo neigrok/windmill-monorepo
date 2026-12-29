@@ -48,9 +48,11 @@ device_kit -> rustix
 device_kit -> sync_core
 device_kit -> sync_replica
 device_kit -> sync_replica_sqlite
+device_graph -> order
 device_gym -> device_ai
 device_gym -> device_coach
 device_gym -> device_kit
+device_gym -> order
 device_gym -> product_gym
 device_gym -> sync_core
 device_gym -> sync_replica
@@ -64,6 +66,7 @@ device_roadmap -> device_ai
 device_roadmap -> device_coach
 device_roadmap -> device_graph
 device_roadmap -> device_kit
+device_roadmap -> order
 device_roadmap -> product_roadmap
 device_roadmap -> sync_core
 device_roadmap -> sync_replica

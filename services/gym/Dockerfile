@@ -24,6 +24,7 @@ COPY --from=service Cargo.toml /src/packages/service/Cargo.toml
 COPY --from=service crates /src/packages/service/crates
 COPY --from=products Cargo.toml /src/packages/products/Cargo.toml
 COPY --from=products crates/gym /src/packages/products/crates/gym
+COPY --from=products crates/order /src/packages/products/crates/order
 COPY --from=contract gym/sync/gym.registry.json /src/packages/api-contract/gym/sync/gym.registry.json
 COPY --from=contract gym/catalog-3.json gym/movements.json /src/packages/api-contract/gym/
 WORKDIR /src/services/gym
