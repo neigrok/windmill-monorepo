@@ -170,6 +170,14 @@ impl CoachProduct for StoryProduct {
         false
     }
 
+    fn conversation(&self) -> Option<&str> {
+        None
+    }
+
+    fn take_change(&mut self) -> bool {
+        false
+    }
+
     fn hear_told(&mut self, told: &Told) -> Option<Event> {
         let mut desk = self.desk();
         desk.printed += &format!("{told:?}\n");

@@ -187,6 +187,14 @@ impl CoachProduct for ChatFile {
         false
     }
 
+    fn conversation(&self) -> Option<&str> {
+        None
+    }
+
+    fn take_change(&mut self) -> bool {
+        false
+    }
+
     fn hear_told(&mut self, _: &Told) -> Option<Event> {
         None
     }

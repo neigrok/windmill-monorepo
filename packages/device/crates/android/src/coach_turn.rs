@@ -23,6 +23,11 @@ impl CoachTurn {
         self.0.lane().into()
     }
 
+    // Where the question stands, once it does. None of a turn that an earlier process left.
+    pub fn conversation(&self) -> Option<String> {
+        self.0.conversation()
+    }
+
     // Asked again once whatever it said last was carried out, and at no other time but after `stop`, by whoever only waits.
     pub fn next(&self) -> NextInTurnOut {
         let (next, left_millis) = self.0.next();

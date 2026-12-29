@@ -13,7 +13,7 @@ use device_coach::told::SeatKind;
 use device_kit::picture_row::PictureRow;
 use product_gym::addresses::AppOrigin;
 use product_gym::coach::MessageState;
-use product_gym::ids::MessageId;
+use product_gym::ids::{MessageId, ThreadId};
 
 use crate::coach::ability::GymAbility;
 use crate::coach::profile::GymCoach;
@@ -91,6 +91,15 @@ impl GymTurn {
         }
     }
 
+    // The conversation of a question that this process sent, once it stands there.
+    pub fn thread(&self) -> Option<&ThreadId> {
+        match &self.stage {
+            TurnStage::Opened(opened) => Some(opened.ids().thread()),
+            TurnStage::Found(_)
+            | TurnStage::Unopened(TurnSubject::Draft(_) | TurnSubject::Left) => None,
+        }
+    }
+
     pub fn gym(&self) -> &Gym {
         self.store.gym()
     }
@@ -100,6 +109,11 @@ impl GymTurn {
         if let Err(fault) = self.store.settle(SweepPictures) {
             self.store.report(fault);
         }
+    }
+
+    // Whether the store was written since this was asked last.
+    pub fn take_store_change(&mut self) -> bool {
+        self.store.take_change()
     }
 
     // What went wrong since this was asked last, for the app to report.

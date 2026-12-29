@@ -91,6 +91,7 @@ pub struct TurnStore {
     clock: Box<dyn Clock>,
     binding: Option<Binding>,
     faults: Vec<TurnFault>,
+    is_changed: bool,
 }
 
 impl TurnStore {
@@ -100,6 +101,7 @@ impl TurnStore {
             clock,
             binding,
             faults: Vec::new(),
+            is_changed: false,
         }
     }
 
@@ -113,6 +115,11 @@ impl TurnStore {
 
     pub fn take_faults(&mut self) -> Vec<TurnFault> {
         mem::take(&mut self.faults)
+    }
+
+    // Whether anything was written, or may have been, since this was asked last.
+    pub fn take_change(&mut self) -> bool {
+        mem::take(&mut self.is_changed)
     }
 
     // Keeps what went wrong, and answers what the turn is to make of it.
@@ -136,13 +143,14 @@ impl TurnStore {
         }
     }
 
-    pub fn act<A>(&self, act: A) -> Result<A::Made, TurnFault>
+    pub fn act<A>(&mut self, act: A) -> Result<A::Made, TurnFault>
     where
         A: CoachAct,
         A::Made: Clone,
     {
         let plan = WritePlan::new(self.binding.clone(), self.clock.now());
 
+        self.is_changed = true;
         let acted = self.gym.coach_act(plan, act).map_err(TurnFault::Store)?;
         match acted.outcome() {
             Outcome::Done(made) => Ok(made),
@@ -153,7 +161,7 @@ impl TurnStore {
     }
 
     // The same of an act that finds its own work done: it is made once more where the store does not know whether it was.
-    pub fn settle<A>(&self, act: A) -> Result<A::Made, TurnFault>
+    pub fn settle<A>(&mut self, act: A) -> Result<A::Made, TurnFault>
     where
         A: CoachAct,
         A::Made: Clone,

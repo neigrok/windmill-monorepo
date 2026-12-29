@@ -32,6 +32,12 @@ pub trait CoachProduct: TurnRecords + Abilities + Send {
     // Whether its store was written and has something to do by itself.
     fn is_kicked(&self) -> bool;
 
+    // The conversation that the question stands in, once it does. None of a turn that an earlier process left.
+    fn conversation(&self) -> Option<&str>;
+
+    // Whether its store was written since this was asked last.
+    fn take_change(&mut self) -> bool;
+
     // What the turn told of itself, as an event of the product's, where it has one for that.
     fn hear_told(&mut self, told: &Told) -> Option<Event>;
 
@@ -202,6 +208,10 @@ impl CoachTurn {
         &self.usage
     }
 
+    pub fn conversation(&self) -> Option<String> {
+        self.standing().product.conversation().map(str::to_owned)
+    }
+
     // How it ended, or none while it runs.
     pub fn over(&self) -> Option<TurnOver> {
         let standing = self.standing();
@@ -367,6 +377,10 @@ impl CoachTurn {
         }
         reports.extend(standing.product.take_reports());
         let turn = reports.into_iter().fold(Turn::default(), Turn::with_report);
+        let turn = match standing.product.take_change() {
+            true => turn.with_change(self.lane),
+            false => turn,
+        };
 
         match standing.product.is_kicked() {
             true => turn.followed_by(Turn::written(self.lane)),

@@ -12,6 +12,7 @@ use device_gym::coach::turn_store::{TurnFault, TurnStore};
 use device_gym::gym::Gym;
 use device_kit::acts::Held;
 use product_gym::addresses::AppOrigin;
+use product_gym::ids::ThreadId;
 use sync_replica::model::replica_meta::Binding;
 
 use crate::coach_turn::{CoachAsk, CoachProduct, CoachTurn};
@@ -27,6 +28,14 @@ impl CoachProduct for GymTurn {
 
     fn is_kicked(&self) -> bool {
         self.gym().store().is_kicked()
+    }
+
+    fn conversation(&self) -> Option<&str> {
+        self.thread().map(ThreadId::as_str)
+    }
+
+    fn take_change(&mut self) -> bool {
+        self.take_store_change()
     }
 
     fn hear_told(&mut self, told: &Told) -> Option<Event> {

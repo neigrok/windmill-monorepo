@@ -8,7 +8,7 @@ use device_ai::wire::request::Method;
 use device_app::coach_turn::{CoachTurn, TurnNext};
 use device_app::device::{Device, DeviceStart};
 use device_app::service_line::SentCall;
-use device_app::turn::{End, Turn};
+use device_app::turn::{End, Lane, Turn};
 use device_coach::end::TurnOver;
 use device_gym::coach::records::chat::Chat;
 use device_gym::coach::room::conversation::{AnswerStanding, RoomMessage};
@@ -85,6 +85,15 @@ impl Process {
             told.collect()
         })
         .collect()
+    }
+
+    fn newest_conversation(&self) -> String {
+        let list = self.0.gym_conversations().0.unwrap();
+        let [row] = &list.shown().window(0, 1).unwrap()[..] else {
+            panic!("a question was asked");
+        };
+
+        row.thread().id().as_str().to_owned()
     }
 
     fn notes(&self) -> Vec<String> {
@@ -165,6 +174,9 @@ fn a_question_to_the_gyms_coach_is_answered_over_its_real_store_and_found_again_
 
     process.types("Big task?");
     let turn = process.ask().unwrap();
+    assert_eq!(turn.conversation(), None);
+    assert_eq!(turn.step().changed(), [Lane::Gym]);
+    assert_eq!(turn.conversation(), Some(process.newest_conversation()));
     let first = sent(&turn);
     assert!(String::from_utf8_lossy(first.body()).contains("Big task?"));
     let note = r#"{"toolCall":{"id":"one","name":"save_note","input":{"id":"note_1","title":"Big note","body":"Big words"}}}"#;
@@ -194,8 +206,10 @@ fn a_question_to_the_gyms_coach_is_answered_over_its_real_store_and_found_again_
     let left = sent(&turn);
     let mut events = answer(&left, "Three", "completed", r#"{"text":"Three"}"#);
     let unheard = events.split_off(1);
+    process.0.step(Lane::Gym);
     turn.begin_answer(200, "text/event-stream");
-    wire::hear(&turn, &events[0]);
+    let (_, heard) = wire::hear(&turn, &events[0]);
+    assert!(heard.iter().all(|turn| turn.changed().is_empty()));
     drop((turn, process));
 
     let process = Process::new(&folder);
