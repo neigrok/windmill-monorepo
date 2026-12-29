@@ -258,6 +258,16 @@ readers, and says what changed.
   introduction was seen, the appearance, the last room, the signed-out answers about AI, a sign-out that was answered
   and has not ended, events not yet sent, a purchase not yet handed over. It is a plain keyed table that
   `sync_replica_sqlite` opens and `account` owns.
+- **Each lies in a folder of its own**, `stores/<name>`, with all that SQLite keeps beside it. A file that is *broken* is
+  set aside by its person's word: only where another try has said so, and never for a full disk, a busy file or a newer
+  app's. The store is closed, its guard is removed, and one rename takes the folder to `set_aside/<name>-<n>`, which no
+  backup copies and no build looks into. So whoever dies on the way leaves the old file or none, and never a mixture. A new
+  store stands in its place, and the account fills it. Nothing is deleted, and the sheet says the cost: work that was never
+  sent stays in the old file. Where the *seat* was the broken one the phone is signed out, and the others leave with Keep.
+  `phone.db` goes the same way without that sentence, and an answered sign-out may go with it: where the seat has left,
+  the others leave with Keep, never with Discard.
+  Builds before this one laid the files beside `stores/`. One that lies there is not read, not moved and not deleted: the
+  app starts with an empty store, which the account fills. Nobody but us had such a build, so nothing moves them.
 - **The library brings its own SQLite** (`rusqlite` with SQLite compiled in). The system's differs from one Android to
   the next, 3.28 to 3.50 across the versions this app runs on [S4], and one of ours is the same in a test on the Mac.
   Its flags stand once, in `sqlite.toml` beside the crate, which the cargo configuration of `packages/sync` and of
@@ -884,8 +894,8 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 19b | **The door with Google**, with its two doors on the backend. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
-| 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. | 19a | SH-96 |
-| 22 | **Deleting the account,** by the recoverable request of `backend/AUTH.md`, which waits for this step (§7.3, Appendix A). | The answer lost on the way, and the phone that asks again; both states that prove nothing closed, and what stays unconfirmed. | 19a | SH-47 to SH-52 |
+| 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
+| 22 | **Deleting the account,** by the recoverable request of `backend/AUTH.md`, which waits for this step (§7.3, Appendix A). | The answer lost on the way, and the phone that asks again; both states that prove nothing closed, and what stays unconfirmed. **Open:** what becomes of the files that were set aside (§5.1). They go with the account, but one may hold another person's unsent work too, and nobody can tell them apart: this step's words have to say so. | 19a | SH-47 to SH-52 |
 | 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 

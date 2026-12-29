@@ -25,9 +25,11 @@ import works.windmill.roadmap.R
 import works.windmill.roadmap.StepList
 import works.windmill.roadmap.board.openedLine
 import works.windmill.roadmap.colour
+import works.windmill.roadmap.kept.LinkedSide
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.PlacedStep
+import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepPage
 import works.windmill.roadmap.kindName
@@ -40,12 +42,13 @@ import works.windmill.roadmap.stepTitle
 internal fun StepPlaces(
     page: StepPage,
     roadmap: OpenRoadmap,
+    hasOthers: Boolean,
     onList: (StepList) -> Unit,
     onKinds: () -> Unit,
     onChange: (StepChange) -> Unit,
 ) {
     KindRow(page, roadmap, onKinds, onChange)
-    if (roadmap.counts.total > 1) {
+    if (hasOthers) {
         PlaceRow(R.string.requires, names(page.requires)) { onList(StepList.Requires) }
         PlaceRow(R.string.opens, names(page.opens)) { onList(StepList.Opens) }
     }
@@ -53,6 +56,23 @@ internal fun StepPlaces(
 
     val links = page.links.size + page.beside.links.size
     PlaceRow(R.string.links, if (links == 0) stringResource(R.string.none) else number(links)) { onList(StepList.Links) }
+}
+
+// The list that one of the rows leads to.
+@Composable
+internal fun StepListPage(
+    list: StepList,
+    step: ListedStep,
+    roadmap: OpenRoadmap,
+    work: RoadmapWork,
+    areComing: Boolean,
+    onBack: () -> Unit,
+    snackbar: @Composable () -> Unit,
+) = when (list) {
+    StepList.Requires -> LinkedSteps(step, LinkedSide.Requires, roadmap, onBack, snackbar)
+    StepList.Opens -> LinkedSteps(step, LinkedSide.Opens, roadmap, onBack, snackbar)
+    StepList.Links -> StepLinks(step, roadmap, work, onBack, snackbar)
+    StepList.Roadmap -> AttachRoadmap(step, roadmap, areComing, onBack, snackbar)
 }
 
 @Composable

@@ -58,7 +58,6 @@ import works.windmill.roadmap.kept.OpenableRow
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.Refusal
-import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.lists.NoneFound
 import works.windmill.roadmap.progress
@@ -75,10 +74,9 @@ private class Offered(val roadmaps: Openable, val current: OpenedRoadmap?)
 // lead back here say how, and cannot be chosen. While others `areComing`, none is said to be missing.
 @Composable
 fun AttachRoadmap(
-    step: String,
+    step: ListedStep,
     roadmap: OpenRoadmap,
     areComing: Boolean,
-    work: RoadmapWork,
     onBack: () -> Unit,
     snackbar: @Composable () -> Unit,
 ) {
@@ -95,7 +93,7 @@ fun AttachRoadmap(
     var isChoosing by remember { mutableStateOf(false) }
 
     LaunchedEffect(roadmap) {
-        val page = roadmap.page(step) ?: return@LaunchedEffect onBack()
+        val page = step.page(roadmap) ?: return@LaunchedEffect onBack()
         val roadmaps = roadmap.openable()
         if (roadmaps == null) {
             refusal = Refusal.Other
@@ -116,7 +114,7 @@ fun AttachRoadmap(
             !isChoosing -> {
                 isChoosing = true
                 scope.launch {
-                    refusal = work.changed(roadmap.id, step, StepChange.OpenRoadmap(chosen))
+                    refusal = step.changed(StepChange.OpenRoadmap(chosen))
                     isChoosing = false
                     if (refusal == null) onBack()
                 }

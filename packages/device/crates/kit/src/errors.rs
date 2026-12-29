@@ -62,6 +62,8 @@ pub enum StoreError {
     Registry(RegistryError),
     // The copy of the store's guard could not be read or kept.
     Guard(io::ErrorKind),
+    // The store's own folder could not be made or moved.
+    Folder(io::ErrorKind),
     // The store was not opened, or not started once it was: no call of a product was begun.
     Start(CallError<TurnError>),
     Call(CallError<TurnError>),
@@ -100,6 +102,7 @@ impl StoreError {
         match self {
             StoreError::RegistryText(_) | StoreError::Registry(_) => ("store.registry", None),
             StoreError::Guard(_) => ("store.guard", None),
+            StoreError::Folder(_) => ("store.folder", None),
             StoreError::LiveMessage => ("sync.live_unreadable", None),
             StoreError::Start(error) | StoreError::Call(error) => match error {
                 CallError::Open(error) => StoreError::told_of_opening(error),
@@ -124,6 +127,7 @@ impl StoreError {
             StoreError::RegistryText(_)
             | StoreError::Registry(_)
             | StoreError::Guard(_)
+            | StoreError::Folder(_)
             | StoreError::Start(_)
             | StoreError::LiveMessage
             | StoreError::Table(
@@ -172,17 +176,55 @@ impl StoreError {
             | StoreError::RegistryText(_)
             | StoreError::Registry(_)
             | StoreError::Guard(_)
+            | StoreError::Folder(_)
             | StoreError::Start(_)
             | StoreError::LiveMessage
             | StoreError::Table(_) => false,
         }
     }
 
+    // Whether the file itself is broken: another try meets the same, and neither room, nor time, nor a newer app mends it. A key no build is known to have written may be a newer one's.
+    pub fn is_of_damage(&self) -> bool {
+        let fault = match self {
+            StoreError::Start(error) | StoreError::Call(error) => match error {
+                CallError::Open(OpenError::File(fault))
+                | CallError::Failed(TurnError::File(fault))
+                | CallError::Unsettled(fault)
+                | CallError::Stopped(Stop::Damaged(fault)) => Some(fault),
+                CallError::Open(_) | CallError::Failed(_) | CallError::Stopped(_) => None,
+            },
+            StoreError::Table(error) => match error {
+                CallError::Open(OpenError::File(fault))
+                | CallError::Failed(WriteError::File(fault))
+                | CallError::Unsettled(fault)
+                | CallError::Stopped(Stop::Damaged(fault)) => Some(fault),
+                CallError::Open(_) | CallError::Failed(_) | CallError::Stopped(_) => None,
+            },
+            StoreError::RegistryText(_)
+            | StoreError::Registry(_)
+            | StoreError::Guard(_)
+            | StoreError::Folder(_)
+            | StoreError::LiveMessage => None,
+        };
+
+        fault.is_some_and(|fault| match fault {
+            FileFault::Damaged { .. } | FileFault::Mistyped => true,
+            FileFault::Full { .. }
+            | FileFault::Busy { .. }
+            | FileFault::Failed { .. }
+            | FileFault::Unsettled { .. }
+            | FileFault::Key(_)
+            | FileFault::Answer(_) => false,
+        })
+    }
+
     // Whether we are to hear of it. A full disk is the person's to clear, and what stopped a store was told by the call that met it.
     pub fn is_reported(&self) -> bool {
         match self {
             StoreError::RegistryText(_) | StoreError::Registry(_) | StoreError::LiveMessage => true,
-            StoreError::Guard(kind) => *kind != io::ErrorKind::StorageFull,
+            StoreError::Guard(kind) | StoreError::Folder(kind) => {
+                *kind != io::ErrorKind::StorageFull
+            }
             StoreError::Start(error) | StoreError::Call(error) => match error {
                 CallError::Open(OpenError::File(fault))
                 | CallError::Failed(TurnError::File(fault))
@@ -287,6 +329,7 @@ impl fmt::Display for StoreError {
             StoreError::Guard(kind) => {
                 write!(formatter, "the copy of the store's guard failed: {kind}")
             }
+            StoreError::Folder(kind) => write!(formatter, "the store's folder failed: {kind}"),
             StoreError::Start(error) => write!(formatter, "the store did not start: {error}"),
             StoreError::Call(error) => write!(formatter, "{error}"),
             StoreError::LiveMessage => write!(
@@ -319,6 +362,33 @@ mod tests {
         .map(|error| error.is_reported());
 
         assert_eq!(is_reported, [false, false, false, false, true, true]);
+    }
+
+    #[test]
+    fn only_a_broken_file_is_damage() {
+        let opened = |fault: FileFault| StoreError::Start(CallError::Open(OpenError::File(fault)));
+        let newer = OpenError::Layout { found: 9, reads: 1 };
+        let damaged = Stop::Damaged(FileFault::Damaged { code: 11 });
+
+        let is_of_damage = [
+            opened(FileFault::Damaged { code: 26 }),
+            opened(FileFault::Mistyped),
+            StoreError::Table(CallError::Open(OpenError::File(FileFault::Damaged {
+                code: 26,
+            }))),
+            StoreError::Call(CallError::Stopped(damaged)),
+            opened(FileFault::Full { code: 13 }),
+            opened(FileFault::Busy { code: 5 }),
+            opened(FileFault::Failed { code: 10 }),
+            StoreError::Start(CallError::Open(newer)),
+            StoreError::Folder(io::ErrorKind::PermissionDenied),
+        ]
+        .map(|error| error.is_of_damage());
+
+        assert_eq!(
+            is_of_damage,
+            [true, true, true, true, false, false, false, false, false]
+        );
     }
 
     // The start is a turn of the store's own, and the write that waited for it was not begun.

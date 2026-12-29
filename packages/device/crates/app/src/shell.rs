@@ -11,9 +11,11 @@ use crate::turn::Turn;
 
 impl Opened for PhoneFile {
     const OPENING: CallName = CallName::new("phone.open");
+    const SETTING_ASIDE: CallName = CallName::new("phone.set_aside");
+    const FILES: &'static str = "phone";
 
     fn open(place: &DataPlace, _: Presence) -> Result<PhoneFile, StoreError> {
-        PhoneFile::new(&place.store("phone"))
+        PhoneFile::new(&place.made_store(PhoneFile::FILES)?)
     }
 }
 
@@ -92,7 +94,12 @@ mod tests {
     #[test]
     fn a_damaged_phone_file_is_told_and_the_app_begins_as_on_a_new_phone_with_every_room_open() {
         let phone = Phone::new("damaged");
-        fs::write(phone.0.join("phone.db"), "Original entity ".repeat(100)).unwrap();
+        let place = DataPlace::new(&phone.0, &phone.0);
+        fs::write(
+            place.made_store("phone").unwrap(),
+            "Original entity ".repeat(100),
+        )
+        .unwrap();
         let device = phone.start();
 
         let cause = Cause::Failure {

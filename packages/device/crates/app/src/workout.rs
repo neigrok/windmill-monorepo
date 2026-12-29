@@ -247,7 +247,8 @@ mod tests {
     #[test]
     fn a_gym_that_does_not_open_says_neither_a_picture_nor_that_a_workout_is_not_there() {
         let phone = Phone::new("shut");
-        fs::write(phone.root.join("gym.db"), "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
+        let place = DataPlace::new(&phone.root, &phone.root);
+        fs::write(place.made_store("gym").unwrap(), "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
 
         let (gym, turn) = phone.device.gym_picture();
         assert_eq!((gym, turn.reports().len()), (None, 1));

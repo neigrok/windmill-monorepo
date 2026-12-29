@@ -1081,6 +1081,104 @@
     }
   },
   {
+    "android": "Couldn’t open your pages",
+    "iphone": "Couldn't open the journal on this phone. %@",
+    "why": "The iPhone has no way out of a file that is damaged.",
+    "words": {
+      "bn": "আপনার জার্নালের পাতাগুলো খোলা গেল না",
+      "de": "Deine Tagebuchseiten lassen sich nicht öffnen",
+      "es": "No se pudieron abrir las páginas de tu diario",
+      "fr": "Impossible d’ouvrir les pages de ton journal",
+      "id": "Halaman jurnalmu tidak bisa dibuka",
+      "pt-BR": "Não deu para abrir as páginas do seu diário",
+      "ru": "Не удалось открыть страницы твоего дневника"
+    }
+  },
+  {
+    "android": "Couldn’t open your roadmaps",
+    "iphone": "Couldn't open the journal on this phone. %@",
+    "why": "The iPhone has no way out of a file that is damaged.",
+    "words": {
+      "bn": "আপনার রোডম্যাপগুলো খোলা গেল না",
+      "de": "Deine Roadmaps lassen sich nicht öffnen",
+      "es": "No se pudieron abrir tus hojas de ruta",
+      "fr": "Impossible d’ouvrir tes parcours",
+      "id": "Roadmap-mu tidak bisa dibuka",
+      "pt-BR": "Não deu para abrir seus roteiros",
+      "ru": "Не удалось открыть твои карты"
+    }
+  },
+  {
+    "android": "Couldn’t open your training",
+    "iphone": "Couldn't open the journal on this phone. %@",
+    "why": "The iPhone has no way out of a file that is damaged.",
+    "words": {
+      "bn": "আপনার ট্রেনিংয়ের ডেটা খোলা গেল না",
+      "de": "Deine Trainingsdaten lassen sich nicht öffnen",
+      "es": "No se pudieron abrir tus entrenamientos",
+      "fr": "Impossible d’ouvrir tes données d’entraînement",
+      "id": "Data latihanmu tidak bisa dibuka",
+      "pt-BR": "Não deu para abrir seus treinos",
+      "ru": "Не удалось открыть твои тренировки"
+    }
+  },
+  {
+    "android": "Couldn’t open the app’s settings",
+    "iphone": "Couldn't open the journal on this phone. %@",
+    "why": "The iPhone has no way out of a file that is damaged.",
+    "words": {
+      "bn": "অ্যাপের সেটিংস খোলা গেল না",
+      "de": "Die Einstellungen der App lassen sich nicht öffnen",
+      "es": "No se pudieron abrir los ajustes de la app",
+      "fr": "Impossible d’ouvrir les réglages de l’app",
+      "id": "Pengaturan aplikasi tidak bisa dibuka",
+      "pt-BR": "Não deu para abrir os ajustes do app",
+      "ru": "Не удалось открыть настройки приложения"
+    }
+  },
+  {
+    "android": "The file is damaged. You can set it aside and start with new settings. Your work isn’t in it.",
+    "iphone": "Couldn't open the journal on this phone. %@",
+    "why": "The iPhone has no way out of a file that is damaged.",
+    "words": {
+      "bn": "ফাইলটা নষ্ট হয়ে গেছে। এটা সরিয়ে রেখে নতুন সেটিংস দিয়ে শুরু করতে পারেন। আপনার কাজ এতে নেই।",
+      "de": "Die Datei ist beschädigt. Du kannst sie beiseitelegen und mit neuen Einstellungen anfangen. Deine Arbeit steckt nicht darin.",
+      "es": "El archivo está dañado. Puedes apartarlo y empezar con ajustes nuevos. Tu trabajo no está ahí.",
+      "fr": "Le fichier est abîmé. Tu peux le mettre de côté et repartir avec de nouveaux réglages. Ton travail n’est pas dedans.",
+      "id": "File-nya rusak. Kamu bisa menyisihkannya dan mulai dengan pengaturan baru. Pekerjaanmu tidak ada di situ.",
+      "pt-BR": "O arquivo está danificado. Você pode deixá-lo de lado e começar com ajustes novos. Seu trabalho não está nele.",
+      "ru": "Файл повреждён. Его можно убрать в сторону и начать с новыми настройками. Твоей работы в нём нет."
+    }
+  },
+  {
+    "android": "The file is damaged. You can set it aside and start with an empty one. What’s in your account comes back once you’re signed in. Nothing is deleted, but work that was never sent stays in the old file, and this app can’t show it now.",
+    "iphone": "Couldn't open the journal on this phone. %@",
+    "why": "The iPhone has no way out of a file that is damaged.",
+    "words": {
+      "bn": "ফাইলটা নষ্ট হয়ে গেছে। এটা সরিয়ে রেখে একটা খালি ফাইল দিয়ে শুরু করতে পারেন। সাইন ইন করা থাকলে আপনার অ্যাকাউন্টে যা আছে তা ফিরে আসবে। কিছুই মোছা হয় না, তবে যে কাজ কখনও পাঠানো হয়নি তা পুরনো ফাইলে থেকে যায়, আর এই অ্যাপ এখন সেটা দেখাতে পারে না।",
+      "de": "Die Datei ist beschädigt. Du kannst sie beiseitelegen und mit einer leeren anfangen. Was in deinem Konto ist, kommt zurück, sobald du angemeldet bist. Gelöscht wird nichts, aber was nie gesendet wurde, bleibt in der alten Datei, und diese App kann es jetzt nicht zeigen.",
+      "es": "El archivo está dañado. Puedes apartarlo y empezar con uno vacío. Lo que hay en tu cuenta vuelve en cuanto hayas iniciado sesión. No se borra nada, pero lo que nunca se envió se queda en el archivo viejo, y esta app no puede mostrarlo ahora.",
+      "fr": "Le fichier est abîmé. Tu peux le mettre de côté et repartir avec un fichier vide. Ce qui est dans ton compte revient dès que tu es connecté. Rien n’est supprimé, mais ce qui n’a jamais été envoyé reste dans l’ancien fichier, et cette app ne peut pas l’afficher pour le moment.",
+      "id": "File-nya rusak. Kamu bisa menyisihkannya dan mulai dengan yang kosong. Yang ada di akunmu kembali begitu kamu masuk. Tidak ada yang dihapus, tapi pekerjaan yang belum pernah terkirim tetap di file lama, dan aplikasi ini tidak bisa menampilkannya sekarang.",
+      "pt-BR": "O arquivo está danificado. Você pode deixá-lo de lado e começar com um vazio. O que está na sua conta volta assim que você entrar. Nada é apagado, mas o que nunca foi enviado fica no arquivo antigo, e este app não consegue mostrar isso agora.",
+      "ru": "Файл повреждён. Его можно убрать в сторону и начать с пустого. То, что есть в аккаунте, вернётся, как только ты войдёшь. Ничего не удаляется, но то, что так и не отправилось, остаётся в старом файле, и показать его это приложение сейчас не может."
+    }
+  },
+  {
+    "android": "Set it aside",
+    "iphone": "Couldn't open the journal on this phone. %@",
+    "why": "The iPhone has no way out of a file that is damaged.",
+    "words": {
+      "bn": "সরিয়ে রাখুন",
+      "de": "Beiseitelegen",
+      "es": "Apartarlo",
+      "fr": "Mettre de côté",
+      "id": "Sisihkan",
+      "pt-BR": "Deixar de lado",
+      "ru": "Убрать в сторону"
+    }
+  },
+  {
     "android": "No conversations yet",
     "iphone": "No conversations yet.\nWhat you ask Coach on this phone is listed here.",
     "why": "The title of a page without anything is a line of its own.",

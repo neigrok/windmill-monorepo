@@ -8,6 +8,12 @@
     <string name="add_work">Añadir</string>
     <string name="address_unfinished">Parece que la dirección está incompleta. Revisa el final.</string>
     <string name="appearance">Apariencia</string>
+    <string name="broken_pages">No se pudieron abrir las páginas de tu diario</string>
+    <string name="broken_roadmaps">No se pudieron abrir tus hojas de ruta</string>
+    <string name="broken_settings">No se pudieron abrir los ajustes de la app</string>
+    <string name="broken_settings_words">El archivo está dañado. Puedes apartarlo y empezar con ajustes nuevos. Tu trabajo no está ahí.</string>
+    <string name="broken_store_words">El archivo está dañado. Puedes apartarlo y empezar con uno vacío. Lo que hay en tu cuenta vuelve en cuanto hayas iniciado sesión. No se borra nada, pero lo que nunca se envió se queda en el archivo viejo, y esta app no puede mostrarlo ahora.</string>
+    <string name="broken_training">No se pudieron abrir tus entrenamientos</string>
     <string name="cancel_discarding">Cancelar</string>
     <string name="cancel_sign_in">Cancelar inicio de sesión</string>
     <string name="change_address">Cambiar</string>
@@ -95,6 +101,7 @@
     <string name="known_pages">páginas del diario</string>
     <string name="known_roadmaps">hojas de ruta</string>
     <string name="known_training">entrenamientos</string>
+    <string name="leave_broken">Ahora no</string>
     <string name="light">Claro</string>
     <string name="list_of_last">%1$s y %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -113,6 +120,7 @@
     <string name="resend_code_in">Reenviar código en %1$s</string>
     <string name="roadmap">Hoja de ruta</string>
     <string name="send_code">Enviar código</string>
+    <string name="set_broken_aside">Apartarlo</string>
     <string name="sign_in">Iniciar sesión</string>
     <string name="sign_in_again">Volver a iniciar sesión</string>
     <string name="sign_in_needs_connection">Para iniciar sesión hace falta conexión.</string>

@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
+use device_app::turn::Turn;
 use device_roadmap::acts::change_beside::BesideChange;
 use device_roadmap::acts::change_links::LinkChange;
 use device_roadmap::board::BoardRow;
 use device_roadmap::errors::WordsError;
-use device_roadmap::step::choices::{Side, StepChoices};
+use device_roadmap::step::choices::{LinkedStep, Side, StepChoices};
 use device_roadmap::step::draft::{DraftLine, LineTarget, Saving, StepDraft, Typed};
 use device_roadmap::step::note_text::{Emphasis, NoteBlock, NoteRun};
 use device_roadmap::step::page::StepPage;
@@ -15,11 +16,27 @@ use product_roadmap::typed_address::TypedAddress;
 use product_roadmap::values::{Links, StepNoteText};
 
 use crate::device::Device;
-use crate::roadmap::{BoardStepOut, HeldRoadmap, RoadmapAnswerOut};
-use crate::turn::FailureOut;
+use crate::roadmap::{BoardStepOut, HeldRoadmap, NewStepIn, RoadmapAnswerOut};
+use crate::turn::{FailureOut, TurnOut};
 
 #[uniffi::export]
 impl Device {
+    // A step that is still to be made, as its page will show it, with the roadmap it is to open.
+    pub fn new_step_page(&self, roadmap: Arc<HeldRoadmap>, step: NewStepIn) -> NewStepPageReadOut {
+        let Some(step) = step.chosen() else {
+            return NewStepPageReadOut {
+                page: None,
+                turn: TurnOut::from(&Turn::default()),
+            };
+        };
+        let (page, turn) = self.0.new_step_page(roadmap.held(), &step);
+
+        NewStepPageReadOut {
+            page: page.as_ref().map(StepPageOut::from),
+            turn: TurnOut::from(&turn),
+        }
+    }
+
     // Words typed on a step's page, kept until they are saved, however the app ends. An empty draft keeps none.
     pub fn keep_step_draft(
         &self,
@@ -130,13 +147,13 @@ impl HeldRoadmap {
     // The steps that can be linked to one, those that hold the words. The leading ones stand first.
     pub fn choices(
         &self,
-        step: String,
+        step: LinkedStepIn,
         side: LinkedSideIn,
         words: String,
         leading: Vec<String>,
     ) -> Result<Option<Arc<HeldChoices>>, FailureOut> {
         FailureOut::or_read("roadmap.choices", || {
-            let step = StepId::new(&step).ok()?;
+            let step = step.asked()?;
             let leading: Vec<StepId> =
                 leading.iter().filter_map(|step| StepId::new(step).ok()).collect();
             let choices = self.held().shown().choices(&step, Side::from(side), &words)?;
@@ -164,6 +181,14 @@ pub fn typed_address(text: String) -> Result<Option<TypedAddressOut>, FailureOut
             is_whole: TypedAddress::is_whole(&text),
         })
     })
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "NewStepPageRead")]
+pub struct NewStepPageReadOut {
+    // None where it could not be read.
+    pub page: Option<StepPageOut>,
+    pub turn: TurnOut,
 }
 
 #[derive(Debug, PartialEq, uniffi::Record)]
@@ -513,6 +538,23 @@ impl From<LinkChangeIn> for LinkChange {
                 title: new_title,
             },
             LinkChangeIn::Drop { url, title } => LinkChange::Drop(Link::new(url, title)),
+        }
+    }
+}
+
+// The step whose lists are chosen from.
+#[derive(uniffi::Enum)]
+#[uniffi(name = "LinkedStep")]
+pub enum LinkedStepIn {
+    Standing { step: String },
+    New { step: NewStepIn },
+}
+
+impl LinkedStepIn {
+    fn asked(self) -> Option<LinkedStep> {
+        match self {
+            LinkedStepIn::Standing { step } => StepId::new(&step).ok().map(LinkedStep::Standing),
+            LinkedStepIn::New { step } => step.chosen().map(LinkedStep::New),
         }
     }
 }
