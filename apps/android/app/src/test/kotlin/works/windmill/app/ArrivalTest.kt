@@ -92,7 +92,15 @@ class ArrivalTest {
         private val vault = SessionVault({ File(root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
         val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, { }, scope)
         private val update = UpdateKeeper(phone, NoTraining(), told::add, scope)
-        val signIn = SignInKeeper(AccountDoors(server, told::add), account, update, ArrivalKeeper(phone, told::add, scope), told::add, scope)
+
+        // Where the sign-in stood at each look.
+        val lookedAt = mutableListOf<AccountProgress?>()
+        private val stored = StoredArrival(phone)
+        private val arrivals = Arrivals {
+            lookedAt += account.progress
+            stored.look()
+        }
+        val signIn = SignInKeeper(AccountDoors(server, told::add), account, update, ArrivalKeeper(arrivals, told::add, scope), told::add, scope)
         val driver = Driver(phone, server, vault::holding, { }, scope)
 
         suspend fun writes(words: String) = checkNotNull(StoredJournal(phone).read()).save(LocalDate.parse("2026-01-02"), words, over = "")
@@ -215,6 +223,8 @@ class ArrivalTest {
         waitUntilSo { written.isCompleted }
         signIn(pages)
         waitUntilSo { app.account.progress is AccountProgress.Asks }
+        waitALittle()
+        assertEquals(emptyList<AccountProgress?>(), app.lookedAt.filter { it != AccountProgress.Rests })
 
         pages.replaceAll(Page.InRoom(Room.Roadmap))
         app.account.answer(JoinChoice.ADD)

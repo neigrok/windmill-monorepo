@@ -10,6 +10,7 @@ import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
+import works.windmill.app.ai.AiPasses
 import works.windmill.app.events.EventKeeper
 import works.windmill.app.outside.NoticeKeeper
 import works.windmill.app.outside.Outside
@@ -54,13 +55,14 @@ open class WindmillApplication(private val network: Network, seal: Seal) : Appli
     )
     val events = EventKeeper(phone, network, vault, build, scope)
     val aiAnswers = AiAnswersKeeper(phone, phoneFile, network, vault, events::tell, scope)
-    val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, aiAnswers::readAgain, scope)
+    private val aiPasses = AiPasses(phone, phoneFile, network, vault, events::tell, scope)
+    val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope)
     val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
     val signIn = SignInKeeper(
         AccountDoors(network, events::tell),
         account,
         UpdateKeeper(phone, gym, events::tell, scope),
-        ArrivalKeeper(phone, events::tell, scope),
+        ArrivalKeeper(StoredArrival(phone), events::tell, scope),
         events::tell,
         scope,
     )
@@ -68,7 +70,7 @@ open class WindmillApplication(private val network: Network, seal: Seal) : Appli
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
-    private val life = AppLife(driver, account, signIn, aiAnswers, events, scope)
+    private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, events, scope)
 
     override fun onCreate() {
         super.onCreate()
@@ -104,6 +106,11 @@ open class WindmillApplication(private val network: Network, seal: Seal) : Appli
     private fun wayToKeep(): (() -> Unit)? = when (account.whose) {
         Whose.Phones, null -> ({ signIn.offer(SignInOffer.KeepLog) })
         is Whose.Persons -> null
+    }
+
+    private fun accountRests() {
+        aiAnswers.readAgain()
+        aiPasses.settle()
     }
 
     private suspend fun readAgain(lane: LaneName) {

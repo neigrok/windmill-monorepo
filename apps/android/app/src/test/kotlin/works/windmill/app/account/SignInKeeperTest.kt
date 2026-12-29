@@ -19,6 +19,7 @@ import works.windmill.app.ArrivalKeeper
 import works.windmill.app.BrokenStores
 import works.windmill.app.NoTraining
 import works.windmill.app.Page
+import works.windmill.app.StoredArrival
 import works.windmill.app.UpdateKeeper
 import works.windmill.app.phoneDevice
 import works.windmill.shell.SignInRefusal
@@ -84,7 +85,7 @@ class SignInKeeperTest {
         val phone = phoneDevice(folder.root)
         val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, this), { }, { }, this)
 
-        test(server, SignInKeeper(AccountDoors(server) { }, account, UpdateKeeper(phone, NoTraining(), { }, this), ArrivalKeeper(phone, { }, this), { }, this))
+        test(server, SignInKeeper(AccountDoors(server) { }, account, UpdateKeeper(phone, NoTraining(), { }, this), ArrivalKeeper(StoredArrival(phone), { }, this), { }, this))
         coroutineContext.job.cancelChildren()
     }
 

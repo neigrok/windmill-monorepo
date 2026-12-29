@@ -259,6 +259,7 @@ name = "device_android"
 version = "0.0.0"
 dependencies = [
  "device_account",
+ "device_ai",
  "device_app",
  "device_graph",
  "device_gym",
@@ -280,6 +281,7 @@ name = "device_app"
 version = "0.0.0"
 dependencies = [
  "device_account",
+ "device_ai",
  "device_coach",
  "device_graph",
  "device_gym",

@@ -17,6 +17,8 @@ import { allHolds, APP, installProbe, OPTIONS, phone, picture, say, screen, with
 const GESTURES = 'com.android.internal.systemui.navbar.gestural';
 const BACK = 4;
 const HOME = 3;
+const END = 123;
+const DELETE = 67;
 const ESCAPE = 111;
 const ALL_APPS = 284;
 
@@ -46,11 +48,11 @@ function touch(part, said) {
 const tap = async (said, where) => touch(await within(10_000, () => find(said, where)), said);
 
 // What still moves stands elsewhere by the time the finger comes, so it is touched only once it was twice in one place.
-async function tapOnceStill(said) {
+async function tapOnceStill(said, where) {
   let last;
   const still = await within(20_000, () => {
     const before = last;
-    last = find(said);
+    last = find(said, where);
     return last && last.x === before?.x && last.y === before?.y ? last : null;
   });
   touch(still, said);
@@ -72,25 +74,45 @@ const swipe = (...ends) => {
 };
 const swipeBack = () => swipe([0, 0.5], [0.5, 0.5]);
 
-// As a person does, out of the list of all apps. Android keeps an app after its last Back only where the home screen
-// has opened it. A home screen does not hear every swipe, so each second time the key for that list asks it, which
-// Android 11 does not have yet.
-async function openByIcon() {
+const icon = () => find('Windmill', ({ isField }) => !isField);
+
+// A home screen does not hear every swipe, so each second time the key for the list of all apps asks it, which Android 11
+// does not have yet.
+async function openAllApps() {
   press(HOME);
   await sleep(1_000);
   const atHome = words();
 
-  for (let tries = 0; tries < 10 && !find('Windmill'); tries += 1) {
+  for (let tries = 0; tries < 10 && !icon(); tries += 1) {
     if (tries % 2 === 1 && words() === atHome) press(ALL_APPS);
     else swipe([0.5, 0.7], [0.5, 0.1]);
     await sleep(3_000);
   }
+}
 
-  // The list may raise its keyboard under the finger, soon after a start of the phone above all, and a letter is typed
-  // instead. The icon is still there then, so it is tapped again, and that is said.
+// The whole name, in place of the letter that a tap has written.
+async function searchByName(field) {
+  touch(field);
+  press(END);
+  for (const _ of field.said) press(DELETE);
+  phone('input text Windmill');
+  await within(10_000, icon);
+}
+
+// As a person does, out of the list of all apps. Android keeps an app after its last Back only where the home screen
+// has opened it. The list may raise its keyboard under the finger, soon after a start of the phone above all, and a
+// letter is typed instead, which may leave no icon of ours. Whatever a tap has opened, only our own app in front ends this.
+async function openByIcon() {
+  await openAllApps();
+
   for (let taps = 0; taps < 3; taps += 1) {
-    if (taps > 0) console.log('         the tap missed the icon, so it is tapped again');
-    await tapOnceStill('Windmill');
+    if (taps > 0) {
+      console.log('         the tap missed the icon, so it is tapped again');
+      const field = icon() ? null : screen().find((part) => part.isField);
+      if (field) await searchByName(field);
+      if (!icon()) await openAllApps();
+    }
+    await tapOnceStill('Windmill', ({ isField }) => !isField);
     if (await within(10_000, inFront)) return;
   }
 }

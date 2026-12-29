@@ -226,6 +226,7 @@ impl Device {
                     let account = signed_in.account();
                     let mut ai = self.ai.lock().unwrap_or_else(PoisonError::into_inner);
                     ai.seat(&phone, account)?;
+                    self.forget_pass();
                     phone.events().seat(account, &SystemEntropy)
                 }),
                 Ok(_) | Err(_) => Ok(()),

@@ -58,6 +58,31 @@ impl PassRefusal {
         }
     }
 
+    // The refusal by a code of the pass's door, or of the one that gives the installation it is asked with.
+    pub(crate) fn at_door(code: &str) -> Option<PassRefusal> {
+        match code {
+            "installation_rate_limited" => Some(PassRefusal::RateLimited),
+            "ai_accounting_unavailable" => Some(PassRefusal::Unavailable),
+            "invalid_client_address" => Some(PassRefusal::InvalidRequest),
+            code => PassRefusal::new(code),
+        }
+    }
+
+    // What the door answers it with. None for those that are the phone's own word.
+    pub fn status(self) -> Option<u16> {
+        match self {
+            PassRefusal::InvalidRequest => Some(400),
+            PassRefusal::Unauthenticated | PassRefusal::InvalidInstallation => Some(401),
+            PassRefusal::UntrustedOrigin => Some(403),
+            PassRefusal::DeviceBound => Some(409),
+            PassRefusal::UnsupportedMediaType => Some(415),
+            PassRefusal::ClientUpdateRequired => Some(426),
+            PassRefusal::RateLimited => Some(429),
+            PassRefusal::AnonymousAiUnavailable | PassRefusal::Unavailable => Some(503),
+            PassRefusal::NotFound | PassRefusal::Proxy | PassRefusal::Unreadable => None,
+        }
+    }
+
     // Whether the same door may sign one a little later.
     pub fn is_temporary(self) -> bool {
         match self {

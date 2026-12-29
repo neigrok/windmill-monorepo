@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 device_account = { path = "../account" }
+device_ai = { path = "../ai" }
 device_coach = { path = "../coach" }
 device_graph = { path = "../graph" }
 device_gym = { path = "../gym" }

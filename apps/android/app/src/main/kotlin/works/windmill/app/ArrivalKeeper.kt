@@ -19,11 +19,26 @@ import works.windmill.core.Device
 import works.windmill.core.LaneName
 import works.windmill.core.RestoreStage
 
+// What a sign-in brings back, as far as it came by now, or none where nothing is on its way.
+fun interface Arrivals {
+    suspend fun look(): Arrival?
+}
+
+class StoredArrival(private val phone: PhoneDevice) : Arrivals {
+    private val lane = phone.Lane()
+
+    override suspend fun look(): Arrival? {
+        val looked = lane.ask(Device::lookAtArrival)
+        phone.tell(looked.turn)
+
+        return looked.arrival
+    }
+}
+
 // What a sign-in brings back to a phone that nobody had gone into a room on. The library says when which room opens, and
 // this looks again until all of it is here.
 @Stable
-class ArrivalKeeper(private val phone: PhoneDevice, private val tell: (AppEvent) -> Unit, private val scope: CoroutineScope) {
-    private val lane = phone.Lane()
+class ArrivalKeeper(private val arrivals: Arrivals, private val tell: (AppEvent) -> Unit, private val scope: CoroutineScope) {
     private var looking: Job? = null
 
     // Whether a room is open already: the one it leads to, or another that the person went into.
@@ -70,9 +85,7 @@ class ArrivalKeeper(private val phone: PhoneDevice, private val tell: (AppEvent)
         var last: LaneName? = null
         while (true) {
             front.first { it }
-            val looked = lane.ask(Device::lookAtArrival)
-            phone.tell(looked.turn)
-            val found = looked.arrival ?: break
+            val found = arrivals.look() ?: break
 
             // Rooms that no service counts are gone into without a word.
             val isCounted = found.rows.isNotEmpty()

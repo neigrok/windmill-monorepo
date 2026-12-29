@@ -18,6 +18,7 @@ import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.ai.AiAnswersKeeper
+import works.windmill.app.ai.AiPasses
 import works.windmill.app.events.EventKeeper
 import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.ServicesOnLoopback
@@ -87,9 +88,10 @@ class AppLifeTest {
         private val build = AppBuild(version = "1.0.0", build = "1", release = "android-1.0.0-1", environment = "development")
         val events = EventKeeper(phone, server, vault, build, scope)
         val aiAnswers = AiAnswersKeeper(phone, phone.Lane(), server, vault, { }, scope)
+        private val aiPasses = AiPasses(phone, phone.Lane(), server, vault, { }, scope)
         private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), { }, { }, scope)
-        val signIn = SignInKeeper(AccountDoors(server) { }, account, UpdateKeeper(phone, NoTraining(), { }, scope), ArrivalKeeper(phone, { }, scope), { }, scope)
-        val life = AppLife(stores, account, signIn, aiAnswers, events, scope)
+        val signIn = SignInKeeper(AccountDoors(server) { }, account, UpdateKeeper(phone, NoTraining(), { }, scope), ArrivalKeeper(StoredArrival(phone), { }, scope), { }, scope)
+        val life = AppLife(stores, account, signIn, aiAnswers, aiPasses, events, scope)
     }
 
     // A session of somebody who has left, which its server is still to end.

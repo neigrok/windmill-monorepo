@@ -223,6 +223,9 @@ pub enum ApiOperation {
     Hello,
     ReadAiAnswers,
     WriteAiAnswer,
+    RequestInstallation,
+    BindInstallation,
+    RequestPass,
 }
 
 #[derive(uniffi::Enum)]
@@ -432,6 +435,9 @@ impl ApiOperation {
             ApiOperation::Hello => ("POST", "/v1/sync", "sync_hello"),
             ApiOperation::ReadAiAnswers => ("GET", "/v1/me", "ai_services_read"),
             ApiOperation::WriteAiAnswer => ("PUT", "/v1/me", "ai_services_write"),
+            ApiOperation::RequestInstallation => ("POST", "/v1/ai", "ai_installation"),
+            ApiOperation::BindInstallation => ("POST", "/v1/ai", "ai_installation_bind"),
+            ApiOperation::RequestPass => ("POST", "/v1/ai", "ai_pass"),
         }
     }
 }
