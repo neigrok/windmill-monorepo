@@ -65,7 +65,7 @@ class Pages private constructor(private val stack: SnapshotStateList<Page>) {
 
     // Nothing of what stood before stays under it.
     fun replaceAll(page: Page) {
-        if (all == listOf(page)) return
+        if (stack.toList() == listOf(page)) return
 
         stack.clear()
         stack += page

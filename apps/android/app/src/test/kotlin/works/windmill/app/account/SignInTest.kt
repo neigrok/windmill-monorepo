@@ -363,7 +363,7 @@ class SignInTest {
     fun `a page of an account that Android kept is left once nobody is signed in`() = played(Page.You) { _, pages ->
         pages.open(Page.Account)
 
-        waitUntilSo { pages.all == listOf(Page.You) }
+        waitUntilSo { pages.all.toList() == listOf<Page>(Page.You) }
     }
 
     @Test
