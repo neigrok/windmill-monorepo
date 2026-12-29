@@ -180,9 +180,13 @@ mod tests {
             let mut sent = vec![];
             for _ in 0..60 {
                 self.now += 10_000;
-                while let Some(batch) = self.next() {
-                    sent.push(told(&batch));
-                    assert_eq!(self.hears(&batch, 202), None);
+                for batch in 0.. {
+                    let Some(next) = self.next() else {
+                        break;
+                    };
+                    assert!(batch < 20, "the same events go again and again");
+                    sent.push(told(&next));
+                    assert_eq!(self.hears(&next, 202), None);
                 }
             }
             sent
@@ -256,6 +260,24 @@ mod tests {
         );
         assert_eq!(second, ["nobody by 05: between", "Jane Doe by 08: as_jane"]);
         assert_eq!(third, ["John Doe by 0a: as_john_again"]);
+    }
+
+    #[test]
+    fn whoever_is_seated_again_keeps_what_waits_and_another_finds_nothing_of_theirs() {
+        let mut app = App::new("seats");
+        app.signs_in("John Doe");
+        app.does("as_john");
+        app.signs_in("John Doe");
+        let johns = app.next().unwrap();
+
+        app.does("unsent_as_john");
+        app.signs_in("Jane Doe");
+        app.does("as_jane");
+        app.now += 30_000;
+        let janes = app.next().unwrap();
+
+        assert_eq!(told(&johns), "John Doe by 01: as_john");
+        assert_eq!(told(&janes), "Jane Doe by 04: as_jane");
     }
 
     #[test]
