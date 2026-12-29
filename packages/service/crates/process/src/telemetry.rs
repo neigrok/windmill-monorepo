@@ -111,8 +111,7 @@ impl Telemetry {
         }
     }
 
-    // Sentry's alerts match tags, and it gathers all reports with no message as one issue. So a line's operation and
-    // outcome are tags of its report, and its title where the line has no message.
+    // Sentry's alerts match tags, and reports with no message are all one issue to it, so a line's operation and outcome are both.
     pub fn titled(
         mut report: sentry::protocol::Event<'static>,
     ) -> sentry::protocol::Event<'static> {
