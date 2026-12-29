@@ -468,6 +468,7 @@ mod tests {
     struct AskBelow<'a> {
         account: &'a Account,
         tree: TreeId,
+        opening: BTreeSet<TreeId>,
     }
 
     impl ReadingFunction for AskBelow<'_> {
@@ -476,7 +477,7 @@ mod tests {
         fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
             let asked = RoadmapReading::new(store).and_then(|mut reading| {
                 let loses_words = reading.loses_words(self.account, &[self.tree])?;
-                let names = reading.names(self.account, self.tree, &BTreeSet::new())?;
+                let names = reading.names(self.account, self.tree, &self.opening)?;
                 Ok((loses_words, names.is_shared("Own")))
             });
             Ok(ReadingError::answered(asked)?.unwrap())
@@ -1700,15 +1701,15 @@ mod tests {
             let tree = names.id(name).unwrap().text();
             phone.make(5000, &tree, title, vec![step("last", "Last task", "a0")]);
         }
-        let asks = |name: &str| {
-            let tree = names.id(name).unwrap();
+        let asks = |name: &str, opening: Option<&str>| {
             let ask = AskBelow {
                 account: &account,
-                tree,
+                tree: names.id(name).unwrap(),
+                opening: opening.map(|name| names.id(name).unwrap()).into_iter().collect(),
             };
             phone.roadmaps.store().read(ask).unwrap().into_parts().0
         };
-        assert_eq!(asks("Own"), (false, false));
+        assert_eq!(asks("Own", None), (false, false));
 
         let words = Typed::new("Not saved".to_owned(), String::new());
         let draft = StepDraft::default().with_note(Some(words));
@@ -1718,8 +1719,10 @@ mod tests {
             draft,
         );
         assert!(phone.act(7000, keep).has_written());
-        assert_eq!(asks("Own"), (true, false));
-        assert_eq!(asks("Other"), (false, true));
+        assert_eq!(asks("Own", None), (true, false));
+        assert_eq!(asks("Other", None), (false, true));
+        assert_eq!(asks("Deep", None), (true, false));
+        assert_eq!(asks("Deep", Some("Own")), (true, true));
     }
 
     #[test]
