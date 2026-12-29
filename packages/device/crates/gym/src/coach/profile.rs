@@ -231,13 +231,14 @@ impl GymCoach {
         Ok(self.said("openWorkout")?.replace("{sessionId}", open.as_str()))
     }
 
-    // The word of ours that a refused call goes by in our figures.
+    // The word of ours that a refused call, or a refused question, goes by in our figures.
     pub fn refusal_label(code: &str) -> &'static str {
         let outcomes = CallOutcome::all().into_iter().map(CallOutcome::name);
         let spent = GymCoach::ONCE_A_TURN.iter().map(|once| once.code);
-        let mut labels = outcomes.chain(spent).chain([Gate::STOPPED]);
+        let mut labels =
+            outcomes.chain(spent).chain([Gate::STOPPED, RecordRefusal::LogArriving.name()]);
 
-        labels.find(|label| *label == code).unwrap_or("product-refused")
+        labels.find(|label| *label == code).unwrap_or(Profile::PRODUCT_REFUSED)
     }
 
     // The sentence beside each code the model may read. A code without one is read alone.

@@ -85,7 +85,17 @@ impl From<&TurnTold> for Event {
             count("answer_bytes", told.answer_bytes() as u64),
             count("duration_ms", told.duration_ms()),
         ];
-        properties.extend(told.code().map(|code| label("code", EndCode::label(code))));
+        let code = told.code().map(|code| match code {
+            EndCode::Product(refusal) => GymCoach::refusal_label(refusal),
+            EndCode::Pass(_)
+            | EndCode::Call(_)
+            | EndCode::Answer(_)
+            | EndCode::InvalidAnswer
+            | EndCode::AnswerTimeout
+            | EndCode::ModelCallLimit
+            | EndCode::HostFault => code.label(),
+        });
+        properties.extend(code.map(|code| label("code", code)));
         Event::new("coach_turn", properties)
     }
 }

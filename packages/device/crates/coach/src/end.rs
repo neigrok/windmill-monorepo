@@ -3,6 +3,7 @@ use device_ai::wire::allowance::Allowance;
 use device_ai::words::Words;
 
 use crate::product::DraftRow;
+use crate::profile::Profile;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EndState {
@@ -59,7 +60,7 @@ impl EndCode {
             EndCode::Pass(refusal) => refusal.code(),
             EndCode::Call(refusal) => refusal.code(),
             EndCode::Answer(failure) => failure.code(),
-            EndCode::Product(_) => "product-refused",
+            EndCode::Product(_) => Profile::PRODUCT_REFUSED,
             EndCode::InvalidAnswer => "invalid-answer",
             EndCode::AnswerTimeout => "answer-timeout",
             EndCode::ModelCallLimit => "model-call-limit",
