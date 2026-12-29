@@ -11,7 +11,7 @@
 import { createServer } from 'node:http';
 import { parseArgs } from 'node:util';
 
-import { adb, allHolds, APP, installProbe, open, OPTIONS, phone, say, within } from './phone.mjs';
+import { adb, allHolds, APP, installProbe, open, OPTIONS, phone, say, screen, within } from './phone.mjs';
 import { Walk } from './walk.mjs';
 
 const SERVICES_PORT = 8972;
@@ -81,6 +81,7 @@ phone(`pm clear ${APP}`);
 
 try {
   await open(PAGE, "--es asks 'Big question'");
+  say(await walk.holds('Coach on: true, typed: true, taken: true'), `the question is taken: ${screen().map(({ said }) => said).filter(Boolean).join(', ')}`);
   say(await walk.holds('Answer: Big '), 'the first words of the answer are shown as they come');
   say(hasJob(), 'Android has a job for the turn while the app is still in front');
 
