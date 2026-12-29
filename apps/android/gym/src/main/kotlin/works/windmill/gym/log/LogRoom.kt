@@ -99,7 +99,7 @@ private val LogPlace.weights: Numbers
 
 // The log's own place in the room.
 @Composable
-internal fun LogTab(place: LogPlace, scroll: LazyListState) {
+internal fun LogTab(place: LogPlace, scroll: LazyListState, above: List<@Composable () -> Unit> = emptyList()) {
     val pages = place.pages
     val weights = place.weights
 
@@ -125,6 +125,7 @@ internal fun LogTab(place: LogPlace, scroll: LazyListState) {
                     onDelete = place::askToDelete,
                     onOlder = pages::showOlder,
                 ),
+                above,
             )
         }
     }

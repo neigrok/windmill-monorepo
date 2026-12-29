@@ -519,10 +519,10 @@ to: the ring carries the meaning.
 
 | | Screen or state | Signed | iPhone board | iPhone source | On Android | How, where it differs |
 |---|---|---|---|---|---|---|
-| GY-65 | On this phone: why each one waits, Retry | in | [07.1](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1138-2042) | `Gym/Recovery/OnThisPhoneSection.swift` | **Same** |  |
-| GY-66 | Look at one; fix it | in | [07.2](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1138-2201), [07.3](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1138-2362) | `Gym/Recovery/WorkoutInspectScreen.swift`, `WorkoutFixSheet.swift` | **Same** |  |
-| GY-67 | Its menu; Discard this workout? | in | [07.4](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1283-38765), [07.5](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1283-38837) | `Gym/Recovery/OnThisPhoneSection.swift` | **Android's way** | A stock menu, then a stock dialog. |
-| GY-68 | Sets that missed their workout | in | none drawn | `Gym/Recovery/OnThisPhoneSection.swift` | **Same** |  |
+| GY-65 | On this phone: why each one waits, Retry | in | [07.1](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1138-2042) | `Gym/Recovery/OnThisPhoneSection.swift` | **Same** | One workout is its own row over the log. More of them are one row, which opens the list. The Log tab counts them. |
+| GY-66 | Look at one; fix it | in | [07.2](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1138-2201), [07.3](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1138-2362) | `Gym/Recovery/WorkoutInspectScreen.swift`, `WorkoutFixSheet.swift` | **Android's way** | A page of its own, with the stock date and time pickers. *Started* moves the whole workout, *Finished* its end alone, and each set has its time in its editor. A set that lies outside of the workout says so. |
+| GY-67 | Its menu; Discard this workout? | in | [07.4](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1283-38765), [07.5](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1283-38837) | `Gym/Recovery/OnThisPhoneSection.swift` | **Android's way** | A stock menu, then a stock dialog. Sets whose workout stays are asked about as sets: *Discard these sets?* |
+| GY-68 | Sets that missed their workout | in | none drawn | `Gym/Recovery/OnThisPhoneSection.swift` | **Same** | Sets of a workout that was discarded elsewhere are here too, and *Retry* makes them a workout of their own. |
 
 ### 7 · Coach
 
