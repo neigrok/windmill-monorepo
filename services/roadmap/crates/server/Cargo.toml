@@ -21,6 +21,7 @@ mcp = { path = "../mcp" }
 rest = { path = "../rest" }
 service_process = { path = "../../../../packages/service/crates/process" }
 service_shell = { path = "../../../../packages/service/crates/shell" }
+service_web = { path = "../../../../packages/service/crates/web" }
 storage = { path = "../storage" }
 sync_core = { path = "../../../../packages/sync/crates/core" }
 sync_http = { path = "../../../../packages/sync/crates/http" }

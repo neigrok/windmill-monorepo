@@ -1990,9 +1990,9 @@ dependencies = [
  "serde_json",
  "service_mcp",
  "service_process",
+ "service_web",
  "sha2",
  "sqlx",
- "subtle",
  "sync_conformance",
  "sync_core",
  "sync_http",
@@ -2005,6 +2005,22 @@ dependencies = [
  "tower",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "service_web"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "serde",
+ "serde_json",
+ "service_process",
+ "sha2",
+ "subtle",
+ "sync_http",
+ "tokio",
+ "tower",
+ "tracing",
 ]
 
 [[package]]

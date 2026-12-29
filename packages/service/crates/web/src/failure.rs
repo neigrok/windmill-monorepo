@@ -4,7 +4,7 @@ use std::fmt;
 use axum::http::StatusCode;
 use serde_json::error::Category;
 
-use crate::product::Product;
+use crate::service_name::ServiceName;
 
 // How a door's failure is told: the sender's to mend, ours for good, a moment's to pass, ours to report, or reported already.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,8 +147,8 @@ impl Failure {
     }
 
     // As its sender reads it.
-    pub fn sentence(&self, product: Product, sender: Sender) -> String {
-        let name = product.name();
+    pub fn sentence(&self, service: ServiceName, sender: Sender) -> String {
+        let name = service.as_str();
         match self {
             Self::Refused { sentence, .. } => sentence.clone(),
             Self::Failed { .. } => format!(

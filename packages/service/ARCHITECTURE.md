@@ -11,6 +11,9 @@ layer, the settings, the telemetry, the start and the stop, and the MCP protocol
 - **`service_process`**, what any process of ours has around it, whether or not it serves a product: the variables it is
   started with, the lines and reports it leaves, and how often one address may ask of it. It knows no engine's work, no
   store, no product and no door.
+- **`service_web`**, what stands before the routes of any service of ours the apps and the website call: the origins a
+  browser may call from, the limit on an address, how a failure is told and logged, and a secret. It knows no store, no
+  product and no credential.
 - **`service_shell`**, the service around a product: two listeners over one engine.
 
 The first two serve the [agents' gateway](../../services/agents-gateway/ARCHITECTURE.md) as well, which has no engine, no
@@ -94,10 +97,26 @@ error enum of its own with a `From` into it.
 - **The limit on an address** (`rate_limit.rs`): `RateLimit`, 25 requests a second in bursts of 50 for each of the
   library's `ClientAddress`es, and `RateLimited`, the `429` past it.
 
+## `service_web`
+
+- **The service's name** (`service_name.rs`): `ServiceName` builds its variables, its operations and its sentences.
+- **Origins** (`cors.rs`): `AllowedOrigins`, the app's origin and those `WINDMILL_ALLOWED_ORIGINS` adds. `Cors` answers a
+  preflight and says which origin may read an answer with its cookies.
+- **The public layer** (`public_layer.rs`): `PublicLayer` wraps a whole public router. It answers a preflight, then holds
+  the client's address to `RateLimit` (25 a second in bursts of 50), a `429` dressed like any answer. No preflight is
+  counted. The address is the library's `AddressSource` from `CF-Connecting-IP`; a request with none is not counted and its
+  line says `addressed=false`.
+- **Failures** (`failure.rs`): `Failure` is why a request was not served: refused, failed, busy, a fault, or a fault
+  reported already. It gives the status, the code, the sentence and the level its line is logged at, once for REST and the
+  internal doors. What an app's body said is told to its sender alone: a line has a `BodyFault`, the kind of the fault and
+  where the body stopped.
+- **REST** (`rest.rs`): `RestRoute` answers and logs a route's answer once, a refusal as `{error, code}`.
+- **A secret** (`secret.rs`): `Secret` `admits` a presented one in constant time and prints nowhere.
+
 ## `service_shell`
 
 - **Settings** (`settings.rs`): the variables read once into typed pieces: the two listeners' addresses, the internal doors'
-  `Secret`, which `admits` a presented one in constant time and prints nowhere, the `DatabaseConfig` with its two pools, the
+  `Secret`, the `DatabaseConfig` with its two pools, the
   `AllowedOrigins`, the `PlatformConfig` and the `TelemetryConfig`. A `ConfigError` is a `VariableError`, or a variable that holds no database's URL or too little room.
   `HeldRooms` is the one place that splits what exchanges may hold: a quarter for the agents of a product that has them
   (`AgentsRoom`), half of that for one account's, and the rest for the doors; a part for the doors under the longest answer
@@ -140,10 +159,7 @@ error enum of its own with a `From` into it.
 - **A line** (`line.rs`): `Line` stands in front of work that takes much of the memory: `at_once` run together, and the next
   wait in the order they asked, up to `PATIENCE` (10 s), then get a `NoPlace`, begun in nothing. One who stops waiting gives
   the turn up. A `Place` is held as long as it lives, so whoever does the work keeps it.
-- **The public layer** (`public/`): `PublicLayer` wraps the whole public router, the sync doors among them. It answers a
-  preflight (`cors.rs`), then holds the client's address to `RateLimit` (25 a second in bursts of 50), a `429` dressed like any answer. No preflight is counted. The address
-  is the library's `AddressSource` from `CF-Connecting-IP`; a request with none is not counted and its line says
-  `addressed=false`.
+- **The public routes** (`public/`): the `PublicLayer` of `service_web` wraps them all, the sync doors among them.
   - `body.rs`: `BodyReader` reads a body once its route knows the caller, into the caller's `Share`, as it arrives: the room
     is taken before the memory is, never past the route's bound, and given back with the `HeldBody`. A refused request's body
     it discards on an exchange of the address, for `DISCARD` (5 s) at most, so a client still sending reads the refusal; an
@@ -155,8 +171,7 @@ error enum of its own with a `From` into it.
     then it runs on a thread of its own to its end, though its reader hangs up. Its `ReadTurn` makes the answer, which holds
     the share until it is read. So neither the reads nor what is left unread takes anything from the sync doors.
   - `app_admission.rs` admits the web's cookie or the iPhone's bearer as an account, and says whether it is the owner's: a lone credential naming no one reads as anonymous,
-    two that disagree are refused, and malformed ones refused as malformed. `rest.rs`: `RestRoute` answers and logs a
-    route's answer once, a refusal as `{error, code}`.
+    two that disagree are refused, and malformed ones refused as malformed.
 - **The internal listener** (`internal/`): `GET /health`, open, `{"status":"ready"}` while the database answers, else
   `503`, and `/mcp`, judged by its caller's own bearer (below). It is served by the library's `Connections` as the
   public one is, with two bounds of its own. It has twice as many connections, 1 024, so that none is closed for want of
@@ -173,11 +188,8 @@ error enum of its own with a `From` into it.
     answer's (`AnswerShare`, a `HeldAnswer` once it is written). A body too long or with too many marks is `413`, and a
     refusal for want of room or at the stop `503` with `Retry-After`. What belongs to the client's own connection, the origin,
     the protocol's version, the limit on an address and where a token comes from, is the gateway's.
-- **Failures** (`failure.rs`, `errors.rs`): `Failure` is why a request was not served: refused, failed, busy, a fault, or a
-  fault reported already. It gives the status, the code, the sentence and the level its line is logged at, once for REST and
-  the internal doors. One fault is one ERROR line: where the engine told it with its cause, the route's own line is a WARN.
-  What an app's body said is told to its sender alone: a line has a `BodyFault`, the kind of the fault and where the body
-  stopped, and an internal door answers no more than that.
+- **Failures** (`errors.rs`): each error of the shell becomes a `Failure` once. One fault is one ERROR line: where the engine
+  told it with its cause, the route's own line is a WARN. An internal door answers a `BodyFault` and no more of a body.
 
 ## Dependency rule
 
@@ -185,9 +197,10 @@ error enum of its own with a `From` into it.
 |---|---|
 | `service_mcp` | `sync_core`; outside both packages `serde`, `serde_json` and `tracing` alone |
 | `service_process` | `sync_core`, `sync_server`; outside both packages `axum`, `reqwest`, `sentry`, `tokio`, `tracing`, `tracing-subscriber` and `url` alone |
-| `service_shell` | `service_mcp`, `service_process`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
+| `service_web` | `service_process`, `sync_http`; outside both packages `axum`, `serde`, `serde_json`, `sha2`, `subtle` and `tracing` alone |
+| `service_shell` | `service_mcp`, `service_process`, `service_web`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
 
-The list of `service_process` is what keeps it small: what needs PostgreSQL, the engine's threads or the platform belongs
+The lists of `service_process` and `service_web` are what keep them small: what needs PostgreSQL, the engine's threads or the platform belongs
 to `service_shell`, and what only one process has belongs to that process.
 
 `packages/sync` never depends on this package. `check-dependencies.sh` enforces the table, and fails at a line of `crates`

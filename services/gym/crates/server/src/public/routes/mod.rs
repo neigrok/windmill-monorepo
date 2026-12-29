@@ -21,7 +21,7 @@ use domain::ids::AccountId;
 use service_shell::host::HostCredentials;
 use service_shell::public::app_admission::{AppAdmission, AppInadmissible};
 use service_shell::public::body::BodyReader;
-use service_shell::public::rest::RestRoute;
+use service_web::rest::RestRoute;
 use storage::log_shares::PgLogShares;
 use sync_core::id::AccountId as EngineAccount;
 use sync_postgres::store::PgStore;
@@ -161,6 +161,6 @@ impl AppRoute {
             Self::SharedLog => "shared_log",
         };
 
-        RestRoute::new(GYM, name).answer(began, answered.map_err(ApiError::into_failure))
+        RestRoute::new(GYM.service(), name).answer(began, answered.map_err(ApiError::into_failure))
     }
 }

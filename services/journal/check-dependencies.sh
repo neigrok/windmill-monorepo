@@ -7,6 +7,7 @@ set -euo pipefail
 SHARED_CRATES='service_mcp
 service_process
 service_shell
+service_web
 sync_core
 sync_server
 sync_postgres
@@ -40,6 +41,7 @@ server -> models
 server -> actions
 server -> service_process
 server -> service_shell
+server -> service_web
 server -> sync_core
 server -> sync_server
 server -> sync_postgres

@@ -98,10 +98,11 @@ services/gym/
   migrations/
 ```
 
-Three crates of `packages/service` are shared and not written twice
+Four crates of `packages/service` are shared and not written twice
 ([ARCHITECTURE.md](../../packages/service/ARCHITECTURE.md) says what a product writes to be served):
-- **The service shell** (`service_shell`): credentials and their cache, revocation, the internal doors, CORS, settings, the
-  start and the stop.
+- **The service shell** (`service_shell`): credentials and their cache, revocation, the internal doors, settings, the start
+  and the stop.
+- **What stands before the routes** (`service_web`): CORS, the limit on an address, how a failure is told, and secrets.
 - **What any process has** (`service_process`): its variables, telemetry and the limit on an address.
 - **The MCP protocol** (`service_mcp`): messages, versions, wire form and gate. It asks a `Tools` trait for the
   catalogue and the calls.

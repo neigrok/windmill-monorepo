@@ -6,6 +6,8 @@ use service_mcp::endpoint::Endpoint;
 use service_mcp::protocol::PostedBody;
 use service_mcp::tools::Tools;
 use service_process::rate_limit::RateLimit;
+use service_web::cors::Cors;
+use service_web::public_layer::PublicLayer;
 use sync_core::limits::ByteCount;
 use sync_http::actions::EngineActions;
 use sync_http::allowance::Allowance;
@@ -43,9 +45,7 @@ use crate::internal::routes::AccountDoors;
 use crate::product::Product;
 use crate::public::app_admission::AppAdmission;
 use crate::public::body::BodyReader;
-use crate::public::cors::Cors;
 use crate::public::heavy_reads::HeavyReads;
-use crate::public::layer::PublicLayer;
 use crate::running::{Listener, Running, Worker};
 use crate::settings::{AgentsRoom, Settings};
 
@@ -340,7 +340,7 @@ where
         .merge(self.mcp);
 
         let cors = Cors::new(self.settings.origins().clone());
-        let layer = PublicLayer::new(product, cors, RateLimit::new(), self.addresses);
+        let layer = PublicLayer::new(product.service(), cors, RateLimit::new(), self.addresses);
         let public_routes = layer.wrap(self.sync.merge(public));
 
         let public = Listener::Public.bind(self.settings.public_address()).await?;

@@ -2100,6 +2100,7 @@ dependencies = [
  "serde_json",
  "service_process",
  "service_shell",
+ "service_web",
  "sqlx",
  "storage",
  "sync_conformance",
@@ -2151,9 +2152,9 @@ dependencies = [
  "serde_json",
  "service_mcp",
  "service_process",
+ "service_web",
  "sha2",
  "sqlx",
- "subtle",
  "sync_core",
  "sync_http",
  "sync_postgres",
@@ -2162,6 +2163,20 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "service_web"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "serde",
+ "serde_json",
+ "service_process",
+ "sha2",
+ "subtle",
+ "sync_http",
+ "tracing",
 ]
 
 [[package]]

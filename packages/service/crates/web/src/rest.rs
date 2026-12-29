@@ -6,22 +6,22 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
 use crate::failure::{Failure, Sender};
-use crate::product::Product;
+use crate::service_name::ServiceName;
 
-// One of a product's REST routes for its apps, by the name its lines carry: `garden.rest.gallery` is `gallery`'s.
+// One of a service's REST routes for the apps, by the name its lines carry: `garden.rest.gallery` is `gallery`'s.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RestRoute {
-    product: Product,
+    service: ServiceName,
     name: &'static str,
 }
 
 impl RestRoute {
-    pub fn new(product: Product, name: &'static str) -> Self {
-        Self { product, name }
+    pub fn new(service: ServiceName, name: &'static str) -> Self {
+        Self { service, name }
     }
 
     pub fn operation(self) -> String {
-        self.product.operation(&format!("rest.{}", self.name))
+        self.service.operation(&format!("rest.{}", self.name))
     }
 
     // The route's answer, logged once with its outcome, status and time; a failure reaches Sentry, and no body says it.
@@ -36,7 +36,7 @@ impl RestRoute {
             }
             Err(failure) => {
                 self.log(began, &failure);
-                ErrorOut::new(self.product, &failure).into_response()
+                ErrorOut::new(self.service, &failure).into_response()
             }
         }
     }
@@ -58,10 +58,10 @@ pub struct ErrorOut {
 }
 
 impl ErrorOut {
-    pub fn new(product: Product, failure: &Failure) -> Self {
+    pub fn new(service: ServiceName, failure: &Failure) -> Self {
         Self {
             status: failure.status(),
-            error: failure.sentence(product, Sender::App),
+            error: failure.sentence(service, Sender::App),
             code: failure.code(),
         }
     }

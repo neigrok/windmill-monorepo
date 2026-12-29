@@ -8,6 +8,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post, put};
+use service_web::secret::Secret;
 use sqlx::PgPool;
 
 use crate::credentials::platform::PlatformCredentials;
@@ -17,7 +18,6 @@ use crate::internal::doors::InternalDoor;
 use crate::internal::routes::health::HealthCheck;
 use crate::internal::secret::InternalSecret;
 use crate::product::Product;
-use crate::settings::Secret;
 
 // The internal listener's doors, which only the services beside this one reach: all but `/health` guarded, `own` too. MCP joins them open, since each of its requests is judged by its own bearer.
 pub fn router<A: Accounts>(
