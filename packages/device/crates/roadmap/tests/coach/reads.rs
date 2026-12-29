@@ -151,10 +151,6 @@ fn the_guide_of_the_folder_a_roadmap_is_in_is_read_before_its_own_until_the_fold
     listed(
         r#"{"op":"create","t":"folder","id":"f_0000000000000001","f":{"name":"Work","guide":"Small steps"}}"#,
     );
-    listed(&format!(
-        r#"{{"op":"update","t":"tree","id":"{}","f":{{"folder":"f_0000000000000001"}}}}"#,
-        Phone::TREE
-    ));
 
     let guides = || {
         let (get_tree, input) =
@@ -165,6 +161,12 @@ fn the_guide_of_the_folder_a_roadmap_is_in_is_read_before_its_own_until_the_fold
     let own = r#"{"text":"Its guide","title":"Original roadmap","treeId":"t_000000000000000a","yours":true}"#;
     let filed =
         r#"{"folderId":"f_0000000000000001","text":"Small steps","title":"Work","yours":true}"#;
+    assert_eq!(guides(), format!("[{own}]"));
+
+    listed(&format!(
+        r#"{{"op":"update","t":"tree","id":"{}","f":{{"folder":"f_0000000000000001"}}}}"#,
+        Phone::TREE
+    ));
     assert_eq!(guides(), format!("[{filed},{own}]"));
 
     listed(r#"{"op":"delete","t":"folder","id":"f_0000000000000001"}"#);
