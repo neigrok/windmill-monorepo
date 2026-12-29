@@ -9,7 +9,7 @@ backend/                    the C++20 server of the accounts every product share
     product_services/       what the platform owes the product services (roadmap, gym, journal) and calls on them
     infra/                  the server's composition root
     ai_passes/              optional Ed25519 pass issuer for the AI service
-  db/                       idempotent schema; the old products' tables and the file that drops them
+  db/                       idempotent schema
   deploy/                   Docker Compose, Caddy and production configuration
   test/                     platform/ and deploy/
 web/                        Vite/React superapp for all three products
@@ -82,7 +82,7 @@ tools/                     standalone operational tools
   agents-e2e/               signs an agent in through the official MCP client, on the local stack or at any other Windmill
   reviewer-account/         makes and fills the account a store's reviewer signs in to
   mac-build-slots/          lets two builds at a time run on the Mac that every session shares, and sends iOS jobs to a second Mac
-  products-copy/            moves the three products' data out of the C++ server's database, once
+
 docs/                       product strategy, current contracts, design canon and unresolved work
 .github/workflows/          build, test, release-input and deployment workflows
 ```

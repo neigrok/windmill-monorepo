@@ -36,8 +36,6 @@ permissions:
 # Runs that can reach the VPS go one at a time in the order they began to wait, which for pushes that are not
 # simultaneous is the order they were pushed; a waiting run is replaced by the next to wait, and a later push carries its
 # commits. Nothing holds a re-run of an older run behind a newer release. A pull request's runs only replace each other.
-# The group's name keeps this workflow among those Ops · roadmap copy reads as deploys: it looks for `deploy-vps` in a
-# top-level concurrency block.
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('web-pr-{0}', github.ref) || 'deploy-vps-web' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

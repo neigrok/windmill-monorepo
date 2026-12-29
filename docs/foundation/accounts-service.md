@@ -94,7 +94,6 @@ These are fixed. A test pins each before any Rust is written (§5, step 2).
 - **The close with a receipt**: `operationId` and `proof` on `DELETE /v1/me`, `POST /v1/account-deletion/result` and the
   table `account_closures`. Only the first Android app sent them. The iPhone and the website send `{account}`, and the
   new Android app has no such code.
-- **The copy tools** of the move to Rust, and the old products' tables, once the owner says the new data is good.
 
 ## §4 Faults the port mends
 
@@ -140,8 +139,6 @@ Each step lands by itself, and the server works after each.
 
 ## §7 Open
 
-- **The old products' tables** hold up the end of a closed account that has rows in them. They must be gone before a
-  real account comes to its thirtieth day.
 - **Draft PR #610** gives the database a role of its own for the server. It touches the same deploy as step 5. It lands
   before the swap or is made again after it.
 - **The branch `android-app`** changes the product crates. Step 3 moves files under it, so whichever lands second
