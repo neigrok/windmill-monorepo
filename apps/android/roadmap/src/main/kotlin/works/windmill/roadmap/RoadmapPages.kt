@@ -83,6 +83,9 @@ data class OpenPages(
     // From the outermost roadmap to the one that is seen.
     val way: List<OpenPages> get() = generateSequence(this, OpenPages::beneath).toList().reversed()
 
+    // The kinds can be opened from a step too, and then no Details of the roadmap lie beneath them.
+    val areDetailsOpen get() = about != null && details == null
+
     // A roadmap that leads here is not gone into again, since Back goes there.
     fun leadsHere(roadmap: String) = way.any { it.shown == roadmap }
 
@@ -274,7 +277,7 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
     // Back to the Details it was opened from, which may be a step's.
     fun closeAboutPage() {
-        open = open.copy(about = OpenAbout().takeIf { open.details == null })
+        open = open.copy(about = OpenAbout().takeIf { open.about?.page != null && open.areDetailsOpen })
     }
 
     fun closeAbout() {

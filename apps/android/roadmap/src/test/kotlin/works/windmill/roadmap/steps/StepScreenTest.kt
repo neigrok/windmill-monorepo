@@ -11,6 +11,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -40,6 +41,7 @@ import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapRoom
+import works.windmill.roadmap.closeSheet
 import works.windmill.roadmap.does
 import works.windmill.roadmap.goBack
 import works.windmill.roadmap.kept.Beside
@@ -377,10 +379,18 @@ class StepScreenTest {
         assertEquals(places.sorted(), places)
 
         goBack()
-        type("Renamed task", "Name this step")
-        tapSymbol("Save")
+        type("Renamed task", "Name")
+        onNode(hasSetTextAction()).performImeAction()
+        waitForIdle()
         assertEquals("Renamed task", step("two").title)
-        onNodeWithText("Details").assertDoesNotExist()
+        type(" ", "Name")
+        onNode(hasSetTextAction()).performImeAction()
+        waitForIdle()
+        onNode(hasSetTextAction()).assertTextEquals("Name", "Renamed task")
+
+        type("Last name", "Name")
+        closeSheet()
+        assertEquals("Last name", step("two").title)
         onNodeWithText("Big roadmap").assertIsDisplayed()
     }
 
@@ -389,19 +399,21 @@ class StepScreenTest {
         does("Edit", "First task")
         tap("Links")
         tap("New link")
-        type("Shop", "Title")
-        onNodeWithText("Add").assertIsNotEnabled()
-        type("the shop", "URL")
-        tap("Add")
-        onNodeWithText("This isn’t a web address.").assertIsDisplayed()
-        type("https://example.com/shop", "URL")
-        tap("Add")
-        val link = StepLink("https://example.com/shop", "Shop", "example.com", opens = "https://example.com/shop")
+        type("the shop", "New link")
+        onNodeWithContentDescription("Save").assertIsNotEnabled()
+        goBack()
+        onNode(hasSetTextAction()).assertDoesNotExist()
+
+        tap("New link")
+        type("https://example.com/shop", "New link")
+        onNode(hasSetTextAction()).performImeAction()
+        waitForIdle()
+        val link = StepLink("https://example.com/shop", "", "example.com", opens = "https://example.com/shop")
         assertEquals(listOf(link), step("one").links)
 
-        does("Rename", "Shop")
+        does("Rename", "example.com")
         type("Hardware", "Title")
-        tap("Save")
+        tapSymbol("Save")
         assertEquals(listOf("Hardware"), step("one").links.map { it.title })
         does("Delete", "Hardware")
         assertEquals(emptyList<StepLink>(), step("one").links)
@@ -415,7 +427,7 @@ class StepScreenTest {
         tapSymbol("Open the menu")
         tap("History")
 
-        for (words in listOf("Today", "Completed", "12:00 PM", "Yesterday", "Added", "9:41 AM")) {
+        for (words in listOf("Today", "Completed", "12:00 PM", "Earlier", "Added", "Yesterday")) {
             onNodeWithText(words).assertIsDisplayed()
         }
         goBack()

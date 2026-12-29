@@ -54,6 +54,7 @@ import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
 import works.windmill.design.rows.Swipe
 import works.windmill.design.rows.SwipedRow
+import works.windmill.design.rows.chosenGround
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
@@ -177,7 +178,7 @@ private fun RoadmapRow(listing: Listing, place: RowPlace, isOpen: Boolean, acts:
                     holdSays = stringResource(R.string.open_menu),
                     onHold = { isMenuOpen = true },
                 ),
-                ground = if (isOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                ground = chosenGround(isOpen),
                 trail = if (isOpen) ({ OpenTick() }) else null,
             )
         }

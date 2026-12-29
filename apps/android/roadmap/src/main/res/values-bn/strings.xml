@@ -293,6 +293,7 @@
         <item quantity="other">%1$sটি পরবর্তী</item>
     </plurals>
     <string name="yesterday">গতকাল</string>
+    <string name="your_roadmaps">আপনার রোডম্যাপ</string>
     <string name="your_first_step">আপনার প্রথম ধাপ</string>
     <string name="added">যোগ হয়েছে</string>
     <string name="changed_to_elsewhere">এখন এটা “%1$s”। আপনার লেখাটা রাখতে আবার সেভ করুন।</string>
@@ -314,7 +315,6 @@
     <string name="fold_steps">কম দেখান</string>
     <string name="history">ইতিহাস</string>
     <string name="kind">ধরন</string>
-    <string name="link_address">URL</string>
     <string name="link_title">শিরোনাম</string>
     <string name="links">লিংক</string>
     <string name="make_a_link">এটিকে লিংক করুন</string>
@@ -332,7 +332,6 @@
     </plurals>
     <string name="new_link">নতুন লিংক</string>
     <string name="new_subtask">নতুন সাবটাস্ক</string>
-    <string name="no_address">এটা কোনো ওয়েব ঠিকানা নয়।</string>
     <string name="none">কোনোটি নয়</string>
     <string name="step_note">নোট</string>
     <string name="nothing_opens_link">এখানে কোনো অ্যাপ এই লিংক খোলে না।</string>
@@ -371,6 +370,7 @@
     <string name="edit_guide">এডিট করুন</string>
     <string name="edit_kinds">ধরন এডিট করুন…</string>
     <string name="edit_kinds_list">এডিট করুন</string>
+    <string name="earlier">আগে</string>
     <string name="export">এক্সপোর্ট</string>
     <string name="file_not_saved">ফাইলটা সেভ করা গেল না।</string>
     <string name="from_above">%1$s · ওপর থেকে</string>

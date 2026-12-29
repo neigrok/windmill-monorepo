@@ -106,8 +106,9 @@ sealed interface Ended<out T> {
 // Full holds as many steps as a roadmap may. ChangedElsewhere is a step or a roadmap that is not as it was, or is gone.
 // Overtaken is a line that another one has taken the place of since it was typed over. Unfit is what no roadmap can hold.
 // IsThisRoadmap, HoldsThisRoadmap and OpensThisRoadmap are ways in which a roadmap that a step would open leads back to it.
-// NothingOpens is a link that no app on the phone takes, and NotExported a file that could not be written.
-enum class Refusal { Full, KeepsOneStart, ChangedElsewhere, Overtaken, Unfit, IsThisRoadmap, HoldsThisRoadmap, OpensThisRoadmap, NothingOpens, NotExported, Other }
+// NothingOpens is a link that no app on the phone takes, NotExported a file that could not be written, and KindIsWorn
+// a kind that cannot be deleted while steps wear it.
+enum class Refusal { Full, KeepsOneStart, ChangedElsewhere, Overtaken, Unfit, IsThisRoadmap, HoldsThisRoadmap, OpensThisRoadmap, NothingOpens, NotExported, KindIsWorn, Other }
 
 // What a person is asked about, and what goes with it.
 sealed interface Deletion {

@@ -335,6 +335,7 @@
         <item quantity="other">%1$s a seguir</item>
     </plurals>
     <string name="yesterday">Ontem</string>
+    <string name="your_roadmaps">Seus roteiros</string>
     <string name="your_first_step">Sua primeira etapa</string>
     <string name="added">Adicionado</string>
     <string name="changed_to_elsewhere">Agora está “%1$s”. Salve de novo para usar seu texto.</string>
@@ -358,7 +359,6 @@
     <string name="fold_steps">Mostrar menos</string>
     <string name="history">Histórico</string>
     <string name="kind">Tipo</string>
-    <string name="link_address">URL</string>
     <string name="link_title">Título</string>
     <string name="links">Links</string>
     <string name="make_a_link">Transformar em link</string>
@@ -378,7 +378,6 @@
     </plurals>
     <string name="new_link">Novo link</string>
     <string name="new_subtask">Nova subtarefa</string>
-    <string name="no_address">Isso não é um endereço da web.</string>
     <string name="none">Nenhum</string>
     <string name="step_note">Nota</string>
     <string name="nothing_opens_link">Nenhum app aqui abre este link.</string>
@@ -422,6 +421,7 @@
     <string name="edit_guide">Editar</string>
     <string name="edit_kinds">Editar tipos…</string>
     <string name="edit_kinds_list">Editar</string>
+    <string name="earlier">Antes</string>
     <string name="export">Exportar</string>
     <string name="file_not_saved">Não deu para salvar o arquivo.</string>
     <string name="from_above">%1$s · de cima</string>

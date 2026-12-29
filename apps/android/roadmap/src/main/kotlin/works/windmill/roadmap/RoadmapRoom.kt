@@ -12,7 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -45,8 +44,8 @@ import works.windmill.roadmap.kept.LinkedSide
 import works.windmill.roadmap.kept.Listing
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.Opening
-import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.Plan
+import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.RoadmapStore
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.Roadmaps
@@ -80,6 +79,8 @@ private sealed interface RoomPlace {
     data class History(val roadmap: String, val step: String) : RoomPlace
 
     data class Beside(val roadmap: String, val step: String, val list: StepList) : RoomPlace
+
+    data object Details : RoomPlace
 
     data object Guide : RoomPlace
 
@@ -166,6 +167,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 if (of.isHistoryOpen) add(RoomPlace.History(id, of.trail.last()))
                 of.details?.run { list?.let { add(RoomPlace.Beside(id, step, it)) } }
             }
+            if (open.areDetailsOpen) add(RoomPlace.Details)
             when (open.about?.page) {
                 AboutPage.Guide -> add(RoomPlace.Guide)
                 AboutPage.Kinds -> add(RoomPlace.Kinds)
@@ -218,6 +220,10 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 }
             }
 
+            RoomPlace.Details -> AboutOpen(shown, about) { opened, now ->
+                RoadmapDetails(opened, now, work, pages, onPaste = { frame.onPaste(opened.id) }, snackbar)
+            }
+
             RoomPlace.Guide -> AboutOpen(shown, about) { opened, now -> GuidePage(opened, now, work, pages, snackbar) }
 
             RoomPlace.Kinds -> AboutOpen(shown, about) { opened, now -> KindsPage(opened, now, work, pages, snackbar) }
@@ -255,10 +261,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
         }
     }
 
-    if (shown != null) {
-        StepSheets(shown, work, pages)
-        if (about != null) RoadmapDetails(shown, about, work, pages, onPaste = { frame.onPaste(shown.id) })
-    }
+    if (shown != null) StepSheets(shown, work, pages)
 }
 
 // What the open roadmap says of itself, once it is asked for, and again after each change.

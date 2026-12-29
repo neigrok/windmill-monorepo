@@ -57,6 +57,10 @@ val RowGap = 2.dp
 
 private val RowPadding = PaddingValues(horizontal = Space.side, vertical = 14.dp)
 
+// The ground of a row that is chosen among the others.
+@Composable
+fun chosenGround(isChosen: Boolean): Color = if (isChosen) MaterialTheme.colorScheme.primaryContainer else Color.Unspecified
+
 // What a tap and a held finger do. TalkBack says `holdSays` for the second, since nothing on the row shows it.
 class RowActs(val onTap: () -> Unit, val holdSays: String? = null, val onHold: (() -> Unit)? = null)
 
