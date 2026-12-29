@@ -23,8 +23,13 @@
     <string name="ai_talk">Talk</string>
     <string name="ai_talk_shares">Твой голос, пока ты говоришь</string>
     <string name="all_stays_in_account">Всё твоё останется в аккаунте и исчезнет только с этого телефона.</string>
+    <string name="already_on_windmill">Уже есть аккаунт Windmill?</string>
+    <string name="already_on_windmill_words">Этот Apple ID пока не открывает аккаунт Windmill. Если аккаунт есть, подтверди его почту — и Apple тоже будет его открывать.</string>
     <string name="appearance">Оформление</string>
     <string name="apple">Apple</string>
+    <string name="apple_added">Вход через Apple добавлен</string>
+    <string name="apple_now_opens">Теперь Apple открывает %1$s.</string>
+    <string name="apple_ran_out">Вход через Apple действует 15 минут, и это время вышло. Ничего не создано.</string>
     <string name="backed_up">В резервной копии</string>
     <string name="bringing_it_back">Возвращаем данные</string>
     <string name="broken_pages">Не удалось открыть страницы твоего дневника</string>
@@ -43,9 +48,12 @@
     <string name="code_refused">Код не подошёл. Проверь цифры или отправь новый.</string>
     <string name="code_sent_to">Отправлено на %1$s</string>
     <string name="codes_in_a_row">Уже несколько кодов подряд. Сначала загляни в спам или попробуй снова через 10 минут.</string>
+    <string name="continue_with_apple">Продолжить с Apple</string>
+    <string name="continue_with_apple_again">Продолжить с Apple снова</string>
     <string name="continue_with_email">Продолжить с почтой</string>
     <string name="continue_with_google">Продолжить с Google</string>
     <string name="could_not_sign_out">Не удалось выйти. Попробуй ещё раз.</string>
+    <string name="create_account">Создать аккаунт</string>
     <string name="dark">Тёмное</string>
     <string name="dawn">Атлет поднимает штангу с пола на рассвете.</string>
     <string name="deep_night">Человек пишет за столом при свече под луной.</string>
@@ -155,6 +163,8 @@
     <string name="map_what_you_learn_words">Посади цель как дерево шагов. Каждый завершённый шаг открывает следующий, и ты видишь, как оно растёт.</string>
     <string name="new_here">Впервые здесь? Это заодно создаст аккаунт.</string>
     <string name="next">Далее</string>
+    <string name="no_account_at_email">С этой почтой аккаунта нет</string>
+    <string name="no_account_at_email_words">С адресом %1$s не связан аккаунт Windmill. Попробуй адрес, указанный при регистрации, или создай аккаунт через Apple.</string>
     <string name="not_backed_up_yet">Ещё не в резервной копии</string>
     <string name="not_signed_in">Вход не выполнен</string>
     <string name="nothing_opens_policy">Здесь нет приложения, которое откроет эту ссылку.</string>
@@ -203,6 +213,7 @@
     <string name="system">Системное</string>
     <string name="three_ways">Три способа расти.</string>
     <string name="three_ways_words">Дерево навыков, дневник и журнал тренировок под одной крышей. Начать можно и без аккаунта.</string>
+    <string name="try_another_email">Попробовать другую почту</string>
     <string name="turn_on">Включить</string>
     <string name="turn_on_coach">Включить Coach?</string>
     <string name="turn_on_echoes">Включить эхо?</string>
@@ -218,7 +229,9 @@
     <string name="update_required">Нужно обновление</string>
     <string name="update_to_sign_in">Обнови Windmill, чтобы войти. Твои данные сохранены на этом телефоне.</string>
     <string name="update_to_sync">Обнови Windmill, чтобы синхронизация продолжилась. Твои данные сохранены на этом телефоне.</string>
+    <string name="use_my_account">Использовать мой аккаунт</string>
     <string name="we_send_a_code">Мы отправим код из шести цифр.</string>
+    <string name="we_send_a_code_to_confirm">Мы отправим код, чтобы подтвердить, что почта твоя.</string>
     <string name="where_to_start">С чего начать?</string>
     <string name="where_to_start_words">Твоя карта, дневник и тренировки — без аккаунта.</string>
     <plurals name="workouts_back">
@@ -229,4 +242,5 @@
     </plurals>
     <string name="works_with_ai_service">Работает с ИИ-сервисом, которым мы пользуемся. Всё остальное работает и без него.</string>
     <string name="you">Профиль</string>
+    <string name="your_windmill_email">Твоя почта в Windmill</string>
 </resources>

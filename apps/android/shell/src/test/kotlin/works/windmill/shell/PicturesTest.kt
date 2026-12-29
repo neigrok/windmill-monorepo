@@ -105,6 +105,9 @@ class PicturesTest {
             emailWayIn("bn", Phone(360, 724, language = "bn")) +
             emailWayIn("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
             emailWayIn("on-its-side", Phone(712, 320)) +
+            appleQuestions("day", Phone(412, 839)) +
+            appleQuestions("night", Phone(412, 839, night = true)) +
+            appleQuestions("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
             aiServices("day", Phone(412, 839), isWhole = true) +
             aiServices("night", Phone(412, 839, night = true)) +
             aiServices("bn", Phone(360, 724, language = "bn")) +
@@ -263,6 +266,25 @@ class PicturesTest {
         )
     }
 
+    private fun appleQuestions(folder: String, phone: Phone): List<Picture> {
+        val address = "john@example.com"
+        fun shown(name: String, content: @Composable () -> Unit) = Picture("apple-$folder", name, phone) { Shell(content) }
+        fun asked(name: String, question: AppleQuestion, isCreating: Boolean = false, refusal: SignInRefusal? = null) = shown(name) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Asked(question, isCreating, refusal, AppleAnswers({}, {}, {}, {}))
+            }
+        }
+
+        return listOf(
+            asked("already-on-windmill", AppleQuestion.Whose),
+            asked("creating", AppleQuestion.Whose, isCreating = true),
+            asked("no-account", AppleQuestion.NoAccount(address), refusal = SignInRefusal.NoConnection),
+            asked("again", AppleQuestion.Again),
+            shown("address") { AddressPage(isSending = false, refusal = null, {}, {}, address, CodeUse.AppleAccount) },
+            shown("added") { AppleAddedPage(address, "123456") },
+        )
+    }
+
     private fun shut(name: String, phone: Phone, menu: (@Composable () -> Unit)? = null) =
         Picture("store-shut", name, phone) { Shell { StoreShut(onTryAgain = {}, menu) } }
 
@@ -364,6 +386,15 @@ class PicturesTest {
     fun `signing in looks as in its pictures on a phone's side`() = pictures.assertUnchanged("sign-in-on-its-side")
 
     @Test
+    fun `Apple's questions look as in their pictures by day`() = pictures.assertUnchanged("apple-day")
+
+    @Test
+    fun `Apple's questions look as in their pictures by night`() = pictures.assertUnchanged("apple-night")
+
+    @Test
+    fun `Apple's questions look as in their pictures in German at the largest text`() = pictures.assertUnchanged("apple-text-200")
+
+    @Test
     fun `AI services look as in their pictures by day`() = pictures.assertUnchanged("ai-services-day")
 
     @Test
@@ -385,6 +416,6 @@ class PicturesTest {
     fun `signing out looks as in its pictures in German at the largest text`() = pictures.assertUnchanged("sign-out-text-200")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 3900 KB`() =
-        pictures.assertComplete(heaviest = 3_900_000)
+    fun `there is a picture of each and of nothing else, and together they weigh less than 4200 KB`() =
+        pictures.assertComplete(heaviest = 4_200_000)
 }

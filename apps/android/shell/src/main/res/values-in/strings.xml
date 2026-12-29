@@ -23,8 +23,13 @@
     <string name="ai_talk">Talk</string>
     <string name="ai_talk_shares">Suaramu, saat kamu berbicara</string>
     <string name="all_stays_in_account">Semua punyamu tetap ada di akunmu, cuma hilang dari ponsel ini.</string>
+    <string name="already_on_windmill">Sudah punya akun Windmill?</string>
+    <string name="already_on_windmill_words">ID Apple ini belum terhubung ke akun Windmill. Jika kamu punya akun, konfirmasi emailnya, lalu Apple juga bisa dipakai untuk masuk ke akun itu.</string>
     <string name="appearance">Tampilan</string>
     <string name="apple">Apple</string>
+    <string name="apple_added">Apple ditambahkan</string>
+    <string name="apple_now_opens">Sekarang kamu bisa masuk ke %1$s dengan Apple.</string>
+    <string name="apple_ran_out">Proses masuk Apple berlaku 15 menit, dan yang ini sudah habis waktunya. Tidak ada yang dibuat.</string>
     <string name="backed_up">Dicadangkan</string>
     <string name="bringing_it_back">Mengembalikan data</string>
     <string name="broken_pages">Halaman jurnalmu tidak bisa dibuka</string>
@@ -43,9 +48,12 @@
     <string name="code_refused">Kode itu tidak berhasil. Periksa angkanya, atau kirim kode baru.</string>
     <string name="code_sent_to">Terkirim ke %1$s</string>
     <string name="codes_in_a_row">Sudah beberapa kode berturut-turut. Cek folder spam dulu, atau coba lagi dalam 10 menit.</string>
+    <string name="continue_with_apple">Lanjutkan dengan Apple</string>
+    <string name="continue_with_apple_again">Lanjutkan dengan Apple lagi</string>
     <string name="continue_with_email">Lanjutkan dengan email</string>
     <string name="continue_with_google">Lanjutkan dengan Google</string>
     <string name="could_not_sign_out">Tidak bisa keluar. Coba lagi.</string>
+    <string name="create_account">Buat akun</string>
     <string name="dark">Gelap</string>
     <string name="dawn">Seorang atlet mengangkat barbel dari lantai saat fajar.</string>
     <string name="deep_night">Seseorang menulis di meja, diterangi cahaya lilin, di bawah bulan.</string>
@@ -125,6 +133,8 @@
     <string name="map_what_you_learn_words">Tanam tujuanmu sebagai pohon langkah. Setiap langkah yang selesai membuka langkah berikutnya, dan kamu melihat pohonmu tumbuh.</string>
     <string name="new_here">Baru di sini? Ini juga akan membuat akunmu.</string>
     <string name="next">Berikutnya</string>
+    <string name="no_account_at_email">Tidak ada akun dengan email ini</string>
+    <string name="no_account_at_email_words">%1$s tidak terhubung ke akun Windmill mana pun. Coba alamat yang kamu pakai saat mendaftar, atau buat akun dengan Apple.</string>
     <string name="not_backed_up_yet">Belum dicadangkan</string>
     <string name="not_signed_in">Belum masuk</string>
     <string name="nothing_opens_policy">Tidak ada aplikasi di sini yang membuka tautan ini.</string>
@@ -170,6 +180,7 @@
     <string name="system">Sistem</string>
     <string name="three_ways">Tiga cara untuk bertumbuh.</string>
     <string name="three_ways_words">Pohon keterampilan, jurnal, dan log latihan di bawah satu atap. Kamu bisa mulai tanpa akun.</string>
+    <string name="try_another_email">Coba email lain</string>
     <string name="turn_on">Nyalakan</string>
     <string name="turn_on_coach">Nyalakan Coach?</string>
     <string name="turn_on_echoes">Nyalakan gema?</string>
@@ -182,7 +193,9 @@
     <string name="update_required">Perlu pembaruan</string>
     <string name="update_to_sign_in">Perbarui Windmill untuk masuk. Pekerjaanmu tersimpan di ponsel ini.</string>
     <string name="update_to_sync">Perbarui Windmill agar tetap tersinkron. Pekerjaanmu tersimpan di ponsel ini.</string>
+    <string name="use_my_account">Pakai akunku</string>
     <string name="we_send_a_code">Kami akan mengirim kode enam digit.</string>
+    <string name="we_send_a_code_to_confirm">Kami akan mengirim kode untuk memastikan email itu milikmu.</string>
     <string name="where_to_start">Mulai dari mana?</string>
     <string name="where_to_start_words">Roadmap, jurnal, dan latihanmu, tanpa perlu akun.</string>
     <plurals name="workouts_back">
@@ -190,4 +203,5 @@
     </plurals>
     <string name="works_with_ai_service">Fitur ini bekerja dengan layanan AI yang kami gunakan. Semua yang lain tetap berfungsi tanpanya.</string>
     <string name="you">Kamu</string>
+    <string name="your_windmill_email">Email Windmill-mu</string>
 </resources>

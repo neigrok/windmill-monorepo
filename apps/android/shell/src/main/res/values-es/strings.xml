@@ -23,8 +23,13 @@
     <string name="ai_talk">Talk</string>
     <string name="ai_talk_shares">Tu voz, mientras hablas</string>
     <string name="all_stays_in_account">Todo lo tuyo se queda en tu cuenta y solo se quita de este teléfono.</string>
+    <string name="already_on_windmill">¿Ya tienes cuenta en Windmill?</string>
+    <string name="already_on_windmill_words">Este Apple ID aún no abre ninguna cuenta de Windmill. Si tienes una, confirma su correo y Apple también la abrirá.</string>
     <string name="appearance">Apariencia</string>
     <string name="apple">Apple</string>
+    <string name="apple_added">Se añadió Apple</string>
+    <string name="apple_now_opens">Ahora Apple abre %1$s.</string>
+    <string name="apple_ran_out">El inicio de sesión de Apple dura 15 minutos, y este caducó. No se creó nada.</string>
     <string name="backed_up">Con copia de seguridad</string>
     <string name="bringing_it_back">Recuperándolo</string>
     <string name="broken_pages">No se pudieron abrir las páginas de tu diario</string>
@@ -43,9 +48,12 @@
     <string name="code_refused">Ese código no funcionó. Revisa los dígitos o pide uno nuevo.</string>
     <string name="code_sent_to">Enviado a %1$s</string>
     <string name="codes_in_a_row">Ya van varios códigos seguidos. Mira primero en la carpeta de spam o inténtalo de nuevo en 10 minutos.</string>
+    <string name="continue_with_apple">Continuar con Apple</string>
+    <string name="continue_with_apple_again">Volver a continuar con Apple</string>
     <string name="continue_with_email">Continuar con correo</string>
     <string name="continue_with_google">Continuar con Google</string>
     <string name="could_not_sign_out">No se pudo cerrar sesión. Vuelve a intentarlo.</string>
+    <string name="create_account">Crear cuenta</string>
     <string name="dark">Oscuro</string>
     <string name="dawn">Un atleta levanta una barra del suelo al amanecer.</string>
     <string name="deep_night">Alguien escribe en una mesa a la luz de una vela, bajo la luna.</string>
@@ -145,6 +153,8 @@
     <string name="map_what_you_learn_words">Planta un objetivo como un árbol de pasos. Cada paso que terminas abre el siguiente, y ves crecer tu árbol.</string>
     <string name="new_here">¿Primera vez aquí? Esto también crea tu cuenta.</string>
     <string name="next">Siguiente</string>
+    <string name="no_account_at_email">No hay ninguna cuenta con este correo</string>
+    <string name="no_account_at_email_words">%1$s no corresponde a ninguna cuenta de Windmill. Prueba con la dirección con la que te registraste, o crea una con Apple.</string>
     <string name="not_backed_up_yet">Aún sin copia de seguridad</string>
     <string name="not_signed_in">Sin sesión iniciada</string>
     <string name="nothing_opens_policy">Ninguna app de aquí abre este enlace.</string>
@@ -192,6 +202,7 @@
     <string name="system">Sistema</string>
     <string name="three_ways">Tres formas de crecer.</string>
     <string name="three_ways_words">Un árbol de habilidades, un diario y un registro de entrenamiento bajo un mismo techo. Puedes empezar sin cuenta.</string>
+    <string name="try_another_email">Probar con otro correo</string>
     <string name="turn_on">Activar</string>
     <string name="turn_on_coach">¿Activar Coach?</string>
     <string name="turn_on_echoes">¿Activar los ecos?</string>
@@ -206,7 +217,9 @@
     <string name="update_required">Hace falta actualizar</string>
     <string name="update_to_sign_in">Actualiza Windmill para iniciar sesión. Tu trabajo está guardado en este teléfono.</string>
     <string name="update_to_sync">Actualiza Windmill para seguir sincronizando. Tu trabajo está guardado en este teléfono.</string>
+    <string name="use_my_account">Usar mi cuenta</string>
     <string name="we_send_a_code">Te enviaremos un código de seis dígitos.</string>
+    <string name="we_send_a_code_to_confirm">Te enviaremos un código para confirmar que es tuyo.</string>
     <string name="where_to_start">¿Por dónde empezar?</string>
     <string name="where_to_start_words">Tu hoja de ruta, tu diario y tus entrenamientos, sin necesidad de cuenta.</string>
     <plurals name="workouts_back">
@@ -216,4 +229,5 @@
     </plurals>
     <string name="works_with_ai_service">Funciona con un servicio de IA que usamos. Todo lo demás funciona sin él.</string>
     <string name="you">Tú</string>
+    <string name="your_windmill_email">Tu correo de Windmill</string>
 </resources>

@@ -2,7 +2,6 @@ package works.windmill.shell
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +17,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -136,7 +134,7 @@ private fun Ways(ways: SignInWays) {
                     voice = RowVoice.Body,
                     place = RowPlace.at(if (ways.google == null) 1 else 2, count),
                     acts = RowActs(onTap = { ways.onRemove(Provider.APPLE) }, tapSays = stringResource(R.string.remove_apple)),
-                    lead = { AppleMark() },
+                    lead = { AppleMark(24.dp, MaterialTheme.colorScheme.onSurfaceVariant) },
                 )
             }
             ways.onAddGoogle?.let { add ->
@@ -166,17 +164,6 @@ private fun Refused(@StringRes words: Int) = Text(
     color = MaterialTheme.colorScheme.error,
     style = MaterialTheme.typography.bodyMedium,
 )
-
-// Apple's own artwork, which stands on no grid of ours.
-@Composable
-private fun AppleMark() = Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-    Icon(
-        painterResource(Design.drawable.apple_mark),
-        contentDescription = null,
-        Modifier.size(width = 14.75.dp, height = 18.dp),
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
 
 // Asked before a provider goes. The mail still opens the account.
 @Composable
