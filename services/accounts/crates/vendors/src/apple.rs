@@ -6,8 +6,8 @@ use base64::Engine;
 use base64::prelude::{BASE64_STANDARD, BASE64_URL_SAFE_NO_PAD};
 use domain::apple_revoke::{AppleRevoker, RevokeAnswer};
 use domain::clock::EpochMillis;
-use domain::door::{Identity, Provider, Subject};
-use domain::secrets::{Digest, SealedSecret};
+use domain::door::{AppleClient, AppleToken, Identity, Provider, Subject};
+use domain::secrets::{Digest, Token};
 use reqwest::header::CONTENT_TYPE;
 use reqwest::redirect::Policy;
 use reqwest::{Client, StatusCode};
@@ -20,11 +20,21 @@ use crate::seal::Seal;
 
 pub struct AppleConfig {
     pub base_url: Url,
+    // The iPhone app's identifier.
     pub client_id: String,
+    // Without it nobody is sent to Apple's page in a browser.
+    pub browser: Option<AppleBrowser>,
     // Without it no code is redeemed, and the app's own identity token is the only way in.
     pub key: Option<AppleKey>,
     // Without it Apple's refresh tokens are not kept, so a door that goes ends nothing at Apple.
     pub seal: Option<Seal>,
+}
+
+// What Apple's page in a browser goes by, as Apple's portal has it.
+pub struct AppleBrowser {
+    pub client_id: String,
+    // Where Apple's page posts its answer.
+    pub redirect_uri: String,
 }
 
 // The key Apple knows the service by, which signs the secret of each call.
@@ -86,37 +96,106 @@ impl Apple {
         self.redeems_codes() && self.config.seal.is_some()
     }
 
-    // Whom a code was given for, with Apple's refresh token sealed.
-    pub async fn redeem(&self, code: &str, now: EpochMillis) -> Result<Identity, ProviderError> {
-        let Some(key) = &self.config.key else {
-            return Err(ProviderError::Unproven("client key"));
-        };
+    // What Apple's page answers is a code alone, so without a key it would prove nobody.
+    pub fn serves_browsers(&self) -> bool {
+        self.redeems_codes() && self.config.browser.is_some()
+    }
 
+    // Apple's page for one walk. A name and an address are asked for, so Apple posts its answer as a form.
+    pub fn page_address(&self, state: &Token, nonce: &Token) -> Option<String> {
+        let browser = self.config.browser.as_ref()?;
+        let mut page = self.address("/auth/authorize");
+        page.query_pairs_mut()
+            .append_pair("response_type", "code")
+            .append_pair("response_mode", "form_post")
+            .append_pair("client_id", &browser.client_id)
+            .append_pair("redirect_uri", &browser.redirect_uri)
+            .append_pair("scope", "name email")
+            .append_pair("state", state.as_str())
+            .append_pair("nonce", nonce.as_str());
+        Some(page.into())
+    }
+
+    // Whom a code of the iPhone's own sheet was given for.
+    pub async fn redeem(&self, code: &str, now: EpochMillis) -> Result<Identity, ProviderError> {
+        let granted = self.redeem_as(AppleClient::App, code, now).await?;
+        let token = granted["id_token"].as_str().and_then(IdToken::parse);
+        let token = token.ok_or(ProviderError::Unread)?;
+
+        Ok(Identity {
+            refresh_token: self.sealed_token(AppleClient::App, &granted),
+            ..self.identity(AppleClient::App, &token)?
+        })
+    }
+
+    // Whom a code that Apple's page posted was given for, in the walk that this nonce is of.
+    pub async fn redeem_answer(
+        &self,
+        code: &str,
+        nonce: &Digest,
+        now: EpochMillis,
+    ) -> Result<Identity, ProviderError> {
+        let granted = self.redeem_as(AppleClient::Browser, code, now).await?;
+        let token = granted["id_token"].as_str().and_then(IdToken::parse);
+        let token = token.ok_or(ProviderError::Unread)?;
+
+        token.check_times(now)?;
+        if token.text("nonce").map(Digest::new).as_ref() != Some(nonce) {
+            return Err(ProviderError::Unproven("nonce"));
+        }
+
+        Ok(Identity {
+            refresh_token: self.sealed_token(AppleClient::Browser, &granted),
+            ..self.identity(AppleClient::Browser, &token)?
+        })
+    }
+
+    async fn redeem_as(
+        &self,
+        client: AppleClient,
+        code: &str,
+        now: EpochMillis,
+    ) -> Result<Value, ProviderError> {
+        let unproven = ProviderError::Unproven("client key");
+        let key = self.config.key.as_ref().ok_or(unproven)?;
+        let client_id = self.client_id(client).ok_or(unproven)?;
+        let client_secret = self.client_secret(key, client_id, now)?;
+
+        let answered_to = match client {
+            AppleClient::App => None,
+            AppleClient::Browser => self.config.browser.as_ref(),
+        };
         let form = Serializer::new(String::new())
             .append_pair("grant_type", "authorization_code")
             .append_pair("code", code)
-            .append_pair("client_id", &self.config.client_id)
-            .append_pair("client_secret", &self.client_secret(key, now)?)
+            .append_pair("client_id", client_id)
+            .append_pair("client_secret", &client_secret)
+            .extend_pairs(answered_to.map(|browser| ("redirect_uri", &browser.redirect_uri)))
             .finish();
         let request = self
             .client
             .post(self.address("/auth/token"))
             .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
             .body(form);
-        let granted = ProviderError::answered(request).await?;
+        ProviderError::answered(request).await
+    }
 
-        let token = granted["id_token"].as_str().and_then(IdToken::parse);
-        let identity = self.identity(&token.ok_or(ProviderError::Unread)?)?;
-        let refresh_token = granted["refresh_token"].as_str().filter(|token| !token.is_empty());
-        Ok(Identity {
-            refresh_token: self
-                .config
-                .seal
-                .as_ref()
-                .zip(refresh_token)
-                .map(|(seal, token)| seal.seal(token)),
-            ..identity
+    fn sealed_token(&self, client: AppleClient, granted: &Value) -> Option<AppleToken> {
+        let token = granted["refresh_token"].as_str().filter(|token| !token.is_empty())?;
+        let seal = self.config.seal.as_ref()?;
+        Some(AppleToken {
+            client,
+            sealed: seal.seal(token),
         })
+    }
+
+    fn client_id(&self, client: AppleClient) -> Option<&str> {
+        match client {
+            AppleClient::App => Some(&self.config.client_id),
+            AppleClient::Browser => {
+                self.config.browser.as_ref().map(|browser| browser.client_id.as_str())
+            }
+        }
     }
 
     // Whom a token an app sends is of. It proves nothing until Apple's own keys have signed it, for this app and this nonce.
@@ -135,7 +214,7 @@ impl Apple {
             return Err(ProviderError::Unproven("nonce"));
         }
 
-        self.identity(&token)
+        self.identity(AppleClient::App, &token)
     }
 
     fn address(&self, path: &str) -> Url {
@@ -144,7 +223,12 @@ impl Apple {
         address
     }
 
-    fn client_secret(&self, key: &AppleKey, now: EpochMillis) -> Result<String, ProviderError> {
+    fn client_secret(
+        &self,
+        key: &AppleKey,
+        client_id: &str,
+        now: EpochMillis,
+    ) -> Result<String, ProviderError> {
         let issued = now.get() / 1000;
         let header = json!({"alg": "ES256", "kid": key.key_id});
         let claims = json!({
@@ -152,7 +236,7 @@ impl Apple {
             "iat": issued,
             "exp": issued + Self::SECRET_SECONDS,
             "aud": Self::ISSUER,
-            "sub": self.config.client_id,
+            "sub": client_id,
         });
         let encoded = |part: &Value| BASE64_URL_SAFE_NO_PAD.encode(part.to_string());
         let signed = format!("{}.{}", encoded(&header), encoded(&claims));
@@ -165,8 +249,13 @@ impl Apple {
         ))
     }
 
-    fn identity(&self, token: &IdToken<'_>) -> Result<Identity, ProviderError> {
-        if token.text("aud") != Some(&self.config.client_id) {
+    fn identity(
+        &self,
+        client: AppleClient,
+        token: &IdToken<'_>,
+    ) -> Result<Identity, ProviderError> {
+        let audience = token.text("aud");
+        if audience.is_none() || audience != self.client_id(client) {
             return Err(ProviderError::Unproven("audience"));
         }
         if token.text("iss") != Some(Self::ISSUER) {
@@ -185,19 +274,22 @@ impl Apple {
 }
 
 impl AppleRevoker for Apple {
-    async fn revoke(&self, token: &SealedSecret, now: EpochMillis) -> RevokeAnswer {
+    async fn revoke(&self, token: &AppleToken, now: EpochMillis) -> RevokeAnswer {
         let (Some(key), Some(seal)) = (&self.config.key, &self.config.seal) else {
             return RevokeAnswer::Refused("unconfigured");
         };
-        let Some(token) = seal.open(token) else {
+        let Some(client_id) = self.client_id(token.client) else {
+            return RevokeAnswer::Refused("unconfigured");
+        };
+        let Some(token) = seal.open(&token.sealed) else {
             return RevokeAnswer::Unsealable;
         };
-        let Ok(client_secret) = self.client_secret(key, now) else {
+        let Ok(client_secret) = self.client_secret(key, client_id, now) else {
             return RevokeAnswer::Refused("unsigned");
         };
 
         let form = Serializer::new(String::new())
-            .append_pair("client_id", &self.config.client_id)
+            .append_pair("client_id", client_id)
             .append_pair("client_secret", &client_secret)
             .append_pair("token", &token)
             .append_pair("token_type_hint", "refresh_token")

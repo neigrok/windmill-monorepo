@@ -5,6 +5,7 @@ pub mod ai_answer;
 pub mod ai_pass;
 pub mod apple_revoke;
 pub mod apple_ticket;
+pub mod apple_walk;
 pub mod arrival;
 pub mod batch;
 pub mod caller;

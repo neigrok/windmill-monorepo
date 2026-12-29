@@ -11,6 +11,7 @@ use crate::agent_keys::AgentKeyRepository;
 use crate::ai_answers::AiAnswerRepository;
 use crate::apple_revokes::AppleRevokeRepository;
 use crate::apple_tickets::AppleTicketRepository;
+use crate::apple_walks::AppleWalkRepository;
 use crate::connections::ConnectionRepository;
 use crate::consents::ConsentRepository;
 use crate::doors::DoorRepository;
@@ -80,6 +81,10 @@ impl Database {
 
     pub fn apple_tickets(&self) -> AppleTicketRepository {
         AppleTicketRepository::new(self.pool.clone())
+    }
+
+    pub fn apple_walks(&self) -> AppleWalkRepository {
+        AppleWalkRepository::new(self.pool.clone())
     }
 
     pub fn connections(&self) -> ConnectionRepository {
@@ -183,6 +188,12 @@ impl Database {
         }
         for ticket in batch.tickets() {
             AppleTicketRepository::save(&mut transaction, ticket).await?;
+        }
+        for walk in batch.walks() {
+            AppleWalkRepository::save(&mut transaction, walk).await?;
+        }
+        for walk in batch.removed_walks() {
+            AppleWalkRepository::remove(&mut transaction, walk).await?;
         }
         for nonce in batch.nonces() {
             GoogleNonceRepository::insert(&mut transaction, nonce).await?;

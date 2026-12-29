@@ -11,6 +11,7 @@ use crate::action::Workbench;
 pub struct DroppedRows {
     pub mails: u64,
     pub apple_tickets: u64,
+    pub apple_walks: u64,
     pub google_nonces: u64,
     pub network_counts: u64,
     pub consents: u64,
@@ -43,6 +44,7 @@ impl DropExpired {
         let mut dropped = DroppedRows {
             mails: database.sign_in_mails().drop_expired(now, most).await?,
             apple_tickets: database.apple_tickets().drop_expired(now, most).await?,
+            apple_walks: database.apple_walks().drop_expired(now, most).await?,
             google_nonces: database.google_nonces().drop_expired(now, most).await?,
             network_counts: database.network_counts().drop_expired(now, most).await?,
             consents: database.consents().drop_expired(now, most).await?,

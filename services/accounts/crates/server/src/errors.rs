@@ -177,6 +177,11 @@ impl ApiError {
         Self::refused(StatusCode::GONE, "google-nonce-expired", sentence)
     }
 
+    pub fn apple_return_expired() -> Self {
+        let sentence = "Continue with Apple again";
+        Self::refused(StatusCode::GONE, "apple-return-expired", sentence)
+    }
+
     pub fn apple_ticket_expired() -> Self {
         let sentence = "Continue with Apple again";
         Self::refused(StatusCode::GONE, "apple-ticket-expired", sentence).with_detail(

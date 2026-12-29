@@ -187,6 +187,10 @@ Beside them, without a key:
   the server names as the Sign in with Apple key's team;
 - the variables `APPLE_NATIVE_ENABLED` and `APPLE_CLIENT_ID`, the server's native identity-token exchange, which needs
   no key;
+- the variable `APPLE_BROWSER_CLIENT_ID`, the Services ID that Apple's page in a browser goes by, for the Android app. It
+  is made at developer.apple.com → Identifiers → Services IDs, with Sign in with Apple on, `works.windmill.app` as its
+  primary App ID, and `https://<DOMAIN_API>/v1/auth/apple/browser/return` as its return address. Only `services/accounts`
+  reads it, it needs the key and `APPLE_CLIENT_ID`, and without it those doors answer `404`;
 - `IOS_APPLE_SIGN_IN_ENABLED`, which builds the iPhone app with Sign in with Apple.
 
 `GITHUB_TOKEN` publishes the images to GHCR. The VPS pulls them anonymously, so the GHCR package

@@ -77,9 +77,9 @@ impl Action for CreateAppleAccount {
             database.commit(&batch, now).await?;
             return Ok(TicketOutcome::Taken);
         };
-        batch.save_door(door);
 
         let waiting = database.apple_tickets().find_unspent(ticket.subject()).await?;
+        batch.save_door(door.or_refresh_tokens(waiting.newest_refresh_tokens(now)));
         for spent in waiting.spent(now) {
             batch.save_ticket(spent);
         }

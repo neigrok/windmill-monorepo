@@ -4,6 +4,8 @@ pub mod agent_keys;
 pub mod ai_answers;
 pub mod apple_revokes;
 pub mod apple_tickets;
+pub mod apple_token;
+pub mod apple_walks;
 pub mod connections;
 pub mod consents;
 pub mod database;

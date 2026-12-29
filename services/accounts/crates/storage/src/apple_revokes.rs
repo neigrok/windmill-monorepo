@@ -1,10 +1,10 @@
 use domain::apple_revoke::AppleRevoke;
 use domain::clock::EpochMillis;
 use domain::debt::Debt;
-use domain::secrets::SealedSecret;
 use domain::version::Version;
 use sqlx::postgres::{PgConnection, PgPool};
 
+use crate::apple_token::AppleTokenColumns;
 use crate::errors::{SaveError, StoreFault};
 
 // What Apple is still to forget. A trigger owes one whenever a door of Apple's goes, whatever took it.
@@ -22,14 +22,15 @@ impl AppleRevokeRepository {
 
     pub async fn find(&self, id: i64) -> Result<Option<AppleRevoke>, StoreFault> {
         let row: Option<AppleRevokeRow> = sqlx::query_as(
-            "select id, seal_key, refresh_token_sealed, owed_since_ms, attempts, next_attempt_ms, reported_at_ms, version
+            "select id, seal_key, refresh_token_sealed, token_client, owed_since_ms, attempts, next_attempt_ms, reported_at_ms,
+                    version
              from owed_apple_revokes where id = $1",
         )
         .bind(id)
         .fetch_optional(&self.pool)
         .await?;
 
-        Ok(row.map(AppleRevoke::from))
+        row.map(AppleRevoke::try_from).transpose()
     }
 
     // The longest owed first.
@@ -39,7 +40,8 @@ impl AppleRevokeRepository {
         most: i64,
     ) -> Result<Vec<AppleRevoke>, StoreFault> {
         let rows: Vec<AppleRevokeRow> = sqlx::query_as(
-            "select id, seal_key, refresh_token_sealed, owed_since_ms, attempts, next_attempt_ms, reported_at_ms, version
+            "select id, seal_key, refresh_token_sealed, token_client, owed_since_ms, attempts, next_attempt_ms, reported_at_ms,
+                    version
              from owed_apple_revokes where next_attempt_ms is null or next_attempt_ms <= $1
              order by owed_since_ms, id limit $2",
         )
@@ -48,7 +50,7 @@ impl AppleRevokeRepository {
         .fetch_all(&self.pool)
         .await?;
 
-        Ok(rows.into_iter().map(AppleRevoke::from).collect())
+        rows.into_iter().map(AppleRevoke::try_from).collect()
     }
 
     pub async fn drop_older(&self, than: EpochMillis, most: i64) -> Result<u64, StoreFault> {
@@ -100,8 +102,8 @@ impl AppleRevokeRepository {
 #[derive(sqlx::FromRow)]
 struct AppleRevokeRow {
     id: i64,
-    seal_key: String,
-    refresh_token_sealed: String,
+    #[sqlx(flatten)]
+    token: AppleTokenColumns,
     owed_since_ms: i64,
     attempts: i32,
     next_attempt_ms: Option<i64>,
@@ -109,22 +111,24 @@ struct AppleRevokeRow {
     version: i64,
 }
 
-impl From<AppleRevokeRow> for AppleRevoke {
-    fn from(row: AppleRevokeRow) -> Self {
+impl TryFrom<AppleRevokeRow> for AppleRevoke {
+    type Error = StoreFault;
+
+    fn try_from(row: AppleRevokeRow) -> Result<Self, StoreFault> {
+        let token = row.token.token()?.ok_or(StoreFault::Unread {
+            column: "owed_apple_revokes.refresh_token_sealed",
+        })?;
         let debt = Debt::stored(
             EpochMillis::new(row.owed_since_ms),
             row.attempts,
             row.next_attempt_ms.map(EpochMillis::new),
             row.reported_at_ms.map(EpochMillis::new),
         );
-        AppleRevoke::stored(
+        Ok(AppleRevoke::stored(
             row.id,
-            SealedSecret {
-                key_id: row.seal_key,
-                sealed: row.refresh_token_sealed,
-            },
+            token,
             debt,
             Version::new(row.version),
-        )
+        ))
     }
 }
