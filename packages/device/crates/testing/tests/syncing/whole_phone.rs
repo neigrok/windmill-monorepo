@@ -15,6 +15,7 @@ use device_app::turn::{End, Lane, Turn};
 use device_gym::coach::records::chat::Chat;
 use device_gym::gym::Gym;
 use device_gym::picture::GymPicture;
+use device_gym::routines::LastTrained;
 use device_journal::journal::Journal;
 use device_kit::acts::Held;
 use device_kit::store::{DataPlace, ProductStore};
@@ -424,11 +425,41 @@ impl<'s> WholePhone<'s> {
         self.follow(answer.turn().clone());
     }
 
-    // Routines put in an order by whoever looked at the gym before one of them came.
-    pub fn is_refused_an_order(&mut self, gym: &Held<GymPicture>) {
-        let unknown = self.device.mint_routine_id(gym).0.unwrap();
-        let answer = self.device.reorder_routines(gym, vec![unknown]);
+    // Without a line it is no routine.
+    pub fn is_refused_a_routine(&mut self, gym: &Held<GymPicture>) {
+        let id = self.device.mint_routine_id(gym).0.unwrap();
+        let typed = TypedRoutine::new(id, "Empty day".to_owned(), vec![]);
+        let answer = self.device.save_routine(gym, typed);
         assert!(matches!(answer.end(), End::Refused(_)));
+        self.follow(answer.turn().clone());
+    }
+
+    // The routines as their list shows them, and whether each was ever trained.
+    pub fn listed_routines(&self) -> Vec<(String, LastTrained)> {
+        let gym = self.gym();
+        let listed = gym.shown().listed_routines().into_iter();
+        listed
+            .map(|listed| {
+                let name = listed.routine().name().as_str().to_owned();
+                (name, listed.last_trained())
+            })
+            .collect()
+    }
+
+    pub fn starts_workout(&mut self, routine: &str) {
+        let gym = self.gym();
+        let routines = gym.shown().program().routines().all();
+        let routine = routines.iter().find(|held| held.name().as_str() == routine).unwrap();
+        let answer = self.device.start_workout(&gym, Some(routine.id().clone()));
+        assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+    }
+
+    pub fn finishes_workout(&mut self) {
+        let gym = self.gym();
+        let workout = gym.shown().workout().unwrap().unwrap().id().clone();
+        let answer = self.device.finish_workout(&gym, workout);
+        assert_eq!(answer.end(), &End::Done(()));
         self.follow(answer.turn().clone());
     }
 

@@ -227,6 +227,7 @@
     <string name="movements">Упражнения</string>
     <string name="name_and_equipment_apply_everywhere">Название и оборудование меняются везде. Цели остаются в этом комплексе.</string>
     <string name="name_it_to_save_it">Дай название, чтобы сохранить.</string>
+    <string name="never_trained">ещё не было тренировок</string>
     <string name="new_best">Новый рекорд</string>
     <string name="new_best_in">Новый рекорд · %1$s</string>
     <string name="new_chat">Новый чат</string>
@@ -380,6 +381,7 @@
     <string name="three_reps_short">не хватило трёх</string>
     <string name="time_with_target">%1$s, цель %2$s</string>
     <string name="today_in_a_row">сегодня</string>
+    <string name="trained_when">последний раз %1$s</string>
     <string name="trained_every_week">Тренировки каждую неделю · %1$s</string>
     <string name="two">Две</string>
     <string name="two_reps_short">не хватило двух</string>
