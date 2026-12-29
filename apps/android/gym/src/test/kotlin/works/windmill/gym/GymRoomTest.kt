@@ -449,6 +449,11 @@ class GymRoomTest {
             onNode(hasSetTextAction()).performTextInput("underhand")
             waitForIdle()
             onNode(hasText("Chin-up")).assert(hasText("Bodyweight · was “Pull-up underhand” · 8\u00A0reps · today"))
+
+            // Its own name holds these words as well as the older one.
+            onNode(hasSetTextAction()).performTextReplacement("up")
+            waitForIdle()
+            onNode(hasText("Chin-up")).assert(hasText("Bodyweight · 8\u00A0reps · today"))
         }
     }
 
