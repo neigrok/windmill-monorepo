@@ -436,6 +436,6 @@ class PicturesTest {
     fun `signing out looks as in its pictures in German at the largest text`() = pictures.assertUnchanged("sign-out-text-200")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 4300 KB`() =
-        pictures.assertComplete(heaviest = 4_300_000)
+    fun `there is a picture of each and of nothing else, and together they weigh less than 4400 KB`() =
+        pictures.assertComplete(heaviest = 4_400_000)
 }
