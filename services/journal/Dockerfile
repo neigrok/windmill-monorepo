@@ -25,7 +25,6 @@ COPY --from=contract journal/sync/journal.registry.json /src/packages/api-contra
 WORKDIR /src/services/journal
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-COPY tools ./tools
 COPY migrations ./migrations
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/services/journal/target \

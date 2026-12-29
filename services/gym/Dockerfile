@@ -26,7 +26,6 @@ COPY --from=contract gym/catalog-3.json gym/movements.json /src/packages/api-con
 WORKDIR /src/services/gym
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-COPY tools ./tools
 COPY migrations ./migrations
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/services/gym/target \
