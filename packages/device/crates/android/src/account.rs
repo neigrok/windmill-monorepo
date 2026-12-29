@@ -108,6 +108,24 @@ impl Device {
             turn: TurnOut::from(&turn),
         }
     }
+
+    // None where a store does not say.
+    pub fn is_backed_up(&self) -> BackedUpTurnOut {
+        let (is_backed_up, turn) = self.0.is_backed_up();
+
+        BackedUpTurnOut {
+            is_backed_up,
+            turn: TurnOut::from(&turn),
+        }
+    }
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "BackedUpTurn")]
+pub struct BackedUpTurnOut {
+    // Whether the account has all that was made on this phone.
+    pub is_backed_up: Option<bool>,
+    pub turn: TurnOut,
 }
 
 #[derive(uniffi::Record)]

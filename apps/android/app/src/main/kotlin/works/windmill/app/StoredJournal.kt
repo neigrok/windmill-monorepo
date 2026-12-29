@@ -20,11 +20,11 @@ class StoredJournal(private val phone: PhoneDevice) : JournalStore {
         val read = lane.ask { it.journal() }
         phone.tell(read.turn)
 
-        return read.room?.let(::Moment)
+        return read.room?.let { Moment(it, read.offersKeep) }
     }
 
     // A write goes to the journal that was on the screen, whoever has signed in since.
-    private inner class Moment(private val held: HeldJournal) : JournalMoment {
+    private inner class Moment(private val held: HeldJournal, override val offersKeep: Boolean) : JournalMoment {
         override val refusedDays = held.refusedDays().map(LocalDate::parse).toSet()
 
         override fun tonight(today: LocalDate): Tonight {
@@ -43,6 +43,8 @@ class StoredJournal(private val phone: PhoneDevice) : JournalStore {
             end(lane.ask { it.savePage(held, day.toString(), words, over) })
 
         override suspend fun delete(day: LocalDate): WriteEnd = end(lane.ask { it.deletePage(held, day.toString()) })
+
+        override suspend fun declineKeep() = phone.tell(lane.ask { it.declineKeep(held) })
 
         private fun end(answer: JournalAnswer): WriteEnd {
             phone.tell(answer.turn)

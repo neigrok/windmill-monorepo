@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import works.windmill.design.R as Design
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.design.theme.isTablet
 import works.windmill.gym.R
 import works.windmill.gym.routines.Numbers
 

@@ -186,7 +186,6 @@
     <string name="interrupted">Прервано</string>
     <string name="jump_to_latest">К последнему</string>
     <string name="keep_editing">Продолжить</string>
-    <string name="keep_it">Оставить</string>
     <string name="kettlebell">Гиря</string>
     <string name="kg">кг</string>
     <string name="kg_added">кг доп.</string>
@@ -503,8 +502,6 @@
     <string name="workout_not_on_account">На этом телефоне, но ещё не в аккаунте.</string>
     <string name="workout_not_on_account_on_device">На этом устройстве, но ещё не в аккаунте.</string>
     <string name="workout_not_read">Не удалось загрузить тренировку.</string>
-    <string name="workout_only_on_device">Только на этом устройстве</string>
-    <string name="workout_only_on_phone">Только на этом телефоне</string>
     <string name="workout_overlaps">Эта тренировка пересекается с другой.</string>
     <string name="workout_time">Время тренировки</string>
     <string name="workout_unavailable">Тренировка недоступна</string>

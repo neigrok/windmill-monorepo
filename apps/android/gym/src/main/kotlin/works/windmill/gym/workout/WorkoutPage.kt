@@ -67,6 +67,7 @@ import works.windmill.design.state.StatePage
 import works.windmill.design.state.StateSymbol
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
+import works.windmill.design.theme.isTablet
 import works.windmill.design.theme.onItsSide
 import works.windmill.gym.R
 import works.windmill.gym.routines.Loading

@@ -34,7 +34,9 @@ class MainActivity : ComponentActivity() {
             Windmill(
                 rememberSaveable(saver = Pages.Saver) { Pages(way?.let { Page.InRoom(it.room) } ?: firstPage) },
                 app.remembered,
-                journal = { menu -> KeptJournal(app.journal, window, asksToWrite = way == Way.WriteTonight, onAsked = { way = null }, menu) },
+                journal = { menu ->
+                    KeptJournal(app.journal, window, app::keepPages, asksToWrite = way == Way.WriteTonight, onAsked = { way = null }, menu)
+                },
                 gym = { menu -> KeptGym(app.gym, app.notice, app.outside, menu, (way as? Way.InGym)?.way, onArrived = { way = null }) },
                 roadmap = { menu -> KeptRoadmap(app.roadmap, menu) },
                 way,

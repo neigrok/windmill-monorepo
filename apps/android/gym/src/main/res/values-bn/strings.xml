@@ -164,7 +164,6 @@
     <string name="interrupted">বাধা পড়েছে</string>
     <string name="jump_to_latest">সবশেষ মেসেজে যান</string>
     <string name="keep_editing">এডিট চালিয়ে যান</string>
-    <string name="keep_it">রাখুন</string>
     <string name="kettlebell">কেটলবেল</string>
     <string name="kg">kg</string>
     <string name="kg_added">kg অতিরিক্ত</string>
@@ -457,8 +456,6 @@
     <string name="workout_not_on_account">এই ফোনে আছে, এখনো আপনার অ্যাকাউন্টে যায়নি।</string>
     <string name="workout_not_on_account_on_device">এই ডিভাইসে আছে, এখনো আপনার অ্যাকাউন্টে যায়নি।</string>
     <string name="workout_not_read">আপনার ওয়ার্কআউট পড়া যায়নি।</string>
-    <string name="workout_only_on_device">শুধু এই ডিভাইসে</string>
-    <string name="workout_only_on_phone">শুধু এই ফোনে</string>
     <string name="workout_overlaps">এই ওয়ার্কআউটের সময় আরেকটি ওয়ার্কআউটের সঙ্গে মিলে যায়।</string>
     <string name="workout_time">ওয়ার্কআউটের সময়</string>
     <string name="workout_unavailable">ওয়ার্কআউট পাওয়া যাচ্ছে না</string>

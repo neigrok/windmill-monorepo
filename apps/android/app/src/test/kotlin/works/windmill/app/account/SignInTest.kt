@@ -2,13 +2,19 @@ package works.windmill.app.account
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
@@ -29,24 +35,29 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import works.windmill.app.BrokenStores
+import works.windmill.app.JournalKeeper
+import works.windmill.app.KeptJournal
 import works.windmill.app.Page
 import works.windmill.app.Pages
 import works.windmill.app.StoredJournal
 import works.windmill.app.Windmill
 import works.windmill.app.phoneDevice
 import works.windmill.app.remembersNothing
+import works.windmill.app.syncing.Driver
 import works.windmill.core.AccountAction
+import works.windmill.core.AccountProgress
 import works.windmill.core.AccountScreen
 import works.windmill.core.AppEvent
+import works.windmill.core.Heard
 import works.windmill.core.StoreOnPhone
 import works.windmill.gym.GymRoom
-import works.windmill.journal.JournalRoom
-import works.windmill.roadmap.RoadmapRoom
 import works.windmill.pictures.waitUntilSo
+import works.windmill.roadmap.RoadmapRoom
 import works.windmill.shell.Room
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInRefusal
 import works.windmill.system.Credential
+import works.windmill.system.Holding
 import works.windmill.system.Network
 import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
@@ -80,6 +91,7 @@ class SignInTest {
                 request.path == "/v1/auth/magic-link" -> ServiceAnswer(200, ByteArray(0))
                 request.path == "/v1/auth/logout" -> ServiceAnswer(204, ByteArray(0))
                 request.path != "/v1/auth/verify-code" -> null
+                "\"code\":\"222222\"" in body -> ServiceAnswer(200, OPENED.replace("John Doe", "Jane Doe").toByteArray())
                 "\"code\":\"123456\"" in body -> ServiceAnswer(200, OPENED.toByteArray())
                 else -> ServiceAnswer(410, ByteArray(0))
             }
@@ -95,12 +107,19 @@ class SignInTest {
     }
 
     private inner class App(scope: CoroutineScope) {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val server = Server()
         val told = mutableListOf<AppEvent>()
         val phone = phoneDevice(folder.root) { }
         private val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
         val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, { }, scope)
         val signIn = SignInKeeper(AccountDoors(server, told::add), account, told::add, scope)
+        val journal = JournalKeeper(StoredJournal(phone), scope) { 100 }
+        val remembered = remembersNothing()
+
+        // The services take the credential no more, for as long as it `isRefused`.
+        var isRefused = true
+        val driver = Driver(phone, server, { if (isRefused) Holding.Nothing else Holding.Unknown }, { }, scope)
 
         fun words(): String = runBlocking { checkNotNull(StoredJournal(phone).read()).words(DAY) }
 
@@ -109,18 +128,19 @@ class SignInTest {
 
     private fun played(first: Page, uses: ComposeUiTest.(App, Pages) -> Unit) = runEmptyComposeUiTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val app = App(scope)
         val pages = Pages(first)
         scope.launch { app.account.resume() }
-        activity.get().setContent {
-            Windmill(pages, remembersNothing(), { JournalRoom(it) }, { GymRoom(it) }, { RoadmapRoom(it) }, signIn = app.signIn)
+        app.activity.get().setContent {
+            val keep = { app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep) }
+            val journal = @Composable { menu: @Composable () -> Unit -> KeptJournal(app.journal, app.activity.get().window, keep, menu = menu) }
+            Windmill(pages, app.remembered, journal, { GymRoom(it) }, { RoadmapRoom(it) }, signIn = app.signIn)
         }
         waitUntilSo { app.account.progress != null }
 
         uses(app, pages)
         scope.cancel()
-        activity.close()
+        app.activity.close()
     }
 
     private fun ComposeUiTest.tap(words: String) {
@@ -158,7 +178,7 @@ class SignInTest {
 
             typeCode("123456")
             waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
-            assertEquals(Whose.Persons(Person("John", "john@example.com", isPaused = false)), app.account.whose)
+            assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
             assertEquals(0, onAllNodes(hasText("Sign in")).fetchSemanticsNodes().size)
 
             val screens = app.told.filterIsInstance<AppEvent.FirstRunScreenViewed>().map { it.screen }
@@ -232,6 +252,165 @@ class SignInTest {
             )
             assertEquals(expected, choices)
         }
+
+    @Test
+    fun `whoever goes on from the pages' offer is made it again, and whoever closes it is not`() =
+        played(Page.InRoom(Room.Journal)) { app, pages ->
+            val line = "Only on this phone · Keep\u00A0it"
+            app.writes("Big task")
+            app.journal.look()
+
+            tap(line)
+            tap("Continue with email")
+            runOnIdle { pages.back() }
+            app.journal.look()
+            waitForIdle()
+
+            tap(line)
+            onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).performSemanticsAction(SemanticsActions.Dismiss)
+            waitUntilSo { onAllNodes(hasText(line)).fetchSemanticsNodes().isEmpty() }
+            assertEquals(false, app.signIn.isOffering)
+        }
+
+    private fun ComposeUiTest.signIn(app: App, pages: Pages) {
+        runOnIdle { pages.open(Page.EmailCode("john@example.com")) }
+        waitForIdle()
+        typeCode("123456")
+        waitUntilSo { app.account.whose is Whose.Persons && app.account.progress == AccountProgress.Rests }
+        waitUntilSo { pages.all.last() !is Page.EmailCode }
+        waitForIdle()
+    }
+
+    @Test
+    fun `whoever stays at the question is signed in as before, and whoever leaves finds the way in`() =
+        played(Page.InRoom(Room.Journal)) { app, pages ->
+            signIn(app, pages)
+            runOnIdle { pages.open(Page.You) }
+            tap("John")
+            assertEquals(Page.Account, pages.all.last())
+
+            tap("Sign out")
+            tap("Cancel")
+            waitUntilSo { app.account.progress == AccountProgress.Rests }
+            assertEquals(listOf(Page.InRoom(Room.Journal), Page.You, Page.Account), pages.all.toList())
+            assertEquals(true, app.account.whose is Whose.Persons)
+
+            tap("Sign out")
+            val confirmed = hasText("Sign out") and hasClickAction() and hasAnyAncestor(isDialog())
+            waitUntilSo { onAllNodes(confirmed).fetchSemanticsNodes().isNotEmpty() }
+            onNode(confirmed).performClick()
+            waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+            assertEquals(Whose.Phones, app.account.whose)
+            assertEquals(Page.WhereToStart, app.remembered.firstPage)
+
+            val choices = app.told.filterIsInstance<AppEvent.FirstRunChoice>().map { it.action }
+            val expected = listOf(AccountAction.SIGN_OUT, AccountAction.CANCEL, AccountAction.SIGN_OUT, AccountAction.KEEP)
+            assertEquals(expected, choices)
+        }
+
+    @Test
+    fun `what the account has not confirmed is counted, is there again after it was kept, and is gone after it was discarded`() =
+        played(Page.InRoom(Room.Journal)) { app, pages ->
+            signIn(app, pages)
+            app.writes("Big task")
+            runOnIdle { pages.open(Page.You) }
+            waitUntilSo { onAllNodes(hasText("Not backed up yet")).fetchSemanticsNodes().isNotEmpty() }
+
+            tap("John")
+            tap("Sign out")
+            val asked = hasText("1 change hasn’t been confirmed", substring = true)
+            waitUntilSo { onAllNodes(asked).fetchSemanticsNodes().isNotEmpty() }
+            tap("Keep")
+            waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+            assertEquals("", app.words())
+
+            signIn(app, pages)
+            assertEquals("Big task", app.words())
+
+            runOnIdle { pages.open(Page.Account) }
+            tap("Sign out")
+            tap("Discard")
+            waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+            signIn(app, pages)
+            assertEquals("", app.words())
+        }
+
+    @Test
+    fun `a question that leaves the screen without an answer leaves its person signed in, and stands again only by a new tap`() =
+        played(Page.InRoom(Room.Journal)) { app, pages ->
+            signIn(app, pages)
+            app.writes("Big task")
+            runOnIdle { pages.open(Page.Account) }
+            tap("Sign out")
+            val asked = hasText("hasn’t been confirmed", substring = true)
+            waitUntilSo { onAllNodes(asked).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(true, app.account.progress is AccountProgress.AsksToLeave)
+
+            app.activity.pause().stop()
+            waitUntilSo { app.account.progress == AccountProgress.Rests }
+            app.activity.restart().start().resume()
+            waitForIdle()
+            assertEquals(0, onAllNodes(asked).fetchSemanticsNodes().size)
+            assertEquals(AccountProgress.Rests, app.account.progress)
+            assertEquals(true, app.account.whose is Whose.Persons)
+            assertEquals(Page.Account, pages.all.last())
+
+            tap("Sign out")
+            waitUntilSo { onAllNodes(asked).fetchSemanticsNodes().isNotEmpty() }
+        }
+
+    @Test
+    fun `a page of an account that Android kept is left once nobody is signed in`() = played(Page.You) { _, pages ->
+        pages.open(Page.Account)
+
+        waitUntilSo { pages.all.toList() == listOf<Page>(Page.You) }
+    }
+
+    @Test
+    fun `an account that paused says so while one looks, and is signed in to again at its own address`() =
+        played(Page.InRoom(Room.Journal)) { app, pages ->
+            signIn(app, pages)
+            runOnIdle { pages.open(Page.You) }
+            app.driver.start()
+            app.driver.hear(Heard.InFront)
+            waitUntilSo { onAllNodes(hasText("Syncing paused")).fetchSemanticsNodes().isNotEmpty() }
+
+            tap("John")
+            assertEquals(0, onAllNodes(hasText("john@example.com")).fetchSemanticsNodes().size)
+            tap("Sign out")
+            tap("Cancel")
+            runOnIdle { pages.back() }
+
+            tap("Sign in again")
+            waitUntilSo { onAllNodes(hasText("john@example.com")).fetchSemanticsNodes().isNotEmpty() }
+            tap("Continue with email")
+            assertEquals(Page.EmailAddress, pages.all.last())
+            tap("Send code")
+            waitUntilSo { pages.all.last() == Page.EmailCode("john@example.com") }
+            waitForIdle()
+
+            app.isRefused = false
+            typeCode("123456")
+            waitUntilSo { pages.all.last() == Page.You }
+            waitUntilSo { onAllNodes(hasText("Syncing paused")).fetchSemanticsNodes().isEmpty() }
+            assertEquals(0, onAllNodes(hasText("Sign in again")).fetchSemanticsNodes().size)
+            assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
+        }
+
+    @Test
+    fun `another account does not come in beside the one that is here`() = played(Page.You) { app, pages ->
+        signIn(app, pages)
+
+        runOnIdle { pages.open(Page.EmailCode("jane@example.com")) }
+        waitForIdle()
+        typeCode("222222")
+        waitUntilSo { app.signIn.refusal != null }
+        waitUntilSo { app.account.progress == AccountProgress.Rests }
+
+        assertEquals(SignInRefusal.AnotherAccount, app.signIn.refusal)
+        assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
+        waitUntilSo { "/v1/auth/logout" in app.server.asked }
+    }
 
     @Test
     fun `a broken store is set aside from its question alone, and Not now leaves it`() {

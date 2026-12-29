@@ -28,6 +28,7 @@ import works.windmill.app.BrokenStores
 import works.windmill.app.PhoneDevice
 import works.windmill.app.StoredJournal
 import works.windmill.app.WriteEnd
+import works.windmill.app.inAll
 import works.windmill.app.phoneDevice
 import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.PlainNetwork
@@ -201,6 +202,28 @@ class AccountKeeperTest {
             until { app.words() == "Big task" }
             assertEquals(4, app.timesRested)
         }
+
+    @Test
+    fun `an account is backed up once its services have all that was made`() = played { services, server ->
+        val app = App(server, this)
+        app.starts()
+        app.signsIn("John Doe")
+        app.account.look()
+        assertEquals(true, app.account.isBackedUp)
+
+        server.isThere = false
+        app.writes("Big task")
+        app.account.look()
+        assertEquals(false, app.account.isBackedUp)
+
+        server.isThere = true
+        app.driver.hear(Heard.NetworkBack)
+        until { services.pages() == 1 }
+        until {
+            app.account.look()
+            app.account.isBackedUp == true
+        }
+    }
 
     @Test
     fun `work beside an account that holds some is asked about, and a discard leaves the account's alone`() =
@@ -471,7 +494,7 @@ class AccountKeeperTest {
         app.account.stores.setAside()
         until { app.account.progress == AccountProgress.Rests }
         assertEquals(AccountProgress.Rests, app.rests())
-        assertEquals(Whose.Persons(Person("John", "john@example.com", isPaused = false)), app.account.whose)
+        assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
     }
 
     @Test
@@ -544,7 +567,16 @@ class AccountKeeperTest {
     }
 
     @Test
-    fun `a sign-out whose credential cannot be let go is told as refused`() = played { _, server ->
+    fun `what a sign-out counts is every room's changes, what was refused and what is still typed`() {
+        val rooms = listOf(
+            UnsentCount(LaneName.JOURNAL, changes = 1uL, refused = 10uL, drafts = 100uL),
+            UnsentCount(LaneName.GYM, changes = 2uL, refused = 20uL, drafts = 200uL),
+        )
+        assertEquals(333, rooms.inAll())
+    }
+
+    @Test
+    fun `a sign-out whose credential cannot be let go is told as refused, until it is tried again`() = played { _, server ->
         val seal = FailingSeal()
         val app = App(server, this, seal)
         app.starts()
@@ -562,6 +594,11 @@ class AccountKeeperTest {
             AppEvent.AuthSignOutRefused,
         )
         assertEquals(moments, app.told)
+        assertTrue(app.account.couldNotLeave)
+
+        seal.isInReach = true
+        app.leaves("John Doe")
+        assertFalse(app.account.couldNotLeave)
     }
 
     private companion object {

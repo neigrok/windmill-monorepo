@@ -4,5 +4,7 @@
     <string name="clear">Очистить</string>
     <string name="close">Закрыть</string>
     <string name="dismiss">Скрыть</string>
+    <string name="keep_it">Оставить</string>
+    <string name="only_here">Только на этом телефоне</string>
     <string name="try_again">Попробовать снова</string>
 </resources>

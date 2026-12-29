@@ -6,7 +6,7 @@
 //
 // English is written by hand, and is the iPhone's sentence to the letter. words.json holds every one that differs on
 // purpose: what Android says, which sentence of the iPhone's catalog it stands for, why, and its words in the languages
-// where the iPhone's do not serve. With a name it is about that one sentence, where English says two things alike. Whatever would leave a language empty, wrong or naming an iPhone stops it.
+// where the iPhone's do not serve, by their forms for a sentence that counts. With a name it is about that one sentence, where English says two things alike. Whatever would leave a language empty, wrong or naming an iPhone stops it.
 // A sentence may have parts to fill in, which each language puts where its grammar wants them. One that counts stands in
 // <plurals>, and each language brings the forms that it has. One that counts two things stands in a <string> with a
 // place for each, and what counts stands beside it in <plurals> of its own, under its name and the iPhone's for the part:
@@ -152,15 +152,17 @@ function formsOf(key, language) {
 }
 
 function translatedForms(english, language) {
-  const key = sources.get(english.other)?.key;
-  if (!key || JSON.stringify(english).toLowerCase() !== JSON.stringify(formsOf(key, 'en')).toLowerCase()) {
+  const source = sources.get(english.other);
+  const own = source?.words[language];
+  if (!own && (!source?.key || JSON.stringify(english).toLowerCase() !== JSON.stringify(formsOf(source.key, 'en')).toLowerCase())) {
     fail(`"${english.other}" does not count as the iPhone does`);
     return {};
   }
 
-  const forms = formsOf(key, language);
+  const forms = own ? Object.fromEntries(Object.entries(own).map(([form, text]) => [form, written(text)])) : formsOf(source.key, language);
   if (!forms.other) fail(`"${english.other}" is not counted in ${language}`);
   for (const text of Object.values(forms)) {
+    if (/iPhone|iPad|iOS/.test(text)) fail(`"${english.other}" names an iPhone in ${language}: ${text}`);
     if (parts(text) !== parts(english.other)) fail(`"${english.other}" has other parts to fill in in ${language}: ${text}`);
   }
   return forms;

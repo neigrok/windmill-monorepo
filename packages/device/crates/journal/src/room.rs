@@ -82,11 +82,20 @@ impl Room {
         EarlierPages::new(self.pages.clone(), today)
     }
 
+    // Once the first page is kept there is something to keep an account for. Whether that offer was sent away is the phone's to know.
+    pub fn offers_keep(&self, is_declined: bool) -> bool {
+        self.first_run.first_page() == Invitation::Retired && self.has_writing() && !is_declined
+    }
+
     // Nobody has written in this journal yet, on this phone or on another one of the person's.
     fn is_first_open(&self) -> bool {
         self.reach == Reach::Whole
             && self.first_run.first_page() == Invitation::Pending
-            && !self.pages.iter().any(|page| page.document().has_writing())
+            && !self.has_writing()
+    }
+
+    fn has_writing(&self) -> bool {
+        self.pages.iter().any(|page| page.document().has_writing())
     }
 }
 
@@ -254,6 +263,24 @@ mod tests {
             FirstRun::default(),
             Reach::Whole
         )));
+    }
+
+    #[test]
+    fn an_account_is_offered_to_a_journal_that_was_begun_and_holds_a_page_until_that_is_declined() {
+        let begun = FirstRun::new(&WrittenFirstRun {
+            first_page: Some("retired".to_owned()),
+            ..WrittenFirstRun::default()
+        })
+        .unwrap();
+        let room = |words: &str, first_run: FirstRun| {
+            Room::new(vec![page("2026-10-01", words)], first_run, Reach::Whole)
+        };
+
+        assert!(room("Big task", begun).offers_keep(false));
+        assert!(!room("Big task", begun).offers_keep(true));
+        assert!(!room("Big task", FirstRun::default()).offers_keep(false));
+        assert!(!room(" ", begun).offers_keep(false));
+        assert!(!Room::new(vec![], begun, Reach::Whole).offers_keep(false));
     }
 
     #[test]

@@ -29,6 +29,7 @@ class JournalKeeperTest {
         var opens = true
         var writes = true
         var end = WriteEnd.Written
+        var offersKeep = true
         var refusedDays = emptySet<LocalDate>()
         var reads = 0
             private set
@@ -37,10 +38,10 @@ class JournalKeeperTest {
 
         override suspend fun read(): JournalMoment? {
             reads++
-            return if (opens) Moment(pages.toSortedMap()) else null
+            return if (opens) Moment(pages.toSortedMap(), offersKeep) else null
         }
 
-        inner class Moment(private val held: Map<LocalDate, String>) : JournalMoment {
+        inner class Moment(private val held: Map<LocalDate, String>, override val offersKeep: Boolean) : JournalMoment {
             override val refusedDays = this@Store.refusedDays
 
             override fun tonight(today: LocalDate) = Tonight(DayPage(today, words(today)), offersHint = false, isFirstOpen = false)
@@ -62,6 +63,10 @@ class JournalKeeperTest {
             override suspend fun delete(day: LocalDate): WriteEnd {
                 if (writes) pages.remove(day)
                 return end
+            }
+
+            override suspend fun declineKeep() {
+                this@Store.offersKeep = false
             }
         }
     }
@@ -105,6 +110,17 @@ class JournalKeeperTest {
         store.pages[today] = "Third task"
         keeper.readAgain()
         assertEquals(DayPage(today, "Third task"), writing.given)
+    }
+
+    @Test
+    fun `an offer that was declined is gone from the page at once`() = runTest {
+        val keeper = keeper()
+        assertEquals(true, keeper.offersKeep)
+
+        keeper.declineKeep()
+        runCurrent()
+
+        assertEquals(false, keeper.offersKeep)
     }
 
     @Test

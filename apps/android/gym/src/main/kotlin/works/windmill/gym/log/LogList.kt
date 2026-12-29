@@ -43,12 +43,12 @@ import works.windmill.design.rows.SwipedRow
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.design.theme.isTablet
 import works.windmill.design.theme.largeText
 import works.windmill.gym.R
 import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.routines.counted
-import works.windmill.gym.workout.isTablet
 
 // So many rows before the last one the older ones are asked for, so that nobody waits for them.
 private const val AHEAD = 12

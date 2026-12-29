@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_unread">Couldn\'t read the account. Your work stays on this device. Try again.</string>
+    <string name="all_stays_in_account">Your work stays in your account and leaves this device.</string>
     <string name="discards_it">It is deleted from this device. You can’t undo this.</string>
     <string name="discards_them">They are deleted from this device. You can’t undo this.</string>
     <string name="discards_these">%1$s are deleted from this device. You can’t undo this.</string>
@@ -13,5 +14,9 @@
     <string name="sign_in_needs_connection_pages">Sign-in needs a connection. Your pages are saved on this device.</string>
     <string name="sign_in_needs_connection_work">Sign-in needs a connection. Your work stays on this device.</string>
     <string name="sign_in_not_now">Can\'t complete sign-in right now. Your writing is still on this device.</string>
+    <plurals name="unsent_at_sign_out">
+        <item quantity="one">%1$s change hasn’t been confirmed by your account yet. Keep it on this device until you sign in again, or discard it from this device.</item>
+        <item quantity="other">%1$s changes haven’t been confirmed by your account yet. Keep them on this device until you sign in again, or discard them from this device.</item>
+    </plurals>
     <string name="update_to_sign_in">Update Windmill to sign in. Your work is saved on this device.</string>
 </resources>

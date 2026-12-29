@@ -109,6 +109,19 @@ test('a sentence that counts has the forms of each language, and English those o
   assert.deepEqual(menu.run(), []);
   assert.deepEqual(menu.spoken('gym', 'in'), { other: '%1$s id' });
 
+  const own = app({
+    gym: { sets: { one: '%1$s set', other: '%1$s sets' } },
+    iphone: { '%lld sets': sets },
+    differing: [{ android: '%lld sets', iphone: '%lld sets', why: 'It names an iPhone', words: { de: { one: '%lld Satz', other: '%lld Sätze' } } }],
+  });
+  assert.deepEqual(own.run(), []);
+  assert.deepEqual(own.spoken('gym', 'de'), { one: '%1$s Satz', other: '%1$s Sätze' });
+  assert.deepEqual(own.spoken('gym', 'in'), { other: '%1$s id' });
+
+  const named = { localizations: { ...sets.localizations, de: counted({ other: '%lld auf dem iPhone' }) } };
+  const iphones = app({ gym: { sets: { one: '%1$s set', other: '%1$s sets' } }, iphone: { '%lld sets': named } });
+  assert.deepEqual(iphones.run(), ['words.mjs: "%1$s sets" names an iPhone in de: %1$s auf dem iPhone']);
+
   const other = app({ gym: { sets: { one: 'A set', other: '%1$s sets' } }, iphone: { '%lld sets': sets } });
   assert.deepEqual(new Set(other.run()), new Set(['words.mjs: "%1$s sets" does not count as the iPhone does']));
 });
