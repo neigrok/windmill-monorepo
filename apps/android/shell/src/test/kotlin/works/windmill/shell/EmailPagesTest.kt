@@ -1,8 +1,11 @@
 package works.windmill.shell
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -43,9 +46,18 @@ class EmailPagesTest {
     @Test
     fun `a code is told as it stands in the field, pasted with spaces or in the digits of Bengali`() = runComposeUiTest {
         val told = mutableListOf<String>()
+        val keyboard = object : SoftwareKeyboardController {
+            override fun show() = Unit
+
+            override fun hide() {
+                told += "no keyboard"
+            }
+        }
         setContent {
-            WindmillTheme(Palette.Shell) {
-                CodePage("john@example.com", 0, isChecking = false, refusal = null, onCode = told::add, onDone = { told += "done" }, {}, {}, {})
+            CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
+                WindmillTheme(Palette.Shell) {
+                    CodePage("john@example.com", 0, isChecking = false, refusal = null, onCode = told::add, onDone = { told += "done" }, {}, {}, {})
+                }
             }
         }
 
@@ -59,7 +71,7 @@ class EmailPagesTest {
         waitForIdle()
         onNode(hasSetTextAction()).performImeAction()
         waitForIdle()
-        assertEquals(listOf("", "12345", "123456", "654321", "123456", "done"), told)
+        assertEquals(listOf("", "12345", "123456", "654321", "123456", "done", "no keyboard"), told)
     }
 
     @Test

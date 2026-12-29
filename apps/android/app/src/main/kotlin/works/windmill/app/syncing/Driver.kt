@@ -8,6 +8,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import works.windmill.app.PhoneDevice
+import works.windmill.app.Stores
 import works.windmill.core.Device
 import works.windmill.core.Heard
 import works.windmill.core.LaneName
@@ -36,7 +37,7 @@ class Driver(
     private val sessions: Sessions,
     private val shown: Shown,
     private val scope: CoroutineScope,
-) {
+) : Stores {
     // The requests that are out, each by the number its store gave it: a store may have two at once.
     private val sending = LaneName.entries.associateWith { mutableMapOf<ULong, Job>() }
     private val timers = mutableMapOf<LaneName, Job>()
@@ -44,7 +45,7 @@ class Driver(
     // Of the changes that come while one is read only the last matters.
     private val changes = LaneName.entries.associateWith { Channel<Unit>(Channel.CONFLATED) }
 
-    fun start() {
+    override fun start() {
         scope.launch {
             for (turn in phone.turns) follow(turn)
         }
@@ -52,7 +53,7 @@ class Driver(
     }
 
     // What concerns every store is said to each.
-    fun hear(heard: Heard) = LaneName.entries.forEach { lane -> scope.launch { say(lane, heard) } }
+    override fun hear(heard: Heard) = LaneName.entries.forEach { lane -> scope.launch { say(lane, heard) } }
 
     private fun follow(turn: Turn) {
         for (order in turn.orders) {

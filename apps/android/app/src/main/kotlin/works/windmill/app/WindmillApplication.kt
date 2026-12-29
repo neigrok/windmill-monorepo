@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.res.Configuration
 import java.io.File
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
@@ -18,7 +17,6 @@ import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.FrontWatch
 import works.windmill.core.AppBuild
 import works.windmill.core.Cause
-import works.windmill.core.Heard
 import works.windmill.core.LaneName
 import works.windmill.core.Report
 import works.windmill.core.maxPageBytes
@@ -57,47 +55,24 @@ class WindmillApplication : Application() {
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
+    private val life = AppLife(driver, account, signIn, events, scope)
 
     override fun onCreate() {
         super.onCreate()
         failures.start(this, BuildConfig.SENTRY_DSN)
         remembered.read()
 
-        // Nothing is asked of a service before the stores know whether an account is leaving. What they order waits.
-        val resumed = scope.async { account.resume() }
-        scope.launch {
-            resumed.await()
-            driver.start()
-        }
-        fun hear(heard: Heard) = scope.launch {
-            resumed.await()
-            driver.hear(heard)
-        }
-
-        val watch = NetworkWatch(
-            this,
-            onBack = {
-                hear(Heard.NetworkBack)
-                signIn.hearNetwork(isThere = true)
-                account.endSessions()
-            },
-            onGone = {
-                hear(Heard.NetworkGone)
-                signIn.hearNetwork(isThere = false)
-            },
-        )
+        life.start()
+        val watch = NetworkWatch(this, onBack = life::networkIsBack, onGone = life::networkIsGone)
         registerActivityLifecycleCallbacks(
             FrontWatch(
                 onFront = {
-                    hear(Heard.InFront)
-                    account.endSessions()
-                    events.begin()
+                    life.comeToFront()
                     watch.start()
                 },
                 onBehind = {
                     watch.stop()
-                    events.end()
-                    hear(Heard.Behind)
+                    life.goBehind()
                 },
             ),
         )

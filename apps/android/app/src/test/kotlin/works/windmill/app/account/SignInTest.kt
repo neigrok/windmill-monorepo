@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
@@ -45,6 +46,7 @@ import works.windmill.journal.JournalRoom
 import works.windmill.roadmap.RoadmapRoom
 import works.windmill.shell.Room
 import works.windmill.shell.SignInOffer
+import works.windmill.shell.SignInRefusal
 import works.windmill.system.Network
 import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
@@ -64,8 +66,11 @@ class SignInTest {
 
         // Until when an answer to a code stays out.
         var answersAt: Job? = null
+        var isThere = true
 
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
+            if (!isThere) return null
+
             val body = request.body.orEmpty()
             asked += request.path
             if (request.path == "/v1/auth/verify-code") answersAt?.join()
@@ -181,6 +186,29 @@ class SignInTest {
             answers.complete()
             until { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
             assertEquals(List(2) { "/v1/auth/verify-code" }, app.server.asked.filter { "verify" in it })
+        }
+
+    @Test
+    fun `what went wrong with a code is not said of the address, and Done asks again where nobody answered`() =
+        played(Page.WhereToStart) { app, pages ->
+            pages.open(Page.EmailAddress)
+            pages.open(Page.EmailCode("john@example.com"))
+            waitForIdle()
+            typeCode("654321")
+            until { onAllNodes(hasText(WRONG)).fetchSemanticsNodes().isNotEmpty() }
+            tap("Change")
+            until { pages.all.last() == Page.EmailAddress }
+            waitForIdle()
+            assertEquals(0, onAllNodes(hasText(WRONG)).fetchSemanticsNodes().size)
+
+            pages.open(Page.EmailCode("john@example.com"))
+            waitForIdle()
+            app.server.isThere = false
+            typeCode("123456")
+            until { app.signIn.refusal == SignInRefusal.NoConnection }
+            app.server.isThere = true
+            onNode(hasSetTextAction()).performImeAction()
+            until { app.account.whose is Whose.Persons }
         }
 
     @Test

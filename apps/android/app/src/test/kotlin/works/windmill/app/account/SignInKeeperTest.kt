@@ -101,10 +101,15 @@ class SignInKeeperTest {
             server.answers(410)
             assertEquals(null, signIn.refusal)
             assertEquals(true, signIn.isUnderWay)
+            signIn.types("11111")
+            server.answers(410)
+            assertEquals(null, signIn.refusal)
+
+            signIn.types("111111")
 
             server.answers(410)
             assertEquals(SignInRefusal.WrongCode, signIn.refusal)
-            assertEquals(listOf("654321", "111111"), server.asked)
+            assertEquals(listOf("654321", "111111", "111111"), server.asked)
         }
 
     @Test
@@ -124,10 +129,13 @@ class SignInKeeperTest {
         assertEquals(SignInRefusal.WrongCode, signIn.refusal)
         assertEquals(listOf("654321"), server.asked)
 
-        signIn.types("111111")
+        signIn.standOn(Page.EmailAddress)
+        assertEquals(null, signIn.refusal)
+        turns()
         signIn.standOn(Page.EmailAddress)
         server.answers(410)
         assertEquals(null, signIn.refusal)
+        assertEquals(listOf("654321", "654321"), server.asked)
     }
 
     @Test
@@ -154,6 +162,7 @@ class SignInKeeperTest {
             assertEquals(SignInRefusal.NoConnection, signIn.refusal)
 
             signIn.hearNetwork(isThere = false)
+            assertEquals(false, signIn.isUnderWay)
             signIn.hearNetwork(isThere = true)
             repeat(10) { yield() }
             server.loses()
@@ -166,6 +175,12 @@ class SignInKeeperTest {
             signIn.checkAgain()
             repeat(10) { yield() }
             assertEquals(listOf("654321", "654321", "654321"), server.asked)
+
+            signIn.types("111111")
+            server.answers(429)
+            signIn.hearNetwork(isThere = true)
+            assertEquals(SignInRefusal.TooManyCodes, signIn.refusal)
+            assertEquals(false, signIn.isUnderWay)
         }
 
     @Test
@@ -181,8 +196,16 @@ class SignInKeeperTest {
 
             signIn.send("jane@example.com")
             repeat(10) { yield() }
+            signIn.standOn(Page.You)
+            server.answers(429)
+            assertEquals(null, signIn.refusal)
+
+            repeat(2) { signIn.send("jane@example.com") }
+            repeat(10) { yield() }
             server.answers(200)
             assertEquals(Reached.Code("jane@example.com"), signIn.reached)
+            assertEquals(30, signIn.resendsIn)
+            assertEquals(List(3) { "/v1/auth/magic-link" }, server.asked)
         }
 
     @Test
