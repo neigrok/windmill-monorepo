@@ -265,7 +265,7 @@ is final.
 With product services configured, an account whose close turned final first owes each of them its erasure
 (`DELETE /internal/accounts/{id}`), in a transaction that read the close final under the account's lock, and its rows
 here, its address and doors included, go only once every one has answered `204`. A sign-in that meets that account
-meanwhile, by link, code, Apple or the link door, answers `503 { "code": "account-erasing" }` with `Retry-After: 1`
+meanwhile, by link, code or Apple, answers `503 { "code": "account-erasing" }` with `Retry-After: 1`
 before it spends the link, code or Apple ticket it came with, so the same request signs in once the erasure is done;
 Google's callback, whose code Google has spent already, bounces to `/?signin=account-erasing`, which the web's sign-in
 door words; a callback refused otherwise bounces to `/?signin=google_failed`. The call is made
@@ -281,8 +281,7 @@ spends an Apple ticket, so what the refused sign-in came with is unspent.
 
 Rows that a foreign key to `users` does not cascade from are named in `PgAuthRepository::endFinalClose`: telemetry and
 feedback, the account's own, plus feedback left signed out with its address (an open account's feedback stays whatever
-address it typed). The delete of the `users` row,
-here or when an empty account is folded into another, records the unbind the account owes the
+address it typed). The delete of the `users` row records the unbind the account owes the
 subscription service through a trigger, and the subscriptions share wakes the service's sweep once the
 erasure commits ([subscriptions.md](../docs/foundation/subscriptions.md) §6.4). The delete of an Apple door that
 holds a refresh token records the revoke it owes Apple the same way ([Apple's tokens](#apples-tokens)). Five kinds of
@@ -311,9 +310,7 @@ arrives here or never; it seeds a NEW account and never renames an existing one.
 | Signed in | `200` | `{ "user": {…}, "session": "<secret>", "created": bool, "privateEmail": bool }` + `Set-Cookie` |
 | No subject binding or account at the verified address | `200` | `{ "appleTicket": "<secret>", "expiresAt": <epoch ms> }`; no session or cookie |
 | Already signed in — the door was bound to the caller | `200` | `{ "user": {…}, "attached": true }` |
-| Signed in, that Apple ID opens another account with data | `409` | `{ "error": …, "code": "identity-taken" }` |
-| Signed in, the takeover's fence release moved: it outlasted its 30 s hold, a later link of the account that Apple ID opens took it over, a release of it was answered, or that account's erasure is owed | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`, the error naming which; nothing moves |
-| Signed in, a product service gave no answer to its footprint or fence, or was busy or stopping | `503` | `{ "error": "the <service> service did not answer the <footprint\|fence>: <fault>; try again in a moment", "code": "unavailable" }`, or `"the <service> service is busy or stopping and did not answer the <footprint\|fence>; try again in a moment"` for its own `503`, + `Retry-After: 1`; nothing moves |
+| Signed in, that Apple ID opens another account | `409` | `{ "error": …, "code": "identity-taken" }` |
 | Apple refused or did not answer within 3 s, or the identity is unusable | `401` | `{ "error": "apple sign-in could not be completed" }` |
 | Not configured (any of the four env vars missing) | `404` | `{ "error": "apple sign-in is not configured" }` |
 
@@ -434,28 +431,6 @@ at the internal listener, and is refused `409` for an account whose Echoes is un
 devices, which honour their own answers. An account's erasure
 takes its answers (`on delete cascade`).
 
-### `POST /v1/auth/link` — fold this account into the one the link names
-
-Request `{ "token": "<the secret from an emailed URL>" }`, sent **while holding a session**.
-
-| Result | Status | Body |
-|---|---|---|
-| Linked | `200` | `{ "user": {…}, "session": "<secret>", "linked": true }` + `Set-Cookie` |
-| Already the same account | `200` | `{ "user": {…}, "linked": false }` |
-| The caller's account holds data | `409` | `{ "error": …, "code": "account-not-empty" }` |
-| Expired / used / unknown link | `410` | `{ "error": "That link has expired", "code": "expired" }` |
-| No caller | `401` | `{ "error": "sign in to link this account" }` |
-| The link's account still being erased | `503` | `{ "error": …, "code": "account-erasing" }` + `Retry-After: 1`; the link stays unspent |
-| The fold's fence release moved: it outlasted its 30 s hold, a later link of the caller's account took it over, a release of it was answered, or that account's erasure is owed | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`, the error naming which; the link stays unspent |
-| A product service gave no answer to the caller's footprint or fence, or was busy or stopping | `503` | `{ "error": "the <service> service did not answer the <footprint\|fence>: <fault>; try again in a moment", "code": "unavailable" }`, or `"the <service> service is busy or stopping and did not answer the <footprint\|fence>; try again in a moment"` for its own `503`, + `Retry-After: 1`; the link stays unspent |
-
-Whether the caller's account holds data is asked twice: before anything is written, and again in the one transaction
-that spends the link and folds the account, holding both accounts' rows, so data written in between refuses the fold
-`409` too. Only a fold that commits spends the link: a refusal, a failure and a busy answer leave it unspent. The
-caller's row is deleted on success, and its session with it — which is why a fresh one comes back in the reply. Its AI
-services answers go with the row; the device that held them gives them to the account it joined at sign-in, where that
-account is unasked ([AI services](#ai-services-get-v1meai-services-put-v1meai-servicesfeature)).
-
 Also on this surface: `PATCH /v1/me`,
 `GET /v1/sessions`, `DELETE /v1/sessions/{id}`, `DELETE /v1/sessions`, and Google's two redirects
 `GET /v1/auth/google/start` · `GET /v1/auth/google/callback`.
@@ -469,8 +444,8 @@ Four rules govern every door:
 
 1. **Continue with Apple never makes a second account by surprise.** When Apple finds no account,
    nothing is created until the person answers (the Apple ticket).
-2. **Accounts that both hold data never merge.** A door moves to another account only when the
-   account it leaves holds nothing (`AccountFootprint::anyData`).
+2. **Accounts never merge.** A door that opens one account never moves to another; its own account can
+   remove it, and then it is free.
 3. **Nothing is said about an address until the person proves it with a code.** No answer reveals
    whether an address has an account to someone who has not read that address's mail.
 4. **The email door always exists.** Every account is an email address, so Apple is added beside
@@ -550,112 +525,10 @@ Apple relay addresses follow the same ladder. Unverified addresses never find or
 A subject-only Apple identity can only open or reuse its existing binding.
 
 **A provider sign-in performed while already signed in attaches to the caller.** A free Apple door
-binds to that account; an already-owned door is unchanged. If Apple opens another account whose
-`AccountFootprint::anyData` is false, its Apple door moves to the caller and the empty account is
-deleted, with all its sessions revoked. The database locks only the two account rows, then rechecks the footprint in the deletion
-transaction. Ownership foreign keys and the non-FK writers hold account key-share locks; unrelated
-accounts can keep writing. An account with data is untouched
-and answers `409 identity-taken`. Sign-in methods retain the original `email_at_link` and relay flag.
-Google attachment refuses an identity owned by another account.
-
-### The link door
-
-The legacy `POST /v1/auth/link` endpoint consumes an emailed link while the caller holds a
-session. It is independent of the Apple-ticket question. The server resolves the token to user A
-and compares it with caller B:
-
-| Case | Outcome |
-|---|---|
-| A == B | no-op, `200` |
-| A != B and **B has no data** | every `user_identities` row of B moves to A, B is deleted, a session for A is returned |
-| A != B and B has data | `409 account-not-empty` |
-
-**Merge only while provably empty. Never write a general account merger.**
-
-`AuthService` asks a platform port and never a table:
-
-```cpp
-// platform/ports/AccountFootprint.h
-struct AccountFootprint {
-  virtual ~AccountFootprint() = default;
-  virtual bool anyData(const UserId&) = 0;
-};
-```
-
-`PgAccountFootprint` takes a list of `{table, ownerColumn}` probes over the platform's own tables and runs them as one
-`UNION ALL`, and asks every configured product service for its product; both lists are named in `main.cpp`. Identifiers
-cannot be bound as parameters, so the constructor validates each against `[a-z_][a-z0-9_]*` and throws — a malformed probe
-takes the server down at boot rather than reaching a query.
-
-**A table missing from that probe list, or a product whose service is not configured, reports an account empty that is not,
-and the link door then deletes real data.** The list is the review surface, and an empty one is refused at construction.
-
-The probes cover feedback, Windmill One entitlements, the grants its paid periods owe and MCP/OAuth credentials.
-`sessions` and `user_identities` are the doors, not an account's data; `magic_links` and
-`apple_tickets` are pending credentials without user ownership. `events` and `server_errors` are telemetry,
-excluded from emptiness.
-
-With product services configured, an account the probes find empty is asked of each of them too, roadmap first, then gym,
-then journal (roadmap-service.md §8.5), and an answer that is no `200` with a boolean `holds` fails the link, never reads
-as empty. What follows is said of one service; a link draws one order for all its fences, folds only where every service
-fenced, and otherwise owes the release of each at once, whichever of them refused or gave no answer.
-Each door that drops an account, the email link and the Apple takeover, asks it twice:
-- before it writes anything, unlocked, at `GET …/footprint`, which changes nothing, so a plain refusal fences nothing;
-- only where the platform's own probes find it empty, in the transaction that drops the account, with both accounts'
-  rows locked, at `POST …/fence` with `{"order":N}` (`ServiceFootprint::fenceUnlessHolding`), which answers as the
-  footprint does and, where the account holds nothing there, fences it: the service refuses every push, hello and
-  socket of the account until a release of that order or a later one, or the account's erasure.
-
-Ordering is the guarantee. Each link draws one fence order `N` from the platform sequence `roadmap_fence_orders`
-(positive, at most 2^53 − 1), and its fence and every attempt at its release carry that `N`; the service keeps the
-greatest order it has seen for the account and lets no fence or release below it undo a later one. So a link never
-waits for another link's release: a release still on its way lands below the later link's fence and changes nothing.
-A fence the service answers `409 fence-superseded` came with an order at or below one it keeps, so it never stood: a
-later fence or release of the account reached the service first. The link rolls back, worded from how its release moved
-(below); where nobody moved it, the service keeps an order `roadmap_fence_orders` has not reached, which went back
-(RUNNING.md, restoring a database): the link fails and the failure is reported.
-
-The fence's release (`DELETE …/fence` with the same `{"order":N}`, the owed kind `release-fence`) is owed before the
-fence is asked, in a transaction of its own (`ServiceOwing::fencesAsked`), due 30 s later (`OwedCall::kFenceHoldMs`),
-long enough that a healthy link commits first. It takes over whatever release of the account is owed, held by another
-link, waiting on a backoff or claimed by a sweep. Its order is drawn once every owing of the account's release before
-it has committed, so it is above all of theirs and no two links share one. Where the account's erasure is owed already
-nothing is owed: the link asks no fence and ends by the rows it locks. Then one of two endings:
-- **The drop commits.** Its transaction owes the account's erasure, which replaces its owed name, its plants and its
-  release, and deletes the release at the version it was owed at (`ServiceOwing::accountDropped`). Where that release
-  moved before the link held the account's row (`ServiceOwing::releaseMoved`, read before the fence is asked, so a
-  link overtaken while it waited on the row asks the service nothing), before the fence stood (it came back superseded,
-  `ServiceOwing::fenceSuperseded`) or before the drop committed, the drop rolls back and the door answers `503` with
-  nothing changed and its link unspent, worded from how the release moved, read from the account's rows:
-  - **the erasure owed** (`ErasureOwed`): the account's final close owed its erasure in place of the release, so its
-    rows go once the service erased it;
-  - **overtaken by a later link** (`OvertakenByLink`): the row owes a greater order, a later link of the account's,
-    which took it over;
-  - **the hold outlasted** (`HoldOutlasted`): the row still owes this link's order at a later version, so a sweep
-    claimed it after the 30 s hold and its call may have lifted the fence already;
-  - **a release answered** (`ReleaseAnswered`): the row is gone, or made again since by an earlier link's ending, with
-    no erasure owed, the service having answered a release at this link's order or a later link's.
-- **Anything else** — a refusal (the probes or the service holding data), a fence that gave no answer, any failure, a
-  rollback above — owes this link's release again, due at once, in a transaction of its own (`ServiceOwing::accountKept`),
-  as an upsert that makes the row again where a sweep finished it meanwhile and that leaves a row owing a greater order,
-  a later link's, as it is; `owed=now` is logged only where it wrote.
-
-Every owing of an account's release or erasure, and the removal of its release, takes the account's release lock before
-it touches the account's owed rows. So it reads what the one before it committed: no release is ever owed beside an owed
-erasure, which a release landing first would undo by reopening the fence. And none holds a row that another holds the
-lock to reach, so a fold and a later link of its account never deadlock. A link that finds the erasure owed when it owes its release answers by the rows it locks: `401` "sign in to link
-this account" where an earlier link folded its account, `409` `identity-taken` where an earlier takeover moved the
-Apple ID, and `503` "… is being erased" while a final close's erasure is owed. An erasure the service answers before
-the link holds those rows leaves none, so the link answers `401` and the takeover `409` then too. Were the row to
-outlast that answer, the link still answers `503` "… is being erased": it holds no release to drop the account in place
-of, and its retry owes one.
-
-A footprint or fence that gave no answer at all (a timeout, no connection) answers `503 unavailable` worded from the
-door and the fault, with Retry-After 1 s, and is no unexpected failure; any other answer that is no footprint fails the
-link as an internal error and is reported.
-
-A link that deletes the account owes each service its erasure and the revocation of every credential it held, in the
-deleting transaction. With no product service configured, nothing is asked and nothing is owed.
+binds to that account; one the account already holds is unchanged. One that opens another account,
+empty or not, answers `409 identity-taken` and changes nothing: whoever wants it here signs in to
+that account first and removes the door, or closes the account. Sign-in methods retain the original
+`email_at_link` and relay flag.
 
 Apple POST doors and verify-code with an Apple ticket require the `application/json` media-type essence. Requests
 carrying cookies must supply an Origin from the same allowlist used for credentialed CORS;
@@ -689,8 +562,7 @@ its session secret; an insert failure rolls back the binding and revival.
   forward, and heals the user agent of, the one session it is served through; a request whose
   credentials fail writes no session. A session keeps no address a request came from.
 - The Android app signs in by code: mint with `door: "app"`, post the typed digits to
-  `/v1/auth/verify-code`, capture the session from `Set-Cookie`. A pasted magic link still works through `/v1/auth/verify`
-  (sign-in) or `/v1/auth/link` (the merge above).
+  `/v1/auth/verify-code`, capture the session from `Set-Cookie`. A pasted magic link still works through `/v1/auth/verify`.
 - The iOS client uses the same `door: "app"` mint, adds `sessionTransport: "bearer"` to
   `/v1/auth/verify-code` or `/v1/auth/verify`, and captures `session` from the response body.
 - App Store guideline 5.1.1(v) requires in-app account deletion wherever Sign in with Apple ships;
@@ -743,8 +615,8 @@ its session secret; an insert failure rolls back the binding and revival.
 | `WINDMILL_COOKIE_RETIRED_DOMAINS` | Every `Domain` the deployment set the session cookie in before the current one, comma-separated. Add the old one here whenever `WINDMILL_COOKIE_DOMAIN` changes | compose: `${WINDMILL_COOKIE_RETIRED_DOMAINS:-}`, from the GitHub variable of the same name; empty |
 | `WINDMILL_ALLOWED_ORIGINS` | Extra credentialed-CORS origins beside the app's own, comma-separated | — |
 | `ROADMAP_PLATFORM_SECRET` · `GYM_PLATFORM_SECRET` · `JOURNAL_PLATFORM_SECRET` | The bearer each product service presents to the internal listener's doors ([RUNNING.md](RUNNING.md) §4); any one set opens that listener, and each opens its own service's doors alone. No whitespace or control characters, and no two of these and the three below equal; no minimum length, so generate each as `openssl rand -hex 32` | — (listener off) |
-| `GYM_INTERNAL_URL` · `GYM_INTERNAL_SECRET`, `JOURNAL_INTERNAL_URL` · `JOURNAL_INTERNAL_SECRET` | The same as roadmap's two below, for gym's and journal's services, under the same rules: names, renames, erasures, revocations and fences are asked of and owed to each, and journal is owed each answer about Echoes too. Production sets each with its service | — (nothing owed to them) |
-| `ROADMAP_INTERNAL_URL` · `ROADMAP_INTERNAL_SECRET` | The roadmap service's internal listener, an http(s) origin, and the bearer its doors take ([RUNNING.md](RUNNING.md) §4, the calls owed to it). Both set, every session, key and grant that ends is marked and its revocation owed to the service, an account's name, rename and final erasure are owed to it, so is the plant of a fork a sign-in followed, a sign-up's fork is described by it, and a link asks it for the account's footprint. Production sets them to the service on `internal-doors`. One without the other, a URL that is no origin, or a secret with whitespace or a control character refuses to start | — (nothing owed; credentials go at once) |
+| `GYM_INTERNAL_URL` · `GYM_INTERNAL_SECRET`, `JOURNAL_INTERNAL_URL` · `JOURNAL_INTERNAL_SECRET` | The same as roadmap's two below, for gym's and journal's services, under the same rules: names, renames, erasures and revocations are owed to each, and journal is owed each answer about Echoes too. Production sets each with its service | — (nothing owed to them) |
+| `ROADMAP_INTERNAL_URL` · `ROADMAP_INTERNAL_SECRET` | The roadmap service's internal listener, an http(s) origin, and the bearer its doors take ([RUNNING.md](RUNNING.md) §4, the calls owed to it). Both set, every session, key and grant that ends is marked and its revocation owed to the service, an account's name, rename and final erasure are owed to it, so is the plant of a fork a sign-in followed, and a sign-up's fork is described by it. Production sets them to the service on `internal-doors`. One without the other, a URL that is no origin, or a secret with whitespace or a control character refuses to start | — (nothing owed; credentials go at once) |
 | `WINDMILL_INTERNAL_ADDRESS` | Where the internal listener listens: a host and a port, an IPv6 host in brackets, never `PORT`'s. The host is resolved once at start, the first IPv4 address taken; production sets `server-internal:8081`, the server's alias on `internal-doors`. Set without any service's secret, malformed or unresolvable, it refuses to start | `127.0.0.1:8081` |
 | `WINDMILL_REVIEWER_EMAIL` · `WINDMILL_REVIEWER_CODE` | The address a store's reviewer signs in with and the six digits that always open it ([The reviewer's account](#the-reviewers-account)). One alone, a malformed one or an owner's address refuses to start | — (no such account) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google sign-in; unset → the routes bounce to the app | — |

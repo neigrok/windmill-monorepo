@@ -23,7 +23,7 @@ namespace {
 struct ClosureDatabase {
   std::shared_ptr<PgOAuthRepository> oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
   std::shared_ptr<PgMcpKeyRepository> keys = std::make_shared<PgMcpKeyRepository>(pgTestPool());
-  PgAuthRepository auth{pgTestPool(), nullptr, {}, oauth, keys};
+  PgAuthRepository auth{pgTestPool(), {}, oauth, keys};
   UserId account{"a1100000-0000-4000-8000-000000000001"};
   UserId other{"a1100000-0000-4000-8000-000000000002"};
   UnixMs now = 1700000000000;
@@ -119,7 +119,7 @@ TEST(pg_account_closure_is_atomic_and_a_new_repository_recovers_the_same_result)
   CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 1}));
   CHECK_EQ(h.auth.findUserById(h.account)->closesAt, std::optional<UnixMs>{h.expected().closesAt});
   CHECK(h.auth.findSession("closure-other").has_value());
-  PgAuthRepository restarted{pgTestPool(), nullptr, {}, h.oauth, h.keys};
+  PgAuthRepository restarted{pgTestPool(), {}, h.oauth, h.keys};
   CHECK_EQ(restarted.closureReceipt(h.account, h.operation, h.now + 10000), h.expected());
   const auto retry = h.close(restarted, h.operation, "closure-session", h.now + 10000);
   CHECK_EQ(retry.receipt, h.expected());
@@ -397,8 +397,7 @@ struct AccountDoors {
   ClosureDatabase::At clock{h.now};
   OpenSslTokenGenerator tokens;
   fake::FakeEmail email;
-  fake::FakeAccountFootprint footprint;
-  AuthService auth{h.auth, email, tokens, clock, footprint, "https://windmill.example.com"};
+  AuthService auth{h.auth, email, tokens, clock, "https://windmill.example.com"};
   McpKeyService keys{*h.keys, tokens, clock, fake::mcpResource()};
 
   // A person signing in by the link their mail carries; within the grace it brings a closed account back.

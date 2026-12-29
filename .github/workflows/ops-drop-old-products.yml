@@ -1,0 +1,59 @@
+# By hand only, from main: drops the old products' tables from the backend's database, behind the backup named
+# (backend/deploy/README.md, "Drop the old products' tables"). It prints no row: the repository's logs are public.
+name: Ops · drop old products
+
+on:
+  workflow_dispatch:
+    inputs:
+      stamp:
+        description: The stamp of the backup that keeps the tables, as Production backup printed it after products-
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
+
+jobs:
+  drop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Refuse from anything but main
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "Refusing: the run drops production tables, so it runs from main alone." >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            .github
+            backend/db
+          persist-credentials: false
+
+      - name: Drop the tables behind the backup
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+          STAMP: ${{ inputs.stamp }}
+        run: |
+          set -euo pipefail
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$key"
+          chmod 600 "$key"
+          on_host() {
+            ssh -i "$key" -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" "$@"
+          }
+
+          on_host 'cat > windmill/drop_old_products.sql' < backend/db/drop_old_products.sql
+          # The arguments travel inside the script: only bash reads what bash quoted, whatever the login shell is.
+          { printf 'set -- %q windmill\n' "$STAMP"; cat .github/ops/drop-old-products.sh; } | on_host 'bash -s'
+          on_host 'rm -f windmill/drop_old_products.sql'

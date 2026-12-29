@@ -163,8 +163,8 @@ error enum of its own with a `From` into it.
   a place: the gateway has 819 calls at most. And it reads 16 KiB of a head (`Listener::INTERNAL_HEAD`), since
   those who ask send short ones, so each weighs less than a public one. A request has a minute for its answer whoever
   sends it, and a stop its 5 s. Every other door, the product's own among them, and every path no door
-  has, stands behind `InternalSecret`, which answers `401` before a door reads the request: an account put, erased, its
-  footprint, its fence and the fence's release, and a credential revoked, one file per route under `routes/`.
+  has, stands behind `InternalSecret`, which answers `401` before a door reads the request: an account put or erased, and
+  a credential revoked, one file per route under `routes/`.
   `InternalDoor` names a door and logs its answer once; every failure answers `{code, error}`, whose sentence never says
   what failed. A door takes its body as `Result<Bytes, BytesRejection>`, so one
   past `InternalDoor::BODY_BYTES` (2 MiB) is answered and logged as the rest are.

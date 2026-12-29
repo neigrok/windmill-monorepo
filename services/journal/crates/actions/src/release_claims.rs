@@ -40,8 +40,7 @@ where
             let write = self.store.write(&account, &epoch).await;
             match commit_batch(&self.tables, write, &batch).await {
                 // A page saved since is claimed no more, and one of an erased account is nobody's to give back.
-                Ok(())
-                | Err(CommitFailure::Moved(_) | CommitFailure::Fenced | CommitFailure::Erased) => {}
+                Ok(()) | Err(CommitFailure::Moved(_) | CommitFailure::Erased) => {}
                 Err(CommitFailure::Store(fault)) => return Err(fault.into()),
             }
         }

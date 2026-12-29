@@ -51,7 +51,7 @@ where
             match commit_batch(&self.tables, write, &claim.begin()).await {
                 Ok(()) => return Ok(Some(claim)),
                 // The page was saved or its account erased meanwhile, and the line is looked at again.
-                Err(CommitFailure::Moved(_) | CommitFailure::Fenced | CommitFailure::Erased) => {}
+                Err(CommitFailure::Moved(_) | CommitFailure::Erased) => {}
                 Err(CommitFailure::Store(fault)) => return Err(fault.into()),
             }
         }

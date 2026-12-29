@@ -71,7 +71,7 @@ StoredToken consent(const UserId& user, UnixMs now, const std::string& scope = "
 TEST(pg_oauth_code_exchanges_only_while_the_session_it_was_issued_through_is_live) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   const auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
-  PgAuthRepository auth{pgTestPool(), nullptr, {}, oauth};
+  PgAuthRepository auth{pgTestPool(), {}, oauth};
   const UserId account{"a3300000-0000-4000-8000-000000000001"};
   const UnixMs now = 1700000000000;
   const auto rows = [](const std::string& sql, const std::string& account) {
@@ -125,7 +125,7 @@ TEST(pg_oauth_a_refresh_racing_a_grant_revocation_leaves_no_pair_that_serves) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   fresh();
   auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
-  PgAuthRepository repo{pgTestPool(), nullptr, {}, oauth};
+  PgAuthRepository repo{pgTestPool(), {}, oauth};
   const UnixMs now = wallMs();
   const User ada = repo.createUser(Email{"pg-oauth-consent-ada@example.com"}, "Ada");
   const User bo = repo.createUser(Email{"pg-oauth-consent-bo@example.com"}, "Bo");
@@ -155,7 +155,7 @@ TEST(pg_oauth_a_refresh_and_an_account_close_on_one_account_never_deadlock) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   fresh();
   auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
-  PgAuthRepository repo{pgTestPool(), nullptr, {}, oauth};
+  PgAuthRepository repo{pgTestPool(), {}, oauth};
   const UnixMs now = wallMs();
   const User ada = repo.createUser(Email{"pg-oauth-consent-ada@example.com"}, "Ada");
   const User bo = repo.createUser(Email{"pg-oauth-consent-bo@example.com"}, "Bo");
@@ -198,7 +198,7 @@ TEST(pg_oauth_a_refresh_by_any_client_but_the_tokens_own_changes_no_row) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   fresh();
   auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
-  PgAuthRepository repo{pgTestPool(), nullptr, {}, oauth};
+  PgAuthRepository repo{pgTestPool(), {}, oauth};
   const UnixMs now = wallMs();
   const User ada = repo.createUser(Email{"pg-oauth-consent-ada@example.com"}, "Ada");
   REQUIRE(oauth->insertToken("pg-oauth-consent-access-1", "pg-oauth-consent-refresh-1", consent(ada.id, now),
@@ -232,7 +232,7 @@ TEST(pg_oauth_a_listed_grant_holds_each_resource_its_unspent_tokens_are_bound_to
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   fresh();
   auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
-  PgAuthRepository repo{pgTestPool(), nullptr, {}, oauth};
+  PgAuthRepository repo{pgTestPool(), {}, oauth};
   const UnixMs now = wallMs();
   const User ada = repo.createUser(Email{"pg-oauth-consent-ada@example.com"}, "Ada");
   const User bo = repo.createUser(Email{"pg-oauth-consent-bo@example.com"}, "Bo");
@@ -270,7 +270,7 @@ TEST(pg_oauth_a_token_is_read_with_its_grants_scope_and_refreshed_with_the_scope
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   fresh();
   auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
-  PgAuthRepository repo{pgTestPool(), nullptr, {}, oauth};
+  PgAuthRepository repo{pgTestPool(), {}, oauth};
   const UnixMs now = wallMs();
   const User ada = repo.createUser(Email{"pg-oauth-consent-ada@example.com"}, "Ada");
   REQUIRE(oauth->insertToken("pg-oauth-consent-access-1", "pg-oauth-consent-refresh-1",

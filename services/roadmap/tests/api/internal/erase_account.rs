@@ -139,7 +139,6 @@ async fn an_account_erased_twice_has_its_sockets_closed_and_leaves_no_row_of_it(
             ("roadmap.forks", vec!["t_0000000000000002"]),
             ("roadmap.listings", vec!["t_0000000000000002", "t_0000000000000003"]),
             ("roadmap.refreshes", vec!["t_0000000000000002", "t_0000000000000003"]),
-            ("sync.account_fences", vec![]),
             ("sync.accounts", vec!["u-jane-doe"]),
             ("sync.erased_accounts", vec![mark.as_str()]),
             ("sync.replicas", vec!["rp_00000000000000000000000000000002", "rp_00000000000000000000000000000003"]),
@@ -276,10 +275,13 @@ async fn erasures_hold_their_places_to_their_end_without_their_callers_so_one_pa
             }
             Err(_elapsed) => None,
         };
-        let footprint = served.internal(Method::GET, "/internal/accounts/u-john-doe/footprint").send();
-        let footprint = tokio::time::timeout(Duration::from_secs(5), footprint).await;
-        let answered_meanwhile: Option<Value> = match footprint {
-            Ok(answered) => Some(answered.unwrap().json().await.unwrap()),
+        let hello = reqwest::Client::new()
+            .get(served.public_url("/roadmap/v1/sync/hello"))
+            .header("sync-schema", "17")
+            .send();
+        let hello = tokio::time::timeout(Duration::from_secs(5), hello).await;
+        let answered_meanwhile = match hello {
+            Ok(answered) => Some(answered.unwrap().status().as_u16()),
             Err(_elapsed) => None,
         };
         gate.commit().await.unwrap();
@@ -287,14 +289,6 @@ async fn erasures_hold_their_places_to_their_end_without_their_callers_so_one_pa
         let second = second.await.unwrap().unwrap().status().as_u16();
         let janes_again = served.internal(Method::DELETE, "/internal/accounts/u-jane-doe").send().await.unwrap();
         let janes_again = janes_again.status().as_u16();
-        let erased: Value = served
-            .internal(Method::GET, "/internal/accounts/u-john-doe/footprint")
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
         let marks: i64 =
             sqlx::query_scalar("select count(*) from sync.erased_accounts").fetch_one(&mut tool).await.unwrap();
         served.stop().await.unwrap();
@@ -307,9 +301,8 @@ async fn erasures_hold_their_places_to_their_end_without_their_callers_so_one_pa
                 json!({"code": "busy", "error": "the roadmap service is busy for now: send the request again after a backoff"})
             ))
         );
-        assert_eq!(answered_meanwhile, Some(json!({"holds": false})));
+        assert_eq!(answered_meanwhile, Some(200));
         assert_eq!([second, janes_again], [204, 204]);
-        assert_eq!(erased, json!({"holds": false}));
         assert_eq!(marks, 2);
     })
     .await;

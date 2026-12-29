@@ -94,7 +94,7 @@ where
                     });
                 }
                 Err(CommitFailure::Moved(_)) => {}
-                Err(CommitFailure::Fenced | CommitFailure::Erased) => return Err(Stop::Lost),
+                Err(CommitFailure::Erased) => return Err(Stop::Lost),
                 Err(CommitFailure::Store(fault)) => return Err(fault.into()),
             }
         }

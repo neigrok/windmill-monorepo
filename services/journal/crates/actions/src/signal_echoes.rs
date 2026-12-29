@@ -57,7 +57,6 @@ where
             Err(CommitFailure::Moved(moved)) => {
                 unreachable!("a reaction saves no versioned row: {moved}")
             }
-            Err(CommitFailure::Fenced) => Err(ActionFailure::Fenced),
             Err(CommitFailure::Store(fault)) => Err(fault.into()),
         }
     }

@@ -370,7 +370,7 @@ impl Race {
 }
 
 // The tables of `sync` and of the probe that hold the text, its bytes or its SHA-256, in any column.
-pub(crate) async fn naming(pool: &PgPool, text: &str) -> Vec<String> {
+async fn naming(pool: &PgPool, text: &str) -> Vec<String> {
     let tables = "select c.oid::regclass::text from pg_class c
          where c.relkind = 'r' and c.relnamespace in ('sync'::regnamespace, 'probe'::regnamespace)
          order by 1";
