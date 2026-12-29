@@ -13,6 +13,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import works.windmill.core.AsideDeed as StoredDeed
+import works.windmill.core.AsideReason as StoredReason
 import works.windmill.core.Awaits as StoredAwaits
 import works.windmill.core.AskedRoadmap
 import works.windmill.core.LeadsBack
@@ -468,5 +470,13 @@ class RoadmapKeeperTest {
         val id = keeper.plant("Original roadmap", "")
         assertEquals(listOf(id to false), keeper.roadmaps.listed.map { it.id to it.isOnItsWay })
         assertNull(keeper.roadmaps.awaits)
+    }
+
+    @Test
+    fun `what the library says of a change set aside is shown under the same name`() {
+        fun name(stored: Enum<*>) = stored.name.split('_').joinToString("") { it.lowercase().replaceFirstChar(Char::uppercase) }
+
+        assertEquals(StoredReason.entries.map(::name), StoredReason.entries.map { shownReason(it).name })
+        assertEquals(StoredDeed.entries.map(::name), StoredDeed.entries.map { shownDeed(it).name })
     }
 }

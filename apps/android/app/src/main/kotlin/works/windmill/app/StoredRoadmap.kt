@@ -476,7 +476,7 @@ private fun storedQuery(query: BoardQuery) = StoredQuery(
 private fun shownAside(held: StoredAside) =
     AsideGroup(held.roadmap, shownReason(held.reason), held.changes.map { AsideChange(it.id, it.title, shownDeed(it.deed), it.words) })
 
-private fun shownReason(reason: StoredReason) = when (reason) {
+internal fun shownReason(reason: StoredReason) = when (reason) {
     StoredReason.ROADMAP_DELETED -> AsideReason.RoadmapDeleted
     StoredReason.ROADMAP_FULL -> AsideReason.RoadmapFull
     StoredReason.ACCESS_ENDED -> AsideReason.AccessEnded
@@ -484,7 +484,7 @@ private fun shownReason(reason: StoredReason) = when (reason) {
     StoredReason.STEP_DELETED -> AsideReason.StepDeleted
 }
 
-private fun shownDeed(deed: StoredDeed) = when (deed) {
+internal fun shownDeed(deed: StoredDeed) = when (deed) {
     StoredDeed.NEW_STEP -> AsideDeed.NewStep
     StoredDeed.STEP_EDITED -> AsideDeed.StepEdited
     StoredDeed.NEW_KIND -> AsideDeed.NewKind

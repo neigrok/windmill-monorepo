@@ -398,6 +398,48 @@ class RoadmapRoomTest {
     }
 
     @Test
+    fun `every reason and every kind of change that is set aside has its words`() {
+        val reasons = mapOf(
+            AsideReason.RoadmapDeleted to "The roadmap was deleted elsewhere.",
+            AsideReason.RoadmapFull to "The roadmap reached its limit.",
+            AsideReason.AccessEnded to "Editing access ended.",
+            AsideReason.NoteTooLong to "The combined note is too long.",
+            AsideReason.StepDeleted to "The step was deleted elsewhere.",
+        )
+        val deeds = mapOf(
+            AsideDeed.NewStep to "New step",
+            AsideDeed.StepEdited to "Step edited",
+            AsideDeed.NewKind to "New kind",
+            AsideDeed.KindEdited to "Kind edited",
+            AsideDeed.RoadmapRenamed to "Roadmap renamed",
+            AsideDeed.GuideEdited to "Guide edited",
+            AsideDeed.NewSubtask to "New subtask",
+            AsideDeed.SubtaskEdited to "Subtask edited",
+            AsideDeed.NewLink to "New link",
+            AsideDeed.LinkEdited to "Link edited",
+            AsideDeed.NoteEdited to "Note edited",
+        )
+        assertEquals(AsideReason.entries.toSet() to AsideDeed.entries.toSet(), reasons.keys to deeds.keys)
+        val change = AsideChange("1", "Big task", AsideDeed.StepEdited, "Big task")
+        store = RoadmapFake(emptyList(), setAside = listOf(AsideGroup("Lost roadmap", AsideReason.RoadmapDeleted, listOf(change))))
+
+        inRoom {
+            tap("1 set aside")
+
+            for ((reason, words) in reasons) {
+                store.setAside(listOf(AsideGroup("Lost roadmap", reason, listOf(change))))
+                waitForIdle()
+                onNodeWithText(words).assertIsDisplayed()
+            }
+            for ((deed, words) in deeds) {
+                store.setAside(listOf(AsideGroup("Lost roadmap", AsideReason.RoadmapDeleted, listOf(change.copy(deed = deed)))))
+                waitForIdle()
+                onNodeWithText(words).assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
     fun `what was set aside is reached where no roadmap is left, and the page closes once it is discarded`() {
         val change = AsideChange("1", "Big task", AsideDeed.StepEdited, "Big task")
         store = RoadmapFake(emptyList(), setAside = listOf(AsideGroup("Lost roadmap", AsideReason.RoadmapDeleted, listOf(change))))

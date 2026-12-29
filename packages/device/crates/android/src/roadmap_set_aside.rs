@@ -123,3 +123,41 @@ impl From<Deed> for AsideDeed {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_reason_and_each_deed_keeps_its_name() {
+        let reasons = [
+            Reason::RoadmapDeleted,
+            Reason::RoadmapFull,
+            Reason::AccessEnded,
+            Reason::NoteTooLong,
+            Reason::StepDeleted,
+        ];
+        assert_eq!(
+            reasons.map(|reason| format!("{:?}", AsideReason::from(reason))),
+            reasons.map(|reason| format!("{reason:?}"))
+        );
+
+        let deeds = [
+            Deed::NewStep,
+            Deed::StepEdited,
+            Deed::NewKind,
+            Deed::KindEdited,
+            Deed::RoadmapRenamed,
+            Deed::GuideEdited,
+            Deed::NewSubtask,
+            Deed::SubtaskEdited,
+            Deed::NewLink,
+            Deed::LinkEdited,
+            Deed::NoteEdited,
+        ];
+        assert_eq!(
+            deeds.map(|deed| format!("{:?}", AsideDeed::from(deed))),
+            deeds.map(|deed| format!("{deed:?}"))
+        );
+    }
+}
