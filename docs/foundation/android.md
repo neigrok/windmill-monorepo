@@ -801,15 +801,24 @@ of §11.3, on the release build.
 The library is built small, and what a person waits for over 5,000 steps is built fast: `product_roadmap` and
 `sync_core`, each named in `packages/device/Cargo.toml` with the figure it holds. The binding only hands over what the
 others made, and is built smallest. `device_roadmap` was built fast until 2026-12-29. Small, it takes 0.23 MB less, and
-the Boards, the Graphs and a pasted plan of 5,000 steps take 1.01 of the instructions they took; the Board asked for
-again takes 0.02 ms more on an M-series Mac. The slow phone has to confirm two figures first: the Board after a mark,
-and the Graph as it is first seated.
+the programs that measure the Board, the Graph and the calls over 5,000 steps take at most 1.01 of the instructions they
+took; the Board asked for again takes 0.02 ms more on an M-series Mac. The slow phone has to confirm two figures first:
+the Board after a mark, and the Graph as it is first seated.
+
+On 2026-12-29 the library is 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants.
+Of the code SQLite is 0.7 MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so
+much:
+
+- a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store, beside what it
+  decides;
+- a type that is sorted, or collected into an ordered map or set, 4.4 KB, and mostly between 3.5 and 7: the standard
+  library writes its sort out for each type, and for a map once more for each kind of iterator it is collected from;
+- a record of a product 6 to 31 KB in the seven that were counted, most of it the sorts it is put through.
 
 Where the library passes its budget again, there is a reserve, at a price. On 2026-12-28 all of it at `z`, but for the
 two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
 processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The
-binding is a part of it that is spent. The sorts look larger than they are to be had: some 0.7 MB, but one copy for each
-of 121 types that is sorted or collected into an ordered map, and only 0.1 MB of it a second copy.
+binding is a part of it that is spent.
 
 SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
 push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
