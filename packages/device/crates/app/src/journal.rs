@@ -196,6 +196,7 @@ mod tests {
         let typed = TypedPage::new(day, "Big task", "");
         let room = other.room();
         let file = DataPlace::new(&phone.root, &phone.root).store("journal");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
 
         let shut = phone.device.save_page(&room, typed);
