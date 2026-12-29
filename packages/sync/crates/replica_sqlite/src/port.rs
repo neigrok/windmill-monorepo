@@ -531,6 +531,72 @@ mod tests {
         assert_eq!((met.len(), held.len()), (2000, 1));
     }
 
+    // The file holds two cards and a body of many pages, from the build before SQLite lost its JSON, its dates and three parts more.
+    #[test]
+    fn a_store_that_an_earlier_sqlite_wrote_is_read_and_written_on() {
+        let folder = ScratchFolder::new("earlier_sqlite").unwrap();
+        let path = folder.new_store();
+        fs::write(&path, include_bytes!("../tests/fixtures/earlier_sqlite.db")).unwrap();
+        let registry = load_probe_registry().unwrap();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let row_set = RowSet::new(handle, ScopeRef::new("self/probe").unwrap(), 0);
+        let in_order = KeySet::list(
+            Table::ConfirmedRow,
+            SearchKey::list(&row_set, "card", "ord"),
+            None,
+        );
+        let card = |id: &str, title: &str, place: &str| {
+            let card = format!(
+                r#"{{"t":"card","id":"{id}","seq":1,"rc":1000,"ru":1000,"born":"1000:0:r_aaaaaaaaaaaa",
+                    "life":["alive","1000:0:r_aaaaaaaaaaaa"],
+                    "f":{{"title":["{title}","1000:0:r_aaaaaaaaaaaa"],"ord":["{place}","1000:0:r_aaaaaaaaaaaa"]}}}}"#
+            );
+            let card = Json::parse(card.as_bytes()).unwrap();
+            ConfirmedRow::new(row_set.clone(), &registry, &card).unwrap().stored().remove(0)
+        };
+        let photo = "photo ".repeat(2_000);
+        let held = [
+            card("card0001", "First card", "a0"),
+            card("card0002", &photo, "a1"),
+            card("card0003", "Third card", "a2"),
+        ];
+        let bodies = |port: &StorePort<'_>| {
+            let answered = port.load_all(&[Selection::new(in_order.clone())]).unwrap().remove(0);
+            answered.bodies().to_vec()
+        };
+
+        let mut writer = StoreFile::new(&path).open_writer().unwrap();
+        let port = StorePort::new(writer.transaction().unwrap());
+        assert_eq!(
+            bodies(&port),
+            held.each_ref().map(|card| card.body().clone())
+        );
+
+        let changed = card("card0001", "Changed card", "a3");
+        let added = card("card0004", "Added card", "a1V");
+        let photo_key = held[1].body().key().clone();
+        port.apply(&[
+            StoreWrite::Put(changed.clone()),
+            StoreWrite::Put(added.clone()),
+            StoreWrite::Delete(KeySet::keys([photo_key].into())),
+        ])
+        .unwrap();
+        port.commit().unwrap();
+        drop(writer);
+
+        let mut writer = StoreFile::new(&path).open_writer().unwrap();
+        let port = StorePort::new(writer.transaction().unwrap());
+        let left = [&added, &held[2], &changed].map(|card| card.body().clone());
+        assert_eq!(bodies(&port), left);
+        drop(port);
+        drop(writer);
+
+        let whole = Connection::open(&path).unwrap();
+        let whole: String =
+            whole.query_row("PRAGMA integrity_check", [], |row| row.get(0)).unwrap();
+        assert_eq!(whole, "ok");
+    }
+
     // The proof that a body is not read is one that cannot be: each page a photo spills into points past the file's end.
     #[test]
     fn no_neighbour_of_a_photo_is_found_by_reading_the_photo() {

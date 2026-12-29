@@ -278,8 +278,8 @@ readers, and says what changed.
   the next, 3.28 to 3.50 across the versions this app runs on [S4], and one of ours is the same in a test on the Mac.
   Its flags stand once, in `sqlite.toml` beside the crate, which the cargo configuration of `packages/sync` and of
   `packages/device` includes, and a build without them stops: so the SQLite the tests run over is the one that ships.
-  They leave out what no store here asks for, full-text search and its like. On a phone's processor it then adds
-  1.3 MB to a library, and 1.9 MB as it comes.
+  They leave out what no store here asks for: full-text search, JSON, dates and their like. On a phone's processor it
+  added 1.3 MB to a library built fast, and 1.9 MB as it comes; §11.5 has what it takes now.
 - **Settings of every connection:** a write-ahead log, `synchronous=FULL`, foreign keys on, a busy timeout, what
   SQLite sorts kept in memory (`temp_store`), so that no text of a person's goes to a file of its own making, what it
   deletes written over (`secure_delete`), and the log cut back to 4 MiB once a large body has swelled it. Each is
@@ -873,6 +873,17 @@ Three more ways were looked into on 2026-12-29 and left:
 SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
 push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
 worst by the fewest cycles of a run.
+
+Since 2026-12-29 it is also built without what no store asks for: its JSON (45 KB), its dates (15 KB), a cache shared
+between connections (10 KB), databases handed over as bytes (6 KB) and its outdated calls (2 KB), as SQLite compiled
+alone for a phone tells it. Two more reserves lie there:
+
+- **Its virtual tables, 71 KB** by the same measure. A store reads its settings through them (`pragma_…`) as it opens,
+  which plain `PRAGMA` calls can do, and a test finds a photo's pages by `dbstat`, which it would have to find in the
+  file itself. SQLite warns that not every part can be left out of the source it hands out ready-made, since its parser
+  is made beforehand. So this is trusted once the whole corpus and the tests of the killed process and the failing disk
+  have run over it.
+- **SQLite at `z`, about 106 KB** of the whole library. What it costs in speed is not measured.
 
 The budget was 7 MB until step 18, whose driver brings the whole of the sync client into the app:
 
