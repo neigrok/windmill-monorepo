@@ -116,6 +116,7 @@ while IFS= read -r processor; do
 
   "$llvm/llvm-nm" --dynamic --defined-only "$library" >"$opened/exported"
   expect_probe "the library for $processor exports the probe's calls" grep -q probe "$opened/exported"
+  expect_probe "the library for $processor holds the probe's Coach" grep -aqF 'probe.coach' "$library"
   while IFS= read -r file; do
     if ! first_case="$(grep -m1 -oE '"(name|why|url)": ?"[^"]+"' "$cases/$file")"; then
       fail "$file holds no name, reason or address of a case to look for, so nothing is known of it"
@@ -137,6 +138,7 @@ while IFS= read -r processor; do
 done < <(tr ',' '\n' <<<"$processors")
 
 expect_probe "the app holds the probe's page" grep -aq 'works/windmill/app/probe/ProbeActivity' "$opened"/app/*.dex
+expect_probe "the app may speak without TLS" grep -aqF 'only this machine is spoken to without TLS' "$opened"/app/*.dex
 expect_probe "the app holds the gallery" grep -aq 'works/windmill/gallery/GalleryActivity' "$opened"/app/*.dex
 
 asked="$("$build_tools/aapt2" dump permissions "$apk" | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | sort)"
@@ -170,6 +172,7 @@ done
 
 "$build_tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk" >"$opened/manifest"
 grep -q 'android:targetSdkVersion' "$opened/manifest" || fail "the app's manifest could not be read"
+expect_probe "the manifest starts the app with the probe's Coach in it" grep -q 'probe\.ProbeApplication' "$opened/manifest"
 expect_probe "the manifest names network rules of its own" grep -q 'android:networkSecurityConfig' "$opened/manifest"
 if grep -q 'android:usesCleartextTraffic' "$opened/manifest"; then
   fail "the manifest rules on traffic without encryption itself, where Android's own answer is no"

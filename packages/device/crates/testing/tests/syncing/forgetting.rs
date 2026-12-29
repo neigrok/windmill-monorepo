@@ -31,6 +31,18 @@ pub fn tear(folder: &Folder, product: &str, table: Table) {
     assert!(torn > 0, "the store keeps no {}", table.name());
 }
 
+// What the store keeps of a table, each body under its place.
+pub fn bodies(store: &Connection, table: Table) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let kept = "SELECT place, value FROM body WHERE place >= ?1 AND place < ?2 ORDER BY place";
+    let number = table.number();
+
+    let mut kept = store.prepare(kept).unwrap();
+    let kept = kept.query_map(([number], [number + 1]), |row| {
+        Ok((row.get(0)?, row.get(1)?))
+    });
+    kept.unwrap().collect::<Result<_, _>>().unwrap()
+}
+
 // It holds a year of pages that it pulled, and one that it could not send.
 fn phone_with_unsent_page(folder: &Folder, service: &Rc<dyn Service>) -> Phone {
     let mut phone = folder.phone(service);

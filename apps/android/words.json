@@ -1814,5 +1814,131 @@
       "pt-BR": "A rotina ainda não está neste dispositivo",
       "ru": "Этого комплекса пока нет на устройстве"
     }
+  },
+  {
+    "android": "Continue with Google",
+    "iphone": "Continue with Apple",
+    "why": "The iPhone has no door with Google.",
+    "words": {
+      "bn": "Google দিয়ে চালিয়ে যান",
+      "de": "Weiter mit Google",
+      "es": "Continuar con Google",
+      "fr": "Continuer avec Google",
+      "id": "Lanjutkan dengan Google",
+      "pt-BR": "Continuar com o Google",
+      "ru": "Продолжить с Google"
+    }
+  },
+  {
+    "android": "Google account already in use",
+    "iphone": "Apple ID already in use",
+    "why": "The iPhone has no door with Google.",
+    "words": {
+      "bn": "Google অ্যাকাউন্ট আগে থেকেই ব্যবহৃত",
+      "de": "Google-Konto wird bereits verwendet",
+      "es": "La cuenta de Google ya está en uso",
+      "fr": "Compte Google déjà utilisé",
+      "id": "Akun Google sudah dipakai",
+      "pt-BR": "Conta do Google já em uso",
+      "ru": "Аккаунт Google уже используется"
+    }
+  },
+  {
+    "android": "It opens another Windmill account with its own data. Windmill doesn’t merge accounts. Remove Google there first.",
+    "iphone": "It opens another Windmill account with its own data. Windmill doesn't merge accounts. Remove Apple there first.",
+    "why": "The iPhone has no door with Google.",
+    "words": {
+      "bn": "এটি অন্য একটি Windmill অ্যাকাউন্ট খোলে, যার নিজস্ব ডেটা আছে। Windmill অ্যাকাউন্ট একসঙ্গে মেশায় না। আগে সেখান থেকে Google সরান।",
+      "de": "Damit öffnet sich ein anderes Windmill-Konto mit eigenen Daten. Windmill führt keine Konten zusammen. Entferne Google zuerst dort.",
+      "es": "Abre otra cuenta de Windmill con sus propios datos. Windmill no fusiona cuentas. Primero quita Google de esa cuenta.",
+      "fr": "Ce compte Google ouvre un autre compte Windmill, avec ses propres données. Windmill ne fusionne pas les comptes. Retire d’abord Google de cet autre compte.",
+      "id": "Google sudah dipakai untuk masuk ke akun Windmill lain yang punya datanya sendiri. Windmill tidak menggabungkan akun. Hapus Google dari akun itu dulu.",
+      "pt-BR": "Ela abre outra conta Windmill, com dados próprios. O Windmill não junta contas. Remova o Google de lá primeiro.",
+      "ru": "Этот аккаунт Google открывает другой аккаунт Windmill со своими данными. Windmill не объединяет аккаунты. Сначала отвяжи Google там."
+    }
+  },
+  {
+    "android": "Couldn’t continue with Google. Try again, or use email instead.",
+    "iphone": "Couldn't continue with Apple. Try again, or use email instead.",
+    "why": "The iPhone has no door with Google.",
+    "words": {
+      "bn": "Google দিয়ে চালিয়ে যাওয়া যায়নি। আবার চেষ্টা করুন, অথবা ইমেইল ব্যবহার করুন।",
+      "de": "Weiter mit Google hat nicht geklappt. Versuch es noch einmal oder nutze stattdessen deine E-Mail-Adresse.",
+      "es": "No se pudo continuar con Google. Vuelve a intentarlo o usa el correo.",
+      "fr": "Impossible de continuer avec Google. Réessaie, ou utilise plutôt l’e-mail.",
+      "id": "Tidak bisa melanjutkan dengan Google. Coba lagi, atau pakai email saja.",
+      "pt-BR": "Não foi possível continuar com o Google. Tente de novo ou use o e-mail.",
+      "ru": "Не удалось продолжить с Google. Попробуй ещё раз или используй почту."
+    }
+  },
+  {
+    "android": "Google will open this same account.",
+    "iphone": "Apple will open this same account.",
+    "why": "The iPhone has no door with Google.",
+    "words": {
+      "bn": "Google এই একই অ্যাকাউন্ট খুলবে।",
+      "de": "Google öffnet dasselbe Konto.",
+      "es": "Google abrirá esta misma cuenta.",
+      "fr": "Google ouvrira ce même compte.",
+      "id": "Masuk dengan Google akan membawamu ke akun yang sama ini.",
+      "pt-BR": "O Google vai abrir esta mesma conta.",
+      "ru": "Google будет открывать этот же аккаунт."
+    }
+  },
+  {
+    "android": "Remove Google",
+    "iphone": "Remove Apple",
+    "why": "The iPhone has no door with Google.",
+    "words": {
+      "bn": "Google সরান",
+      "de": "Google entfernen",
+      "es": "Quitar Google",
+      "fr": "Retirer Google",
+      "id": "Hapus Google",
+      "pt-BR": "Remover o Google",
+      "ru": "Отвязать Google"
+    }
+  },
+  {
+    "android": "Remove Google?",
+    "iphone": "Remove Apple?",
+    "why": "The iPhone has no door with Google.",
+    "words": {
+      "bn": "Google সরাবেন?",
+      "de": "Google entfernen?",
+      "es": "¿Quitar Google?",
+      "fr": "Retirer Google ?",
+      "id": "Hapus Google?",
+      "pt-BR": "Remover o Google?",
+      "ru": "Отвязать Google?"
+    }
+  },
+  {
+    "android": "You’ll sign in with %@ instead. Google won’t open this account.",
+    "iphone": "You'll sign in with %@ instead. Apple won't open this account.",
+    "why": "The iPhone has no door with Google.",
+    "words": {
+      "bn": "এর বদলে আপনি %@ দিয়ে সাইন ইন করবেন। Google এই অ্যাকাউন্ট খুলবে না।",
+      "de": "Du meldest dich stattdessen mit %@ an. Google öffnet dieses Konto nicht.",
+      "es": "Iniciarás sesión con %@ en su lugar. Google no abrirá esta cuenta.",
+      "fr": "Tu te connecteras plutôt avec %@. Google n’ouvrira pas ce compte.",
+      "id": "Kamu akan masuk dengan %@. Google tidak bisa dipakai untuk masuk ke akun ini.",
+      "pt-BR": "Você vai entrar com %@. O Google não vai abrir esta conta.",
+      "ru": "Вместо этого ты будешь входить через %@. Google не будет открывать этот аккаунт."
+    }
+  },
+  {
+    "android": "Sign in again to remove it.",
+    "iphone": "Sign in again to add it.",
+    "why": "The iPhone tells the server's own sentence here, which is English alone.",
+    "words": {
+      "bn": "সরাতে আবার সাইন ইন করুন।",
+      "de": "Melde dich erneut an, um es zu entfernen.",
+      "es": "Vuelve a iniciar sesión para quitarlo.",
+      "fr": "Reconnecte-toi pour le retirer.",
+      "id": "Masuk lagi untuk menghapusnya.",
+      "pt-BR": "Entre de novo para remover.",
+      "ru": "Войди снова, чтобы отвязать."
+    }
   }
 ]

@@ -46,6 +46,12 @@
             android:name=".outside.OutsideReceiver"
             android:exported="false" />
 
+        <!-- Finishes what waits for the network once nobody looks. Android alone starts it. -->
+        <service
+            android:name=".behind.BehindService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <service
             android:name=".outside.WorkoutTile"
             android:exported="true"

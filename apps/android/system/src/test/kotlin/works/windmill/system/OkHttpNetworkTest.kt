@@ -63,7 +63,7 @@ class OkHttpNetworkTest {
     }
 
     @Test
-    fun `a request without a body is got, and one with a body is put where it says so`() = runBlocking {
+    fun `a request without a body is got, and one that says so is put or deletes`() = runBlocking {
         val got = serveOne("HTTP/1.1 204 None\r\n\r\n")
         val credential = Credential("John-Doe")
         send(ServiceRequest("/v1/me/ai-services", emptyMap(), credential, body = null, longestAnswer = 8))
@@ -73,6 +73,10 @@ class OkHttpNetworkTest {
         send(ServiceRequest("/v1/me/ai-services/coach", emptyMap(), credential, body = "{}", longestAnswer = 8, Method.PUT))
         val lines = put.get(10, TimeUnit.SECONDS).lines()
         assertEquals(listOf("PUT /v1/me/ai-services/coach HTTP/1.1", "{}"), listOf(lines.first(), lines.last()))
+
+        val deleted = serveOne("HTTP/1.1 204 None\r\n\r\n")
+        send(ServiceRequest("/v1/me/sign-in-methods/google", emptyMap(), credential, body = null, longestAnswer = 8, Method.DELETE))
+        assertEquals("DELETE /v1/me/sign-in-methods/google HTTP/1.1", deleted.get(10, TimeUnit.SECONDS).lines().first())
     }
 
     @Test
@@ -92,6 +96,17 @@ class OkHttpNetworkTest {
     }
 
     @Test
+    fun `an answer that sets a cookie leaves none for the next request`() = runBlocking {
+        serveOne("HTTP/1.1 200 OK\r\nSet-Cookie: wm_session=Jane-Doe; Path=/\r\nContent-Length: 2\r\n\r\n{}")
+        assertEquals(200, send(push("{}", longest = 8))?.status)
+
+        val heard = serveOne("HTTP/1.1 204 None\r\n\r\n")
+        send(push("{}", longest = 8))
+        val cookies = heard.get(10, TimeUnit.SECONDS).lines().filter { it.startsWith("Cookie", ignoreCase = true) }
+        assertEquals(emptyList<String>(), cookies)
+    }
+
+    @Test
     fun `whoever stops waiting ends the request`() = runBlocking {
         val accepted = CompletableFuture<Socket>()
         thread { accepted.complete(server.accept()) }
@@ -104,6 +119,14 @@ class OkHttpNetworkTest {
         phone.soTimeout = 10_000
         phone.getInputStream().readAllBytes()
         phone.close()
+    }
+
+    @Test
+    fun `without TLS nobody but this machine is spoken to`() {
+        val others = listOf("http://localhost:8972", "http://127.0.0.1.example.com", "http://127.0.0.1@example.com", "https://windmill.works")
+        assertEquals(others, others.filter { runCatching { OkHttpNetwork.withoutTls(it) }.isFailure })
+
+        OkHttpNetwork.withoutTls("http://127.0.0.1:8972")
     }
 
     @Test

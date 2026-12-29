@@ -1,7 +1,8 @@
 use std::sync::PoisonError;
 
+use device_account::account_call::CallFault;
 use device_account::ai_answers::{AiAnswers, AiAsk, AiChoice, AiFeature, AiUse, Chosen};
-use device_account::ai_exchange::{AiDoorFault, AiExchange, AiRequest};
+use device_account::ai_exchange::{AiExchange, AiRequest};
 use device_account::phone_file::PhoneFile;
 use device_kit::day::EpochMillis;
 use device_kit::errors::StoreError;
@@ -76,7 +77,7 @@ impl Device {
         &self,
         request: &AiRequest,
         answer: Option<(u16, &[u8])>,
-    ) -> (Option<AiStanding<Option<AiDoorFault>>>, Turn) {
+    ) -> (Option<AiStanding<Option<CallFault>>>, Turn) {
         self.with_ai_answers(CallName::new("ai.hear"), |exchange, phone| {
             exchange.hear(phone, request, answer)
         })

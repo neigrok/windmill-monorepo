@@ -1,0 +1,354 @@
+package works.windmill.app.ai
+
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.rules.Timeout
+import works.windmill.app.BrokenStores
+import works.windmill.app.PhoneDevice
+import works.windmill.app.account.AccountKeeper
+import works.windmill.app.phoneDevice
+import works.windmill.core.AccountProgress
+import works.windmill.core.AiFeature
+import works.windmill.core.Cause
+import works.windmill.core.LeaveAnswer
+import works.windmill.core.ProbeCoach
+import works.windmill.core.Report
+import works.windmill.system.Credential
+import works.windmill.system.Seal
+import works.windmill.system.Session
+import works.windmill.system.SessionVault
+
+class CoachTurnsTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    @get:Rule
+    val limit: Timeout = Timeout.builder().withTimeout(2, TimeUnit.MINUTES).withLookingForStuckThread(true).build()
+
+    private object NoSeal : Seal {
+        override fun close(bytes: ByteArray) = bytes
+
+        override fun open(closed: ByteArray) = closed
+    }
+
+    // One process of the app over the files of a phone, and all that it does ends as it is killed.
+    private inner class Process(
+        private val root: File,
+        server: PlayedAiService,
+        tests: CoroutineScope,
+        private val phone: PhoneDevice = phoneDevice(root),
+        life: Job = Job(tests.coroutineContext.job),
+    ) : Staying {
+        private val own = tests + life
+        private val lane = phone.Lane()
+        private val vault = SessionVault({ File(root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
+        private val answers = AiAnswersKeeper(phone, lane, server, vault, { }, own)
+        private val passes = AiPasses(phone, lane, server, vault, { }, own)
+        val turns = CoachTurns(phone, lane, server, passes, { listOf(ProductCoach { device, whose -> coach(whose).takeUp(device, whose) }) }, this, own)
+        private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, own), { }, turns::letGoOfOthers, own)
+        val stays = mutableListOf<String>()
+
+        override fun begin() {
+            stays += "begins"
+        }
+
+        override fun end() {
+            stays += "ends"
+        }
+
+        fun coach(whose: String?) = ProbeCoach(File(root, "chat of ${whose ?: "the phone"}").apply { mkdirs() }.path)
+
+        fun chat(whose: String? = null) = coach(whose).chat().run { listOf(question, answer, state) }
+
+        suspend fun turnsCoachOn() = answers.turn(AiFeature.COACH, isOn = true)
+
+        fun types(question: String, whose: String? = null) = assertTrue(coach(whose).typeQuestion(question))
+
+        suspend fun sends() = turns.ask { device, account -> coach(account).ask(device, account) }
+
+        suspend fun asks(question: String, whose: String? = null): Boolean {
+            types(question, whose)
+            return sends()
+        }
+
+        // As a disk that is full: the chat is written under this name first, and here a folder has it.
+        fun refusesWrites(isFull: Boolean) {
+            val unfinished = File(root, "chat of the phone/probe_chat.new")
+            assertTrue(if (isFull) unfinished.mkdir() else unfinished.delete())
+        }
+
+        suspend fun signsIn(name: String) {
+            assertTrue(account.signIn(Session(name, Credential(name), name = "", email = "john@example.com")))
+            until { account.progress is AccountProgress.Rests }
+        }
+
+        suspend fun signsOut(name: String) {
+            val leaving = own.launch { account.askToLeave(name) }
+            until { account.progress is AccountProgress.AsksToLeave }
+            account.answer(LeaveAnswer.KEEP)
+            leaving.join()
+        }
+
+        suspend fun dies() = own.coroutineContext.job.cancelAndJoin()
+    }
+
+    private suspend fun until(isSo: () -> Boolean) = withTimeout(30_000) {
+        while (!isSo()) delay(10)
+    }
+
+    @Test
+    fun `a question goes on without the page that asked it, and a second one waits for its turn`() = runBlocking {
+        val rest = CompletableDeferred<String>()
+        val server = PlayedAiService()
+        server.says += events(later = rest) { started(it) + text(2, "Big ") }
+        val app = Process(folder.root, server, this)
+        app.turnsCoachOn()
+
+        val page = launch {
+            app.asks("Big task")
+            app.turns.finish()
+        }
+        until { app.chat() == listOf("Big task", "Big ", "running") }
+        page.cancelAndJoin()
+        assertEquals(listOf(false, listOf("begins")), listOf(app.asks("Small task"), app.stays))
+
+        rest.complete(text(3, "answer") + ended(4))
+        app.turns.finish()
+        assertEquals("completed", app.chat().last())
+        assertEquals(null, app.turns.running)
+        assertEquals(listOf("begins", "ends"), app.stays)
+        assertEquals(1, server.bodies.size)
+        app.dies()
+    }
+
+    @Test
+    fun `Stop is shown at once, and what the service has begun is read to its end`() = runBlocking {
+        val rest = CompletableDeferred<String>()
+        val server = PlayedAiService()
+        server.says += events(later = rest) { started(it) + text(2, "Big ") }
+        val app = Process(folder.root, server, this)
+        app.turnsCoachOn()
+        app.turns.finish()
+
+        app.asks("Big task")
+        until { app.chat()[1] == "Big " }
+        app.turns.stop()
+        assertEquals(true, app.turns.running?.isStopping)
+        delay(200)
+        assertEquals(1, server.openStreams)
+
+        rest.complete(ended(3))
+        app.turns.finish()
+        assertEquals(listOf("Big task", "completed"), app.chat().let { listOf(it.first(), it.last()) })
+        assertEquals(0, server.openStreams)
+        app.dies()
+    }
+
+    @Test
+    fun `an answer that breaks off is asked for again, and Stop cuts the wait for that short`() = runBlocking {
+        val server = PlayedAiService()
+        server.says += events { started(it) + text(2, "Big ") }
+        server.says += List(20) { refusal(503, "overloaded") }
+        val app = Process(folder.root, server, this)
+        app.turnsCoachOn()
+        app.turns.finish()
+
+        app.asks("Big task")
+        until { server.asked.lastOrNull().orEmpty().startsWith("result?after=2") }
+        app.turns.stop()
+        withTimeout(30_000) { app.turns.finish() }
+        assertEquals("stopped", app.chat().last())
+        assertEquals(1, server.bodies.size)
+        app.dies()
+    }
+
+    @Test
+    fun `whoever leaves has their turn ended and its connection closed, and the next person asks their own`() = runBlocking {
+        val server = PlayedAiService()
+        server.says += events(isLeftOpen = true) { started(it) + text(2, "Big ") }
+        server.says += whole()
+        val app = Process(folder.root, server, this)
+        app.signsIn("John Doe")
+        app.turnsCoachOn()
+        app.turns.finish()
+
+        app.asks("Big task", "John Doe")
+        until { app.chat("John Doe")[1] == "Big " }
+        app.signsOut("John Doe")
+        until { app.turns.running == null }
+        assertEquals(0, server.openStreams)
+        assertEquals("interrupted", app.chat("John Doe").last())
+
+        app.turnsCoachOn()
+        app.turns.finish()
+        assertTrue(app.asks("Small task"))
+        app.turns.finish()
+        assertEquals(listOf("Small task", "completed"), app.chat().let { listOf(it.first(), it.last()) })
+        app.dies()
+    }
+
+    @Test
+    fun `what a killed process left is read to its end by the job or by the person, and once`() = runBlocking {
+        val server = PlayedAiService()
+        server.says += events(isLeftOpen = true) { started(it) + text(2, "Big ") }
+        val killed = Process(folder.root, server, this)
+        killed.turnsCoachOn()
+        killed.turns.finish()
+        killed.asks("Big task")
+        until { killed.chat()[1] == "Big " }
+        killed.dies()
+
+        server.says += whole()
+        val next = Process(folder.root, server, this)
+        List(2) { async { next.turns.finish() } }.awaitAll()
+        assertEquals(listOf("Big task", "Done", "completed"), next.chat())
+        assertEquals(1, server.bodies.size)
+        assertEquals(1, server.asked.count { it.startsWith("result") })
+
+        next.turns.finish()
+        assertEquals(listOf("begins", "ends"), next.stays)
+        next.dies()
+    }
+
+    @Test
+    fun `a question sent while an older answer is read waits for it, and a second tap makes no second one`() = runBlocking {
+        val server = PlayedAiService()
+        server.says += events(isLeftOpen = true) { started(it) + text(2, "Big ") }
+        val killed = Process(folder.root, server, this)
+        killed.turnsCoachOn()
+        killed.asks("Big task")
+        until { killed.chat()[1] == "Big " }
+        killed.dies()
+
+        val rest = CompletableDeferred<String>()
+        server.says += events(later = rest) { started(it) + text(2, "Big ") }
+        server.says += whole()
+        val next = Process(folder.root, server, this)
+        val sent = async { next.asks("Small task") }
+        until { next.turns.running != null && server.openStreams == 1 }
+        assertEquals(listOf("Big task", "Big ", "running"), next.chat())
+        assertEquals(false, next.sends())
+        assertEquals(true, sent.isActive)
+
+        rest.complete(ended(3))
+        assertEquals(true, sent.await())
+        next.turns.finish()
+        assertEquals(listOf("Small task", "Done", "completed"), next.chat())
+        assertEquals(2, server.bodies.size)
+        next.dies()
+    }
+
+    @Test
+    fun `a question asked as the app looks for what was left waits for that, and is taken`() = runBlocking {
+        val server = PlayedAiService()
+        server.says += whole()
+        val app = Process(folder.root, server, this)
+        app.turnsCoachOn()
+        app.types("Big task")
+
+        val looks = launch { app.turns.finish() }
+        val sent = async { app.sends() }
+        assertEquals(true, sent.await())
+        looks.join()
+
+        app.turns.finish()
+        assertEquals(listOf("Big task", "Done", "completed"), app.chat())
+        app.dies()
+    }
+
+    @Test
+    fun `a question that fails as it begins leaves the way free for the next one`() = runBlocking {
+        val server = PlayedAiService()
+        server.says += whole()
+        val app = Process(folder.root, server, this, life = SupervisorJob(coroutineContext.job))
+        app.turnsCoachOn()
+
+        val failed = runCatching { app.turns.ask { _, _ -> throw IOException("The disk is full.") } }
+        assertEquals("The disk is full.", failed.exceptionOrNull()?.message)
+
+        assertEquals(true, app.asks("Big task"))
+        app.turns.finish()
+        assertEquals(listOf("Big task", "Done", "completed"), app.chat())
+        app.dies()
+    }
+
+    @Test
+    fun `while the store refuses the end of an answer, we are told and the next question stays in its field`() = runBlocking {
+        val rest = CompletableDeferred<String>()
+        val server = PlayedAiService()
+        server.says += events(later = rest) { started(it) + text(2, "Big ") }
+        val reports = mutableListOf<Report>()
+        val app = Process(folder.root, server, this, phoneDevice(folder.root, reports::add))
+        app.turnsCoachOn()
+        app.asks("Big task")
+        until { app.chat()[1] == "Big " }
+
+        app.types("Small task")
+        app.refusesWrites(true)
+        rest.complete(ended(3))
+        until { app.turns.running == null }
+        server.says += List(2) { events { started(it) + ended(2) } }
+        repeat(2) { assertEquals(false, app.sends()) }
+        assertEquals(listOf("Big task", "running", "Small task"), app.chat().let { listOf(it.first(), it.last(), app.coach(null).chat().draft) })
+        assertEquals(2, server.asked.count { it.startsWith("result") })
+
+        // Each end that was refused is told once, and by our own words alone.
+        val refused = List(3) { Report("coach.step", Cause.Failure("agent-host", code = null)) }
+        assertEquals(refused, reports)
+
+        app.refusesWrites(false)
+        server.says += List(2) { whole() }
+        assertEquals(true, app.sends())
+        app.turns.finish()
+        assertEquals(listOf("Small task", "Done", "completed"), app.chat())
+        assertEquals(2, server.bodies.size)
+        app.dies()
+    }
+
+    @Test
+    fun `what an account left stays as it is while nobody is signed in, and is taken up as they come back`() = runBlocking {
+        val server = PlayedAiService()
+        server.says += events(isLeftOpen = true) { started(it) + text(2, "Big ") }
+        val killed = Process(folder.root, server, this)
+        killed.signsIn("John Doe")
+        killed.turnsCoachOn()
+        killed.turns.finish()
+        killed.asks("Big task", "John Doe")
+        until { killed.chat("John Doe")[1] == "Big " }
+        killed.dies()
+
+        val next = Process(folder.root, server, this)
+        next.signsOut("John Doe")
+        val asked = server.asked.toList()
+        next.turns.finish()
+        assertEquals(asked, server.asked)
+        assertEquals("running", next.chat("John Doe").last())
+        assertEquals(emptyList<String>(), next.stays)
+
+        next.signsIn("John Doe")
+        next.turnsCoachOn()
+        server.says += whole()
+        next.turns.finish()
+        assertEquals("completed", next.chat("John Doe").last())
+        next.dies()
+    }
+}

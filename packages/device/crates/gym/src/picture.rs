@@ -14,7 +14,7 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 use crate::catalogue::{Catalogue, FormerNames};
 use crate::errors::{ReadError, Refused, Unreadable};
 use crate::history::logbook::Logbook;
-use crate::history::unsent::UnsentWorkouts;
+use crate::history::unsent::UnsentSets;
 use crate::not_taken::fix::WorkoutFix;
 use crate::not_taken::workouts::{GymBeside, NotTakenWorkout, NotTakenWorkouts, WhyNotTaken};
 use crate::records::{GymScope, HeldGym};
@@ -93,7 +93,7 @@ impl GymPicture {
     }
 
     // With the sets of the open workout marked that something keeps on this phone.
-    pub fn with_unsent(self, unsent: UnsentWorkouts) -> GymPicture {
+    pub fn with_unsent(self, unsent: UnsentSets) -> GymPicture {
         GymPicture {
             workout: self.workout.map(|open| open.map(|open| open.with_unsent(unsent))),
             ..self

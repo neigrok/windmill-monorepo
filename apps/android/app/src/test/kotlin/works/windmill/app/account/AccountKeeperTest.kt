@@ -43,6 +43,7 @@ import works.windmill.core.JoinChoice
 import works.windmill.core.LaneName
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.RestoreOutcome
+import works.windmill.core.SignInDoor
 import works.windmill.core.SignInOutcome
 import works.windmill.core.StoreOnPhone
 import works.windmill.core.UnsentCount
@@ -510,7 +511,7 @@ class AccountKeeperTest {
         assertFalse(account.signIn(session("John Doe")))
         until { server.ended == listOf<String?>("session of John Doe") }
         assertEquals(null, account.progress)
-        val failed = listOf(AppEvent.ClientError(ClientOperation.KEEP_SESSION), AppEvent.AuthSignedIn(SignInOutcome.FAILED))
+        val failed = listOf(AppEvent.ClientError(ClientOperation.KEEP_SESSION), AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.FAILED))
         assertEquals(failed, told)
     }
 
@@ -536,10 +537,10 @@ class AccountKeeperTest {
 
         val moments = listOf(
             AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS),
-            AppEvent.AuthSignedIn(SignInOutcome.OK),
-            AppEvent.AuthSignedIn(SignInOutcome.CANCELLED),
+            AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.OK),
+            AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.CANCELLED),
             AppEvent.RoomAdoptionAnswered(LaneName.JOURNAL, isAdded = true),
-            AppEvent.AuthSignedIn(SignInOutcome.OK),
+            AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.OK),
         )
         until { app.told.size >= moments.size }
         assertEquals(moments, app.told)
@@ -557,7 +558,7 @@ class AccountKeeperTest {
         app.writes("Big task")
         server.isThere = false
         app.signsIn("John Doe")
-        val failed = listOf(AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS), AppEvent.AuthSignedIn(SignInOutcome.FAILED))
+        val failed = listOf(AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS), AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.FAILED))
         assertEquals(failed, app.told)
 
         server.isThere = true
@@ -590,7 +591,7 @@ class AccountKeeperTest {
         until { sheet.isCompleted }
         val moments = listOf(
             AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS),
-            AppEvent.AuthSignedIn(SignInOutcome.OK),
+            AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.OK),
             AppEvent.AuthSignOutRefused,
         )
         assertEquals(moments, app.told)

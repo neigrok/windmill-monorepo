@@ -13,6 +13,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.ConnectionSpec
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -194,7 +195,14 @@ class OkHttpNetwork internal constructor(private val origin: String, connections
         }
     }
 
-    private companion object {
-        val JSON = "application/json".toMediaType()
+    companion object {
+        // For the probe, whose services are a program at the other end of the cable. Android itself refuses it to an app whose manifest does not allow it.
+        fun withoutTls(origin: String): OkHttpNetwork {
+            require(origin.toHttpUrl().host == "127.0.0.1") { "only this machine is spoken to without TLS" }
+
+            return OkHttpNetwork(origin, listOf(ConnectionSpec.CLEARTEXT))
+        }
+
+        private val JSON = "application/json".toMediaType()
     }
 }

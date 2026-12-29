@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, installProbe, open, OPTIONS, phone, picture, say as tell, within } from './phone.mjs';
+import { allHolds, APP, installProbe, open, OPTIONS, phone, picture, pictures, say, within } from './phone.mjs';
 
 const BACK = 4;
 const HOME = 3;
@@ -24,7 +24,6 @@ const KEPT = 'Couldn’t delete the page. Try again.';
 const REFUSED = 'That’s too long for one page, so nothing was added.';
 
 const { values: asked } = parseArgs({ options: OPTIONS });
-const pictures = join(import.meta.dirname, '../build/drive');
 
 function nodes() {
   const file = '/sdcard/windmill.xml';
@@ -56,12 +55,6 @@ const press = (key) => phone(`input keyevent ${key}`);
 const type = (words) => phone(`input text '${words.replaceAll(' ', '%s')}'`);
 const openPage = (extras = '') => open(PAGE, extras);
 const reads = (words) => becomes(() => field()?.text === words);
-
-// What went wrong is seen best at once.
-async function say(holds, text) {
-  tell(holds, text);
-  if (!holds) await keepPicture('wrong', 0);
-}
 
 let taken = 0;
 async function keepPicture(name, afterMs = 1_000) {
@@ -104,15 +97,15 @@ async function paste(letters) {
 async function openFirst() {
   console.log('\nA first open');
   await openPage('--ez first true');
-  await say(await becomes(() => nodes().some((node) => node.text === HINT)), 'an empty journal says where to start');
+  say(await becomes(() => nodes().some((node) => node.text === HINT)), 'an empty journal says where to start');
   await keepPicture('first-open');
 
   await write();
   await keepPicture('first-writing');
   type('Big task');
-  await say(await reads('Big task'), 'and takes the first words');
+  say(await reads('Big task'), 'and takes the first words');
   press(BACK);
-  await say(await becomes(() => !keyboardIsUp()), 'and the keyboard goes');
+  say(await becomes(() => !keyboardIsUp()), 'and the keyboard goes');
   await keepPicture('first-written');
   phone(`am force-stop ${APP}`);
 }
@@ -124,15 +117,15 @@ async function readBack() {
   const barStands = () => nodes().some((node) => node.says === 'Journal' && node.y > 0);
 
   for (let times = 0; times < 3; times += 1) swipe(0.3, 0.8);
-  await say(await becomes(barStands), 'the bar stands over the days gone by');
+  say(await becomes(barStands), 'the bar stands over the days gone by');
   await keepPicture('reading-back');
   swipe(0.8, 0.3);
-  await say(await becomes(() => !barStands()), 'and leaves as one reads on');
+  say(await becomes(() => !barStands()), 'and leaves as one reads on');
   await keepPicture('reading-on');
 
   await write();
   press(BACK);
-  await say(await becomes(() => !keyboardIsUp() && nodes().some((node) => node.text === 'Small task 1')), 'Write goes back to tonight');
+  say(await becomes(() => !keyboardIsUp() && nodes().some((node) => node.text === 'Small task 1')), 'Write goes back to tonight');
 }
 
 async function askToDelete() {
@@ -140,7 +133,7 @@ async function askToDelete() {
   await sleep(1_000);
   await keepPicture('menu', 0);
   await tap('Delete page', (node) => node.text === 'Delete page');
-  await say(await becomes(() => nodes().some((node) => node.text === 'You can’t undo this.')), 'a page is asked for once more');
+  say(await becomes(() => nodes().some((node) => node.text === 'You can’t undo this.')), 'a page is asked for once more');
   await keepPicture('question', 0);
 }
 
@@ -149,56 +142,56 @@ async function deletePage() {
   await openPage('--ez keeps true');
   await askToDelete();
   await tap('Delete page', (node) => node.text === 'Delete page');
-  await say(await becomes(() => nodes().some((node) => node.text === KEPT)), 'one that could not be deleted is said');
-  await say(nodes().some((node) => node.text === 'Small task 1'), 'and stands as it was');
+  say(await becomes(() => nodes().some((node) => node.text === KEPT)), 'one that could not be deleted is said');
+  say(nodes().some((node) => node.text === 'Small task 1'), 'and stands as it was');
   await keepPicture('not-deleted', 0);
   await tap('Dismiss', (node) => node.says === 'Dismiss');
-  await say(await becomes(() => !nodes().some((node) => node.text === KEPT)), 'until it is closed');
+  say(await becomes(() => !nodes().some((node) => node.text === KEPT)), 'until it is closed');
 
   await openPage('--ez keeps false');
   await askToDelete();
   await tap('Cancel', (node) => node.text === 'Cancel');
   await sleep(1_000);
-  await say(nodes().some((node) => node.text === 'Small task 1'), 'Cancel leaves the page');
+  say(nodes().some((node) => node.text === 'Small task 1'), 'Cancel leaves the page');
   await askToDelete();
   await tap('Delete page', (node) => node.text === 'Delete page');
-  await say(await becomes(() => !nodes().some((node) => node.text === 'Small task 1')), 'and Delete page takes it away');
+  say(await becomes(() => !nodes().some((node) => node.text === 'Small task 1')), 'and Delete page takes it away');
   await keepPicture('deleted');
 }
 
 async function writeTonight() {
   console.log('\nWriting');
   await openPage();
-  await say(await becomes(() => nodes().some((node) => node.text === 'Small task 1')), 'the page opens on the last days');
-  await say(!keyboardIsUp(), 'without the keyboard');
+  say(await becomes(() => nodes().some((node) => node.text === 'Small task 1')), 'the page opens on the last days');
+  say(!keyboardIsUp(), 'without the keyboard');
   await keepPicture('at-rest');
 
-  await say(await write(), 'Write brings the keyboard');
+  say(await write(), 'Write brings the keyboard');
   type('Big task');
-  await say(await reads('Big task'), 'and what is typed stands on the page');
+  say(await reads('Big task'), 'and what is typed stands on the page');
   await keepPicture('writing');
 
   press(BACK);
-  await say(await becomes(() => !keyboardIsUp() && !field()?.focused), 'Back lowers the keyboard and ends the writing');
-  await say(phone('dumpsys activity activities').includes('JournalActivity'), 'and leaves the page open');
+  say(await becomes(() => !keyboardIsUp() && !field()?.focused), 'Back lowers the keyboard and ends the writing');
+  say(phone('dumpsys activity activities').includes('JournalActivity'), 'and leaves the page open');
 }
 
 async function goElsewhere() {
   console.log('\nTurned, and left for a while');
   await write();
-  await say(await turn(1), 'the phone is turned');
-  await say(await reads('Big task'), 'the words are there on a phone turned on its side');
-  await say(await becomes(() => keyboardIsUp() && field()?.focused), 'and the writing goes on');
+  say(await turn(1), 'the phone is turned');
+  say(await reads('Big task'), 'the words are there on a phone turned on its side');
+  say(await becomes(() => keyboardIsUp() && field()?.focused), 'and the writing goes on');
   await keepPicture('on-its-side');
   await turn(0);
-  await say(await becomes(() => keyboardIsUp() && field()?.focused), 'and once more when it is turned back');
+  say(await becomes(() => keyboardIsUp() && field()?.focused), 'and once more when it is turned back');
   await keepPicture('turned-back');
 
   press(HOME);
   await sleep(1_500);
   await openPage();
-  await say(await reads('Big task'), 'the words are there after another app');
-  await say(await becomes(() => field()?.focused), 'and the caret is where it was');
+  say(await reads('Big task'), 'the words are there after another app');
+  say(await becomes(() => field()?.focused), 'and the caret is where it was');
   await keepPicture('after-another-app');
 }
 
@@ -211,23 +204,23 @@ async function endTheApp() {
   await sleep(3_000);
   phone(`am force-stop ${APP}`);
   await openPage('--ez stays true');
-  await say(await reads('Big task kept'), 'the words are there when the app is opened again');
-  await say(nodes().some((node) => node.text === 'Small task 2'), 'and so are the days before');
+  say(await reads('Big task kept'), 'the words are there when the app is opened again');
+  say(nodes().some((node) => node.text === 'Small task 2'), 'and so are the days before');
   await keepPicture('opened-again');
 
-  await say(await write(), 'and Write goes on from there');
+  say(await write(), 'and Write goes on from there');
 }
 
 async function meetAnotherPhone() {
   console.log('\nAnother phone');
   await openPage("--es elsewhere 'done'");
   type(' too');
-  await say(await becomes(() => field()?.text.includes('too')), 'its words take nothing from under the caret');
+  say(await becomes(() => field()?.text.includes('too')), 'its words take nothing from under the caret');
 
   // They wait for as long as the keyboard holds a word.
   press(BACK);
   const joined = await becomes(() => ['done', 'too'].every((word) => field()?.text.includes(word)));
-  await say(joined, "and join tonight's once the writing ends");
+  say(joined, "and join tonight's once the writing ends");
   await keepPicture('joined');
 }
 
@@ -237,7 +230,7 @@ async function pasteLongTexts() {
   console.log('\nPastes');
   if (!keyboardIsUp()) await write();
   await paste(20_000);
-  await say(await becomes(() => (field()?.text.length ?? 0) > 20_000), '20,000 letters are taken');
+  say(await becomes(() => (field()?.text.length ?? 0) > 20_000), '20,000 letters are taken');
 
   phone(`am force-stop ${APP}`);
   await openPage();
@@ -245,11 +238,11 @@ async function pasteLongTexts() {
   // A sentence stays for as long as a person has asked Android for, and a slow phone is read out slowly.
   phone(`settings put secure ${SENTENCES_STAY} 60000`);
   await paste(200_000);
-  await say(await becomes(() => nodes().some((node) => node.text === REFUSED)), '200,000 are refused, and the page says so');
-  await say(keyboardIsUp(), 'above the keyboard');
+  say(await becomes(() => nodes().some((node) => node.text === REFUSED)), '200,000 are refused, and the page says so');
+  say(keyboardIsUp(), 'above the keyboard');
   await keepPicture('too-long', 0);
   // A journal with pages in it has no hint left to be read out.
-  await say(field()?.text === '', 'whole');
+  say(field()?.text === '', 'whole');
 }
 
 mkdirSync(pictures, { recursive: true });
@@ -270,8 +263,7 @@ try {
   await meetAnotherPhone();
   await pasteLongTexts();
 } catch (error) {
-  await keepPicture('where-it-ended');
-  await say(false, error.message);
+  say(false, error.message);
 } finally {
   await turn(0);
   phone(`settings put system accelerometer_rotation ${turns}`);
@@ -281,5 +273,5 @@ try {
 
 const crashes = phone('logcat -b crash -d -v raw');
 const whole = !crashes.includes(APP);
-await say(whole, `the app has not crashed on the way${whole ? '' : `:\n${crashes}`}`);
+say(whole, `the app has not crashed on the way${whole ? '' : `:\n${crashes}`}`);
 process.exit(allHolds() ? 0 : 1);

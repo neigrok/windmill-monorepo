@@ -170,6 +170,8 @@ request at a time: what is sent, a hello or a push, and what is pulled. Neither 
   held back, so nothing flickers while a set is sent. Signed out there is no account to be missing from. A gym then marks
   the workouts of which the account lacks the workout itself or a set (`UnsentWorkouts`), and reads for it only then. It
   asks the queue what is pending, so beside 300 workouts one that waits costs under a millisecond on an M-series Mac.
+  The sets of the workout under way are marked at every drawing of the gym, so for them (`UnsentSets`) it reads what waits
+  of those sets and nothing else of the queue.
 - No screen says that it opens a roadmap (`Subscribe`): the replica follows every roadmap of the person's own by itself,
   and no other can be opened here yet. The door for a roadmap somebody shares has to say it.
 - **An answer to a request that is not out is let go of.** One that is out is given up once its time is over, once its
@@ -246,6 +248,20 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   services names it (`refused_features`): Coach and Talk go by the phone's answer, and echoes are made by the account's.
   `Device` holds it in a lock through each change, and seats it in the
   same turn as the events, where a change of account comes to rest: whose the answers are is written with the answers.
+- **AccountCall** (`account_call.rs`): one call to the account's own doors, and what any of their answers may refuse alike.
+  The phone adds the credential. What must reach no log is a `Secret`, whose text form is that word alone.
+- **SignInMethods** (`sign_in_methods.rs`): how the account is opened, read from its own answer, and what came of taking a
+  provider away. One that is not there is gone, as was asked.
+- **GoogleDoor** (`google_door.rs`): the way through Google's door, a step at a time: a nonce of the account service's,
+  Google's sheet with it, and the statement, which the service takes once. A nonce that has run out begins the way again,
+  once. Whoever adds the door stays who they are: a session in place of `attached` is an answer nobody can read. Its calls
+  meet the real service in `tests/accounts`, with Google's part played on the machine.
+- **AppleWalk** (`apple_walk.rs`): the way through Apple's door, out of the app into a browser and back by a link. It orders
+  one step at a time, and none before what it needs is on the disk: the attempt before the browser, the code before it is
+  sent, the ticket before its question. The phone writes the attempt into its sealed file and gives it back to the next
+  process (`resumed`), which goes on at the same step. Any app may open such a link: an `error` is a word to whoever waits,
+  and a code the service does not take leaves the walk waiting for its own. Whether a code is late is the service's to
+  say; the phone's clock only clears away what nobody came back for.
 - **AccountDesk** (`account_desk.rs`) is where the phone's one change of account at a time is made. The order of it over
   three stores is the replica's (`account_change`): the desk reads where each store stands, takes the next step, and reads
   again. So a process that died after any step goes on by the same steps, and the desk keeps nothing on the disk. What no

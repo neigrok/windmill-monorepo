@@ -382,9 +382,9 @@ impl TypeDecl {
         &self.fields
     }
 
+    // One after another: a type has few fields, and a name of another length is told apart without reading either.
     pub fn field(&self, name: &str) -> Option<&FieldDecl> {
-        let found = self.fields.binary_search_by(|field| field.name().cmp(name));
-        found.ok().map(|index| &self.fields[index])
+        self.fields.iter().find(|field| field.name() == name)
     }
 
     // Fields take their ids in name order, so the same list is sorted by id too.

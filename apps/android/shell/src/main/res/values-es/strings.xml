@@ -24,6 +24,7 @@
     <string name="ai_talk_shares">Tu voz, mientras hablas</string>
     <string name="all_stays_in_account">Todo lo tuyo se queda en tu cuenta y solo se quita de este teléfono.</string>
     <string name="appearance">Apariencia</string>
+    <string name="apple">Apple</string>
     <string name="backed_up">Con copia de seguridad</string>
     <string name="bringing_it_back">Recuperándolo</string>
     <string name="broken_pages">No se pudieron abrir las páginas de tu diario</string>
@@ -33,6 +34,7 @@
     <string name="broken_store_words">El archivo está dañado. Puedes apartarlo y empezar con uno vacío. Lo que hay en tu cuenta vuelve en cuanto hayas iniciado sesión. No se borra nada, pero lo que nunca se envió se queda en el archivo viejo, y esta app no puede mostrarlo ahora.</string>
     <string name="broken_training">No se pudieron abrir tus entrenamientos</string>
     <string name="cancel_discarding">Cancelar</string>
+    <string name="cancel_removing">Cancelar</string>
     <string name="cancel_sign_in">Cancelar inicio de sesión</string>
     <string name="cancel_signing_out">Cancelar</string>
     <string name="change_address">Cambiar</string>
@@ -42,6 +44,7 @@
     <string name="code_sent_to">Enviado a %1$s</string>
     <string name="codes_in_a_row">Ya van varios códigos seguidos. Mira primero en la carpeta de spam o inténtalo de nuevo en 10 minutos.</string>
     <string name="continue_with_email">Continuar con correo</string>
+    <string name="continue_with_google">Continuar con Google</string>
     <string name="could_not_sign_out">No se pudo cerrar sesión. Vuelve a intentarlo.</string>
     <string name="dark">Oscuro</string>
     <string name="dawn">Un atleta levanta una barra del suelo al amanecer.</string>
@@ -61,6 +64,10 @@
     <string name="get_started">Empezar</string>
     <string name="get_update">Obtener la actualización</string>
     <string name="golden_hour">Una viajera camina por un sendero sinuoso hacia un molino de viento al atardecer.</string>
+    <string name="google_in_use">La cuenta de Google ya está en uso</string>
+    <string name="google_in_use_words">Abre otra cuenta de Windmill con sus propios datos. Windmill no fusiona cuentas. Primero quita Google de esa cuenta.</string>
+    <string name="google_not_finished">No se pudo continuar con Google. Vuelve a intentarlo o usa el correo.</string>
+    <string name="google_opens_this_account">Google abrirá esta misma cuenta.</string>
     <string name="gym">Gimnasio</string>
     <plurals name="held_changes">
         <item quantity="one">%1$s cambio</item>
@@ -112,6 +119,7 @@
         <item quantity="many">%1$s de entrenamientos</item>
         <item quantity="other">%1$s entrenamientos</item>
     </plurals>
+    <string name="hide_my_email">Ocultar mi correo electrónico</string>
     <string name="how_you_sign_in">Cómo inicias sesión</string>
     <string name="join_it_question">Este teléfono tiene %1$s de antes de que iniciaras sesión. Tu cuenta ya tiene %2$s. Puedes añadirlo o descartarlo de este teléfono.</string>
     <string name="join_them_question">Este teléfono tiene %1$s de antes de que iniciaras sesión. Tu cuenta ya tiene %2$s. Puedes añadirlo todo o descartarlo de este teléfono.</string>
@@ -140,6 +148,7 @@
     <string name="not_backed_up_yet">Aún sin copia de seguridad</string>
     <string name="not_signed_in">Sin sesión iniciada</string>
     <string name="nothing_opens_policy">Ninguna app de aquí abre este enlace.</string>
+    <string name="ok">OK</string>
     <string name="only_on_this_phone">Solo en este teléfono</string>
     <string name="opening_once_ready">Abriendo %1$s en cuanto esté listo.</string>
     <string name="page_of_four">Página %1$s de 4</string>
@@ -151,6 +160,12 @@
     <string name="pick_up">Sigue donde lo dejaste</string>
     <string name="pick_up_words">Tus páginas y tu registro vuelven a este teléfono.</string>
     <string name="privacy_policy">Política de privacidad</string>
+    <string name="remove_apple">Quitar Apple</string>
+    <string name="remove_apple_question">¿Quitar Apple?</string>
+    <string name="remove_apple_words">Iniciarás sesión con %1$s en su lugar. Apple no abrirá esta cuenta.</string>
+    <string name="remove_google">Quitar Google</string>
+    <string name="remove_google_question">¿Quitar Google?</string>
+    <string name="remove_google_words">Iniciarás sesión con %1$s en su lugar. Google no abrirá esta cuenta.</string>
     <string name="resend_code">Reenviar código</string>
     <string name="resend_code_in">Reenviar código en %1$s</string>
     <string name="roadmap">Hoja de ruta</string>
@@ -163,6 +178,8 @@
     <string name="sign_in_needs_connection_pages">Para iniciar sesión hace falta conexión. Tus páginas están guardadas en este teléfono.</string>
     <string name="sign_in_needs_connection_work">Para iniciar sesión hace falta conexión. Tu trabajo se queda en este teléfono.</string>
     <string name="sign_in_not_now">No se puede completar el inicio de sesión ahora. Lo que escribiste sigue en este teléfono.</string>
+    <string name="sign_in_to_add">Vuelve a iniciar sesión para añadirlo.</string>
+    <string name="sign_in_to_remove">Vuelve a iniciar sesión para quitarlo.</string>
     <string name="sign_in_with_email">Iniciar sesión con correo</string>
     <string name="sign_out">Cerrar sesión</string>
     <string name="sign_out_question">¿Cerrar sesión?</string>
