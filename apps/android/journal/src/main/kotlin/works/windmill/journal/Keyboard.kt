@@ -1,29 +1,21 @@
 package works.windmill.journal
 
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.collectLatest
 
-// The keyboard under a page, and whether the page's window is the one in front.
-data class Keyboard(val isUp: Boolean, val isInFront: Boolean) {
+// The keyboard under a page: whether it is to be there, whether it is still on its way, and whether the page's window is
+// the one in front.
+data class Keyboard(val isUp: Boolean, val isGliding: Boolean, val isInFront: Boolean) {
     companion object {
-        // Android moves the keyboard by itself while a phone is turned or a person comes back to the app.
-        private val SETTLES = 1.seconds
-
-        // A person has lowered it when it leaves from under a page in front, after it had settled there.
+        // A keyboard that a person lowers glides away. Android takes it at one stroke while a phone is turned, and gives it
+        // back some time later: the writing goes on until then.
         suspend fun watch(keyboards: Flow<Keyboard>, onLowered: () -> Unit) {
-            var isSettled = false
+            var hasStood = false
 
-            keyboards.collectLatest { keyboard ->
-                val isLowered = isSettled && keyboard.isInFront && !keyboard.isUp
-                isSettled = isSettled && keyboard.isInFront && keyboard.isUp
+            keyboards.collect { keyboard ->
+                val isLowered = hasStood && keyboard.isInFront && !keyboard.isUp && keyboard.isGliding
+                hasStood = keyboard.isInFront && keyboard.isUp && (hasStood || !keyboard.isGliding)
 
                 if (isLowered) onLowered()
-                if (keyboard.isInFront && keyboard.isUp) {
-                    delay(SETTLES)
-                    isSettled = true
-                }
             }
         }
     }

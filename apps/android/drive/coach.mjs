@@ -144,49 +144,49 @@ async function ask(question) {
 async function consent() {
   console.log('\nThe first question');
   await walk.tap('Coach');
-  await walk.say(await walk.holds('I can help you with'), 'Coach says what it can do');
+  say(await walk.holds('I can help you with'), 'Coach says what it can do');
   await walk.keepPicture('greeting');
 
   await type('Big question');
   await walk.keepPicture('typed');
   await walk.tap(SEND);
-  await walk.say(await walk.shows('Turn on Coach?'), 'before the first word goes the person is asked about the AI service');
+  say(await walk.shows('Turn on Coach?'), 'before the first word goes the person is asked about the AI service');
   await walk.keepPicture('turn-on');
   await walk.tap('Not now');
-  await walk.say(await walk.shows('Big question'), 'after Not now the question stands in its field');
-  await walk.say(services.sent.length === 0, 'and nothing was sent');
+  say(await walk.shows('Big question'), 'after Not now the question stands in its field');
+  say(services.sent.length === 0, 'and nothing was sent');
 
   await walk.tap(SEND);
   await walk.tap('Turn on');
-  await walk.say(await walk.shows('Stop response'), 'after Turn on it goes by itself, and Stop stands where the arrow was');
-  await walk.say(await walk.holds('Big question'), 'the question stands in its conversation');
+  say(await walk.shows('Stop response'), 'after Turn on it goes by itself, and Stop stands where the arrow was');
+  say(await walk.holds('Big question'), 'the question stands in its conversation');
   await walk.keepPicture('answering');
 }
 
 async function killed() {
   console.log('\nKilled while it is answered');
-  await walk.say(hasJob(), 'Android has a job for the turn while the app is still in front');
+  say(hasJob(), 'Android has a job for the turn while the app is still in front');
 
   phone(`input keyevent ${HOME}`);
   const process = running();
   phone(`su 0 kill -9 ${process}`);
-  await walk.say((await within(20_000, () => running() !== process)) !== null, `the process ${process} is dead while its answer comes`);
-  await walk.say(services.results.length === 0, `until its death nothing but the question was asked: ${services.sent.length} sent, ${services.results.length} read again`);
+  say((await within(20_000, () => running() !== process)) !== null, `the process ${process} is dead while its answer comes`);
+  say(services.results.length === 0, `until its death nothing but the question was asked: ${services.sent.length} sent, ${services.results.length} read again`);
 
   const isRead = await within(RESTART, () => services.results.length > 0);
-  await walk.say(isRead !== null, `Android starts the app again by itself, as process ${running()}, and it asks for the rest of the answer`);
+  say(isRead !== null, `Android starts the app again by itself, as process ${running()}, and it asks for the rest of the answer`);
   const starts = phone('logcat -d -b system,main -s ActivityManager:I').split('\n').filter((line) => line.includes('Start proc') && line.includes(`:${APP}/`));
   const reason = starts.at(-1)?.split(' for ').at(-1) ?? 'nothing it tells of';
-  await walk.say(reason.includes('BehindService'), `Android started it for the job, and for no page: ${reason}`);
+  say(reason.includes('BehindService'), `Android started it for the job, and for no page: ${reason}`);
   if (isRead === null) console.log(phone(`dumpsys jobscheduler ${APP}`));
-  await walk.say((await within(20_000, () => !hasJob())) !== null, 'the job is over with the turn');
+  say((await within(20_000, () => !hasJob())) !== null, 'the job is over with the turn');
 
   await openApp();
   await walk.tap('Coach');
   await walk.tap('History');
   await walk.tap('Big question');
-  await walk.say(await walk.holds('Big answer'), 'the whole answer is there when the app is opened');
-  await walk.say(await walk.isGone('Stop response'), 'and nothing is under way');
+  say(await walk.holds('Big answer'), 'the whole answer is there when the app is opened');
+  say(await walk.isGone('Stop response'), 'and nothing is under way');
   say(services.sent.length === 1, `the service counts one question: ${services.sent.length}`);
   const isSame = services.results.length === 1 && services.results[0] === services.sent[0];
   say(isSame, `and one reading of the same answer: ${services.results.length}`);
@@ -196,19 +196,19 @@ async function killed() {
 async function proposal() {
   console.log('\nA change to a routine');
   await ask('Heavier squat');
-  await walk.say(await walk.shows('Review'), 'Coach proposes a change, and its card stands in the conversation');
+  say(await walk.shows('Review'), 'Coach proposes a change, and its card stands in the conversation');
   await hideKeyboard();
   await walk.keepPicture('proposal');
   await walk.tap('Review');
-  await walk.say(await walk.shows('Apply'), 'the change is applied from its review alone');
+  say(await walk.shows('Apply'), 'the change is applied from its review alone');
   await walk.keepPicture('review');
   await walk.tap('Apply');
-  await walk.say(await walk.holds(`Applied · ${ROUTINE}`), 'and the card says that it is applied');
+  say(await walk.holds(`Applied · ${ROUTINE}`), 'and the card says that it is applied');
   await walk.keepPicture('applied');
 
   await walk.tap('Routines');
   await walk.tap(ROUTINE);
-  await walk.say(await walk.holds('102.5'), 'the routine has its new load');
+  say(await walk.holds('102.5'), 'the routine has its new load');
   await walk.keepPicture('routine');
   await walk.tap('Back');
 }
@@ -232,26 +232,26 @@ async function readingBack() {
   console.log('\nReading back while an answer comes');
   await walk.tap('Coach');
   await ask('Long question');
-  await walk.say(await walk.holds('Part 40'), 'a long answer has come to its fortieth part');
+  say(await walk.holds('Part 40'), 'a long answer has come to its fortieth part');
   await hideKeyboard();
   await walk.shows('Part 40');
 
   const { x, y } = await walk.place('Part 34');
   phone(`input swipe ${x} ${y} ${x} ${y + 500} 800`);
-  await walk.say(await walk.shows('Jump to latest'), 'after a drag back one reads there');
+  say(await walk.shows('Jump to latest'), 'after a drag back one reads there');
   const parts = () => screen().filter(({ said }) => /^Part \d+$/.test(said)).map(({ said, y: at }) => `${said} at ${at}`).join(', ');
   const stood = parts();
 
   const told = await announced(async () => services.end('Part 41\n\nPart 42', `${LONG}Part 41\n\nPart 42`));
   await walk.isGone('Stop response');
   const stands = parts();
-  await walk.say(stood === stands, `what one reads has not moved as the answer ended: ${stood === stands ? stands : `${stood}, then ${stands}`}`);
+  say(stood === stands, `what one reads has not moved as the answer ended: ${stood === stands ? stands : `${stood}, then ${stands}`}`);
   const isWhole = told.length === 1 && told[0].includes('Part 1\n') && told[0].includes('Part 42');
-  await walk.say(isWhole, `TalkBack is given the answer once, and whole: ${isWhole ? 'from Part 1 to Part 42' : JSON.stringify(told)}`);
+  say(isWhole, `TalkBack is given the answer once, and whole: ${isWhole ? 'from Part 1 to Part 42' : JSON.stringify(told)}`);
   await walk.keepPicture('reading-back');
 
   await walk.tap('Jump to latest');
-  await walk.say(await walk.shows('Part 42'), 'and one tap leads to its end');
+  say(await walk.shows('Part 42'), 'and one tap leads to its end');
 }
 
 async function otherReaders() {
@@ -262,13 +262,13 @@ async function otherReaders() {
   phone(`cmd locale set-app-locales ${APP} --user 0 --locales de-DE`);
   await sleep(3_000);
   await openApp();
-  await walk.say(await walk.shows('Verlauf'), 'the room speaks German');
+  say(await walk.shows('Verlauf'), 'the room speaks German');
   await walk.keepPicture('german');
 
   phone('settings put system font_scale 2.0');
   await sleep(3_000);
   await openApp();
-  await walk.say(await walk.holds('Part 42'), 'and holds the end of the answer in the largest text');
+  say(await walk.holds('Part 42'), 'and holds the end of the answer in the largest text');
   await walk.keepPicture('german-text-200');
 
   phone(`cmd locale set-app-locales ${APP} --user 0 --locales en-US`);

@@ -262,3 +262,77 @@ pub struct ReadBytesOut {
     pub is_over: bool,
     pub turn: TurnOut,
 }
+
+#[cfg(test)]
+mod tests {
+    use device_ai::refusals::CallRefusal;
+    use device_ai::wire::answer::{Awaited, CallAnswer};
+    use device_ai::words::Words;
+    use sync_core::jcs::Canonical;
+    use sync_core::json::{Json, ObjectBuilder};
+
+    use super::*;
+
+    // What the service says is left, beside a refusal.
+    fn allowance(name: &str) -> Allowance {
+        let wire = include_str!("../../../../api-contract/ai/wire/fixtures.json");
+        let wire = Json::parse(wire.as_bytes()).unwrap();
+        let allowance = wire.get("allowances").unwrap().get(name).unwrap().clone();
+
+        let refusal = CallRefusal::SubjectExhausted;
+        let body = ObjectBuilder::new().str("code", refusal.code()).json("allowance", allowance);
+        let mut answer = CallAnswer::new(&Awaited::Kept, refusal.status(), "application/json");
+        answer.hear(Canonical::new(&body.object()).into_string().as_bytes());
+        answer.end();
+        answer.allowance().unwrap()
+    }
+
+    fn refusal(
+        state: EndState,
+        code: Option<EndCode>,
+        allowance: Option<Allowance>,
+    ) -> Option<(CoachAccessOut, Option<i64>)> {
+        let end = TurnEnd::new(state, Words::default(), false, code);
+
+        match TurnOverOut::new(&TurnOver::Recorded(end), allowance) {
+            TurnOverOut::Recorded { refusal } => {
+                refusal.map(|refusal| (refusal.why, refusal.returns_at_ms))
+            }
+            TurnOverOut::Withdrawn { .. } | TurnOverOut::Unrecorded { .. } | TurnOverOut::Gone => {
+                unreachable!("it was recorded")
+            }
+        }
+    }
+
+    #[test]
+    fn a_question_without_an_answer_says_what_its_person_can_do_and_when() {
+        let exhausted = || Some(EndCode::Call(CallRefusal::SubjectExhausted));
+        let arriving = EndCode::Product(RecordRefusal::LogArriving.name().into());
+
+        let told = [
+            refusal(
+                EndState::Failed,
+                exhausted(),
+                Some(allowance("subject_exhausted")),
+            ),
+            refusal(
+                EndState::Failed,
+                exhausted(),
+                Some(allowance("concurrency_exhausted")),
+            ),
+            refusal(EndState::Failed, Some(arriving), None),
+            refusal(EndState::Interrupted, None, None),
+            refusal(EndState::Stopped, None, None),
+        ];
+        assert_eq!(
+            told,
+            [
+                Some((CoachAccessOut::AllowanceUsed, Some(1_801_440_000_000))),
+                Some((CoachAccessOut::AllowanceLacksRoom, None)),
+                Some((CoachAccessOut::LogArriving, None)),
+                Some((CoachAccessOut::Offline, None)),
+                None,
+            ]
+        );
+    }
+}

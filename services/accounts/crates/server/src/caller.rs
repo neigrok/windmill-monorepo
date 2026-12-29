@@ -69,6 +69,16 @@ impl<'h> Sent<'h> {
         }
     }
 
+    pub fn cookie(&self, name: &str) -> Option<&'h str> {
+        let lines = self.headers.get_all(header::COOKIE).iter();
+        lines
+            .filter_map(|line| line.to_str().ok())
+            .flat_map(|line| line.split(';'))
+            .filter_map(|cookie| cookie.trim().split_once('='))
+            .find(|(named, _)| *named == name)
+            .map(|(_, value)| value)
+    }
+
     pub fn tokens(&self) -> Vec<Digest> {
         SentCredentials::tokens(&self.lines()).into_iter().map(Digest::new).collect()
     }

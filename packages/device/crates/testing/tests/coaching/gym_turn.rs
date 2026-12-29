@@ -7,6 +7,7 @@ use std::time::Duration;
 use device_account::ai_answers::AiFeature;
 use device_account::event_queue::EventSource;
 use device_ai::passes::PassSeat;
+use device_ai::refusals::CallRefusal;
 use device_ai::wire::request::Method;
 use device_app::coach_turn::{CoachTurn, TurnNext};
 use device_app::device::{Device, DeviceStart};
@@ -155,6 +156,31 @@ fn answer(sent: &SentCall, words: &[&str], stop: &str, parts: &str) -> Vec<Vec<u
     numbered
         .map(|((name, data), id)| Reply::event(id, name, &Json::parse(data.as_bytes()).unwrap()))
         .collect()
+}
+
+#[test]
+fn our_figures_of_a_turn_hold_no_word_that_the_model_made_up() {
+    let folder = Folder::new("gym_figures");
+    let process = Process::new(&folder);
+    go_on(&process.take_up().unwrap());
+    process.types("Big task?");
+    let turn = process.ask().unwrap();
+
+    let calls = r#"{"toolCall":{"id":"one","name":"read_minds","input":{}}},{"toolCall":{"id":"two","name":"save_note","input":{"id":"note_1","title":"","body":"Big words"}}}"#;
+    let calls = answer(&sent(&turn), "One ", "tool_calls", calls);
+    hear_reply(&turn, Reply::Events(calls), || {});
+    sent(&turn);
+    hear_reply(&turn, Reply::Refused(CallRefusal::SubjectExhausted), || {});
+    go_on(&turn);
+
+    assert_eq!(
+        process.figures(&turn),
+        [
+            r#"coach_ability: name "unoffered", outcome "not-offered""#,
+            r#"coach_ability: name "save_note", outcome "invalid-arguments""#,
+            r#"coach_turn: ability_calls 1, answer_bytes 4, code "subject_exhausted", refusals 1, rounds 2, seat "anon", state "failed""#,
+        ]
+    );
 }
 
 #[test]

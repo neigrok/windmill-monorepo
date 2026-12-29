@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.SignInKeeper
+import works.windmill.app.account.SignInMethodsKeeper
 import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.outside.Way
@@ -44,6 +45,7 @@ fun Windmill(
     way: Way? = null,
     signIn: SignInKeeper? = null,
     aiAnswers: AiAnswersKeeper? = null,
+    signInMethods: SignInMethodsKeeper? = null,
     onLeft: () -> Unit = {},
 ) {
     val appearance = remembered.appearance
@@ -101,7 +103,7 @@ fun Windmill(
                                 )
                             }
                         Page.AboutWindmill -> AboutWindmill(onBack = pages::back)
-                        Page.Account -> signIn?.let { KeptAccount(it, pages) }
+                        Page.Account -> signIn?.let { KeptAccount(it, pages, signInMethods) }
                         Page.AiServices -> if (account != null && aiAnswers != null) KeptAiServices(aiAnswers, account, pages)
                         Page.EmailAddress -> signIn?.let { KeptAddressPage(it, pages) }
                         is Page.EmailCode -> signIn?.let { KeptCodePage(page.address, it, pages) }
@@ -113,7 +115,8 @@ fun Windmill(
         signIn?.let {
             KeptSignIn(it, pages)
             FollowArrival(it, pages, ::enter)
-            Box(Modifier.fillMaxSize().underButtons()) { KeptUpdate(it.update, it.account.person != null, it.asks) }
+            val isAnotherAsked = it.asks || signInMethods?.asks == true
+            Box(Modifier.fillMaxSize().underButtons()) { KeptUpdate(it.update, it.account.person != null, isAnotherAsked) }
         }
     }
 }

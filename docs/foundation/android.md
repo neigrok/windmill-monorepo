@@ -278,8 +278,8 @@ readers, and says what changed.
   the next, 3.28 to 3.50 across the versions this app runs on [S4], and one of ours is the same in a test on the Mac.
   Its flags stand once, in `sqlite.toml` beside the crate, which the cargo configuration of `packages/sync` and of
   `packages/device` includes, and a build without them stops: so the SQLite the tests run over is the one that ships.
-  They leave out what no store here asks for, full-text search and its like. On a phone's processor it then adds
-  1.3 MB to a library, and 1.9 MB as it comes.
+  They leave out what no store here asks for: full-text search, JSON, dates and their like. On a phone's processor it
+  added 1.3 MB to a library built fast, and 1.9 MB as it comes; §11.5 has what it takes now.
 - **Settings of every connection:** a write-ahead log, `synchronous=FULL`, foreign keys on, a busy timeout, what
   SQLite sorts kept in memory (`temp_store`), so that no text of a person's goes to a file of its own making, what it
   deletes written over (`secure_delete`), and the log cut back to 4 MiB once a large body has swelled it. Each is
@@ -475,54 +475,76 @@ What Android does, and what the design makes of it:
   before a person wants something that needs it. No account is locked out: whoever began on the iPhone or on the web
   finds the same door here.
 - *Google.* The system's Credential Manager shows Google's sheet and answers a signed statement of who the person is,
-  with a nonce of ours in it [S10]. The backend has Google only as redirects of a browser today
-  (`/v1/auth/google/start` and `/callback`), so it needs a door for that statement: `POST /v1/auth/google/native`, the
-  counterpart of `/v1/auth/apple/native`, with a nonce the server gave, checked once. It also needs
-  `DELETE /v1/me/sign-in-methods/google`: only Apple's exists.
+  with a nonce of ours in it [S10]. The backend's two doors for a phone are Rust's alone (`services/accounts`), and
+  production has them from the day that service takes the C++ server's place; until then Google *could not finish*.
+  - `POST /v1/auth/google/nonce`, without a body, signed in or not: `201 {nonce, expiresAt}`, good for fifteen minutes.
+    The nonce goes to Google exactly as it is.
+  - `POST /v1/auth/google/native {identityToken}`. Signed out it answers `{user, session, created, privateEmail}`; with a
+    credential it adds Google to that account and answers `{user, attached: true}`, also where Google opened it before.
+    `410 google-nonce-expired` is a nonce that was spent, is too old or was never ours: the way begins again by itself,
+    once. `401 google-failed` is about Google and `401 unauthenticated` about the session, so whoever adds Google signs
+    in again first. `409 identity-taken` is SH-39.
+  - `DELETE /v1/me/sign-in-methods/google`: `204`, and a `404` is gone too, as was asked.
+  - Only `attached: true` has added Google. A session in its place is an answer that cannot be read: its token is not
+    kept and nobody changes accounts by it. A phone without a Google account or without Google's services says the same
+    as a sheet that failed (SH-17), with the email beside it.
 - *Email.* `POST /v1/auth/magic-link` with `door: "app"` and `POST /v1/auth/verify-code` with a bearer session, as the
   iPhone has it. No change on the server.
 - *Apple* has no sheet on Android, only its page in a browser. This door is a walk out of the app and back, told whole
   below.
 - What a sign-in does to work already on the phone is engine.md §7.10, with its two questions (SH-22, SH-23).
-- The session's token and the AI installation's credential lie in one file under a key of the Android Keystore,
-  outside every backup. A key the system lost means signing in again, never a crash; one that is out of reach for a
-  moment changes nothing. The token of an account that left stays in the file, owed, until the server has ended its
-  session, so a sign-out without a network is made good later.
+- The session's token, the AI installation's credential and an attempt at Apple's page lie in one file under a key of
+  the Android Keystore, outside every backup. A key the system lost means signing in again, never a crash; one that is
+  out of reach for a moment changes nothing. The token of an account that left stays in the file, owed, until the
+  server has ended its session, so a sign-out without a network is made good later.
 
 **The walk to Apple and back.**
 
-1. Rust draws a random *verifier* and writes the *attempt* into `phone.db`: the verifier, the moment, and what the
-   person wanted when the sheet opened (to keep, to share, to fork). Only then does it order the browser.
-2. The browser opens `GET /v1/auth/apple/browser/start` with the verifier's SHA-256. The server keeps a row for
+1. Rust draws a random *verifier*, and the phone writes the *attempt* into the sealed file of its credentials: the
+   verifier, the moment, who was signed in, and what the person wanted when the sheet opened. Only then does Rust order
+   the browser. The verifier ends the walk, so it lies where a session's token lies and in no backup; a phone that lost
+   the file's key has lost the attempt, and nothing else by it.
+2. The browser opens `GET /v1/auth/apple/browser/start?challenge=` with the verifier's SHA-256 in 64 lowercase hex
+   digits, and finds a `404` while the server has no identifier at Apple. The server keeps a row for
    fifteen minutes: that digest, a *state* and a *nonce* it drew. It redirects to Apple with both, and asks for the
    name and the address, which Apple then sends only as a form posted to a server [S34].
 3. Apple posts its answer to `POST /v1/auth/apple/browser/return`. The server spends the state, once; redeems Apple's
    code; checks the statement as `/v1/auth/apple/native` does, its nonce among the rest; and keeps the identity in the
    row under a *return code* that opens once. It redirects to `https://windmill.works/signin/apple` with that code.
    The link holds no session, no name and no address. A walk the person cancelled, or that failed, ends at the same
-   address with a word in place of the code.
-4. The link opens the app. Rust finds its attempt and sends the return code with the verifier to
-   `POST /v1/auth/apple/browser`, as the account when one is signed in and only adds Apple. The answer is that of the
-   other two Apple doors: a session, *attached*, or an Apple ticket with its questions (SH-26).
+   address with a word in place of the code: `?code=` and 43 characters, or `?error=cancelled`, `failed` or `expired`.
+4. The link opens the app. Rust finds its attempt, has the code written into it, and only then sends
+   `{returnCode, verifier}` to `POST /v1/auth/apple/browser`, as the account when one is signed in and only adds Apple.
+   The answer is that of the other two Apple doors: a session, *attached*, or an Apple ticket with its questions
+   (SH-26). The ticket is written into the attempt before the question is asked. As with Google, only `attached: true`
+   has added Apple.
+   `410 apple-return-expired` is a code that was spent, is too late or was never this walk's: the walk waits for its own
+   again, and whoever adds Apple is first told by `/v1/me` whether the door is there. `401 unauthenticated` is about the
+   session and spends nothing.
 
 **The link is the app's alone, and worthless elsewhere.** Where the browser has an *Auth Tab*, it checks by the site's
 own file that the address belongs to the app that opened it, and hands the link straight to that app; other browsers
 open a *Custom Tab*, and the system opens the link in the app, whose address it is (D-19) [S35]. Where a phone has not
 checked the address yet, a small page of ours stands there with one button that opens the app by its package name
 (SH-97). Whoever else gets hold of the link can do nothing with it, because the code opens only with the verifier, and
-that never left the phone. And a link that reaches a phone with no attempt of its own is dropped, so nobody is led
-into an account that is not theirs.
+that never left the phone. Any app can open such a link too, so an `error` in it is a word on the sheet of a walk that
+waits and ends nothing, and a code that comes while another is on its way is tried after it. After eight codes that
+the server did not take the walk ends and says so. And a link that reaches a phone with no attempt of its own is
+dropped, so nobody is led into an account that is not theirs.
 
 **The process dies while the browser is in front**, which on a small phone is the ordinary case.
 
 | When it dies | What happens |
 |---|---|
 | While the person is at Apple | The attempt is on the disk. The link starts the app, or brings the tab's answer to an activity made anew [S36], and both are the same word to Rust: *a link opened the app*. The walk goes on at 4. |
-| After the link was heard, before the answer | The return code was written into the attempt when it was heard, and the next start sends it again. If the server had spent it and only the answer was lost, it refuses, and the sheet says *Continue with Apple again*. Nothing is made twice: Apple names the same person the second time. |
-| After the answer | The sign-in is the engine's (engine.md §7.10), and a cut-short one stands on You (SH-24). |
+| After the link was heard, before the answer | The return code was written into the attempt when it was heard, and the next start sends it again. If the server had spent it and only the answer was lost, it refuses, and the sheet says *Continue with Apple again*; a door that was being added is found by asking the account. Nothing is made twice: Apple names the same person the second time. |
+| While it is asked whose account it is | The ticket is in the attempt, and the question is asked again. |
+| After the answer | The write that keeps the token forgets the attempt. The sign-in is the engine's (engine.md §7.10), and a cut-short one stands on You (SH-24). |
 
-Closing the tab leaves the sheet as it was. A new press replaces the attempt, and one older than fifteen minutes is
-forgotten.
+Closing the tab leaves the sheet as it was. A new press replaces the attempt. It is forgotten
+where another account is signed in than when it began, and where it stands more than fifteen minutes from the phone's
+clock, before or after, since a person may set that clock. A code that has come is sent all the same: whether it is late
+is the server's to say.
 
 **What the server lacks for it.**
 
@@ -850,9 +872,9 @@ the programs that measure the Board, the Graph and the calls over 5,000 steps ta
 took; the Board asked for again takes 0.02 ms more on an M-series Mac. The slow phone has to confirm two figures first:
 the Board after a mark, and the Graph as it is first seated.
 
-On 2026-12-29 the library is 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants.
-Of the code SQLite is 0.7 MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so
-much:
+With all three, and with the pages of what was not taken, the library is 7,120,824 bytes. Before them, on 2026-12-29, it
+was 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants. Of the code SQLite is 0.7
+MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so much:
 
 - a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the
   most of what it decides;
@@ -865,9 +887,38 @@ two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 
 processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The
 binding is a part of it that is spent.
 
+Three more ways were looked into on 2026-12-29 and left:
+
+- **Pieces of code that stand in many functions, kept once.** The compiler can lift them out
+  (`-enable-machine-outliner=always`), and each such piece costs a call. By how much a piece has to save before it is
+  lifted, 100, 200 or 400 bytes, it takes 430, 360 or 274 KB less. The instructions rise by 1 to 4 %, and the processor's
+  cycles by 3 to 15 %, since each call is one more jump to foresee: which is why cycles decide here, and not
+  instructions. Now that a row is read quicker, 400 keeps every measured program within 1.05 of the cycles it took before
+  that, the nearest being sixty workouts pushed at 1.050 (in time), Coach's reads at 1.049 and the Board at 1.041. That
+  is no margin, since an M-series Mac foresees jumps better than a cheap phone does. So it is a reserve that is measured,
+  and a phone has to confirm it.
+- **One sort for all types,** over their places in place of the values, takes up to 400 KB less by an estimate. It would
+  stand in the products' rules in place of the standard library's own, and is the next reserve.
+- **A standard library built with the app,** in place of the one that comes with Rust, would take 500 to 800 KB less by
+  an estimate. It needs a Rust that is not released, so it is refused.
+
+Nor is there anything in Coach's own crates: `device_coach` and `device_ai` at `z` take 6,656 bytes less, with Gym's
+Coach in the library (2026-12-29).
+
 SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
 push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
 worst by the fewest cycles of a run.
+
+Since 2026-12-29 it is also built without what no store asks for: its JSON (45 KB), its dates (15 KB), a cache shared
+between connections (10 KB), databases handed over as bytes (6 KB) and its outdated calls (2 KB), as SQLite compiled
+alone for a phone tells it. Two more reserves lie there:
+
+- **Its virtual tables, 71 KB** by the same measure. A store reads its settings through them (`pragma_…`) as it opens,
+  which plain `PRAGMA` calls can do, and a test finds a photo's pages by `dbstat`, which it would have to find in the
+  file itself. SQLite warns that not every part can be left out of the source it hands out ready-made, since its parser
+  is made beforehand. So this is trusted once the whole corpus and the tests of the killed process and the failing disk
+  have run over it.
+- **SQLite at `z`, about 106 KB** of the whole library. What it costs in speed is not measured.
 
 The budget was 7 MB until step 18, whose driver brings the whole of the sync client into the app:
 
@@ -927,7 +978,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 |---|---|---|---|---|
 | 18 | **The driver and the network.** Push, pull, the live connection, leaving, the job behind, against the local stack with a session given by the test. `android` joins the surfaces of roadmap's and journal's registries. The driver relies on the live cookie coming first in an answer, or that rule and its test go (Appendix A). | Two phones in one test; a kill between every order and its answer; no network, bad network, a frozen process. | client 8; one room of 9, 11, 14 | JO-10, RM-017, RM-018, RM-030 |
 | 19a | **Signing in and out, by email.** The two questions, You and Account signed in, syncing paused, the update asked for. The probe and the debug builds, and so the emulators of CI, already have an address of their own for the services, and `check-address.sh` holds every built app to it. | The lineage rules over three stores, and every cut-short sign-in taken up again. That no build but the release names production. | 18 | SH-13 to SH-15, SH-18 to SH-25, SH-28 to SH-30, SH-32 to SH-37, SH-40 to SH-42, SH-44, SH-45, GY-14 |
-| 19b | **The door with Google**, with its two doors on the backend. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
+| 19b | **The door with Google**, with its two doors on the backend. **Built:** the calls, the account's page with its providers (SH-38, SH-39) and the words. **Left:** Google's own sheet, whose libraries wait for the owner's yes, and with it the button in the sign-in sheet (SH-16, SH-17); until then the app offers Google nowhere. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
@@ -1255,7 +1306,7 @@ Read on 2026-12-24, S41 to S47 on 2026-12-26. A date in brackets is the page's o
 | S7 | How long jobs may run for each standby bucket, and Android 16's changes to it | developer.android.com/topic/performance/power/power-details |
 | S8 | Calls are wrapped in `catch_unwind`; not possible where a panic aborts | mozilla.github.io/uniffi-rs, internals, rust_calls |
 | S9 | Navigation 3 1.2.2 stable; Material 3 1.5.0 stable; Compose 1.13.1 stable [2026-12-16] | developer.android.com/jetpack/androidx/releases/navigation3, …/compose-material3, …/compose |
-| S10 | Sign in with Google through Credential Manager, the nonce, the check on the server; `androidx.credentials` 1.6.0 stable [2026-07-29] | developer.android.com/identity/sign-in/credential-manager-siwg-implementation; …/releases/credentials |
+| S10 | Sign in with Google through Credential Manager, the nonce, the check on the server; `androidx.credentials` 1.6.0 stable [2026-04-08] | developer.android.com/identity/sign-in/credential-manager-siwg-implementation; …/releases/credentials |
 | S11 | Google Play's technical requirements: restoring a sign-in without a tap from April 2027, for every app where people can sign in; what an app that fails it loses [2026-08-26]; thresholds for crashes and freezes, 64-bit, 16 KB | support.google.com/googleplay/android-developer/answer/17492799; android-developers.googleblog.com/2026/08/app-quality-memory-optimization-secure-onboarding.html; developer.android.com/identity/sign-in/restore-credentials |
 | S12 | Auto Backup: 25 MB in the cloud, the rules for cloud and direct transfer, a cloud copy only where it is encrypted, `noBackupFilesDir` | developer.android.com/identity/data/autobackup |
 | S13 | An account made in an app can be deleted in it and on the web | support.google.com/googleplay/android-developer/answer/13327111 |

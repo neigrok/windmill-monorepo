@@ -344,12 +344,14 @@ impl HeldProposals {
 mod tests {
     use std::sync::Arc;
 
+    use device_kit::refusals::Refusals;
     use product_gym::ids::{RoutineProposalId, WorkoutProposalId};
     use product_gym::proposal::Verdict;
     use sync_core::declarations::registry::Registry;
     use sync_core::id::ReplicaId;
     use sync_core::json::Json;
     use sync_replica::model::confirmed_row::{ConfirmedRow, Kept};
+    use sync_replica::model::notice::Notice;
     use sync_replica::queue::value::Queue;
     use sync_replica::store::key::{Handle, RowSet};
     use sync_replica::views::view::{View, ViewKind, ViewPart, ViewSource};
@@ -358,6 +360,7 @@ mod tests {
     use crate::errors::TargetPlace;
     use crate::proposals::board::{ProposalBoard, ProposalCard};
     use crate::proposals::decision::ProposalStanding;
+    use crate::proposals::sent::{NotApplied, SentDecision};
     use crate::seeds::SeedList;
 
     // The records of an account or of a phone without one, each field said at a second of its own.
@@ -726,6 +729,33 @@ mod tests {
         let gone = workout_proposal("proposal4");
         assert_eq!(decided(&held, &gone, Verdict::Apply), Ok(false));
     }
+
+    #[test]
+    fn a_proposal_says_why_it_was_not_applied_until_it_is_decided_some_other_way() {
+        let records = Records::new();
+        let dismissed = [("state", r#""dismissed""#, 1)];
+        let rows = [
+            records.proposal("proposal1", "routine1", &dismissed),
+            records.proposal("proposal2", "routine1", &[]),
+        ];
+        let refusals = Refusals::new(&["proposal1", "proposal2"].map(|proposal| {
+            let notice = format!(
+                r#"{{"id":"notice:{proposal}/0","scope":"self/gym","content":{{"cmd":{{"name":"gym.applyProposal","args":{{"proposalId":"{proposal}"}}}},"d":[]}},"at":1000,"code":"proposal-settled"}}"#
+            );
+            let handle = Handle::new(&ReplicaId::new(&format!("rp_{}", "0".repeat(32))).unwrap());
+            let notice = Json::parse(notice.as_bytes()).unwrap();
+            Notice::new(handle, 1, &records.0, &notice).unwrap()
+        }));
+
+        let sent = SentDecisions::new(&[], &refusals);
+        let held = records.held(&rows, false).with_sent(sent);
+        let board = ProposalBoard::shown(&held, true).unwrap();
+        let sent = ["proposal1", "proposal2"]
+            .map(|proposal| board.find(&routine_proposal(proposal)).unwrap().sent());
+        let settled = SentDecision::NotApplied(NotApplied::Settled);
+        assert_eq!(sent, [None, Some(settled)]);
+    }
+
     #[test]
     fn a_proposal_says_when_the_account_took_it_and_a_removal_when_its_routine_was_last_done() {
         let records = Records::new();

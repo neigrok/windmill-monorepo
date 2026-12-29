@@ -95,7 +95,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   - `record`: engine.md §3's `Record` of one declaration: what joins (`Lattices`, built for one
     `Arc<TypeDecl>`: its life, its `Born` and its registers), its texts and its serial values, each in
     a sorted vector (`Fields`) keyed by the declaration's own fields. A record carries its declaration,
-    so nothing pairs a record with a registry again: `Lattices::with_register` refuses a field of
+    so nothing pairs a record with a registry again: `Lattices::put_register` refuses a field of
     another type or of another registry, naming both fingerprints. A lookup reads a field of the record's
     type through any load of its registry, and finds nothing for another type's field, which the record
     lacks. A lookup by another registry's field is never answered: it stops at a `panic!`, worded from
@@ -1142,7 +1142,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   have two threads write beside one that reads, and two that append entries beside one that takes them. Its `corpus`
   tests hold `SqliteHost`, a host of the proof's runner over a file: every claimed step vector passes through it, and
   over every device of the three corpora each scope opened and each query answers as over the store in memory, in as
-  many rounds.
+  many rounds. A store that an earlier build wrote lies in `tests/fixtures`, whose README says which and how; a test reads
+  it and writes on, so that a change of SQLite's version or flags is held to what phones already have.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's `MemoryProductStorage` over `MemoryProbeTables`, the probe's part of the

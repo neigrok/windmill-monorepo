@@ -23,8 +23,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import works.windmill.core.AiAnswers
 import works.windmill.core.AiFeature
+import works.windmill.core.AppleMethod
 import works.windmill.core.CountedWork
 import works.windmill.core.LaneName
+import works.windmill.core.Provider
 import works.windmill.core.StoreOnPhone
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
@@ -171,12 +173,20 @@ class PicturesTest {
     private fun signingOut(folder: String, phone: Phone): List<Picture> {
         fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
             Picture("sign-out-$folder", name, phone, sameEverywhere = sameEverywhere) { Shell(content) }
-        fun account(name: String, email: String?, leaving: Leaving) = shown(name) { AccountPage(email, leaving, {}, {}) }
+        fun account(name: String, ways: SignInWays?, leaving: Leaving = Leaving.Not) = shown(name) { AccountPage(ways, leaving, {}, {}) }
+        val john = SignInWays("john@example.com")
+        val everyWay = SignInWays("john@example.com", google = "john@example.org", apple = AppleMethod("john@example.net", isHidden = true))
+        val withoutGoogle = SignInWays("john@example.com", refusal = MethodRefusal.GoogleFailed, onAddGoogle = {})
 
         return listOf(
-            account("account", "john@example.com", Leaving.Not),
-            account("account-refused", "john@example.com", Leaving.Refused),
-            account("account-paused", email = null, Leaving.Not),
+            account("account", john),
+            account("account-refused", john, Leaving.Refused),
+            account("account-paused", ways = null),
+            account("account-every-way", everyWay),
+            account("account-without-google", SignInWays("john@example.com", onAddGoogle = {})),
+            account("account-google-failed", withoutGoogle),
+            shown("remove-google", sameEverywhere = false) { RemoveQuestion(Provider.GOOGLE, "john@example.com", {}, {}) },
+            shown("google-in-use", sameEverywhere = false) { GoogleInUse {} },
             shown("question", sameEverywhere = false) { SignOutQuestion(unsent = 0, {}, {}, {}) },
             shown("question-unsent", sameEverywhere = false) { SignOutQuestion(unsent = 3, {}, {}, {}) },
         )
@@ -375,6 +385,6 @@ class PicturesTest {
     fun `signing out looks as in its pictures in German at the largest text`() = pictures.assertUnchanged("sign-out-text-200")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 3600 KB`() =
-        pictures.assertComplete(heaviest = 3_600_000)
+    fun `there is a picture of each and of nothing else, and together they weigh less than 3900 KB`() =
+        pictures.assertComplete(heaviest = 3_900_000)
 }

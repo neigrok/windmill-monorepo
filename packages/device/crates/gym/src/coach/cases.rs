@@ -408,6 +408,25 @@ fn a_malformed_id_is_refused_as_one_nobody_knows_and_only_after_every_bound_is_r
 }
 
 #[test]
+fn a_change_that_does_not_say_what_it_removes_is_refused_before_anything_is_looked_up() {
+    let told = Told::new();
+    let changed = |ability: GymAbility, target: &str, removes: &str| {
+        let ask = format!(
+            r#"{{"id":"proposal-1","{target}":"no-such-plan","entries":[{{"exerciseId":"back-squat"}}]{removes}}}"#
+        );
+        told.told(&[], ability, &ask)
+    };
+
+    for (ability, target) in [
+        (GymAbility::ProposeRoutineChange, "routineId"),
+        (GymAbility::ProposeWorkoutChange, "sessionId"),
+    ] {
+        assert_eq!(changed(ability, target, ""), "invalid-arguments");
+        assert_eq!(changed(ability, target, r#","removes":[]"#), "refused");
+    }
+}
+
+#[test]
 fn a_load_lands_to_the_cent_and_a_name_is_counted_in_letters_before_its_bytes() {
     let told = Told::new();
     let ask = |name: &str, kg: &str| {

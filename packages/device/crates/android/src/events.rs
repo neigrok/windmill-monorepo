@@ -100,8 +100,11 @@ pub enum AppEvent {
     AuthCodeSent {
         is_sent: bool,
     },
-    AuthSignInStarted,
+    AuthSignInStarted {
+        door: SignInDoor,
+    },
     AuthSignedIn {
+        door: SignInDoor,
         outcome: SignInOutcome,
     },
     // What became of what was made signed out in one room.
@@ -175,9 +178,18 @@ pub enum RestoreOutcome {
     Failed,
 }
 
+// By which door somebody comes in, or adds one.
+#[derive(Clone, Copy, uniffi::Enum)]
+pub enum SignInDoor {
+    Email,
+    Google,
+}
+
 #[derive(uniffi::Enum)]
 pub enum SignInOutcome {
     Ok,
+    // A door was added to the account that is signed in.
+    Linked,
     Failed,
     Cancelled,
 }
@@ -207,6 +219,8 @@ pub enum AccountScreen {
     Adoption,
     DiscardAdoption,
     AuthPending,
+    RemoveMethod,
+    MethodInUse,
 }
 
 #[derive(uniffi::Enum)]
@@ -223,6 +237,8 @@ pub enum AccountAction {
     Retry,
     SignOut,
     Keep,
+    RemoveGoogle,
+    RemoveApple,
 }
 
 #[derive(uniffi::Enum)]
@@ -236,6 +252,13 @@ pub enum ApiOperation {
     RequestInstallation,
     BindInstallation,
     RequestPass,
+    ReadSignInMethods,
+    RemoveGoogle,
+    RemoveApple,
+    RequestGoogleNonce,
+    SendGoogleStatement,
+    SendAppleReturn,
+    CreateAppleAccount,
 }
 
 #[derive(uniffi::Enum)]
@@ -268,10 +291,15 @@ impl From<AppEvent> for Event {
                 let outcome = if is_sent { "ok" } else { "failed" };
                 Event::new("auth_code_sent", vec![by_email, label("outcome", outcome)])
             }
-            AppEvent::AuthSignInStarted => Event::new("auth_sign_in_started", vec![by_email]),
-            AppEvent::AuthSignedIn { outcome } => {
-                let outcome = label("outcome", outcome.word());
-                Event::new("auth_signed_in", vec![by_email, outcome])
+            AppEvent::AuthSignInStarted { door } => {
+                Event::new("auth_sign_in_started", vec![label("method", door.word())])
+            }
+            AppEvent::AuthSignedIn { door, outcome } => {
+                let method = label("method", door.word());
+                Event::new(
+                    "auth_signed_in",
+                    vec![method, label("outcome", outcome.word())],
+                )
             }
             AppEvent::RoomAdoptionAnswered { room, is_added } => {
                 let room = match room {
@@ -391,10 +419,20 @@ impl RestoreOutcome {
     }
 }
 
+impl SignInDoor {
+    fn word(self) -> &'static str {
+        match self {
+            SignInDoor::Email => "email",
+            SignInDoor::Google => "google",
+        }
+    }
+}
+
 impl SignInOutcome {
     fn word(&self) -> &'static str {
         match self {
             SignInOutcome::Ok => "ok",
+            SignInOutcome::Linked => "linked",
             SignInOutcome::Failed => "failed",
             SignInOutcome::Cancelled => "cancelled",
         }
@@ -413,6 +451,8 @@ impl AccountScreen {
             AccountScreen::Adoption => "adoption",
             AccountScreen::DiscardAdoption => "discard_adoption",
             AccountScreen::AuthPending => "auth_pending",
+            AccountScreen::RemoveMethod => "24c",
+            AccountScreen::MethodInUse => "24d",
         }
     }
 }
@@ -432,6 +472,8 @@ impl AccountAction {
             AccountAction::Retry => "retry",
             AccountAction::SignOut => "sign_out",
             AccountAction::Keep => "keep",
+            AccountAction::RemoveGoogle => "remove_google",
+            AccountAction::RemoveApple => "remove_apple",
         }
     }
 }
@@ -448,6 +490,13 @@ impl ApiOperation {
             ApiOperation::RequestInstallation => ("POST", "/v1/ai", "ai_installation"),
             ApiOperation::BindInstallation => ("POST", "/v1/ai", "ai_installation_bind"),
             ApiOperation::RequestPass => ("POST", "/v1/ai", "ai_pass"),
+            ApiOperation::ReadSignInMethods => ("GET", "/v1/me", "auth_methods"),
+            ApiOperation::RemoveGoogle => ("DELETE", "/v1/me", "auth_google_remove"),
+            ApiOperation::RemoveApple => ("DELETE", "/v1/me", "auth_apple_remove"),
+            ApiOperation::RequestGoogleNonce => ("POST", "/v1/auth", "auth_google_nonce"),
+            ApiOperation::SendGoogleStatement => ("POST", "/v1/auth", "auth_google"),
+            ApiOperation::SendAppleReturn => ("POST", "/v1/auth", "auth_apple"),
+            ApiOperation::CreateAppleAccount => ("POST", "/v1/auth", "auth_apple_create"),
         }
     }
 }
@@ -518,5 +567,24 @@ mod tests {
             ("status", EventValue::Number(503)),
         ];
         assert_eq!(failed, Event::new("api_request_failed", said));
+    }
+
+    #[test]
+    fn a_door_that_is_added_or_removed_is_told_by_its_name_alone() {
+        let label = |name: &'static str, value: &'static str| (name, EventValue::Label(value));
+
+        let added = Event::from(AppEvent::AuthSignedIn {
+            door: SignInDoor::Google,
+            outcome: SignInOutcome::Linked,
+        });
+        let said = vec![label("method", "google"), label("outcome", "linked")];
+        assert_eq!(added, Event::new("auth_signed_in", said));
+
+        let removed = Event::from(AppEvent::FirstRunChoice {
+            screen: AccountScreen::RemoveMethod,
+            action: AccountAction::RemoveGoogle,
+        });
+        let said = vec![label("screen", "24c"), label("action", "remove_google")];
+        assert_eq!(removed, Event::new("first_run_choice", said));
     }
 }

@@ -1,5 +1,7 @@
 package works.windmill.system
 
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.security.GeneralSecurityException
 import kotlinx.coroutines.runBlocking
@@ -88,6 +90,35 @@ class SessionVaultTest {
     }
 
     @Test
+    fun `an attempt is there for the next process, and goes with any change of who is signed in`() = runBlocking {
+        val seal = TurnedOver()
+        val vault = vault(seal)
+        vault.keep(session("John Doe", "first-token"))
+        assertNull(vault.attempt())
+
+        assertTrue(vault.keep(Attempt("the first attempt")))
+        assertTrue(vault.keep(Attempt("the second attempt")))
+        vault.install(Credential("the-phone"))
+        vault.settleInstallation()
+        assertEquals("the second attempt", vault(seal).attempt()?.text)
+        assertFalse("attempt" in file.readBytes().toString(Charsets.ISO_8859_1))
+
+        // The write that keeps a credential is the one that forgets the attempt, so no process finds both.
+        vault.keep(session("Jane Doe", "other-token"))
+        assertNull(vault(seal).attempt())
+        assertEquals(listOf("John Doe", "Jane Doe"), vault(seal).sessions()?.map(Session::account))
+
+        vault.keep(Attempt("the third attempt"))
+        vault.end("Jane Doe")
+        assertNull(vault(seal).attempt())
+
+        vault.keep(Attempt("the fourth attempt"))
+        vault.forgetAttempt()
+        assertNull(vault(seal).attempt())
+        assertEquals(listOf("John Doe first-token John john@example.com"), vault(seal).held())
+    }
+
+    @Test
     fun `without its key everybody signs in again, and it is told once`() = runBlocking {
         vault(TurnedOver()).keep(session("John Doe", "first-token"))
 
@@ -95,6 +126,32 @@ class SessionVaultTest {
         assertEquals(emptyList<String>(), vault.held())
         assertEquals(emptyList<String>(), vault.held())
         assertEquals(listOf(VaultFault.Lost), faults)
+    }
+
+    @Test
+    fun `a file of another build is a lost one, and the next sign-in is kept`() = runBlocking {
+        val seal = TurnedOver()
+        val written = ByteArrayOutputStream()
+        DataOutputStream(written).use { out ->
+            out.writeByte(2)
+            out.writeInt(1)
+            for (text in listOf("John Doe", "first-token", "John", "john@example.com")) out.writeUTF(text)
+            out.writeInt(0)
+            out.writeBoolean(false)
+        }
+        file.writeBytes(seal.close(written.toByteArray()))
+
+        val vault = vault(seal)
+        assertEquals(Holding.Nothing, vault.holding("John Doe"))
+        assertEquals(listOf(VaultFault.Lost), faults)
+
+        assertTrue(vault.keep(session("John Doe", "second-token")))
+        assertEquals(listOf("John Doe second-token John john@example.com"), vault(seal).held())
+
+        // Nor is one of a later build read, though it begins as ours does.
+        val later = checkNotNull(seal.open(file.readBytes())).also { it[0] = 100 }
+        file.writeBytes(seal.close(later))
+        assertEquals(emptyList<String>(), vault(seal).held())
     }
 
     @Test

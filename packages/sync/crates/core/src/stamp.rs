@@ -34,14 +34,17 @@ impl Stamp {
             return Ok(Self::UNSET);
         }
 
-        let mut parts = text.splitn(3, ':');
-        let ms_text = parts.next().unwrap_or_default();
-        let Some(counter_text) = parts.next() else {
+        // A row holds three of these and more, so its two colons are found byte by byte, which is quicker over so short a text than a search.
+        let mut colons = text.bytes().enumerate().filter(|(_, byte)| *byte == b':');
+        let Some((ms_end, _)) = colons.next() else {
             return Err(StampError::Colons);
         };
-        let Some(actor_text) = parts.next() else {
+        let Some((counter_end, _)) = colons.next() else {
             return Err(StampError::Colons);
         };
+        let ms_text = &text[..ms_end];
+        let counter_text = &text[ms_end + 1..counter_end];
+        let actor_text = &text[counter_end + 1..];
 
         let ms = match number::plain_decimal(ms_text) {
             Ok(ms) => ms,

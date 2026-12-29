@@ -8,7 +8,7 @@ class Credential(val token: String) {
     override fun toString() = "a credential"
 }
 
-enum class Method { GET, POST, PUT }
+enum class Method { GET, POST, PUT, DELETE }
 
 // One request to a service of ours. One with a body is posted where nothing else is said, and one without is got. Without a credential it speaks for nobody, as whoever signs in does.
 class ServiceRequest(

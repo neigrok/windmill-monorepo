@@ -1,10 +1,14 @@
 package works.windmill.shell
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -21,6 +26,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import works.windmill.core.AppleMethod
+import works.windmill.core.Provider
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Progress
 import works.windmill.design.acts.ProgressSize
@@ -30,6 +38,7 @@ import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
 import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.ListRow
+import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowGap
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
@@ -41,10 +50,33 @@ import works.windmill.design.theme.Space
 // How far somebody is with signing out, as their page shows it.
 enum class Leaving { Not, UnderWay, Refused }
 
-// How the account signs in, and the way out of it. While it is paused nobody can say how it signs in, so `email` is none
+// Why a provider was not added or not removed, as its person is told.
+enum class MethodRefusal(@StringRes internal val words: Int) {
+    GoogleFailed(R.string.google_not_finished),
+    SignInToAdd(R.string.sign_in_to_add),
+    SignInToRemove(R.string.sign_in_to_remove),
+    NewerAppAlone(R.string.update_to_sync),
+    NotNow(R.string.sign_in_not_now),
+    NoConnection(R.string.sign_in_needs_connection),
+}
+
+// How the account is opened. A provider that opens it is asked about by a tap, and Google that does not may be added where
+// the phone has a way to it.
+class SignInWays(
+    val email: String,
+    val google: String? = null,
+    val apple: AppleMethod? = null,
+    val isUnderWay: Boolean = false,
+    val isOffline: Boolean = false,
+    val refusal: MethodRefusal? = null,
+    val onRemove: (Provider) -> Unit = {},
+    val onAddGoogle: (() -> Unit)? = null,
+)
+
+// How the account signs in, and the way out of it. While it is paused nobody can say how it signs in, so `ways` is none
 // and the way out alone is left.
 @Composable
-fun AccountPage(email: String?, leaving: Leaving, onSignOut: () -> Unit, onBack: () -> Unit) {
+fun AccountPage(ways: SignInWays?, leaving: Leaving, onSignOut: () -> Unit, onBack: () -> Unit) {
     Scaffold(topBar = { TopBar(stringResource(R.string.account), lead = { BackButton(onBack) }) }) { bars ->
         Column(
             Modifier
@@ -57,16 +89,7 @@ fun AccountPage(email: String?, leaving: Leaving, onSignOut: () -> Unit, onBack:
                 .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(Space.group),
         ) {
-            if (email != null) {
-                Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
-                    SectionHead(stringResource(R.string.how_you_sign_in), voice = HeadVoice.Quiet)
-                    ListRow(
-                        RowWords(stringResource(R.string.email), second = email),
-                        voice = RowVoice.Body,
-                        lead = { Icon(painterResource(Design.drawable.mail), contentDescription = null) },
-                    )
-                }
-            }
+            if (ways != null) Ways(ways)
 
             Column(verticalArrangement = Arrangement.spacedBy(Space.close)) {
                 ActRow(
@@ -76,18 +99,110 @@ fun AccountPage(email: String?, leaving: Leaving, onSignOut: () -> Unit, onBack:
                     onTap = { if (leaving != Leaving.UnderWay) onSignOut() },
                     trail = if (leaving == Leaving.UnderWay) ({ Progress(ProgressSize.QuietLine) }) else null,
                 )
-                if (leaving == Leaving.Refused) {
-                    Text(
-                        stringResource(R.string.could_not_sign_out),
-                        Modifier.padding(horizontal = Space.side).semantics { liveRegion = LiveRegionMode.Polite },
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
+                if (leaving == Leaving.Refused) Refused(R.string.could_not_sign_out)
             }
         }
     }
 }
+
+@Composable
+private fun Ways(ways: SignInWays) {
+    val count = 1 + listOfNotNull(ways.google, ways.apple, ways.onAddGoogle).size
+
+    Column(verticalArrangement = Arrangement.spacedBy(Space.close)) {
+        Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
+            SectionHead(stringResource(R.string.how_you_sign_in), voice = HeadVoice.Quiet)
+            ListRow(
+                RowWords(stringResource(R.string.email), second = ways.email),
+                voice = RowVoice.Body,
+                place = RowPlace.at(0, count),
+                lead = { Icon(painterResource(Design.drawable.mail), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+            )
+            ways.google?.let { address ->
+                ListRow(
+                    RowWords(stringResource(R.string.google), second = address),
+                    voice = RowVoice.Body,
+                    place = RowPlace.at(1, count),
+                    acts = RowActs(onTap = { ways.onRemove(Provider.GOOGLE) }, tapSays = stringResource(R.string.remove_google)),
+                    lead = { GoogleMark(Modifier.padding(2.dp)) },
+                )
+            }
+            ways.apple?.let { apple ->
+                ListRow(
+                    RowWords(
+                        stringResource(R.string.apple),
+                        second = if (apple.isHidden) stringResource(R.string.hide_my_email) else apple.email,
+                    ),
+                    voice = RowVoice.Body,
+                    place = RowPlace.at(if (ways.google == null) 1 else 2, count),
+                    acts = RowActs(onTap = { ways.onRemove(Provider.APPLE) }, tapSays = stringResource(R.string.remove_apple)),
+                    lead = { AppleMark() },
+                )
+            }
+            ways.onAddGoogle?.let { add ->
+                ListRow(RowPlace.Bottom, padding = PaddingValues(horizontal = Space.side, vertical = Space.close)) {
+                    GoogleButton(isResting = ways.isOffline || ways.isUnderWay, onTap = add)
+                }
+            }
+        }
+
+        val refusal = ways.refusal
+        when {
+            refusal != null -> Refused(refusal.words)
+            ways.onAddGoogle != null -> Text(
+                stringResource(R.string.google_opens_this_account),
+                Modifier.padding(horizontal = Space.side),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Refused(@StringRes words: Int) = Text(
+    stringResource(words),
+    Modifier.padding(horizontal = Space.side).semantics { liveRegion = LiveRegionMode.Polite },
+    color = MaterialTheme.colorScheme.error,
+    style = MaterialTheme.typography.bodyMedium,
+)
+
+// Apple's own artwork, which stands on no grid of ours.
+@Composable
+private fun AppleMark() = Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+    Icon(
+        painterResource(Design.drawable.apple_mark),
+        contentDescription = null,
+        Modifier.size(width = 14.75.dp, height = 18.dp),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+// Asked before a provider goes. The mail still opens the account.
+@Composable
+fun RemoveQuestion(provider: Provider, email: String, onRemove: () -> Unit, onCancel: () -> Unit) {
+    val (title, words, removes) = when (provider) {
+        Provider.GOOGLE -> Triple(R.string.remove_google_question, R.string.remove_google_words, R.string.remove_google)
+        Provider.APPLE -> Triple(R.string.remove_apple_question, R.string.remove_apple_words, R.string.remove_apple)
+    }
+
+    Dialog(
+        title = stringResource(title),
+        yes = Answer(stringResource(removes), destroys = true, act = onRemove),
+        onNo = onCancel,
+        text = stringResource(words, email),
+        no = stringResource(R.string.cancel_removing),
+    )
+}
+
+// Two accounts of Windmill's are never made one, so there is nothing to choose here.
+@Composable
+fun GoogleInUse(onClose: () -> Unit) = Dialog(
+    title = stringResource(R.string.google_in_use),
+    yes = Answer(stringResource(R.string.ok), act = onClose),
+    onNo = onClose,
+    text = stringResource(R.string.google_in_use_words),
+)
 
 // The one question of a sign-out. What the account has not confirmed, `unsent` things in all, is kept here until it signs
 // in again, or is discarded.
