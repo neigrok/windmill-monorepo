@@ -2,6 +2,7 @@ package works.windmill.app.account
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -33,6 +34,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import works.windmill.app.BrokenStores
 import works.windmill.app.JournalKeeper
+import works.windmill.app.KeptJournal
 import works.windmill.app.Page
 import works.windmill.app.Pages
 import works.windmill.app.StoredJournal
@@ -44,9 +46,8 @@ import works.windmill.core.AccountScreen
 import works.windmill.core.AppEvent
 import works.windmill.core.StoreOnPhone
 import works.windmill.gym.GymRoom
-import works.windmill.journal.JournalRoom
-import works.windmill.roadmap.RoadmapRoom
 import works.windmill.pictures.waitUntilSo
+import works.windmill.roadmap.RoadmapRoom
 import works.windmill.shell.Room
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInRefusal
@@ -119,7 +120,9 @@ class SignInTest {
         val pages = Pages(first)
         scope.launch { app.account.resume() }
         activity.get().setContent {
-            Windmill(pages, remembersNothing(), { JournalRoom(it) }, { GymRoom(it) }, { RoadmapRoom(it) }, signIn = app.signIn)
+            val keep = { app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep) }
+            val journal = @Composable { menu: @Composable () -> Unit -> KeptJournal(app.journal, activity.get().window, keep, menu = menu) }
+            Windmill(pages, remembersNothing(), journal, { GymRoom(it) }, { RoadmapRoom(it) }, signIn = app.signIn)
         }
         waitUntilSo { app.account.progress != null }
 
@@ -241,21 +244,19 @@ class SignInTest {
     @Test
     fun `whoever goes on from the pages' offer is made it again, and whoever closes it is not`() =
         played(Page.InRoom(Room.Journal)) { app, pages ->
+            val line = "Only on this phone · Keep it"
             app.writes("Big task")
             app.journal.look()
-            waitUntilSo { app.journal.offersKeep }
 
-            app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep)
+            tap(line)
             tap("Continue with email")
             runOnIdle { pages.back() }
             app.journal.look()
             waitForIdle()
-            assertEquals(true, app.journal.offersKeep)
 
-            app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep)
-            waitForIdle()
+            tap(line)
             onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).performSemanticsAction(SemanticsActions.Dismiss)
-            waitUntilSo { !app.journal.offersKeep }
+            waitUntilSo { onAllNodes(hasText(line)).fetchSemanticsNodes().isEmpty() }
             assertEquals(false, app.signIn.isOffering)
         }
 
