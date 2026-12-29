@@ -92,6 +92,9 @@ try {
 
   const isRead = await within(RESTART, () => services.results.length > 0);
   await walk.say(isRead !== null, `Android starts the app again by itself, as process ${running()}, and it asks for the rest of the answer`);
+  const starts = phone('logcat -d -b system,main -s ActivityManager:I').split('\n').filter((line) => line.includes('Start proc') && line.includes(`:${APP}/`));
+  const reason = starts.at(-1)?.split(' for ').at(-1) ?? 'nothing it tells of';
+  await walk.say(reason.includes('BehindService'), `Android started it for the job, and for no page: ${reason}`);
   if (isRead === null) console.log(phone(`dumpsys jobscheduler ${APP}`));
 
   const isLetGo = await within(20_000, () => !hasJob());
