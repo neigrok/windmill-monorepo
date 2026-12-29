@@ -1,4 +1,5 @@
 use crate::account::AccountId;
+use crate::ai_pass::PassPlan;
 use crate::clock::EpochMillis;
 
 // Whether a purchase was made with money or in Apple's sandbox, which costs its buyer nothing.
@@ -149,6 +150,17 @@ impl Standing {
 
     pub fn has_windmill_one(&self) -> bool {
         self.is_owner || self.has_production || self.has_sandbox
+    }
+
+    // An owner's costs nobody anything, and neither does what was bought in the sandbox alone.
+    pub fn pass_plan(&self) -> PassPlan {
+        if self.is_owner || (self.has_sandbox && !self.has_production) {
+            return PassPlan::OwnerGranted;
+        }
+        if self.has_production {
+            return PassPlan::One;
+        }
+        PassPlan::None
     }
 
     // Sandbox only while it alone grants, so that a subscription that can still charge is never hidden behind it.

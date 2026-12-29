@@ -118,6 +118,23 @@ Windmill One is answered from our own tables while it is away (`ReadStanding`).
 - A claimed purchase waits its turn behind the account's others (`ClaimLines`), and then up to five seconds until the copy shows
   it. Otherwise the answer is `202`, with nothing offered for sale meanwhile.
 
+## The AI services
+
+The AI service knows no accounts. What it is told of a caller is in a pass, signed here with Ed25519 for ten minutes
+(`PassClaims`, `PassSigner`), under a key of which it holds the public half.
+
+- `AiAnswers` are what a person said about Coach, Talk and Echoes, each with the time it was given: the last given stands,
+  not the last sent. Journal is owed each about Echoes, and asks on the internal listener for a pass to write them, which it
+  gets by the answer as it stands then (`CheckBackgroundUse`).
+- An app nobody has signed in on asks as an `Installation`, by a credential of its own. The first account to sign in there
+  takes it for good, and the row that says so outlives the account, so a closed one buys no second allowance. A pass saves
+  the installation it is for, so none is given beside its binding.
+- A network has so many installations a day and signed-out passes an hour (`NetworkAllowance`). It is named by a keyed digest
+  for each window, so no address is kept.
+- What an installation is told of its allowance is what the AI service's tiers fund, with nothing used. A test holds the
+  two together.
+- The apps know the pass door's codes by name, so whatever fails of ours is `503 unavailable` there (`PassError`).
+
 ## The end of an account
 
 `CloseAccount` closes the account and ends its sessions, keys and connections in one batch. The account is loaded first and
@@ -128,8 +145,8 @@ After that the close is final. The next sign-in there, or the hourly `Upkeep`, o
 (`OweErasures`); until all three have done it, a sign-in at the address is told to come back. Then `CompleteErasures` takes the
 account's row, with what cascades from it, and its events, feedback and errors, and the address is free.
 
-`Upkeep` also drops the rows whose time is over (`DropExpired`): mails, tickets, nonces, codes and tokens by their own
-expiry, a spent token after 48 hours, a program nobody let in and a revoke Apple never took after 30 days, and events,
+`Upkeep` also drops the rows whose time is over (`DropExpired`): mails, tickets, nonces, networks' counts, codes and tokens by
+their own expiry, a spent token after 48 hours, a program nobody let in and a revoke Apple never took after 30 days, and events,
 feedback and errors by the days the settings give, where 0 keeps them for good.
 
 A secret prints nowhere: `Token` and `SignInCode` have no text for a log, and only a digest is stored.

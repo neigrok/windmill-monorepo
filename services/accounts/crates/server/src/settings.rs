@@ -3,6 +3,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use domain::account::{Email, Owners};
+use domain::ai_pass::ServedUses;
 use domain::membership::PaidLine;
 use domain::owed::ProductService;
 use domain::retention::RetentionWindows;
@@ -16,10 +17,13 @@ use sqlx::postgres::PgConnectOptions;
 use url::Url;
 use vendors::apple::{AppleConfig, AppleKey};
 use vendors::google::GoogleConfig;
+use vendors::network_key::NetworkKey;
+use vendors::pass_signer::{PassEnvironment, PassSigner};
 use vendors::resend::ResendConfig;
 use vendors::seal::Seal;
 use vendors::service_client::ServiceAddress;
 
+use crate::ai_access::{PassSettings, SignedOutSettings};
 use crate::cookies::{CookieScopes, Cookies, DomainRefused};
 use crate::internal::askers::Askers;
 use crate::windmill_one::WindmillOneAddresses;
@@ -42,6 +46,10 @@ pub struct Settings {
     pub api_url: Url,
     pub telemetry: TelemetryConfig,
     pub retention: RetentionWindows,
+    // None where no AI service takes our passes.
+    pub passes: Option<PassSettings>,
+    // None where nobody asks an AI service signed out.
+    pub signed_out: Option<SignedOutSettings>,
     pub paid_line: PaidLine,
     // None where Windmill One is neither sold nor funded.
     pub windmill_one: Option<WindmillOneAddresses>,
@@ -105,6 +113,8 @@ impl Settings {
             api_url: variables.service_url("WINDMILL_API_URL")?,
             telemetry: TelemetryConfig::new(variables)?,
             retention: Self::retention(variables)?,
+            passes: Self::passes(variables)?,
+            signed_out: Self::signed_out(variables)?,
             paid_line: Self::paid_line(variables)?,
             windmill_one: Self::windmill_one(variables)?,
         })
@@ -151,6 +161,56 @@ impl Settings {
             }
         }
         Ok(())
+    }
+
+    // A site served over TLS is the one people use, so its passes are for production.
+    fn passes(variables: &Variables) -> Result<Option<PassSettings>, SettingsError> {
+        let Some(seed) = variables.optional("AI_PASS_PRIVATE_SEED")? else {
+            return Ok(None);
+        };
+        let is_live = variables.required("WINDMILL_APP_URL")?.starts_with("https://");
+        let environment = match variables.optional("AI_PASS_ENVIRONMENT")? {
+            Some(name) => PassEnvironment::parse(name),
+            None if is_live => Some(PassEnvironment::Production),
+            None => Some(PassEnvironment::Development),
+        };
+        let environment = environment
+            .filter(|environment| !is_live || *environment == PassEnvironment::Production)
+            .ok_or(SettingsError::AiPass("AI_PASS_ENVIRONMENT"))?;
+
+        let signer = PassSigner::new(seed, variables.required("AI_PASS_KID")?, environment);
+        let uses = serde_json::from_str(variables.required("AI_PASS_MIN_VERSIONS")?).ok();
+        Ok(Some(PassSettings {
+            signer: signer.ok_or(SettingsError::AiPass("AI_PASS_PRIVATE_SEED or AI_PASS_KID"))?,
+            uses: uses
+                .and_then(ServedUses::new)
+                .ok_or(SettingsError::AiPass("AI_PASS_MIN_VERSIONS"))?,
+        }))
+    }
+
+    fn signed_out(variables: &Variables) -> Result<Option<SignedOutSettings>, SettingsError> {
+        let mode = "AI_INSTALLATIONS_ENABLED";
+        match variables.optional(mode)? {
+            None | Some("false" | "0") => return Ok(None),
+            Some("true" | "1") => {}
+            Some(_) => return Err(SettingsError::Installations(mode)),
+        }
+        let limit = |variable: &'static str, most: i32, default: i32| {
+            let limit = match variables.optional(variable)? {
+                Some(limit) => limit.parse().ok(),
+                None => Some(default),
+            };
+            let limit = limit.filter(|limit| (1..=most).contains(limit));
+            limit.ok_or(SettingsError::Installations(variable))
+        };
+
+        let key = "AI_INSTALLATION_IP_HMAC_KEY";
+        let networks = NetworkKey::new(variables.required(key)?);
+        Ok(Some(SignedOutSettings {
+            networks: networks.ok_or(SettingsError::Installations(key))?,
+            installations_a_day: limit("AI_INSTALLATION_ISSUES_PER_DAY", 1_000, 10)?,
+            passes_an_hour: limit("AI_INSTALLATION_GENERATIONS_PER_HOUR", 10_000, 30)?,
+        }))
     }
 
     fn paid_line(variables: &Variables) -> Result<PaidLine, SettingsError> {
@@ -308,6 +368,8 @@ pub enum SettingsError {
     ApplePrivateKey,
     AppleSealKey,
     RetentionDays(&'static str),
+    AiPass(&'static str),
+    Installations(&'static str),
     PaidLine,
     WindmillOne(&'static str),
 }
@@ -355,6 +417,12 @@ impl fmt::Display for SettingsError {
                 .write_str("APPLE_PRIVATE_KEY must be the .p8 of the Sign in with Apple key"),
             Self::RetentionDays(variable) => {
                 write!(formatter, "{variable} must be a number of days, 0 to keep for good")
+            }
+            Self::AiPass(variable) => {
+                write!(formatter, "{variable} signs no passes the AI service would take")
+            }
+            Self::Installations(variable) => {
+                write!(formatter, "{variable} is not what an AI installation goes by")
             }
             Self::PaidLine => formatter.write_str(
                 "SUBSCRIPTIONS_PURCHASABLE_STORES names a store that Windmill One is not sold in",

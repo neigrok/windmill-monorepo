@@ -24,6 +24,7 @@ use vendors::product_doors::ProductClient;
 use vendors::resend::Resend;
 use vendors::system::System;
 
+use crate::ai_access::AiAccess;
 use crate::app::App;
 use crate::apple_revokes::AppleRevokes;
 use crate::errors::StartError;
@@ -77,10 +78,12 @@ impl Service {
             mint: Arc::new(System),
         };
         let owners = Arc::new(settings.owners);
+        let ai = Arc::new(AiAccess::new(settings.passes, settings.signed_out));
         let internal_app = InternalApp {
             workbench: workbench.clone(),
             mcp: mcp.clone(),
             owners: Arc::clone(&owners),
+            ai: Arc::clone(&ai),
             askers: Arc::new(settings.askers),
         };
         let doors = ProductClient::new(settings.products).map_err(StartError::Client)?;
@@ -118,6 +121,7 @@ impl Service {
             limits: DoorLimits::new(),
             addresses: addresses.clone(),
             owners,
+            ai,
             paid_line: settings.paid_line,
             windmill_one: windmill_one.clone(),
         };

@@ -104,6 +104,18 @@ impl ApiError {
         )
     }
 
+    pub fn ai_unavailable(sentence: &'static str) -> Self {
+        Self::refused(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "anonymous_ai_unavailable",
+            sentence,
+        )
+    }
+
+    pub fn no_passes() -> Self {
+        Self::uncoded(StatusCode::NOT_FOUND, "AI passes are not configured")
+    }
+
     pub fn no_apple() -> Self {
         Self::uncoded(StatusCode::NOT_FOUND, "apple sign-in is not configured")
     }
@@ -277,6 +289,45 @@ impl IntoResponse for ApiError {
         }
         response.extensions_mut().insert(self.failure);
         response
+    }
+}
+
+// Why no pass is given. The apps know its codes by name, so whatever fails of ours is `unavailable` to them.
+#[derive(Debug)]
+pub struct PassError(ApiError);
+
+impl From<ApiError> for PassError {
+    fn from(error: ApiError) -> Self {
+        let code = "unavailable";
+        let failure = match &*error.failure {
+            Failure::Refused { .. } | Failure::Failed { .. } => return Self(error),
+            Failure::Busy { .. } => error.failure,
+            Failure::Fault { cause } | Failure::Reported { cause } => {
+                let status = StatusCode::SERVICE_UNAVAILABLE;
+                Arc::new(Failure::failed(status, code, cause))
+            }
+        };
+
+        Self(ApiError {
+            body: ErrorOut {
+                code: Some(code),
+                ..error.body
+            },
+            failure,
+            is_retried: false,
+        })
+    }
+}
+
+impl From<ActionError> for PassError {
+    fn from(error: ActionError) -> Self {
+        Self::from(ApiError::from(error))
+    }
+}
+
+impl IntoResponse for PassError {
+    fn into_response(self) -> Response {
+        self.0.into_response()
     }
 }
 

@@ -1,6 +1,8 @@
 pub mod account;
 pub mod agent_client;
 pub mod agent_key;
+pub mod ai_answer;
+pub mod ai_pass;
 pub mod apple_revoke;
 pub mod apple_ticket;
 pub mod arrival;
@@ -13,6 +15,7 @@ pub mod credential;
 pub mod debt;
 pub mod door;
 pub mod google_nonce;
+pub mod installation;
 pub mod ledger;
 pub mod ledger_copy;
 pub mod mail;

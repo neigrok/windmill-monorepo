@@ -8,10 +8,13 @@ use axum::response::{IntoResponse, Response};
 use domain::account::{Account, Close};
 use domain::agent_client::AgentClient;
 use domain::agent_key::AgentKey;
+use domain::ai_answer::{AiAnswer, AiAnswers, AiFeature, GivenAnswer};
+use domain::ai_pass::{PassClaims, PassClient};
 use domain::clock::EpochMillis;
 use domain::connection::{ConnectedAgent, IssuedTokens, TokenPair};
 use domain::consent::ConsentRequest;
 use domain::door::{Door, Provider};
+use domain::installation::Installation;
 use domain::membership::{Environment, PaidLine, Standing, Store};
 use domain::secrets::Token;
 use domain::session::{ReplicaId, Session, SessionId};
@@ -20,7 +23,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use storage::errors::StoreFault;
-use time::OffsetDateTime;
+use time::{OffsetDateTime, Time};
 use uuid::Uuid;
 
 // A body its door reads by fields that may be missing: one that is not what the door takes has none of them.
@@ -611,10 +614,237 @@ impl SubscriptionOut {
     }
 }
 
+// JSON takes no whole number past 2^53 exactly.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiAnswerIn {
+    answer: String,
+    answered_at: i64,
+}
+
+impl AiAnswerIn {
+    const EXACT_BELOW: i64 = 1 << 53;
+
+    pub fn given(&self, feature: AiFeature) -> Option<GivenAnswer> {
+        let is_exact = (1..Self::EXACT_BELOW).contains(&self.answered_at);
+        let answer = AiAnswer::parse(&self.answer).filter(|_| is_exact)?;
+
+        Some(GivenAnswer {
+            feature,
+            answer,
+            at: EpochMillis::new(self.answered_at),
+        })
+    }
+}
+
+// Every feature, an unasked one too.
+#[derive(Serialize)]
+pub struct AiAnswersOut {
+    coach: AiAnswerOut,
+    talk: AiAnswerOut,
+    echoes: AiAnswerOut,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiAnswerOut {
+    answer: &'static str,
+    answered_at: Option<i64>,
+}
+
+impl From<&AiAnswers> for AiAnswersOut {
+    fn from(answers: &AiAnswers) -> Self {
+        let shown = |feature| {
+            let standing = answers.find(feature);
+            AiAnswerOut {
+                answer: standing.map_or("unasked", |standing| standing.answer().name()),
+                answered_at: standing.map(|standing| standing.answered_at().get()),
+            }
+        };
+        Self {
+            coach: shown(AiFeature::Coach),
+            talk: shown(AiFeature::Talk),
+            echoes: shown(AiFeature::Echoes),
+        }
+    }
+}
+
+// An empty object, which a door takes that needs no more than its headers.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NothingIn {}
+
+impl NothingIn {
+    const MOST_BYTES: usize = 256;
+
+    pub fn is_sent(body: &[u8]) -> bool {
+        body.len() <= Self::MOST_BYTES && serde_json::from_slice::<Self>(body).is_ok()
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PassClientIn {
+    Web,
+    Ios,
+    Android,
+}
+
+impl From<PassClientIn> for PassClient {
+    fn from(client: PassClientIn) -> Self {
+        match client {
+            PassClientIn::Web => Self::Web,
+            PassClientIn::Ios => Self::Ios,
+            PassClientIn::Android => Self::Android,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PassIn {
+    pub client: PassClientIn,
+    pub r#use: String,
+    pub version: i32,
+}
+
+impl PassIn {
+    const MOST_BYTES: usize = 4096;
+
+    pub fn parse(body: &[u8]) -> Option<Self> {
+        let asked: Self = serde_json::from_slice(body).ok()?;
+        (body.len() <= Self::MOST_BYTES && asked.version > 0).then_some(asked)
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PassOut {
+    pass: String,
+    expires_in: u128,
+}
+
+impl PassOut {
+    pub fn new(pass: String) -> Self {
+        Self {
+            pass,
+            expires_in: PassClaims::LIFETIME.as_millis(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct InstallationOut {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    credential: Option<String>,
+    bound: bool,
+    allowance: AllowanceOut,
+}
+
+// What the AI service's tiers allow, with nothing used. Released apps read it, and it goes when none does.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AllowanceOut {
+    code: &'static str,
+    currency: &'static str,
+    period: &'static str,
+    tier: &'static str,
+    configured: bool,
+    limit: &'static str,
+    used: &'static str,
+    reserved: &'static str,
+    remaining: &'static str,
+    resets_at_ms: Option<i64>,
+    budget_resets_at_ms: Option<i64>,
+}
+
+impl AllowanceOut {
+    const SIGNED_OUT_USD: &str = "0.250000000";
+    const FREE_USD: &str = "0.500000000";
+    const NOTHING_USD: &str = "0.000000000";
+
+    fn new(
+        code: &'static str,
+        tier: &'static str,
+        period: &'static str,
+        limit: &'static str,
+    ) -> Self {
+        Self {
+            code,
+            currency: "USD",
+            period,
+            tier,
+            configured: true,
+            limit,
+            used: Self::NOTHING_USD,
+            reserved: Self::NOTHING_USD,
+            remaining: limit,
+            resets_at_ms: None,
+            budget_resets_at_ms: None,
+        }
+    }
+}
+
+impl InstallationOut {
+    // A new one, whose credential is said this once.
+    pub fn issued(credential: &Token) -> Self {
+        Self {
+            credential: Some(credential.as_str().to_owned()),
+            bound: false,
+            allowance: AllowanceOut::new(
+                "ok",
+                "anonymous",
+                "lifetime",
+                AllowanceOut::SIGNED_OUT_USD,
+            ),
+        }
+    }
+
+    // One an account has taken, with what that account has until its month ends.
+    pub fn bound(now: EpochMillis) -> Self {
+        let today = OffsetDateTime::UNIX_EPOCH + Duration::from_millis(now.get().unsigned_abs());
+        let days_left = today.month().length(today.year()) - today.day() + 1;
+        let next =
+            today.replace_time(Time::MIDNIGHT) + Duration::from_secs(u64::from(days_left) * 86_400);
+        let free = AllowanceOut::new(
+            "ok",
+            "logged_in",
+            "calendar_month_utc",
+            AllowanceOut::FREE_USD,
+        );
+        Self {
+            credential: None,
+            bound: true,
+            allowance: AllowanceOut {
+                resets_at_ms: Some(next.unix_timestamp() * 1_000),
+                ..free
+            },
+        }
+    }
+}
+
+impl From<&Installation> for InstallationOut {
+    fn from(installation: &Installation) -> Self {
+        let is_bound = installation.account().is_some();
+        let code = if is_bound { "device_bound" } else { "ok" };
+        Self {
+            credential: None,
+            bound: is_bound,
+            allowance: AllowanceOut::new(
+                code,
+                "anonymous",
+                "lifetime",
+                AllowanceOut::SIGNED_OUT_USD,
+            ),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use domain::account::AccountId;
     use domain::membership::Entitlement;
+    use time::format_description::well_known::Rfc3339;
 
     use super::*;
 
@@ -669,11 +899,36 @@ mod tests {
     }
 
     #[test]
-    fn a_month_of_windmill_one_is_worth_what_the_ai_service_funds_for_it() {
+    fn the_allowances_are_what_the_ai_services_tiers_fund() {
         let tiers = include_str!("../../../../ai/config/tiers.toml");
-        let paid = tiers.split("[[").find(|tier| tier.contains("\"one\"")).unwrap();
-        let amount = PaidLine::AI_ALLOWANCE_USD.trim_end_matches(".00");
+        let amount = |tier: &str| {
+            let row =
+                tiers.split("[[rows]]").find(|row| row.contains(&format!("tier = \"{tier}\"")));
+            let line = row.unwrap().lines().find_map(|line| line.strip_prefix("amount = "));
+            line.unwrap().trim_matches('"').parse::<f64>().unwrap()
+        };
+        let quoted = [
+            ("anonymous", AllowanceOut::SIGNED_OUT_USD),
+            ("free", AllowanceOut::FREE_USD),
+            ("one", PaidLine::AI_ALLOWANCE_USD),
+        ];
 
-        assert!(paid.contains(&format!("amount = \"{amount}\"")), "{paid}");
+        for (tier, usd) in quoted {
+            assert_eq!(usd.parse::<f64>().unwrap(), amount(tier), "{tier}");
+        }
+    }
+
+    #[test]
+    fn a_free_month_ends_with_the_calendars() {
+        let ends = |now: &str| {
+            let now = OffsetDateTime::parse(now, &Rfc3339).unwrap();
+            let now = EpochMillis::new(now.unix_timestamp() * 1_000);
+            let ends_at = InstallationOut::bound(now).allowance.resets_at_ms.unwrap();
+            OffsetDateTime::from_unix_timestamp(ends_at / 1_000).unwrap().format(&Rfc3339).unwrap()
+        };
+
+        assert_eq!(ends("2026-12-29T17:30:00Z"), "2027-01-01T00:00:00Z");
+        assert_eq!(ends("2028-02-29T23:59:59Z"), "2028-03-01T00:00:00Z");
+        assert_eq!(ends("2026-01-01T00:00:00Z"), "2026-02-01T00:00:00Z");
     }
 }

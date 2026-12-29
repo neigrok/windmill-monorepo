@@ -1,12 +1,14 @@
 use crate::account::{Account, AccountId};
 use crate::agent_client::{AgentClient, ClientId};
 use crate::agent_key::AgentKey;
+use crate::ai_answer::{AiFeature, StandingAnswer};
 use crate::apple_revoke::AppleRevoke;
 use crate::apple_ticket::AppleTicket;
 use crate::connection::{Connection, TokenPair};
 use crate::consent::Consent;
 use crate::door::Door;
 use crate::google_nonce::GoogleNonce;
+use crate::installation::{Installation, NetworkCount};
 use crate::ledger::LedgerCursor;
 use crate::membership::Entitlement;
 use crate::owed::Owing;
@@ -54,6 +56,9 @@ pub struct Batch {
     unbinds: Vec<OwedUnbind>,
     removed_unbinds: Vec<OwedUnbind>,
     events: Vec<ServerEvent>,
+    answers: Vec<StandingAnswer>,
+    installations: Vec<Installation>,
+    network_counts: Vec<NetworkCount>,
 }
 
 impl Batch {
@@ -314,6 +319,25 @@ impl Batch {
         self.removed_unbinds.push(unbind);
     }
 
+    pub fn save_answer(&mut self, answer: StandingAnswer) {
+        if answer.feature() == AiFeature::Echoes {
+            self.owings.push(Owing::EchoesAnswered {
+                account: answer.account(),
+                answer: answer.answer(),
+                answered_at: answer.answered_at(),
+            });
+        }
+        self.answers.push(answer);
+    }
+
+    pub fn save_installation(&mut self, installation: Installation) {
+        self.installations.push(installation);
+    }
+
+    pub fn save_network_count(&mut self, count: NetworkCount) {
+        self.network_counts.push(count);
+    }
+
     pub fn record_event(&mut self, event: ServerEvent) {
         self.events.push(event);
     }
@@ -352,5 +376,17 @@ impl Batch {
 
     pub fn events(&self) -> &[ServerEvent] {
         &self.events
+    }
+
+    pub fn answers(&self) -> &[StandingAnswer] {
+        &self.answers
+    }
+
+    pub fn installations(&self) -> &[Installation] {
+        &self.installations
+    }
+
+    pub fn network_counts(&self) -> &[NetworkCount] {
+        &self.network_counts
     }
 }

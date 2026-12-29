@@ -31,6 +31,24 @@ pub struct ReplicaIn {
     pub replica: String,
 }
 
+#[derive(Deserialize)]
+pub struct BackgroundPassIn {
+    pub account: String,
+    pub feature: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundPassOut {
+    pub pass: String,
+    pub expires_at: i64,
+}
+
+#[derive(Serialize)]
+pub struct RefusalOut {
+    pub code: &'static str,
+}
+
 #[derive(Serialize)]
 pub struct HealthOut {
     pub status: &'static str,

@@ -8,6 +8,7 @@ use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use crate::accounts::AccountRepository;
 use crate::agent_clients::AgentClientRepository;
 use crate::agent_keys::AgentKeyRepository;
+use crate::ai_answers::AiAnswerRepository;
 use crate::apple_revokes::AppleRevokeRepository;
 use crate::apple_tickets::AppleTicketRepository;
 use crate::connections::ConnectionRepository;
@@ -18,7 +19,9 @@ use crate::errors::{SaveError, StoreFault};
 use crate::events::EventRepository;
 use crate::feedback::FeedbackRepository;
 use crate::google_nonces::GoogleNonceRepository;
+use crate::installations::InstallationRepository;
 use crate::ledger_cursor::LedgerCursorRepository;
+use crate::network_counts::NetworkCountRepository;
 use crate::owed_calls::OwedCallRepository;
 use crate::owed_unbinds::OwedUnbindRepository;
 use crate::period_grants::PeriodGrantRepository;
@@ -117,6 +120,18 @@ impl Database {
 
     pub fn owed_unbinds(&self) -> OwedUnbindRepository {
         OwedUnbindRepository::new(self.pool.clone())
+    }
+
+    pub fn ai_answers(&self) -> AiAnswerRepository {
+        AiAnswerRepository::new(self.pool.clone())
+    }
+
+    pub fn installations(&self) -> InstallationRepository {
+        InstallationRepository::new(self.pool.clone())
+    }
+
+    pub fn network_counts(&self) -> NetworkCountRepository {
+        NetworkCountRepository::new(self.pool.clone())
     }
 
     pub fn events(&self) -> EventRepository {
@@ -248,6 +263,15 @@ impl Database {
         }
         for unbind in batch.removed_unbinds() {
             OwedUnbindRepository::remove(&mut transaction, unbind).await?;
+        }
+        for answer in batch.answers() {
+            AiAnswerRepository::save(&mut transaction, answer, now).await?;
+        }
+        for installation in batch.installations() {
+            InstallationRepository::save(&mut transaction, installation, now).await?;
+        }
+        for count in batch.network_counts() {
+            NetworkCountRepository::save(&mut transaction, count).await?;
         }
         for event in batch.events() {
             EventRepository::record(&mut transaction, event).await?;

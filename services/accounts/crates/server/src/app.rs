@@ -12,6 +12,7 @@ use vendors::google::Google;
 use vendors::product_doors::ProductClient;
 use vendors::resend::Resend;
 
+use crate::ai_access::AiAccess;
 use crate::cookies::Cookies;
 use crate::limits::DoorLimits;
 use crate::owed_calls::OwedCalls;
@@ -38,6 +39,7 @@ pub struct App {
     pub limits: DoorLimits,
     pub addresses: AddressSource,
     pub owners: Arc<Owners>,
+    pub ai: Arc<AiAccess>,
     pub paid_line: PaidLine,
     // None where no ledger of subscriptions is followed.
     pub windmill_one: Option<Arc<WindmillOne>>,

@@ -64,7 +64,7 @@ needs it. `vendors` implements them, `actions` never names it, and only `server`
 | `ledger`, `ledger_copy` | the subscriptions' ledger as we read it; what a page of its events comes to here |
 | `period_grant`, `owed_unbind`, `debt` | the allowance a paid period funds in the AI service; an erased account's subscriptions, still to be unbound; when an owed step is asked again and when a person hears of it |
 | `server_event` | what is recorded of a subscription's life |
-| `ai` | the answer about AI services, an installation, and the pass signed for one |
+| `ai_answer`, `installation`, `ai_pass` | what a person answered about AI services; an app that asks one signed out, and what its network may; what a pass says of its bearer |
 
 Telemetry (`events`, `feedback`, `server_errors`) has no rules worth a module. Its actions write what a route has read.
 
@@ -117,6 +117,7 @@ Each was found reading the C++ code. None changes an answer a correct client get
 | `bindIdentity` updates the owner of a door on conflict, so in a race a Google identity can move to another account | an insert; the constraint's refusal is `identity-taken` |
 | A JSON field of the wrong type throws, and the caller reads `500` | typed bodies; `400` with the route's own `code` |
 | The limit on links for an address is read, then written, so requests sent at once pass it | each mail takes the next number of its address, which is unique, so of two at once one counts again |
+| A pass is counted for an installation in one step and given in the next, so a device can get one while an account takes it | the pass saves the installation too, so the later of the two begins again |
 | One of the two services behind Windmill One can be set without the other, so a month paid for may fund nothing | all four settings or none; a store it is not sold in stops the start as well |
 | `main.cpp` has 969 lines and reads its variables throughout | `Settings::new(&variables)`, which refuses to start on a wrong one, naming it |
 
@@ -135,8 +136,8 @@ Each step lands by itself, and the server works after each.
 4. **Build**, in this order, each with its routes: sign-in and sessions; doors; keys and OAuth; the internal doors and
    owed calls; the close and its erasure; Windmill One; AI answers, installations and passes; telemetry.
    *Sign-in by mail, by Apple and by Google, sessions, the profile, keys, OAuth, the internal doors, the owed calls, the
-   close and Windmill One are done*, and the service passes the tests pinned for them. `windmill_one_test.py` plays the
-   ledger and the AI service, and holds for both servers. What a subscription's life leaves in `events` is not sent on
+   close, Windmill One and what the AI services need are done*, and the service passes the tests pinned for them.
+   `windmill_one_test.py` plays the ledger and the AI service, and holds for both servers. What a subscription's life leaves in `events` is not sent on
    to Amplitude until telemetry is here.
    Apple in the browser, which the Android app needs (D-16 of `docs/foundation/android.md`, on the branch
    `android-app`), is written here and never in C++. So is Google on a phone, *done* (`/v1/auth/google/nonce` and
@@ -156,7 +157,8 @@ Each step lands by itself, and the server works after each.
   changes nothing where they exist, as `schema.sql` does on each deploy. The second adds `version`, `not null default
   1`, since 0 is an entity no row holds yet, and numbers an address's mails; the third does the same for doors and
   Apple's tickets, the fourth for keys, grants and tokens, the fifth makes the table of Google's nonces, the sixth
-  versions the revokes owed to Apple, and the seventh the ledger's cursor, the grants and the unbinds. A trigger moves
+  versions the revokes owed to Apple, the seventh the ledger's cursor, the grants and the unbinds, and the eighth
+  the answers, the installations and the networks' counts. A trigger moves
   a grant's version for a writer that knows of none, as the schema's own at an erasure does. All only add, so the C++
   image still runs on the database after them.
 - **D-8 Going back is the old image.** Tokens, codes and seals have the same form in both, so a session made by one is
@@ -164,6 +166,7 @@ Each step lands by itself, and the server works after each.
 - **What the deploy must set.** `WINDMILL_API_URL` and each product's `_INTERNAL_URL`, `_INTERNAL_SECRET` and
   `_PLATFORM_SECRET`, the six secrets all different. The C++ server starts without them; this service refuses to. The ledger's address and
   token and the AI service's address and secret are set together or not at all.
+- **What the deploy may drop.** `AI_INSTALLATION_PROXY_MODE`: a client's address is always the edge's word here.
 - **The order on the day:** a backup by hand; the pinned tests green against the Rust image; the swap; then a sign-in by
   mail, by Apple and by Google, an agent's call through `/mcp`, and a push from the phone.
 

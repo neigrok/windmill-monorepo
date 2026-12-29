@@ -1,4 +1,5 @@
 use domain::account::{AccountId, DisplayName};
+use domain::ai_answer::AiAnswer;
 use domain::clock::EpochMillis;
 use domain::owed::{Owing, ProductService};
 use domain::owed_call::{CallKind, Lane, OwedCall};
@@ -142,6 +143,11 @@ impl OwedCallRepository {
             Owing::AccountNamed { account, name } => {
                 Self::owe_name(connection, *account, name).await
             }
+            Owing::EchoesAnswered {
+                account,
+                answer,
+                answered_at,
+            } => Self::owe_echoes(connection, *account, *answer, *answered_at).await,
             Owing::AccountEnded { account } => Self::owe_erasure(connection, *account).await,
             Owing::SessionEnded { session } => {
                 Self::owe_revocation(connection, session.uuid()).await
@@ -220,6 +226,30 @@ impl OwedCallRepository {
         )
         .bind(credential.to_string())
         .bind(ProductService::ALL.map(ProductService::name))
+        .execute(connection)
+        .await?;
+
+        Ok(())
+    }
+
+    // A newer answer replaces one still owed.
+    async fn owe_echoes(
+        connection: &mut PgConnection,
+        account: AccountId,
+        answer: AiAnswer,
+        answered_at: EpochMillis,
+    ) -> Result<(), SaveError> {
+        sqlx::query(
+            "insert into owed_service_calls (service, kind, target, body, next_at_ms)
+             values ($1, 'put-echoes', $2, jsonb_build_object('on', $3::boolean, 'answeredAt', $4::bigint)::text, 0)
+             on conflict (service, kind, target) do update set body = excluded.body, attempts = 0, last_outcome = '',
+                    next_at_ms = greatest(owed_service_calls.next_at_ms, excluded.next_at_ms),
+                    version = owed_service_calls.version + 1",
+        )
+        .bind(ProductService::Journal.name())
+        .bind(account.uuid().to_string())
+        .bind(answer == AiAnswer::On)
+        .bind(answered_at.get())
         .execute(connection)
         .await?;
 
