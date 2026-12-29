@@ -358,9 +358,11 @@
     <string name="routine_gone_meanwhile">রুটিনটি আর আপনার প্রোগ্রামে নেই।</string>
     <string name="routine_gone_not_started">রুটিনটি পাওয়া যাচ্ছে না। কোনো ওয়ার্কআউট শুরু হয়নি।</string>
     <string name="routine_history">ইতিহাস</string>
+    <string name="routine_may_still_come">আপনার লগ হয়তো এখনো সিঙ্ক হচ্ছে, অথবা এই রুটিনটি সরানো হয়েছে।</string>
     <string name="routine_name">রুটিনের নাম</string>
     <string name="routine_needs_a_movement">একটি রুটিনে অন্তত একটি ব্যায়াম থাকতে হয়।</string>
     <string name="routine_not_deleted">এই রুটিনটি মোছা যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="routine_not_on_phone">রুটিনটি এখনো এই ফোনে আসেনি</string>
     <string name="routine_not_saved">এই রুটিনটি সেভ করা যায়নি। আবার চেষ্টা করুন।</string>
     <string name="routine_removed">সরানো হয়েছে</string>
     <string name="routines">রুটিন</string>

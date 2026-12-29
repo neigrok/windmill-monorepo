@@ -394,9 +394,11 @@
     <string name="routine_gone_meanwhile">Этого комплекса больше нет в твоей программе.</string>
     <string name="routine_gone_not_started">Комплекс не найден. Тренировка не начата.</string>
     <string name="routine_history">История</string>
+    <string name="routine_may_still_come">Возможно, журнал ещё синхронизируется или этот комплекс удалили.</string>
     <string name="routine_name">Название комплекса</string>
     <string name="routine_needs_a_movement">В комплексе должно быть хотя бы одно упражнение.</string>
     <string name="routine_not_deleted">Не удалось удалить комплекс. Попробуй ещё раз.</string>
+    <string name="routine_not_on_phone">Этого комплекса пока нет на телефоне</string>
     <string name="routine_not_saved">Не удалось сохранить комплекс. Попробуй ещё раз.</string>
     <string name="routine_removed">Удалено</string>
     <string name="routines">Комплексы</string>

@@ -11,6 +11,7 @@
     <string name="all_stays_in_account">Tudo o que é seu continua na sua conta e só sai deste celular.</string>
     <string name="appearance">Aparência</string>
     <string name="backed_up">Com backup</string>
+    <string name="bringing_it_back">Trazendo de volta</string>
     <string name="broken_pages">Não deu para abrir as páginas do seu diário</string>
     <string name="broken_roadmaps">Não deu para abrir seus roteiros</string>
     <string name="broken_settings">Não deu para abrir os ajustes do app</string>
@@ -124,7 +125,13 @@
     <string name="not_backed_up_yet">Sem backup ainda</string>
     <string name="not_signed_in">Sem login</string>
     <string name="only_on_this_phone">Só neste celular</string>
+    <string name="opening_once_ready">Abrindo %1$s assim que estiver pronto.</string>
     <string name="page_of_four">Página %1$s de 4</string>
+    <plurals name="pages_back">
+        <item quantity="one">%1$s de %2$s página</item>
+        <item quantity="many">%1$s de %2$s de páginas</item>
+        <item quantity="other">%1$s de %2$s páginas</item>
+    </plurals>
     <string name="pick_up">Continue de onde parou</string>
     <string name="pick_up_words">Suas páginas e seu registro voltam para este celular.</string>
     <string name="resend_code">Reenviar código</string>
@@ -142,6 +149,7 @@
     <string name="sign_in_with_email">Entrar com e-mail</string>
     <string name="sign_out">Sair</string>
     <string name="sign_out_question">Sair da conta?</string>
+    <string name="signed_in_with_email">LOGIN COM E-MAIL</string>
     <string name="signing_in">Entrando…</string>
     <string name="six_digit_code">Código de 6 dígitos</string>
     <string name="skip">Pular</string>
@@ -163,5 +171,10 @@
     <string name="we_send_a_code">Vamos enviar um código de seis dígitos.</string>
     <string name="where_to_start">Por onde começar?</string>
     <string name="where_to_start_words">Seu roteiro, seu diário e seus treinos, sem precisar de conta.</string>
+    <plurals name="workouts_back">
+        <item quantity="one">%1$s de %2$s treino</item>
+        <item quantity="many">%1$s de %2$s de treinos</item>
+        <item quantity="other">%1$s de %2$s treinos</item>
+    </plurals>
     <string name="you">Você</string>
 </resources>

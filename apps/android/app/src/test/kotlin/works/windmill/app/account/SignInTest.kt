@@ -36,6 +36,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import works.windmill.app.ArrivalKeeper
 import works.windmill.app.BrokenStores
 import works.windmill.app.JournalKeeper
 import works.windmill.app.KeptJournal
@@ -125,7 +126,7 @@ class SignInTest {
         val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, scope)
         val training = NoTraining()
         val update = UpdateKeeper(phone, training, told::add, scope)
-        val signIn = SignInKeeper(AccountDoors(server, told::add), account, update, told::add, scope)
+        val signIn = SignInKeeper(AccountDoors(server, told::add), account, update, ArrivalKeeper(phone, told::add, scope), told::add, scope)
         val journal = JournalKeeper(StoredJournal(phone), scope) { 100 }
         val remembered = remembersNothing()
 

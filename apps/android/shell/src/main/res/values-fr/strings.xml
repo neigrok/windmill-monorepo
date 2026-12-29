@@ -11,6 +11,7 @@
     <string name="all_stays_in_account">Tout reste dans ton compte et s’en va seulement de ce téléphone.</string>
     <string name="appearance">Apparence</string>
     <string name="backed_up">Sauvegardé</string>
+    <string name="bringing_it_back">Récupération</string>
     <string name="broken_pages">Impossible d’ouvrir les pages de ton journal</string>
     <string name="broken_roadmaps">Impossible d’ouvrir tes parcours</string>
     <string name="broken_settings">Impossible d’ouvrir les réglages de l’app</string>
@@ -124,7 +125,13 @@
     <string name="not_backed_up_yet">Pas encore sauvegardé</string>
     <string name="not_signed_in">Pas de compte connecté</string>
     <string name="only_on_this_phone">Uniquement sur ce téléphone</string>
+    <string name="opening_once_ready">Ouverture de %1$s dès que ce sera prêt.</string>
     <string name="page_of_four">Page %1$s sur 4</string>
+    <plurals name="pages_back">
+        <item quantity="one">%1$s sur %2$s page</item>
+        <item quantity="many">%1$s sur %2$s de pages</item>
+        <item quantity="other">%1$s sur %2$s pages</item>
+    </plurals>
     <string name="pick_up">Reprends là où tu en étais</string>
     <string name="pick_up_words">Tes pages et ton carnet reviennent sur ce téléphone.</string>
     <string name="resend_code">Renvoyer le code</string>
@@ -142,6 +149,7 @@
     <string name="sign_in_with_email">Se connecter par e-mail</string>
     <string name="sign_out">Se déconnecter</string>
     <string name="sign_out_question">Se déconnecter ?</string>
+    <string name="signed_in_with_email">CONNEXION PAR E-MAIL</string>
     <string name="signing_in">Connexion…</string>
     <string name="six_digit_code">Code à 6 chiffres</string>
     <string name="skip">Passer</string>
@@ -163,5 +171,10 @@
     <string name="we_send_a_code">Nous enverrons un code à six chiffres.</string>
     <string name="where_to_start">Par où commencer ?</string>
     <string name="where_to_start_words">Ton parcours, ton journal et ton entraînement, sans compte.</string>
+    <plurals name="workouts_back">
+        <item quantity="one">%1$s sur %2$s séance</item>
+        <item quantity="many">%1$s sur %2$s de séances</item>
+        <item quantity="other">%1$s sur %2$s séances</item>
+    </plurals>
     <string name="you">Profil</string>
 </resources>

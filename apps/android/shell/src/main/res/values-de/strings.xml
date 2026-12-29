@@ -11,6 +11,7 @@
     <string name="all_stays_in_account">Alles bleibt in deinem Konto und verschwindet nur von diesem Smartphone.</string>
     <string name="appearance">Darstellung</string>
     <string name="backed_up">Gesichert</string>
+    <string name="bringing_it_back">Wird zurückgeholt</string>
     <string name="broken_pages">Deine Tagebuchseiten lassen sich nicht öffnen</string>
     <string name="broken_roadmaps">Deine Roadmaps lassen sich nicht öffnen</string>
     <string name="broken_settings">Die Einstellungen der App lassen sich nicht öffnen</string>
@@ -114,7 +115,12 @@
     <string name="not_backed_up_yet">Noch nicht gesichert</string>
     <string name="not_signed_in">Nicht angemeldet</string>
     <string name="only_on_this_phone">Nur auf diesem Smartphone</string>
+    <string name="opening_once_ready">%1$s öffnet sich, sobald alles bereit ist.</string>
     <string name="page_of_four">Seite %1$s von 4</string>
+    <plurals name="pages_back">
+        <item quantity="one">%1$s von %2$s Seite</item>
+        <item quantity="other">%1$s von %2$s Seiten</item>
+    </plurals>
     <string name="pick_up">Mach da weiter, wo du aufgehört hast</string>
     <string name="pick_up_words">Deine Seiten und dein Protokoll kommen zurück auf dieses Smartphone.</string>
     <string name="resend_code">Code erneut senden</string>
@@ -132,6 +138,7 @@
     <string name="sign_in_with_email">Mit E-Mail anmelden</string>
     <string name="sign_out">Abmelden</string>
     <string name="sign_out_question">Abmelden?</string>
+    <string name="signed_in_with_email">MIT E-MAIL ANGEMELDET</string>
     <string name="signing_in">Wird angemeldet…</string>
     <string name="six_digit_code">6-stelliger Code</string>
     <string name="skip">Überspringen</string>
@@ -152,5 +159,9 @@
     <string name="we_send_a_code">Wir senden dir einen sechsstelligen Code.</string>
     <string name="where_to_start">Womit anfangen?</string>
     <string name="where_to_start_words">Deine Roadmap, dein Tagebuch und dein Training, ohne Konto.</string>
+    <plurals name="workouts_back">
+        <item quantity="one">%1$s von %2$s Training</item>
+        <item quantity="other">%1$s von %2$s Trainings</item>
+    </plurals>
     <string name="you">Profil</string>
 </resources>

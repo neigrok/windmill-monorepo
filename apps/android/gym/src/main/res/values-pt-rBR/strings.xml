@@ -376,9 +376,11 @@
     <string name="routine_gone_meanwhile">Essa rotina não está mais no seu programa.</string>
     <string name="routine_gone_not_started">Essa rotina não foi encontrada. Nenhum treino foi iniciado.</string>
     <string name="routine_history">Histórico</string>
+    <string name="routine_may_still_come">Seu registro pode ainda estar sincronizando, ou esta rotina pode ter sido removida.</string>
     <string name="routine_name">Nome da rotina</string>
     <string name="routine_needs_a_movement">Uma rotina tem pelo menos um exercício.</string>
     <string name="routine_not_deleted">Não foi possível excluir esta rotina. Tente de novo.</string>
+    <string name="routine_not_on_phone">A rotina ainda não está neste celular</string>
     <string name="routine_not_saved">Não foi possível salvar esta rotina. Tente de novo.</string>
     <string name="routine_removed">Removida</string>
     <string name="routines">Rotinas</string>

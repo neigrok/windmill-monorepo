@@ -23,6 +23,11 @@ sealed interface Page {
     @SerialName("where-to-start")
     data object WhereToStart : Page
 
+    // What the account holds comes to this phone, and leads into a room by itself.
+    @Serializable
+    @SerialName("bringing-back")
+    data object BringingBack : Page
+
     @Serializable
     @SerialName("room")
     data class InRoom(val room: Room) : Page
@@ -58,6 +63,9 @@ class Pages private constructor(private val stack: SnapshotStateList<Page>) {
     val all: List<Page>
         get() = stack
 
+    // Nobody has gone into a room yet.
+    val standsAtTheStart get() = stack.toList() == listOf(Page.WhereToStart)
+
     // A second tap, while the first is still on its way, asks for what is there already.
     fun open(page: Page) {
         if (stack.last() != page) stack += page
@@ -80,7 +88,14 @@ class Pages private constructor(private val stack: SnapshotStateList<Page>) {
         stack.removeAll { page ->
             when (page) {
                 Page.EmailAddress, is Page.EmailCode -> true
-                Page.Introduction, Page.WhereToStart, is Page.InRoom, Page.You, Page.AboutWindmill, Page.Account -> false
+                Page.Introduction,
+                Page.WhereToStart,
+                Page.BringingBack,
+                is Page.InRoom,
+                Page.You,
+                Page.AboutWindmill,
+                Page.Account,
+                -> false
             }
         }
     }

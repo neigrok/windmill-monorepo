@@ -376,9 +376,11 @@
     <string name="routine_gone_meanwhile">Cette routine n’est plus dans ton programme.</string>
     <string name="routine_gone_not_started">Cette routine est introuvable. Aucune séance n’a démarré.</string>
     <string name="routine_history">Historique</string>
+    <string name="routine_may_still_come">Ton carnet est peut-être encore en synchronisation, ou cette routine a peut-être été supprimée.</string>
     <string name="routine_name">Nom de la routine</string>
     <string name="routine_needs_a_movement">Une routine compte au moins un exercice.</string>
     <string name="routine_not_deleted">Cette routine n’a pas pu être supprimée. Réessaie.</string>
+    <string name="routine_not_on_phone">Routine pas encore sur ce téléphone</string>
     <string name="routine_not_saved">Cette routine n’a pas pu être enregistrée. Réessaie.</string>
     <string name="routine_removed">Supprimée</string>
     <string name="routines">Routines</string>

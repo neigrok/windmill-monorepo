@@ -1,0 +1,54 @@
+package works.windmill.app
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import works.windmill.app.account.SignInKeeper
+import works.windmill.core.AccountProgress
+import works.windmill.core.Arrival
+import works.windmill.core.LaneName
+import works.windmill.shell.BringingBack
+import works.windmill.shell.Room
+import works.windmill.shell.RoomBack
+
+// Leads whoever signed in from Where to start? to what comes back, and from there into their room.
+@Composable
+fun FollowArrival(signIn: SignInKeeper, pages: Pages, enter: (Room) -> Unit) {
+    val arrivals = signIn.arrivals
+    val account = signIn.account
+
+    LaunchedEffect(arrivals.isExpected, account.progress) {
+        if (arrivals.isExpected && account.progress == AccountProgress.Rests) arrivals.begin(leads = pages.standsAtTheStart)
+    }
+
+    val opening = arrivals.opening
+    LaunchedEffect(opening, arrivals.arrival != null) {
+        if (opening != null) {
+            enter(opening.room)
+            arrivals.follow()
+        } else if (arrivals.arrival != null) {
+            pages.replaceAll(Page.BringingBack)
+        }
+    }
+}
+
+// Android may have ended the app on this page. What came is here all the same, and its person chooses a room.
+@Composable
+fun KeptArrival(arrivals: ArrivalKeeper, pages: Pages) {
+    LaunchedEffect(Unit) { if (arrivals.arrival == null) pages.replaceAll(Page.WhereToStart) }
+
+    // While the room comes in over it, it shows what it showed last.
+    val last = remember { arrayOfNulls<Arrival>(1) }
+    arrivals.arrival?.let { last[0] = it }
+    last[0]?.let { BringingBack(it.step.room.room, it.rooms) }
+}
+
+private val Arrival.rooms: List<RoomBack>
+    get() = rows.map { RoomBack(it.lane.room, it.landed.toInt(), it.total.toInt(), it.isWhole) }.sortedBy { it.room }
+
+private val LaneName.room: Room
+    get() = when (this) {
+        LaneName.JOURNAL -> Room.Journal
+        LaneName.GYM -> Room.Gym
+        LaneName.ROADMAP -> Room.Roadmap
+    }

@@ -41,6 +41,7 @@ import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.Routine
+import works.windmill.gym.routines.RoutinePage
 import works.windmill.gym.routines.SetTarget
 import works.windmill.gym.routines.Training
 import works.windmill.gym.workout.Lift
@@ -118,6 +119,9 @@ class PicturesTest {
         routine("bengali", bengali),
         routine("text-200", largeText),
         routine("wide", wide),
+        notHereYet("not-here-yet", day),
+        notHereYet("not-here-yet-text-200", Phone(360, 724, language = "de", textScale = 2f)),
+        notHereYet("not-here-yet-on-a-tablet", Phone(600, 852)),
 
         editor("night", night),
         editor("day", day),
@@ -167,6 +171,11 @@ class PicturesTest {
 
     private fun routine(name: String, phone: Phone) =
         Picture("routine", name, phone, lead = { openLegs() }) { Room(routines) }
+
+    private fun notHereYet(name: String, phone: Phone) = Picture("routine", name, phone) {
+        val program = ProgramFake(emptyList(), isWhole = false)
+        WindmillTheme(Palette.Gym) { RoutinePage(routine = null, program.program, program.limits, onEdit = {}, onBack = {}) }
+    }
 
     private fun editor(name: String, phone: Phone, sameEverywhere: Boolean = true, lead: ComposeUiTest.() -> Unit = {}) =
         Picture("editor", name, phone, sameEverywhere = sameEverywhere, lead = { editLegs(); lead() }) { Room(routines) }
@@ -269,6 +278,6 @@ class PicturesTest {
     fun `every picture of the gym is taken and none is left over`() {
         val ofCoach = CoachPicturesTest().all + ProposalPicturesTest().all + NotesPicturesTest().all
 
-        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + ofCoach).assertComplete(heaviest = 7_150_000)
+        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + ofCoach).assertComplete(heaviest = 7_250_000)
     }
 }

@@ -1559,5 +1559,41 @@
       "pt-BR": "Atualize o Windmill para continuar sincronizando. O que você fez está salvo neste dispositivo.",
       "ru": "Обнови Windmill, чтобы синхронизация продолжилась. Твои данные сохранены на этом устройстве."
     }
+  },
+  {
+    "android": "Your log may still be syncing, or this routine may have been removed.",
+    "iphone": "Your log may still be syncing, or this routine may have been removed. Refresh to check.",
+    "why": "The page fills by itself, so there is nothing to refresh.",
+    "words": {
+      "bn": "আপনার লগ হয়তো এখনো সিঙ্ক হচ্ছে, অথবা এই রুটিনটি সরানো হয়েছে।",
+      "de": "Dein Protokoll wird vielleicht noch synchronisiert, oder diese Routine wurde entfernt.",
+      "es": "Puede que tu registro aún se esté sincronizando o que esta rutina se haya eliminado.",
+      "fr": "Ton carnet est peut-être encore en synchronisation, ou cette routine a peut-être été supprimée.",
+      "id": "Log kamu mungkin masih menyinkronkan, atau rutinitas ini mungkin sudah dihapus.",
+      "pt-BR": "Seu registro pode ainda estar sincronizando, ou esta rotina pode ter sido removida.",
+      "ru": "Возможно, журнал ещё синхронизируется или этот комплекс удалили."
+    }
+  },
+  {
+    "android": "Routine not on this phone yet",
+    "iphone": "Routine not on this phone yet",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Routine noch nicht auf diesem Smartphone"
+    }
+  },
+  {
+    "android": "Routine not on this device yet",
+    "iphone": "Routine not on this phone yet",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "রুটিনটি এখনো এই ডিভাইসে আসেনি",
+      "de": "Routine noch nicht auf diesem Gerät",
+      "es": "La rutina aún no está en este dispositivo",
+      "fr": "Routine pas encore sur cet appareil",
+      "id": "Rutinitas belum ada di perangkat ini",
+      "pt-BR": "A rotina ainda não está neste dispositivo",
+      "ru": "Этого комплекса пока нет на устройстве"
+    }
   }
 ]

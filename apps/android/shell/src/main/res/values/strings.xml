@@ -11,6 +11,7 @@
     <string name="all_stays_in_account">Your work stays in your account and leaves this phone.</string>
     <string name="appearance">Appearance</string>
     <string name="backed_up">Backed up</string>
+    <string name="bringing_it_back">Bringing it back</string>
     <string name="broken_pages">Couldn’t open your pages</string>
     <string name="broken_roadmaps">Couldn’t open your roadmaps</string>
     <string name="broken_settings">Couldn’t open the app’s settings</string>
@@ -114,7 +115,12 @@
     <string name="not_backed_up_yet">Not backed up yet</string>
     <string name="not_signed_in">Not signed in</string>
     <string name="only_on_this_phone">Only on this phone</string>
+    <string name="opening_once_ready">Opening %1$s as soon as it’s ready.</string>
     <string name="page_of_four">Page %1$s of 4</string>
+    <plurals name="pages_back">
+        <item quantity="one">%1$s of %2$s page</item>
+        <item quantity="other">%1$s of %2$s pages</item>
+    </plurals>
     <string name="pick_up">Pick up where you left off</string>
     <string name="pick_up_words">Your pages and log come back to this phone.</string>
     <string name="resend_code">Resend code</string>
@@ -132,6 +138,7 @@
     <string name="sign_in_with_email">Sign in with email</string>
     <string name="sign_out">Sign out</string>
     <string name="sign_out_question">Sign out?</string>
+    <string name="signed_in_with_email">SIGNED IN WITH EMAIL</string>
     <string name="signing_in">Signing in…</string>
     <string name="six_digit_code">6-digit code</string>
     <string name="skip">Skip</string>
@@ -153,5 +160,9 @@
     <string name="where_to_start">Where to start?</string>
     <string name="where_to_start_words">Your roadmap, journal and training, no account needed.</string>
     <string name="windmill" translatable="false">Windmill</string>
+    <plurals name="workouts_back">
+        <item quantity="one">%1$s of %2$s workout</item>
+        <item quantity="other">%1$s of %2$s workouts</item>
+    </plurals>
     <string name="you">You</string>
 </resources>

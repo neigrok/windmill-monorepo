@@ -75,6 +75,7 @@ fun Windmill(
                             },
                         )
                         Page.WhereToStart -> WhereToStart(onRoom = ::enter, onSignIn = signIn?.wayBack)
+                        Page.BringingBack -> signIn?.let { KeptArrival(it.arrivals, pages) }
                         is Page.InRoom -> InRoom(
                             page.room,
                             account,
@@ -106,6 +107,7 @@ fun Windmill(
 
         signIn?.let {
             KeptSignIn(it, pages)
+            FollowArrival(it, pages, ::enter)
             Box(Modifier.fillMaxSize().underButtons()) { KeptUpdate(it.update, it.account.person != null, it.asks) }
         }
     }
@@ -121,7 +123,15 @@ private val SignInKeeper.wayBack: (() -> Unit)?
 private val Page.palette: Palette
     get() = when (this) {
         is Page.InRoom -> room.palette
-        Page.Introduction, Page.WhereToStart, Page.You, Page.AboutWindmill, Page.Account, Page.EmailAddress, is Page.EmailCode -> Palette.Shell
+        Page.Introduction,
+        Page.WhereToStart,
+        Page.BringingBack,
+        Page.You,
+        Page.AboutWindmill,
+        Page.Account,
+        Page.EmailAddress,
+        is Page.EmailCode,
+        -> Palette.Shell
     }
 
 // What Android draws itself is as light as the app: the clock and the buttons over a page and, from Android 12 on, the

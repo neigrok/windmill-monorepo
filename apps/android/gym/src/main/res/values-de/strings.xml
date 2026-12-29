@@ -358,9 +358,11 @@
     <string name="routine_gone_meanwhile">Diese Routine ist nicht mehr in deinem Programm.</string>
     <string name="routine_gone_not_started">Diese Routine wurde nicht gefunden. Kein Training wurde gestartet.</string>
     <string name="routine_history">Verlauf</string>
+    <string name="routine_may_still_come">Dein Protokoll wird vielleicht noch synchronisiert, oder diese Routine wurde entfernt.</string>
     <string name="routine_name">Name der Routine</string>
     <string name="routine_needs_a_movement">Eine Routine braucht mindestens eine Übung.</string>
     <string name="routine_not_deleted">Diese Routine ließ sich nicht löschen. Versuch es noch einmal.</string>
+    <string name="routine_not_on_phone">Routine noch nicht auf diesem Smartphone</string>
     <string name="routine_not_saved">Diese Routine ließ sich nicht speichern. Versuch es noch einmal.</string>
     <string name="routine_removed">Entfernt</string>
     <string name="routines">Routinen</string>

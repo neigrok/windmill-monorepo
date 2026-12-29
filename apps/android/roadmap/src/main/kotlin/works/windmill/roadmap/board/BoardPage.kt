@@ -435,7 +435,7 @@ private fun Unread(onTryAgain: () -> Unit) {
 @Composable
 internal fun OnItsWay(awaits: Awaits, isOneRoadmap: Boolean) {
     when (awaits) {
-        Awaits.Answers -> LoadingPage()
+        Awaits.Answers -> LoadingPage(says = if (isOneRoadmap) null else stringResource(R.string.still_syncing))
         Awaits.Network -> {
             val tells = if (isPhone()) R.string.roadmap_not_on_phone else R.string.roadmap_not_on_device
             StatePage(

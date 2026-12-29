@@ -11,6 +11,7 @@
     <string name="all_stays_in_account">Semua punyamu tetap ada di akunmu, cuma hilang dari ponsel ini.</string>
     <string name="appearance">Tampilan</string>
     <string name="backed_up">Dicadangkan</string>
+    <string name="bringing_it_back">Mengembalikan data</string>
     <string name="broken_pages">Halaman jurnalmu tidak bisa dibuka</string>
     <string name="broken_roadmaps">Roadmap-mu tidak bisa dibuka</string>
     <string name="broken_settings">Pengaturan aplikasi tidak bisa dibuka</string>
@@ -104,7 +105,11 @@
     <string name="not_backed_up_yet">Belum dicadangkan</string>
     <string name="not_signed_in">Belum masuk</string>
     <string name="only_on_this_phone">Hanya di ponsel ini</string>
+    <string name="opening_once_ready">Membuka %1$s segera setelah siap.</string>
     <string name="page_of_four">Halaman %1$s dari 4</string>
+    <plurals name="pages_back">
+        <item quantity="other">%1$s dari %2$s halaman</item>
+    </plurals>
     <string name="pick_up">Lanjutkan dari terakhir kali</string>
     <string name="pick_up_words">Halaman dan log kamu kembali ke ponsel ini.</string>
     <string name="resend_code">Kirim ulang kode</string>
@@ -122,6 +127,7 @@
     <string name="sign_in_with_email">Masuk dengan email</string>
     <string name="sign_out">Keluar</string>
     <string name="sign_out_question">Keluar?</string>
+    <string name="signed_in_with_email">MASUK DENGAN EMAIL</string>
     <string name="signing_in">Sedang masuk…</string>
     <string name="six_digit_code">Kode 6 digit</string>
     <string name="skip">Lewati</string>
@@ -141,5 +147,8 @@
     <string name="we_send_a_code">Kami akan mengirim kode enam digit.</string>
     <string name="where_to_start">Mulai dari mana?</string>
     <string name="where_to_start_words">Roadmap, jurnal, dan latihanmu, tanpa perlu akun.</string>
+    <plurals name="workouts_back">
+        <item quantity="other">%1$s dari %2$s latihan</item>
+    </plurals>
     <string name="you">Kamu</string>
 </resources>

@@ -53,6 +53,7 @@ class WindmillApplication : Application() {
         AccountDoors(network, events::tell),
         account,
         UpdateKeeper(phone, gym, events::tell, scope),
+        ArrivalKeeper(phone, events::tell, scope),
         events::tell,
         scope,
     )

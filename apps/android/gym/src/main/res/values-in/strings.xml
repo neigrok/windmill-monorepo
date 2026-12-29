@@ -340,9 +340,11 @@
     <string name="routine_gone_meanwhile">Rutinitas itu sudah tidak ada di programmu.</string>
     <string name="routine_gone_not_started">Rutinitas itu tidak ditemukan. Tidak ada latihan yang dimulai.</string>
     <string name="routine_history">Riwayat</string>
+    <string name="routine_may_still_come">Log kamu mungkin masih menyinkronkan, atau rutinitas ini mungkin sudah dihapus.</string>
     <string name="routine_name">Nama rutinitas</string>
     <string name="routine_needs_a_movement">Rutinitas berisi minimal satu gerakan.</string>
     <string name="routine_not_deleted">Rutinitas ini tidak bisa dihapus. Coba lagi.</string>
+    <string name="routine_not_on_phone">Rutinitas belum ada di ponsel ini</string>
     <string name="routine_not_saved">Rutinitas ini tidak bisa disimpan. Coba lagi.</string>
     <string name="routine_removed">Dihapus</string>
     <string name="routines">Rutinitas</string>

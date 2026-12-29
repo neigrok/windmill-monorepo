@@ -376,9 +376,11 @@
     <string name="routine_gone_meanwhile">Esa rutina ya no está en tu programa.</string>
     <string name="routine_gone_not_started">No se encuentra esa rutina. No se empezó ningún entrenamiento.</string>
     <string name="routine_history">Historial</string>
+    <string name="routine_may_still_come">Puede que tu registro aún se esté sincronizando o que esta rutina se haya eliminado.</string>
     <string name="routine_name">Nombre de la rutina</string>
     <string name="routine_needs_a_movement">Una rutina necesita al menos un ejercicio.</string>
     <string name="routine_not_deleted">No se pudo eliminar esta rutina. Vuelve a intentarlo.</string>
+    <string name="routine_not_on_phone">La rutina aún no está en este teléfono</string>
     <string name="routine_not_saved">No se pudo guardar esta rutina. Vuelve a intentarlo.</string>
     <string name="routine_removed">Eliminada</string>
     <string name="routines">Rutinas</string>
