@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="log_still_arriving">Dein Protokoll wird auf diesem Gerät noch geladen. Frag gleich noch einmal.</string>
     <string name="routine_not_on_phone">Routine noch nicht auf diesem Gerät</string>
 </resources>

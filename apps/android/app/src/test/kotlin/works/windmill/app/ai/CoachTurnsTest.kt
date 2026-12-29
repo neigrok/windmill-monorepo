@@ -60,9 +60,13 @@ class CoachTurnsTest {
         private val vault = SessionVault({ File(root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
         private val answers = AiAnswersKeeper(phone, lane, server, vault, { }, own)
         private val passes = AiPasses(phone, lane, server, vault, { }, own)
-        val turns = CoachTurns(phone, lane, server, passes, { listOf(ProductCoach { device, whose -> coach(whose).takeUp(device, whose) }) }, this, own)
+        private val coaches = listOf(ProductCoach { device, whose -> coach(whose).takeUp(device, whose) })
+        val turns = CoachTurns(phone, lane, server, passes, { coaches }, this, { }, { overs += 1 }, own)
         private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, own), { }, turns::letGoOfOthers, own)
         val stays = mutableListOf<String>()
+
+        // The turns that came to an end of their own.
+        var overs = 0
 
         override fun begin() {
             stays += "begins"
@@ -80,7 +84,7 @@ class CoachTurnsTest {
 
         fun types(question: String, whose: String? = null) = assertTrue(coach(whose).typeQuestion(question))
 
-        suspend fun sends() = turns.ask { device, account -> coach(account).ask(device, account) }
+        suspend fun sends() = turns.ask { device, account -> coach(account).ask(device, account) } != null
 
         suspend fun asks(question: String, whose: String? = null): Boolean {
             types(question, whose)
@@ -132,7 +136,7 @@ class CoachTurnsTest {
         app.turns.finish()
         assertEquals("completed", app.chat().last())
         assertEquals(null, app.turns.running)
-        assertEquals(listOf("begins", "ends"), app.stays)
+        assertEquals(listOf("begins", "ends") to 1, app.stays to app.overs)
         assertEquals(1, server.bodies.size)
         app.dies()
     }
@@ -193,7 +197,7 @@ class CoachTurnsTest {
         app.signsOut("John Doe")
         until { app.turns.running == null }
         assertEquals(0, server.openStreams)
-        assertEquals("interrupted", app.chat("John Doe").last())
+        assertEquals("interrupted" to 0, app.chat("John Doe").last() to app.overs)
 
         app.turnsCoachOn()
         app.turns.finish()

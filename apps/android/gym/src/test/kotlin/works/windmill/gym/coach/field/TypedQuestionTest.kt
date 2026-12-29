@@ -116,15 +116,60 @@ class TypedQuestionTest {
 
         field.writes = false
         type(question, "Big goal")
-        question.send { sent += 1 }
+        question.send { (++sent) > 0 }
         runCurrent()
         assertEquals(QuestionFault.NotKept to 0, question.fault to sent)
 
         field.writes = true
-        question.send { sent += 1 }
+        question.send { (++sent) > 0 }
         runCurrent()
         assertEquals(null to 1, question.fault to sent)
         assertEquals(listOf("Big goal + Kept big"), field.writings)
+    }
+
+    @Test
+    fun `a question leaves its field once it was taken and one that was not stays, and an empty field sends nothing`() = runTest {
+        val question = TypedQuestion(backgroundScope) { field }
+        backgroundScope.launch { question.keepAsTyped() }
+        runCurrent()
+        val taken = CompletableDeferred<Boolean>()
+        var sent = 0
+
+        question.send { (++sent) > 0 }
+        type(question, "Big goal")
+        question.send { (++sent) == 0 }
+        runCurrent()
+        assertEquals("Big goal" to 1, question.words.text.toString() to sent)
+
+        question.send {
+            sent += 1
+            taken.await()
+        }
+        question.send { (++sent) > 0 }
+        runCurrent()
+        assertEquals(TypedQuestion.Stands.Leaving, question.stands)
+
+        taken.complete(true)
+        runCurrent()
+        assertEquals("" to 2, question.words.text.toString() to sent)
+        assertEquals(TypedQuestion.Stands.Here, question.stands)
+    }
+
+    @Test
+    fun `a question that comes back is read into an empty field, and never over what is typed there`() = runTest {
+        val question = TypedQuestion(backgroundScope) { field }
+        backgroundScope.launch { question.keepAsTyped() }
+        type(question, "Big goal")
+        question.send { true }
+        runCurrent()
+
+        field.text = "Big goal"
+        question.readWhereEmpty()
+        assertEquals("Big goal", question.words.text.toString())
+
+        field.text = "Small goal"
+        question.readWhereEmpty()
+        assertEquals("Big goal", question.words.text.toString())
     }
 
     @Test

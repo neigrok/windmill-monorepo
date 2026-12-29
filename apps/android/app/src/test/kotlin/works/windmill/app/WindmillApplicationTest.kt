@@ -1,8 +1,12 @@
 package works.windmill.app
 
 import android.app.job.JobScheduler
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import java.io.File
 import kotlinx.coroutines.async
@@ -26,6 +30,10 @@ import works.windmill.core.LeaveAnswer
 import works.windmill.core.PassUse
 import works.windmill.core.ProbeCoach
 import works.windmill.gym.GymWay
+import works.windmill.gym.coach.CoachRefusal
+import works.windmill.gym.coach.CoachWork
+import works.windmill.gym.coach.Message
+import works.windmill.gym.coach.field.TypedQuestion
 import works.windmill.gym.workout.Outcome
 import works.windmill.pictures.waitUntilSo
 import works.windmill.system.Credential
@@ -96,6 +104,74 @@ class WindmillApplicationTest {
         phone.close()
     }
 
+    // The gym's room takes nothing until it opens for Coach, so this asks what its field asks.
+    private fun ComposeUiTest.ask(question: String? = null) {
+        app.scope.launch {
+            app.gym.readOnce()
+            coach.work.question(null).keepAsTyped()
+        }
+        waitUntilSo { app.gym.gym?.coach?.work?.begunQuestion(null)?.stands == TypedQuestion.Stands.Here }
+
+        if (question != null) field?.words?.setTextAndPlaceCursorAtEnd(question)
+        coach.work.send(null, checkNotNull(coach.calls.onSend))
+    }
+
+    private val coach get() = checkNotNull(app.gym.gym?.coach)
+
+    private val field get() = coach.work.begunQuestion(null)
+
+    @Test
+    fun `the first question waits for the word about the AI service, and goes on by itself once that is given`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
+        waitUntilSo { app.remembered.firstPage != null && app.account.whose == Whose.Phones }
+
+        ask("Big task")
+        tap("Not now")
+        waitUntilSo { app.gymCoach.consent == null }
+        waitUntilSo { field?.stands == TypedQuestion.Stands.Here }
+        assertEquals("Big task" to null, field?.words?.text?.toString() to coach.calls.refusal)
+
+        ask()
+        tap("Turn on")
+        waitUntilSo { app.services.openStreams == 1 }
+        waitUntilSo { coach.work.answer is CoachWork.Answer.Begun }
+        val begun = (coach.work.answer as CoachWork.Answer.Begun).conversation
+        assertEquals("" to begun, field?.words?.text?.toString() to coach.calls.awaited?.conversation)
+
+        var shown: Message? = null
+        app.scope.launch { shown = coach.talks.conversation(begun)?.window(0, 1)?.single() }
+        waitUntilSo { shown != null }
+        assertEquals("Big task", (shown as Message.Question).text)
+        phone.close()
+    }
+
+    // This service never sends the log of an account.
+    @Test
+    fun `a question before the log has arrived stays in its field with the reason, and whoever comes next does not read it`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
+        waitUntilSo { app.remembered.firstPage != null }
+        signIn()
+
+        ask("Big task")
+        tap("Turn on")
+        waitUntilSo { coach.calls.refusal != null }
+        assertEquals(CoachRefusal(CoachRefusal.Why.LogArriving), coach.calls.refusal)
+        assertEquals("Big task", field?.words?.text?.toString())
+
+        val leaving = app.scope.async { app.account.askToLeave("John Doe") }
+        waitUntilSo { leaving.isCompleted || app.account.progress is AccountProgress.AsksToLeave }
+        app.account.answer(LeaveAnswer.DISCARD)
+        waitUntilSo { app.account.whose == Whose.Phones && coach.calls.refusal == null }
+        phone.close()
+    }
+
+    private fun ComposeUiTest.tap(words: String) {
+        val button = hasText(words) and hasClickAction()
+        waitUntilSo { onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
+        onNode(button).performClick()
+        waitForIdle()
+    }
+
     @Test
     fun `a question asks Android for a job, which holds on through a stop of its own and ends with the turn`() = runEmptyComposeUiTest {
         val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
@@ -109,7 +185,7 @@ class WindmillApplicationTest {
             app.aiAnswers.turn(AiFeature.COACH, isOn = true)
             app.coachTurns.finish()
             app.chat.typeQuestion("Big task")
-            isSent = app.coachTurns.ask { device, account -> app.chat.ask(device, account) }
+            isSent = app.coachTurns.ask { device, account -> app.chat.ask(device, account) } != null
         }
         waitUntilSo { isSent && app.services.openStreams == 1 }
         val asked = checkNotNull(jobs.getPendingJob(WorkBehind.NUMBER))
@@ -161,7 +237,7 @@ class WindmillApplicationTest {
 class PlayedApplication(val services: NewerServices = NewerServices()) : WindmillApplication(services, services, NoSeal) {
     val chat by lazy { ProbeCoach(filesDir.path) }
 
-    override fun coaches() = listOf(ProductCoach(chat::takeUp))
+    override fun coaches() = super.coaches() + ProductCoach(chat::takeUp)
 
     class NewerServices : Network, StreamingNetwork {
         @Volatile var openStreams = 0
@@ -172,6 +248,8 @@ class PlayedApplication(val services: NewerServices = NewerServices()) : Windmil
 
             return when (request.path) {
                 "/v1/auth/verify-code" -> ServiceAnswer(200, opened.toByteArray())
+                "/v1/ai/installations" ->
+                    ServiceAnswer(201, """{"allowance":null,"bound":false,"credential":"${"i".repeat(43)}"}""".toByteArray())
                 "/v1/ai/passes" -> ServiceAnswer(200, """{"expiresIn":600000,"pass":"first-pass"}""".toByteArray())
                 "/v1/auth/logout" -> ServiceAnswer(204, ByteArray(0))
                 else -> ServiceAnswer(426, """{"error":"upgrade-required"}""".toByteArray())

@@ -1,6 +1,7 @@
 package works.windmill.gym.coach.field
 
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -48,7 +49,7 @@ enum class QuestionFault { NotKept, NoPhoto, NoApp }
 // way as the screen went still comes to it, and to no other conversation. It lives on the main thread.
 @Stable
 class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend () -> QuestionField?) {
-    enum class Stands { Waiting, Unread, Here }
+    enum class Stands { Waiting, Unread, Here, Leaving }
 
     val words = TextFieldState()
 
@@ -88,11 +89,15 @@ class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend 
             return@launch
         }
 
+        show(opened)
+        stands = Stands.Here
+    }
+
+    private fun show(opened: QuestionField) {
         field = opened
         kept = Kept(opened.text, opened.picture?.id)
         words.setTextAndPlaceCursorAtEnd(opened.text)
         photo = opened.picture?.let { TypedPhoto.Here(AskedPicture.Kept(it.id), it.bytes) } ?: TypedPhoto.None
-        stands = Stands.Here
     }
 
     // Keeps every letter for as long as somebody looks, and the last ones after that.
@@ -142,10 +147,33 @@ class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend 
         fault = QuestionFault.NoApp
     }
 
-    // What is sent is read from what is kept, so nothing goes before all of it is.
-    fun send(sent: () -> Unit) {
-        scope.launch { if (turns.withLock { write() }) sent() }
+    // What is sent is read from what is kept, so nothing goes before all of it is. `sent` answers whether it has left the
+    // field, and until then nothing can be typed there.
+    fun send(sent: suspend () -> Boolean) {
+        scope.launch {
+            turns.withLock {
+                if (stands != Stands.Here || isEmpty || !write()) return@withLock
+
+                stands = Stands.Leaving
+                if (sent()) {
+                    kept = Kept(text = "", photo = null)
+                    words.clearText()
+                    photo = TypedPhoto.None
+                }
+                stands = Stands.Here
+            }
+        }
     }
+
+    // A question that was not taken comes back to its field by itself, and never over what is there.
+    suspend fun readWhereEmpty() = turns.withLock {
+        if (!isVacant) return@withLock
+
+        val opened = ask() ?: return@withLock
+        if (isVacant) show(opened)
+    }
+
+    private val isVacant get() = stands == Stands.Here && isEmpty && kept.text.isEmpty() && kept.photo == null
 
     private fun keep() {
         scope.launch { turns.withLock { write() } }

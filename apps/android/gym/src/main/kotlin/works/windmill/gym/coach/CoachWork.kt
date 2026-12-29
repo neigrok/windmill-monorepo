@@ -35,6 +35,15 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
         scope.launch { question(conversation).act() }
     }
 
+    // The question goes from its field once it stands in a conversation, and the one it began is opened.
+    fun send(conversation: String?, sent: suspend (conversation: String?) -> String?) = toQuestion(conversation) {
+        send {
+            val standsIn = sent(conversation)
+            if (conversation == null && standsIn != null) tell(Answer.Begun(standsIn))
+            standsIn != null
+        }
+    }
+
     // For a drawing: none until somebody has begun it.
     fun begunQuestion(conversation: String?): TypedQuestion? = questions[conversation]
 
@@ -126,5 +135,8 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
         data class OfNote(val act: Act.OfNote, val outcome: Ended<NoteRefusal>) : Answer
 
         data object NoNoteBegun : Answer
+
+        // The conversation that a question from a new chat began.
+        data class Begun(val conversation: String) : Answer
     }
 }

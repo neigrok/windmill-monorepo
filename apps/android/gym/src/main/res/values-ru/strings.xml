@@ -14,6 +14,7 @@
     <string name="agents_read_notes">Их также может читать любой агент, которого ты подключишь к Тренировкам.</string>
     <string name="all_movements">Все упражнения</string>
     <string name="all_there_is">Всё</string>
+    <string name="allowance_lacks_room">В твоём лимите ИИ нет места для этого запроса.</string>
     <string name="allowance_used">Твой лимит ИИ исчерпан.</string>
     <string name="allowance_used_sign_in">Твой лимит ИИ исчерпан. Войди, чтобы продолжить.</string>
     <string name="allowance_used_until">Твой лимит ИИ исчерпан. Он обновится %1$s.</string>
@@ -23,6 +24,7 @@
     <string name="answer_cut_short">Ответ оборван. Попроси Coach продолжить.</string>
     <string name="answer_declined">На это Coach не отвечает.</string>
     <string name="answer_failed">Ответ не завершён. Спроси ещё раз.</string>
+    <string name="answer_in_progress">Ответ готовится</string>
     <string name="answer_interrupted">Прервано. Полученное сохранено.</string>
     <string name="answer_stopped">Остановлено.</string>
     <string name="answering">Отвечает</string>
@@ -31,6 +33,7 @@
     <string name="applied_what">Применено · %1$s</string>
     <string name="apply">Применить</string>
     <string name="ask_about_training">Спроси о своих тренировках</string>
+    <string name="ask_again_later">Спросить снова можно будет позже.</string>
     <string name="barbell">Штанга</string>
     <string name="best_in_twelve_weeks">Лучшее за 12 недель: %1$s, по подходу %2$s.</string>
     <string name="bodyweight">Вес тела</string>
@@ -58,8 +61,12 @@
     <string name="closed_after_four_hours">Закрыта после четырёх часов без подходов</string>
     <string name="coach">Coach</string>
     <string name="coach_builds">%1$s — программа по скриншоту или твоему описанию.</string>
+    <string name="coach_capacity_used">Лимит ИИ для Coach сейчас недоступен.</string>
+    <string name="coach_comes_back_on">%1$s Снова заработает %2$s.</string>
+    <string name="coach_did_not_answer">Ответа от Coach нет. Попробуй ещё раз чуть позже.</string>
     <string name="coach_hello">Привет, я Coach. Чем могу помочь:</string>
     <string name="coach_is_thinking">Coach думает</string>
+    <string name="coach_needs_sign_in">Coach нужен твой журнал тренировок. Войди, пожалуйста.</string>
     <string name="coach_plans">%1$s — расскажи о своих целях, и я спланирую тренировки под них.</string>
     <string name="coach_remembers">%1$s — я сохраняю важное, например старую травму.</string>
     <string name="coach_sign_in">Войти</string>
@@ -197,6 +204,7 @@
     <string name="free_workout">Свободная тренировка</string>
     <string name="from_a_connected_tool">От подключённого инструмента</string>
     <string name="from_whom">От: %1$s</string>
+    <string name="get_coach_update">Обновить</string>
     <string name="get_windmill_one">Оформить Windmill One</string>
     <string name="gym_not_read">Не удалось загрузить тренировки на этом телефоне</string>
     <string name="gym_not_read_on_device">Не удалось загрузить тренировки на этом устройстве</string>
@@ -242,6 +250,7 @@
         <item quantity="many">Записать подход: %1$s кг, %2$s повторений</item>
         <item quantity="other">Записать подход: %1$s кг, %2$s повторения</item>
     </plurals>
+    <string name="log_still_arriving">Журнал ещё загружается на этот телефон. Спроси снова чуть позже.</string>
     <string name="log_still_readable">Свой журнал ты по-прежнему можешь читать.</string>
     <string name="log_today">Сегодня</string>
     <string name="log_yesterday">Вчера</string>
@@ -312,6 +321,7 @@
         <item quantity="other">Без изменений: %1$s упражнения</item>
     </plurals>
     <string name="no_coach_here">В этом Windmill нет Coach</string>
+    <string name="no_connection_question_kept">Нет связи. Твой вопрос сохранён здесь.</string>
     <string name="no_conversations_yet">Разговоров пока нет</string>
     <string name="no_estimate_in_window">За этот период нет подходящей оценки.</string>
     <string name="no_finished_workouts_yet">Завершённых тренировок пока нет</string>
@@ -453,6 +463,7 @@
     <string name="routine_created">Комплекс создан</string>
     <string name="routine_gone">Этого комплекса больше нет в твоей программе</string>
     <string name="routine_gone_meanwhile">Этого комплекса больше нет в твоей программе.</string>
+    <string name="routine_gone_not_applied">Комплекса «%1$s» больше нет в твоей программе. Не применено.</string>
     <string name="routine_gone_not_started">Комплекс не найден. Тренировка не начата.</string>
     <string name="routine_history">История</string>
     <string name="routine_may_still_come">Возможно, журнал ещё синхронизируется или этот комплекс удалили.</string>
@@ -561,11 +572,13 @@
     <string name="two_reps_short">не хватило двух</string>
     <string name="under_plan">%1$s ниже плана</string>
     <string name="unknown_movement">Упражнение</string>
+    <string name="update_to_ask">Эта версия больше не может обращаться к Coach. Обнови Windmill, чтобы продолжить.</string>
     <string name="use_date">Выбрать дату</string>
     <string name="use_time">Выбрать время</string>
     <string name="used_in_order">Что Coach использует, по порядку</string>
     <string name="used_to_be">раньше: «%1$s»</string>
     <string name="varied_sets">Разные подходы</string>
+    <string name="view_chat">Открыть чат</string>
     <string name="volume">Объём</string>
     <string name="weigh_in">Записать вес</string>
     <string name="weigh_in_date">Дата</string>

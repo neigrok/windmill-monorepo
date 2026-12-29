@@ -54,6 +54,11 @@ class CoachPages(kept: OpenCoach = OpenCoach()) {
         open = OpenCoach(id, isOverWorkout = open.isOverWorkout)
     }
 
+    // Where the question of a new chat has gone. Whoever went on to another conversation stays there.
+    fun beginConversation(id: String) {
+        if (open.conversation == null) open = open.copy(conversation = id, messages = MESSAGES_AT_ONCE)
+    }
+
     // The conversation in sight is no longer there. What was read of it closes with it, and what lies over it stays.
     fun dropConversation() {
         open = open.copy(

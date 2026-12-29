@@ -1,6 +1,9 @@
 package works.windmill.app
 
 import java.time.Instant
+import works.windmill.core.BegunCoach
+import works.windmill.core.CoachTurn
+import works.windmill.core.Device
 import works.windmill.core.GymAbility
 import works.windmill.core.GymAnswerStanding
 import works.windmill.core.GymChange
@@ -10,6 +13,7 @@ import works.windmill.core.GymComesTo
 import works.windmill.core.GymConversationRow
 import works.windmill.core.GymMade
 import works.windmill.core.GymMessage
+import works.windmill.core.GymNotApplied
 import works.windmill.core.GymOutdatedBy
 import works.windmill.core.GymProposal
 import works.windmill.core.GymProposalName
@@ -18,6 +22,7 @@ import works.windmill.core.GymProposalTarget
 import works.windmill.core.GymReadLine
 import works.windmill.core.GymReadStep
 import works.windmill.core.GymRefusal
+import works.windmill.core.GymSentDecision
 import works.windmill.core.GymSides
 import works.windmill.core.GymStepDetail
 import works.windmill.core.GymVerdict
@@ -48,6 +53,7 @@ import works.windmill.gym.coach.DecisionRefusal
 import works.windmill.gym.coach.KeptPicture
 import works.windmill.gym.coach.Made
 import works.windmill.gym.coach.Message
+import works.windmill.gym.coach.NotApplied
 import works.windmill.gym.coach.Note
 import works.windmill.gym.coach.NoteLength
 import works.windmill.gym.coach.NoteRefusal
@@ -136,6 +142,15 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
         maxQuestionBytes().toInt()
     }
 
+    // What an earlier process left running, asked for once for each person.
+    fun takeUp(device: Device, account: String?): CoachTurn? = begun(device.takeUpGymCoach(account))
+
+    private fun begun(begun: BegunCoach): CoachTurn? {
+        phone.tell(begun.turn)
+
+        return begun.coach
+    }
+
     private inner class ReadConversations(private val held: HeldGymConversations) : ConversationsMoment {
         override val isWhole = held.isWhole()
         override val count = held.count().toInt()
@@ -162,6 +177,8 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
 
             return writes.write({ it.keepGymQuestion(held, wellFormed(text), stored) }, ::neverRefused)
         }
+
+        override fun begin(device: Device, account: String?): CoachTurn? = begun(device.askGymCoach(held, account))
     }
 
     private inner class ReadSetup(private val held: HeldGymSetup) : CoachSetup {
@@ -323,6 +340,7 @@ internal fun shownProposal(held: GymProposal) = Proposal(
         is GymProposalStanding.Decided -> ProposalStanding.Decided(shownVerdict(standing.verdict))
         is GymProposalStanding.Outdated -> ProposalStanding.Outdated(shownOutdated(standing.why))
     },
+    notApplied = held.sent?.let(::shownNotApplied),
     loggedSince = held.loggedSince,
     summary = held.summary,
     author = if (held.isCoachS) Author.Coach else Author.Agent(held.agent),
@@ -348,6 +366,17 @@ internal fun storedVerdict(verdict: Verdict): GymVerdict = when (verdict) {
 private fun shownVerdict(held: GymVerdict): Verdict = when (held) {
     GymVerdict.APPLY -> Verdict.Apply
     GymVerdict.DISMISS -> Verdict.Dismiss
+}
+
+// A decision that the account has not answered is done here already, so nothing is said of it.
+private fun shownNotApplied(held: GymSentDecision): NotApplied? = when (held) {
+    is GymSentDecision.Unanswered -> null
+    is GymSentDecision.NotApplied -> when (val why = held.why) {
+        is GymNotApplied.Outdated -> NotApplied.Outdated(shownOutdated(why.by))
+        GymNotApplied.Settled -> NotApplied.Settled
+        GymNotApplied.RoutineGone -> NotApplied.RoutineGone
+        GymNotApplied.Other -> NotApplied.Other
+    }
 }
 
 private fun shownOutdated(held: GymOutdatedBy): OutdatedBy = when (held) {

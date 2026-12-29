@@ -14,6 +14,7 @@
     <string name="agents_read_notes">Tout agent que tu connectes à Entraînement peut les lire aussi.</string>
     <string name="all_movements">Tous les exercices</string>
     <string name="all_there_is">Tout</string>
+    <string name="allowance_lacks_room">Ton quota d’IA n’a plus de place pour cette requête.</string>
     <string name="allowance_used">Tu as utilisé tout ton quota d’IA.</string>
     <string name="allowance_used_sign_in">Tu as utilisé tout ton quota d’IA. Connecte-toi pour continuer.</string>
     <string name="allowance_used_until">Tu as utilisé tout ton quota d’IA. Renouvellement : %1$s</string>
@@ -23,6 +24,7 @@
     <string name="answer_cut_short">Réponse écourtée. Demande à Coach de poursuivre.</string>
     <string name="answer_declined">Coach a refusé de répondre à cela.</string>
     <string name="answer_failed">Coach n’a pas pu terminer. Pose la question de nouveau.</string>
+    <string name="answer_in_progress">Réponse en cours</string>
     <string name="answer_interrupted">Interrompu. Ce qui est arrivé est conservé.</string>
     <string name="answer_stopped">Arrêté.</string>
     <string name="answering">Réponse en cours</string>
@@ -31,6 +33,7 @@
     <string name="applied_what">Appliquée · %1$s</string>
     <string name="apply">Appliquer</string>
     <string name="ask_about_training">Pose une question sur ton entraînement</string>
+    <string name="ask_again_later">Tu pourras poser une question plus tard.</string>
     <string name="barbell">Barre</string>
     <string name="best_in_twelve_weeks">Meilleur sur 12 semaines : %1$s, avec %2$s.</string>
     <string name="bodyweight">Poids corporel</string>
@@ -58,8 +61,12 @@
     <string name="closed_after_four_hours">Fermée après quatre heures sans série</string>
     <string name="coach">Coach</string>
     <string name="coach_builds">%1$s — un programme à partir d’une capture d’écran ou de tes propres mots.</string>
+    <string name="coach_capacity_used">Le quota d’IA de Coach n’est pas disponible pour l’instant.</string>
+    <string name="coach_comes_back_on">%1$s Date de retour : %2$s</string>
+    <string name="coach_did_not_answer">Coach n’a pas répondu. Réessaie dans un instant.</string>
     <string name="coach_hello">Salut, je suis Coach. Je peux t’aider pour :</string>
     <string name="coach_is_thinking">Coach réfléchit</string>
+    <string name="coach_needs_sign_in">Coach a besoin de ton carnet d’entraînement. Connecte-toi, s’il te plaît.</string>
     <string name="coach_plans">%1$s — dis-moi tes objectifs, et je planifierai en fonction.</string>
     <string name="coach_remembers">%1$s — j’enregistre les faits importants, comme une ancienne blessure.</string>
     <string name="coach_sign_in">Se connecter</string>
@@ -185,6 +192,7 @@
     <string name="free_workout">Séance libre</string>
     <string name="from_a_connected_tool">D’un outil connecté</string>
     <string name="from_whom">De %1$s</string>
+    <string name="get_coach_update">Obtenir la mise à jour</string>
     <string name="get_windmill_one">Obtenir Windmill One</string>
     <string name="gym_not_read">L’espace Entraînement n’a pas pu être lu depuis ce téléphone</string>
     <string name="gym_not_read_on_device">L’espace Entraînement n’a pas pu être lu depuis cet appareil</string>
@@ -229,6 +237,7 @@
         <item quantity="many">Noter la série, %1$s kilogrammes, %2$s de répétitions</item>
         <item quantity="other">Noter la série, %1$s kilogrammes, %2$s répétitions</item>
     </plurals>
+    <string name="log_still_arriving">Ton carnet est encore en train d’arriver sur ce téléphone. Pose ta question de nouveau dans un instant.</string>
     <string name="log_still_readable">Tu peux toujours lire ton carnet.</string>
     <string name="log_today">Aujourd’hui</string>
     <string name="log_yesterday">Hier</string>
@@ -294,6 +303,7 @@
         <item quantity="other">Aucun changement : %1$s exercices</item>
     </plurals>
     <string name="no_coach_here">Cette installation de Windmill n’a pas Coach</string>
+    <string name="no_connection_question_kept">Pas de connexion. Ta question est gardée ici.</string>
     <string name="no_conversations_yet">Aucune conversation pour l’instant</string>
     <string name="no_estimate_in_window">Aucune estimation valable sur cette période.</string>
     <string name="no_finished_workouts_yet">Aucune séance terminée pour l’instant</string>
@@ -433,6 +443,7 @@
     <string name="routine_created">Routine créée</string>
     <string name="routine_gone">Cette routine n’est plus dans ton programme</string>
     <string name="routine_gone_meanwhile">Cette routine n’est plus dans ton programme.</string>
+    <string name="routine_gone_not_applied">%1$s n’est plus dans ton programme. Non appliquée.</string>
     <string name="routine_gone_not_started">Cette routine est introuvable. Aucune séance n’a démarré.</string>
     <string name="routine_history">Historique</string>
     <string name="routine_may_still_come">Ton carnet est peut-être encore en synchronisation, ou cette routine a peut-être été supprimée.</string>
@@ -534,11 +545,13 @@
     <string name="two_reps_short">deux en moins</string>
     <string name="under_plan">%1$s sous le plan</string>
     <string name="unknown_movement">Exercice</string>
+    <string name="update_to_ask">Cette version ne peut plus interroger Coach. Mets à jour Windmill pour continuer.</string>
     <string name="use_date">Utiliser la date</string>
     <string name="use_time">Utiliser l’heure</string>
     <string name="used_in_order">Ce que Coach a utilisé, dans l’ordre</string>
     <string name="used_to_be">anciennement « %1$s »</string>
     <string name="varied_sets">Séries variées</string>
+    <string name="view_chat">Voir la conversation</string>
     <string name="volume">Volume</string>
     <string name="weigh_in">Se peser</string>
     <string name="weigh_in_date">Date</string>

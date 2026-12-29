@@ -119,9 +119,11 @@ private fun WholeProposal(proposal: Proposal, reader: ProposalReader, modifier: 
 
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.side, vertical = Space.close)) {
         when (val standing = proposal.standing) {
-            ProposalStanding.Waiting -> Unit
+            ProposalStanding.Waiting -> proposal.notApplied?.let { NotAppliedLine(proposal.words(it)) }
             is ProposalStanding.Outdated -> Card {
-                Head(Subject.Outdated, stringResource(R.string.out_of_date), proposal.reason(standing.by, reader.program))
+                val reason = proposal.notApplied?.let { proposal.words(it) } ?: proposal.reason(standing.by, reader.program)
+
+                Head(Subject.Outdated, stringResource(R.string.out_of_date), reason)
             }
             is ProposalStanding.Decided -> when (standing.verdict) {
                 Verdict.Apply -> Card { Head(Subject.Applied, proposal.applied(), line = null) }

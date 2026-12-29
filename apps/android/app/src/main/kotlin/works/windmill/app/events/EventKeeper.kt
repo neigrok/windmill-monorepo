@@ -11,6 +11,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import works.windmill.app.PhoneDevice
 import works.windmill.core.AppBuild
 import works.windmill.core.AppEvent
+import works.windmill.core.CoachTurn
 import works.windmill.core.WaitingEvents
 import works.windmill.system.Credential
 import works.windmill.system.Holding
@@ -34,6 +35,11 @@ class EventKeeper(
 
     fun tell(event: AppEvent) {
         scope.launch { phone.tell(lane.ask { it.record(event, build) }) }
+    }
+
+    // What a turn of Coach told of itself, once it is over.
+    fun tell(turn: CoachTurn) {
+        scope.launch { phone.tell(lane.ask { it.recordTurn(turn, build) }) }
     }
 
     fun begin() {

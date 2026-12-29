@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import works.windmill.design.R as Design
@@ -36,6 +38,7 @@ import works.windmill.design.state.LoadingPage
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
+import works.windmill.gym.coach.answer.words
 import works.windmill.gym.coach.field.Greeting
 import works.windmill.gym.coach.field.PhotoSources
 import works.windmill.gym.coach.notes.DeleteNoteQuestion
@@ -128,10 +131,21 @@ private fun AlonePage(@DrawableRes symbol: Int, @StringRes title: Int, @StringRe
 internal fun openTalk(place: CoachPlace, isInSight: Boolean): Read<Conversation>? {
     val id = place.open.conversation ?: return null
     val read = read(place.talks, id, isInSight) { conversation(id) }
+    val isPaused = place.coach.calls.isPaused
+    val shown: Read<Conversation> = remember(read, isPaused) { if (read is Read.Told && isPaused) Read.Told(Unanswered(read.value)) else read }
     val isGone = read.told?.let { it.isWhole && it.title == null } == true
 
     LaunchedEffect(isGone) { if (isGone) place.pages.dropConversation() }
-    return read
+    return shown
+}
+
+// A conversation in which nothing goes on until its person has signed in again: what arrived of an answer is all there is.
+private class Unanswered(private val conversation: Conversation) : Conversation by conversation {
+    override fun window(first: Int, size: Int) = conversation.window(first, size)?.map { message ->
+        val isUnderWay = message is Message.Answer && message.standing is Standing.Working
+
+        if (isUnderWay) message.copy(standing = Standing.Interrupted) else message
+    }
 }
 
 @Composable
@@ -186,9 +200,33 @@ private fun Talk(conversation: Conversation, place: CoachPlace) {
         )
     }
 
+    remember(conversation) { conversation.newestAnswer }?.let { SaysItsEnd(it, items.orEmpty()) }
+
     val answer = whileOpen(open.steps) ?: return
     val steps = read(place.talks, answer, open.steps != null) { conversation.steps(answer) }
     WhatCoachRead(open.steps != null, steps, place.dates, place.coach.work::readAgain, pages::closeSteps)
+}
+
+// TalkBack reads an answer once it has ended, and whole, for its words come by pieces.
+@Composable
+@Suppress("DEPRECATION")
+private fun SaysItsEnd(answer: Message.Answer, items: List<TalkItem>) {
+    val view = LocalView.current
+    val awaited = remember { mutableStateOf<String?>(null) }
+    val isUnderWay = answer.standing.isUnderWay
+    val ending = answer.standing.ending()
+
+    LaunchedEffect(answer.id, isUnderWay) {
+        if (isUnderWay) {
+            awaited.value = answer.id
+            return@LaunchedEffect
+        }
+        if (awaited.value != answer.id) return@LaunchedEffect
+
+        awaited.value = null
+        val written = items.filterIsInstance<TalkItem.Written>().filter { it.answer.id == answer.id }.map { it.block.words }
+        view.announceForAccessibility((written + listOfNotNull(ending)).joinToString("\n"))
+    }
 }
 
 // Android says that something is copied by itself, from its version 13 on.
@@ -344,7 +382,7 @@ internal fun OverCoach(place: CoachPlace) {
         is CoachWork.Answer.Decided -> answer.told(isReviewed = place.open.review == answer.act.proposal.id)
         is CoachWork.Answer.OfNote -> answer.told()
         CoachWork.Answer.NoNoteBegun -> stringResource(R.string.gym_not_saved)
-        null -> null
+        is CoachWork.Answer.Begun, null -> null
     }
 
     LaunchedEffect(answer) {
@@ -355,6 +393,7 @@ internal fun OverCoach(place: CoachPlace) {
             is CoachWork.Answer.Decided ->
                 if (answer.outcome == Ended.Done && place.open.review == answer.act.proposal.id) pages.closeReview()
             is CoachWork.Answer.OfNote -> if (answer.outcome == Ended.Done && place.open.note?.id == answer.act.id) pages.closeNote()
+            is CoachWork.Answer.Begun -> pages.beginConversation(answer.conversation)
             is CoachWork.Answer.Deleted, CoachWork.Answer.NoNoteBegun -> Unit
         }
 

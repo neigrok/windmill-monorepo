@@ -37,6 +37,7 @@ import works.windmill.gym.coach.CoachRig
 import works.windmill.gym.coach.DecisionRefusal
 import works.windmill.gym.coach.Note
 import works.windmill.gym.coach.NoteDraft
+import works.windmill.gym.coach.NotApplied
 import works.windmill.gym.coach.OutdatedBy
 import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalId
@@ -157,6 +158,21 @@ class ProposalTest {
             assertGone("From Coach", "Reject", "Review")
             assertShows("Applied · Legs")
         }
+    }
+
+    @Test
+    fun `an Apply that the account did not follow is told on the card and over the review, and can be made again`() {
+        val rig = CoachRig(listOf(heavy.copy(notApplied = NotApplied.Settled)))
+        inTalk(rig) {
+            assertShows("This suggestion was already answered. Not applied.")
+            tap("Review")
+            assertShows("This suggestion was already answered. Not applied.")
+            tap("Apply")
+            assertEquals(listOf(heavyId to Verdict.Apply), rig.talks.decisions)
+        }
+
+        val gone = heavy.copy(standing = ProposalStanding.Outdated(OutdatedBy.RoutineChanged), notApplied = NotApplied.RoutineGone)
+        inTalk(CoachRig(listOf(gone))) { assertShows("Legs is no longer in your program. Not applied.") }
     }
 
     @Test

@@ -283,10 +283,12 @@ fun proposal(
     unchanged: Int = 0,
     madeAt: Instant? = null,
     lastDoneAt: Instant? = null,
+    notApplied: NotApplied? = null,
 ) = Proposal(
     ProposalId.OfRoutine(id),
     ProposalTarget.OfRoutine(routine.lowercase(), routine, isRemoval),
     standing,
+    notApplied,
     loggedSince = null,
     summary = "",
     author,

@@ -36,6 +36,8 @@ data class Proposal(
     val id: ProposalId,
     val target: ProposalTarget,
     val standing: ProposalStanding,
+    // What the account made of an Apply that it did not follow, until something is said to it anew.
+    val notApplied: NotApplied?,
     // The movement that was logged since, where that is what left it behind.
     val loggedSince: String?,
     val summary: String,
@@ -77,6 +79,17 @@ sealed interface ProposalStanding {
 
     // It can no longer be applied, and why.
     data class Outdated(val by: OutdatedBy) : ProposalStanding
+}
+
+sealed interface NotApplied {
+    data class Outdated(val by: OutdatedBy) : NotApplied
+
+    // It was answered on another device before.
+    data object Settled : NotApplied
+
+    data object RoutineGone : NotApplied
+
+    data object Other : NotApplied
 }
 
 enum class OutdatedBy { Replaced, RoutineChanged, Superseded, WorkoutFinished, WorkoutChanged, WorkoutMoved }

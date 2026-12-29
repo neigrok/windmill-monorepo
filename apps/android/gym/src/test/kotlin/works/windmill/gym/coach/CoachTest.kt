@@ -2,6 +2,8 @@ package works.windmill.gym.coach
 
 import android.content.ClipboardManager
 import android.content.ComponentName
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.runtime.getValue
@@ -224,6 +226,30 @@ class CoachTest {
         tapSymbol("Jump to latest")
         assertShows("Part 42")
         onAllNodesWithContentDescription("Jump to latest").assertCountEquals(0)
+    }
+
+    @Test
+    fun `TalkBack is given an answer once, when it has ended, and none that had ended before`() {
+        val manager = shadowOf(RuntimeEnvironment.getApplication().getSystemService(AccessibilityManager::class.java))
+        manager.setEnabled(true)
+        fun announced() = manager.sentAccessibilityEvents
+            .filter { @Suppress("DEPRECATION") (it.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT) }
+            .map { it.text.joinToString("") }
+
+        inTalk {
+            val at = "2030-06-15T12:00:10"
+            for (text in listOf("", "# Big", "# Big plan\n\nTwo **days**")) {
+                talks.tell("big", answer("a3", text, at, Standing.Working(latest = null)))
+                waitForIdle()
+            }
+            assertEquals(emptyList<String>(), announced())
+
+            talks.tell("big", answer("a3", "# Big plan\n\nTwo **days** a week", at, Standing.CutShort))
+            waitForIdle()
+            talks.tell("big", answer("a3", "# Big plan\n\nTwo **days** a week", at, Standing.CutShort, read = ReadLine.Nothing))
+            waitForIdle()
+            assertEquals(listOf("Big plan\nTwo days a week\nCut short. Ask Coach to go on."), announced())
+        }
     }
 
     @Test

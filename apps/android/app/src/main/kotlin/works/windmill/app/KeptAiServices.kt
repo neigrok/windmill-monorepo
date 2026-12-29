@@ -10,7 +10,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountKeeper
-import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.core.AiAsk
 import works.windmill.core.AiChoice
@@ -18,11 +17,10 @@ import works.windmill.core.AiUse
 import works.windmill.shell.AiServicesAsk
 import works.windmill.shell.AiServicesPage
 
-// A page that Android kept is left once nobody is signed in: its switches are the account's.
+// The switches are the account's, or this phone's while nobody is signed in.
 @Composable
 fun KeptAiServices(aiAnswers: AiAnswersKeeper, account: AccountKeeper, pages: Pages) {
-    if (account.whose == Whose.Phones && !account.hasLeft) LaunchedEffect(Unit) { pages.back() }
-    if (account.whose !is Whose.Persons) return
+    if (account.whose == null || account.hasLeft) return
 
     val scope = rememberCoroutineScope()
     var isUnkept by remember { mutableStateOf(false) }

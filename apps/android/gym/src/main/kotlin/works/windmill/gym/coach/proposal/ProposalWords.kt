@@ -14,6 +14,7 @@ import works.windmill.gym.coach.Author
 import works.windmill.gym.coach.ChangeKind
 import works.windmill.gym.coach.ChangedValue
 import works.windmill.gym.coach.DecisionRefusal
+import works.windmill.gym.coach.NotApplied
 import works.windmill.gym.coach.OutdatedBy
 import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalTarget
@@ -174,16 +175,28 @@ internal fun Proposal.reason(by: OutdatedBy, program: Program): String = when (b
     }
 }
 
+@Composable
+private fun Proposal.notAppliedFor(by: OutdatedBy): String = when (by) {
+    OutdatedBy.Replaced, OutdatedBy.Superseded -> stringResource(R.string.replaced_not_applied)
+    OutdatedBy.RoutineChanged -> stringResource(R.string.changed_since_not_applied, target.name())
+    OutdatedBy.WorkoutChanged, OutdatedBy.WorkoutFinished, OutdatedBy.WorkoutMoved ->
+        stringResource(R.string.out_of_date_not_applied)
+}
+
+// Why the account did not follow what was applied here.
+@Composable
+internal fun Proposal.words(why: NotApplied): String = when (why) {
+    is NotApplied.Outdated -> notAppliedFor(why.by)
+    NotApplied.Settled -> stringResource(R.string.already_answered_not_applied)
+    NotApplied.RoutineGone -> stringResource(R.string.routine_gone_not_applied, target.name())
+    NotApplied.Other -> stringResource(R.string.not_applied)
+}
+
 // Why a decision was not done.
 @Composable
 internal fun Proposal.words(refusal: DecisionRefusal): String = when (refusal) {
     is DecisionRefusal.Settled -> stringResource(R.string.already_answered_not_applied)
-    is DecisionRefusal.Outdated -> when (refusal.by) {
-        OutdatedBy.Replaced, OutdatedBy.Superseded -> stringResource(R.string.replaced_not_applied)
-        OutdatedBy.RoutineChanged -> stringResource(R.string.changed_since_not_applied, target.name())
-        OutdatedBy.WorkoutChanged, OutdatedBy.WorkoutFinished, OutdatedBy.WorkoutMoved ->
-            stringResource(R.string.out_of_date_not_applied)
-    }
+    is DecisionRefusal.Outdated -> notAppliedFor(refusal.by)
     DecisionRefusal.Gone -> stringResource(R.string.proposal_is_gone)
     DecisionRefusal.Targets, DecisionRefusal.Other -> stringResource(R.string.not_applied)
 }

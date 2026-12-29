@@ -40,7 +40,10 @@ class MainActivity : ComponentActivity() {
                 journal = { menu ->
                     KeptJournal(app.journal, window, app::keepPages, asksToWrite = way == Way.WriteTonight, onAsked = { way = null }, menu)
                 },
-                gym = { menu -> KeptGym(app.gym, app.notice, app.outside, menu, (way as? Way.InGym)?.way, onArrived = { way = null }) },
+                gym = { menu ->
+                    KeptGym(app.gym, app.notice, app.outside, menu, (way as? Way.InGym)?.way, onArrived = { way = null })
+                    KeptCoachAsk(app.gymCoach, app.aiAnswers)
+                },
                 roadmap = { menu -> KeptRoadmap(app.roadmap, menu) },
                 way,
                 app.signIn,

@@ -17,8 +17,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.launch
+import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.outside.NoticeKeeper
 import works.windmill.app.outside.Outside
+import works.windmill.core.AiUse
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.GymRoom
@@ -55,6 +57,17 @@ fun KeptGym(
             onWorkoutInFront = { keeper.isWorkoutInFront = it },
         )
     }
+}
+
+// The question about the AI service rises over the room, and what was typed for Coach waits under it.
+@Composable
+fun KeptCoachAsk(coach: GymCoachKeeper, aiAnswers: AiAnswersKeeper) {
+    val asked = remember { mutableStateOf<GymCoachKeeper.Consent?>(null) }
+    val now = coach.consent
+    LaunchedEffect(now) { if (now != null) asked.value = now }
+
+    // It goes down by itself once it is answered.
+    asked.value?.let { WindmillTheme(Palette.Shell) { KeptAiAsk(aiAnswers, AiUse.SEND_TO_COACH, it.ask, it::answer) } }
 }
 
 // The right to notify is asked for here and nowhere else, after the line of ours and in the first workout alone.
