@@ -74,6 +74,12 @@ impl Services {
         }
         counts.iter().map(|(name, count)| format!("{name} {count}")).collect()
     }
+
+    // How many records all of them hold.
+    fn held(&self) -> usize {
+        let lanes = [Lane::Journal, Lane::Gym, Lane::Roadmap];
+        lanes.iter().map(|lane| self.behind(*lane).records().len()).sum()
+    }
 }
 
 // A whole device with whoever carries its orders out, over the phone's own clock.
@@ -283,7 +289,11 @@ impl<'s> WholePhone<'s> {
         let mut followed = 0;
         while let Some(turn) = turns.pop_front() {
             followed += 1;
-            assert!(followed < 1_000, "it never comes to rest");
+            // Small answers bring all that the services hold in many turns, though never in more than one for each record. The records are counted only past the first thousand turns, since that asks every service.
+            assert!(
+                followed < 1_000 || followed < 1_000 + self.services.held(),
+                "it never comes to rest"
+            );
             self.reports.extend_from_slice(turn.reports());
             for ordered in turn.orders() {
                 let lane = ordered.lane();
