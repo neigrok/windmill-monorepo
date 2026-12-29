@@ -810,6 +810,25 @@ of §11.3, on the release build.
 | Frames late while scrolling the Board, the log or an answer that arrives | 1 in 100 | steps 13, 14, 27 |
 | Memory after an hour of use | no growth between the second and the tenth pass through the rooms | step 20 |
 
+What the linker does for its size stands in `apps/android/core`. Each figure is of one build of the library as the app
+builds it, 7,363,128 bytes before, on 2026-12-29:
+
+- **UniFFI's descriptions and checksums stay here,** 155,008 bytes less. UniFFI describes each call and each type in the
+  library, for the generator of the Kotlin alone, and exports a checksum of each call. `phone-linker.sh` exports neither,
+  and `phone-library.ld` moves the descriptions to the symbols, which the app's build strips. The Kotlin compares no
+  checksums on the phone. In their place the build writes the Kotlin of the phone's own library too, out of those
+  descriptions, and stops where it is not the Kotlin the app is built with.
+- **Functions with the same code are kept once** (`--icf=all`), 59,392 bytes less. Some 400 go, nearly all of them drops
+  and collections the standard library wrote out for two types alike. The careful form, `--icf=safe`, saves nothing,
+  since Rust does not say which addresses are compared. SQLite compares six functions' addresses, among them how a value
+  is freed and whether text is compared as bytes: one of the same code does the same there. Rust promises no function an
+  address of its own, and a future's waker is compared by its table, which is no function. What is lost is in a crash
+  report: a function that stands for two is named by one of them, with that one's file and line, so a frame may name a
+  type the crash had nothing to do with. The frames around it are right, a function that cleans up after a panic is
+  never folded, and a panic's own report names its place by itself.
+- **The reader of the zone tables is built smallest,** 16,768 bytes less, and a year of the gym takes 1.005 of the
+  cycles it took.
+
 The library is built small, and what a person waits for over 5,000 steps is built fast: `product_roadmap` and
 `sync_core`, each named in `packages/device/Cargo.toml` with the figure it holds. The binding only hands over what the
 others made, and is built smallest. `device_roadmap` was built fast until 2026-12-29. Small, it takes 0.23 MB less, and
