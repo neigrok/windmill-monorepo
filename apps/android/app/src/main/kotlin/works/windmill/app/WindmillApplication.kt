@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.SignInKeeper
+import works.windmill.app.account.SignInMethodsKeeper
 import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.ai.AiLine
@@ -63,14 +64,17 @@ open class WindmillApplication(private val network: Network, streams: StreamingN
     val aiLine = AiLine(phone, phoneFile, streams, aiPasses, scope)
     val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope)
     val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
+    private val doors = AccountDoors(network, events::tell)
     val signIn = SignInKeeper(
-        AccountDoors(network, events::tell),
+        doors,
         account,
         UpdateKeeper(phone, gym, events::tell, scope),
         ArrivalKeeper(StoredArrival(phone), events::tell, scope),
         events::tell,
         scope,
     )
+    // Google's sheet comes with the libraries that show it.
+    val signInMethods = SignInMethodsKeeper(doors, vault, google = null, signIn.update::refuseSignIn, events::tell, scope)
     val outsideActs = OutsideActs(gym, outside, notice)
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 

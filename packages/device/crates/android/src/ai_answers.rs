@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
+use device_account::account_call::CallFault;
 use device_account::ai_answers::{AiAnswers, AiAsk, AiChoice, AiFeature, AiUse};
-use device_account::ai_exchange::{AiDoorFault, AiRequest};
+use device_account::ai_exchange::AiRequest;
 use device_app::ai_answers::AiStanding;
 use device_app::turn::Turn;
 
@@ -66,7 +67,7 @@ impl Device {
         let answer = status.map(|status| (status, body.as_slice()));
         let (standing, turn) = self.0.hear_ai_request(&request.0, answer);
 
-        let failure = |fault: Option<AiDoorFault>| fault.map(ApiFailure::from);
+        let failure = |fault: Option<CallFault>| fault.map(ApiFailure::from);
         AiTurnOut::new(standing, |fault| (false, failure(fault)), &turn)
     }
 }
@@ -264,15 +265,5 @@ impl AiAnswersRequest {
     // What it puts there, or none where it only reads.
     pub fn body(&self) -> Option<String> {
         self.0.body()
-    }
-}
-
-impl From<AiDoorFault> for ApiFailure {
-    fn from(fault: AiDoorFault) -> Self {
-        match fault {
-            AiDoorFault::NoAnswer => ApiFailure::Transport,
-            AiDoorFault::Refused => ApiFailure::Http,
-            AiDoorFault::Unreadable => ApiFailure::Decode,
-        }
     }
 }

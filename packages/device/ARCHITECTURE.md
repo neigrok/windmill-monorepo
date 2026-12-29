@@ -233,6 +233,14 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   services names it (`refused_features`): Coach and Talk go by the phone's answer, and echoes are made by the account's.
   `Device` holds it in a lock through each change, and seats it in the
   same turn as the events, where a change of account comes to rest: whose the answers are is written with the answers.
+- **AccountCall** (`account_call.rs`): one call to the account's own doors, and what any of their answers may refuse alike.
+  The phone adds the credential. What must reach no log is a `Secret`, whose text form is that word alone.
+- **SignInMethods** (`sign_in_methods.rs`): how the account is opened, read from its own answer, and what came of taking a
+  provider away. One that is not there is gone, as was asked.
+- **GoogleDoor** (`google_door.rs`): the way through Google's door, a step at a time: a nonce of the account service's,
+  Google's sheet with it, and the statement, which the service takes once. A nonce that has run out begins the way again,
+  once. Whoever adds the door stays who they are: a session in place of `attached` is an answer nobody can read. Its calls
+  meet the real service in `tests/accounts`, with Google's part played on the machine.
 - **AccountDesk** (`account_desk.rs`) is where the phone's one change of account at a time is made. The order of it over
   three stores is the replica's (`account_change`): the desk reads where each store stands, takes the next step, and reads
   again. So a process that died after any step goes on by the same steps, and the desk keeps nothing on the disk. What no

@@ -81,9 +81,9 @@ class AccountDoorsTest {
             "AuthCodeRequested",
             "REQUEST_CODE HTTP 429",
             "AuthCodeSent(isSent=false)",
-            "AuthSignInStarted",
+            "AuthSignInStarted(door=EMAIL)",
             "VERIFY_CODE HTTP 429",
-            "AuthSignedIn(outcome=FAILED)",
+            "AuthSignedIn(door=EMAIL, outcome=FAILED)",
         )
         assertEquals(expected, names.map { it.substringAfterLast('$').substringBefore('@') })
     }

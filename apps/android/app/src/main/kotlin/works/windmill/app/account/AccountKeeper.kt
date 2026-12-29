@@ -35,6 +35,7 @@ import works.windmill.core.JoinChoice
 import works.windmill.core.LaneName
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.RestoreOutcome
+import works.windmill.core.SignInDoor
 import works.windmill.core.SignInOutcome
 import works.windmill.core.SignedIn
 import works.windmill.core.TimedAnswer
@@ -124,7 +125,7 @@ class AccountKeeper(
     suspend fun signIn(session: Session): Boolean {
         if (!vault.keep(session)) {
             tell(AppEvent.ClientError(ClientOperation.KEEP_SESSION))
-            tell(AppEvent.AuthSignedIn(SignInOutcome.FAILED))
+            tell(AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.FAILED))
             scope.launch { doors.end(session.credential) }
             return false
         }
@@ -144,7 +145,7 @@ class AccountKeeper(
 
     // Whoever is on their way in is the last whose credential was saved. Where it is gone already nothing holds the sign-in up.
     fun turnAway() {
-        if (isSigningIn) tell(AppEvent.AuthSignedIn(SignInOutcome.CANCELLED))
+        if (isSigningIn) tell(AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.CANCELLED))
         isSigningIn = false
 
         carry { device, kept ->
@@ -270,7 +271,7 @@ class AccountKeeper(
     // A sign-in is told once it is whole, and what holds up either change as it stands.
     private fun told(reached: AccountProgress) = when (reached) {
         is AccountProgress.Rests -> {
-            if (isSigningIn) tell(AppEvent.AuthSignedIn(SignInOutcome.OK))
+            if (isSigningIn) tell(AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.OK))
             isSigningIn = false
             rested()
         }
@@ -283,7 +284,7 @@ class AccountKeeper(
             isSigningIn = false
         }
         is AccountProgress.Waits, is AccountProgress.Taken -> {
-            if (isSigningIn) tell(AppEvent.AuthSignedIn(SignInOutcome.FAILED))
+            if (isSigningIn) tell(AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.FAILED))
             isSigningIn = false
         }
         is AccountProgress.Asks,
