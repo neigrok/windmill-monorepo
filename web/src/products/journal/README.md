@@ -43,8 +43,13 @@ a save of the words the device draws already writes none of them, so it dismisse
 
 `editor.js` keeps one `PageEditor` for each engine in the tab, outside the room, and `usePages` subscribes to it and draws. It
 holds at most one unsaved **writing**: a day, the document on the screen and the page it was typed over. Typing shows at once
-and is saved 600 ms after the last keystroke, one save for the burst; a mood or energy change and the page hiding save it at
-once. The page on the screen is the store's whenever nothing is unsaved.
+and is saved 600 ms after the last keystroke, one save for the burst; the page hiding saves it at once. The page on the
+screen is the store's whenever nothing is unsaved.
+
+A page can hold a mood and an energy from before 2026-12-27. The room draws neither and asks for neither; the document the
+editor saves carries them, so every write leaves them as they are, and Settings' export prints them. `engine.test.js` pins
+that through typing, a sign-in, a merge, a Talk take with its Undo and an export. A page emptied of its words is deleted, and
+its mood and energy go with it, as on every client.
 
 A writing that was not kept stays with the tab until a save lands, whatever room the person goes to: Journal shows it again,
 the next change saves it, and the browser asks before the page closes, reloads or leaves. The line beside the day says why it
@@ -67,8 +72,6 @@ Chromium.
 
 At midnight the editor settles what is unsaved on the day it was typed and then opens the new day's page. A writing that
 cannot be saved keeps its day on the screen until the person changes it.
-
-Not now retires only the invitation.
 
 Settings' export (`settings/journalExport.js`) is one Markdown file of the room's written pages as
 the room shows them, read from the replica: signed out the browser's own, and on a bound replica, once
@@ -99,10 +102,12 @@ reach and the browser online too, reporting nothing to Sentry, comes back with t
 without its worker and runtime; it is skipped when
 `public/models` lacks the weights, which `npm run build`'s `prebuild` fetches.
 
-Echo quotations compare in NFC; saved writing retains its original bytes. The domain matcher
-returns whole-grapheme UTF-16 ranges in the current source, with segmentation supplied by the
-echoes boundary. Read rechecks that source before navigating, and equivalent quotation spellings
-share one arrival identity.
+An echo stands beside its page as a note (`echoes/EchoNote.jsx`) where the window has a margin, and behind a count on the
+page's date line (`echoes/PageEchoes.jsx`) where it has none; `useEchoes` asks for that width, reads the account's echoes
+and holds what is open. `echoes/echoPages.js` finds each quotation in the words the device holds: one that is not there is
+not drawn, and a press looks once more before it goes. Quotations compare in NFC; saved writing retains its original
+bytes. The domain matcher returns whole-grapheme UTF-16 ranges in the current source, with segmentation supplied by the
+echoes boundary, and equivalent quotation spellings share one arrival identity.
 
 The shared scenes run on this domain in `test/products/journal/domain/`, each also with its records reversed; the engine and
 Chromium tests of `test/products/journal/` run aborts, restarts, offline writing, refusals and several tabs.

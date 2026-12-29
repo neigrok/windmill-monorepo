@@ -4,9 +4,9 @@ use axum::Json;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
+use service_web::failure::{Failure, Sender};
 use sync_core::limits::ByteCount;
 
-use crate::failure::{Failure, Sender};
 use crate::product::Product;
 
 // One internal door, by the name its lines carry: `garden.internal.put_account` is `put_account`'s.
@@ -65,7 +65,7 @@ impl InternalErrorOut {
         Self {
             status: failure.status(),
             code: failure.code(),
-            error: failure.sentence(product, Sender::Service),
+            error: failure.sentence(product.service(), Sender::Service),
         }
     }
 }

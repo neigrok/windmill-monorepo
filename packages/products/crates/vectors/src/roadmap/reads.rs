@@ -5,12 +5,13 @@ use product_roadmap::reads::guides::Guides;
 use product_roadmap::reads::legend::Legend;
 use product_roadmap::reads::progress::Progress;
 use product_roadmap::reads::search::StepSearch;
+use product_roadmap::reads::summaries::TreeSummaries;
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::errors::CaseError;
 use crate::roadmap::answers;
-use crate::roadmap::records::{HueName, Names, RoadmapRecord};
+use crate::roadmap::records::{FolderRecord, HueName, Names, RoadmapRecord};
 use crate::verdict::Verdict;
 
 pub fn answer_cases(text: &str) -> Result<Verdict, CaseError> {
@@ -41,8 +42,22 @@ enum ReadCall {
         trees: Vec<RoadmapRecord>,
         tree: String,
     },
+    Folders {
+        trees: Vec<RoadmapRecord>,
+        folders: Vec<FolderRecord>,
+    },
+    FolderOf {
+        trees: Vec<RoadmapRecord>,
+        folders: Vec<FolderRecord>,
+        tree: String,
+    },
+    Twins {
+        folders: Vec<FolderRecord>,
+    },
     Guides {
         trees: Vec<RoadmapRecord>,
+        #[serde(default)]
+        folders: Vec<FolderRecord>,
         tree: String,
     },
     Pointers {
@@ -100,9 +115,34 @@ impl ReadCall {
                 let account = RoadmapRecord::account(trees, &names)?;
                 Ok(answers::progress(Progress::new(&account, names.id(tree)?)))
             }
-            ReadCall::Guides { trees, tree } => {
+            ReadCall::Folders { trees, folders } => {
+                let names = Names::new(trees, None)?;
+                let account = RoadmapRecord::account(trees, &names)?;
+                let account = account.with_folders(FolderRecord::folders(folders)?);
+                let dates = RoadmapRecord::dates(trees, &names)?;
+                let summaries = TreeSummaries::new(&account, &dates);
+                Ok(answers::folders(account.folders(), &summaries, &names))
+            }
+            ReadCall::FolderOf {
+                trees,
+                folders,
+                tree,
+            } => {
                 let names = Names::new(trees, Some(tree))?;
                 let account = RoadmapRecord::account(trees, &names)?;
+                let account = account.with_folders(FolderRecord::folders(folders)?);
+                let folder = account.folder(names.id(tree)?);
+                Ok(folder.map_or(Value::Null, |folder| Value::String(folder.id().text())))
+            }
+            ReadCall::Twins { folders } => Ok(answers::twins(&FolderRecord::folders(folders)?)),
+            ReadCall::Guides {
+                trees,
+                folders,
+                tree,
+            } => {
+                let names = Names::new(trees, Some(tree))?;
+                let account = RoadmapRecord::account(trees, &names)?;
+                let account = account.with_folders(FolderRecord::folders(folders)?);
                 Ok(answers::guides(
                     &Guides::new(&account, names.id(tree)?),
                     &names,

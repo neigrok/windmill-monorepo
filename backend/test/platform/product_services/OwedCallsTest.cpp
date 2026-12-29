@@ -242,7 +242,7 @@ TEST(owed_call_each_kind_reads_its_doors_status_classes) {
                                         DoorAnswer::unanswered("timeout")};
   std::vector<std::string> read;
   for (const CallKind kind : {CallKind::putAccount, CallKind::eraseAccount, CallKind::revokeCredential,
-                              CallKind::plantSignupFork, CallKind::releaseFence, CallKind::putEchoes}) {
+                              CallKind::plantSignupFork, CallKind::putEchoes}) {
     std::string line(kindName(kind));
     for (const DoorAnswer& answer : answers) line += " " + answer.word() + "=" + verdictWord(owed(1, kind, kAda, 0).verdictOn(answer));
     read.push_back(line);
@@ -257,17 +257,13 @@ TEST(owed_call_each_kind_reads_its_doors_status_classes) {
                      "500=fault timeout=transient",
                      "plant-signup-fork 200=done 204=fault 404=done 409=done 410=fault 400=done 503=transient 401=fault "
                      "500=fault timeout=transient",
-                     "release-fence 200=fault 204=done 404=fault 409=fault 410=fault 400=stopped 503=transient 401=fault "
-                     "500=fault timeout=transient",
                      "put-echoes 200=fault 204=done 404=fault 409=fault 410=done 400=stopped 503=transient 401=fault "
                      "500=fault timeout=transient"}));
   CHECK_EQ(owed(1, CallKind::eraseAccount, kAda, 0).deadlineMs(), std::int64_t{30'000});
   CHECK_EQ(owed(1, CallKind::plantSignupFork, kAda, 0).deadlineMs(), std::int64_t{5'000});
   CHECK_EQ(owed(1, CallKind::putAccount, kAda, 0).deadlineMs(), std::int64_t{2'000});
   CHECK_EQ(owed(1, CallKind::revokeCredential, kAda, 0).deadlineMs(), std::int64_t{2'000});
-  CHECK_EQ(owed(1, CallKind::releaseFence, kAda, 0).deadlineMs(), std::int64_t{2'000});
   CHECK_EQ(owed(1, CallKind::putEchoes, kAda, 0).deadlineMs(), std::int64_t{2'000});
-  CHECK(kindFrom("release-fence") == std::optional<CallKind>{CallKind::releaseFence});
   CHECK(kindFrom("put-echoes") == std::optional<CallKind>{CallKind::putEchoes});
 }
 
@@ -280,10 +276,10 @@ TEST(owed_call_each_service_is_called_only_for_what_it_takes) {
       called.push_back(line);
     }
 
-  CHECK_EQ(called, (std::vector<std::string>{"roadmap put-account revoke-credential release-fence",
+  CHECK_EQ(called, (std::vector<std::string>{"roadmap put-account revoke-credential",
                                              "roadmap plant-signup-fork", "roadmap erase-account",
-                                             "gym put-account revoke-credential release-fence", "gym", "gym erase-account",
-                                             "journal put-account revoke-credential release-fence put-echoes", "journal",
+                                             "gym put-account revoke-credential", "gym", "gym erase-account",
+                                             "journal put-account revoke-credential put-echoes", "journal",
                                              "journal erase-account"}));
 }
 
@@ -338,9 +334,6 @@ TEST(owed_call_the_client_calls_each_door_with_the_secret_and_reads_every_answer
   for (int asked = 0; asked < 7; ++asked) answers.push_back(client.call(put).word());
   const DoorAnswer erased = client.call(owed(2, CallKind::eraseAccount, kAda, 0));
   const DoorAnswer revoked = client.call(owed(3, CallKind::revokeCredential, kSession, 0));
-  OwedCall release = owed(4, CallKind::releaseFence, kAda, 0);
-  release.body = OwedCall::fenceBody(FenceOrder{5});
-  const DoorAnswer released = client.call(release);
   OwedCall echoes = owed(5, CallKind::putEchoes, kAda, 0, ProductService::journal);
   echoes.body = OwedCall::echoesBody(true, 1'798'761'600'000);
   const DoorAnswer answered = client.call(echoes);
@@ -349,9 +342,8 @@ TEST(owed_call_the_client_calls_each_door_with_the_secret_and_reads_every_answer
   CHECK_EQ(answers, (std::vector<std::string>{"204", "410", "400", "503", "500", "timeout", "cut"}));
   CHECK_EQ(erased.word(), std::string("204"));
   CHECK_EQ(revoked.word(), std::string("204"));
-  CHECK_EQ(released.word(), std::string("204"));
   CHECK_EQ(answered.word(), std::string("204"));
-  REQUIRE_EQ(requests.size(), std::size_t{11});
+  REQUIRE_EQ(requests.size(), std::size_t{10});
   CHECK_EQ(requests[0].head.substr(0, requests[0].head.find("\r\n")), "put /internal/accounts/" + kAda + " http/1.1");
   CHECK((requests[0].head + "\r\n").find("\r\nauthorization: bearer played-secret\r\n") != std::string::npos);
   CHECK(requests[0].head.find("\r\ncontent-type: application/json") != std::string::npos);
@@ -361,98 +353,9 @@ TEST(owed_call_the_client_calls_each_door_with_the_secret_and_reads_every_answer
   CHECK_EQ(requests[8].head.substr(0, requests[8].head.find("\r\n")),
            "post /internal/credentials/" + kSession + "/revoke http/1.1");
   CHECK((requests[8].head + "\r\n").find("\r\nauthorization: bearer played-secret\r\n") != std::string::npos);
-  CHECK_EQ(requests[9].head.substr(0, requests[9].head.find("\r\n")), "delete /internal/accounts/" + kAda + "/fence http/1.1");
+  CHECK_EQ(requests[9].head.substr(0, requests[9].head.find("\r\n")), "put /internal/accounts/" + kAda + "/echoes http/1.1");
   CHECK((requests[9].head + "\r\n").find("\r\nauthorization: bearer played-secret\r\n") != std::string::npos);
-  CHECK(requests[9].head.find("\r\ncontent-type: application/json") != std::string::npos);
-  CHECK_EQ(requests[9].body, std::string(R"({"order":5})"));
-  CHECK_EQ(requests[10].head.substr(0, requests[10].head.find("\r\n")), "put /internal/accounts/" + kAda + "/echoes http/1.1");
-  CHECK((requests[10].head + "\r\n").find("\r\nauthorization: bearer played-secret\r\n") != std::string::npos);
-  CHECK_EQ(requests[10].body, std::string(R"({"answeredAt":1798761600000,"on":true})"));
-}
-
-TEST(owed_call_a_footprint_reads_holds_only_from_a_whole_200_answer) {
-  Json::Value holds(Json::objectValue);
-  holds["holds"] = true;
-  Json::Value empty(Json::objectValue);
-  empty["holds"] = false;
-  PlayedDoor door{{PlayedDoor::reply(200, holds), PlayedDoor::reply(200, empty), PlayedDoor::raw(500, ""),
-                   PlayedDoor::raw(200, "PRIVATE not json"), PlayedDoor::raw(200, R"({"holds":"no"})")}};
-  ServiceDoorsClient client{ProductService::roadmap, ServiceAddress{door.url(), "played-secret"}};
-
-  const bool first = client.anyData(UserId{kAda});
-  const bool second = client.anyData(UserId{kAda});
-  std::vector<std::string> failures;
-  for (int asked = 0; asked < 3; ++asked) {
-    try {
-      client.anyData(UserId{kAda});
-      failures.push_back("answered");
-    } catch (const std::runtime_error& failure) {
-      failures.push_back(failure.what());
-    }
-  }
-  const std::vector<PlayedDoor::Request> requests = door.requests();
-
-  CHECK(first);
-  CHECK(!second);
-  CHECK_EQ(failures, (std::vector<std::string>{
-                         "the roadmap service's footprint door answered 500, not 200",
-                         "the roadmap service's footprint door answered 200 with no JSON object",
-                         "the roadmap service's footprint door answered 200 with no boolean holds"}));
-  CHECK_EQ(requests[0].head.substr(0, requests[0].head.find("\r\n")),
-           "get /internal/accounts/" + kAda + "/footprint http/1.1");
-}
-
-// The fence is the footprint's question asked by POST under the link's order, read as strictly: a link's locked ask,
-// never its pre-check. Only the service's refusal of the order answers superseded; a busy service and an ask nobody
-// answered throw unanswered, worded from it.
-TEST(owed_call_a_fence_is_asked_by_post_under_its_order_and_reads_holds_only_from_a_whole_200_answer) {
-  Json::Value holds(Json::objectValue);
-  holds["holds"] = true;
-  Json::Value fenced(Json::objectValue);
-  fenced["holds"] = false;
-  Json::Value superseded(Json::objectValue);
-  superseded["code"] = "fence-superseded";
-  superseded["error"] = "PRIVATE";
-  Json::Value conflict(Json::objectValue);
-  conflict["code"] = "conflict";
-  Json::Value busy(Json::objectValue);
-  busy["code"] = "busy";
-  PlayedDoor door{{PlayedDoor::reply(200, fenced), PlayedDoor::reply(200, holds), PlayedDoor::reply(409, superseded),
-                   PlayedDoor::reply(409, conflict), PlayedDoor::reply(503, busy), PlayedDoor::raw(404, ""),
-                   PlayedDoor::raw(200, R"({"holds":"no"})"), std::nullopt}};
-  ServiceDoorsClient client{ProductService::roadmap, ServiceAddress{door.url(), "played-secret"}};
-
-  const FenceAnswer first = client.fenceUnlessHolding(UserId{kAda}, FenceOrder{5});
-  const FenceAnswer second = client.fenceUnlessHolding(UserId{kAda}, FenceOrder{6});
-  const FenceAnswer third = client.fenceUnlessHolding(UserId{kAda}, FenceOrder{7});
-  std::vector<std::string> failures;
-  for (int asked = 0; asked < 5; ++asked) {
-    try {
-      client.fenceUnlessHolding(UserId{kAda}, FenceOrder{7});
-      failures.push_back("answered");
-    } catch (const FootprintUnanswered& unanswered) {
-      failures.push_back(std::string("unanswered: ") + unanswered.what());
-    } catch (const std::runtime_error& failure) {
-      failures.push_back(failure.what());
-    }
-  }
-  const std::vector<PlayedDoor::Request> requests = door.requests();
-
-  CHECK(first == FenceAnswer::fenced);
-  CHECK(second == FenceAnswer::holds);
-  CHECK(third == FenceAnswer::superseded);
-  CHECK_EQ(failures, (std::vector<std::string>{
-                         "the roadmap service's fence door answered 409, not 200",
-                         "unanswered: the roadmap service is busy or stopping and did not answer the fence",
-                         "the roadmap service's fence door answered 404, not 200",
-                         "the roadmap service's fence door answered 200 with no boolean holds",
-                         "unanswered: the roadmap service did not answer the fence: timeout"}));
-  REQUIRE_EQ(requests.size(), std::size_t{8});
-  CHECK_EQ(requests[0].head.substr(0, requests[0].head.find("\r\n")), "post /internal/accounts/" + kAda + "/fence http/1.1");
-  CHECK((requests[0].head + "\r\n").find("\r\nauthorization: bearer played-secret\r\n") != std::string::npos);
-  CHECK(requests[0].head.find("\r\ncontent-type: application/json") != std::string::npos);
-  CHECK_EQ(requests[0].body + " " + requests[1].body + " " + requests[2].body,
-           std::string(R"({"order":5} {"order":6} {"order":7})"));
+  CHECK_EQ(requests[9].body, std::string(R"({"answeredAt":1798761600000,"on":true})"));
 }
 
 TEST(owed_call_each_service_has_an_address_of_two_variables_or_none_and_a_platform_secret_of_its_own) {
@@ -589,7 +492,7 @@ struct Logged {
 TEST(owed_call_the_sweep_reports_each_kind_it_does_not_call_once) {
   FakeClock clock;
   FakeCalls calls;
-  calls.otherKinds = {"release-fence"};
+  calls.otherKinds = {"retired-kind"};
   FakeDoors doors;
   FakeAcknowledgements acknowledgements;
   CallAttempts attempts{calls, doors, acknowledgements, clock};
@@ -600,7 +503,7 @@ TEST(owed_call_the_sweep_reports_each_kind_it_does_not_call_once) {
     const Logged capture{logged};
     sweep.pass(Lane::prompt);
     sweep.pass(Lane::prompt);
-    calls.otherKinds = {"later-kind", "release-fence"};
+    calls.otherKinds = {"later-kind", "retired-kind"};
     sweep.pass(Lane::prompt);
     sweep.pass(Lane::erasures);
   }
@@ -611,7 +514,7 @@ TEST(owed_call_the_sweep_reports_each_kind_it_does_not_call_once) {
     const std::size_t from = at + marker.size();
     reported.push_back(logged.substr(from, logged.find(',', from) - from));
   }
-  CHECK_EQ(reported, (std::vector<std::string>{"release-fence", "later-kind"}));
+  CHECK_EQ(reported, (std::vector<std::string>{"retired-kind", "later-kind"}));
 }
 
 namespace {

@@ -98,7 +98,7 @@ where
                 Ok(()) => return Ok(cut),
                 // A delete may have taken the passages this cut was reconciled with, so it is reconciled again.
                 Err(CommitFailure::Moved(_)) => {}
-                Err(CommitFailure::Fenced | CommitFailure::Erased) => return Err(Stop::Lost),
+                Err(CommitFailure::Erased) => return Err(Stop::Lost),
                 Err(CommitFailure::Store(fault)) => return Err(fault.into()),
             }
         }

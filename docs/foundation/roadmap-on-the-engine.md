@@ -110,7 +110,8 @@ units (D-9).
 
 | Type | Scope | Identity | Life | Fields | Cap |
 |---|---|---|---|---|---|
-| `tree` | self/roadmap | minted global `^t_[0-9a-f]{16}$`, governs `tree:<id>` | terminal, keep | `parent` const server `{tree, step}`, null for a root; `tree` names a tree of self/roadmap and `step` a node of `tree/<tree>` (E-8) | — |
+| `tree` | self/roadmap | minted global `^t_[0-9a-f]{16}$`, governs `tree:<id>` | terminal, keep | `parent` const server `{tree, step}`, null for a root; `tree` names a tree of self/roadmap and `step` a node of `tree/<tree>` (E-8); `folder` lww nullable `ref<folder>`, null for none | — |
+| `folder` | self/roadmap | minted in its scope `^f_[0-9a-f]{16}$` | terminal, keep | lww: `name` 1–200 chars, `guide` ≤5,000 chars | 200 |
 | `meta` | tree/T | singleton | — | `title` lww ≤200 chars; `guide` lww ≤5,000 chars; `guideInherited` server; `visibility` lww ∈ {private, public}, a root's only; `reach` lww server ∈ {private, public}, which `opens` at {public}; `root` const server `ref<tree>`; `parent` const server `{tree, step}` as `tree.parent`, null for a root; `depth` const server 0–`MAX_DEPTH`; `forkedFrom` const server | — |
 | `node` | tree/T | derived, ids by domain (E-2) ≤128 chars, fallback `step` | revivable, keep | lww: `label` ≤200 chars, `icon` ≤64 chars, `color`, `ord`, `status` nullable ∈ {none, complete}, `description` ≤16,000 chars, `links` (at most 32 of {url ≤2,048 chars, label ≤200 chars}); `branch` lww server nullable `ref<tree>` | 10,000 |
 | `edge` | tree/T | keyed `[from, to]` (`ref<node>` each) | yes, keep | — | 20,000 |
@@ -148,6 +149,8 @@ Roadmap Coach's records join this registry as [Roadmap Coach](roadmap-coach.md) 
   diagnostics report the other.
 - `guideInherited` is cleared by the server when the owner writes the guide.
 - The list of a person's roadmaps is their own `tree` records. A.1's `track` is not built.
+- What folders read as, and which names are one, is [roadmap-service.md](roadmap-service.md) §5.5, on every device as on
+  the service.
 - The registry is roadmap's own (`packages/api-contract/roadmap/sync/roadmap.registry.json`), which its service serves
   ([roadmap-service.md](roadmap-service.md) §6.1).
 
@@ -215,6 +218,24 @@ Every gesture is an action on the domain kit, the same in each language.
   conversation and proposal about it or a subtree under it. The server does the rest (§4): the
   subtrees under it, and each step elsewhere whose pointer opens one of them. Undo cancels it only
   during its 9-second hold; after the hold ends the deletion is permanent.
+- **Make, rename and re-guide a folder** write the folder's record; a new folder may take one root in the same act, and a
+  new roadmap may be born in a folder. With twins, a name is written on each of them, so they stay one folder, and a
+  guide on the eldest, the one read. A device refuses a name another alive folder holds (`folder.name.taken`), its own
+  twins left out. Undo is the engine's restore: of a new folder its death while nothing has changed it since, of a name
+  or a guide the field's earlier value on each record written.
+- **File a roadmap** writes its root's `folder`, or null to take it out of the one it is in. A subtree is refused
+  (`not-a-root`), and so is a folder the device knows as deleted or never knew, as gone. The `tree` record governs its
+  roadmap, so no restore writes its `folder` back: the gesture answers the folder the roadmap was read in, and its Undo
+  files it back there.
+- **Delete a folder** is held, in one act with exactly the roadmaps the list shows in it: the folder's death with its
+  twins' and, for each of those roots, exactly what deleting that roadmap writes. A root the list does not show there
+  stays and reads as in no folder. **Ungroup a folder** is held the same way and writes only the deaths of the folder and
+  its twins. Undo cancels either only during its 9-second hold.
+- **Settle twins** is one act over every group of twins: it files into the eldest each root filed in a younger twin,
+  gives the eldest the guide of the first-born younger twin that has one where its own is empty, and writes each younger
+  twin's death. Two devices that settle at once write the same values. A folder's death is held, and the kit holds a
+  whole act with any held part, so the filings wait the same 9 seconds; the act opts into no Undo. A device runs it as it
+  lists the person's roadmaps, once it has read the whole list.
 - **Complete and Reset** write the step's `progress` mark. A step that owns a subtree, or whose
   pointer opens a standing roadmap, a root or a subtree, is complete exactly when that roadmap is,
   so the roadmap blocks every step that follows any step that opens it: a mark on it is kept and not
@@ -458,7 +479,7 @@ What changes is built only from boards marked ✅ Ready for dev:
   device tells by §6, and the reads: what a step follows through absent steps, its state, what it
   owes and unlocks, what an opened roadmap comes to, standing, the guides above a roadmap, the
   Board's groups and order, what a delete, a Reset, an attach or a new link would do, the legend and a hue two kinds wear,
-  search, sort and filter, and diagnostics. JavaScript and Swift run every file, the server runs the reads it shares, and a rule lands as a
+  search, sort and filter, folders and their twins, and diagnostics. JavaScript and Swift run every file, the server runs the reads it shares, and a rule lands as a
   vector first.
 - **The engine's corpus** gains E-1 to E-4 on its test product, and roadmap's commands and
   consequences. All four implementations run it.

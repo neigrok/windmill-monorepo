@@ -1,7 +1,7 @@
 {
   "roadmap.product.name": "Roadmap",
   "roadmap.root.kind": "Planer für deine Ziele",
-  "roadmap.root.line": "Sag einer KI, was du vorhast, und du bekommst die Schritte dahin.",
+  "roadmap.root.verb": "Lernen.",
   "roadmap.root.link": "Roadmap anlegen",
   "roadmap.root.title": "Sag einer KI, was du vorhast. {break}Du bekommst die Schritte dahin.",
   "roadmap.root.paragraph": "Schreib einfach, was du lernen oder bauen willst. Dein eigener Assistent, verbunden mit deinem Windmill-Konto, macht dir daraus eine Roadmap mit lauter Schritten. Was dir nicht passt, änderst du, und die Schritte machst du selbst.",
@@ -13,7 +13,6 @@
   "roadmap.root.shareText": "Veröffentliche eine Roadmap mit einem Link. Alle können sie kopieren und was Eigenes draus machen.",
   "roadmap.root.request": "Du schreibst",
   "roadmap.root.requestText": "Mach mir einen Plan, wie ich segeln lerne",
-  "roadmap.product.tagline": "Ein Plan für alles, was du lernst",
   "roadmap.scene.byline": "Windmill-Demo",
   "roadmap.scene.capsizeDrill": "Kenterübung",
   "roadmap.scene.cleatsHitches": "Klampen & Steks",
@@ -34,7 +33,6 @@
   "roadmap.scene.tidesCurrents": "Gezeiten & Strömungen",
   "roadmap.scene.weatherWindows": "Wetterfenster",
   "roadmap.scene.whippingSplicing": "Takling & Spleißen",
-  "roadmap.ago.justNow": "gerade eben",
   "roadmap.common.untitled": "Roadmap ohne Namen",
   "roadmap.landingHead.title": "Skilltree-Planer für echte Ziele | Windmill Roadmap",
   "roadmap.landingHead.description": "Mach aus deinem Ziel oder Lernplan einen Skilltree. Jeder Schritt schaltet sich frei, sobald alles davor erledigt ist. Direkt im Browser, ganz ohne Konto.",
@@ -49,5 +47,8 @@
   "roadmap.step.completedOutcomeMany": "{count, plural, one {{shown} Schritt} other {{shown} Schritte}} als Nächstes",
   "roadmap.step.finishToUnlock": "Wird freigeschaltet, sobald {step} erledigt ist",
   "roadmap.quests.readout": "{count, plural, one {# Schritt · {estimate}} other {# Schritte · {estimate}}}",
-  "roadmap.workspace.note": "Notiz"
+  "roadmap.workspace.note": "Notiz",
+  "roadmap.complete.title": "{total, plural, one {# Schritt geschafft} other {Alle {totalShown} Schritte geschafft}}",
+  "roadmap.recovery.failed": "Deine Roadmaps laden gerade nicht.",
+  "roadmap.step.untitled": "Schritt ohne Namen"
 }

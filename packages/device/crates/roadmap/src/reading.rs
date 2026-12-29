@@ -7,6 +7,7 @@ use device_kit::refusals::Refusals;
 use device_kit::syncing::awaits::Awaits;
 use product_roadmap::PRODUCT;
 use product_roadmap::account::{Account, OpeningKind};
+use product_roadmap::folders::{Folder, Folders};
 use product_roadmap::ids::{AccountId, KindId, StepId, TreeId};
 use product_roadmap::reads::neighbourhood::{Neighbourhood, Reach, Records, Wave};
 use product_roadmap::records::{Life, Mark, Meta, Pointer, Step, Tree};
@@ -334,7 +335,8 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         }
 
         let account = Account::new(RoadmapReading::owner(), trees, roadmaps);
-        Ok((account.map_err(Unreadable::from)?, own))
+        let account = account.map_err(Unreadable::from)?.with_folders(self.folders()?);
+        Ok((account, own))
     }
 
     // A roadmap, all it opens in turn and all that stands above, and the same of those it is about to open.
@@ -366,7 +368,10 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
                 }
                 // Only a reading of the roots that count a tree asks who opens it.
                 Wave::OpenersOf(searched) => around.with_openers(&searched, Vec::new()),
-                Wave::Done => return Ok(around.into_account().map_err(Unreadable::from)?),
+                Wave::Done => {
+                    let account = around.into_account().map_err(Unreadable::from)?;
+                    return Ok(account.with_folders(self.folders()?));
+                }
             };
         }
     }
@@ -636,6 +641,19 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
     // The person whose phone this is. A roadmap here is asked nothing by its owner's name.
     fn owner() -> AccountId {
         AccountId::new("self")
+    }
+
+    // Every folder of the person's, deleted ones too, since a roadmap may still name one. No more than two hundred stand.
+    fn folders(&mut self) -> Result<Folders, ReadingError> {
+        let scope = RoadmapScope::Account.reference()?;
+        let folders = ScopeType::new(self.store.registry(), scope, DrawnRecord::FOLDER)?;
+        let folders = ViewQuery::new(ScopePart::OneType(folders), ViewKind::Drawn);
+        let view = self.store.read(&folders)?;
+
+        let folders = RoadmapReading::drawn(&view, None);
+        let folders = folders.iter().map(DrawnRecord::folder);
+        let folders = folders.collect::<Result<Vec<Folder>, Unreadable>>()?;
+        Ok(Folders::new(folders).map_err(Unreadable::from)?)
     }
 
     fn trees(&mut self, asked: &Records) -> Result<Vec<Tree>, ReadingError> {

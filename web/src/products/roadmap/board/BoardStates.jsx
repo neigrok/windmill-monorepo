@@ -10,7 +10,7 @@ import { NewStep } from './BoardControls.jsx';
 import { COLUMN_TITLES, EMPTY_ROADMAP, LOAD_ERROR, roadmapComplete } from '../copy.js';
 
 const COLUMNS = ['locked', 'upNext', 'done'];
-const SKELETON_CARDS = { locked: 3, upNext: 2, done: 3 };
+const SKELETON_STEPS = { locked: 3, upNext: 2, done: 3 };
 const PHONE_SKELETON_CARDS = ['reason', 'plain', 'reason'];
 
 // What the Up next column holds in place of cards: Roadmap complete while every step is done, otherwise nothing.
@@ -31,14 +31,14 @@ function acting(state, action, run) {
   };
 }
 
-// The columns' grammar with every count unknown and no spinner: the column titles over cards still to come.
+// The columns' grammar with every count unknown and no spinner: the column titles over cards and rows still to come.
 export function BoardSkeleton({ band }) {
   if (band === 'phone') {
     return (
       <div className="st-board-phone" aria-busy="true" tabIndex={-1}>
         <div className="st-board-phone-panes">
           <div className="st-board-phone-pane is-shown">
-            <h2 className="st-board-phone-heading">{COLUMN_TITLES.upNext}</h2>
+            <h2 className="st-board-phone-heading"><span className="st-board-columns-title">{COLUMN_TITLES.upNext}</span></h2>
             {PHONE_SKELETON_CARDS.map((size, index) => <SkeletonCard key={index} size={size} />)}
           </div>
         </div>
@@ -52,10 +52,10 @@ export function BoardSkeleton({ band }) {
         if (band === 'tablet' && column === 'done') return (
           <section key={column} className="st-board-columns-rail st-board-columns-rail--done">
             <h2 className="st-board-columns-heading"><span className="st-board-columns-title">{COLUMN_TITLES.done}</span></h2>
-            <div className="st-board-columns-deck st-board-skeleton-deck" aria-hidden>
+            <div className="st-board-columns-deck" aria-hidden>
               {[2, 1, 0].map((behind) => (
                 <span key={behind} className={`st-board-columns-deck-layer st-board-columns-deck-layer--behind-${behind}`}>
-                  <span className="st-board-columns-deck-card"><span className="st-board-columns-deck-dot" /></span>
+                  <span className="st-board-columns-deck-card"><span className="st-board-skeleton-dot" /></span>
                 </span>
               ))}
             </div>
@@ -67,7 +67,7 @@ export function BoardSkeleton({ band }) {
               {column === 'upNext' && <span className="st-board-columns-accent" aria-hidden />}
               <span className="st-board-columns-title">{COLUMN_TITLES[column]}</span>
             </h2>
-            {Array.from({ length: SKELETON_CARDS[column] }, (_, index) => <SkeletonCard key={index} size="plain" />)}
+            {Array.from({ length: SKELETON_STEPS[column] }, (_, index) => <SkeletonCard key={index} size={column === 'upNext' ? 'plain' : 'row'} />)}
           </section>
         );
       })}
@@ -81,7 +81,7 @@ function SkeletonCard({ size }) {
       <span className="st-board-skeleton-dot" />
       <span className="st-board-skeleton-lines">
         <span className="st-board-skeleton-line" />
-        <span className="st-board-skeleton-line" />
+        {size !== 'row' && <span className="st-board-skeleton-line" />}
         {size === 'reason' && <span className="st-board-skeleton-line" />}
       </span>
     </span>

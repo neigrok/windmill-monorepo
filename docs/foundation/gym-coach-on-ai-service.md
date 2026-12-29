@@ -70,7 +70,7 @@ What gym gives the engine, for each seat. Its name is `gym.coach` and its versio
 | Effort | `medium` | `low` |
 | Output cap and floor | 2,000 and 1,024 tokens | 2,000 and 1,024 tokens |
 | Label | `coach` | `coach` |
-| Tools | every ability of the catalog whose `agent` is `runs` or `proposes` and which the server declares | the same, less those whose `seats` is `bound`; the iPhone offers `save_note` too ([gym Coach](mobile/gym_coach.md) Appendix C) |
+| Tools | every ability of the catalog whose `agent` is `runs` or `proposes` and which the server declares | the same, less those whose `seats` is `bound`; the iPhone offers `save_note`, `edit_note` and `delete_note` too ([gym Coach](mobile/gym_coach.md) Appendix C) |
 
 - **The words** are files in `packages/api-contract/gym/coach/`, which every app ships:
   - `prompt.md`, the system prompt of every device's turn, with nothing put into it at run time;
@@ -140,6 +140,12 @@ own executors and MCP. (R-11)
   the server hosts, refuses them as it refuses any key a schema does not declare, so a model that reads
   a day sends it back without them. A device turn declares both tools strict, so its model never
   sends them.
+- A proposal's `entries` is the whole document, and a line it leaves out is one taken out. A model that sends the changed
+  line alone would so propose to lose every other, and on 2026-12-29 one did. So `propose_routine_change` and
+  `propose_workout_change` require `removes`, the movement of each line taken out, empty when none is. The executor refuses
+  the call as `removes-differ` when those movements are not the ones its document takes out, before anything reaches the
+  lifter, and the model reads why and sends the document again. The rule is the call's: the diff a proposal holds, and what
+  a device syncs, are as they were.
 - The corpora for `catalog/3` are `abilities-3/`, and every executor claims them: the server's, Swift's
   and the web's. The withheld abilities whose bounds moved have a file of refusals there, for the server executor,
   the one that runs them.

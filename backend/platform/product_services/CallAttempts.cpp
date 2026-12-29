@@ -95,7 +95,6 @@ const char* CallAttempts::finished(const OwedCall& call) {
     case CallKind::revokeCredential: return finishedEnding(call);
     case CallKind::putAccount:
     case CallKind::plantSignupFork:
-    case CallKind::releaseFence:
     case CallKind::putEchoes: return calls_.remove(call) ? "done" : "done-moved";
   }
   return "done-moved";

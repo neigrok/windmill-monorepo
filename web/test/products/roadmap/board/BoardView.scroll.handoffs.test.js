@@ -158,7 +158,7 @@ test('Chromium 1440: a completion that unlocks 4,000 steps renders only the card
   }
 });
 
-test('Chromium 390: Complete swiped open on a card deep in Up next hands focus to the card that takes its place, the pane where it stood', async () => {
+test('Chromium 390: the ring of a card deep in Up next hands focus to the card that takes its place, the pane where it stood', async () => {
   const { page } = await host.openCap({ width: 390, height: 844 }, 'phone');
   try {
     await withBrowserErrors(page, async () => {
@@ -167,7 +167,7 @@ test('Chromium 390: Complete swiped open on a card deep in Up next hands focus t
       await page.locator(`.st-board-card[data-step-id="${card.id}"]`).focus();
       const before = await page.evaluate(() => window.standing());
       await page.keyboard.press('Tab');
-      assert.equal(await page.evaluate(() => document.activeElement.matches('.st-board-swipe-complete')), true);
+      assert.equal(await page.evaluate(() => document.activeElement.matches('.st-board-ring')), true);
       await page.keyboard.press('Enter');
       await page.waitForFunction((id) => document.activeElement.dataset.stepId === id, card.after[0]);
       await page.evaluate(() => window.settle());

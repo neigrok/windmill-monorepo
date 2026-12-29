@@ -13,7 +13,7 @@ use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, RETRY_AFTER};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use product_roadmap::addresses::AppOrigin;
-use service_shell::failure::{Outcome, Sender};
+use service_web::failure::{Outcome, Sender};
 use storage::forks::PgForks;
 use storage::listings::PgListings;
 use sync_postgres::store::PgStore;
@@ -162,7 +162,7 @@ impl Page {
             (CONTENT_TYPE, "text/plain; charset=utf-8"),
             (CACHE_CONTROL, Self::UNCACHED),
         ];
-        let sentence = failure.sentence(ROADMAP, Sender::App);
+        let sentence = failure.sentence(ROADMAP.service(), Sender::App);
         (failure.status(), headers, sentence).into_response()
     }
 }

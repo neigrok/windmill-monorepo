@@ -1,7 +1,7 @@
 {
   "roadmap.product.name": "Roadmap",
   "roadmap.root.kind": "bikin skill tree",
-  "roadmap.root.line": "Ceritain targetmu ke AI, langsung dibikinin skill tree-nya.",
+  "roadmap.root.verb": "Belajar.",
   "roadmap.root.link": "Mulai bikin roadmap",
   "roadmap.root.title": "Ceritain targetmu ke AI, {break}langsung dibikinin skill tree-nya.",
   "roadmap.root.paragraph": "Cerita aja kamu mau belajar atau bikin apa. Asisten AI-mu sendiri, yang tersambung ke akun Windmill, nyusun rencananya jadi langkah-langkah: satu selesai, yang berikutnya kebuka. Kamu yang ngedit, kamu juga yang ngejalanin.",
@@ -13,7 +13,6 @@
   "roadmap.root.shareText": "Publish roadmap kamu, cukup satu link. Siapa aja bisa nyalin dan jadiin punya mereka.",
   "roadmap.root.request": "Permintaan",
   "roadmap.root.requestText": "Bikinin aku rencana belajar berlayar",
-  "roadmap.product.tagline": "Susun langkah belajarmu",
   "roadmap.scene.byline": "Demo Windmill",
   "roadmap.scene.capsizeDrill": "Latihan perahu kebalik",
   "roadmap.scene.cleatsHitches": "Cleat & simpul tambat",
@@ -34,7 +33,6 @@
   "roadmap.scene.tidesCurrents": "Pasang surut & arus",
   "roadmap.scene.weatherWindows": "Baca cuaca",
   "roadmap.scene.whippingSplicing": "Ngikat & nyambung tali",
-  "roadmap.ago.justNow": "barusan",
   "roadmap.common.untitled": "Roadmap belum ada judul",
   "roadmap.landingHead.title": "Bikin Skill Tree buat Targetmu di Dunia Nyata | Windmill Roadmap",
   "roadmap.landingHead.description": "Jadiin target atau rencana belajarmu skill tree, langkah demi langkah. Tiap langkah kebuka begitu syaratnya beres. Mulai di browser kamu, nggak perlu akun.",
@@ -49,5 +47,8 @@
   "roadmap.step.completedOutcomeMany": "Habis ini: {count, plural, other {{shown} langkah}}",
   "roadmap.step.finishToUnlock": "Selesaiin {step} dulu biar kebuka",
   "roadmap.quests.readout": "{count, plural, other {# langkah · {estimate}}}",
-  "roadmap.workspace.note": "Catatan"
+  "roadmap.workspace.note": "Catatan",
+  "roadmap.complete.title": "{total, plural, =1 {# langkah selesai} other {Beres semua, {totalShown} langkah}}",
+  "roadmap.recovery.failed": "Roadmap kamu belum kebuka.",
+  "roadmap.step.untitled": "Langkah belum ada judul"
 }

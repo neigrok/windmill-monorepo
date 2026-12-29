@@ -125,7 +125,7 @@ const textarea = {
   transition: 'box-shadow var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard)',
 };
 
-const textareaFocus = { borderColor: 'var(--accent-terracotta-400)', boxShadow: 'var(--focus-ring)' };
+const textareaFocus = { borderColor: 'var(--field-focus-edge)', boxShadow: 'var(--focus-ring)' };
 
 const counter = {
   fontFamily: 'var(--font-text)', fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)',

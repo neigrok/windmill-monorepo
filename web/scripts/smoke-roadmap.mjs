@@ -238,7 +238,7 @@ async function publicRoadmapWalk(page, { site, visit, found }) {
   await visit.sessionAnswered(site.roadmap);
   visit.stage = 'reader-board';
   await switchToBoard(page, 'reader');
-  for (const control of ['button[aria-label="New step"]', '.st-board-swipe-complete']) {
+  for (const control of ['button[aria-label="New step"]', '.st-board-ring', '.st-board-swipe-complete']) {
     if (await page.locator(control).count()) throw new Error(`a reader's Board offers ${control}`);
   }
   visit.stage = 'reader-step';

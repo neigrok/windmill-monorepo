@@ -58,8 +58,8 @@ final class ReadPages {
   static let maxBytes = 16384
   // The fields whose text or list can pass a page, filled in key order (rule 3).
   static let long = ["description", "frontier", "links", "prerequisites", "subtasks", "text"]
-  // What names an object in each of its parts: a step's or a row's id, a guide's roadmap.
-  static let names = ["id", "treeId"]
+  // What names an object in each of its parts: a step's or a row's id, a guide's folder or roadmap.
+  static let names = ["folderId", "id", "treeId"]
   // The cuts an object's parts may take for the number they name to hold: past them the pager is at fault, not the object.
   static let recuts = 8
 

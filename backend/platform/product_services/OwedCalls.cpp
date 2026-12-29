@@ -13,7 +13,6 @@ std::string_view kindName(CallKind kind) {
     case CallKind::eraseAccount: return "erase-account";
     case CallKind::revokeCredential: return "revoke-credential";
     case CallKind::plantSignupFork: return "plant-signup-fork";
-    case CallKind::releaseFence: return "release-fence";
     case CallKind::putEchoes: return "put-echoes";
   }
   return "";
@@ -24,7 +23,6 @@ std::optional<CallKind> kindFrom(std::string_view name) {
   if (name == "erase-account") return CallKind::eraseAccount;
   if (name == "revoke-credential") return CallKind::revokeCredential;
   if (name == "plant-signup-fork") return CallKind::plantSignupFork;
-  if (name == "release-fence") return CallKind::releaseFence;
   if (name == "put-echoes") return CallKind::putEchoes;
   return std::nullopt;
 }
@@ -32,7 +30,7 @@ std::optional<CallKind> kindFrom(std::string_view name) {
 std::vector<CallKind> calledKinds(ProductService service, Lane lane) {
   switch (lane) {
     case Lane::prompt: {
-      std::vector<CallKind> kinds{CallKind::putAccount, CallKind::revokeCredential, CallKind::releaseFence};
+      std::vector<CallKind> kinds{CallKind::putAccount, CallKind::revokeCredential};
       if (service == ProductService::journal) kinds.push_back(CallKind::putEchoes);
       return kinds;
     }
@@ -68,24 +66,11 @@ std::string OwedCall::plantTargetPrefix(const UserId& account) {
   return account.str() + "/";
 }
 
-std::string OwedCall::fenceBody(FenceOrder order) {
-  Json::Value body(Json::objectValue);
-  body["order"] = Json::Int64{order.value};
-  return dump(body);
-}
-
 std::string OwedCall::echoesBody(bool on, UnixMs answeredAtMs) {
   Json::Value body(Json::objectValue);
   body["on"] = on;
   body["answeredAt"] = Json::Int64{static_cast<std::int64_t>(answeredAtMs)};
   return dump(body);
-}
-
-FenceOrder OwedCall::fenceOrder() const {
-  const std::optional<Json::Value> read = parseWhole(body);
-  if (kind != CallKind::releaseFence || !read || !read->isObject() || !(*read)["order"].isInt64())
-    throw std::logic_error("an owed call that is no fence's release carries no fence order");
-  return FenceOrder{(*read)["order"].asInt64()};
 }
 
 std::int64_t OwedCall::deadlineMs() const {
@@ -94,7 +79,6 @@ std::int64_t OwedCall::deadlineMs() const {
     case CallKind::plantSignupFork: return kPlantDeadlineMs;
     case CallKind::putAccount:
     case CallKind::revokeCredential:
-    case CallKind::releaseFence:
     case CallKind::putEchoes: return 2'000;
   }
   return 2'000;
@@ -119,7 +103,6 @@ Verdict OwedCall::verdictOn(const DoorAnswer& answer) const {
       if (status == 400) return Verdict::stopped;
       return Verdict::fault;
     case CallKind::eraseAccount:
-    case CallKind::releaseFence:
       if (status == 204) return Verdict::done;
       if (status == 400) return Verdict::stopped;
       return Verdict::fault;

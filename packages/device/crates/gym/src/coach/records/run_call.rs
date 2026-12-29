@@ -203,7 +203,7 @@ impl<'g> RunCall<'g> {
         };
         let (ran, draft) = match (recording.is_full(), write) {
             (true, _) => (RanCall::Refused(CallOutcome::CoachTurnVolume), Draft::new()),
-            (false, Some(write)) => (ran, write.into_draft()),
+            (false, Some(draft)) => (ran, draft),
             (false, None) => (ran, Draft::new()),
         };
         let draft = match recording.calls() {
@@ -269,12 +269,13 @@ mod tests {
     fn saved(calls: Vec<Call>, rows: &str) -> (RanCall, usize) {
         let input = ObjectBuilder::new().str("title", "Big note").str("body", "Big words");
 
-        ran(calls, rows, input.object(), None)
+        ran(calls, rows, GymAbility::SaveNote, input.object(), None)
     }
 
     fn ran(
         calls: Vec<Call>,
         rows: &str,
+        ability: GymAbility,
         input: Json,
         refused: Option<CoachRefusal>,
     ) -> (RanCall, usize) {
@@ -290,7 +291,7 @@ mod tests {
         );
 
         let round = CallId::new(&"A".repeat(22)).unwrap();
-        let asked = AskedCall::new(round, "one".to_owned(), GymAbility::SaveNote, input);
+        let asked = AskedCall::new(round, "one".to_owned(), ability, input);
         let message = MessageId::new("coach000000001").unwrap();
         let run = RunCall {
             refused,
@@ -304,17 +305,22 @@ mod tests {
         (ran.unwrap(), gesture.names().len())
     }
 
+    // One note of the account's, under the id that the first `save_note` of the turn would give.
+    fn held_note(life: &str) -> String {
+        format!(
+            r#"[{{"t":"note","id":"coach000000001-1","seq":1,"born":"1000:0:r_aaaaaaaaaaaa","life":["{life}","1000:0:r_aaaaaaaaaaaa"],"f":{{"title":["Synced note","1000:0:r_aaaaaaaaaaaa"],"body":["Synced words","1000:0:r_aaaaaaaaaaaa"],"ord":["a0","1000:0:r_aaaaaaaaaaaa"],"updatedAt":[1000,"1000:0:r_aaaaaaaaaaaa"]}}}}]"#
+        )
+    }
+
     #[test]
     fn a_note_that_the_account_has_under_the_id_is_refused_and_never_told_as_made() {
-        let note = |life: &str| {
-            format!(
-                r#"[{{"t":"note","id":"coach000000001-1","seq":1,"born":"1000:0:r_aaaaaaaaaaaa","life":["{life}","1000:0:r_aaaaaaaaaaaa"],"f":{{"title":["Synced note","1000:0:r_aaaaaaaaaaaa"],"body":["Synced words","1000:0:r_aaaaaaaaaaaa"],"ord":["a0","1000:0:r_aaaaaaaaaaaa"],"updatedAt":[1000,"1000:0:r_aaaaaaaaaaaa"]}}}}]"#
-            )
-        };
-
         let refused = RanCall::Refused(CallOutcome::Refused);
         for life in ["alive", "dead"] {
-            assert_eq!(saved(vec![], &note(life)), (refused.clone(), 1), "{life}");
+            assert_eq!(
+                saved(vec![], &held_note(life)),
+                (refused.clone(), 1),
+                "{life}"
+            );
         }
     }
 
@@ -345,7 +351,13 @@ mod tests {
     fn a_call_the_store_would_not_take_is_told_of_as_refused_and_makes_nothing() {
         let input = ObjectBuilder::new().str("title", "Big note").str("body", "Big words");
 
-        let refused = ran(vec![], "[]", input.object(), Some(CoachRefusal::Refused));
+        let refused = ran(
+            vec![],
+            "[]",
+            GymAbility::SaveNote,
+            input.object(),
+            Some(CoachRefusal::Refused),
+        );
 
         assert_eq!(refused, (RanCall::Refused(CallOutcome::Refused), 1));
     }
@@ -360,11 +372,31 @@ mod tests {
         };
         assert_eq!(nested(32).depth(), 32);
 
-        let (deepest, records) = ran(vec![], "[]", nested(32), None);
+        let (deepest, records) = ran(vec![], "[]", GymAbility::SaveNote, nested(32), None);
         assert!(matches!(deepest, RanCall::Answered(_)));
         assert_eq!(records, 2);
 
         let refused = RanCall::Refused(CallOutcome::InvalidArguments);
-        assert_eq!(ran(vec![], "[]", nested(33), None), (refused, 1));
+        assert_eq!(
+            ran(vec![], "[]", GymAbility::SaveNote, nested(33), None),
+            (refused, 1)
+        );
+    }
+
+    #[test]
+    fn a_change_to_a_note_goes_by_the_model_s_id_and_is_written_with_its_call() {
+        let changed = |ability: GymAbility, id: &str| {
+            let input = ObjectBuilder::new().str("id", id).str("title", "Small note");
+            ran(vec![], &held_note("alive"), ability, input.object(), None)
+        };
+
+        for ability in [GymAbility::EditNote, GymAbility::DeleteNote] {
+            let (answered, records) = changed(ability, "coach000000001-1");
+            assert!(matches!(answered, RanCall::Answered(_)), "{answered:?}");
+            assert_eq!(records, 2);
+
+            let refused = RanCall::Refused(CallOutcome::Refused);
+            assert_eq!(changed(ability, "no-such-note"), (refused, 1));
+        }
     }
 }

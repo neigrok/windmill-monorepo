@@ -143,6 +143,7 @@ struct AbilityCase: Sendable, CustomTestStringConvertible {
                                        label: try $0.member("label").asString(), done: try $0.member("done").asBool())
       }
       let trees = try given.member("trees").asArray().map(RoadmapTree.init(form:))
+      let folders = Folders(try (given["folders"]?.asArray() ?? []).map(Folder.init(form:)))
       let stamps = { (key: String) throws -> [RecordStamps] in
         try (given[key]?.asArray() ?? []).map {
           RecordStamps(scope: try $0.member("scope").asString(), t: try $0.member("t").asString(), id: try $0.member("id"),
@@ -156,7 +157,7 @@ struct AbilityCase: Sendable, CustomTestStringConvertible {
       }
       let call = try each.member("call")
       return AbilityCase(file: file, name: try call.member("name").asString(), about: try each.optionalString("about"),
-                         standing: StandingRoadmaps(trees: trees, held: held, subtasks: subtasks, stamps: try stamps("stamps")),
+                         standing: StandingRoadmaps(trees: trees, folders: folders, held: held, subtasks: subtasks, stamps: try stamps("stamps")),
                          reads: TurnReads(seen: try stamps("seen"), words: words),
                          proposed: try (given["proposed"]?.asArray() ?? []).map { try $0.asString() },
                          ids: try (given["ids"]?.asArray() ?? []).map { try $0.asString() }, draft: given["draft"], input: try call.member("input"),

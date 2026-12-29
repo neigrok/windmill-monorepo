@@ -1,5 +1,5 @@
 {
- "recordedFrom": "the room with the switch off, roadmap's own sync, at c0bdd9183, in the cases where the room on the device's copy matched it; the step page's words as the device's copy's room reads them since the step page became one document, Ask Coach ending its relation line since every room but the demo's has Coach",
+ "recordedFrom": "the room with the switch off, roadmap's own sync, at c0bdd9183, in the cases where the room on the device's copy matched it; the step page's words as the device's copy's room reads them since the step page became one document, Ask Coach ending its relation line since every room but the demo's has Coach; and only Up next’s cards wear a pill since the Board’s other steps became rows",
  "ownerOpens": {
   "row": "Learn to sail\n1 / 3\nBoard\nGraph\nDisplay",
   "columns": [
@@ -68,22 +68,10 @@
   ],
   "pills": [
    {
-    "step": "Leave the dock",
-    "face": "st-board-tree-pill st-board-tree-pill--empty st-board-tree-pill--leads",
-    "words": "No steps",
-    "drawn": "<span class=\"st-board-tree-pill st-board-tree-pill--empty st-board-tree-pill--leads\"><span class=\"st-board-tree-pill-glyph\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2.8571485714285716\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"5\" r=\"2.5\"></circle><circle cx=\"6\" cy=\"19\" r=\"2.5\"></circle><circle cx=\"18\" cy=\"19\" r=\"2.5\"></circle><path d=\"M12 7.5v4m0 0-5 5.5m5-5.5 5 5.5\"></path></svg></span><span class=\"st-board-tree-pill-label\">No steps</span><span class=\"st-board-tree-pill-chevron\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.33334\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-right\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"></path></svg></span></span>"
-   },
-   {
     "step": "Read the wind",
     "face": "st-board-tree-pill st-board-tree-pill--open st-board-tree-pill--leads",
     "words": "1 of 2",
     "drawn": "<span class=\"st-board-tree-pill st-board-tree-pill--open st-board-tree-pill--leads\"><span class=\"st-board-tree-pill-glyph\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2.8571485714285716\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"5\" r=\"2.5\"></circle><circle cx=\"6\" cy=\"19\" r=\"2.5\"></circle><circle cx=\"18\" cy=\"19\" r=\"2.5\"></circle><path d=\"M12 7.5v4m0 0-5 5.5m5-5.5 5 5.5\"></path></svg></span><span class=\"st-board-tree-pill-label\">1 of 2</span><span class=\"st-tree-bar\" aria-hidden=\"true\"><span style=\"width: 50%;\"></span></span><span class=\"st-board-tree-pill-chevron\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.33334\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-right\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"></path></svg></span></span>"
-   },
-   {
-    "step": "Choose a course",
-    "face": "st-board-tree-pill st-board-tree-pill--complete st-board-tree-pill--leads",
-    "words": "1 of 1",
-    "drawn": "<span class=\"st-board-tree-pill st-board-tree-pill--complete st-board-tree-pill--leads\"><span class=\"st-board-tree-pill-glyph\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.8571485714285716\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-check\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"></path></svg></span><span class=\"st-board-tree-pill-label\">1 of 1</span><span class=\"st-board-tree-pill-chevron\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.33334\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-right\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"></path></svg></span></span>"
    }
   ],
   "step": "Read the wind\nUp next\n·\nBuild\n·\n1 of 2 done\nOpen subtree\nRelated\nRequires\n1\nOpens\n1\nAsk Coach",

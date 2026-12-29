@@ -8,8 +8,8 @@ use binding::errors::BindError;
 use mcp::catalogue::ContractError;
 use product_gym::errors::{IdError, QueryError, Reason, Refusal};
 use service_shell::errors::{StartError as HostError, UnreadBody, UnservedRead};
-use service_shell::failure::{BodyFault, Failure};
 use service_shell::public::app_admission::AppInadmissible;
+use service_web::failure::{BodyFault, Failure};
 use sync_server::errors::StoreFault;
 
 // Why the service never served: gym's own rails, its tools' contract, or a step every product's start has.

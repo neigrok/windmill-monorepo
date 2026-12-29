@@ -467,6 +467,8 @@
     <string name="save_and_retry">Сохранить и повторить</string>
     <string name="save_to_routine">Сохранить в комплекс «%1$s»</string>
     <string name="saved_a_note">Заметка сохранена</string>
+    <string name="edited_a_note">Заметка изменена</string>
+    <string name="deleted_a_note">Заметка удалена</string>
     <string name="search_movements">Поиск упражнений</string>
     <string name="select_text">Выделить текст</string>
     <string name="send">Отправить</string>

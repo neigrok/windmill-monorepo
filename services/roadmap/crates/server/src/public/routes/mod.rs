@@ -21,7 +21,7 @@ use serde::Serialize;
 use service_shell::host::HostCredentials;
 use service_shell::public::app_admission::{AppAdmission, AppInadmissible};
 use service_shell::public::body::BodyReader;
-use service_shell::public::rest::{ErrorOut as FailureOut, RestRoute};
+use service_web::rest::{ErrorOut as FailureOut, RestRoute};
 use storage::activity::PgActivity;
 use storage::forks::PgForks;
 use storage::listings::PgListings;
@@ -128,7 +128,7 @@ impl AppRoute {
             Self::Gallery => "gallery",
         };
 
-        RestRoute::new(ROADMAP, name)
+        RestRoute::new(ROADMAP.service(), name)
     }
 
     // The route's answer, logged once; a roadmap that had to be a root is told where it hangs.
@@ -168,7 +168,7 @@ impl From<&ApiError> for ErrorOut {
         });
 
         Self {
-            failure: FailureOut::new(ROADMAP, error.failure()),
+            failure: FailureOut::new(ROADMAP.service(), error.failure()),
             parent,
             root: error.hangs().map(|hangs| hangs.root().text()),
         }

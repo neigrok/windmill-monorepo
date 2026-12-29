@@ -4,5 +4,6 @@
   "one-proposal": "you already wrote a {target} proposal this turn; fold both into one document.",
   "one-note": "one note per answer; this answer already saved one.",
   "coach-turn-volume": "this answer has used its ability calls; answer the lifter with what you have.",
-  "stopped": "Coach was stopped before this action."
+  "stopped": "Coach was stopped before this action.",
+  "removes-differ": "nothing was proposed. `entries` must hold every line that stays, unchanged ones too, and `removes` must name each movement it leaves out and no other; send the whole document again."
 }

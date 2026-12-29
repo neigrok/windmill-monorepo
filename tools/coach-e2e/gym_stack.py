@@ -97,11 +97,11 @@ class Provider(http.server.BaseHTTPRequestHandler):
         if question == SWAP:
             second = next((routine["id"] for routine in read["routines"] if routine["name"] == "Full body B"), "")
             return self.tool("propose_routine_change", {"id": "proposal-0002", "routineId": second, "name": None, "summary": "Pulldowns for chin-ups.",
-                                                        "entries": [bench, pulldown]})
+                                                        "entries": [bench, pulldown], "removes": ["chin-up"]})
         if question == PROPOSAL:
             push = next((routine["id"] for routine in read["routines"] if routine["name"] == "Push day"), "")
             return self.tool("propose_routine_change", {"id": "proposal-0001", "routineId": push, "name": None, "summary": "Five kilos more.",
-                                                        "entries": [{"exerciseId": "bench-press", "sets": [{"reps": 5, "weightKg": 45}] * 3}]})
+                                                        "entries": [{"exerciseId": "bench-press", "sets": [{"reps": 5, "weightKg": 45}] * 3}], "removes": []})
         if question == SHARE:
             return self.tool("share_session", {"sessionId": next((session["id"] for session in read["sessions"]), "")})
         if question == STOP:

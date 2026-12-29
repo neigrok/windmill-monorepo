@@ -8,7 +8,7 @@ name: Journal CI
 # job passes. The service builds against packages/sync, packages/service and journal's rules in packages/products, whose
 # tests are Products CI's. The differential runs the JS reference's journal under Node: it draws histories of writes over
 # a fixed list of seeds and admits each, and the engine with journal's binding must answer each as it does, on the memory
-# store and on Postgres. The copy's tests run it over a database of the C++ server's schema, in backend/db.
+# store and on Postgres.
 
 on:
   push:
@@ -16,8 +16,6 @@ on:
     paths:
       - 'services/journal/**'
       - 'services/embedder/embedder.js'
-      - 'backend/db/schema.sql'
-      - 'backend/db/old_products.sql'
       - 'packages/sync/**'
       - 'packages/service/**'
       - 'packages/products/Cargo.toml'
@@ -39,8 +37,6 @@ on:
     paths:
       - 'services/journal/**'
       - 'services/embedder/embedder.js'
-      - 'backend/db/schema.sql'
-      - 'backend/db/old_products.sql'
       - 'packages/sync/**'
       - 'packages/service/**'
       - 'packages/products/Cargo.toml'
@@ -179,9 +175,8 @@ jobs:
           done
           test "$(docker inspect -f '{{.State.Health.Status}}' journal)" = healthy
           test "$(curl -fsS http://127.0.0.1:8091/health)" = '{"status":"ready"}'
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8091/internal/accounts/ci/footprint)" = 401
-          test "$(curl -fsS -H 'Authorization: Bearer ci-internal' \
-            http://127.0.0.1:8091/internal/accounts/ci/footprint)" = '{"holds":false}'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+            http://127.0.0.1:8091/internal/credentials/ci/revoke)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer ci-internal' \
             http://127.0.0.1:8091/internal/credentials/ci/revoke)" = 204
           test "$(curl -s -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' \

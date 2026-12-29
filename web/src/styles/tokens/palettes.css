@@ -67,8 +67,8 @@
    product. Ground: none; the family cream is clay's paper and the family night its sky.
    ============================================================ */
 [data-brand="clay"] {
-  --color-brand: var(--accent-terracotta-500);
-  --color-brand-hover: var(--accent-terracotta-600);
+  --color-brand: var(--accent-terracotta-600);
+  --color-brand-hover: var(--accent-terracotta-700);
   --color-brand-active: var(--accent-terracotta-700);
   --color-brand-soft: var(--accent-terracotta-50);
   --text-link: var(--accent-terracotta-600);
@@ -91,8 +91,8 @@
    room rather than the bare default, so clay can stay the FAMILY default.
    ============================================================ */
 [data-brand="roadmap"] {
-  --color-brand: var(--accent-terracotta-500);
-  --color-brand-hover: var(--accent-terracotta-600);
+  --color-brand: var(--accent-terracotta-600);
+  --color-brand-hover: var(--accent-terracotta-700);
   --color-brand-active: var(--accent-terracotta-700);
   --color-brand-soft: var(--accent-terracotta-50);
   --text-link: var(--accent-terracotta-600);   /* the 600 — brand as TEXT */
@@ -168,6 +168,10 @@
   --surface-hover: var(--neutral-100);
   --surface-overlay: rgba(22, 30, 40, 0.45);
   --text-tertiary: #5E6979;   /* 5.19 / 5.57 / 4.62 on canvas, card and raised */
+
+  --focus-ring: 0 0 0 2px var(--surface-canvas), 0 0 0 4px var(--lamp-600);
+  --field-focus-edge: var(--lamp-600);
+  --chip-selected-edge: var(--lamp-600);
 }
 
 [data-theme="dark"][data-brand="journal"] {
@@ -196,11 +200,13 @@
   --color-brand: var(--lamp-400);
   --color-brand-hover: var(--lamp-200);
   --color-brand-active: var(--lamp-500);
-  --color-brand-soft: rgba(227, 179, 65, 0.18);
+  --color-brand-soft: rgba(224, 185, 114, 0.18);
   --text-link: var(--lamp-400);
   --text-link-hover: var(--lamp-200);
 
-  --focus-ring: 0 0 0 4px rgba(227, 179, 65, 0.4);
+  --focus-ring: 0 0 0 4px rgba(224, 185, 114, 0.4);
+  --field-focus-edge: var(--lamp-400);
+  --chip-selected-edge: var(--lamp-400);
 }
 
 /* ============================================================

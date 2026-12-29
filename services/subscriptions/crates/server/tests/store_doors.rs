@@ -471,14 +471,15 @@ fn deliveries_of_one_subscription_that_overlap_or_arrive_reversed_leave_it_as_it
             let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();
             let clock = Clock::at(start);
             let router = public_router(&ledger, trusting_the_test_root(&clock), &clock);
-            for (description, on_day) in [(story("started.json"), 0), (story("renewed.json"), 30)] {
+            let paid = [(story("started.json"), 0), (story("renewed.json"), 30)];
+            for (sent_before, (description, on_day)) in paid.into_iter().enumerate() {
                 clock.set(start + on_day * day);
                 post(
                     &router,
                     delivery(&signed(description, start + on_day * day)),
                 )
                 .await;
-                captured.delivered(captured.deliveries().len() + 1).await;
+                captured.delivered(sent_before + 1).await;
             }
 
             clock.set(start + 41 * day);

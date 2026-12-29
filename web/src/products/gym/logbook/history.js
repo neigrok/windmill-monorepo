@@ -58,11 +58,31 @@ export function historyScope(filters) {
   };
 }
 
+// The sets and reps a workout's rows show: under a Movement filter, that movement's alone.
+function rowCounts(session, exercise) {
+  if (!exercise) return { sets: session.workingSetCount, reps: session.reps };
+  const movement = session.movements.find((entry) => entry.exerciseId === exercise);
+  return { sets: movement?.sets ?? 0, reps: movement?.reps ?? 0 };
+}
+
 // The count over the rows follows the rows: a session a delete window hides leaves it, while the
 // store goes on holding it until the window closes.
-export function withoutRows(summary, sessions) {
-  return sessions.reduce((left, session) => ({ ...left, sessions: left.sessions - 1, sets: left.sets - session.workingSetCount,
-    reps: left.reps - session.reps, tonnageKg: null }), summary);
+export function withoutRows(summary, sessions, exercise = '') {
+  return sessions.reduce((left, session) => {
+    const { sets, reps } = rowCounts(session, exercise);
+    return { ...left, sessions: left.sessions - 1, sets: left.sets - sets, reps: left.reps - reps, tonnageKg: null };
+  }, summary);
+}
+
+// A shared log's server counts each workout whole, so under a Movement filter its rows are added up here once the last page
+// is read, and null stands until then.
+export function sharedRowTotals({ summary, sessions, next }, exercise = '') {
+  if (!exercise) return summary;
+  if (next) return null;
+
+  const counts = sessions.map((session) => rowCounts(session, exercise));
+  return { sessions: summary.sessions, sets: counts.reduce((sum, count) => sum + count.sets, 0),
+    reps: counts.reduce((sum, count) => sum + count.reps, 0) };
 }
 
 export function historyTotals(summary, unit = weightUnit()) {

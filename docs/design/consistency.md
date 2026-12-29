@@ -61,18 +61,21 @@ matching the container does not establish that its inherited text is current.
     and proposal review too, while their boards on the Roadmap Coach page draw the corners from before the scale. For
     the designer: redraw those boards on the roles.
   - *iOS.* The app draws its own corners until its radius pass (dogfood node `radius-scale-native`).
-- **The roadmap Board against the Instrument boards.** The web differs from I.01 and I.02 (Roadmap file `1755:5287`) in
-  four places:
-  - Locked's outline is `--neutral-500`: the drawn border/subtle measures 1.28:1 by day and fails 3:1.
+- **The roadmap Board against its boards.** Up next carries the Board (Roadmap file [2266:40371](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2266-40371), B.1–B.8, the
+  owner's yes of 2026-12-27) replaces the columns of I.01 and I.02 (`1755:5287`). The web differs from it in these
+  places:
   - Up next's count is `--text-link`: the drawn brand colour measures 3.6:1 by day.
-  - A card's description keeps two lines, as I.01's NOTE and the owner's R4 say; the Step card part draws one.
-  - The phone's column head (dot, 16/24 name, count) is still the earlier one.
-  - The columns and the tablet rail draw no frame (the owner, 2026-12-02); I.01 and I.02 draw a 1px border/subtle
-    hairline.
-  For the designer: redraw Locked's outline and Up next's count at the contrast the web holds, and the columns without a
-  frame. Two more, drawn and built alike, for the designer to judge:
-  - Filled Up next and Done cards part from the canvas only by their hairline: its edge measures 1.28:1 by day and
-    1.24:1 by night, and the fill about 1.1:1 against the canvas. I.01 draws them so.
+  - A step the keyboard stands on keeps the brand focus ring, drawn inside its edge; B.3 gives it the pointer's ink edge,
+    which is also the selected step's.
+  - *Comes after · 2 to go* stands over the row, so nothing moves, and can cover the end of a long name's first line. In
+    a column of 320px or less it says *Comes after* alone. B.3 draws only short names.
+  - From 744 to 1023px, which the section does not draw, one side column still folds to the rail, Up next and the other
+    are equal in width, and the rail's deck wears its column's glyph.
+  - A Locked or Done step that opens a tree shows no pill, as the rows are drawn; its page leads into the tree.
+  For the designer: redraw Up next's count at the contrast the web holds, a long name lit, and the tablet. Two more, drawn
+  and built alike, for the designer to judge:
+  - Up next's cards part from the canvas only by their hairline: its edge measures 1.28:1 by day and 1.24:1 by night, and
+    the fill about 1.1:1 against the canvas. B.1 draws them so.
   - The focus ring and an arriving card's glow are both terracotta edges, and side by side on the Board they read alike
     (seen at 1440 in the review of PR #499).
 - **The roadmap step page against its boards.** The web follows the step page boards (Roadmap file
@@ -259,7 +262,8 @@ of 2026-09-26 on its lifecycle; the entries below are where an app still differs
     and 1 weigh-in will join your account.* No board draws it (`productQuestions.js` `signInWords`).
 - **7g · Notes opens signed out (owner ruling, 2026-12-22).** Notes is for everyone, with no sign-in door on any surface;
   signed out the notes stay on the phone and join the account at sign-in. iOS builds it (Shell iOS S.10 `896:15385`), and
-  its Coach saves a note signed out too; the new Android app does both from its first version. Still to follow: the web's Notes, with Coach's `save_note`, which
+  its Coach saves, changes and deletes a note signed out too. The new Android app does
+  the same. Still to follow: the web's Notes, with Coach's `save_note`, `edit_note` and `delete_note`, which
   `../foundation/mobile/gym_coach.md` Appendix C keeps `bound` until it does.
 - **7i · A weight at the bound.** The web refuses 19.996 kg against the 20 kg minimum. Under
   the engine a commit rounds to the quantum (0.01) and admission checks the rounded value (A.2
@@ -379,9 +383,9 @@ disagree.
   brick `shell/danger` `#A84E35`, so on You *Done* and *Sign out* read as one colour; §2
   moves `shell/danger` to a red brick, `#A62B2B` light (6.43:1 on `shell/canvas`) and `#F2685A`
   dark, ΔE2000 14.8 and 15.3 from clay. `gym/alarm` keeps `#A84E35`: no clay sits in the gym
-  room. The web keeps the earlier values: its clay and roadmap `--color-brand` is `#BC6C42`
-  (`--accent-terracotta-500`). Figma Theme roles `ios/gym/accent`, `ios/gym/accent-soft`,
-  `ios/shell/brand` and `ios/shell/danger` use the iOS values.
+  room. The web keeps its own values: its clay and roadmap `--color-brand` is `#9D5330`
+  (`--accent-terracotta-600`), with `--color-danger` at iOS's `#A62B2B` by day. Figma Theme
+  roles `ios/gym/accent`, `ios/gym/accent-soft`, `ios/shell/brand` and `ios/shell/danger` use the iOS values.
 - **9c · Sets have no type (build drift).** The owner removed set types from the product; canon and
   the Gym boards state none. The sync registry (v12) and the shared gym vectors carry no set kind:
   every logged set counts, and no surface carries one. Copy: every surface labels a workout's count
@@ -539,8 +543,8 @@ disagree.
     first words; iOS History draws such a row on one line unless its latest turn did not complete.
   - 08.31 (iOS `1217:8214`, 🚀) draws *I need your account to change a routine. Sign in,
     then ask again.* over one Sign in. The catalog gives a signed-out turn `create_routine`, `create_exercise` and every
-    `propose_*`; only `save_note`, `share_session`, `share_log` and `revoke_share` need an account, and on iOS `save_note`
-    needs none (7g). On a phone turn the
+    `propose_*`; only the three writes of a note, `share_session`, `share_log` and `revoke_share` need an account, and on
+    iOS a note's need none (7g). On a phone turn the
     bubble is the model's words, and the product fixes only the Sign in under the answer, shown when a call recorded on
     it was refused `seat-required` (iOS `CoachMessages.swift`). The phone now runs the turn on the
     device, where a signed-out turn is not offered them (gym Coach on the AI service §3) and the engine refuses a call
@@ -800,6 +804,16 @@ words centred beneath in balanced lines.
     build's phone foot keeps 14px, so the fork line takes two lines.
   - A subtree's home (*My year › Learn to sail*) is drawn on the open and complete pill and meta line only. A loop, or
     a subtree with no steps, is drawn without it, and the build says none there.
+- **Roadmap · folders · what the web builds otherwise.** Built from *Folders*
+  ([1947:25205](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1947-25205), F.01–F.07), a little lighter by
+  the owner's word (2026-12-28): a folder's head shows no line of its guide, and New folder asks the name alone, so a guide
+  is added from the ⋯. For the designer, the boards still draw both. The rest is the room as it stands today: the main and
+  danger buttons in the palette's inks, sheets with the × every sheet has, and the folder's ⋯ 260px wide, which its longest
+  row needs. Folders list in the order every device gives them, by their letters' codes and not the language's own. The
+  phone's Folder row closes the Roadmap sheet and opens the picker in its place, one sheet at a time, so the toast is seen.
+  By the owner's word (2026-12-29) the title menu also makes a folder, New folder becoming the name's field where it stands,
+  and from 744px a row is carried into a folder by the pointer, there and on the page; an empty folder says *Drag a roadmap
+  here*.
 - **Roadmap · iOS · what the web does differently.** [Roadmap · iOS](ios/roadmap.md) is drawn as one room and
   is ✅ Ready for dev. Where it and the web now disagree, for the web's owner to rule or redraw: the web
   says *tree* where iOS says *roadmap* (*Fork this tree*, *Attach a tree*, *Open tree*); the web's phone has no
@@ -1483,17 +1497,22 @@ words centred beneath in balanced lines.
   directly below it, at y106 in the 744×960 reference, as the Instrument row (I.01, I.04) draws it; 34.01–34.03 still draw
   the filter strip that row replaced. For the designer: redraw or archive 34.01–34.03. Load-error centering remains
   tracked in the Roadmap alignment subtree.
+- **Board · New step against its boards.** New step, two fields ([2269:42292](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2269-42292), N.1–N.5, the owner's yes of
+  2026-12-27) replaces the composer of 754:74705. The boards draw no phone with a failed save, no phone with its details
+  open and no tablet: the phone keeps *Keep editing* and *Retry* side by side under the message, its rows are 44px, and
+  from 744px the dialog is the desktop's. A prerequisite's row is also heard with its state, and the closed line with the
+  kind and the prerequisites behind it, which no board writes. The prerequisites picker still wears its earlier type,
+  bold and bordered; no approved board redraws it.
 - **Board · New step on an empty roadmap.** An owner's empty roadmap reaches the Board on phone, tablet and desktop. Its New
-  step opens the composer (185:2149, 226:1055); the tablet keeps both the identity action and centered primary action in 33.01–33.03.
+  step opens the composer; the tablet keeps both the identity action and centered primary action in 33.01–33.03.
 - **Board · composer and picker at 744px.** At 744–1023px the owner-approved picker is a page inside
   the 600px composer dialog: back chevron, Prerequisites, *for <draft>*, search, chips, results, Cancel
   and Apply. The implementation uses this page layout. The canon is ✅ 744 09.02–09.04: 470:23411,
   475:23809 and 470:23621, with darks 470:23881, 475:24021 and 470:24091.
 - **Board · picker at 1024–1439px.** The picker opens as a page inside the composer because the anchored panel cannot fit beside the
   centred dialog. From 1440px it opens beside the form. Proposed, awaiting the owner: 15.10.
-- **Board · empty-roadmap Prerequisites row.** With zero candidates the row stays focusable and shows *Prerequisites · None*, but is
-  non-interactive (`aria-disabled`) and cannot open the picker. Proposed, awaiting the owner: hide the row (25.13, 15.13, recommended) or
-  keep it as plain text with no chevron and no focus (25.14, 15.14).
+- **Board · empty-roadmap Prerequisites row.** With zero candidates New step's *Add* stays focusable but dimmed
+  (`aria-disabled`) and cannot open the picker. Proposed, awaiting the owner: hide the row (25.13, 15.13, recommended).
 - **Board · default kind across surfaces.** The composer defaults to Sky, as the blank composer
   frames show. The Graph plants new roots in the first legend kind (Terracotta if none exists),
   and children inherit their parent’s kind. Sky is the Board default; when no legend kind names
@@ -1564,8 +1583,8 @@ words centred beneath in balanced lines.
   Overview/Workspace/History drawings are marked Superseded development target. The [flow index](../index.md#approved-shared-step-editor)
   points to the step page of the step page boards (1801:11072), which carries completion, the private layer, history,
   relationships, deletion and subtree behavior. Approved 46/47 supplies shared-field editing, dirty-navigation protection,
-  conflict decisions and retained draft recovery. New step keeps its separate composer; creation alignment and functional
-  Coach remain unfinished.
+  conflict decisions and retained draft recovery. New step keeps its separate composer; functional Coach remains
+  unfinished.
   Link-copy proposals 15.01–15.02 and
   25.01–25.02 point to approved 37.01–37.15.
   The shared editor keeps the Shell available and presents reader content without owner controls.
@@ -1574,6 +1593,13 @@ words centred beneath in balanced lines.
   through it to the bar. Draw where the ticker stands while a selection bar is up.
 - **Shell · avatar visual.** From 744px the 30px avatar sits inside a 44px target. The signed-in visual uses the filled product
   `Avatar`; 16.01 and 16.02 draw a 28px `--surface-card` chip with an initial.
+- **Home · today, against its boards (H.1–H.7, `1183:8962`).** The web follows them but for these. On a phone the three rows
+  follow the date by 32 px, where H.7 stands them at the foot of the screen: the review of the boards found that gap
+  too loose. A row that could not be read keeps a full row's height, not H.5's 20 px less, so the rows under it never move.
+  Pressing a row does not carry its line into the room's title. Not drawn, and built as the nearest drawn row: Journal out of
+  reach is a plain door, *Today's page*, with no failure and no guess; a routine never trained says *Never trained*; a
+  roadmap with no step gives its own name; Roadmap's failure is the room's sentence, *Couldn't load your roadmaps.* The
+  designer draws these or rules on them.
 - **Shell · signed-out Appearance.** Home, journal and gym keep the ghost avatar's Appearance (Light, Dark, System), Sign in
   and Settings popover at every width. The roadmap room and a room with a status keep their Sign in seat, a ghost pill; a
   signed-out roadmap visitor reaches Appearance through Home's avatar. 16.01's Home signed-out row (626:38890 and dark 627:39049) and Shared Shell
@@ -1628,9 +1654,9 @@ words centred beneath in balanced lines.
   scale, and 03TW draws the Talk line on the band's surface at 14 px with a 30 px shadow; the build gives the band and
   the line `surface` (12 px) and the band's 15 px shadow, and the band's controls `pill`. Redraw the band and the line on
   the scale's roles.
-- **Talk · the web line's centre beside the echo panel.** At ≥1400 px, where the echo panel shows, the Talk line and the
-  band centre on the viewport rather than on the column. 03TW draws no echo panel, and the band has always sat there, so
-  the line follows the band. The designer rules on where both centre.
+- **Talk · the web line's centre beside the echo notes.** From 1240 px the column stands left of the window's centre, for the
+  echo notes' 300 px, while the Talk line and the band centre on the viewport. 03TW draws no notes, and the band has always
+  sat there, so the line follows the band. The designer rules on where both centre.
 - **Talk · the sign-in door's chrome.** 03.12P draws the Shell's room sign-in under an xmark circle with no title and a
   white *Use email instead*; the built door is the Shell's own, as Roadmap's Fork opens it: *Close*, the title *Sign in*
   and the email door in the Shell's brand. Talk's reason over it is as drawn. Redraw 03.12P on the Shell's door, or rule
@@ -1653,35 +1679,26 @@ words centred beneath in balanced lines.
   Label's icon alone whatever its style, so the iPhone sets `stop.fill` and the time side by side in the Button.
   Bring the NOTE to the build.
 - **Talk · the band at accessibility sizes.** 03.28P–03.31P are titled Largest text and set sizes no Dynamic Type size
-  has, with 14 pt above and below the band's words where `RoomTransient` keeps 4 pt at every size. Redraw the four
+  has, with 14 pt above and below the band's words where `RoomTransient` keeps 4 pt at every size. 03.30P's band stands
+  1 pt from the bar, by a cap that is gone ([Talk — iOS Journal](ios/journal-talk.md), Largest text). Redraw the four
   boards at a named size from a capture.
 - **iOS band · the dismiss mark.** The band component draws the xmark 7 pt wide on a 1.8 pt stroke; `RoomTransient`
   draws the symbol at the band's type size in regular weight. Redraw from a capture, or set the symbol's size in the
   component.
 - **iOS · one apostrophe.** The boards set the typographic apostrophe; the string catalogue holds it in 98 strings and
   the typewriter one in 26. Rule one form in the [communication guide](communication.md) and bring the catalogue to it.
-- **iOS band · past its cap at the largest text.** A three-line band over its control passes `BoundedBand`'s 180 pt at
-  AX3 and stands 1 pt from the bar (03.30P); tracked on the dogfood node `ios-bounded-band-overflows-at-largest-text`
-  with the owner's question.
+- **iOS band · a young journal's page can stay behind it.** On iOS 27, at accessibility sizes, a journal of two short
+  earlier pages can keep its last line behind Talk's band until the page is scrolled: the lazy stack of earlier pages
+  reckons its height anew as the band comes, and the canvas no longer follows. Journals of twelve pages and of a year
+  held their place. Mend it at the stack's height.
 - **Echoes · the voice-note label is the page's.** An echoed passage reads *from your voice note* by its page's
   `source` (`journal.echoes.spoken` on the web, `JournalEchoMatch.provenance` on iOS), and a page that holds spoken
   words stays `spoken` under typing and when a signed-out page is joined into it (Journal Talk §5.3), so typed
   words on such a page carry the label. Owner ruling (2026-11-29): the label stays at the page's level and is reworded so it is true of a
   page that holds a voice note, on the iPhone and the web. The words are a designer's to draft and the owner's to
   approve; the work is tracked on the dogfood node `echoes-voice-note-label-is-per-page`.
-- **iOS journal without mood and energy (owner, 2026-11-08).** The iOS room draws no scale rows, no
-  invitation and no ratings on earlier pages; the stored values and sync keep them, and the web still draws
-  all three.
-
-- **Mood and energy entry.** [Input alternatives](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=204-1159)
-  compare quiet rails, a folded picker and a number ribbon. The folded picker is the recommendation,
-  pending entry-frequency and focus/caret checks. Preserve independent optional integers 0–10,
-  null versus zero, Clear, keyboard-up suppression and 44px targets.
-
 - **F22 · Landing accent.** `marketing/landingHead.js` still uses `#C29A4E`; the live day
   accent is `#986B1E`. Align the crawlable shell and verify CTA contrast.
-- **F28 · Echo layout drawings.** Above the margin breakpoint, the echo form is margin-only.
-  Boards showing an in-page desktop form must state a width where that form can appear.
 - **Echo drawings · included passages.** [Caption 33:426](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=33-426)
   still describes a cut passage, withheld words and a free path. `brand-foundations.md` ("Numbers and
   money") requires complete existing passages for everyone, with no new AI cost to read them or subscription paywall.
@@ -1694,10 +1711,6 @@ words centred beneath in balanced lines.
   `ios/ios-redesign.md` §2: the canvas, source pages and the echo sheet. Its lamp is
   `#90651C` (4.82:1 on `#F7F7F5`); the web's day lamp `#986B1E` (`palettes.css`) measures 4.39:1 on
   the same paper, under the 4.5:1 text floor. Move the web and the Figma Day collection to `#90651C`.
-- **The one fact over the scales.** The first-run privacy line is *Only you. No prompts, no fields,
-  nothing to fill in — write a line or a page.* (engine A.3); where the web draws it under the mood and
-  energy scales, *no fields* reads against two fields. Copy owner: reword it (*nothing you have to fill
-  in*) or keep it.
 - **Talk refused sheet · night tertiary.** The approved `Talk sheet · refused`
   ([296:839](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=296-839)) sets the kept line, the take's
   length and *Recording discarded · Undo* in `text/tertiary`, at night `#737476` on the `#161921` card: 3.76:1, under
@@ -1710,23 +1723,14 @@ words centred beneath in balanced lines.
   not yet confirmed.* (`journal.talk.refused.held`). Update the board's line to the web's.
 - **F34 · Type roles.** Reconcile the journal's unassigned first-run, talk, verdict, nudge,
   week-count and narrow scale styles with the named type ramp.
-- **F36 · Phone tools.** Check the fixed `.journal-tools` rail against the writing measure at
-  narrow widths; reserve space or move the rail so it cannot cover text. Journal · Web 03W.31, 03W.37 and 03W.25 (a
-  1280 window at 200 % zoom) draw the rail over the end of today's lines and the scale strip as it stands; during a
-  take the rail holds Stop alone and covers little.
-- **1j · Today's glyphs.** Web `DayMarker` draws no glyphs for today. Decide whether today draws
-  glyphs, a breathing mood pip, on any surface. The motion budget is at most one infinite loop, not a
-  requirement to add one.
-- **4x · Echo quote relocation.** Check first-load marks against current passage text before
-  rendering; later-read relocation alone does not establish correct initial highlights.
-- **4z / 5c · Echo arrival motion.** Reconcile journal's gradual luminance arrival with the shared
-  feedback/ceremony categories and reduced-motion contract. `global.css` clamps transitions to
-  `0s`; journal currently overrides that clamp for its 1200ms arrival ramp.
-- **5a · Held-panel copy.** Review the pin promise and foot line together: the text must explain
-  which page is held and the effect of unpinning without promising that it will stay pinned.
-- **5f · Echo tie tracking.** Evaluate the rule's tracking during compositor scrolling, not only
-  at rest. A rule outside `.journal-scroll` can lag its day row; decide whether to anchor it to
-  the row before relying on a “glued to content” description.
+- **4z / 5c · Echo arrival motion.** An arriving echo draws itself in over 1200 ms of opacity (`--je-kindle-in`), with
+  reduced motion too: a length no shared feedback or ceremony category names.
+- **The page against its boards (J.1–J.6, `601:1398`).** The web follows them but for what they leave open or draw too
+  tight. Up to 712 px the words end 54 px before the column's edge, not 40, so the round buttons never stand over them,
+  and the count on the date line ends with the words. A passage that is copied or spoken says so on its last line at rest,
+  and gives one line of its words for it. A page with several echoes gives all of them whole under it on a narrow window,
+  where J.6 draws one. In an open note's run of dates a day of another year carries its year. Useful, once pressed, takes
+  the lamp's ink and a line under it.
 - **5g · Trail destination.** Check a trail hop before any manual scroll. The destination date
   must clear the fixed trail and remain reachable after layout changes; `openingRef` must not
   repeatedly restore it underneath the bar.
@@ -2025,6 +2029,18 @@ It and the product differ in these places.
 
 ### Native and web differences
 
+- **A finished workout against the last one.** Under *Against last {routine}* the web points every arrow from last time,
+  and names the plan only where a movement fell short of it (*planned 3 × 12 · 140 — did 3 × 10 · 140*). Android's
+  finish screen still points the arrow from the plan under the same heading (`Finish.comparison`): follow the web. The
+  iPhone's receipt has no heading and no arrow, and names *Planned* or *Last time*.
+- **The log's totals under a Movement filter.** The web counts the rows the filter leaves. The shared history document's
+  `summary` (`training-reads.json`) counts each of those workouts whole, on every client and in a shared log's answer, so a
+  shared log filtered to a movement shows no count until its last page is read.
+- **The workout's rack over a long ledger.** The boards draw a ledger that fits. Once the sets outgrow the page the rack
+  stays put, pinned on a phone and 16px over the tab rail on a desk, and the page scrolls the least that shows the newest
+  logged row and the one after it clear of it, the logged one where only one fits: as a movement opens, as a set lands and
+  as the keyboard reaches a row. It does not move while a set is corrected, or, for a set from elsewhere, while a load or
+  reps are typed. The scroll is never animated.
 - **One sign-in question for every room due.** 12n and WD9's note ask one question naming every room due (*… 1 workout,
   2 routines, 3 weigh-ins and 4 journal pages …*); the web asks each due product in turn, gym's and the journal's in the
   shell's words and roadmap's in flow 50's, or in Roadmap Coach 10.4's where its work holds conversations.
@@ -2216,6 +2232,14 @@ store retries and the Close account dialog's store notices are drawn at 🚀 fro
   pages give a control on a phone. With scripts off all four header buttons show at once (Sign in, Start your tree, My
   account, My trees), because only a script stamps `data-auth`. Fix them in the template, or as each page moves to
   the Instrument look.
+- **The mark on the land.** The caption under board F.1 (`545:2712`) turns the mark's sails while the pointer is on the land
+  and once on a phone. The Logo rule in Brand foundations forbids animating the sails on their own, so the front page draws
+  the mark still. Let the sails turn there and write the exception, or drop the caption.
+- **Journal's field, site and store.** On the front page's land Journal's field is the lamp's gold; the App Store header F4
+  keeps it plum. Recolour F4, or keep the two apart on purpose.
+- **C · Front page boards draw the earlier first screen.** The section `272:2508` and READ ME `274:2508` show the AI line and
+  three tools with a line and a link each under the heading. The land (`542:2508`) replaced them; the sections below are
+  unchanged. Redraw the boards' first screens and the READ ME's *Order*, *What the first screen holds* and *One ground*.
 - **C · Pricing board words.** Under With Windmill’s AI the pricing page names Coach in Roadmap beside Coach in Gym,
   its signed-out row reads *Signed out, in a phone app or in Roadmap on the web*, and a used amount pauses the AI until
   it resets or, signed out, until you sign in (`web/public/pricing.html`). Compare the Marketing file's C · Pricing

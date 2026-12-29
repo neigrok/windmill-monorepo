@@ -29,7 +29,7 @@ impl ProposeRoutine {
     pub fn change(input: CallInput<'_>) -> Result<ProposeRoutine, CoachRefusal> {
         let name = input.name()?;
         let summary = input.summary()?;
-        let ask = RoutineAsk::revise(name, input.lines()?);
+        let ask = RoutineAsk::revise(name, input.lines()?, input.removes()?);
 
         ProposeRoutine::new(input, summary, ask.map_err(|_| CoachRefusal::Refused)?)
     }
@@ -93,7 +93,7 @@ impl ProposeRoutine {
         let numbered: Named<Routine> = Named::Alive(routine.clone().with_revision(revision));
         let proposed = self.asked.run(&held, &numbered, &gym.movements()?, gym.now())?;
         let answer = CoachAnswer::new(told(&proposed));
-        Ok(answer.with_write(
+        Ok(answer.with_made(
             CreatedKind::RoutineProposal,
             id.as_str(),
             ProposeRoutine::draft(&proposed),

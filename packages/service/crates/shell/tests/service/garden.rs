@@ -16,14 +16,14 @@ use service_mcp::tools::{
 };
 use service_process::environment::Variables;
 use service_shell::clock::WallClock;
-use service_shell::failure::Failure;
 use service_shell::host::{Host, HostCredentials};
 use service_shell::internal::doors::InternalDoor;
 use service_shell::product::Product;
 use service_shell::public::app_admission::AppAdmission;
-use service_shell::public::rest::RestRoute;
 use service_shell::running::{Running, Worker};
 use service_shell::settings::Settings;
+use service_web::failure::Failure;
+use service_web::rest::RestRoute;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::postgres::MIGRATOR;
 use tokio::sync::watch;
@@ -131,7 +131,7 @@ async fn beds(
         None => "anyone".into_response(),
     });
 
-    RestRoute::new(garden(), "beds").answer(began, told)
+    RestRoute::new(garden().service(), "beds").answer(began, told)
 }
 
 async fn started(variables: &Variables, watered: watch::Sender<usize>) -> Running {

@@ -257,7 +257,7 @@ function TheLog({ log, signedIn, anonymous, hash, sessionId, fixSetId, pagePosit
         onPick={(id) => { close(false); if (id === BODYWEIGHT_ONLY) moveFilter({ only: BODYWEIGHT_ONLY }, 'bodyweight'); else moveFilter({ exercise: id }, 'movement'); }} />} />,
   };
 
-  const summary = history.data?.summary ? withoutRows(history.data.summary, (history.data.sessions ?? []).filter((session) => hiddenSessions.has(session.id))) : null;
+  const summary = history.data?.summary ? withoutRows(history.data.summary, (history.data.sessions ?? []).filter((session) => hiddenSessions.has(session.id)), filters.exercise) : null;
   const ready = history.phase === 'ready';
   const opening = !ready && !history.data && !firstPull;
   // The empty stance is the account's, read from the store: a delete's window decides which rows are drawn, never this.

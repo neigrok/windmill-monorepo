@@ -5,11 +5,11 @@ import SyncAPI
 import SyncCore
 import Testing
 
-// K-3, undo.json: each scene played on the kit's harness over the model server with roadmap's rules, its acts and a note's
+// K-3, undo.json and folders-undo.json: each scene played on the kit's harness over the model server with roadmap's rules, its acts and a note's
 // draft saves, then their Undo and Redo, outcome for outcome as the corpus README's Undo section states them. A proposal is
 // minted as a turn mints one, and an applied one undone as a surface undoes it.
 struct UndoTests {
-  @Test(arguments: try Contract.vectors("roadmap/domain/undo.json"))
+  @Test(arguments: try ["undo", "folders-undo"].flatMap { try Contract.vectors("roadmap/domain/\($0).json") })
   func scene(_ vector: Vector) throws {
     var scene = UndoScene(signedOut: vector.input["signedOut"] == true)
     let outcomes = try scene.play(try vector.input.member("steps").asArray())
@@ -217,7 +217,7 @@ struct UndoScene {
 
   // What a scene reads back, each minted id named by the first role holding it, any other minted id `<new>`.
   func named(_ value: JSON) -> JSON {
-    let minted = /t_[0-9a-f]{16}|[0-9a-z]{16}/
+    let minted = /[tf]_[0-9a-f]{16}|[0-9a-z]{16}/
     var known: [(id: String, path: String)] = []
     func walk(_ found: JSON, _ path: String) {
       switch found {

@@ -134,6 +134,8 @@ impl AnswerReading {
             | GymAbility::CreateRoutine
             | GymAbility::CreateExercise
             | GymAbility::SaveNote
+            | GymAbility::EditNote
+            | GymAbility::DeleteNote
             | GymAbility::ProposeRoutineChange
             | GymAbility::ProposeRoutineRemoval
             | GymAbility::ProposeWorkoutChange => {

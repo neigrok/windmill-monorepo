@@ -47,11 +47,6 @@ export const journalApi = {
     await sent(await call(`/echoes/${triggerDay}/${matchDay}/dismiss`, { method: 'POST' }));
   },
 
-  // "Not useful" for the whole page — one request for the set, never one per match.
-  async dismissEchoPage(triggerDay) {
-    await sent(await call(`/echoes/${triggerDay}/dismiss`, { method: 'POST' }));
-  },
-
   // "Useful" — idempotent; the read hands it back per match, so the answer follows the account.
   async echoUseful(triggerDay, matchDay) {
     await sent(await call(`/echoes/${triggerDay}/${matchDay}/useful`, { method: 'POST' }));

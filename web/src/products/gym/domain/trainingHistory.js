@@ -280,6 +280,16 @@ export class TrainingHistory {
       progress.asOf, progress.isComplete);
   }
 
+  // What the log's rows add up to in a scope, every page of it: under a movement, that movement's sets alone. The shared
+  // history document's `summary` counts each workout whole.
+  /** @param {HistoryQuery} query @returns {Document} */
+  rowTotals(query = {}) {
+    const scoped = this.scopedSessions(query);
+    const shown = scoped.flatMap((session) => this.log.setsFor(session.id))
+      .filter((set) => !query.exercise || set.exerciseId.record === query.exercise);
+    return { sessions: scoped.length, ...totals(shown, this.catalogue) };
+  }
+
   /** @param {HistoryQuery} query */
   history(query = {}) {
     const scoped = this.scopedSessions(query);
@@ -377,6 +387,22 @@ export class TrainingHistory {
       return { id: value.id.record, name: value.name, position: value.position, entries: value.entries.map((entry, index) => ({ position: index + 1, ...entry.json })),
         ...(value.revision === null ? {} : { revision: value.revision }), ...(trained ? { lastTrainedAt: trained.startedAt.ms } : {}), ...(pending ? { pendingProposal: pending } : {}) };
     }).sort((a, b) => (b.lastTrainedAt ?? -1) - (a.lastTrainedAt ?? -1) || a.position - b.position || compareText(String(a.id), String(b.id)));
+  }
+
+  // The one thing to train next: the workout running; else, of the routines trained, the one trained longest ago; else,
+  // with none trained, the first listed. Of two trained at one instant the first listed goes first, and a routine with no
+  // movement is not listed. The log says which was trained longest ago once it is all here: `unread` before the first pull.
+  /** @returns {{kind: 'unread' | 'none'} | {kind: 'running', name: string | null} | {kind: 'routine', id: string, name: string, lastTrainedAt: number | null}} */
+  nextUp() {
+    const running = this.log.open;
+    if (running !== null) return { kind: 'running', name: running.name };
+    if (!this.log.firstPullComplete) return { kind: 'unread' };
+
+    const listed = this.routines();
+    const trained = listed.filter((routine) => routine.lastTrainedAt !== undefined);
+    const next = trained.length ? trained.reduce((oldest, routine) => (routine.lastTrainedAt < oldest.lastTrainedAt ? routine : oldest)) : listed[0];
+    if (next === undefined) return { kind: 'none' };
+    return { kind: 'routine', id: next.id, name: next.name, lastTrainedAt: next.lastTrainedAt ?? null };
   }
 
   /** @param {string} id @returns {Document | null} */

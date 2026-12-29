@@ -22,10 +22,12 @@ pub enum Tool {
     CreateRoutine,
     CreateExercise,
     SaveNote,
+    EditNote,
     ShareSession,
     ProposeRoutineChange,
     ProposeRoutineRemoval,
     RevokeShare,
+    DeleteNote,
     StartSession,
     LogSet,
     LogSets,
@@ -39,7 +41,7 @@ impl Tool {
     pub const PREFIX: &str = "gym_";
 
     // In the order tools/list lists them.
-    pub fn all() -> [Tool; 24] {
+    pub fn all() -> [Tool; 26] {
         [
             Tool::ListRoutines,
             Tool::ListExercises,
@@ -54,10 +56,12 @@ impl Tool {
             Tool::CreateRoutine,
             Tool::CreateExercise,
             Tool::SaveNote,
+            Tool::EditNote,
             Tool::ShareSession,
             Tool::ProposeRoutineChange,
             Tool::ProposeRoutineRemoval,
             Tool::RevokeShare,
+            Tool::DeleteNote,
             Tool::StartSession,
             Tool::LogSet,
             Tool::LogSets,
@@ -83,10 +87,12 @@ impl Tool {
             Tool::CreateRoutine => "create_routine",
             Tool::CreateExercise => "create_exercise",
             Tool::SaveNote => "save_note",
+            Tool::EditNote => "edit_note",
             Tool::ShareSession => "share_session",
             Tool::ProposeRoutineChange => "propose_routine_change",
             Tool::ProposeRoutineRemoval => "propose_routine_removal",
             Tool::RevokeShare => "revoke_share",
+            Tool::DeleteNote => "delete_note",
             Tool::StartSession => "start_session",
             Tool::LogSet => "log_set",
             Tool::LogSets => "log_sets",
@@ -397,10 +403,12 @@ mod tests {
              gym_create_routine,gym:write,false\n\
              gym_create_exercise,gym:write,false\n\
              gym_save_note,gym:write,false\n\
+             gym_edit_note,gym:write,false\n\
              gym_share_session,gym:write,false\n\
              gym_propose_routine_change,gym:write,false\n\
              gym_propose_routine_removal,gym:delete,false\n\
              gym_revoke_share,gym:delete,true\n\
+             gym_delete_note,gym:delete,true\n\
              gym_start_session,gym:write,false\n\
              gym_log_set,gym:write,false\n\
              gym_log_sets,gym:write,false\n\

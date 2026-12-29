@@ -320,7 +320,7 @@ fn an_upgrade_of_an_erased_account_is_refused_and_keeps_no_socket() {
             "open",
             "find_account_state",
             "close",
-            "INFO an upgrade is refused: its account is closed state=erased",
+            "INFO an upgrade is refused: its account is erased",
             "open",
             "find_epoch",
             "close"

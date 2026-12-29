@@ -33,18 +33,20 @@ class CIGitHubTests(unittest.TestCase):
     def test_a_red_run_names_its_red_jobs_on_each_pull_request_of_its_commit(self):
         github, fake = self.github({
             "repos/owner/repo/actions/runs/7/jobs?per_page=100": {"jobs": [
-                {"name": "packages-and-builds", "conclusion": "success"},
-                {"name": "App tests / gym-journal", "conclusion": "failure"},
-                {"name": "App tests / roadmap-shell", "conclusion": "cancelled"},
-                {"name": "report", "conclusion": None},
+                {"name": "packages-and-builds", "conclusion": "success", "steps": [{"name": "Build"}]},
+                {"name": "App tests / gym-journal", "conclusion": "failure", "steps": [{"name": "Run the UI tests"}]},
+                {"name": "App tests / roadmap-shell", "conclusion": "cancelled", "steps": [{"name": "Run the UI tests"}]},
+                {"name": "App tests / nightly", "conclusion": "cancelled", "steps": []},
+                {"name": "report", "conclusion": None, "steps": []},
             ]},
             "repos/owner/repo/commits/abc123456789/pulls": [{"number": 41}, {"number": 42}],
         })
         jobs = ci_github.red_jobs(github, "7")
-        self.assertEqual(["App tests / gym-journal", "App tests / roadmap-shell"], jobs)
+        self.assertEqual(["App tests / gym-journal", "App tests / roadmap-shell", "App tests / nightly (never got a machine)"], jobs)
         body = ci_github.report_body("iOS CI", "main", "abc123456789", "https://example/7", jobs, "Fix it.")
         self.assertEqual("iOS CI is red on `main` at abc123456: https://example/7\n\n"
-                         "Failing: App tests / gym-journal; App tests / roadmap-shell\n\nFix it.", body)
+                         "Failing: App tests / gym-journal; App tests / roadmap-shell; App tests / nightly (never got a machine)\n\n"
+                         "Fix it.", body)
         self.assertEqual([41, 42], ci_github.report_on_pulls(github, "abc123456789", body))
         self.assertEqual([["pr", "comment", "41", "--repo", self.repository, "--body", body],
                           ["pr", "comment", "42", "--repo", self.repository, "--body", body]], fake.writes)

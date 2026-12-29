@@ -286,6 +286,15 @@ public enum ProposalRules {
     for entry in proposed { validated.append(try entry.validated(at: "entries")) }
     return RoutineChange.lines(from: base, to: validated)
   }
+
+  // A document reads a line it lacks as one taken out, so a call that forgot a line would propose to lose it. The call names
+  // what it takes out, and its document takes out those movements and no other.
+  static let removes = "proposal.removes"
+
+  static func checkRemoves(_ removes: [ID<Exercise>], of changes: [RoutineChange]) throws(Violation) {
+    let removed = changes.filter { $0.kind == "removed" }.map(\.exerciseId)
+    guard Set(removes) == Set(removed) else { throw Violation(rule: Self.removes, path: "removes", reason: .custom("differ")) }
+  }
 }
 
 public struct ProposeRoutine: Action {

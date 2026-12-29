@@ -10,7 +10,6 @@ use sync_server::errors::{OpenError, StoreFault};
 pub enum CommitFailure {
     // A row it saves has moved since it was loaded, so the action loads and decides again.
     Moved(OptimisticLockingError),
-    Fenced,
     Erased,
     Store(StoreFault),
 }
@@ -18,7 +17,6 @@ pub enum CommitFailure {
 impl From<OpenError> for CommitFailure {
     fn from(error: OpenError) -> CommitFailure {
         match error {
-            OpenError::Fenced => CommitFailure::Fenced,
             OpenError::Erased => CommitFailure::Erased,
             OpenError::Store(fault) => CommitFailure::Store(fault),
         }
@@ -44,8 +42,6 @@ impl From<StoreFault> for CommitFailure {
 #[derive(Debug, PartialEq)]
 pub enum ActionFailure {
     Store(StoreFault),
-    // The platform is linking the account away. It holds nothing, and takes no write until that is done.
-    Fenced,
     Contended { attempts: usize },
 }
 
@@ -54,7 +50,7 @@ impl ActionFailure {
     pub fn is_transient(&self) -> bool {
         match self {
             ActionFailure::Store(fault) => matches!(fault, StoreFault::Transient(_)),
-            ActionFailure::Fenced | ActionFailure::Contended { .. } => true,
+            ActionFailure::Contended { .. } => true,
         }
     }
 }
@@ -63,7 +59,6 @@ impl fmt::Display for ActionFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ActionFailure::Store(fault) => write!(formatter, "{fault}"),
-            ActionFailure::Fenced => formatter.write_str("the account takes no write now"),
             ActionFailure::Contended { attempts } => write!(
                 formatter,
                 "another write moved a row under each of {attempts} attempts"

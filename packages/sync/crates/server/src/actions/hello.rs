@@ -42,11 +42,8 @@ impl<'a, S: Store, C: Credentials> Hello<'a, S, C> {
         let state = snapshot.find_account_state(account).await?;
         match state {
             AccountState::Open => {}
-            AccountState::Fenced | AccountState::Erased => {
-                tracing::info!(
-                    state = state.name(),
-                    "a hello is refused: its account is closed"
-                );
+            AccountState::Erased => {
+                tracing::info!("a hello is refused: its account is erased");
                 return Ok(Answer::refused(
                     ErrorCode::Unauthenticated,
                     &epoch,

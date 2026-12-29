@@ -20,6 +20,8 @@ export class RoomProgress {
   constructor(collaborators) {
     this.update(collaborators);
     this.snapshot = NO_PROGRESS;
+    // The person's own marks the device's copy is still writing, oldest first: the room shows each at once.
+    this.writing = new Set();
   }
 
   update(collaborators) { this.collaborators = collaborators; }
@@ -70,10 +72,23 @@ export class RoomProgress {
     if (ids.some((id) => !takesMark(tree, id))) return false;
     const next = advanceProgress(this.snapshot, ids, target, at);
     const { demo, sessionRef } = this.collaborators;
-    if (!demo && sessionRef.current?.markProgress(wire, target) === false) return false;
+    const written = demo ? null : sessionRef.current?.markProgress(wire, target);
+    if (written === false) return false;
+    this.hold({ ids, target, at }, written);
     this.commit(next);
     this.witness(next, { ids, target });
     return next;
+  }
+
+  // Two quick marks land one after the other, and the copy drawn between them holds only the first: a mark is laid over
+  // what the copy says until its own write has settled, so nothing the person did comes back for a moment.
+  hold(mark, written) {
+    this.writing.add(mark);
+    Promise.resolve(written).then(() => this.writing.delete(mark));
+  }
+
+  withMarksBeingWritten({ completed, completedAt }) {
+    return [...this.writing].reduce((progress, { ids, target, at }) => advanceProgress(progress, ids, target, at), { completed: new Set(completed), completedAt });
   }
 
   announceChanges(changes) {
@@ -163,6 +178,7 @@ export class RoomProgress {
   }
 
   adoptLoaded(overlay) {
+    this.writing.clear();
     const next = { completed: new Set(overlay.completed), completedAt: overlay.completedAt };
     this.commit(next);
     return next;
@@ -174,7 +190,7 @@ export class RoomProgress {
   adoptRemote(overlay, quiet = null) {
     const tree = this.collaborators.treeRef.current;
     if (!this.ownMarks || !tree) return null;
-    const next = { completed: new Set(overlay.completed), completedAt: overlay.completedAt };
+    const next = this.withMarksBeingWritten(overlay);
     const changes = progressChanges(tree, this.snapshot, next);
     const said = quiet === null ? changes : progressChanges(tree, advanceProgress(this.snapshot, [quiet.nodeId], quiet.status === 'complete' ? 'complete' : 'none', Date.now()), next);
     this.commit(next);

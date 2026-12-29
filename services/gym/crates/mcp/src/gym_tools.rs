@@ -12,7 +12,9 @@ use crate::account_gym::AccountGym;
 use crate::catalogue::{Contract, Grant, Tool};
 use crate::tools::create_exercise::CreateExercise;
 use crate::tools::create_routine::CreateRoutine;
+use crate::tools::delete_note::DeleteNote;
 use crate::tools::discard_session::DiscardSession;
+use crate::tools::edit_note::EditNote;
 use crate::tools::finish_session::FinishSession;
 use crate::tools::get_last_times::GetLastTimes;
 use crate::tools::get_session::GetSession;
@@ -98,10 +100,12 @@ impl<R: Reads, W: Writes> Tools for GymTools<R, W> {
             Tool::CreateRoutine => gym.call::<CreateRoutine>(arguments).await,
             Tool::CreateExercise => gym.call::<CreateExercise>(arguments).await,
             Tool::SaveNote => gym.call::<SaveNote>(arguments).await,
+            Tool::EditNote => gym.call::<EditNote>(arguments).await,
             Tool::ShareSession => gym.call::<ShareSession>(arguments).await,
             Tool::ProposeRoutineChange => gym.call::<ProposeRoutineChange>(arguments).await,
             Tool::ProposeRoutineRemoval => gym.call::<ProposeRoutineRemoval>(arguments).await,
             Tool::RevokeShare => gym.call::<RevokeShare>(arguments).await,
+            Tool::DeleteNote => gym.call::<DeleteNote>(arguments).await,
             Tool::StartSession => gym.call::<StartSession>(arguments).await,
             Tool::LogSet => gym.call::<LogSet>(arguments).await,
             Tool::LogSets => gym.call::<LogSets>(arguments).await,

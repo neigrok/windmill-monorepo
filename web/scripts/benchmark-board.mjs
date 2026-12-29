@@ -275,7 +275,7 @@ async function measureOne({ browser, site, fixture, viewport, rate }) {
 
   let completeCard = null;
   if (viewport.phone) {
-    await page.locator('.st-board-phone-pane.is-shown .st-board-swipe-complete').first().focus();
+    await page.locator('.st-board-phone-pane.is-shown .st-board-ring').first().focus();
     completeCard = await inputToPaint(page, () => page.keyboard.press('Enter'), 'click');
   } else {
     await upNext.focus();

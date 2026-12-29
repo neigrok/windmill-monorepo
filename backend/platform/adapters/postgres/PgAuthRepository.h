@@ -1,7 +1,6 @@
 #pragma once
 
 #include "platform/adapters/postgres/PgPool.h"
-#include "platform/adapters/postgres/PgAccountFootprint.h"
 #include "platform/adapters/postgres/PgMcpKeyRepository.h"
 #include "platform/adapters/postgres/PgOAuthRepository.h"
 #include "platform/adapters/postgres/ServiceOwing.h"
@@ -30,8 +29,7 @@ public:
   // out, so every close revokes both. Neither stores another for the account once its close commits: a code, token or
   // key insert reads the account open under a lock its close's lock excludes.
   // Every credential ends by `owing`, the one `oauth` and `keys` end theirs by; left out, by OwingNothing.
-  explicit PgAuthRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<PgAccountFootprint> footprint = nullptr,
-                            std::function<void()> erased = {},
+  explicit PgAuthRepository(std::shared_ptr<PgPool> pool, std::function<void()> erased = {},
                             std::shared_ptr<PgOAuthRepository> oauth = nullptr,
                             std::shared_ptr<PgMcpKeyRepository> keys = nullptr,
                             std::shared_ptr<ServiceOwing> owing = nullptr);
@@ -60,15 +58,12 @@ public:
       const std::string& sessionDigest, UnixMs expiresAt, const std::string& userAgent, UnixMs now) override;
   std::vector<SignInMethod> signInMethods(const UserId& userId) override;
   bool unbindIdentity(Provider provider, const UserId& userId) override;
-  TakeOverOutcome takeOverIdentity(const ProviderIdentity& identity, const UserId& from, const UserId& to,
-                                   UnixMs now) override;
   void insertAppleTicket(const std::string& digest, const StoredAppleTicket& ticket) override;
   std::optional<StoredAppleTicket> findAppleTicket(const std::string& digest, UnixMs now) override;
   void spendAppleTicketsOnDoor(const std::string& subject, UnixMs now) override;
   AppleTicketResult redeemAppleTicket(const std::string& digest, UnixMs now,
       const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,
       UnixMs expiresAt, const std::string& userAgent, const std::string& codeLinkDigest = "") override;
-  FoldOutcome foldAccount(const UserId& from, const UserId& to, const std::string& linkDigest, UnixMs now) override;
 
   void insertLink(const std::string& digest, const std::string& codeDigest, const Email& email,
                   UnixMs createdAt, UnixMs expiresAt, const std::string& forkSource) override;
@@ -98,24 +93,16 @@ public:
 private:
   // The session not revoked that `condition` holds for, with `value` as its $1.
   std::optional<StoredSession> sessionWhere(const std::string& condition, const std::string& value);
-  // Every credential of the account, ended in `txn` with the account's row locked: the one list both closes, a link and
-  // an Apple takeover take, so none can leave a credential another revokes.
+  // Every credential of the account, ended in `txn` with the account's row locked: the one list both closes take,
+  // so neither can leave a credential the other revokes.
   RevokedCredentials revokeCredentials(pqxx::work& txn, const UserId& userId);
   // The sessions `selected` holds, ended in `txn` as `owing` answers.
   void endSessions(pqxx::work& txn, const pqxx::result& selected);
-  // Both accounts of a fold or a takeover locked in `txn`: the first found gone, nullopt where both stand.
-  std::optional<UserId> lockFold(pqxx::work& txn, const UserId& from, const UserId& to);
-  // `drop`, the transaction of a door that drops the account `dropped` at `now`, run between the two halves of its
-  // fence's release: owed under this link's order before `drop` asks the fence, and owed again due at once by every end
-  // of `drop` but Folded, a throw included, once its transaction has ended.
-  template <typename Outcome, typename Drop>
-  Outcome fenced(const UserId& dropped, UnixMs now, const Drop& drop);
   // The account `userId` names ended as `owing` answers, in one transaction under its row's lock, once its close is final
   // at `now`: erased, or its erasure owed and nothing erased.
   AccountEnd endFinalClose(const UserId& userId, UnixMs now, ServiceOwing& owing);
 
   std::shared_ptr<PgPool> pool_;
-  std::shared_ptr<PgAccountFootprint> footprint_;
   std::function<void()> erased_;
   std::shared_ptr<ServiceOwing> owing_;
   std::shared_ptr<PgOAuthRepository> oauth_;

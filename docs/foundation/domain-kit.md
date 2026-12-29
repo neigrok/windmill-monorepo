@@ -940,7 +940,7 @@ public struct Plan: Sendable {
                                            from base: E? = nil, guarded: Bool = false)
   public mutating func revive<E: Writable>(_ value: Valid<E>, fields: [String],
                                            from base: E? = nil, guarded: Bool = false)
-  public mutating func remove<E: Removable>(_ id: ID<E>)
+  public mutating func remove<E: Removable>(_ id: ID<E>, held: Bool = E.heldRemoval)
   public mutating func move<E: Ordered>(_ id: ID<E>, below anchor: ID<E>?)
   public mutating func guardRead<E: Entity>(_ id: ID<E>, fields: [String])
   public mutating func device(_ key: String, _ value: JSON?, reversible: Bool = false)
@@ -962,7 +962,9 @@ public struct Plan: Sendable {
 - `guarded` guards every lattice field the update or revival names; `guardRead` guards registers the decision
   read without writing, as a device-minted Coach proposal guards its routine's `name` and `entries`
   (engine A.2). Text fields are never guarded (engine §7.1 step 6).
-- A plan is **held** iff it removes a type whose `heldRemoval` is true. Holds cover removals only; a
+- A removal is held as its type's `heldRemoval` says, unless its caller removes at once with `held: false`: that one
+  has no Undo window and may stand beside other writes, as a Coach executor's stands beside the call's record (§9.3).
+- A plan is **held** iff one of its removals is. Holds cover removals only; a
   held plan MAY also write device rows, which the engine writes at commit and never holds (engine §7.1
   step 10).
 - An action builds a plan from the value it loaded and names only the fields its caller set, never
@@ -1022,7 +1024,7 @@ Translation throws `PlanError`, a programming fault that fails the run and any t
 when:
 1. an operation's type lives in a scope other than the action's;
 2. two writing operations name one record; read guards may name that same record;
-3. a held plan contains any operation other than removals of held types and device writes, or runs a
+3. a held plan contains any operation other than held removals and device writes, or runs a
    command;
 4. `create` names an `Ordered` type (use `insert`), or `create(_:fields:)` a minted or derived type;
 5. a prediction's type is not in the command's registry `predicts`, or does not live in the scope the
@@ -1186,7 +1188,8 @@ public. A composer reads `decision`, whose `refuse` holds every refusal, a throw
 ability's writes (gym Coach §4.3 step 2): on `write` it adds the unguarded message update to the inner
 plan, on `refuse` it writes that update alone. A plan the engine refuses at commit records nothing, so
 an executor that can hear of such a refusal in decide does: `cap` by the growth rule (§7.3), as
-`save_note` does at the 10-note cap. It saves a note of its own with `SaveDraft(creating:)` and
+`save_note` does at the 10-note cap. An executor that deletes removes at once (§8.1): a held removal stands beside no
+other write, and the call's record is one. It saves a note of its own with `SaveDraft(creating:)` and
 returns a result of its own, never `Saved` (§10.1). Acts that must read each other's writes compose
 into one act through `runComposed` (§9.7).
 
@@ -2295,16 +2298,14 @@ the room itself does it, over the notices its caller must give (`JournalRoom(rea
 retirement is monotone; a later device writing `pending` cannot re-offer it. This state follows the
 user through sign-in and reinstall, and does not make an account hold a journal page.
 
-- Mood and energy are visible on first open, unasked; the invitation after keeping a page does
-  not control the scales' visibility.
 - First input retires `placeholder`, a press of Talk that begins a take among it on the iPhone; deleting that input
   does not bring the placeholder back.
 - The first save of words retires `privacyLine` and `firstPage` in the same plan as the page: one atomic intent, so a
   refusal cannot admit only the retirement. The UI marks the first kept page only after that local transaction succeeds.
   The privacy fact is "Only you. No prompts, no fields, nothing to fill in — write a line or a page.", which the web
   alone draws.
-- The mood and energy invitation is due after the first page is kept, while `scales` is pending.
-  An answer or **Not now** retires `scales`; neither scale is required to keep a page.
+- No client asks for mood or energy. `scales` stays in the state for what older builds retired, and a save that writes an
+  answer retires it still.
 
 The once-per-install ink-note flag is app device settings, outside the replicated journal state.
 It survives sign-in. Automatic ink requires both that flag and established absence of pages; an
@@ -2313,9 +2314,8 @@ first keystroke, and nothing reopens it. Arrow frames, fonts, accessibility fall
 state belong to the UI.
 
 A save status names its real durability. Signed out, kept content is saved on this phone and the
-quiet Keep invitation opens the shell's sign-in door. The web shows it only after the scale invitation is
-answered or dismissed, one invitation at a time; the iPhone asks no scales question, so it shows Keep once the
-first page is kept (`JournalRoom.keepDue`). Signed-in pages never show Keep.
+quiet Keep invitation opens the shell's sign-in door: the iPhone shows it once the first page is kept
+(`JournalRoom.keepDue`). Signed-in pages never show Keep.
 Signed in, locally committed content is still pending backup until the account confirms it;
 only then may the meta line say **backed up**.
 Offline or refused content keeps its truthful local/pending state. No page shows a spinner or a

@@ -14,7 +14,7 @@ import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core
 import { RoadmapProduct } from '../../../../packages/api-contract/sync/reference/roadmap/product.js';
 import { FakeTransport } from '../../platform/sync/fakes.js';
 import { roadmap as registry } from '../../platform/sync/registries.js';
-import { answerSync, beacon, boardColumns } from './browserFixture.js';
+import { answerSync, beacon, boardColumns, openPicker } from './browserFixture.js';
 import { scene } from './skillTreeViewHost.js';
 import { catalogImports } from '../../../scripts/catalogs.js';
 
@@ -330,7 +330,7 @@ test('a signed-in reader opens a shared roadmap from the replica as they do toda
   }
 });
 
-test('a reader’s Board shows how far each subtree its steps own has come, signed in or not, as today’s room shows it: from the server’s read of the owner’s progress', async () => {
+test('a reader’s Board shows how far the subtree an Up next step owns has come, signed in or not, as today’s room shows it: from the server’s read of the owner’s progress', async () => {
   server = modelServer();
   const owner = await newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   try {
@@ -343,11 +343,9 @@ test('a reader’s Board shows how far each subtree its steps own has come, sign
         assert.deepEqual({ columns: shared.columns, pills: shared.pills.map(({ step, face, words }) => ({ step, face, words })) }, {
           columns: ['locked: Leave the dock', 'upNext: Read the wind', 'done: Choose a course'],
           pills: [
-            { step: 'Leave the dock', face: 'st-board-tree-pill st-board-tree-pill--empty st-board-tree-pill--leads', words: 'No steps' },
             { step: 'Read the wind', face: 'st-board-tree-pill st-board-tree-pill--open st-board-tree-pill--leads', words: '1 of 2' },
-            { step: 'Choose a course', face: 'st-board-tree-pill st-board-tree-pill--complete st-board-tree-pill--leads', words: '1 of 1' },
           ],
-        }, `the ${account ? 'signed-in' : 'signed-out'} reader's Board shows each subtree's pill`);
+        }, `the ${account ? 'signed-in' : 'signed-out'} reader's Board shows the pill of the subtree Up next holds`);
         assert.deepEqual(shared, { ...today, failures: [] });
       } finally {
         await replica.close();
@@ -435,7 +433,7 @@ async function makeAndTakeBack(context, { landed = null } = {}) {
     await page.getByRole('banner').getByRole('button', { name: 'New step', exact: true }).dispatchEvent('click');
     const composer = page.getByRole('dialog', { name: 'New step', exact: true });
     await composer.locator('input').first().fill(label);
-    await composer.getByRole('button', { name: 'Create step', exact: true }).click();
+    await composer.getByRole('button', { name: 'Create', exact: true }).click();
     await card(label).waitFor();
   };
   const remove = async (label) => {
@@ -560,10 +558,10 @@ test('the owner is told once, under the card and on the step’s page, of their 
       await page.getByRole('banner').getByRole('button', { name: 'New step', exact: true }).dispatchEvent('click');
       const composer = page.getByRole('dialog', { name: 'New step', exact: true });
       await composer.locator('input').first().fill(label);
-      await composer.locator('.st-board-draft-needs').click();
+      await openPicker(page);
       await page.getByRole('checkbox', { name: after }).click();
       await page.getByRole('button', { name: 'Apply', exact: true }).click();
-      await composer.getByRole('button', { name: 'Create step', exact: true }).click();
+      await composer.getByRole('button', { name: 'Create', exact: true }).click();
       await card(label).waitFor();
       return page.locator('.st-board-card[data-step-id]', { has: card(label) }).getAttribute('data-step-id');
     };
@@ -585,6 +583,8 @@ test('the owner is told once, under the card and on the step’s page, of their 
     const afterDelete = await landed(page);
     const changed = await page.evaluate((tree) => window.changeStep(tree, 'dock', { description: 'Cast off the lines' }), TREE);
     await page.locator('.st-board-landed').waitFor();
+    // The step stands again before the server has sent its name back.
+    await card('Leave the dock').waitFor();
     const cameBack = { changed, lines: await landed(page) };
     await card('Leave the dock').click();
     const onPage = await page.getByRole('article', { name: 'Leave the dock', exact: true }).locator('.st-step-landed').innerText();
@@ -738,14 +738,14 @@ test('with the switch on a roadmap’s deletion lands on the person’s roadmaps
         'roadmap_sheet {"step":"open","door":"switcher"}',
         'roadmap_sheet {"step":"delete","door":"switcher","openers":"none","place":"account"}',
         'roadmap_deletion {"step":"held"}',
-        'roadmap_your_roadmaps {"step":"shown","count":"1"}',
+        'roadmap_your_roadmaps {"step":"shown","count":"1","folders":"0"}',
         'roadmap_deletion {"step":"undo","outcome":"cancelled"}',
         'roadmap_sheet {"step":"open","door":"switcher"}',
         'roadmap_sheet {"step":"delete","door":"switcher","openers":"none","place":"account"}',
         'roadmap_deletion {"step":"held"}',
-        'roadmap_your_roadmaps {"step":"shown","count":"1"}',
+        'roadmap_your_roadmaps {"step":"shown","count":"1","folders":"0"}',
       ],
-      told: { reloaded: ['roadmap_your_roadmaps {"step":"shown","count":"1"}'], issues: [] },
+      told: { reloaded: ['roadmap_your_roadmaps {"step":"shown","count":"1","folders":"0"}'], issues: [] },
       failures: [],
     });
     await page.close();
@@ -857,7 +857,7 @@ test('with the switch on a gesture the domain refuses shows no success: a loop i
     await page.getByRole('banner').getByRole('button', { name: 'New step', exact: true }).dispatchEvent('click');
     const composer = page.getByRole('dialog', { name: 'New step', exact: true });
     await composer.locator('input').first().fill('x'.repeat(201));
-    await composer.getByRole('button', { name: 'Create step', exact: true }).click();
+    await composer.getByRole('button', { name: 'Create', exact: true }).click();
     await composer.getByText('Couldn’t save. Your draft is kept.', { exact: true }).waitFor();
     const named = { columns: await boardColumns(page), toasts: await page.locator('.st-board-toast').count(),
       events: await told(['roadmap_board_create', 'roadmap_write_refused']) };

@@ -7,7 +7,7 @@ import { StoreName } from '../../../src/platform/sync/store.js';
 export const asked = ['accountClosure', 'activeBinding', 'anonymousRecords', 'answered', 'askSignIn', 'beginSignOut',
   'cancelSignIn', 'cancelSignOut', 'cleanupOwed', 'clearAccountClosure', 'clearDeviceCleanup', 'close', 'closed',
   'commit', 'commitAct', 'countedWrites', 'dismissNotices', 'dropDeviceRows', 'endOwedSession', 'finishSignOut',
-  'freshness', 'getSnapshot', 'hearSession', 'holdsSession', 'knownSession', 'leader', 'newGestureId', 'observe',
+  'freshness', 'getSnapshot', 'hearSession', 'holdsSession', 'kickPull', 'knownSession', 'leader', 'newGestureId', 'observe',
   'observeEngine', 'observeNotices', 'onEvent', 'online', 'owedSession', 'physNow', 'previewSignOut',
   'pulledSinceStart', 'readDeviceRows', 'readInverseResult', 'readMetadata', 'recordAccountClosure', 'recordId',
   'refresh', 'releaseReversibleAct', 'requestInverse', 'restoring', 'sessionAccount', 'settledHolder', 'signIn',

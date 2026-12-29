@@ -1,48 +1,21 @@
 /* The journal's picture on the brand root (RootPicture.jsx), in the night canvas's tokens; the lamp is --color-brand. */
-.jnPicture { display: flex; align-items: center; justify-content: center; gap: 48px; padding: 56px 48px;
+.jnPicture { display: flex; align-items: center; justify-content: center; padding: 56px 48px;
              background: var(--surface-canvas); color: var(--text-primary); font-family: var(--font-text); text-align: left; }
-.jnPicture-page { flex: none; width: 600px; }
-.jnPicture-day { display: flex; align-items: center; gap: 12px; margin: 24px 0 12px; font-family: var(--font-text); font-variant-numeric: tabular-nums; font-size: 10px;
+.jnPicture-page { flex: none; width: 600px; margin-right: 320px; }
+.jnPicture-day { margin: 24px 0 12px; font-family: var(--font-text); font-variant-numeric: tabular-nums; font-size: 10px;
                  line-height: 14px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary); }
 .jnPicture-day:first-child { margin-top: 0; }
-.jnPicture-day i { width: 6px; height: 6px; border-radius: 50%; background: var(--color-brand); }
-.jnPicture-day--today { color: var(--color-brand); }
 .jnPicture-text { margin: 0; font-size: 16px; line-height: 26px; }
 .jnPicture-text + .jnPicture-text { margin-top: 26px; }
-.jnPicture-rule { align-self: stretch; flex: none; width: 1px; background: var(--border-subtle); transition: background-color var(--duration-glow) linear; }
-.jnPicture-echo { display: flex; flex-direction: column; align-items: flex-start; align-self: flex-start; flex: none; width: 240px; margin-top: 32px; }
-.jnPicture-kicker { font-family: var(--font-text); font-variant-numeric: tabular-nums; font-size: 10px; line-height: 14px; letter-spacing: .08em; text-transform: uppercase;
-                    color: var(--color-brand); }
-.jnPicture-echoDay { margin-top: 18px; font-family: var(--font-text); font-weight: 700; font-size: 20px; line-height: 26px; }
-.jnPicture-passage { max-width: 220px; margin: 16px 0 0; font-size: 16px; line-height: 25px; }
-.jnPicture-source { margin-top: 16px; font-size: 11px; line-height: 16px; color: var(--text-secondary); }
-.jnPicture-go { display: inline-flex; align-items: center; height: 38px; margin-top: 16px; padding: 0 28px; border-radius: var(--radius-pill);
-                background: var(--surface-hover); font-weight: 700; font-size: 15px; color: var(--color-brand); }
+.jnPicture-today { position: relative; margin-top: 24px; }
+.jnPicture-today .jnPicture-day { color: var(--color-brand); }
+/* As in the room, a note on its page's date line, 80 px past the words. */
+.jnPicture-echo { position: absolute; top: 0; left: calc(100% + 80px); width: 240px; }
+.jnPicture-passage { margin: 0; font-size: 15px; line-height: 25px; color: var(--lamp-200); }
+.jnPicture-source { margin: 14px 0 0; font-size: 11px; line-height: 16px; color: var(--text-secondary); }
 
-.jnPicture:not([data-stage="wide"]) { flex-direction: column; align-items: center; gap: 20px; padding: 24px 16px; }
-.jnPicture:not([data-stage="wide"]) .jnPicture-echo { align-self: center; margin-top: 0; }
-.jnPicture:not([data-stage="wide"]) .jnPicture-passage { max-width: none; }
-.jnPicture:not([data-stage="wide"]) .jnPicture-rule { height: 1px; }
-.jnPicture[data-stage="column"] :is(.jnPicture-page, .jnPicture-echo, .jnPicture-rule) { width: 600px; }
-.jnPicture[data-stage="narrow"] :is(.jnPicture-page, .jnPicture-echo, .jnPicture-rule) { width: 324px; }
-
-/* While the picture is pointed at, the seam between the page and its echo kindles as the margin's edge does: it rises
-   over half the glow and settles over the whole of it, under reduced motion too. */
-[data-pointed] .jnPicture-rule { background-color: color-mix(in srgb, var(--color-brand) 26%, transparent);
-                                 transition: background-color calc(var(--duration-glow) / 2) var(--ease-glow); }
-@media (prefers-reduced-motion: reduce) {
-  .jnPicture-rule { transition-duration: var(--duration-glow) !important; }
-  [data-pointed] .jnPicture-rule { transition-duration: calc(var(--duration-glow) / 2) !important; }
-}
-
-/* Without hover nothing is pointed at: the seam plays its light once as the picture's beat, half a glow rising, a glow
-   held and a glow settling, and ends as drawn. */
-@keyframes jn-seam-light {
-  0% { background-color: var(--border-subtle); animation-timing-function: var(--ease-glow); }
-  20% { background-color: color-mix(in srgb, var(--color-brand) 26%, transparent); }
-  60% { background-color: color-mix(in srgb, var(--color-brand) 26%, transparent); animation-timing-function: linear; }
-  100% { background-color: var(--border-subtle); }
-}
-@media (hover: none) {
-  [data-beat] .jnPicture-rule { animation: jn-seam-light calc(var(--duration-glow) * 2.5) linear; }
-}
+/* Where the picture has no margin, the echo is under its page. */
+.jnPicture:not([data-stage="wide"]) { padding: 24px 16px; }
+.jnPicture:not([data-stage="wide"]) .jnPicture-page { margin-right: 0; }
+.jnPicture:not([data-stage="wide"]) .jnPicture-echo { position: static; width: auto; margin-top: 24px; }
+.jnPicture[data-stage="narrow"] .jnPicture-page { width: 324px; }

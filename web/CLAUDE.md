@@ -90,12 +90,14 @@ node --test --test-concurrency=1 --test-timeout=120000 \
   test/products/journal/echoes/useEchoes.test.js \
   test/products/roadmap/paste/NewTreeBirth.test.js \
   test/products/roadmap/SkillTreeView.stepInput.browser.test.js \
+  test/products/roadmap/SkillTreeView.deleted.browser.test.js \
   test/products/roadmap/SkillTreeView.stepRead.browser.test.js \
   test/products/roadmap/step/StepDraftRecovery.browser.test.js \
   test/products/roadmap/coach/coachPage.browser.test.js \
   test/products/roadmap/coach/roomCoach.corners.browser.test.js \
   test/products/roadmap/coach/roomProposals.browser.test.js \
   test/products/roadmap/identity/doors.replica.browser.test.js \
+  test/products/roadmap/folders/YourRoadmaps.folders.browser.test.js \
   test/products/roadmap/kept/KeptHere.browser.test.js
 ```
 
@@ -123,7 +125,7 @@ Copy is read through a translator from catalogs, in eight languages: English (`e
   `i18n/entry/` holds the copy of the files the brand root loads: what the entry chunk carries (the
   shell's landing chrome and sign-in, each product's route table and landing head, and what they import,
   such as gym's runtime) and each product's brand-root picture (`marketing/RootPicture.jsx`). `i18n/app/`
-  holds the copy of the app's chrome and home: the shell's `/app` chrome and each product's home card.
+  holds the copy of the app's chrome and Home: the shell's `/app` chrome and each product's row on Home.
   `i18n/settings/` holds the copy of the settings page: the shell's page, each product's settings sections,
   and what they import. A product's `i18n/landing/` holds the copy of its landing page (the page module its
   landing head names, the pictures that page loads, and what they import). `i18n/` holds the rest and loads with the rooms. Every tier's
@@ -428,8 +430,8 @@ The device runs one sync replica for each product, each with its own store and s
 `src/shell/replicas.js` from the `rails` each product declares, roadmap's first, which holds the seat);
 the auth provider opens each and drives it through every sign-in, sign-out and account switch, and each
 product reaches its own replica, never a module singleton. `platform/sync/react.js` exports `useSyncSession(product)`,
-`useSyncReplica(product)`, `useSeatReplica()`, `useSyncEngine(product)`, `useSyncRecords(product, scope)` and
-`useSyncNotices(product)`; code that is not a hook takes the session or the engine as a collaborator. Records and notices
+`useSyncReplica(product)`, `useSeatReplica()`, `useSyncEngine(product)`, `useSyncRecords(product, scope)`,
+`useSyncNotices(product)` and `useReadState(product, scope)`; code that is not a hook takes the session or the engine as a collaborator. Records and notices
 follow the replica this tab draws, so no room draws another seat's while the shell catches up. The anonymous journal uses record observations; gym's room draws from
 the replica the engine holds without waiting for the account, logs a workout on it as the phones do, and signed out
 is the browser's own copy. A page restored from
