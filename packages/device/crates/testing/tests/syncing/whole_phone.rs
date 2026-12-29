@@ -17,7 +17,7 @@ use device_gym::gym::Gym;
 use device_gym::history::past::PastWorkout;
 use device_gym::picture::GymPicture;
 use device_gym::routines::LastTrained;
-use device_gym::workout::sets::NewSet;
+use device_gym::workout::sets::{NewSet, SetValues};
 use device_journal::journal::Journal;
 use device_kit::acts::Held;
 use device_kit::store::{DataPlace, ProductStore};
@@ -461,6 +461,29 @@ impl<'s> WholePhone<'s> {
         let open = gym.shown().workout().unwrap().unwrap();
         let set = NewSet::new(open.movements()[0].next_set());
         let answer = self.device.log_set(&gym, open.id().clone(), Ok(set));
+        assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+    }
+
+    // One repetition more in the first set of the open workout.
+    pub fn corrects_set(&mut self) {
+        let gym = self.gym();
+        let open = gym.shown().workout().unwrap().unwrap();
+        let noted = &open.movements()[0].sets()[0];
+        let reps = i64::from(noted.set().reps().count()) + 1;
+        let left = SetValues::new(noted.set().load(), reps, noted.note());
+        let id = noted.set().id().clone();
+        let answer = self.device.correct_set(&gym, open.id().clone(), id, noted.into(), left);
+        assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+    }
+
+    // The first set of the open workout goes.
+    pub fn deletes_set(&mut self) {
+        let gym = self.gym();
+        let open = gym.shown().workout().unwrap().unwrap();
+        let id = open.movements()[0].sets()[0].set().id().clone();
+        let answer = self.device.delete_set(&gym, open.id().clone(), id);
         assert_eq!(answer.end(), &End::Done(()));
         self.follow(answer.turn().clone());
     }
