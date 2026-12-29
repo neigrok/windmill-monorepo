@@ -111,22 +111,23 @@ impl Logbook {
             return Vec::new();
         }
 
+        let mut trainings = self.finished_newest_first();
+        trainings.retain(|noted| noted.workout().history_routine() == Some(routine));
+        trainings.truncate(Logbook::TRAINING_COUNT);
+        trainings
+    }
+
+    fn finished_newest_first(&self) -> Vec<&NotedWorkout> {
         let finished = self.workouts.iter().filter(|noted| !noted.workout().is_open());
-        let own = finished.filter(|noted| noted.workout().history_routine() == Some(routine));
-        let mut newest_first: Vec<&NotedWorkout> = own.collect();
+        let mut newest_first: Vec<&NotedWorkout> = finished.collect();
         newest_first.sort_by(|left, right| right.workout().compare_start(left.workout()));
-        newest_first.truncate(Logbook::TRAINING_COUNT);
         newest_first
     }
 
     // The movements a person most likely looks for: those trained in the most of the latest workouts, then the openers.
     pub fn foremost<'c>(&self, catalogue: &'c Catalogue) -> Vec<&'c Movement> {
-        let finished = self.workouts.iter().filter(|noted| !noted.workout().is_open());
-        let mut newest_first: Vec<&NotedWorkout> = finished.collect();
-        newest_first.sort_by(|left, right| right.workout().compare_start(left.workout()));
-
         let mut workout_counts: BTreeMap<&MovementId, usize> = BTreeMap::new();
-        for noted in newest_first.into_iter().take(Logbook::RECENT_WORKOUT_COUNT) {
+        for noted in self.finished_newest_first().into_iter().take(Logbook::RECENT_WORKOUT_COUNT) {
             let mut counted: Vec<&MovementId> = Vec::new();
             for noted_set in noted.sets() {
                 let movement = noted_set.set().movement();

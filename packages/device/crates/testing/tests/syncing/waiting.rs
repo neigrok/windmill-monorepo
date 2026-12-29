@@ -220,8 +220,8 @@ fn what_a_person_writes_is_held_back_only_while_something_keeps_it_from_the_serv
     assert!(!is_held_back(&phone));
     phone.run(1_000);
 
-    let before = phone.changes();
     phone.writes_page("2026-01-03");
+    let before = phone.changes();
     while phone.is_asking() {
         phone.run(1);
     }
