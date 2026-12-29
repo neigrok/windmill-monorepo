@@ -13,6 +13,7 @@ use crate::errors::ActError;
 use crate::reading::RoadmapReading;
 
 // Lets go of what was typed about a roadmap that another device deleted, once the person's whole list is here. About somebody else's it stays while a conversation about it does.
+#[derive(Clone)]
 pub struct ForgetChatDrafts;
 
 impl ForgetChatDrafts {
@@ -49,7 +50,7 @@ impl RoadmapAct for ForgetChatDrafts {
         let mut reading = RoadmapReading::new(desk.store())?;
         let mut reading = CoachReading::new(&mut reading);
         let drafts = reading.every_draft()?;
-        if drafts.is_empty() || !reading.has_caught_up() {
+        if drafts.is_empty() || !reading.has_caught_up()? {
             return Ok(Decision::new((), None));
         }
 

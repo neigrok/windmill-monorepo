@@ -68,11 +68,11 @@ import works.windmill.gym.workout.Workouts
 class LogTest {
     private val program = ProgramFake(emptyList())
     private val rack = WorkoutFake(program)
-    private val store = LogFake(program)
+    private var store = LogFake(program)
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val programWork = ProgramWork(program, scope)
     private val workoutWork = WorkoutWork(rack, scope)
-    private val work = LogWork(store, scope)
+    private val work by lazy { LogWork(store, scope) }
     private val felt = mutableListOf<HapticFeedbackType>()
 
     @Before
@@ -364,6 +364,75 @@ class LogTest {
             assertEquals(range.maxValue(), range.value())
             assertTrue(range.value() > 0)
         }
+
+    @Test
+    fun `a log with nothing in it is called empty only once all of it is here`() {
+        store = LogFake(program, isEmpty = true, isWhole = false)
+        inLog {
+            assertSays("Your full training history needs a connection to finish syncing.")
+            onNodeWithText("No workouts yet").assertDoesNotExist()
+
+            store.complete()
+            assertSays("No workouts yet")
+            onNodeWithText("Your full training history needs a connection to finish syncing.").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun `nobody is told how much there is, or what was the best, before all of the log is here`() {
+        store = LogFake(program, isWhole = false)
+        inLog {
+            assertSays("Your full training history needs a connection to finish syncing.")
+            hold("82.4 kg")
+            tap("Bodyweight")
+            assertSays("Your full training history needs a connection to finish syncing.")
+            goBack()
+
+            tap("Lower B")
+            tap("Back Squat")
+            assertSays("Still syncing")
+            onNodeWithText("Your full training record needs a connection to finish syncing.").assertIsDisplayed()
+            goBack()
+            goBack()
+
+            store.complete()
+            onNode(hasScrollToIndexAction()).performScrollToNode(hasText("45 workouts"))
+            assertSays("45 workouts")
+        }
+    }
+
+    @Test
+    fun `no weigh-in is said to be missing before all of the log is here`() = runAndroidComposeUiTest<ComponentActivity> {
+        val today = LocalDate.of(2026, 10, 23)
+        val latest = DayWeight(today, 82.4, at = null)
+        val dots = listOf(ChartDot(today.minusDays(60), 0f, 84.0), ChartDot(today, 1f, 82.4))
+        val gap = ChartGap(today.minusDays(60), today)
+        val chart = Chart(dots, months = emptyList(), listOf(gap), lowKg = 82.0, middleKg = 83.0, highKg = 84.0)
+        var shown by mutableStateOf(Bodyweight(latest = null, earlier = emptyList(), chart = null))
+        var isWhole by mutableStateOf(false)
+        setContent {
+            WindmillTheme(Palette.Gym) {
+                val acts = BodyweightActs(onWindow = {}, onCorrect = {}, onDelete = {}, onBack = {})
+                BodyweightPage(shown, ChartWindow.Recent, today, isWhole, Numbers(Locale.ENGLISH, decimals = 2), acts, snackbar = {})
+            }
+        }
+        val sentences = listOf(
+            "Your full training history needs a connection to finish syncing.",
+            "No weigh-ins yet",
+            "no weigh-in in the last 90 days",
+            "no weigh-in · ",
+        )
+        fun told(whole: Boolean, bodyweight: Bodyweight): List<String> {
+            isWhole = whole
+            shown = bodyweight
+            waitForIdle()
+            return sentences.filter { onAllNodesWithText(it, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        }
+
+        val pages = listOf(shown, Bodyweight(latest, emptyList(), chart = null), Bodyweight(latest, emptyList(), chart))
+        assertEquals(List(3) { listOf(sentences[0]) }, pages.map { told(whole = false, it) })
+        assertEquals(sentences.drop(1).map(::listOf), pages.map { told(whole = true, it) })
+    }
 
     @Test
     fun `a movement is renamed from its record`() = inLog {

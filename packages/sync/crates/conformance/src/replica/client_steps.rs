@@ -30,6 +30,11 @@ use sync_replica::decisions::lifecycle::hear_session::HearSession;
 use sync_replica::decisions::lifecycle::reidentify::Reidentify;
 use sync_replica::decisions::lifecycle::sign_in::SignIn;
 use sync_replica::decisions::lifecycle::sign_out::SignOut;
+use sync_replica::decisions::puller::forget::Forget;
+use sync_replica::decisions::puller::frame::Frame;
+use sync_replica::decisions::puller::pull::Pull;
+use sync_replica::decisions::puller::pull_response::PullResponse;
+use sync_replica::decisions::puller::reconcile::Reconcile;
 use sync_replica::decisions::seed_device::SeedDevice;
 use sync_replica::decisions::sender::hello::Hello;
 use sync_replica::decisions::sender::push::Push;
@@ -40,14 +45,17 @@ use sync_replica::hooks::questions::ProductHooks;
 use sync_replica::identity::IdKind;
 use sync_replica::instance::actor::EngineActor;
 use sync_replica::instance::open::OpenScope;
+use sync_replica::instance::request_wait::RequestWait;
 use sync_replica::limits::Limits;
 use sync_replica::model::device_meta::ForkGuard;
+use sync_replica::model::notice::ReadNotice;
 use sync_replica::queries::anchor_place::AnchorPlaceQuery;
 use sync_replica::queries::anon_count::AnonCountQuery;
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device::DeviceQuery;
 use sync_replica::queries::device_rows::DeviceRowsQuery;
 use sync_replica::queries::due::DueQuery;
+use sync_replica::queries::freshness::FreshnessQuery;
 use sync_replica::queries::head::HeadQuery;
 use sync_replica::queries::last_place::LastPlaceQuery;
 use sync_replica::queries::notices::NoticesQuery;
@@ -74,6 +82,7 @@ use crate::replica::shown::Shown;
 use crate::replica::tabled_hooks::TabledHooks;
 
 // The runner's table: one call by the name the replica knows it by, with the arguments of the corpus's step of that name, and what its host hands it beside them. A host hands exactly that, so a call the table gives too little or too much is found by the call. Each call is written here once, for every host.
+#[derive(Clone, Debug)]
 pub struct StepCall {
     name: &'static str,
     args: Json,
@@ -102,6 +111,30 @@ impl StepCall {
     // The query for the device the store holds, in the corpus's canonical form, read from its bodies and from nothing else.
     pub fn device() -> Self {
         Self::new(DeviceQuery::NAME, ObjectBuilder::new().object())
+    }
+
+    // The same query, ended at a body that does not decode: how an engine meets each that loads its store whole.
+    pub fn decoded_device() -> Self {
+        let args = ObjectBuilder::new().bool("decoded", true);
+        Self::new(DeviceQuery::NAME, args.object())
+    }
+
+    // Whether the server tells of a scope as it changes. No step of the corpus asks it.
+    pub fn freshness(scope: &ScopeRef, tab: EngineActor, moment: ClockReading) -> Self {
+        let args = ObjectBuilder::new().str("scope", &scope.to_string());
+        Self {
+            moment: Some(moment),
+            ..Self::new(FreshnessQuery::NAME, args.object()).with_tab(tab)
+        }
+    }
+
+    // The request that forgets the scopes a call before it met, by the arguments that call's outcome named.
+    pub fn forget(unread: &Canonical, tab: EngineActor, moment: ClockReading) -> Self {
+        let args = Json::parse(unread.as_str().as_bytes()).unwrap_or(Json::Null);
+        Self {
+            moment: Some(moment),
+            ..Self::new(Forget::NAME, args).with_tab(tab)
+        }
     }
 
     // The query for a scope's records in the active replica, with the names of those the view shows. Its arguments are the step's: the scope, and whether the held entries are drawn.
@@ -293,7 +326,13 @@ impl StepCall {
 
     // The request by which a product dismisses notices, by their ids. It answers for each whether the active replica holds it; the corpus's `dismiss` step names one.
     pub fn dismiss(notices: &[&str]) -> Self {
-        let notices = notices.iter().map(|id| Json::String((*id).into()));
+        let notices: Vec<ReadNotice> = notices.iter().map(|id| ReadNotice::whole(id)).collect();
+        Self::dismiss_as_read(&notices)
+    }
+
+    // The same, where a person has read so much of each notice and no more.
+    pub fn dismiss_as_read(notices: &[ReadNotice]) -> Self {
+        let notices = notices.iter().map(ReadNotice::to_json);
         let args = ObjectBuilder::new().json("notices", Json::Array(notices.collect()));
 
         Self::new(Dismiss::NAME, args.object())
@@ -634,6 +673,69 @@ impl StepCall {
         }
     }
 
+    // The corpus's `pull` step: of the scopes it names, or of the whole subscription set.
+    pub fn pull(step: &Json, tab: EngineActor, moment: ClockReading) -> Self {
+        let args = ObjectBuilder::new().str("appVersion", Self::app_version(step));
+        let args = match step.get("scopes") {
+            Some(scopes) => args.json("scopes", scopes.clone()),
+            None => args.bool("every", true),
+        };
+
+        Self {
+            moment: Some(moment),
+            ..Self::new(Pull::NAME, args.object()).with_tab(tab)
+        }
+    }
+
+    // The corpus's `pullResponse` step: the server's answer to the last pull, with the ids minted and the random bytes drawn for it so far.
+    pub fn pull_response(
+        step: &Json,
+        tab: EngineActor,
+        moment: ClockReading,
+        replica_ids: &[ReplicaId],
+        actors: &[EngineActor],
+        drawn: &[u8],
+    ) -> Self {
+        // The one turn before the first page's says nothing of a page, and the law counts it not.
+        let died = step.get("dieAfter").and_then(Json::as_number).and_then(Number::safe_count);
+        let turns = died.and_then(|written| usize::try_from(written + 1).ok());
+        let answered = Self::answered(PullResponse::NAME, step, tab, &moment, drawn);
+
+        Self {
+            moment: Some(moment),
+            replica_ids: Some(replica_ids.to_vec()),
+            actors: Some(actors.to_vec()),
+            turns,
+            ..answered
+        }
+    }
+
+    // The corpus's `reconcile` step: of the scopes it names, or of the subscription set as the store has it.
+    pub fn reconcile(step: &Json, tab: EngineActor) -> Self {
+        let args = match step.get("scopes") {
+            Some(scopes) => ObjectBuilder::new().json("scopes", scopes.clone()),
+            None => ObjectBuilder::new(),
+        };
+        Self::new(Reconcile::NAME, args.object()).with_tab(tab)
+    }
+
+    pub fn unsubscribe(scope: &OpenScope, tab: EngineActor) -> Self {
+        let args = ObjectBuilder::new().str("scope", &scope.scope().to_string());
+        Self::new(Reconcile::UNSUBSCRIBE, args.object()).with_tab(tab)
+    }
+
+    // The corpus's `frame` step: a message of the live socket, as the bytes of its canonical form. The corpus opens no socket, so it says no binding.
+    pub fn frame(step: &Json, tab: EngineActor, moment: ClockReading, drawn: &[u8]) -> Self {
+        let args = ObjectBuilder::new().str("appVersion", Self::app_version(step));
+        let frame = Canonical::new(step.get("frame").unwrap_or(&Json::Null));
+        Self {
+            moment: Some(moment),
+            draws: Some(drawn.to_vec()),
+            body: Some(frame.into_string().into_bytes()),
+            ..Self::new(Frame::NAME, args.object()).with_tab(tab)
+        }
+    }
+
     // The corpus's `hello` step: the server's answer to a hello.
     pub fn hello(step: &Json, tab: EngineActor, moment: &ClockReading, drawn: &[u8]) -> Self {
         Self::answered(Hello::NAME, step, tab, moment, drawn)
@@ -728,6 +830,15 @@ impl StepCall {
 
     pub fn body(&self) -> Option<&[u8]> {
         self.body.as_deref()
+    }
+
+    // The call as its next turn makes it: an instance that took a new actor is held by the tab of that one from there on.
+    pub fn next_turn(&self) -> Self {
+        let renewed = self.actors.as_ref().and_then(|actors| actors.first().copied());
+        Self {
+            tab: renewed.or(self.tab),
+            ..self.clone()
+        }
     }
 
     // Whether the call is made again after so many turns of it, where the last one asked for another.
@@ -923,6 +1034,18 @@ impl<'h> StepRunner<'h> {
             true => Some(shrunk.unwrap_or_default().with_results_per_turn(1)),
             false => shrunk,
         };
+        // A step may say how many rows of a page one transaction takes, and how many entries it settles. No vector says two things of either.
+        let shrunk = ["chunk", "settle"].into_iter().fold(shrunk, |shrunk, bound| {
+            let said = steps.iter().find_map(|step| step.get(bound)?.as_number()?.safe_count());
+            let Some(most) = said.and_then(|most| usize::try_from(most).ok()) else {
+                return shrunk;
+            };
+            let limits = shrunk.unwrap_or_default();
+            Some(match bound {
+                "chunk" => limits.with_rows_per_turn(most),
+                _ => limits.with_settled_per_turn(most),
+            })
+        });
         let products: Arc<dyn ProductHooks> = match tabled {
             Some(tabled) => Arc::new(tabled),
             None => Arc::new(ProbeHooks),
@@ -992,6 +1115,51 @@ impl<'h> StepRunner<'h> {
 
             Ok(Shown::new(&device, &binding, &views))
         };
+
+        // The corpus's engine loads its store whole, and so meets what does not decode before its first step: a scope it is in is forgotten, and a body nothing else holds stops every call.
+        let mut stopped = None;
+        while let Err(error) = host.query(&StepCall::decoded_device()) {
+            match error {
+                HostError::Forgets(unread) => {
+                    let moment = ClockReading::new(0, 0, "boot-1");
+                    let forget = StepCall::forget(&unread, first_tab, moment);
+                    host.request(&forget).map_err(failed)?;
+                }
+                HostError::Corrupt(error) => {
+                    stopped = Some(error.table().name().to_owned());
+                    break;
+                }
+                HostError::DoorCorrupt { table } => {
+                    stopped = Some(table);
+                    break;
+                }
+                error @ (HostError::Refused(_)
+                | HostError::NothingNew(_)
+                | HostError::LacksIds { .. }
+                | HostError::LacksDraws { .. }
+                | HostError::ActRefused(_)
+                | HostError::Answer(_)
+                | HostError::Arguments(_)
+                | HostError::DoorRefused { .. }
+                | HostError::DoorUnreadable { .. }
+                | HostError::OutcomeUnread { .. }) => return Err(failed(error)),
+            }
+        }
+        if let Some(table) = stopped {
+            let corrupt = ObjectBuilder::new().str("corrupt", &table).object();
+            let returns = steps.iter().map(|_| corrupt.clone()).collect();
+            let device = parsed(host.query(&StepCall::device()).map_err(failed)?)?;
+            let answer = ObjectBuilder::new()
+                .json("returns", Json::Array(returns))
+                .json("device", device)
+                .json("ended", Json::Array(Box::default()));
+            return Ok(Stepped {
+                vector: vector.name().clone(),
+                answer: answer.object(),
+                thrown: Vec::new(),
+            });
+        }
+
         let mut shown_before = shown(host.as_ref())?;
         let mut changes: Vec<Json> = Vec::new();
         let mut events_told = 0;
@@ -1076,6 +1244,7 @@ impl<'h> StepRunner<'h> {
                                 | HostError::Arguments(_)
                                 | HostError::DoorRefused { .. }
                                 | HostError::DoorUnreadable { .. }
+                                | HostError::Forgets(_)
                                 | HostError::Corrupt(_)
                                 | HostError::ActRefused(_)
                                 | HostError::NothingNew(_)
@@ -1203,7 +1372,8 @@ impl<'h> StepRunner<'h> {
                             throws
                         }
                         Err(
-                            error @ (HostError::Corrupt(_)
+                            error @ (HostError::Forgets(_)
+                            | HostError::Corrupt(_)
                             | HostError::ActRefused(_)
                             | HostError::NothingNew(_)
                             | HostError::LacksIds { .. }
@@ -1310,6 +1480,7 @@ impl<'h> StepRunner<'h> {
                         Err(
                             error @ (HostError::Arguments(_)
                             | HostError::DoorUnreadable { .. }
+                            | HostError::Forgets(_)
                             | HostError::Corrupt(_)
                             | HostError::ActRefused(_)
                             | HostError::NothingNew(_)
@@ -1324,13 +1495,45 @@ impl<'h> StepRunner<'h> {
                 Some("push") => {
                     parsed(host.request(&StepCall::push(step, tab, moment)).map_err(failed)?)?
                 }
-                Some(op @ ("pushResponse" | "hello")) => {
+                Some("pull") => {
+                    parsed(host.request(&StepCall::pull(step, tab, moment)).map_err(failed)?)?
+                }
+                Some("reconcile") => {
+                    parsed(host.request(&StepCall::reconcile(step, tab)).map_err(failed)?)?
+                }
+                Some("unsubscribe") => {
+                    let scope = step.get("scope").and_then(Json::as_str);
+                    let scope = scope.and_then(|scope| ScopeRef::new(scope).ok());
+                    let Some(scope) = scope.as_ref().and_then(OpenScope::new) else {
+                        let none = "an unsubscribe names no tree or overlay";
+                        return Err(file.malformed(vector, none));
+                    };
+                    parsed(host.request(&StepCall::unsubscribe(&scope, tab)).map_err(failed)?)?
+                }
+                Some("subscriptions") => {
+                    let set = StepCall::subscriptions().with_tab(tab);
+                    parsed(host.query(&set).map_err(failed)?)?
+                }
+                Some(op @ ("pushResponse" | "pullResponse" | "hello" | "frame")) => {
                     let mut given_ids: Vec<ReplicaId> = Vec::new();
                     let mut given_actors: Vec<EngineActor> = Vec::new();
-                    let mut drawn: Vec<u8> = Vec::new();
+                    // An answer to a pull takes many turns. It is given its bytes with the first, since asked again halfway it would go on under an actor its first turn may have renewed.
+                    let mut drawn: Vec<u8> = match op {
+                        "pullResponse" => vec![0; RequestWait::DRAWS],
+                        _ => Vec::new(),
+                    };
                     let ended = loop {
                         let ended = host.request(&match op {
                             "hello" => StepCall::hello(step, tab, &moment, &drawn),
+                            "frame" => StepCall::frame(step, tab, moment.clone(), &drawn),
+                            "pullResponse" => StepCall::pull_response(
+                                step,
+                                tab,
+                                moment.clone(),
+                                &given_ids,
+                                &given_actors,
+                                &drawn,
+                            ),
                             _ => StepCall::push_response(
                                 step,
                                 tab,
@@ -1389,6 +1592,7 @@ impl<'h> StepRunner<'h> {
                         Err(
                             error @ (HostError::Arguments(_)
                             | HostError::DoorUnreadable { .. }
+                            | HostError::Forgets(_)
                             | HostError::Corrupt(_)
                             | HostError::ActRefused(_)
                             | HostError::NothingNew(_)

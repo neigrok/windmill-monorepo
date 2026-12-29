@@ -1,8 +1,11 @@
 package works.windmill.app
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -10,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import works.windmill.core.Awaits as StoredAwaits
 import works.windmill.core.AskedRoadmap
 import works.windmill.core.LeadsBack
 import works.windmill.core.OpenedRoadmap as StoredOpening
@@ -21,6 +25,7 @@ import works.windmill.core.RoadmapRefusal
 import works.windmill.core.StepPagePart
 import works.windmill.core.TextFault
 import works.windmill.core.TypedStep
+import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.Counts
@@ -89,6 +94,73 @@ class RoadmapKeeperTest {
         assertEquals(listOf("Big task"), again.board(first).locked.titles)
         assertEquals(done, again.change(first, RoadmapChange.Rename(" Renamed ")))
         assertEquals(setOf("Renamed", "Second roadmap"), again.roadmaps.listed.map { it.title }.toSet())
+    }
+
+    @Test
+    fun `what came to the store from elsewhere is shown in the list and on the Board once it is read again`() = runBlocking {
+        val shelf = phone.shelf()
+        val keeper = keeper(shelf)
+        val first = keeper.plant("Original roadmap", "")
+        assertEquals(listOf("Original roadmap"), keeper.board(first).upNext.titles)
+
+        val elsewhere = keeper(shelf)
+        val step = checkNotNull(elsewhere.newStepId(first))
+        assertEquals(done, elsewhere.create(NewStep(step, first, "Big task", "", after = null)))
+        elsewhere.plant("Second roadmap", "")
+        keeper.readAgain()
+
+        assertEquals(setOf("Original roadmap", "Second roadmap"), keeper.roadmaps.listed.map { it.title }.toSet())
+        assertEquals(setOf("Original roadmap", "Big task"), keeper.board(first).upNext.titles.toSet())
+    }
+
+    @Test
+    fun `a list that was read before a roadmap was made is not shown after it`() = runBlocking {
+        val shelf = phone.shelf()
+        val isRead = CompletableDeferred<Unit>()
+        val goesOn = CompletableDeferred<Unit>()
+        var waits = false
+        val slow = object : RoadmapShelf by shelf {
+            override suspend fun list(): ListMoment? {
+                val isSlow = waits
+                waits = false
+                val list = shelf.list()
+                if (isSlow) {
+                    isRead.complete(Unit)
+                    goesOn.await()
+                }
+                return list
+            }
+        }
+        val keeper = keeper(slow)
+
+        waits = true
+        val again = launch { keeper.readAgain() }
+        isRead.await()
+        val planted = async { keeper.plant("Original roadmap", "") }
+        // One that does not wait for the reading has ended by then.
+        withTimeoutOrNull(1_000) { planted.join() }
+        goesOn.complete(Unit)
+
+        planted.await()
+        again.join()
+        assertEquals(listOf("Original roadmap"), keeper.roadmaps.listed.map { it.title })
+    }
+
+    @Test
+    fun `a Board is read anew though the list could not be`() = runBlocking {
+        val shelf = phone.shelf()
+        val keeper = keeper(shelf)
+        val roadmap = keeper.plant("Original roadmap", "")
+        assertEquals(listOf("Original roadmap"), keeper.board(roadmap).upNext.titles)
+
+        val elsewhere = keeper(shelf)
+        val step = checkNotNull(elsewhere.newStepId(roadmap))
+        assertEquals(done, elsewhere.create(NewStep(step, roadmap, "Big task", "", after = null)))
+        shelf.opens = false
+        keeper.readAgain()
+        shelf.opens = true
+
+        assertEquals(setOf("Original roadmap", "Big task"), keeper.board(roadmap).upNext.titles.toSet())
     }
 
     @Test
@@ -334,10 +406,32 @@ class RoadmapKeeperTest {
         val states = mapOf(
             OpenedRoadmapState.HERE to expected(OpenedState.Readable, Counts(1, 2)),
             OpenedRoadmapState.LOOPS_BACK to expected(OpenedState.LoopsBack),
-            OpenedRoadmapState.ON_ITS_WAY to expected(OpenedState.Unread),
+            OpenedRoadmapState.ON_ITS_WAY to expected(OpenedState.OnItsWay),
             OpenedRoadmapState.NOT_KNOWN to expected(OpenedState.Missing),
             OpenedRoadmapState.GONE to expected(OpenedState.Missing),
         )
         assertEquals(states, OpenedRoadmapState.entries.associateWith(::shown))
+    }
+
+    @Test
+    fun `what a roadmap waits for is shown as the store says it`() {
+        val said = mapOf(
+            StoredAwaits.ANSWERS to Awaits.Answers,
+            StoredAwaits.NETWORK to Awaits.Network,
+            StoredAwaits.SIGN_IN to Awaits.SignIn,
+            StoredAwaits.UPDATE to Awaits.Update,
+        )
+        assertEquals(said, StoredAwaits.entries.associateWith(::shownAwaits))
+    }
+
+    @Test
+    fun `whoever is not signed in waits for nothing, and a room with nothing in it is empty`() = runBlocking {
+        val keeper = keeper(phone.shelf())
+        assertEquals(emptyList<Listing>() to null, keeper.roadmaps.listed to keeper.roadmaps.awaits)
+        assertEquals(Opening.Gone, keeper.roadmaps.open("t_0000000000000001"))
+
+        val id = keeper.plant("Original roadmap", "")
+        assertEquals(listOf(id to false), keeper.roadmaps.listed.map { it.id to it.isOnItsWay })
+        assertNull(keeper.roadmaps.awaits)
     }
 }

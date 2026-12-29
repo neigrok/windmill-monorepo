@@ -62,7 +62,7 @@ private class AtOnce(private val roadmaps: Roadmaps) : Roadmaps by roadmaps {
     override suspend fun open(roadmap: String) = runBlocking {
         when (val opening = roadmaps.open(roadmap)) {
             is Opening.Read -> Opening.Read(OpenAtOnce(opening.roadmap))
-            Opening.Gone, Opening.Unread -> opening
+            is Opening.OnItsWay, Opening.Gone, Opening.Unread -> opening
         }
     }
 }

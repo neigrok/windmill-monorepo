@@ -5,7 +5,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 // A program in memory, with limits that are easy to reach.
-class ProgramFake(routines: List<Routine>, private val foremost: List<String> = emptyList()) : ProgramStore {
+class ProgramFake(
+    routines: List<Routine>,
+    private val foremost: List<String> = emptyList(),
+    private var isWhole: Boolean = true,
+    private val lastTrained: Map<String, LastTrained> = emptyMap(),
+) : ProgramStore {
     val squat = Movement("back-squat", "Back Squat", Equipment.Barbell)
     val press = Movement("dumbbell-press", "Dumbbell Press", Equipment.Dumbbell)
     val chinUp = Movement("chin-up", "Chin-up", Equipment.Bodyweight, formerNames = listOf("Pull-up underhand"))
@@ -31,6 +36,12 @@ class ProgramFake(routines: List<Routine>, private val foremost: List<String> = 
 
     override fun takesAssistance(equipment: Equipment, isPair: Boolean) = equipment == Equipment.Bodyweight
 
+    // The rest of it has come.
+    fun complete() {
+        isWhole = true
+        program = Shown(program.routines, program.movements)
+    }
+
     override suspend fun newRoutineId() = "routine ${++made}"
 
     override suspend fun newMovementId() = "movement ${++made}"
@@ -54,7 +65,10 @@ class ProgramFake(routines: List<Routine>, private val foremost: List<String> = 
     }
 
     private inner class Shown(override val routines: List<Routine>, override val movements: List<Movement>) : Program {
+        override val isWhole = this@ProgramFake.isWhole
         override val foremost = this@ProgramFake.foremost.mapNotNull(::movement)
+
+        override fun lastTrained(routine: String) = this@ProgramFake.lastTrained[routine] ?: LastTrained.NotKnown
 
         override fun movement(id: String) = movements.find { it.id == id }
 

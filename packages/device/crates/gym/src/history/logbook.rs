@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use product_gym::body::WeighIn;
-use product_gym::ids::MovementId;
+use product_gym::ids::{MovementId, RoutineId};
 use product_gym::movement::Movement;
-use product_gym::routine::Routine;
+use product_gym::reads::program::LastTrainings;
 use product_gym::time::EpochMillis;
 use product_gym::workout::NotedWorkout;
 
@@ -12,7 +12,6 @@ use crate::catalogue::Catalogue;
 use crate::errors::Unreadable;
 use crate::history::weigh_ins::WeighIns;
 use crate::records::GymView;
-use crate::routines::Routines;
 
 // Every workout and every weigh-in that one reading of the gym found. Nothing is worked out of them until a screen asks, so a set is logged as fast beside a long log as beside a short one.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,6 +19,8 @@ pub struct Logbook {
     workouts: Arc<[NotedWorkout]>,
     weigh_ins: Vec<WeighIn>,
     now: EpochMillis,
+    // Whether the phone holds all that was ever logged.
+    is_whole: bool,
 }
 
 impl Logbook {
@@ -35,11 +36,17 @@ impl Logbook {
         "chin-up",
     ];
 
-    pub fn new(workouts: Arc<[NotedWorkout]>, weigh_ins: WeighIns, now: EpochMillis) -> Logbook {
+    pub fn new(
+        workouts: Arc<[NotedWorkout]>,
+        weigh_ins: WeighIns,
+        now: EpochMillis,
+        is_whole: bool,
+    ) -> Logbook {
         Logbook {
             workouts,
             weigh_ins: weigh_ins.into_all(),
             now,
+            is_whole,
         }
     }
 
@@ -47,8 +54,14 @@ impl Logbook {
         view: &GymView,
         workouts: Arc<[NotedWorkout]>,
         now: EpochMillis,
+        is_whole: bool,
     ) -> Result<Logbook, Unreadable> {
-        Ok(Logbook::new(workouts, WeighIns::shown(view)?, now))
+        Ok(Logbook::new(
+            workouts,
+            WeighIns::shown(view)?,
+            now,
+            is_whole,
+        ))
     }
 
     // The one a person is in among them.
@@ -65,15 +78,19 @@ impl Logbook {
         self.now
     }
 
-    // The routine a person trained last, of those they still have.
-    pub fn last_trained<'r>(&self, routines: &'r Routines) -> Option<&'r Routine> {
-        let trained = self.workouts.iter().filter_map(|noted| {
-            let routine = routines.find(noted.workout().routine()?)?;
-            Some((noted.workout(), routine))
-        });
-        let last = trained.max_by(|(left, _), (right, _)| left.compare_start(right));
+    pub fn is_whole(&self) -> bool {
+        self.is_whole
+    }
 
-        last.map(|(_, routine)| routine)
+    // By the workouts that are finished, for the one a person is in is no training yet, and by the link of the history, as a routine's own history is listed.
+    pub fn last_trainings(&self) -> LastTrainings {
+        let workouts = self.workouts.iter().map(NotedWorkout::workout);
+        let trainings: Vec<(&RoutineId, EpochMillis)> = workouts
+            .filter(|workout| !workout.is_open())
+            .filter_map(|workout| Some((workout.history_routine()?, workout.started_at())))
+            .collect();
+
+        LastTrainings::new(&trainings)
     }
 
     // The movements a person most likely looks for: those trained in the most of the latest workouts, then the openers.
@@ -114,7 +131,37 @@ impl Logbook {
 
 #[cfg(test)]
 mod tests {
+    use product_gym::ids::WorkoutId;
+    use product_gym::workout::{Finish, Workout};
+
+    use super::*;
     use crate::history::samples::SampleLog;
+
+    // An imported workout has the link of the history alone.
+    #[test]
+    fn a_routine_was_last_trained_by_its_finished_workouts_whichever_way_they_were_linked() {
+        let routine = |id: &str| RoutineId::new(id).unwrap();
+        let workout =
+            |id: &str, at: u64| Workout::new(WorkoutId::new(id).unwrap(), EpochMillis::new(at));
+        let finish = || Finish::new(EpochMillis::new(9_000), None);
+        let started = workout("workout1", 1_000)
+            .with_routine(Some(routine("routine1")), Some(routine("routine1")))
+            .with_finish(finish());
+        let imported = workout("workout2", 2_000)
+            .with_routine(None, Some(routine("routine1")))
+            .with_finish(finish());
+        let open = workout("workout3", 3_000)
+            .with_routine(Some(routine("routine2")), Some(routine("routine2")));
+        let workouts = [started, imported, open].map(|workout| NotedWorkout::new(workout, vec![]));
+        let now = EpochMillis::new(10_000);
+        let logbook = Logbook::new(Arc::new(workouts), WeighIns::new(vec![]), now, true);
+
+        let imported_at = EpochMillis::new(2_000);
+        assert_eq!(
+            logbook.last_trainings(),
+            LastTrainings::new(&[(&routine("routine1"), imported_at)])
+        );
+    }
 
     #[test]
     fn the_foremost_movements_are_the_most_trained_of_the_latest_workouts_and_then_the_openers() {

@@ -7,7 +7,6 @@ use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
 use product_journal::day::Day;
 use product_journal::errors::Violation;
-use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
@@ -25,17 +24,13 @@ impl Opened for Journal {
 }
 
 impl Product for Journal {
-    type Shown = Room;
-    type Refused = Violation;
     type Unreadable = Violation;
 
     const LANE: Lane = Lane::Journal;
     const UNREADABLE: &'static str = "journal.unreadable";
 
-    fn read(&self, _: &ClockReading) -> Result<Option<Held<Room>>, StoreError> {
-        let observed = self.room()?;
-
-        Ok(observed.into_parts().0.ok())
+    fn has_forgotten(&self) -> bool {
+        self.store().has_forgotten()
     }
 }
 
@@ -49,6 +44,7 @@ impl Synced for Journal {
 
 impl Performs<PageAct> for Journal {
     type Made = ();
+    type Refused = Violation;
 
     fn perform(
         &self,
@@ -89,7 +85,9 @@ impl<'w> TypedPage<'w> {
 impl Device {
     // The journal as it stands, or none where it could not be read.
     pub fn journal_room(&self) -> (Option<Held<Room>>, Turn) {
-        self.journal.read(CallName::new("journal.room"), &self.clock.now())
+        self.journal.read(CallName::new("journal.room"), |journal| {
+            Ok(journal.room()?.into_parts().0.ok())
+        })
     }
 
     // A page is saved to the journal its room was read from, and to no other.
@@ -185,6 +183,31 @@ mod tests {
         };
         let end = End::Refused(Violation::new(Field::Body, breach));
         assert_eq!(refused, Answer::new(end, Turn::default()));
+        assert_eq!(phone.room().shown().page(day).document().body(), "Big task");
+    }
+
+    #[test]
+    fn a_page_for_a_journal_that_does_not_open_is_not_written_and_is_saved_once_it_opens() {
+        let phone = Phone::new("shut");
+        let other = Phone::new("shut_other");
+        let day = Day::new("2026-10-04").unwrap();
+        let typed = TypedPage::new(day, "Big task", "");
+        let room = other.room();
+        let file = DataPlace::new(&phone.root, &phone.root).store("journal");
+        fs::write(&file, "no store, and more of it than a header holds, so that SQLite reads it, which takes a hundred bytes").unwrap();
+
+        let shut = phone.device.save_page(&room, typed);
+        let cause = Cause::Failure {
+            word: "store.damaged",
+            code: Some(26),
+        };
+        let report = Report::new(CallName::new("journal.open"), cause);
+        let turn = Turn::default().with_report(report);
+        assert_eq!(shut, Answer::new(End::NotWritten, turn));
+
+        fs::remove_file(&file).unwrap();
+        let saved = phone.device.save_page(&phone.room(), typed);
+        assert_eq!(saved.end(), &End::Done(()));
         assert_eq!(phone.room().shown().page(day).document().body(), "Big task");
     }
 

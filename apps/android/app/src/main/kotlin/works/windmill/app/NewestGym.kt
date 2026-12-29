@@ -142,6 +142,9 @@ class NewestGym(private val store: GymStore, private val outside: GymOutside) {
         return true
     }
 
+    // Not beside a write, which reads what it has left itself.
+    suspend fun readAgain() = writing.withLock { read() }
+
     suspend fun receipt(workout: String) = store.receipt(workout)
 
     // Where it is not known whether it was written, what stands afterwards tells.

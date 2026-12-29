@@ -123,11 +123,14 @@ pub const LEDGER: Ledger = {
         ("refs/traversal.json", Claimed(Runner::RefsTraversal)),
         ("refusal/base-unknown.json", Stepped),
         ("refusal/fold.json", Stepped),
-        ("refusal/pull-faults.json", Pending),
+        (
+            "refusal/pull-faults.json",
+            Claimed(Runner::RefusalPullFaults),
+        ),
         ("refusal/restamp.json", Stepped),
         ("refusal/server-wait.json", Stepped),
         ("refusal/transport.json", Stepped),
-        ("refusal/undecodable.json", Pending),
+        ("refusal/undecodable.json", Stepped),
         ("refusal/upgrade.json", Stepped),
         ("registry/ids.json", Claimed(Runner::RegistryIds)),
         (

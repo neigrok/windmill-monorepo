@@ -5,7 +5,7 @@ use product_gym::coach::{Message, MessageState};
 use product_gym::ids::{MessageId, ThreadId, WorkoutId};
 use product_gym::reads::conversation::Conversation;
 use product_gym::time::EpochMillis;
-use sync_core::json::Json;
+use sync_core::json::{Json, ObjectBuilder};
 use sync_replica::queries::arguments::ScopeType;
 use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::function::WritingDesk;
@@ -76,6 +76,7 @@ impl OpenedRecords {
 }
 
 // Asks what stands in a chat's draft, which goes as the question is written. A turn the phone still marks is over with it, for one runs at a time.
+#[derive(Clone)]
 pub struct OpenTurn {
     chat: Chat,
 }
@@ -134,6 +135,10 @@ impl CoachAct for OpenTurn {
         let now = EpochMillis::new(desk.head().now());
 
         let mut reading = CoachReading::new(desk.store())?;
+        if !reading.is_whole()? {
+            return Ok(Decision::unchanged(Err(RecordRefusal::LogArriving)));
+        }
+
         let messages = match self.chat.thread() {
             Some(thread) if reading.thread(thread)?.is_none() => {
                 let refusal = RecordRefusal::GoneThread(thread.clone());
@@ -142,7 +147,8 @@ impl CoachAct for OpenTurn {
             Some(thread) => reading.messages(thread, ViewKind::Drawn)?,
             None => Vec::new(),
         };
-        let asked = reading.draft(&self.chat)?.unwrap_or(ChatDraft::new(String::new(), None));
+        let typed = reading.chat_row(&self.chat)?;
+        let asked = typed.typed().cloned().unwrap_or(ChatDraft::new(String::new(), None));
 
         let mut pictures = Vec::new();
         let mut sent = Vec::new();
@@ -193,8 +199,9 @@ impl CoachAct for OpenTurn {
 
         let is_new = self.chat.thread().is_none();
         let opening = question.opening(&ids, is_new, &replica, now);
+        let waiting = typed.with_typed(None).fields().map(ObjectBuilder::object);
         let draft = OpenTurn::ending(opening, left.as_ref(), &mark)
-            .with_device_row(&self.chat.row_key(), None);
+            .with_device_row(&self.chat.row_key(), waiting);
         let opened = OpenedRecords {
             ids,
             earlier: conversation.recent(),

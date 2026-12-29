@@ -127,6 +127,7 @@ impl BesideChange {
 }
 
 // One such change or several at once, all of one step.
+#[derive(Clone)]
 pub struct ChangeBeside {
     tree: TreeId,
     step: StepId,

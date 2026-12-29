@@ -1,5 +1,8 @@
+use device_ai::ids::PictureId;
 use device_coach::asked::ChatDraft;
-use device_kit::picture_row::PictureBytes;
+use device_kit::acts::Held;
+use device_kit::picture_row::{PictureBytes, PictureFiles};
+use sync_replica::queries::binding::BindingQuery;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
@@ -29,7 +32,68 @@ impl TypedQuestion {
     }
 }
 
-// None where nothing is typed.
+// The field a person types to Coach in, as a chat keeps it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ChatField {
+    chat: Chat,
+    // None where nothing is typed.
+    typed: Option<TypedQuestion>,
+    // Whether nothing is, and something waits to stand there.
+    is_due: bool,
+}
+
+impl ChatField {
+    pub fn new(chat: Chat, typed: Option<TypedQuestion>, is_due: bool) -> ChatField {
+        ChatField {
+            chat,
+            typed,
+            is_due,
+        }
+    }
+
+    pub fn chat(&self) -> &Chat {
+        &self.chat
+    }
+
+    pub fn typed(&self) -> Option<&TypedQuestion> {
+        self.typed.as_ref()
+    }
+
+    pub fn is_due(&self) -> bool {
+        self.is_due
+    }
+}
+
+// A picture as a person just chose it, with the smaller copy that a model reads. It is theirs, so it is never printed.
+pub struct ChosenPicture {
+    id: PictureId,
+    files: PictureFiles,
+}
+
+impl ChosenPicture {
+    // None under an id that the AI service would refuse, and none of a copy that holds nothing.
+    pub fn new(
+        id: &str,
+        media_type: &str,
+        original: Vec<u8>,
+        model: Vec<u8>,
+    ) -> Option<ChosenPicture> {
+        let id = PictureId::new(id)?;
+        let files = PictureFiles::new(media_type, original, model);
+
+        files.is_whole().then_some(ChosenPicture { id, files })
+    }
+
+    pub fn id(&self) -> &str {
+        self.id.as_str()
+    }
+
+    pub fn into_files(self) -> PictureFiles {
+        self.files
+    }
+}
+
+#[derive(Clone)]
 pub struct ReadTyped {
     chat: Chat,
 }
@@ -39,29 +103,32 @@ impl ReadTyped {
         ReadTyped { chat }
     }
 
-    fn typed(&self, store: &mut LentStore<'_, '_>) -> Result<Option<TypedQuestion>, ReadError> {
+    fn field(self, store: &mut LentStore<'_, '_>) -> Result<ChatField, ReadError> {
         let mut reading = CoachReading::new(store)?;
-        let Some(draft) = reading.draft(&self.chat)? else {
-            return Ok(None);
-        };
+        let kept = reading.chat_row(&self.chat)?;
 
-        let picture = match draft.picture() {
+        let picture = match kept.typed().and_then(ChatDraft::picture) {
             Some(picture) => reading.picture(picture)?,
             None => None,
         };
-        Ok(Some(TypedQuestion::new(draft, picture)))
+        let typed = kept.typed().cloned().map(|draft| TypedQuestion::new(draft, picture));
+        Ok(ChatField::new(self.chat, typed, kept.is_due()))
     }
 }
 
 impl ReadingFunction for ReadTyped {
-    type Answer = Result<Option<TypedQuestion>, Unreadable>;
+    type Answer = Result<Held<ChatField>, Unreadable>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
-        ReadError::answered(self.typed(store))
+        let binding = store.read(&BindingQuery)?;
+        let field = self.field(store);
+
+        ReadError::answered(field.map(|field| Held::new(binding, field)))
     }
 }
 
 // A picture that a message names, as the person chose it. None on every phone but the one that sent it.
+#[derive(Clone)]
 pub struct ReadSentPicture {
     picture: String,
 }

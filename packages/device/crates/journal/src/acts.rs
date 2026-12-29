@@ -9,6 +9,7 @@ use crate::edit::PageEdit;
 use crate::held::HeldDay;
 
 // What a person did to one page.
+#[derive(Clone)]
 pub enum PageAct {
     // The page saved as its editor holds it, on the day its words were typed.
     Save(PageEdit),

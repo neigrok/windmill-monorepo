@@ -22,6 +22,7 @@ use crate::instance::sender::ServerAsk;
 use crate::instance::value::Instance;
 use crate::limits::Limits;
 use crate::model::device_meta::ForkGuard;
+use crate::model::unread_scopes::UnreadScopes;
 use crate::outcome::{Decision, Lacks, Next, Reading};
 use crate::replica::Replica;
 use crate::store::batch::StoreWrite;
@@ -240,6 +241,7 @@ impl Door {
             // The slice a `Lacks` gives back is dropped: its host keeps the frames it was read from.
             Decision::Lacks(lacks, _) => outcome.lacks(&lacks),
             Decision::Refused(refusal) => OutcomeFrames::refused(&refusal),
+            Decision::Forgets(unread) => outcome.forgets(&unread),
             Decision::Corrupt(error) => {
                 ObjectBuilder::new().str("outcome", "corrupt").str("table", error.table().name())
             }
@@ -306,6 +308,7 @@ impl Door {
                 let refused = outcome.canonical(refusal.canonical());
                 ObjectBuilder::new().str("outcome", "actRefused").json("answer", refused)
             }
+            Reading::Forgets(unread) => outcome.forgets(&unread),
             Reading::Corrupt(error) => {
                 ObjectBuilder::new().str("outcome", "corrupt").str("table", error.table().name())
             }
@@ -729,7 +732,7 @@ impl OutcomeFrames {
             None => members,
         };
 
-        // What the sender does next: the same call again, the hello or the push to ask for and from which instant, and the scopes its answer accepted writes in, each named only where there is one.
+        // What the sender does next: the same call again, the hello or the push to ask for and from which instant, when the next pull is due, and that a live socket is kept, each named only where there is one.
         let members = match next.again() {
             true => members.bool("again", true),
             false => members,
@@ -739,11 +742,13 @@ impl OutcomeFrames {
             Some(ServerAsk::Push { at }) => members.count("pushAt", at),
             None => members,
         };
-        let acked = next.acked().iter().map(|scope| Json::String(scope.to_string().into()));
-        let acked: Vec<Json> = acked.collect();
-        match acked.as_slice() {
-            [] => members.object(),
-            [_, ..] => members.json("acked", Json::Array(acked.into())).object(),
+        let members = match next.pull() {
+            Some(at) => members.count("pullAt", at),
+            None => members,
+        };
+        match next.live() {
+            true => members.bool("live", true).object(),
+            false => members.object(),
         }
     }
 
@@ -851,6 +856,12 @@ impl OutcomeFrames {
         }
 
         members
+    }
+
+    // The outcome of a call that met a scope no reading reads: the arguments of the request that forgets it, which its host hands back as they are.
+    fn forgets(&mut self, unread: &UnreadScopes) -> ObjectBuilder {
+        let args = self.canonical(unread.canonical());
+        ObjectBuilder::new().str("outcome", "forgets").json("args", args)
     }
 
     // The outcome of a refusal: its code, and of a malformed gesture why, by a word of a closed list, and the change it stands at where it stands at one. Nothing of what was typed.
@@ -1245,7 +1256,7 @@ mod tests {
                     r#""nextN":1,"offsetSamples":[],"replica":"rp_000000000000000000000000000000c1","serverEpoch":null,"#,
                     r#""serverOffsetMs":0,"state":"anon"}"#
                 ),
-                r#"{"actor":"r_cccccccccccc","open":{"held":[],"peers":[]},"presence":{"present":true},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
+                r#"{"actor":"r_cccccccccccc","open":{"held":[],"peers":[]},"presence":{"present":true},"puller":{"asleep":false,"awaiting":[],"every":true,"faults":{"runs":[]},"joined":false,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0},"wanted":[]},"sender":{"awaitsHello":true,"wait":{"afterSkew":false,"failures":0,"floor":0,"until":0}}}"#,
                 r#"{"actor":"r_cccccccccccc","reidentified":false}"#,
             ]
         );

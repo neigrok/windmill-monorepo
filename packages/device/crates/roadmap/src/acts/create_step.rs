@@ -16,6 +16,7 @@ use crate::reading::RoadmapReading;
 use crate::words::StepWords;
 
 // A step made after others, last of the steps its first prerequisite leads to, or last of the first steps.
+#[derive(Clone)]
 pub struct CreateStep {
     tree: TreeId,
     words: StepWords,

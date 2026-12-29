@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use device_kit::acts::{Acted, Held, Outcome, Unwritten};
 use device_kit::errors::StoreError;
@@ -26,6 +26,7 @@ use crate::list::RoadmapList;
 use crate::losses::{RoadmapLosses, StepLosses};
 use crate::open::Asked;
 use crate::openable::OpenableRoadmaps;
+use crate::own_rows::RoadmapRows;
 use crate::reading::{
     ReadList, ReadOpenable, ReadRoadmap, ReadRoadmapLosses, ReadStepLosses, ReadUnfinished,
 };
@@ -58,7 +59,13 @@ impl Roadmaps {
         include_str!("../../../../api-contract/roadmap/sync/roadmap.registry.json");
 
     pub fn new(place: &DataPlace, presence: Presence) -> Result<Roadmaps, StoreError> {
-        let store = ProductStore::new(place, PRODUCT, Roadmaps::REGISTRY, presence)?;
+        let store = ProductStore::new(
+            place,
+            PRODUCT,
+            Roadmaps::REGISTRY,
+            presence,
+            Arc::new(RoadmapRows),
+        )?;
 
         let stuck = Mutex::new(BTreeMap::new());
         Ok(Roadmaps { store, stuck })
@@ -68,12 +75,24 @@ impl Roadmaps {
         &self.store
     }
 
-    pub fn list(&self) -> Result<Observed<Result<Held<RoadmapList>, Unreadable>>, StoreError> {
-        self.store.read(ReadList)
+    // What is not here yet is told with what it waits for, by the version of the app that asks for it.
+    pub fn list(
+        &self,
+        app_version: &str,
+    ) -> Result<Observed<Result<Held<RoadmapList>, Unreadable>>, StoreError> {
+        let awaits = self.store.awaits(app_version)?;
+
+        self.store.read(ReadList::new(awaits))
     }
 
-    pub fn open(&self, tree: TreeId) -> Result<Observed<Result<Asked, Unreadable>>, StoreError> {
-        self.store.read(ReadRoadmap::new(tree))
+    pub fn open(
+        &self,
+        tree: TreeId,
+        app_version: &str,
+    ) -> Result<Observed<Result<Asked, Unreadable>>, StoreError> {
+        let awaits = self.store.awaits(app_version)?;
+
+        self.store.read(ReadRoadmap::new(tree, awaits))
     }
 
     pub fn step_losses(
@@ -366,10 +385,10 @@ mod tests {
         }
 
         fn open(&self, tree: &str) -> Box<Held<OpenRoadmap>> {
-            let read = self.roadmaps.open(TreeId::new(tree).unwrap()).unwrap();
+            let read = self.roadmaps.open(TreeId::new(tree).unwrap(), "1.0.0").unwrap();
             match read.into_parts().0.unwrap() {
                 Asked::Open(open) => open,
-                Asked::Missing | Asked::Unread => panic!("{tree} is not open"),
+                Asked::Missing | Asked::OnItsWay(_) => panic!("{tree} is not open"),
             }
         }
 
@@ -382,6 +401,7 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
     struct AskDrafts(TreeId);
 
     impl ReadingFunction for AskDrafts {
@@ -403,6 +423,7 @@ mod tests {
     }
 
     // Whether words would go with a roadmap, and whether two go by the name that its steps open.
+    #[derive(Clone)]
     struct AskBelow<'a> {
         account: &'a Account,
         tree: TreeId,
@@ -421,6 +442,7 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
     struct AskBinding;
 
     impl ReadingFunction for AskBinding {
@@ -431,6 +453,7 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
     struct WriteChanges {
         scope: Json,
         changes: Json,
@@ -450,6 +473,7 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
     struct WriteRow {
         key: String,
         row: Json,
@@ -510,7 +534,7 @@ mod tests {
         assert_eq!(labels(&board, StepState::Complete), ["Small task"]);
         assert_eq!(labels(&board, StepState::Available), ["Big task"]);
 
-        let list = phone.roadmaps.list().unwrap().into_parts().0.unwrap();
+        let list = phone.roadmaps.list("1.0.0").unwrap().into_parts().0.unwrap();
         let listed: Vec<(Option<&str>, Option<Counts>)> = list
             .shown()
             .listings()
@@ -658,7 +682,7 @@ mod tests {
         let Outcome::Done(tree) = made.outcome() else {
             panic!("no roadmap was made");
         };
-        let unfinished = phone.roadmaps.open(tree).unwrap().into_parts().0.unwrap();
+        let unfinished = phone.roadmaps.open(tree, "1.0.0").unwrap().into_parts().0.unwrap();
         assert!(matches!(unfinished, Asked::Missing));
 
         // The next start writes one part, and dies again.
@@ -961,7 +985,7 @@ mod tests {
         let title = TreeTitle::new("Renamed roadmap").unwrap();
         assert!(phone.act(9000, RenameRoadmap::new(tree(other), title)).has_written());
 
-        let list = phone.roadmaps.list().unwrap().into_parts().0.unwrap();
+        let list = phone.roadmaps.list("1.0.0").unwrap().into_parts().0.unwrap();
         let titles: Vec<Option<&str>> =
             list.shown().listings().iter().map(|listing| listing.title()).collect();
         assert_eq!(titles, [Some("Renamed roadmap")]);
@@ -1385,7 +1409,7 @@ mod tests {
             let open = phone.open(original);
             let page = open.shown().page(&big()).unwrap();
             let small = open.shown().row(&StepId::new("small").unwrap()).unwrap().state();
-            let list = phone.roadmaps.list().unwrap().into_parts().0.unwrap();
+            let list = phone.roadmaps.list("1.0.0").unwrap().into_parts().0.unwrap();
             let listed =
                 list.shown().listings().iter().find(|listed| listed.tree() == id(original));
             let opened = page.row().opens().map(|opened| opened.counts().unwrap());
@@ -1501,7 +1525,7 @@ mod tests {
             (open.shown().counts(), opened.loops_back())
         };
         assert_eq!(ring.map(shown), [(Counts::new(1, 2), true); 3]);
-        let listed = phone.roadmaps.list().unwrap().into_parts().0.unwrap();
+        let listed = phone.roadmaps.list("1.0.0").unwrap().into_parts().0.unwrap();
         assert_eq!(listed.shown().listings().len(), 3);
         let openable = phone.roadmaps.openable(id(ring[0])).unwrap().into_parts().0.unwrap();
         let reasons: Vec<Option<LeadsBack>> =

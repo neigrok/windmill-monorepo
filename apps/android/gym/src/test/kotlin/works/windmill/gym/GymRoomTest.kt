@@ -12,6 +12,7 @@ import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.StateRestorationTester
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -48,6 +49,7 @@ import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.routines.Equipment
 import works.windmill.gym.routines.Kept
+import works.windmill.gym.routines.LastTrained
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.MovementChange
 import works.windmill.gym.routines.PlanLine
@@ -63,8 +65,8 @@ class GymRoomTest {
     private val squats = PlanLine("back-squat", List(3) { SetTarget(5, 100.0) }, restSeconds = 120)
     private val legs = Routine("legs", "Legs", listOf(squats, PlanLine("leg-curl"), PlanLine("chin-up")))
     private val arms = Routine("arms", "Arms", listOf(PlanLine("dumbbell-press")))
-    private val store = ProgramFake(listOf(legs, arms))
-    private val work = ProgramWork(store, CoroutineScope(Dispatchers.Main + SupervisorJob()))
+    private var store = ProgramFake(listOf(legs, arms))
+    private val work by lazy { ProgramWork(store, CoroutineScope(Dispatchers.Main + SupervisorJob())) }
     private var isRead by mutableStateOf(true)
 
     @Before
@@ -121,6 +123,40 @@ class GymRoomTest {
 
             goBack()
             onNodeWithText("Legs").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `a routine says when it was last trained, and nothing until the log can tell`() {
+        val chest = arms.copy(id = "chest", name = "Chest")
+        val back = arms.copy(id = "back", name = "Back")
+        val lastTrained = mapOf("legs" to LastTrained.DaysAgo(0), "arms" to LastTrained.DaysAgo(12), "chest" to LastTrained.Never)
+        store = ProgramFake(listOf(legs, arms, chest, back), lastTrained = lastTrained)
+        inRoom {
+            onNode(hasText("Legs")).assert(hasText("3 movements · trained today"))
+            onNode(hasText("Arms")).assert(hasText("1 movement · trained 12 days ago"))
+            onNode(hasText("Chest")).assert(hasText("1 movement · never trained"))
+            onNode(hasText("Back")).assert(hasText("1 movement"))
+        }
+    }
+
+    @Test
+    fun `no routine and no movement is said to be missing before all of them are here`() {
+        store = ProgramFake(emptyList(), isWhole = false)
+        inRoom {
+            onNodeWithText("No routines yet").assertDoesNotExist()
+            tapSymbol("New routine")
+            tap("Add movement")
+            onNode(hasSetTextAction()).performTextInput("Sled push")
+            waitForIdle()
+            onNodeWithText("No movement by that name.").assertDoesNotExist()
+
+            store.complete()
+            waitForIdle()
+            onNodeWithText("No movement by that name.").assertIsDisplayed()
+            goBack()
+            goBack()
+            onNodeWithText("No routines yet").assertIsDisplayed()
         }
     }
 

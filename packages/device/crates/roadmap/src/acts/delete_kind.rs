@@ -11,6 +11,7 @@ use crate::errors::{ActError, Refusal};
 use crate::reading::RoadmapReading;
 
 // A kind that steps wear stays, and one that is gone already is no matter.
+#[derive(Clone)]
 pub struct DeleteKind {
     tree: TreeId,
     kind: KindId,

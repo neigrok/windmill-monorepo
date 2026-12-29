@@ -1,5 +1,5 @@
 use crate::errors::CaseError;
-use crate::gym::{training_reads, units};
+use crate::gym::{note_text, training_reads, units};
 use crate::journal::values;
 use crate::roadmap::{addresses, link_urls, reads, slugs};
 use crate::verdict::Verdict;
@@ -9,6 +9,7 @@ use crate::verdict::Verdict;
 pub enum VectorFile {
     GymTrainingReads,
     GymUnits,
+    GymNoteText,
     JournalValues,
     RoadmapAccount,
     RoadmapDiagnostics,
@@ -24,10 +25,11 @@ pub enum VectorFile {
 }
 
 impl VectorFile {
-    pub fn all() -> [VectorFile; 14] {
+    pub fn all() -> [VectorFile; 15] {
         [
             VectorFile::GymTrainingReads,
             VectorFile::GymUnits,
+            VectorFile::GymNoteText,
             VectorFile::JournalValues,
             VectorFile::RoadmapAccount,
             VectorFile::RoadmapDiagnostics,
@@ -48,6 +50,7 @@ impl VectorFile {
         match self {
             VectorFile::GymTrainingReads => "gym/domain/training-reads.json",
             VectorFile::GymUnits => "gym/domain/units.json",
+            VectorFile::GymNoteText => "gym-note-text.json",
             VectorFile::JournalValues => "journal/domain/values.json",
             VectorFile::RoadmapAccount => "roadmap/domain/account.json",
             VectorFile::RoadmapDiagnostics => "roadmap/domain/diagnostics.json",
@@ -69,6 +72,7 @@ impl VectorFile {
                 include_str!("../../../../api-contract/gym/domain/training-reads.json")
             }
             VectorFile::GymUnits => include_str!("../../../../api-contract/gym/domain/units.json"),
+            VectorFile::GymNoteText => include_str!("../../../../api-contract/gym-note-text.json"),
             VectorFile::JournalValues => {
                 include_str!("../../../../api-contract/journal/domain/values.json")
             }
@@ -113,6 +117,7 @@ impl VectorFile {
         match self {
             VectorFile::GymTrainingReads => training_reads::answer_cases(self.text()),
             VectorFile::GymUnits => units::answer_cases(self.text()),
+            VectorFile::GymNoteText => note_text::answer_cases(self.text()),
             VectorFile::JournalValues => values::answer_cases(self.text()),
             VectorFile::RoadmapAccount
             | VectorFile::RoadmapDiagnostics

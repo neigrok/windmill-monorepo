@@ -1,12 +1,20 @@
 package works.windmill.gym.routines
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import kotlinx.serialization.Serializable
 
 // What a person trains: their routines, and every movement they can put into one. It never changes, so a list that reads
 // it shows one moment.
 interface Program {
-    // In the order a list shows them.
+    // Whether all of it is here. Until then nobody can say that there is no routine, or no movement by some name.
+    val isWhole: Boolean
+
+    // In the order a list shows them: the one trained last first, once the whole log is here.
     val routines: List<Routine>
+
+    fun lastTrained(routine: String): LastTrained
 
     // Every movement by its name.
     val movements: List<Movement>
@@ -46,6 +54,26 @@ interface ProgramStore : ProgramRules {
 
 @Serializable
 data class Routine(val id: String, val name: String, val lines: List<PlanLine>)
+
+sealed interface LastTrained {
+    // Until the whole log is here.
+    data object NotKnown : LastTrained
+
+    data object Never : LastTrained
+
+    // By the days of the place where the phone is.
+    data class DaysAgo(val days: Int) : LastTrained {
+        companion object {
+            // One that the phone's clock has yet to reach was today.
+            fun between(startedAt: Instant, now: Instant, zone: ZoneId): DaysAgo {
+                val day = startedAt.atZone(zone).toLocalDate()
+                val today = now.atZone(zone).toLocalDate()
+
+                return DaysAgo(ChronoUnit.DAYS.between(day, today).coerceAtLeast(0).toInt())
+            }
+        }
+    }
+}
 
 // A movement of a routine. Without sets its plan is open, and without a rest the app's own holds.
 @Serializable

@@ -72,7 +72,7 @@ three pictures have it, and stripes stand for it in the others.
 
 `gym/pictures` holds the routines, one of them, its editor, the movements to choose from and a movement's form; and of a
 workout the rack, the sets it plans, its two sheets, the movement that comes next, the receipt, and what the room shows
-of it while it is hidden.
+of it while it is hidden; and of Coach a conversation in each of its states, what lies over it, and every conversation.
 `roadmap/pictures` holds the Board, the Graph, several steps chosen, a search, all roadmaps, a new roadmap, a new step, copied steps,
 a step's page, one that opens a roadmap, the roadmaps it may open, its details and the questions before a deletion, and a roadmap's details, its guide, its kinds and one of
 them: by day, by night, at the largest text, on a phone 320 dp wide, on its side and in German. The menus stand in a

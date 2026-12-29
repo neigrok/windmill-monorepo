@@ -500,8 +500,8 @@ fn what_is_typed_in_a_chat_is_there_again_with_its_picture() {
     let folder = Folder::new("room_typed");
     let phone = Phone::new(folder.path());
     let typed = |chat: Chat| {
-        let typed = phone.gym.typed(chat).unwrap().into_parts().0.unwrap();
-        typed.map(|typed| {
+        let field = phone.gym.typed(chat).unwrap().into_parts().0.unwrap();
+        field.shown().typed().map(|typed| {
             let picture = typed.picture().map(PictureBytes::bytes).map(<[u8]>::to_vec);
             (typed.draft().text().to_owned(), picture)
         })
@@ -529,6 +529,29 @@ fn what_is_typed_in_a_chat_is_there_again_with_its_picture() {
         r#"{"text":"Big task?","picture":"lost-picture"}"#,
     );
     assert_eq!(typed(Chat::New), Some(("Big task?".to_owned(), None)));
+}
+
+#[test]
+fn the_room_says_that_not_all_is_here_until_the_account_has_sent_it() {
+    let folder = Folder::new("room_arriving");
+    let phone = Phone::new(folder.path());
+    let told = || {
+        let proposals = phone.gym.proposals(EpochMillis::new(90_000)).unwrap();
+        let proposals = proposals.into_parts().0.unwrap();
+        let notes = phone.gym.notes().unwrap().into_parts().0.unwrap();
+
+        [
+            phone.conversation("big-talk").is_whole(),
+            phone.conversations().is_whole(),
+            proposals.shown().is_whole(),
+            notes.shown().is_whole(),
+            phone.offers_setup(),
+        ]
+    };
+    assert_eq!(told(), [true; 5]);
+
+    phone.sign_in();
+    assert_eq!(told(), [false; 5]);
 }
 
 #[test]

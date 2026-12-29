@@ -16,6 +16,7 @@ pub enum StepMark {
     Reset,
 }
 
+#[derive(Clone)]
 pub struct MarkStep {
     tree: TreeId,
     step: StepId,

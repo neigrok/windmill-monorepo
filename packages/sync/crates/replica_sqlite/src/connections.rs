@@ -216,7 +216,7 @@ mod tests {
         let mut writer = file.open_writer().unwrap();
         let mut reader = file.open_reader().unwrap();
         let mut device = || {
-            let answer = reader.read(&replica, &DeviceQuery).unwrap();
+            let answer = reader.read(&replica, &DeviceQuery::Stored).unwrap();
             answer.canonical()
         };
         let empty = device();
@@ -254,7 +254,7 @@ mod tests {
         let folder = ScratchFolder::new("two_connections").unwrap();
         let replica = Replica::new(load_probe_registry().unwrap());
         let first_draft = seed(&replica, "First draft");
-        let device = DeviceQuery;
+        let device = DeviceQuery::Stored;
 
         let file = StoreFile::new(&folder.new_store());
         let mut writer = file.open_writer().unwrap();

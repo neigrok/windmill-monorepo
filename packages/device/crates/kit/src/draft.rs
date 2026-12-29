@@ -6,6 +6,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_replica::errors::FrameFault;
 use sync_replica::gestures::gesture::{Gesture, SaidChange};
+use sync_replica::model::notice::ReadNotice;
 
 // What is done to a record. A type takes only some of them, and the registry says which.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,7 +46,7 @@ impl Op {
 }
 
 // What a product writes to one record. A field it does not name stays as it is.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct RecordWrite {
     op: Op,
     type_name: &'static str,
@@ -174,14 +175,15 @@ impl RecordWrite {
 }
 
 // What one act writes, all of it or nothing.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Draft {
     changes: Vec<Json>,
     // Each once and in order, by its record's type, its id and its field.
     guards: BTreeSet<(Box<str>, RecordId, Box<str>)>,
     retired: Vec<Json>,
-    device_rows: ObjectBuilder,
+    device_rows: BTreeMap<Box<str>, Json>,
     superseded: Vec<GestureId>,
+    let_go: Vec<ReadNotice>,
     is_held: bool,
     command: Option<Json>,
     predicted: Vec<Json>,
@@ -192,11 +194,12 @@ impl Draft {
         Draft::default()
     }
 
-    // Whether it writes nothing, neither records nor rows of the phone's.
+    // Whether it writes nothing, neither records nor rows of the phone's, and lets go of nothing.
     pub fn is_empty(&self) -> bool {
         self.changes.is_empty()
             && self.retired.is_empty()
             && self.device_rows.is_empty()
+            && self.let_go.is_empty()
             && self.command.is_none()
     }
 
@@ -238,11 +241,9 @@ impl Draft {
     }
 
     // A row of the product's that stays on this phone, or its end.
-    pub fn with_device_row(self, key: &str, value: Option<Json>) -> Draft {
-        Draft {
-            device_rows: self.device_rows.json(key, value.unwrap_or(Json::Null)),
-            ..self
-        }
+    pub fn with_device_row(mut self, key: &str, value: Option<Json>) -> Draft {
+        self.device_rows.insert(key.into(), value.unwrap_or(Json::Null));
+        self
     }
 
     // It waits on the phone until its Undo is gone.
@@ -259,10 +260,17 @@ impl Draft {
         self
     }
 
+    // Tells no more of what the account refused, in the same write: the draft carries it on, or a person gave it up. An act with an Undo cannot.
+    pub fn letting_go(mut self, refusals: &[ReadNotice]) -> Draft {
+        self.let_go.extend_from_slice(refusals);
+        self
+    }
+
     // As a row of the phone's keeps it until its turn comes. Only a draft of changes alone waits so, one that is held for its Undo among them.
     pub fn into_row(self) -> Result<Json, FrameFault> {
         let is_changes_alone = self.guards.is_empty()
             && self.superseded.is_empty()
+            && self.let_go.is_empty()
             && self.device_rows.is_empty()
             && self.command.is_none();
         if !is_changes_alone {
@@ -300,13 +308,16 @@ impl Draft {
         });
         let superseded = self.superseded.iter();
         let superseded = superseded.map(|gesture| Json::String(gesture.as_str().into())).collect();
+        let let_go = self.let_go.iter();
+        let let_go = let_go.map(|refusal| refusal.to_json()).collect();
         let opts = ObjectBuilder::new()
             .bool("atomic", self.changes.len() > 1)
             .bool("hold", self.is_held)
             .json("guard", Json::Array(guards.collect()))
             .json("retire", Json::Array(self.retired.into()))
-            .json("local", self.device_rows.object())
-            .json("supersede", Json::Array(superseded));
+            .json("local", Json::Object(Object::new(self.device_rows)))
+            .json("supersede", Json::Array(superseded))
+            .json("letGo", Json::Array(let_go));
         let opts = match self.command {
             Some(command) => {
                 opts.json("cmd", command).json("predict", Json::Array(self.predicted.into()))
@@ -362,7 +373,8 @@ mod tests {
             .with(RecordWrite::put("edge", edge.clone(), true))
             .guarding("node", &small, &["ord", "label"])
             .guarding("node", &small, &["ord"])
-            .superseding(&[GestureId::new("g1")]);
+            .superseding(&[GestureId::new("g1")])
+            .letting_go(&[ReadNotice::new("notice:g2/0", 1)]);
         let expected = gesture(
             "tree/t_0123456789abcdef",
             r#"[{"op":"create","t":"node","id":"big-task","f":{"label":"Big task"}},
@@ -370,7 +382,7 @@ mod tests {
                 {"op":"move","t":"node","id":"small-task","anchor":{"field":"ord","below":"big-task"}},
                 {"op":"revive","t":"node","id":"old-task"},
                 {"op":"put","t":"edge","id":["big-task","small-task"],"present":true}]"#,
-            r#"{"atomic":true,"supersede":["g1"],
+            r#"{"atomic":true,"supersede":["g1"],"letGo":[{"id":"notice:g2/0","dependents":1}],
                 "guard":[{"t":"node","id":"small-task","field":"label"},{"t":"node","id":"small-task","field":"ord"}]}"#,
             &registry,
         );
@@ -434,6 +446,10 @@ mod tests {
 
         let called = draft().calling("tree.start", Json::Null);
         assert!(called.into_row().is_err());
+        let carrying_on = draft().letting_go(&[ReadNotice::new("notice:g1/0", 0)]);
+        assert!(carrying_on.into_row().is_err());
+        let giving_up = Draft::new().letting_go(&[ReadNotice::new("notice:g1/0", 0)]);
+        assert!(!giving_up.is_empty());
         assert!(Draft::from_row(&Json::Array([].into())).is_none());
     }
 }

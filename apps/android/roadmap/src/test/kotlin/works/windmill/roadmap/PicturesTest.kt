@@ -45,6 +45,7 @@ import works.windmill.design.theme.WindmillTheme
 import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
+import works.windmill.pictures.waitFor
 import works.windmill.roadmap.kept.Belongings
 import works.windmill.roadmap.kept.Beside
 import works.windmill.roadmap.kept.Counts
@@ -545,26 +546,20 @@ class PicturesTest {
     private fun ComposeUiTest.paste() {
         copy(copied)
         tap("A copied plan")
-        waitFor("Lesson 1")
+        waitFor(hasText("Lesson 1", substring = true))
     }
 
     private fun ComposeUiTest.pasteNothing() {
         copy("")
         tap("A copied plan")
-        waitFor("No text to paste")
+        waitFor(hasText("No text to paste", substring = true))
     }
 
     private fun ComposeUiTest.pasteSteps() {
         copy(copied)
         holdPlus()
         tap("Paste steps")
-        waitFor("Lesson 1")
-    }
-
-    // What was copied is read off the main thread, which nothing else waits for.
-    private fun ComposeUiTest.waitFor(words: String) {
-        waitUntil(timeoutMillis = 10_000) { onAllNodes(hasText(words, substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        waitForIdle()
+        waitFor(hasText("Lesson 1", substring = true))
     }
 
     private fun ComposeUiTest.nameStep() {

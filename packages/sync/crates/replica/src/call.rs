@@ -23,6 +23,11 @@ use crate::decisions::lifecycle::hear_session::HearSession;
 use crate::decisions::lifecycle::reidentify::Reidentify;
 use crate::decisions::lifecycle::sign_in::SignIn;
 use crate::decisions::lifecycle::sign_out::SignOut;
+use crate::decisions::puller::forget::Forget;
+use crate::decisions::puller::frame::Frame;
+use crate::decisions::puller::pull::Pull;
+use crate::decisions::puller::pull_response::PullResponse;
+use crate::decisions::puller::reconcile::Reconcile;
 use crate::decisions::seed_device::SeedDevice;
 use crate::decisions::sender::hello::Hello;
 use crate::decisions::sender::push::Push;
@@ -31,7 +36,10 @@ use crate::decisions::subscribe::Subscribe;
 use crate::errors::FrameFault;
 use crate::errors::Stopped;
 use crate::given::Given;
+use crate::heard::live::LiveWord;
 use crate::heard::peer::PeerPost;
+use crate::heard::presence::PresenceWord;
+use crate::heard::puller::PullerWord;
 use crate::heard::sender::SenderWord;
 use crate::hooks::questions::HookAnswer;
 use crate::identity::Minted;
@@ -44,6 +52,7 @@ use crate::queries::cleanup_owed::CleanupOwedQuery;
 use crate::queries::device::DeviceQuery;
 use crate::queries::device_rows::DeviceRowsQuery;
 use crate::queries::due::DueQuery;
+use crate::queries::freshness::FreshnessQuery;
 use crate::queries::head::HeadQuery;
 use crate::queries::last_place::LastPlaceQuery;
 use crate::queries::notices::NoticesQuery;
@@ -66,7 +75,7 @@ use crate::store::slice::SliceReader;
 #[derive(Clone, Debug)]
 pub enum Request {
     SeedDevice(SeedDevice),
-    Subscribe(Subscribe),
+    Subscribe(Box<Subscribe>),
     Commit(Box<Commit>),
     CommitAct(Box<CommitAct>),
     EngineStart(EngineStart),
@@ -92,6 +101,11 @@ pub enum Request {
     Push(Box<Push>),
     PushResponse(Box<PushResponse>),
     Hello(Box<Hello>),
+    Pull(Box<Pull>),
+    PullResponse(Box<PullResponse>),
+    Frame(Box<Frame>),
+    Reconcile(Box<Reconcile>),
+    Forget(Box<Forget>),
 }
 
 impl Request {
@@ -124,6 +138,11 @@ impl Request {
             Self::Push(_) => Push::NAME,
             Self::PushResponse(_) => PushResponse::NAME,
             Self::Hello(_) => Hello::NAME,
+            Self::Pull(_) => Pull::NAME,
+            Self::PullResponse(_) => PullResponse::NAME,
+            Self::Frame(_) => Frame::NAME,
+            Self::Reconcile(reconcile) => reconcile.name(),
+            Self::Forget(_) => Forget::NAME,
         }
     }
 
@@ -136,7 +155,7 @@ impl Request {
     ) -> Result<Self, FrameFault> {
         let request = match name {
             SeedDevice::NAME => Self::SeedDevice(SeedDevice::decode(registry, args)?),
-            Subscribe::NAME => Self::Subscribe(Subscribe::decode(args, &mut given)?),
+            Subscribe::NAME => Self::Subscribe(Box::new(Subscribe::decode(args, &mut given)?)),
             Commit::NAME => {
                 let commit = Commit::decode(registry, args, &mut given)?;
                 Self::Commit(Box::new(commit))
@@ -168,6 +187,16 @@ impl Request {
                 Self::EpochChange(Box::new(EpochChange::decode(args, &mut given)?))
             }
             Push::NAME => Self::Push(Box::new(Push::decode(args, &mut given)?)),
+            Pull::NAME => Self::Pull(Box::new(Pull::decode(args, &mut given)?)),
+            PullResponse::NAME => {
+                let response = PullResponse::decode(registry, args, &mut given)?;
+                Self::PullResponse(Box::new(response))
+            }
+            Frame::NAME => Self::Frame(Box::new(Frame::decode(args, &mut given)?)),
+            Reconcile::NAME | Reconcile::UNSUBSCRIBE => {
+                Self::Reconcile(Box::new(Reconcile::decode(name, args, &mut given)?))
+            }
+            Forget::NAME => Self::Forget(Box::new(Forget::decode(args, &mut given)?)),
             PushResponse::NAME => {
                 Self::PushResponse(Box::new(PushResponse::decode(args, &mut given)?))
             }
@@ -212,6 +241,9 @@ impl Call {
             Request::PushResponse(response) => {
                 Request::PushResponse(Box::new(response.with_minted(minted)))
             }
+            Request::PullResponse(response) => {
+                Request::PullResponse(Box::new(response.with_minted(minted)))
+            }
             request @ (Request::SeedDevice(_)
             | Request::Subscribe(_)
             | Request::Dismiss(_)
@@ -230,7 +262,11 @@ impl Call {
             | Request::EndSession(_)
             | Request::DiscardUnsent(_)
             | Request::Push(_)
-            | Request::Hello(_)) => request,
+            | Request::Hello(_)
+            | Request::Pull(_)
+            | Request::Frame(_)
+            | Request::Reconcile(_)
+            | Request::Forget(_)) => request,
         };
         Self::new(request)
     }
@@ -266,7 +302,12 @@ impl Call {
             | Request::Reidentify(_)
             | Request::EpochChange(_)
             | Request::Push(_)
-            | Request::Hello(_)) => request,
+            | Request::Hello(_)
+            | Request::Pull(_)
+            | Request::PullResponse(_)
+            | Request::Frame(_)
+            | Request::Reconcile(_)
+            | Request::Forget(_)) => request,
         };
         Self::new(request)
     }
@@ -279,7 +320,11 @@ impl Call {
             Request::PushResponse(response) => {
                 Request::PushResponse(Box::new(response.with_draws(drawn)))
             }
+            Request::PullResponse(response) => {
+                Request::PullResponse(Box::new(response.with_draws(drawn)))
+            }
             Request::Hello(hello) => Request::Hello(Box::new(hello.with_draws(drawn))),
+            Request::Frame(frame) => Request::Frame(Box::new(frame.with_draws(drawn))),
             request @ (Request::SeedDevice(_)
             | Request::Subscribe(_)
             | Request::EngineStart(_)
@@ -302,7 +347,10 @@ impl Call {
             | Request::DiscardUnsent(_)
             | Request::Reidentify(_)
             | Request::EpochChange(_)
-            | Request::Push(_)) => request,
+            | Request::Push(_)
+            | Request::Pull(_)
+            | Request::Reconcile(_)
+            | Request::Forget(_)) => request,
         };
         Self::new(request)
     }
@@ -333,6 +381,7 @@ pub enum Query {
     CleanupOwed(CleanupOwedQuery),
     Standing(StandingQuery),
     Due(DueQuery),
+    Freshness(FreshnessQuery),
 }
 
 impl Query {
@@ -370,6 +419,7 @@ impl Query {
             CleanupOwedQuery::NAME => Self::CleanupOwed(CleanupOwedQuery::decode(args)?),
             StandingQuery::NAME => Self::Standing(StandingQuery::decode(args)?),
             DueQuery::NAME => Self::Due(DueQuery::decode(args)?),
+            FreshnessQuery::NAME => Self::Freshness(FreshnessQuery::decode(args, &mut given)?),
             _ => return Err(FrameFault::shape("query", "a query of the closed list")),
         };
         given.finish()?;
@@ -405,6 +455,7 @@ impl TypedQuery for Query {
             Self::CleanupOwed(_) => CleanupOwedQuery::NAME,
             Self::Standing(_) => StandingQuery::NAME,
             Self::Due(_) => DueQuery::NAME,
+            Self::Freshness(_) => FreshnessQuery::NAME,
         }
     }
 
@@ -432,6 +483,7 @@ impl TypedQuery for Query {
             Self::CleanupOwed(query) => query.basis(),
             Self::Standing(query) => query.basis(),
             Self::Due(query) => query.basis(),
+            Self::Freshness(query) => query.basis(),
         }
     }
 
@@ -466,6 +518,7 @@ impl TypedQuery for Query {
             Self::AnonCount(query) => query.answer(registry, reader).map(Answer::AnonCount),
             Self::CleanupOwed(query) => query.answer(registry, reader).map(Answer::CleanupOwed),
             Self::Due(query) => query.answer(registry, reader).map(Answer::Due),
+            Self::Freshness(query) => query.answer(registry, reader).map(Answer::Freshness),
             Self::Standing(query) => {
                 query.answer(registry, reader).map(|standing| Answer::Standing(Box::new(standing)))
             }
@@ -473,9 +526,12 @@ impl TypedQuery for Query {
     }
 }
 
-// What `prepare` is told, of a closed list: so far what another tab of the store posted, and what wakes the sender or lets it sleep.
+// What `prepare` is told, of a closed list: what another tab of the store posted, what wakes the sender or the puller or lets it sleep, what became of the live socket, and whether a person is there.
 #[derive(Debug)]
 pub enum Heard {
     Peer(PeerPost),
     Sender(SenderWord),
+    Puller(PullerWord),
+    Live(LiveWord),
+    Presence(PresenceWord),
 }

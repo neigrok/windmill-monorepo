@@ -40,6 +40,7 @@ impl SetupPicture {
     }
 }
 
+#[derive(Clone)]
 pub struct ReadSetup;
 
 impl ReadSetup {
@@ -50,7 +51,7 @@ impl ReadSetup {
         let has_thread = gym.stored().shows_any(&[GymScope::THREAD]);
 
         let mut reading = CoachReading::new(store)?;
-        let is_typing = reading.draft(&Chat::New)?.is_some();
+        let is_typing = !reading.chat_row(&Chat::New)?.is_empty();
         Ok(SetupPicture::new(
             has_training,
             has_thread || is_typing,

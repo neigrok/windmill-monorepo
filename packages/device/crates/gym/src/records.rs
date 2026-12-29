@@ -80,6 +80,11 @@ impl GymScope {
         &self.scope
     }
 
+    // Whether all the person keeps in the gym is here. Until it is, nobody can say that something is not there.
+    pub fn is_whole(&self, store: &mut LentStore<'_, '_>) -> Result<bool, ReadError> {
+        Ok(store.is_whole(&self.scope)?)
+    }
+
     // Every record of one type that the view shows, each read by its id.
     pub fn read_all<T>(
         &self,

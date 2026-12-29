@@ -6,6 +6,8 @@ set -euo pipefail
 # from outside alike, those behind a feature included. Each addition is a reviewed decision: what stands here is built
 # into the app on a person's phone.
 ALLOWED_EDGES='device_account -> device_kit
+device_account -> sync_core
+device_account -> sync_replica
 device_account -> sync_replica_sqlite
 device_ai -> sync_core
 device_android -> device_account
@@ -23,6 +25,7 @@ device_android -> product_roadmap
 device_android -> sync_core
 device_android -> sync_replica
 device_app -> device_account
+device_app -> device_coach
 device_app -> device_graph
 device_app -> device_gym
 device_app -> device_journal

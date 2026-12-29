@@ -242,6 +242,8 @@ name = "device_account"
 version = "0.0.0"
 dependencies = [
  "device_kit",
+ "sync_core",
+ "sync_replica",
  "sync_replica_sqlite",
 ]
 
@@ -269,6 +271,7 @@ dependencies = [
  "product_vectors",
  "sync_core",
  "sync_replica",
+ "sync_replica_sqlite",
  "uniffi",
 ]
 
@@ -277,6 +280,7 @@ name = "device_app"
 version = "0.0.0"
 dependencies = [
  "device_account",
+ "device_coach",
  "device_graph",
  "device_gym",
  "device_journal",
@@ -367,7 +371,10 @@ dependencies = [
 name = "device_testing"
 version = "0.0.0"
 dependencies = [
+ "device_account",
+ "device_ai",
  "device_app",
+ "device_coach",
  "device_gym",
  "device_journal",
  "device_kit",
@@ -377,6 +384,7 @@ dependencies = [
  "product_gym",
  "product_journal",
  "roadmap_binding",
+ "rusqlite",
  "sync_core",
  "sync_memory",
  "sync_replica",

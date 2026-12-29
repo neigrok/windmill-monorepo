@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="a_removal">uma remoção</string>
     <string name="add">Adicionar</string>
     <string name="add_movement">Adicionar exercício</string>
     <string name="add_set">Adicionar série</string>
@@ -7,6 +8,13 @@
     <string name="all_movements">Todos os exercícios</string>
     <string name="all_there_is">Tudo</string>
     <string name="already_added">Já adicionado</string>
+    <string name="answer_cut_short">Interrompida. Peça ao Coach para continuar.</string>
+    <string name="answer_declined">O Coach preferiu não responder a isso.</string>
+    <string name="answer_failed">O Coach não conseguiu terminar. Pergunte de novo.</string>
+    <string name="answer_interrupted">Interrompida. O que chegou fica guardado.</string>
+    <string name="answer_stopped">Parada.</string>
+    <string name="answering">Respondendo</string>
+    <string name="answering_elsewhere">Respondendo em outro dispositivo</string>
     <string name="barbell">Barra</string>
     <string name="best_in_twelve_weeks">Melhor em 12 semanas: %1$s, em %2$s.</string>
     <string name="bodyweight">Peso corporal</string>
@@ -15,6 +23,7 @@
     <string name="cable">Polia</string>
     <string name="cancel_deletion">Cancelar</string>
     <string name="cannot_undo">%1$s, %2$s: não dá para desfazer.</string>
+    <string name="cannot_undo_this">Não dá para desfazer.</string>
     <string name="changed_elsewhere">Isto mudou em outro lugar. Revise a versão mais recente.</string>
     <string name="chart_window">Período</string>
     <string name="check_current_set">O treino mudou. Confira a série atual.</string>
@@ -23,6 +32,21 @@
     <string name="choose_first_movement">Escolha seu primeiro exercício</string>
     <string name="closed_after_four_hours">Encerrado após quatro horas sem série</string>
     <string name="coach">Coach</string>
+    <string name="coach_is_thinking">O Coach está pensando</string>
+    <string name="coach_sign_in">Entrar</string>
+    <string name="conversation">Conversa</string>
+    <string name="conversation_history">Histórico</string>
+    <string name="conversation_not_deleted">Não deu para excluir esta conversa. Tente de novo.</string>
+    <string name="conversations_listed_on_device">O que você pergunta ao Coach neste dispositivo aparece aqui.</string>
+    <string name="conversations_listed_on_phone">O que você pergunta ao Coach neste celular aparece aqui.</string>
+    <string name="copied">Copiado</string>
+    <string name="copy_answer">Copiar resposta</string>
+    <string name="copy_question">Copiar pergunta</string>
+    <plurals name="count_of_changes">
+        <item quantity="one">%1$s alteração</item>
+        <item quantity="many">%1$s de alterações</item>
+        <item quantity="other">%1$s alterações</item>
+    </plurals>
     <plurals name="count_of_characters">
         <item quantity="one">Use no máximo %1$s caractere.</item>
         <item quantity="many">Use no máximo %1$s de caracteres.</item>
@@ -33,6 +57,11 @@
         <item quantity="many">%1$s de exercícios</item>
         <item quantity="other">%1$s exercícios</item>
     </plurals>
+    <plurals name="count_of_notes">
+        <item quantity="one">%1$s nota</item>
+        <item quantity="many">%1$s de notas</item>
+        <item quantity="other">%1$s notas</item>
+    </plurals>
     <plurals name="count_of_reps">
         <item quantity="one">%1$s repetição</item>
         <item quantity="many">%1$s de repetições</item>
@@ -42,6 +71,11 @@
         <item quantity="one">%1$s série</item>
         <item quantity="many">%1$s de séries</item>
         <item quantity="other">%1$s séries</item>
+    </plurals>
+    <plurals name="count_of_weeks">
+        <item quantity="one">%1$s semana</item>
+        <item quantity="many">%1$s de semanas</item>
+        <item quantity="other">%1$s semanas</item>
     </plurals>
     <plurals name="count_of_weigh_ins">
         <item quantity="one">%1$s pesagem</item>
@@ -54,8 +88,17 @@
         <item quantity="other">%1$s treinos</item>
     </plurals>
     <string name="create_movement">Criar “%1$s”</string>
+    <string name="created_a_movement">Exercício criado</string>
+    <string name="created_a_routine">Rotina criada</string>
+    <plurals name="created_routines">
+        <item quantity="one">%1$s rotina criada</item>
+        <item quantity="many">%1$s de rotinas criadas</item>
+        <item quantity="other">%1$s rotinas criadas</item>
+    </plurals>
     <string name="default_in_a_row">padrão</string>
     <string name="default_rest">Padrão</string>
+    <string name="delete_conversation">Excluir conversa</string>
+    <string name="delete_conversation_question">Excluir esta conversa?</string>
     <string name="delete_routine">Excluir rotina</string>
     <string name="delete_routine_question">Excluir %1$s?</string>
     <string name="delete_set">Excluir série</string>
@@ -74,6 +117,7 @@
     <string name="discard_routine_changes">Descartar alterações na rotina?</string>
     <string name="discard_workout">Descartar treino</string>
     <string name="discard_workout_question">Descartar este treino?</string>
+    <string name="draft">Rascunho</string>
     <string name="dumbbells">Halteres</string>
     <string name="duration">Duração</string>
     <string name="earlier_weigh_in">Pesagem anterior</string>
@@ -83,6 +127,7 @@
     <string name="edit_routine">Editar rotina</string>
     <string name="edit_sets">Editar séries</string>
     <string name="ended_early">Terminou antes.</string>
+    <string name="enlarge_photo">Ampliar foto</string>
     <string name="equipment">Equipamento</string>
     <string name="estimated_best">Melhor estimado · %1$s</string>
     <string name="estimated_kg">%1$s kg est.</string>
@@ -110,6 +155,8 @@
     <string name="help_two_dumbbells">Digite o peso de um halter. O volume conta os dois.</string>
     <string name="hide_workout">Ocultar treino</string>
     <string name="in_the_log_still">Tudo o que você registrou nele continua no registro.</string>
+    <string name="interrupted">Interrompida</string>
+    <string name="jump_to_latest">Ir para o mais recente</string>
     <string name="keep_editing">Continuar editando</string>
     <string name="keep_it">Manter</string>
     <string name="kettlebell">Kettlebell</string>
@@ -144,6 +191,7 @@
         <item quantity="other">%1$s h %2$s min</item>
     </plurals>
     <string name="machine">Máquina</string>
+    <string name="made_a_movement">Exercício criado</string>
     <string name="matches">Resultados</string>
     <string name="max">Máx.</string>
     <string name="max_in_a_row">máx.</string>
@@ -165,11 +213,15 @@
     <string name="movements">Exercícios</string>
     <string name="name_and_equipment_apply_everywhere">Nome e equipamento valem em todo lugar. As metas ficam nesta rotina.</string>
     <string name="name_it_to_save_it">Dê um nome para salvar.</string>
+    <string name="never_trained">nunca treinado</string>
     <string name="new_best">Novo recorde</string>
     <string name="new_best_in">Novo recorde · %1$s</string>
+    <string name="new_chat">Nova conversa</string>
     <string name="new_movement">Novo exercício</string>
     <string name="new_routine">Nova rotina</string>
     <string name="next_movement">Próximo exercício</string>
+    <string name="no_app_opens_link">Nenhum app aqui abre este link.</string>
+    <string name="no_conversations_yet">Nenhuma conversa ainda</string>
     <string name="no_estimate_in_window">Nenhuma estimativa válida neste período.</string>
     <string name="no_finished_workouts_yet">Nenhum treino finalizado ainda</string>
     <string name="no_load_yet">sem carga ainda</string>
@@ -201,19 +253,47 @@
     <string name="open_target">meta em aberto</string>
     <string name="open_workout">Abrir treino</string>
     <string name="other_equipment">Outro</string>
+    <string name="out_of_date">Desatualizada</string>
     <string name="over_plan">+%1$s acima do plano</string>
     <string name="past_best">Superou %1$s, de %2$s</string>
     <string name="past_workouts_stay">Seus treinos anteriores de %1$s continuam no registro.</string>
     <string name="personal_record">Recorde pessoal</string>
+    <string name="photo">Foto</string>
+    <string name="photo_unavailable">Foto indisponível</string>
     <string name="pick_movement_in_app">Escolha um exercício no app.</string>
     <string name="plan_of">plano %1$s</string>
     <string name="planned_as">Planejado %1$s</string>
+    <string name="proposal_applied">Aplicada</string>
+    <string name="proposal_rejected">Recusada</string>
+    <string name="proposed_routine_change">Escreveu uma proposta para uma das suas rotinas</string>
+    <string name="proposed_routine_removal">Escreveu uma proposta para remover uma rotina</string>
+    <string name="proposed_workout_change">Escreveu uma mudança para este treino</string>
+    <string name="read_bodyweight">Leu seu peso corporal</string>
+    <string name="read_last_time">Leu a última vez que você treinou um exercício</string>
+    <string name="read_last_times">Leu a última vez que você treinou cada exercício</string>
+    <string name="read_movement_history">Leu seu histórico de exercícios</string>
+    <string name="read_movement_list">Leu sua lista de exercícios</string>
+    <string name="read_notes">Leu suas notas</string>
+    <string name="read_nothing">Não leu nada do seu registro</string>
+    <string name="read_one_workout">Leu um treino</string>
+    <string name="read_program">Leu seu programa</string>
+    <string name="read_recent_workouts">Leu seus treinos recentes</string>
+    <string name="read_twice_counts_once">Um treino lido duas vezes conta uma vez.</string>
+    <plurals name="read_workouts">
+        <item quantity="one">Leu %1$s treino</item>
+        <item quantity="many">Leu %1$s de treinos</item>
+        <item quantity="other">Leu %1$s treinos</item>
+    </plurals>
+    <string name="read_your_workouts">Leu seus treinos</string>
     <string name="receipt_done">OK</string>
     <string name="records">Recordes</string>
     <string name="remove_from_workout">Remover do treino</string>
     <string name="remove_movement">Remover exercício</string>
     <string name="remove_question">Remover %1$s?</string>
     <string name="removed_from_plan">Removido</string>
+    <string name="report_answer">Denunciar resposta</string>
+    <string name="report_needs_a_connection">Para denunciar, você precisa de conexão.</string>
+    <string name="report_this_answer">Denunciar esta resposta</string>
     <string name="reps">Reps</string>
     <string name="reps_at_load">%1$s %2$s com %3$s kg</string>
     <string name="reps_out_of_range">Reps, de 1 a %1$s.</string>
@@ -228,6 +308,7 @@
     <string name="rest_target">Meta de descanso %1$s</string>
     <string name="routine">Rotina</string>
     <string name="routine_changed_since">%1$s mudou desde que você começou.</string>
+    <string name="routine_created">Rotina criada</string>
     <string name="routine_gone">Essa rotina não está mais no seu programa</string>
     <string name="routine_gone_meanwhile">Essa rotina não está mais no seu programa.</string>
     <string name="routine_gone_not_started">Essa rotina não foi encontrada. Nenhum treino foi iniciado.</string>
@@ -235,10 +316,14 @@
     <string name="routine_needs_a_movement">Uma rotina tem pelo menos um exercício.</string>
     <string name="routine_not_deleted">Não foi possível excluir esta rotina. Tente de novo.</string>
     <string name="routine_not_saved">Não foi possível salvar esta rotina. Tente de novo.</string>
+    <string name="routine_removed">Removida</string>
     <string name="routines">Rotinas</string>
     <string name="save">Salvar</string>
     <string name="save_to_routine">Salvar em %1$s</string>
+    <string name="saved_a_note">Nota salva</string>
     <string name="search_movements">Buscar exercícios</string>
+    <string name="select_text">Selecionar texto</string>
+    <string name="send">Enviar</string>
     <string name="set_current">Série %1$s, atual, %2$s</string>
     <string name="set_gone">Essa série não está mais aqui.</string>
     <plurals name="set_logged">
@@ -267,6 +352,7 @@
     <string name="start">Começar</string>
     <string name="start_named">Começar %1$s</string>
     <string name="start_workout">Começar treino</string>
+    <string name="stopped">Parada</string>
     <string name="swap_movement">Trocar exercício</string>
     <string name="swap_named">Trocar %1$s</string>
     <string name="targets">Metas</string>
@@ -276,11 +362,13 @@
     <string name="three_reps_short">faltaram três</string>
     <string name="time_with_target">%1$s, meta %2$s</string>
     <string name="today_in_a_row">hoje</string>
+    <string name="trained_when">treinado %1$s</string>
     <string name="trained_every_week">Treinou todas as semanas de %1$s</string>
     <string name="two">Dois</string>
     <string name="two_reps_short">faltaram duas</string>
     <string name="under_plan">%1$s abaixo do plano</string>
     <string name="use_date">Usar data</string>
+    <string name="used_in_order">O que o Coach usou, em ordem</string>
     <string name="used_to_be">era “%1$s”</string>
     <string name="varied_sets">Séries variadas</string>
     <string name="volume">Volume</string>
@@ -294,6 +382,9 @@
     <string name="weight_not_a_number">Isso ainda não é um número.</string>
     <string name="weight_out_of_range">Entre %1$s e %2$s kg</string>
     <string name="well_done">Bom trabalho.</string>
+    <string name="what_a_report_holds">O Windmill recebe sua pergunta, esta resposta e o que você escrever aqui.</string>
+    <string name="what_coach_read">O que o Coach leu</string>
+    <string name="what_is_wrong">O que há de errado? (opcional)</string>
     <string name="workout">Treino</string>
     <string name="workout_changed_elsewhere">Este treino mudou em outro lugar. Revise a versão mais recente.</string>
     <string name="workout_more">Mais</string>
@@ -305,4 +396,7 @@
     <string name="workout_time">Tempo de treino</string>
     <string name="workout_unavailable">Treino indisponível</string>
     <string name="yesterday_in_a_row">ontem</string>
+    <string name="history_needs_a_connection">Seu histórico de treinos completo precisa de conexão para terminar de sincronizar.</string>
+    <string name="record_needs_a_connection">Seu registro de treinos completo precisa de conexão para terminar de sincronizar.</string>
+    <string name="record_still_syncing">Ainda sincronizando</string>
 </resources>

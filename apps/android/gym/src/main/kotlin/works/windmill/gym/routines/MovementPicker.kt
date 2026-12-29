@@ -97,7 +97,7 @@ fun MovementPicker(
             movements(R.string.the_six, foremost, words, isInRoutine, onPick)
             movements(if (words.isEmpty()) R.string.all_movements else R.string.matches, found, words, isInRoutine, onPick)
 
-            if (found.isEmpty() && foremost.isEmpty()) {
+            if (found.isEmpty() && foremost.isEmpty() && program.isWhole) {
                 item("none") { QuietLine(stringResource(R.string.no_movement_by_that_name)) }
             }
         }

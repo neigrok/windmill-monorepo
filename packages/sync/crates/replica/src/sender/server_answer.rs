@@ -1,7 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, RecordId};
+use sync_core::id::{AccountId, ProductName, RecordId};
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
 use sync_core::stamp::Stamp;
@@ -33,10 +33,22 @@ impl From<UnreadAnswer> for Stopped {
 
 impl ServerAnswer {
     pub fn new(status: u16, body: &[u8], send: ClockReading, recv: ClockReading) -> Self {
+        let read = Json::parse(body).unwrap_or(Json::Null);
+        Self::read(status, read, body.len(), send, recv)
+    }
+
+    // The same of a body that was read already, null where it is no JSON.
+    pub fn read(
+        status: u16,
+        body: Json,
+        body_bytes: usize,
+        send: ClockReading,
+        recv: ClockReading,
+    ) -> Self {
         Self {
             status,
-            body: Json::parse(body).unwrap_or(Json::Null),
-            body_bytes: body.len(),
+            body,
+            body_bytes,
             send,
             recv,
         }
@@ -141,6 +153,18 @@ impl ServerAnswer {
     pub fn outgrows(&self, registry: &Registry) -> bool {
         let min_schema = self.count("minSchema").filter(|_| self.status == 200);
         min_schema.is_some_and(|min_schema| min_schema > registry.version())
+    }
+
+    // The products in which the account that asked holds records, as a hello says them; none where it says nothing of that.
+    pub fn holds_records(&self) -> Option<BTreeSet<ProductName>> {
+        let products = self.body.get("holdsRecords").filter(|_| self.status == 200)?;
+
+        let holds = products.as_object()?.members().iter().map(|(product, holds)| {
+            let product = ProductName::new(product).ok()?;
+            Some((product, holds.as_bool()?))
+        });
+        let holds = holds.collect::<Option<BTreeMap<ProductName, bool>>>()?;
+        Some(holds.into_iter().filter(|(_, holds)| *holds).map(|(product, _)| product).collect())
     }
 
     // How long the server asked for no push, where it did: of a push it could not take now, or of the rest of one.
@@ -410,5 +434,33 @@ impl MappedRecord {
 
     pub fn fields(&self) -> &BTreeMap<Box<str>, Stamp> {
         &self.fields
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hello_that_does_not_say_plainly_what_an_account_holds_says_nothing_of_it() {
+        let held = |status: u16, body: &str| {
+            let moment = ClockReading::new(5000, 1000, "first boot");
+            let answer = ServerAnswer::new(status, body.as_bytes(), moment.clone(), moment);
+            answer.holds_records().map(|products| {
+                products.iter().map(|product| product.as_str().to_owned()).collect::<Vec<_>>()
+            })
+        };
+        let said = r#"{"holdsRecords":{"big":true,"small":false}}"#;
+
+        assert_eq!(held(200, said), Some(vec!["big".to_owned()]));
+        assert_eq!(held(200, r#"{"holdsRecords":{}}"#), Some(vec![]));
+
+        assert_eq!(held(503, said), None);
+        assert_eq!(held(200, r#"{"as":"John Doe"}"#), None);
+        assert_eq!(held(200, r#"{"holdsRecords":["big"]}"#), None);
+        assert_eq!(
+            held(200, r#"{"holdsRecords":{"big":true,"small":1}}"#),
+            None
+        );
     }
 }

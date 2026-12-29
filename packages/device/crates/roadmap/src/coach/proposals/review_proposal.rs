@@ -12,6 +12,7 @@ use crate::errors::ActError;
 use crate::reading::RoadmapReading;
 
 // The person opens a proposal's review. One that its roadmap does not take any more is out of date from then on. Whether the roadmap was written since is asked only as it is applied.
+#[derive(Clone)]
 pub struct ReviewProposal {
     proposal: ProposalId,
 }

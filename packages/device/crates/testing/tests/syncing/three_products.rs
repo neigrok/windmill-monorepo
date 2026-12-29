@@ -1,186 +1,17 @@
-use std::collections::{BTreeMap, VecDeque};
-use std::path::Path;
-use std::rc::Rc;
-
-use device_app::device::{Device, DeviceStart};
-use device_app::gym::TypedRoutine;
-use device_app::journal::TypedPage;
-use device_app::turn::{End, Lane, Turn};
-use device_gym::gym::Gym;
-use device_journal::journal::Journal;
-use device_kit::store::{DataPlace, ProductStore};
-use device_kit::syncing::orders::{Heard, Order, Request};
-use device_roadmap::read_plan::ReadPlan;
-use device_roadmap::roadmaps::Roadmaps;
-use device_testing::service::{self, Service};
-use product_gym::ids::MovementId;
-use product_gym::plan::{PlanEntry, Targets};
-use product_journal::day::Day;
-use sync_core::id::AccountId;
-use sync_replica::instance::presence::Presence;
-use sync_replica::sender::server_answer::ServerAnswer;
-use sync_replica_sqlite::asked::AskedRequest;
+use device_app::turn::Lane;
+use device_kit::syncing::awaits::Awaits;
+use device_kit::syncing::orders::Heard;
 
 use crate::pages::Folder;
-
-// The three services one account's phones speak with.
-struct Services {
-    journal: Rc<dyn Service>,
-    gym: Rc<dyn Service>,
-    roadmap: Rc<dyn Service>,
-}
-
-impl Services {
-    fn new() -> Services {
-        Services {
-            journal: Rc::from(service::journal()),
-            gym: Rc::from(service::gym()),
-            roadmap: Rc::from(service::roadmap()),
-        }
-    }
-
-    fn behind(&self, lane: Lane) -> &Rc<dyn Service> {
-        match lane {
-            Lane::Journal => &self.journal,
-            Lane::Gym => &self.gym,
-            Lane::Roadmap => &self.roadmap,
-        }
-    }
-
-    // How many records of each type a service holds.
-    fn counts(&self, lane: Lane) -> Vec<String> {
-        let mut counts = BTreeMap::<String, usize>::new();
-        for record in self.behind(lane).records() {
-            let names = record.split(['"', '[']).next().unwrap();
-            let type_name = names.split_whitespace().last().unwrap();
-            *counts.entry(type_name.to_owned()).or_default() += 1;
-        }
-        counts.iter().map(|(name, count)| format!("{name} {count}")).collect()
-    }
-}
-
-// A whole device with whoever carries its orders out, over the phone's own clock.
-struct WholePhone<'s> {
-    device: Device,
-    services: &'s Services,
-    // The one no request reaches.
-    down: Option<Lane>,
-    // The lanes that wait for their timer.
-    waiting: Vec<Lane>,
-}
-
-impl<'s> WholePhone<'s> {
-    fn new(folder: &Folder, services: &'s Services) -> WholePhone<'s> {
-        let place = DataPlace::new(folder.path(), folder.path());
-        let presence = Presence::new(true);
-        WholePhone::sign_in(Journal::new(&place, presence).unwrap().store());
-        WholePhone::sign_in(Gym::new(&place, presence).unwrap().store());
-        WholePhone::sign_in(Roadmaps::new(&place, presence).unwrap().store());
-
-        let tables = Path::new("/usr/share/zoneinfo");
-        let start = DeviceStart::new(presence, "first boot", "1.0.0", tables);
-        WholePhone {
-            device: Device::new(&place, &start),
-            services,
-            down: None,
-            waiting: vec![],
-        }
-    }
-
-    // As a person will do it, over all three stores at once.
-    fn sign_in(store: &ProductStore) {
-        let sign_in = || AskedRequest::SignIn {
-            account: AccountId::new("John Doe").unwrap(),
-            holds_records: Default::default(),
-            answers: Default::default(),
-            asks: false,
-        };
-        store.change_account(sign_in).unwrap();
-    }
-
-    fn comes_to_the_front(&mut self) {
-        for lane in [Lane::Journal, Lane::Gym, Lane::Roadmap] {
-            let turn = self.device.hear(lane, || Heard::InFront);
-            self.follow(turn);
-        }
-    }
-
-    // Does what a turn orders, and what that brings, until nothing is left to do at once.
-    fn follow(&mut self, turn: Turn) {
-        let mut turns = VecDeque::from([turn]);
-        let mut followed = 0;
-        while let Some(turn) = turns.pop_front() {
-            followed += 1;
-            assert!(followed < 1_000, "it never comes to rest");
-            assert_eq!(turn.reports(), []);
-            for ordered in turn.orders() {
-                let lane = ordered.lane();
-                self.waiting.retain(|waiting| *waiting != lane);
-                match ordered.order() {
-                    Order::Send(request) => turns.push_back(self.send(lane, request)),
-                    Order::WakeAfter(_) => self.waiting.push(lane),
-                    Order::GiveUp(_) | Order::Rest => {}
-                }
-            }
-            for lane in turn.more() {
-                turns.push_back(self.device.step(*lane));
-            }
-        }
-    }
-
-    fn send(&self, lane: Lane, request: &Request) -> Turn {
-        if self.down == Some(lane) {
-            return self.device.hear(lane, || Heard::NoAnswer(request.ask()));
-        }
-
-        let sent_at = self.device.moment();
-        let (status, body) = self.services.behind(lane).answer(request, sent_at.wall());
-        let answer = ServerAnswer::new(status, &body, sent_at, self.device.moment());
-        let ask = request.ask();
-        self.device.hear(lane, || Heard::Answered { ask, answer })
-    }
-
-    fn writes_page(&mut self, day: &str) {
-        let room = self.device.journal_room().0.unwrap();
-        let typed = TypedPage::new(Day::new(day).unwrap(), "Big task", "");
-        let answer = self.device.save_page(&room, typed);
-        assert_eq!(answer.end(), &End::Done(()));
-        self.follow(answer.turn().clone());
-    }
-
-    fn makes_routine(&mut self, name: &str) {
-        let gym = self.device.gym_picture().0.unwrap();
-        let id = self.device.mint_routine_id(&gym).0.unwrap();
-        let squat = MovementId::new("back-squat").unwrap();
-        let line = PlanEntry::new(squat, Targets::default());
-        let typed = TypedRoutine::new(id, name.to_owned(), vec![line]);
-        let answer = self.device.save_routine(&gym, typed);
-        assert_eq!(answer.end(), &End::Done(()));
-        self.follow(answer.turn().clone());
-    }
-
-    fn plants_roadmap(&mut self, plan: &str) {
-        let list = self.device.roadmaps().0.unwrap();
-        let End::Done(id) = self.device.mint_roadmap_id(&list).end().clone() else {
-            panic!("no id was minted");
-        };
-        let answer = self.device.create_roadmap(&list, id, &ReadPlan::new(plan), "");
-        assert!(matches!(answer.end(), End::Done(_)));
-        self.follow(answer.turn().clone());
-
-        // Its steps are written before the next reading, which nobody asked to write anything.
-        let read = self.device.roadmaps().1;
-        self.follow(read);
-    }
-}
+use crate::whole_phone::{Services, WholePhone};
 
 #[test]
 fn two_phones_send_all_three_products_and_a_service_that_is_down_holds_up_no_other() {
     let services = Services::new();
     let first_folder = Folder::new("first_phone");
     let second_folder = Folder::new("second_phone");
-    let mut first = WholePhone::new(&first_folder, &services);
-    let mut second = WholePhone::new(&second_folder, &services);
+    let mut first = WholePhone::signed_in(&first_folder, &services);
+    let mut second = WholePhone::signed_in(&second_folder, &services);
 
     first.down = Some(Lane::Gym);
     first.comes_to_the_front();
@@ -205,4 +36,87 @@ fn two_phones_send_all_three_products_and_a_service_that_is_down_holds_up_no_oth
     assert_eq!(services.counts(Lane::Roadmap), steps);
     assert_eq!(services.counts(Lane::Gym), ["routine 2"]);
     assert_eq!(first.waiting, []);
+
+    // Whoever looks at either phone sees what was made on both.
+    second.comes_to_the_front();
+    let made = [
+        vec!["2026-01-01", "2026-01-02"],
+        vec!["Big day", "Small day"],
+        vec!["Big roadmap"],
+    ];
+    assert_eq!(first.shown(), made);
+    assert_eq!(second.shown(), made);
+    assert_eq!(
+        [first.take_reports(), second.take_reports()],
+        [vec![], vec![]]
+    );
+}
+
+// A roadmap of many steps comes in many turns, and shows no count until its steps and its marks are both here. Until the journal was read whole, a page may still be on its way.
+#[test]
+fn a_room_that_is_still_filling_says_so_and_shows_no_count_of_half_a_roadmap() {
+    // The marks of a small roadmap come after its steps, and those of a large one before its last steps.
+    for tasks in [10, 100] {
+        shows_no_half_count(tasks);
+    }
+}
+
+fn shows_no_half_count(tasks: usize) {
+    let services = Services::new();
+    let first_folder = Folder::new(&format!("counts_first_{tasks}"));
+    let second_folder = Folder::new(&format!("counts_second_{tasks}"));
+    let mut first = WholePhone::signed_in(&first_folder, &services).watched();
+    first.comes_to_the_front();
+    let steps: Vec<String> = (1..=tasks).map(|step| format!("- Small task {step}")).collect();
+    first.plants_roadmap(&format!("# Big roadmap\n\n{}\n", steps.join("\n")));
+    first.marks_the_first_step();
+    let counted = format!("1 of {} done, first open true", tasks + 1);
+    assert_eq!(first.seen.last().unwrap(), &counted);
+
+    let mut second = WholePhone::signed_in(&second_folder, &services).watched();
+    second.comes_to_the_front();
+
+    assert_eq!(
+        second.seen,
+        [
+            "first open false",
+            "first open true",
+            "on its way, first open true",
+            counted.as_str(),
+        ]
+    );
+    assert_eq!(
+        [first.take_reports(), second.take_reports()],
+        [vec![], vec![]]
+    );
+}
+
+// Only a room that was read whole may say that there is nothing in it. That of somebody who is not signed in is whole from the start.
+#[test]
+fn an_empty_room_is_told_from_one_whose_records_are_still_to_come() {
+    let services = Services::new();
+    let alone = Folder::new("empty_signed_out");
+    let alone = WholePhone::new(&alone, &services);
+    assert_eq!(alone.still_missing(), (None, true, true));
+
+    let folder = Folder::new("empty_signed_in");
+    let mut phone = WholePhone::signed_in(&folder, &services);
+    assert_eq!(phone.still_missing(), (Some(Awaits::Answers), false, false));
+
+    for lane in [Lane::Gym, Lane::Roadmap] {
+        phone.down = Some(lane);
+        let turn = phone.device.hear(lane, Heard::NetworkGone);
+        phone.follow(turn);
+    }
+    assert_eq!(phone.still_missing(), (Some(Awaits::Network), false, false));
+
+    phone.down = None;
+    for lane in [Lane::Gym, Lane::Roadmap] {
+        let turn = phone.device.hear(lane, Heard::NetworkBack);
+        phone.follow(turn);
+    }
+    phone.comes_to_the_front();
+    assert_eq!(phone.still_missing(), (None, true, true));
+    assert_eq!(phone.shown(), [vec![], vec![], Vec::<String>::new()]);
+    assert_eq!(phone.take_reports(), []);
 }

@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use device_coach::asked::ChatDraft;
+use device_coach::asked::{ChatDraft, ChatRow};
 use device_kit::acts::Held;
 use product_gym::coach::{Created, CreatedKind, Thread};
 use product_gym::ids::ThreadId;
@@ -63,7 +63,7 @@ impl ConversationRow {
 pub struct ConversationList {
     threads: Vec<Thread>,
     said: BTreeMap<ThreadId, Vec<Said>>,
-    drafts: BTreeMap<String, ChatDraft>,
+    chats: BTreeMap<String, ChatRow>,
     mark: TurnMark,
     records: RoomRecords,
 }
@@ -72,7 +72,7 @@ impl ConversationList {
     pub fn new(
         mut threads: Vec<Thread>,
         messages: Vec<Said>,
-        drafts: BTreeMap<String, ChatDraft>,
+        chats: BTreeMap<String, ChatRow>,
         mark: TurnMark,
         records: RoomRecords,
     ) -> ConversationList {
@@ -88,10 +88,15 @@ impl ConversationList {
         ConversationList {
             threads,
             said,
-            drafts,
+            chats,
             mark,
             records,
         }
+    }
+
+    // Whether every conversation is here. Until it is, a list without any is not known to have none.
+    pub fn is_whole(&self) -> bool {
+        self.records.is_whole()
     }
 
     pub fn count(&self) -> usize {
@@ -104,7 +109,7 @@ impl ConversationList {
 
     // What is typed for a conversation that has not begun.
     pub fn unsent(&self) -> Option<&ChatDraft> {
-        self.drafts.get(&Chat::New.row_key())
+        self.chats.get(&Chat::New.row_key()).and_then(|chat| chat.drafts().next())
     }
 
     // The rows from a place on, as many as asked for or as there are.
@@ -139,7 +144,7 @@ impl ConversationList {
             Some(AnswerStanding::Whole | AnswerStanding::CutShort | AnswerStanding::Declined)
             | None => {}
         }
-        if self.drafts.contains_key(&Chat::In(thread.id().clone()).row_key()) {
+        if self.chats.contains_key(&Chat::In(thread.id().clone()).row_key()) {
             return Ok(ComesTo::Draft);
         }
 
@@ -170,6 +175,7 @@ impl ConversationList {
 }
 
 // Every conversation as the phone draws it at a moment, with whose they are.
+#[derive(Clone)]
 pub struct ReadConversations<'s> {
     seeds: &'s Seeds,
     now: EpochMillis,
@@ -186,9 +192,9 @@ impl<'s> ReadConversations<'s> {
         let said = records.said()?;
 
         let mut reading = CoachReading::new(store)?;
-        let drafts = reading.drafts()?;
+        let chats = reading.chat_rows()?;
         let mark = reading.mark()?;
-        Ok(ConversationList::new(threads, said, drafts, mark, records))
+        Ok(ConversationList::new(threads, said, chats, mark, records))
     }
 }
 

@@ -33,19 +33,20 @@ import works.windmill.design.theme.Space
 import works.windmill.gym.R
 
 // Every routine there is. A tap opens one, a finger held on it opens its menu, and a swipe to the left asks whether to
-// delete it. Without `onStart` there is no workout to start.
+// delete it. Without `onStart` there is no workout to start. Where none has come yet, nothing is said.
 @Composable
 fun RoutineList(
-    routines: List<Routine>,
+    program: Program,
     onOpen: (Routine) -> Unit,
     onDelete: (Routine) -> Unit,
     modifier: Modifier = Modifier,
     onStart: ((Routine) -> Unit)? = null,
 ) {
+    val routines = program.routines
     val scroll = rememberLazyListState()
     var held by rememberSaveable { mutableStateOf<String?>(null) }
 
-    if (routines.isEmpty()) {
+    if (routines.isEmpty() && program.isWhole) {
         Box(modifier.fillMaxSize(), Alignment.Center) {
             StatePage(Design.drawable.list_alt, stringResource(R.string.no_routines_yet))
         }
@@ -64,7 +65,7 @@ fun RoutineList(
             Box(Modifier.animateItem()) {
                 SwipedRow(place, onAway = { onDelete(routine) }, comesBack = true) {
                     ListRow(
-                        RowWords(routine.name, counted(R.plurals.count_of_movements, routine.lines.size)),
+                        RowWords(routine.name, routineLine(routine, program.lastTrained(routine.id))),
                         voice = RowVoice.Body,
                         place = place,
                         acts = RowActs(
@@ -99,6 +100,18 @@ fun RoutineList(
                 }
             }
         }
+    }
+}
+
+// 5 movements · trained 3 days ago
+@Composable
+private fun routineLine(routine: Routine, lastTrained: LastTrained): String {
+    val movements = counted(R.plurals.count_of_movements, routine.lines.size)
+
+    return when (lastTrained) {
+        LastTrained.NotKnown -> movements
+        LastTrained.Never -> "$movements · ${stringResource(R.string.never_trained)}"
+        is LastTrained.DaysAgo -> "$movements · ${stringResource(R.string.trained_when, daysAgo(lastTrained.days))}"
     }
 }
 

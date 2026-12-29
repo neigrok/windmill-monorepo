@@ -1,10 +1,12 @@
 use std::path::Path;
+use std::sync::Arc;
 
 use device_app::device;
 use device_kit::store::DataPlace;
+use device_kit::syncing::orders::AskId;
 use sync_replica::instance::presence::Presence;
 
-use crate::sync::{HeardIn, LaneIo, MomentIo};
+use crate::sync::{HeardIn, LaneIo, MomentIo, ReceivedIo, ReceivedOut};
 use crate::turn::{FailureOut, TurnOut};
 
 // What only the phone knows as its app starts.
@@ -60,9 +62,30 @@ impl Device {
         FailureOut::or_read("device.moment", || MomentIo::from(self.0.moment()))
     }
 
+    // Reads an answer, between the two readings of the clocks around it. It is called outside the lane, since a long one takes a while.
+    pub fn receive(
+        &self,
+        lane: LaneIo,
+        ask: u64,
+        status: u16,
+        body: Vec<u8>,
+        sent_at: MomentIo,
+        came_at: MomentIo,
+    ) -> ReceivedOut {
+        let ask = AskId::new(ask);
+        let sent_at = sent_at.into();
+        let came_at = came_at.into();
+        let (heard, turn) = self.0.receive(lane.into(), ask, status, body, sent_at, came_at);
+
+        ReceivedOut {
+            received: Arc::new(ReceivedIo(heard)),
+            turn: TurnOut::from(&turn),
+        }
+    }
+
     // What came from outside, said to the lane it is for.
     pub fn hear(&self, lane: LaneIo, heard: HeardIn) -> TurnOut {
-        TurnOut::from(&self.0.hear(lane.into(), || heard.into()))
+        TurnOut::from(&self.0.hear(lane.into(), heard.into()))
     }
 
     // One step of a lane that a turn named in `more`.

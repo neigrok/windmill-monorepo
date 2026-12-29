@@ -11,6 +11,7 @@ import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.FrontWatch
 import works.windmill.app.syncing.Sessions
 import works.windmill.core.Heard
+import works.windmill.core.LaneName
 import works.windmill.core.maxPageBytes
 import works.windmill.system.NetworkWatch
 import works.windmill.system.OkHttpNetwork
@@ -25,12 +26,12 @@ class WindmillApplication : Application() {
     val journal = JournalKeeper(StoredJournal(phone), scope) { maxPageBytes().toInt() }
     val notice = NoticeKeeper(phone, phoneFile)
     val outside = Outside(this, LibraryRules, notice, phone::now)
-    val gym = GymKeeper(StoredGym(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope)
+    val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope)
     val outsideActs = OutsideActs(gym, outside, notice)
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 
     // Nobody can sign in yet, so there is no session and no store asks for one.
-    private val driver = Driver(phone, OkHttpNetwork(BuildConfig.SERVICES), Sessions { null }, scope)
+    private val driver = Driver(phone, OkHttpNetwork(BuildConfig.SERVICES), Sessions { null }, ::readAgain, scope)
 
     override fun onCreate() {
         super.onCreate()
@@ -38,7 +39,11 @@ class WindmillApplication : Application() {
         remembered.read()
         driver.start()
 
-        val network = NetworkWatch(this) { driver.hear(Heard.NetworkBack) }
+        val network = NetworkWatch(
+            this,
+            onBack = { driver.hear(Heard.NetworkBack) },
+            onGone = { driver.hear(Heard.NetworkGone) },
+        )
         registerActivityLifecycleCallbacks(
             FrontWatch(
                 onFront = {
@@ -51,6 +56,12 @@ class WindmillApplication : Application() {
                 },
             ),
         )
+    }
+
+    private suspend fun readAgain(lane: LaneName) = when (lane) {
+        LaneName.JOURNAL -> journal.readAgain()
+        LaneName.GYM -> gym.readAgain()
+        LaneName.ROADMAP -> roadmap.readAgain()
     }
 
     // Its words and its colours are the phone's, which may change while a workout is under way.

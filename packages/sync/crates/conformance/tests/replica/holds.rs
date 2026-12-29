@@ -6,9 +6,12 @@ use sync_conformance::replica::memory_host::MemoryHost;
 use sync_core::id::{GestureId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
+use sync_replica::call::Query;
 use sync_replica::clock::ClockReading;
 use sync_replica::door::Door;
 use sync_replica::errors::{BodyError, BodyFault};
+use sync_replica::outcome::Answer;
+use sync_replica::queries::due::{DueQuery, Silence};
 use sync_replica::replica::Replica;
 use sync_replica::store::key::Table;
 
@@ -158,9 +161,9 @@ fn a_hold_ends_by_the_clock_or_on_leaving_in_every_replica_and_by_hand_in_the_ac
     }
 }
 
-// Held, ready and sent work is owed by the replica that sends and by no other: an accepted entry waits for a pull, and what a person made signed out, left dormant or cannot send as anybody waits for a sign-in.
+// Held, ready and sent work is owed by the replica that sends and by no other: an accepted entry waits for a pull, and what a person made signed out, left dormant or cannot send as anybody waits for a sign-in. A store that asks for nothing though somebody is signed in says why: the refused build first, since signing in again would not help it.
 #[test]
-fn a_store_owes_its_server_what_the_replica_that_may_send_has_no_answer_for() {
+fn a_store_owes_what_the_replica_that_may_send_has_no_answer_for_and_says_why_none_may() {
     let replica = Replica::new(load_probe_registry().unwrap());
     let entry = |state: &str, sent: &str| {
         let entry = held_create(
@@ -184,11 +187,10 @@ fn a_store_owes_its_server_what_the_replica_that_may_send_has_no_answer_for() {
         let mut host = MemoryHost::new(&replica);
         let device = Json::parse(device.as_bytes()).unwrap();
         host.request(&StepCall::seed_device(&device)).unwrap();
-        let due = Json::parse(due(&host, "2.0.0").as_bytes()).unwrap();
-        (
-            due.get("asksFor").is_some(),
-            *due.get("owes").unwrap() == Json::Bool(true),
-        )
+        let Answer::Due(due) = host.read(&Query::Due(DueQuery::new("2.0.0"))).unwrap() else {
+            unreachable!("another question's answer")
+        };
+        (due.asks_for().is_some(), due.owes(), due.silence())
     };
     let bound = r#""state":"bound","account":"John Doe""#;
 
@@ -210,20 +212,26 @@ fn a_store_owes_its_server_what_the_replica_that_may_send_has_no_answer_for() {
             owes(bound, false, &refused("1.0.0"), &ready),
         ],
         [
-            (true, true),
-            (true, true),
-            (true, false),
-            (true, false),
-            (true, true)
+            (true, true, None),
+            (true, true, None),
+            (true, false, None),
+            (true, false, None),
+            (true, true, None)
         ]
     );
     assert_eq!(
         [
             owes(bound, true, "", &ready),
             owes(bound, false, &refused("2.0.0"), &ready),
+            owes(bound, true, &refused("2.0.0"), &ready),
             owes(r#""state":"anon""#, false, "", &nobodys),
         ],
-        [(false, false); 3]
+        [
+            (false, false, Some(Silence::CredentialFails)),
+            (false, false, Some(Silence::BuildRefused)),
+            (false, false, Some(Silence::BuildRefused)),
+            (false, false, None)
+        ]
     );
 }
 

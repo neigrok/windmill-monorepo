@@ -96,6 +96,7 @@ impl<R: Clone, U: Clone, M: Clone> Acted<R, U, M> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::{env, fs, process};
 
     use sync_core::id::{RecordId, ScopeRef};
@@ -110,8 +111,10 @@ mod tests {
 
     use super::*;
     use crate::draft::{Draft, RecordWrite};
+    use crate::own_rows::NoOwnRows;
     use crate::store::{DataPlace, ProductStore};
 
+    #[derive(Clone)]
     struct WhoseItIs;
 
     impl ReadingFunction for WhoseItIs {
@@ -123,6 +126,7 @@ mod tests {
     }
 
     // So many notes at once, each by an id of its own.
+    #[derive(Clone)]
     struct AddNotes(u32);
 
     impl WritingFunction for AddNotes {
@@ -148,7 +152,14 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         let registry = include_str!("../../../../api-contract/gym/sync/gym.registry.json");
         let place = DataPlace::new(&root, &root);
-        let store = ProductStore::new(&place, "gym", registry, Presence::new(true)).unwrap();
+        let store = ProductStore::new(
+            &place,
+            "gym",
+            registry,
+            Presence::new(true),
+            Arc::new(NoOwnRows),
+        )
+        .unwrap();
 
         let binding = store.read(WhoseItIs).unwrap().into_parts().0;
         let moment = ClockReading::new(5000, 1000, "first boot");

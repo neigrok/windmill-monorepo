@@ -14,6 +14,7 @@ import works.windmill.core.DeviceStart
 import works.windmill.core.LaneName
 import works.windmill.core.Library
 import works.windmill.core.Moment
+import works.windmill.core.Received
 import works.windmill.core.Report
 import works.windmill.core.Turn
 
@@ -42,6 +43,14 @@ class PhoneDevice(start: () -> DeviceStart, private val tell: (Report) -> Unit) 
 
     // Both clocks, to say when a request was sent and when its answer came.
     fun moment(): Moment = device.moment()
+
+    // Reads an answer beside the lane it is for, which goes on with its other calls: one to a pull may be megabytes long.
+    suspend fun receive(lane: LaneName, ask: ULong, status: UShort, body: ByteArray, sentAt: Moment, cameAt: Moment): Received {
+        val read = withContext(Dispatchers.IO) { device.receive(lane, ask, status, body, sentAt, cameAt) }
+        tell(read.turn)
+
+        return read.received
+    }
 
     // The time of the library's own clock. It asks no store, so it may be called anywhere.
     fun now(): Instant = Instant.ofEpochMilli(device.nowMs())

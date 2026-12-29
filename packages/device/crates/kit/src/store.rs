@@ -1,14 +1,23 @@
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use sync_core::declarations::registry::Registry;
+use sync_core::id::{ProductName, ScopeRef};
 use sync_core::json::Json;
 use sync_replica::clock::ClockReading;
+use sync_replica::decisions::dismiss::Dismiss;
+use sync_replica::errors::FrameFault;
+use sync_replica::hooks::questions::Hook;
 use sync_replica::instance::presence::Presence;
 use sync_replica::model::device_meta::ForkGuard;
+use sync_replica::model::notice::ReadNotice;
+use sync_replica::puller::pull_answer::PullAnswer;
+use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
 use sync_replica::replica::Replica;
+use sync_replica::sender::server_answer::ServerAnswer;
 use sync_replica_sqlite::asked::AskedRequest;
 use sync_replica_sqlite::engine::Engine;
 use sync_replica_sqlite::entropy::SystemEntropy;
@@ -20,8 +29,10 @@ use sync_replica_sqlite::function::{
 use sync_replica_sqlite::watch::Settled;
 
 use crate::errors::StoreError;
-use crate::syncing::orders::{Heard, Stepped};
-use crate::syncing::store_sync::{Now, StoreSync};
+use crate::own_rows::{OwnRows, StoreHooks};
+use crate::syncing::awaits::Awaits;
+use crate::syncing::orders::{AskId, Heard, Stepped};
+use crate::syncing::store_sync::{Now, ReadDue, StoreSync};
 use crate::watch::{Observed, Written};
 
 // The two folders of the app a phone gives it: the one its backup copies, and the one no backup holds.
@@ -88,6 +99,8 @@ struct Opening {
     store: PathBuf,
     guard: GuardFile,
     registry: Registry,
+    product: ProductName,
+    rows: Arc<dyn OwnRows>,
     presence: Presence,
 }
 
@@ -108,35 +121,98 @@ impl Opening {
             self.guard.write(guard).map_err(|error| StoreError::Guard(error.kind()))?;
         }
 
-        Ok(engine)
+        let hooks = StoreHooks::new(self.product.clone(), self.rows.clone());
+        engine
+            .with_products(Box::new(hooks))
+            .map_err(|fault| StoreError::Start(CallError::Failed(fault.into())))
     }
 }
 
-// A function that is still its caller's until it runs, so a call that was never begun can be made again.
-struct Unbegun<'f, F>(&'f mut Option<F>);
+// How many texts were typed on this phone and are in no record yet.
+#[derive(Clone)]
+struct CountDrafts {
+    product: ProductName,
+    rows: Arc<dyn OwnRows>,
+}
 
-impl<F> Unbegun<'_, F> {
-    fn begin(self) -> F {
-        match self.0.take() {
-            Some(function) => function,
-            None => unreachable!("a call that was begun is not made again"),
+impl ReadingFunction for CountDrafts {
+    type Answer = usize;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<usize, TurnError> {
+        let scope = ScopeRef::new(&format!("self/{}", self.product.as_str()));
+        let scope = scope.map_err(|_| FrameFault::shape("scope", "the product's own"))?;
+
+        let mut drafts = 0;
+        for kind in self.rows.kinds(Hook::PendingRows) {
+            let part = DeviceRowsPart::Kind((*kind).into());
+            let rows = store.read(&DeviceRowsQuery::new(store.registry(), &scope, part)?)?;
+            let texts = rows.iter().map(|row| self.rows.drafts(row.row_key(), row.value()));
+            drafts += texts.sum::<usize>();
+        }
+        Ok(drafts)
+    }
+}
+
+// A function and what it answered last: a call that is made again runs it again.
+struct Repeatable<F, A> {
+    function: F,
+    answer: Option<A>,
+}
+
+impl<F, A> Repeatable<F, A> {
+    fn new(function: F) -> Repeatable<F, A> {
+        Repeatable {
+            function,
+            answer: None,
+        }
+    }
+
+    fn into_answer(self) -> A {
+        match self.answer {
+            Some(answer) => answer,
+            None => unreachable!("a call that ended well has run its function"),
         }
     }
 }
 
-impl<F: ReadingFunction> ReadingFunction for Unbegun<'_, F> {
-    type Answer = F::Answer;
+// What the store and its engine know of a function. It is the same for each of them, so the library holds one way through the two and not one for each function.
+trait Reads {
+    fn read(&mut self, store: &mut LentStore<'_, '_>) -> Result<(), TurnError>;
+}
 
-    fn run(self, store: &mut LentStore<'_, '_>) -> Result<F::Answer, TurnError> {
-        self.begin().run(store)
+trait Writes {
+    fn write(&mut self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError>;
+}
+
+impl<F: ReadingFunction + Clone> Reads for Repeatable<F, F::Answer> {
+    fn read(&mut self, store: &mut LentStore<'_, '_>) -> Result<(), TurnError> {
+        self.answer = Some(self.function.clone().run(store)?);
+        Ok(())
     }
 }
 
-impl<F: WritingFunction> WritingFunction for Unbegun<'_, F> {
-    type Answer = F::Answer;
+impl<F: WritingFunction + Clone> Writes for Repeatable<F, F::Answer> {
+    fn write(&mut self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+        let (answer, gesture) = self.function.clone().run(desk)?.into_parts();
 
-    fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<F::Answer>, TurnError> {
-        self.begin().run(desk)
+        self.answer = Some(answer);
+        Ok(Drafted::new((), gesture.map(|gesture| *gesture)))
+    }
+}
+
+impl ReadingFunction for &mut (dyn Reads + '_) {
+    type Answer = ();
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<(), TurnError> {
+        self.read(store)
+    }
+}
+
+impl WritingFunction for &mut (dyn Writes + '_) {
+    type Answer = ();
+
+    fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+        self.write(desk)
     }
 }
 
@@ -156,13 +232,20 @@ impl ProductStore {
         product: &str,
         registry: &str,
         presence: Presence,
+        rows: Arc<dyn OwnRows>,
     ) -> Result<ProductStore, StoreError> {
+        let product = ProductName::new(product).map_err(|_| {
+            let fault = FrameFault::shape("product", "the name of a product");
+            StoreError::Start(CallError::Failed(fault.into()))
+        })?;
         let registry = Json::parse(registry.as_bytes()).map_err(StoreError::RegistryText)?;
         let registry = Registry::load(&registry).map_err(StoreError::Registry)?;
         let opening = Opening {
-            store: place.store(product),
-            guard: GuardFile::new(place.guard(product)),
+            store: place.store(product.as_str()),
+            guard: GuardFile::new(place.guard(product.as_str())),
             registry,
+            product,
+            rows,
             presence,
         };
 
@@ -175,45 +258,167 @@ impl ProductStore {
         })
     }
 
-    pub fn read<F: ReadingFunction>(&self, function: F) -> Result<Observed<F::Answer>, StoreError> {
-        let mut unbegun = Some(function);
+    pub fn product(&self) -> &ProductName {
+        &self.opening.product
+    }
 
-        self.call(|engine| {
-            let observed = engine.read_through(Unbegun(&mut unbegun))?;
-            Ok(Observed::new(engine, observed))
-        })
+    pub fn registry(&self) -> &Registry {
+        &self.opening.registry
+    }
+
+    // How many texts a person typed that no record holds yet. A question that may cost them names this many, whichever way the account goes.
+    pub fn drafts(&self) -> Result<usize, StoreError> {
+        let count = CountDrafts {
+            product: self.opening.product.clone(),
+            rows: self.opening.rows.clone(),
+        };
+
+        Ok(self.read(count)?.into_parts().0)
+    }
+
+    pub fn read<F: ReadingFunction + Clone>(
+        &self,
+        function: F,
+    ) -> Result<Observed<F::Answer>, StoreError> {
+        let mut repeatable = Repeatable::new(function);
+        let observed = self.read_through(&mut repeatable)?;
+
+        Ok(observed.with_answer(repeatable.into_answer()))
     }
 
     // No turn tells of a write whose end is not known, so after one everything shown of the store is to be asked again.
-    pub fn write<F: WritingFunction>(
+    pub fn write<F: WritingFunction + Clone>(
         &self,
         plan: WritePlan,
         function: F,
     ) -> Result<Written<F::Answer>, StoreError> {
-        let mut unbegun = Some(function);
+        let mut repeatable = Repeatable::new(function);
+        let written = self.write_through(&plan, &mut repeatable)?;
 
+        Ok(written.with_answer(repeatable.into_answer()))
+    }
+
+    fn read_through(&self, reads: &mut dyn Reads) -> Result<Observed<()>, StoreError> {
+        self.call(|engine| {
+            let observed = engine.read_through(&mut *reads)?;
+            Ok(Observed::new(engine, observed))
+        })
+    }
+
+    fn write_through(
+        &self,
+        plan: &WritePlan,
+        writes: &mut dyn Writes,
+    ) -> Result<Written<()>, StoreError> {
         let written = self.call(|engine| {
-            let written = engine.write_through(plan.clone(), Unbegun(&mut unbegun))?;
+            let written = engine.write_through(plan.clone(), &mut *writes)?;
             Ok(Written::new(engine, written))
         })?;
+
         if written.decided().is_some() {
             self.syncing().kick();
         }
         Ok(written)
     }
 
-    // One change of whose the store is, or a word on that. The request is asked for anew where the store had to be opened again first.
+    // One change of whose the store is, or a word on that. The request is asked for anew each time the call is made again.
     pub fn change_account(&self, asked: impl Fn() -> AskedRequest) -> Result<Settled, StoreError> {
-        let mut syncing = self.syncing();
+        self.call(|engine| {
+            let mut syncing = self.syncing();
 
-        let settled = self.call(|engine| engine.decide(asked()))?;
-        syncing.change_account();
-        Ok(settled)
+            let settled = engine.decide(asked())?;
+            syncing.change_account();
+            Ok(settled)
+        })
+    }
+
+    // A word on the account that changes nobody's hands, so what is out goes on.
+    pub fn ask_account(&self, asked: impl Fn() -> AskedRequest) -> Result<Settled, StoreError> {
+        self.call(|engine| {
+            let _syncing = self.syncing();
+
+            engine.decide(asked())
+        })
+    }
+
+    // What was held for an Undo is held no longer, and goes with the rest.
+    pub fn release_all(&self) -> Result<(), StoreError> {
+        self.call(|engine| {
+            let mut syncing = self.syncing();
+
+            engine.decide(AskedRequest::ReleaseAll)?;
+            syncing.kick();
+            Ok(())
+        })
+    }
+
+    // What its account refused is told no more, by itself and not as something else is written. One that is gone already is let go of as well, and what came to one since it was read is told on.
+    pub fn let_go(&self, refusals: &[ReadNotice]) -> Result<Settled, StoreError> {
+        let dismiss = Dismiss::new(refusals.to_vec())
+            .map_err(|fault| StoreError::Call(CallError::Failed(fault.into())))?;
+
+        self.call(|engine| engine.decide(AskedRequest::Dismiss(dismiss.clone())))
+    }
+
+    // Whether it holds anything that its service is asked to take and has not answered. One whose credential fails, or whose service refuses this app, asks nothing.
+    pub fn owes(&self, app_version: &str) -> Result<bool, StoreError> {
+        let due = self.read(ReadDue::new(app_version))?;
+
+        Ok(due.into_parts().0.owes())
+    }
+
+    // Leaves nothing in the store's log of what was removed from it.
+    pub fn empty_log(&self) -> Result<(), StoreError> {
+        let emptied = self.engine().clone().empty_log();
+
+        Ok(emptied?)
+    }
+
+    // Whether its service may be asked for anything. A new process may ask, until it is told otherwise.
+    pub fn let_ask(&self, may_ask: bool) {
+        self.syncing().let_ask(may_ask);
     }
 
     // Whether it was written, or told of something, since the last step looked at what there is to send.
     pub fn is_kicked(&self) -> bool {
         self.syncing().is_kicked()
+    }
+
+    // Whether a call let go of what it could not read, which the next step tells of and asks for anew.
+    pub fn has_forgotten(&self) -> bool {
+        self.syncing().has_forgotten()
+    }
+
+    // What the rest of it waits for, where not all of it is here.
+    pub fn awaits(&self, app_version: &str) -> Result<Awaits, StoreError> {
+        let due = self.read(ReadDue::new(app_version))?.into_parts().0;
+
+        Ok(Awaits::new(due.silence(), self.syncing().has_network()))
+    }
+
+    // Reads an answer to one of the requests that are out. That of a pull may take a while, and no step waits for it. Nothing is read of one that nobody waits for.
+    pub fn receive(
+        &self,
+        ask: AskId,
+        status: u16,
+        body: Vec<u8>,
+        send: ClockReading,
+        recv: ClockReading,
+    ) -> Heard {
+        let syncing = self.syncing();
+        let is_sending = syncing.is_sending(ask);
+        let is_pulling = syncing.is_pulling(ask);
+        drop(syncing);
+
+        if is_pulling {
+            let answer = PullAnswer::new(&self.opening.registry, status, body, send, recv);
+            return Heard::Pulled { ask, answer };
+        }
+        if is_sending {
+            let answer = ServerAnswer::new(status, &body, send, recv);
+            return Heard::Answered { ask, answer };
+        }
+        Heard::NoAnswer(ask)
     }
 
     // What came from outside is kept for the next step, which acts on it.
@@ -223,20 +428,26 @@ impl ProductStore {
 
     // The next thing the store does by itself. After one that says there is more another follows at once, and after any other what its orders say is waited for.
     pub fn step(&self, app_version: &str, moment: &ClockReading) -> Result<Stepped, StoreError> {
-        let mut syncing = self.syncing();
-
-        self.call(|engine| syncing.step(&Now::new(engine, app_version, moment)))
+        self.call(|engine| self.syncing().step(&Now::new(engine, app_version, moment)))
     }
 
-    // A commit whose end is not known stops its engine, and only the file, opened again, tells what stands. The call that made it is told so, and the first call after it opens the file: an engine that has stopped begins no call, so none is made twice.
+    // A call that wrote nothing is made again once what kept it from its end is out of the way. One that met a body it cannot read, which the service gives again, has its scopes let go of first, each of them once: one that is no better for it fails the call. A commit whose end is not known stops its engine, and only the file, opened again, tells what stands: the call that made it is told so, and the first call after it opens the file.
     fn call<Answered>(
         &self,
         mut work: impl FnMut(&Arc<Engine>) -> Result<Answered, CallError<TurnError>>,
     ) -> Result<Answered, StoreError> {
+        let mut let_go = BTreeSet::new();
+
         loop {
             let engine = self.engine().clone();
 
             match work(&engine) {
+                Err(CallError::Failed(TurnError::Forgets(unread)))
+                    if !unread.scopes().is_subset(&let_go) =>
+                {
+                    let_go.extend(unread.scopes().iter().cloned());
+                    self.syncing().forget(&engine, unread).map_err(StoreError::Call)?;
+                }
                 Err(CallError::Stopped(Stop::Unsettled(_))) => self.reopen(&engine)?,
                 answered => return answered.map_err(StoreError::Call),
             }
@@ -269,7 +480,6 @@ mod tests {
     use std::process::Command;
     use std::{env, process};
 
-    use sync_core::id::ScopeRef;
     use sync_replica::gestures::gesture::Gesture;
     use sync_replica::model::replica_meta::Binding;
     use sync_replica::queries::arguments::{ScopePart, ScopeType};
@@ -280,8 +490,10 @@ mod tests {
 
     use super::*;
     use crate::errors::WriteEnd;
+    use crate::own_rows::NoOwnRows;
 
     // The days a journal holds a page of, and whose journal it is.
+    #[derive(Clone)]
     struct Days;
 
     impl ReadingFunction for Days {
@@ -297,12 +509,13 @@ mod tests {
         }
     }
 
+    #[derive(Clone)]
     struct WritePage(&'static str);
 
     impl WritingFunction for WritePage {
-        type Answer = ();
+        type Answer = &'static str;
 
-        fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+        fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<&'static str>, TurnError> {
             let day = self.0;
             let page =
                 format!(r#"[{{"op":"write","t":"page","id":"{day}","x":{{"body":"Big task"}}}}]"#);
@@ -311,7 +524,7 @@ mod tests {
 
             let registry = desk.store().registry();
             let gesture = Gesture::decode(registry, Some(&scope), Some(&page), None)?;
-            Ok(Drafted::new((), Some(gesture)))
+            Ok(Drafted::new(day, Some(gesture)))
         }
     }
 
@@ -324,7 +537,7 @@ mod tests {
             &self,
             binding: &Option<Binding>,
             day: &'static str,
-        ) -> Result<Written<()>, StoreError> {
+        ) -> Result<Written<&'static str>, StoreError> {
             let moment = ClockReading::new(5000, 1000, "first boot");
             self.write(WritePlan::new(binding.clone(), moment), WritePage(day))
         }
@@ -341,7 +554,14 @@ mod tests {
         let root = PathBuf::from(env::var("DEVICE_FAILING_STORE").unwrap());
         let place = DataPlace::new(&root, &root);
         let registry = include_str!("../../../../api-contract/journal/sync/journal.registry.json");
-        let store = ProductStore::new(&place, "journal", registry, Presence::new(true)).unwrap();
+        let store = ProductStore::new(
+            &place,
+            "journal",
+            registry,
+            Presence::new(true),
+            Arc::new(NoOwnRows),
+        )
+        .unwrap();
         let guard = fs::read(place.guard("journal")).unwrap();
 
         let ((_, binding), before) = store.read(Days).unwrap().into_parts();
@@ -367,6 +587,7 @@ mod tests {
 
         // The new engine counts its turns anew, and this is its first.
         let next = store.write_page(&binding, "2026-01-03").unwrap();
+        assert_eq!(next.answer(), &"2026-01-03");
         assert!(next.outdates(&shown));
         assert_eq!(
             store.days().unwrap(),

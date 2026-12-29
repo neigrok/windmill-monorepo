@@ -10,6 +10,15 @@ use crate::queries::typed_query::TypedQuery;
 use crate::store::selection::{Direction, KeySet, Selection};
 use crate::store::slice::SliceReader;
 
+// Why the active replica of a person who is signed in asks its server for nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Silence {
+    // Their credential fails, until they sign in again.
+    CredentialFails,
+    // The server refused this build, until the next one.
+    BuildRefused,
+}
+
 // What a store waits for and what it owes its server, as its host asks where no decision told it: when the app is left, when it comes back, and after a gesture that is held.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Due {
@@ -17,6 +26,8 @@ pub struct Due {
     first_hold: Option<u64>,
     // The replica this build asks its server for, with whose account: none while nobody is signed in, while the account's credential fails, and once the server refused the build.
     asks_for: Option<Binding>,
+    // None where it asks, and where nobody is signed in.
+    silence: Option<Silence>,
     // Whether that replica holds anything its server has not answered, held or ready or sent.
     owes: bool,
 }
@@ -28,6 +39,10 @@ impl Due {
 
     pub fn asks_for(&self) -> Option<&Binding> {
         self.asks_for.as_ref()
+    }
+
+    pub fn silence(&self) -> Option<Silence> {
+        self.silence
     }
 
     pub fn owes(&self) -> bool {
@@ -101,6 +116,12 @@ impl TypedQuery for DueQuery {
         let holds: Vec<Option<_>> = holds.map(|holds| reader.met_at(&holds)).collect();
         let is_served = !device.stops(&self.app_version, registry.version());
         let asking = replicas.active().filter(|meta| is_served && meta.may_send());
+        let silent = replicas.active().filter(|_| asking.is_none());
+        let silent = silent.filter(|meta| meta.binding().account().is_some());
+        let silence = silent.map(|_| match is_served {
+            true => Silence::CredentialFails,
+            false => Silence::BuildRefused,
+        });
         let unanswered = [EntryState::Held, EntryState::Ready, EntryState::Sent];
         let unanswered = unanswered.into_iter().flat_map(|state| {
             asking.map(|meta| first(KeySet::standing(meta.handle(), state.name())))
@@ -122,6 +143,7 @@ impl TypedQuery for DueQuery {
         Ok(Due {
             first_hold,
             asks_for: asking.map(ReplicaMeta::binding),
+            silence,
             owes: unanswered.iter().any(|entries| !entries.is_empty()),
         })
     }

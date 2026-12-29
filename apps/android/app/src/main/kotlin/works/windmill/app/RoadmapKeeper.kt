@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import works.windmill.roadmap.Roadmap
+import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.Chosen
@@ -53,6 +54,7 @@ interface RoadmapShelf {
 interface ListMoment {
     val listed: List<Listing>
     val first: String?
+    val awaits: Awaits?
 
     fun find(words: String): List<Listing>
 
@@ -67,6 +69,8 @@ interface ListMoment {
 
 sealed interface Asked {
     data class Read(val moment: RoadmapMoment) : Asked
+
+    data class OnItsWay(val awaits: Awaits) : Asked
 
     data object Unread : Asked
 
@@ -145,11 +149,19 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
     var isShut by mutableStateOf(false)
         private set
 
-    // A person has come to the roadmaps, or asks for them once more. Nobody else writes here, so what was read stands.
+    // A person has come to the roadmaps, or asks for them once more. What was read stands until something changes it.
     fun look() {
         if (moment != null) return
 
         scope.launch { isShut = !readList() }
+    }
+
+    // The store has changed by itself. The list and the roadmap that is open are read anew together, where anybody has
+    // come to them yet.
+    suspend fun readAgain() {
+        if (moment == null) return
+
+        writing.withLock { if (!readList(keepsRead = false)) moveOn() }
     }
 
     override val limits get() = shelf.limits
@@ -271,7 +283,7 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
         when (val asked = moment?.asked(roadmap)) {
             is Asked.Read -> ask(asked.moment)
             Asked.Gone -> Ended.Refused(Refusal.ChangedElsewhere)
-            Asked.Unread, null -> Ended.NotWritten
+            is Asked.OnItsWay, Asked.Unread, null -> Ended.NotWritten
         }
 
     private suspend fun change(
@@ -347,14 +359,16 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
 
         override val listed get() = list.listed
         override val first get() = list.first
+        override val awaits get() = list.awaits
 
-        // Only a sync sets anything aside, and nothing is synced yet.
+        // Only a sync sets anything aside, and the page that shows it is still to be built.
         override val setAside = 0
 
         override fun find(words: String) = list.find(words)
 
         override suspend fun open(roadmap: String): Opening = when (val asked = asked(roadmap)) {
             is Asked.Read -> Opening.Read(asked.moment.roadmap)
+            is Asked.OnItsWay -> Opening.OnItsWay(asked.awaits)
             Asked.Unread -> Opening.Unread
             Asked.Gone -> Opening.Gone
         }

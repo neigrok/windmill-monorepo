@@ -1,0 +1,498 @@
+package works.windmill.gym.coach
+
+import android.content.ClipboardManager
+import android.content.ComponentName
+import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.AndroidComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.StateRestorationTester
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowDialog
+import works.windmill.design.theme.Palette
+import works.windmill.design.theme.WindmillTheme
+import works.windmill.gym.Gym
+import works.windmill.gym.GymRoom
+import works.windmill.gym.routines.PlanLine
+import works.windmill.gym.routines.ProgramFake
+import works.windmill.gym.routines.ProgramWork
+import works.windmill.gym.routines.Routine
+import works.windmill.gym.routines.SetTarget
+import works.windmill.gym.workout.WorkoutFake
+import works.windmill.gym.workout.WorkoutWork
+import works.windmill.gym.workout.Workouts
+import works.windmill.pictures.waitFor
+
+@RunWith(RobolectricTestRunner::class)
+@OptIn(ExperimentalTestApi::class)
+class CoachTest {
+    private val legs = Routine("legs", "Legs", listOf(PlanLine("back-squat", List(3) { SetTarget(5, 100.0) }, restSeconds = 120)))
+    private val program = ProgramFake(listOf(legs))
+    private val rack = WorkoutFake(program)
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val programWork = ProgramWork(program, scope)
+    private val workoutWork = WorkoutWork(rack, scope)
+
+    private val bigTalk = TalkFake(
+        "Big talk",
+        listOf(
+            question("q1", "Big question", "2030-06-15T10:00:00"),
+            answer("a1", "# Big head\n\nBig answer", "2030-06-15T10:00:10", read = ReadLine.Workouts(count = 4, weeks = 2)),
+            question("q2", "Small question", "2030-06-15T10:20:00"),
+            answer("a2", "Small answer", "2030-06-15T10:20:10", made = listOf(Made.OfRoutine(legs)), read = ReadLine.Nothing),
+        ),
+        steps = mapOf(
+            "a1" to listOf(
+                ReadStep(Ability.ListRoutines, StepDetail.Routines(listOf("Legs", "Arms"))),
+                ReadStep(Ability.ListNotes, StepDetail.Notes(2)),
+            ),
+        ),
+    )
+    private val bigRow = ConversationRow("big", "Big talk", bigTalk.window(3, 1).single().at, ComesTo.Routines(1))
+    private val smallRow = ConversationRow("small", "Small talk", bigTalk.window(0, 1).single().at, ComesTo.Answering)
+
+    private var talks = TalksFake(listOf(bigRow, smallRow), mapOf("big" to bigTalk))
+    private val work by lazy { CoachWork(talks, scope) }
+    private var hasCoach by mutableStateOf(true)
+
+    @Before
+    fun `the empty activity is known`() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
+        RuntimeEnvironment.setQualifiers("en-w412dp-h839dp-mdpi")
+    }
+
+    private fun inRoom(steps: AndroidComposeUiTest<ComponentActivity>.(StateRestorationTester) -> Unit) =
+        runAndroidComposeUiTest<ComponentActivity> {
+            val restoration = StateRestorationTester(this)
+            restoration.setContent {
+                WindmillTheme(Palette.Gym) {
+                    val workouts = Workouts(rack.open, workoutWork, rack.isRead)
+                    GymRoom(menu = {}, Gym(program.program, programWork, workouts, coach = Coach(talks.talks, work)), hasCoach = hasCoach)
+                }
+            }
+            waitForIdle()
+            steps(restoration)
+        }
+
+    private fun inTalk(steps: AndroidComposeUiTest<ComponentActivity>.(StateRestorationTester) -> Unit) = inRoom {
+        tap("Coach")
+        tapSymbol("History")
+        tap("Big talk")
+        steps(it)
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.tap(words: String) {
+        onAllNodesWithText(words).onLast().performClick()
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.tapSymbol(says: String) {
+        onAllNodesWithContentDescription(says).onLast().performClick()
+        waitForIdle()
+    }
+
+    // A sheet is a window of its own, and Back goes to the window in front.
+    private fun AndroidComposeUiTest<ComponentActivity>.goBack() {
+        val over = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing } as ComponentDialog?
+        runOnUiThread { (over?.onBackPressedDispatcher ?: activity!!.onBackPressedDispatcher).onBackPressed() }
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.assertShows(words: String) =
+        onAllNodesWithText(words).onFirst().assertIsDisplayed()
+
+    private fun AndroidComposeUiTest<ComponentActivity>.assertGone(words: String) = onAllNodesWithText(words).assertCountEquals(0)
+
+    private fun SemanticsNodeInteraction.act(words: String) {
+        val acts = fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(true, acts.single { it.label == words }.action())
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.transcript() =
+        onAllNodes(hasScrollToIndexAction()).onLast()
+
+    // What TalkBack says of the conversation, part by part.
+    private fun AndroidComposeUiTest<ComponentActivity>.spoken(): List<String> =
+        transcript().fetchSemanticsNode().children.filterNot { it.boundsInRoot.isEmpty }.flatMap { part ->
+            val nodes = generateSequence(listOf(part)) { level -> level.flatMap { it.children }.ifEmpty { null } }.flatten()
+            nodes.mapNotNull { node ->
+                val says = node.config.getOrNull(SemanticsProperties.ContentDescription)
+                (says ?: node.config.getOrNull(SemanticsProperties.Text)?.map { it.text })?.joinToString(" ")
+            }
+        }
+
+    @Test
+    fun `until the room opens for Coach no way leads there, and a place kept there is the routines`() {
+        inRoom { restoration ->
+            tap("Coach")
+            tapSymbol("History")
+            tapSymbol("Back")
+
+            hasCoach = false
+            restoration.emulateSaveAndRestore()
+            waitForIdle()
+
+            assertGone("Coach")
+            onAllNodesWithContentDescription("History").assertCountEquals(0)
+            assertShows("Legs")
+        }
+    }
+
+    @Test
+    fun `a conversation is read from its top down, each question before its answer and an answer before what one does with it`() = inTalk {
+        assertEquals(
+            listOf(
+                "Today 10:00 AM",
+                "Big question",
+                "Big head",
+                "Big answer",
+                "Copy answer",
+                "Read 4 workouts · 2 weeks",
+                "Small question",
+                "Small answer",
+                "Copy answer",
+                "Read nothing from your log",
+                "Legs Routine created · 1 movement",
+            ),
+            spoken(),
+        )
+    }
+
+    @Test
+    fun `an answer that is written shows its latest step alone, and stays in sight as it grows`() = inTalk {
+        val at = "2030-06-15T12:00:10"
+        talks.tell("big", question("q3", "Long question", "2030-06-15T12:00:00"))
+        talks.tell("big", answer("a3", "", at, Standing.Working(latest = null)))
+        waitForIdle()
+        onNodeWithContentDescription("Coach is thinking").assertIsDisplayed()
+
+        talks.tell("big", answer("a3", "", at, Standing.Working(Ability.ListNotes)))
+        waitForIdle()
+        onNodeWithContentDescription("Read your notes").assertIsDisplayed()
+        onAllNodesWithContentDescription("Coach is thinking").assertCountEquals(0)
+
+        val long = (1..40).joinToString("\n\n") { "Part $it" }
+        talks.tell("big", answer("a3", "$long\n\nPart 41 ", at, Standing.Working(Ability.ListNotes)))
+        waitForIdle()
+        assertShows("Part 40")
+        onAllNodesWithContentDescription("Jump to latest").assertCountEquals(0)
+
+        transcript().performTouchInput { swipeDown() }
+        waitForIdle()
+        val stood = onNodeWithText("Long question").getBoundsInRoot()
+        talks.tell("big", answer("a3", "$long\n\nPart 41\n\nPart 42", at))
+        waitForIdle()
+        assertEquals(stood, onNodeWithText("Long question").getBoundsInRoot())
+
+        tapSymbol("Jump to latest")
+        assertShows("Part 42")
+        onAllNodesWithContentDescription("Jump to latest").assertCountEquals(0)
+    }
+
+    @Test
+    fun `the end of an answer that did not go well is said under what arrived`() {
+        val ends = mapOf(
+            Standing.CutShort to "Cut short. Ask Coach to go on.",
+            Standing.Declined to "Coach declined to answer this.",
+            Standing.Failed to "Coach couldn’t finish. Ask again.",
+            Standing.Stopped to "Stopped.",
+            Standing.Interrupted to "Interrupted. What arrived is kept.",
+            Standing.WorkingElsewhere to "Answering on another device",
+        )
+        inTalk {
+            for ((standing, words) in ends) {
+                talks.tell("big", answer("a2", "Small answer", "2030-06-15T10:20:10", standing))
+                waitForIdle()
+                assertEquals(standing.toString(), words, spoken().last { it != "Copy answer" })
+            }
+        }
+    }
+
+    @Test
+    fun `an answer is copied as it was written, by its button and by TalkBack`() = inTalk {
+        val clipboard = activity!!.getSystemService(ClipboardManager::class.java)
+        fun copied() = clipboard.primaryClip?.getItemAt(0)?.text.toString()
+
+        onAllNodesWithContentDescription("Copy answer").onFirst().performClick()
+        waitForIdle()
+        assertEquals("# Big head\n\nBig answer", copied())
+
+        onNodeWithText("Big question").act("Copy question")
+        waitForIdle()
+        assertEquals("Big question", copied())
+    }
+
+    @Test
+    fun `a held answer can be selected once it is whole, until Back leaves it as it was`() = inTalk {
+        onNodeWithText("Big answer").performTouchInput { longClick() }
+        waitForIdle()
+        assertGone("Report answer")
+        tap("Select text")
+        onAllNodes(hasCustomAction("Select text")).assertCountEquals(1)
+
+        goBack()
+        assertShows("Small answer")
+        onAllNodes(hasCustomAction("Select text")).assertCountEquals(3)
+
+        talks.tell("big", answer("a2", "Small answer", "2030-06-15T10:20:10", Standing.Working(latest = null)))
+        waitForIdle()
+        onAllNodes(hasCustomAction("Select text")).assertCountEquals(2)
+    }
+
+    private fun hasCustomAction(words: String) = SemanticsMatcher("can $words") { node ->
+        node.config.getOrNull(SemanticsActions.CustomActions).orEmpty().any { it.label == words }
+    }
+
+    @Test
+    fun `what an answer rests on is told step by step`() = inTalk {
+        tap("Read 4 workouts · 2 weeks")
+        assertShows("What Coach read")
+        assertShows("Read your program")
+        assertShows("Legs · Arms")
+        assertShows("Read your notes")
+        assertShows("2 notes")
+
+        goBack()
+        assertGone("What Coach read")
+        assertShows("Small answer")
+    }
+
+    @Test
+    fun `a photo fills the screen where this phone has it, and says so where it has not`() {
+        talks.pictures["big-photo"] = pictureBytes()
+        talks.tell("big", question("q3", "Long question", "2030-06-15T12:00:00", "big-photo", "other-photo"))
+
+        inTalk {
+            waitFor(hasContentDescription("Photo"))
+            assertShows("Photo unavailable")
+
+            tapSymbol("Photo")
+            assertGone("Long question")
+            goBack()
+            assertShows("Long question")
+        }
+    }
+
+    @Test
+    fun `a conversation is deleted after a question, except one that is being answered`() = inRoom {
+        tap("Coach")
+        tapSymbol("History")
+        onNodeWithText("Small talk").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
+
+        onNodeWithText("Big talk").performTouchInput { swipeLeft() }
+        waitForIdle()
+        tap("Cancel")
+        assertShows("Big talk")
+
+        talks.deletes = false
+        onNodeWithText("Big talk").performTouchInput { longClick() }
+        waitForIdle()
+        tap("Delete conversation")
+        tap("Delete conversation")
+        mainClock.advanceTimeBy(500)
+        assertShows("This conversation could not be deleted. Try again.")
+        assertShows("Big talk")
+
+        talks.deletes = true
+        onNodeWithText("Big talk").performTouchInput { swipeLeft() }
+        waitForIdle()
+        tap("Delete conversation")
+        assertGone("Big talk")
+    }
+
+    @Test
+    fun `a conversation that was deleted elsewhere gives way to a new one`() = inTalk {
+        runBlocking { talks.delete("big") }
+        waitForIdle()
+        assertGone("Big answer")
+
+        tapSymbol("History")
+        assertGone("Big talk")
+    }
+
+    @Test
+    fun `the conversation behind the list gives way to a new one as it is deleted there, and the list stays`() = inTalk { restoration ->
+        tap("Read 4 workouts · 2 weeks")
+        goBack()
+        tapSymbol("History")
+        onNodeWithText("Big talk").performTouchInput { swipeLeft() }
+        waitForIdle()
+        tap("Delete conversation")
+
+        assertGone("Big talk")
+        assertShows("Small talk")
+        restoration.emulateSaveAndRestore()
+        waitForIdle()
+        assertShows("Small talk")
+
+        goBack()
+        assertGone("Small talk")
+        assertGone("Big answer")
+        onNodeWithContentDescription("History").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a conversation that goes as the list is opening takes nothing of the list with it`() = inTalk {
+        mainClock.autoAdvance = false
+        onAllNodesWithContentDescription("History").onLast().performClick()
+        mainClock.advanceTimeBy(48)
+        runBlocking { talks.delete("big") }
+        mainClock.advanceTimeBy(2_000)
+        mainClock.autoAdvance = true
+        waitForIdle()
+
+        assertShows("Small talk")
+    }
+
+    @Test
+    fun `what is open of a conversation closes as another phone deletes it`() {
+        talks.pictures["big-photo"] = pictureBytes()
+        talks.tell("big", question("q3", "Long question", "2030-06-15T12:00:00", "big-photo"))
+
+        inTalk {
+            tap("Read 4 workouts · 2 weeks")
+            assertShows("What Coach read")
+            runBlocking { talks.delete("big") }
+            waitForIdle()
+            assertGone("What Coach read")
+        }
+
+        talks = TalksFake(listOf(bigRow), mapOf("big" to bigTalk)).also { it.pictures["big-photo"] = pictureBytes() }
+        talks.tell("big", question("q3", "Long question", "2030-06-15T12:00:00", "big-photo"))
+        inTalk {
+            waitFor(hasContentDescription("Photo"))
+            tapSymbol("Photo")
+            onNodeWithContentDescription("Back").assertIsDisplayed()
+            runBlocking { talks.delete("big") }
+            waitForIdle()
+            onAllNodesWithContentDescription("Back").assertCountEquals(0)
+            assertShows("Routines")
+        }
+    }
+
+    @Test
+    fun `a second deletion waits for the first, and each that fails says so`() = inRoom {
+        tap("Coach")
+        tapSymbol("History")
+        runBlocking { talks.slowly.lock() }
+        work.delete("big")
+        work.delete("small")
+        waitForIdle()
+        assertShows("Big talk")
+
+        talks.slowly.unlock()
+        waitForIdle()
+        assertGone("Big talk")
+        assertGone("Small talk")
+    }
+
+    // How far from the page's side each column of the table begins.
+    private fun AndroidComposeUiTest<ComponentActivity>.columns(vararg heads: String) =
+        heads.map { onNodeWithText(it, useUnmergedTree = true).getBoundsInRoot().left }
+
+    @Test
+    fun `a table keeps its columns under each word of a row, and lays them out anew once the row is whole`() = inTalk {
+        val at = "2030-06-15T12:00:10"
+        fun grows(row: String) {
+            talks.tell("big", answer("a3", "| Day | Lift | Load |\n|---|---|---|\n| Mon | Squat | 100 |\n$row", at, Standing.Working(latest = null)))
+            waitForIdle()
+        }
+
+        grows("")
+        val before = columns("Day", "Lift", "Load")
+        for (row in listOf("| Thu ", "| Thu | Dumbbell ", "| Thu | Dumbbell bench press ", "| Thu | Dumbbell bench press | 30 |")) {
+            grows(row)
+            assertEquals(row, before, columns("Day", "Lift", "Load"))
+        }
+
+        grows("| Thu | Dumbbell bench press | 30 |\n")
+        assertEquals(true, columns("Load").single() > before.last())
+    }
+
+    @Test
+    fun `nobody says that nothing was asked before all of it is here`() {
+        talks = TalksFake(isWhole = false)
+        inRoom {
+            tap("Coach")
+            tapSymbol("History")
+            assertGone("No conversations yet")
+            assertShows("Your full training history needs a connection to finish syncing.")
+        }
+    }
+
+    @Test
+    fun `what could not be read is asked for once more`() {
+        talks.reads = false
+        inRoom {
+            tap("Coach")
+            tapSymbol("History")
+            tap("Try again")
+            assertShows("Big talk")
+        }
+    }
+
+    @Test
+    fun `over the workout Coach says which set waits, and what it made opens beside the workout`() {
+        runBlocking { rack.start("legs") }
+        inRoom {
+            tapSymbol("Coach")
+            assertShows("Set 1 · 100 × 5")
+            tapSymbol("History")
+            tap("Big talk")
+            assertShows("Small answer")
+
+            tap("Legs")
+            onNodeWithContentDescription("Edit").assertIsDisplayed()
+            assertGone("Small answer")
+        }
+    }
+
+    @Test
+    fun `the conversation and what lies over it are there again after the app was ended`() = inTalk { restoration ->
+        tap("Read 4 workouts · 2 weeks")
+        restoration.emulateSaveAndRestore()
+        waitForIdle()
+        assertShows("What Coach read")
+
+        goBack()
+        assertGone("What Coach read")
+        assertShows("Small answer")
+    }
+}

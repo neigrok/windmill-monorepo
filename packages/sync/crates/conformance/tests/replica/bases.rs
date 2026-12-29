@@ -86,7 +86,12 @@ impl AskingHost<'_> {
             questions.push(StepCall::undo_offers(&scope));
             questions.extend(kinds.map(|kind| StepCall::view(&scope, kind)));
 
-            let view = host.query(&StepCall::view(&scope, ViewKind::Drawn)).unwrap();
+            // A scope that is to be forgotten shows nothing yet.
+            let view = match host.query(&StepCall::view(&scope, ViewKind::Drawn)) {
+                Ok(view) => view,
+                Err(HostError::Forgets(_)) => continue,
+                Err(error) => panic!("{error}"),
+            };
             let view = Json::parse(view.as_str().as_bytes()).unwrap();
             let records = view.get("records").and_then(Json::as_array).unwrap();
             let names: Vec<Json> = records
@@ -155,7 +160,13 @@ impl StepHost for AskingHost<'_> {
                 let query =
                     Query::decode(registry, question.name(), question.args(), given).unwrap();
                 let touched = query.basis().is_touched_by(&decided);
-                let moved = before.query(&question).unwrap() != self.host.query(&question).unwrap();
+                // An answer that waited for a scope to be forgotten counts as one that moved.
+                let answered = |host: &MemoryHost<'_>| match host.query(&question) {
+                    Ok(answer) => Some(answer),
+                    Err(HostError::Forgets(_)) => None,
+                    Err(error) => panic!("{error}"),
+                };
+                let moved = answered(&before) != answered(&self.host);
                 assert!(
                     touched || !moved,
                     "{} moved an answer it does not touch: {} {args}",

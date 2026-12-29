@@ -216,6 +216,7 @@
     <string name="open_menu">মেনু খুলুন</string>
     <string name="name_this_step">ধাপের নাম দিন</string>
     <string name="name_your_roadmap">আপনার রোডম্যাপের নাম দিন</string>
+    <string name="needs_a_connection">ইন্টারনেট সংযোগ লাগবে</string>
     <string name="new_roadmap">নতুন রোডম্যাপ</string>
     <string name="new_step">নতুন ধাপ</string>
     <string name="new_step_named">নতুন ধাপ “%1$s”</string>
@@ -226,7 +227,6 @@
     <string name="no_steps_yet">এখনো কোনো ধাপ নেই</string>
     <string name="no_text_to_paste">পেস্ট করার মতো কোনো লেখা নেই</string>
     <string name="not_found">পাওয়া যায়নি</string>
-    <string name="not_loaded">লোড করা যায়নি</string>
     <string name="not_saved">সেভ করা যায়নি। আবার চেষ্টা করুন।</string>
     <string name="its_note">নোট</string>
     <string name="of_total">%2$sটির মধ্যে %1$sটি</string>
@@ -244,6 +244,8 @@
     <string name="roadmap_details">রোডম্যাপের বিবরণ</string>
     <string name="roadmap_goes_with_them">এদের সঙ্গে %1$s রোডম্যাপটিও মুছে যাবে।</string>
     <string name="roadmap_not_loaded">এই রোডম্যাপটি লোড করা যায়নি</string>
+    <string name="roadmap_not_on_device">এই রোডম্যাপটি এই ডিভাইসে নেই।</string>
+    <string name="roadmap_not_on_phone">এই রোডম্যাপটি এই ফোনে নেই।</string>
     <plurals name="roadmaps_go_with_them">
         <item quantity="one">এদের সঙ্গে %1$sটি রোডম্যাপও মুছে যাবে।</item>
         <item quantity="other">এদের সঙ্গে %1$sটি রোডম্যাপও মুছে যাবে।</item>
@@ -265,6 +267,7 @@
     <string name="start_from">যা দিয়ে শুরু করবেন</string>
     <string name="steps">ধাপ</string>
     <string name="steps_cannot_be_added">এই ধাপগুলো যোগ করা যাবে না।</string>
+    <string name="still_syncing">এখনো সিঙ্ক হচ্ছে</string>
     <string name="subtree">ভেতরের গাছ</string>
     <string name="terracotta">টেরাকোটা</string>
     <string name="board_lists_every_step">বোর্ডে প্রতিটি ধাপের তালিকা থাকে।</string>

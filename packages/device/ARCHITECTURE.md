@@ -40,12 +40,13 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   store that is shut shuts no other**, and nothing is done to its file. Whatever a product shows and whatever is done to it
   passes here, so what a person and we are told of an act that ended one way or another stands once.
 - **Product** (`door.rs`): what a product has to be for that: how it opens, what it shows and its own words for a report.
-  `Performs` is one act of it and what that act makes, so roadmap's many acts and the gym's one enum pass the same door.
+  `Performs` is one act of it, what that act makes and what may refuse it, so roadmap's many acts, the gym's one enum and
+  Coach's acts, which no rule refuses, pass the same door.
 - **Synced** (`door.rs`): a product whose store asks its service by itself. A step of it that fails, or panics, orders to be
   woken after the longest wait between two tries, so no lane ever stops for good. An answer nobody can read is reported by
   nobody: a hotel's sign-in page is one.
 - **The journal's calls** (`journal.rs`): the room, a page saved, a page deleted.
-- **The gym's calls** (`gym.rs`): the picture of the gym at one moment, a routine saved, put in order or deleted, a movement saved by itself, and the
+- **The gym's calls** (`gym.rs`): the picture of the gym at one moment, a routine saved or deleted, a movement saved by itself, and the
   ids an editor needs. A `TypedRoutine` says whether it is new, so an editor left open over a routine that is gone since
   does not make it again.
 - **The workout's calls** (`workout.rs`): a start, the acts on a workout, and the receipt of one that is over. Each act names
@@ -55,6 +56,13 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 - **The log's calls** (`history.rs`): the `History` of a held gym in the zone the phone is in, and a day's weigh-in saved or
   deleted. It is made of what the picture already holds, so it stands on the same moment as the rack and asks the store
   nothing, and only when somebody opens the log. A set of a finished workout is fixed and deleted by the workout's own acts.
+- **Coach's calls in the gym** (`gym_coach.rs`): the readings of its room, what is typed there, a conversation deleted, its
+  first words answered and a proposal decided. None of them starts a turn. The first reading in a process that shows a
+  conversation, the list or a field also runs `RecoverTurn`, so no screen can forget it: it lets go of the round that an
+  earlier process left, tells only what went wrong, and is tried again by the next reading until it is done. What is typed is
+  kept over the `ChatField` it was typed in, so it goes to nobody but the person whose field that was.
+- **The notes' calls** (`notes.rs`): the notes, and one saved, moved or deleted. A `TypedNote` is one text, which the
+  products' `NoteText` takes apart, and says whether it is new, as a `TypedRoutine` does.
 - **The roadmaps' calls** (`roadmap.rs`): the list, one roadmap, what a delete takes with it, and the acts. The ids of a new
   roadmap and a new step are handed out before the act that uses them, so what is asked twice under one id is made once,
   and the second time refused as taken. The roadmap last open is kept in `phone.db`, and is no roadmap's own. Both readings
@@ -74,9 +82,18 @@ holds, where the copy of the store's guard lies. So a restored store finds no co
 the server. A guard's copy that cannot be read is a failure and not a missing one, and one that is no text is another's.
 
 A commit that fails may leave its write in the file, and then its engine takes no more calls. The call answers that this is
-not known, and **the first call after it opens the file again and shows what stands**. No call is made twice: one that finds
-its engine stopped was never begun. An opening that fails leaves the next call to try again. A second panic in a row and a
+not known, and **the first call after it opens the file again and shows what stands**. No write is made twice: a call
+that finds its engine stopped was never begun. An opening that fails leaves the next call to try again. A second panic in a row and a
 file that is damaged stay stopped until the process ends.
+
+**A torn body the service gives again costs nobody anything.** A call that meets one is answered `Forgets` and has written
+nothing. `ProductStore::call`, which every reading, every write, every change of account and every step goes through, has
+its scope let go of in a turn of its own and makes the call again. A scope is let go of once a call: one that is torn all
+the same, or a disk that does not take the turn, fails the call, and a person hears that nothing was saved. A function a
+product hands to its store is `Clone` for this, and one that carries a chosen picture shares its bytes (`PictureFiles`).
+What was forgotten waits in `StoreSync` for the next step, which tells it: whoever shows the store reads it again, one
+report names the table and nothing else, and the scope is pulled anew. What a person made and has not sent stays. A call
+of theirs that forgot has a step follow it (`Product::has_forgotten`).
 
 Each engine counts its turns from none, so a `Watch` (`watch.rs`) names the engine its count is of, and a write by another
 outdates it whatever the counts say. No turn tells of a write whose end is not known: after one, everything shown is asked
@@ -85,13 +102,45 @@ again.
 Of a `StoreError`, `told` is the word a report names it by, `write_end` is whether the write is not there or not known, and
 `is_reported` is whether we hear of it: not of a full disk, nor of a call that a stopped store refused.
 
+**What a phone keeps beside its queue** goes with a person too: a question that is typed and not sent, words on a page that
+nobody saved. `OwnRows` (`own_rows.rs`) is what a product says of such rows, and `StoreHooks` asks it as the engine does,
+inside the turn that changes whose the store is: which kinds count as work, which end with a sign-out, what two rows under
+one key become, and where a row goes once the service has another name for its record. Two texts are never made one.
+
 **What a store asks of its service** is in `syncing/`. The replica decides what is asked and when; `StoreSync`
 (`store_sync.rs`) turns that into the few `Order`s (`orders.rs`) a host carries out without deciding anything: send this
-request, give that one up, wake me after so long, rest. It holds what no disk keeps: the one request that is out, by its
-number, and the moment nobody waits for it any more.
+request, give that one up, wake me after so long, rest, open a socket, say this over it, close it. It holds what no disk keeps: the requests that are out, by their
+numbers, and the moments nobody waits for them any more. There are two ways, each an `Exchange` (`exchange.rs`) with one
+request at a time: what is sent, a hello or a push, and what is pulled. Neither waits for the other.
 
 - A step does one turn of the engine that writes at most, and says whether another is to follow. So a person's act waits
   for one turn and never for a whole answer.
+- **An answer to a pull is taken in a few rows a turn,** each turn a transaction that is told of, so the room fills as
+  it comes and a kill between two loses nothing: what is in stays, and the next pull asks from there. What is to be sent
+  goes before the next of those turns.
+- An answer is read outside every step (`ProductStore::receive`), since one to a pull may be megabytes long. A host reads
+  it beside the store's lane, and then says to the lane what it read.
+- **When to pull is the replica's**, as `next.pull` says after each turn. Woken, by an app that comes to the front, a
+  network that is back or an account that changed, it pulls at once; in front with nothing to call it, every five
+  minutes, beside the live connection too; behind, never.
+- **One socket tells of a change as it is made** (`LiveSocket`, `live.rs`). The replica says whether one is kept
+  (`next.live`); it is kept while the app is in front and has a network. A message is one turn, in the order they came,
+  and what a person wrote goes before the next of them. Whatever an account change or a leaving closed says nothing
+  more: every word of a socket is held to its number, and each message is taken in under the account it was opened as.
+- **A socket has broken** where it ended of itself, did not open within 60 seconds, or said nothing for 10 seconds after
+  a ping, which goes out after 25 seconds of silence. The store pulls once, and the next one opens after a random wait
+  below a bound that doubles from a second to 30, and begins anew after one that stayed open for 30 seconds. Nothing
+  shortens that wait. One that was closed because nobody wanted it opens at once when it is wanted again.
+- **Messages that wait are bounded** at 256 and at a megabyte, and one at 128 KiB. Past that the socket is closed and the
+  scopes are pulled, which brings the same rows.
+- A refused session and an app too old need no rule here: the pull that follows the first broken socket hears it, and the
+  replica wants no socket any more.
+- **What is not here says why** (`Awaits`, `awaits.rs`): a pull may still bring it, there is no network, the person is not
+  signed in any more, or the service has no more answers for this version of the app. The network is the host's word
+  (`NetworkGone`, `NetworkBack`); the rest is the replica's. A step tells of a change when the reason changes, so a room
+  that shows it is read again. Known: with a network and a service that does not answer, it is still *may come*.
+- No screen says that it opens a roadmap (`Subscribe`): the replica follows every roadmap of the person's own by itself,
+  and no other can be opened here yet. The door for a roadmap somebody shares has to say it.
 - **An answer to a request that is not out is let go of.** One that is out is given up once its time is over, once its
   store was opened again, and with every change of its account, also where the same person signs in again. That is this
   host's duty: the replica cannot tell an old credential from a new one. So what every answer is held to is one thing,
@@ -103,7 +152,7 @@ number, and the moment nobody waits for it any more.
   was frozen loses nothing.
 - Behind, what is held is released and sent once, and no timer runs for a request that is still to be made. In front, a
   service that is down is asked again after waits that grow to five minutes, drawn at random below that: some 580 times in
-  a day, and never while the app is behind.
+  a day for what is sent and as many for what is pulled, and never while the app is behind.
 - Of a process that dies nothing here is missed. What was sent and not answered is on the disk under its numbers, and
   goes again as it was.
 
@@ -112,6 +161,15 @@ earlier acts it takes the place of, with the fields it is guarded by, what it en
 and whether it is held. A draft may be `calling` a command of the server's instead, `predicting` each write the phone
 expects of it. It becomes the replica's gesture by the registry, so a field no registry declares
 fails the turn. A draft of changes alone can wait in a row of the phone's, for an act that writes in more than one go.
+
+**What the service refused stands in no record any more.** `Refusals` (`refusals.rs`) are what a product's account did not
+take and nobody has let go of, read in the turn of whoever asks, so a room shows them beside what it draws. A `Refusal`
+has a scope, the service's own code, and every record the change wrote with all that hung on it; what a person is told of
+it is each product's. One that came back after it was let go of tells only what is new in it, since a room that carried
+the rest on would say it twice. It is let go of in the write that carries it on (`Draft::letting_go`), so no instant holds
+it twice or not at all, or by itself (`ProductStore::let_go`), where a person gives it up. A room hands it out with the
+reading it was told by (`Refusal::as_read`), and both take that and never an id, so what came to it since is told on. A
+draft that is held, or waits in a row, cannot let go.
 
 `Held` (`acts.rs`) is what a store showed, with whose it is. An act on it ends as `Acted`, whose `Outcome` is the same four
 for every product: done, refused by a rule of the product's, not taken by the phone's own replica, or over a record that
@@ -145,6 +203,35 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   empty gym, or sent them away.
 - **ShutDoor** (`shut_door.rs`): that signed-out AI was answered `anonymous_ai_unavailable`, by the day of UTC and the
   build it was answered to. While both are the same nobody asks again (D-21).
+- **AccountDesk** (`account_desk.rs`) is where the phone's one change of account at a time is made. The order of it over
+  three stores is the replica's (`account_change`): the desk reads where each store stands, takes the next step, and reads
+  again. So a process that died after any step goes on by the same steps, and the desk keeps nothing on the disk. What no
+  store can give it stands still for (`Standstill`): the services' first hellos, a credential to delete, the person's word.
+  - Whoever comes back to a sign-in that was cut short is asked again. An answer lives as long as the process it was given
+    in, and holds for the work that was counted when it was given: anything since is asked about with the rest.
+  - A service that does not answer holds up a sign-in only where its store holds work, for that work may stand beside
+    records the phone does not know of.
+  - A sign-out first ends every hold and lets the services take what they still may, for `SIGNOUT_FLUSH` at most, which the
+    phone times. Then it asks one question, also where nothing would be lost. An account whose credential fails leaves the
+    same way, and is told what waits.
+  - The answer to it is kept in `phone.db` before the first store leaves (sync-client.md §3.7), and from then on goes
+    before anything else that is asked of the desk, in this process or the next. It is of the work that was counted. While
+    the seat still holds the account, every store is looked at again before a Discard, and work that came since is asked
+    about; once the seat has left, it stays under the account's name.
+  - **Nothing is asked of a service** from the count on until the sign-out is done or the person stays, and as little while a
+    refused sign-in is undone: nothing is sent, and nothing pulled. What is out is given up before the count, and an answer that still comes changes nothing. The
+    service may have taken it all the same: a Discard is of what this phone holds, and no sentence may say more. The desk
+    decides before every step whether the services may be asked. Whoever stays has all three stores go on by themselves.
+  - A store that was left owes a clean-up. The phone takes down what it shows of that product outside the app, says so, and
+    only then is the store's log emptied and the debt struck off. So a process that dies between them does it again.
+- **PhoneStores** (`phone_stores.rs`): the three stores by the names of their products, the seat first, and what the desk
+  asks of one. All three open before anything is changed; the app names the one that does not.
+- **SigningOut** (`signing_out.rs`): a sign-out until its answer is kept: what was counted in each store, and whether that
+  is still all there is.
+- **JoinQuestion** and **SignOutQuestion** (`questions.rs`): the one question of a sign-in, with what it is asked of and what
+  joins either way, and that of a sign-out. The first counts records by type, the second changes that wait and changes that
+  were refused. Both count typed texts one by one, each text that waits among them, by `ProductStore::drafts`.
+- **Welcome** (`welcome.rs`): what one service's hello says of an account that is not signed in here yet.
 
 ## `device_ai`
 
@@ -208,14 +295,19 @@ of those it is given.
 ## `device_gym`
 
 What a routine and a movement are is `product_gym`'s, and so is the way an account's words lie over a seed. The room asks
-it for its picture; the order of the routines has a call and no way on the screen yet.
+it for its picture. The shared cases let a person put the routines in an order, and `GymAct` answers them; no phone has a way
+to it on the screen, so the app has no call for it.
 
 - **Gym** (`gym.rs`): the gym's store, with the movements every account has (`seeds.rs`), which are built into the library
   from the contract's list. It answers its picture and a receipt, takes the acts, and mints the ids an editor needs before
   it saves.
 - **GymPicture** (`picture.rs`): the program and the open workout, read in one turn, so no screen shows two moments. Where a
   stored workout is not readable the program is there still, and the picture says that nobody knows of the workout.
-- **Program** (`routines.rs`): the routines in their order, beside the catalogue of the same moment.
+- **Program** (`routines.rs`): the routines in the order they are stored, beside the catalogue of the same moment. A
+  `ListedRoutine` is one as the list shows it, with when it was last trained: the one trained last comes first
+  (`LastTrainings` of `product_gym`, which Coach's program is ordered by too). The list counts finished workouts by the link of
+  the history, as the iPhone's does; Coach's program counts those started from the routine, as the abilities say everywhere.
+  Until the whole log is here the routines stand as they are stored, so no row moves while the log comes in.
 - **Catalogue** (`catalogue.rs`): every movement by its name, and the search. `FormerNames` is the phone's own row of the
   names movements went by, so an old name finds its movement before the account has answered the rename.
 - **MovementEdit** (`movement_edit.rs`): a movement beside the one its form was opened over. `HeldMovements` is what the
@@ -333,14 +425,25 @@ What the model may read and write of the gym, and the turn that keeps it.
   (`turn_store.rs`) holds each write to the person whose turn it is, and keeps what went wrong as a `TurnFault`, which holds no
   word of theirs or of the model's. A write whose end is not known is asked again only where the act finds its own work. It runs
   a `CoachAct` alone, and to apply a proposal is none: that is the person's.
+- **A question waits for the whole log.** Until the first pull of the gym has ended, `OpenTurn` refuses with `log-arriving`:
+  nothing is written or sent, the question stays in its field, and the turn ends unrecorded with that code. No call asks
+  again: the store never lets go of a log that came whole while a turn runs. A pull that begins anew is staged beside it, and
+  a sign-in or a restored service, after which the phone's replica is another, ends the turn. Roadmap's Coach asks the store
+  the same (`LentStore::is_whole`), but as a call reads: a roadmap comes in a scope of its own, so a question about one that
+  is here need not wait for the others.
 
 - **The room's reads** (`room/`): each is one reading of the store, a pure function over plain values, and answers codes that
   a screen words. `RoomRecords` is the gym beside a conversation, in which what a call read or made is looked up as it stands
   now. `RoomConversation` is one conversation in windows: an `AnswerStanding` for each answer, what it made that is still
   there, and by `AnswerReading` its line and its steps. `ConversationList` is all of them, the last one spoken in first, each
-  with what it `ComesTo`. `TypedQuestion` is what is typed in a chat, with its picture. `SetupPicture` tells a gym nobody has
+  with what it `ComesTo`. `ChatField` is a chat's field and the `TypedQuestion` in it, with its picture. A `ChatRow`
+  (`device_coach`) holds what stands in the field and, behind it, what was typed on the phone's other seat. That comes into
+  the field as it is opened free (`BringForward`), and never into an open one, where the next letter would take its place.
+  `SetupPicture` tells a gym nobody has
   used; that the person answered Coach's first words there is a row of `PhoneFile`. A turn that an earlier process left still
-  bears the phone's mark, so the room runs `RecoverTurn` at its start, before it reads.
+  bears the phone's mark: the readings pass over what it left, and `device_app` runs `RecoverTurn` with the first of them.
+  A conversation, the list of them, the proposals and the notes each say whether all is here (`is_whole`); until it is, no
+  screen may say that there is none or that one is gone. The setup waits for more, that no later write is known to be missing.
 
 On an M-series Mac in a release build, with 200 conversations of 2,390 messages, one of 400 messages is read in some 47 ms
 the first time and 1.3 ms after a write, the list in 0.9 ms, and a window of twenty in 0.6 ms at most. No phone was measured.
@@ -487,12 +590,18 @@ The texts of UniFFI's own exceptions are then about the wire, and quote nobody. 
 neither may hold anything that can fail: a conversion of ours for an argument, and what an object does as it is let go.
 
 `FailedCall` is that failure, with the same `Report` a turn holds: a picture's parts throw it, which `FailureOut::or_read`
-hands over. Two kinds of call go round the entry: `max_page_bytes`, which is a
-constant, and the probe's that only hand values over.
+hands over. Two kinds of call go round the entry: `max_page_bytes` and `max_question_bytes`, which are
+constants, and the probe's that only hand values over.
+
+**Whoever holds an object in Kotlin lets go of it last.** The generated Kotlin does not guard one that was let go of:
+handing it over after its `destroy()` is a crash of the process and no exception, so `destroy()` stands in a `finally`
+behind the last call that takes it.
 
 A picture is an object that never changes: `HeldJournal` is the journal as it stood at one moment, and `HeldPages` its
 earlier pages, read in windows. `HeldGym` is the gym's routines and movements and the workout under way; a receipt is a value,
-for nothing is done over one. `HeldRoadmaps` is the list, `HeldRoadmap` one roadmap whose steps stay in Rust, and
+for nothing is done over one. Of Coach's room `HeldGymConversation`, `HeldGymConversations` and `HeldGymProposals` are read in
+windows, and `HeldGymQuestion`, `HeldGymSetup` and `HeldNotes` whole. Their types bear the gym's name, for roadmap has a Coach
+too; what one says is a code, and the app words it. `HeldRoadmaps` is the list, `HeldRoadmap` one roadmap whose steps stay in Rust, and
 `HeldBoard` what a query sees of it, of which a screen takes the rows in view, as it does of `HeldChoices`, the steps that
 one can be linked to. `HeldGraph` is it as a map: its seats are long and read whole, so they go over as
 bytes, the least first, and once for as long as `is_seated_as` holds. Names go over once they are placed, and only those in view. `HeldPlan` and `HeldPaste` are texts read
@@ -516,7 +625,7 @@ the load changes (`load_steps`).
 
 | Crate | May depend on |
 |---|---|
-| `device_app` | `device_account`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
+| `device_app` | `device_account`, `device_coach`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
 | `device_account` | `device_kit`, `sync_replica_sqlite` |
 | `device_ai` | `sync_core` |
 | `device_coach` | `device_ai`, `sync_core`; its tests, `device_kit`, `sync_replica`, `sync_replica_sqlite` |
@@ -525,7 +634,7 @@ the load changes (`load_steps`).
 | `device_gym` | `device_ai`, `device_coach`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
 | `device_roadmap` | `device_ai`, `device_coach`, `device_graph`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
-| `device_android` | `device_account`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core` |
+| `device_android` | `device_account`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core`; its tests, `sync_core` and `sync_replica_sqlite` |
 
 | `device_testing` | anything here but `device_android`, and the services with what they stand on; no crate but its own tests may name it |
 

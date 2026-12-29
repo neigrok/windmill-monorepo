@@ -1,10 +1,13 @@
+use std::sync::Arc;
+
 use device_coach::asked::ChatDraft;
 use device_coach::call::AbilityRefusal;
-use device_coach::end::{EndCode, EndState, TurnEnd};
+use device_coach::end::{EndCode, EndState, TurnEnd, TurnOver};
 use device_coach::product::{
     Abilities, DraftRow, MarkedTurn, ProductFailure, ProductRule, Question, RoundMark, TurnRecords,
 };
 use device_coach::told::SeatKind;
+use device_coach::turn::{Next, Turn};
 use device_gym::acts::GymAct;
 use device_gym::coach::gym_turn::{GymTurn, TurnSubject};
 use device_gym::coach::records::chat::Chat;
@@ -15,6 +18,7 @@ use device_gym::coach::records::recover_turn::RecoverTurn;
 use device_gym::coach::records::sweep_pictures::SweepPictures;
 use device_gym::coach::turn_store::TurnFault;
 use device_gym::notes::NoteSave;
+use device_kit::picture_row::PictureFiles;
 use product_gym::coach::MessageState;
 use product_gym::ids::ThreadId;
 use product_gym::note::Note;
@@ -24,7 +28,7 @@ use sync_replica::model::replica_meta::Binding;
 use sync_replica::store::key::Handle;
 
 use crate::phone::{
-    Folder, HeldPhone, Phone, WoundClock, call, call_id, parsed, read_by_model, told, words,
+    Folder, HeldPhone, Phone, WoundClock, call, call_id, ports, read_by_model, told, words,
 };
 
 // A phone whose question is asked, in the round of the call A.
@@ -247,6 +251,36 @@ fn a_question_comes_back_to_the_conversation_not_begun_before_what_was_typed_sin
     );
     assert_eq!(held.pictures, [Phone::PICTURE]);
     assert_eq!(asked.phone.row(&left.row_key()), None);
+}
+
+#[test]
+fn what_waits_for_a_field_is_neither_sent_nor_written_over_by_a_question_that_comes_back() {
+    let folder = Folder::new("waiting");
+    let phone = Phone::new(folder.path());
+    phone.make();
+    let two = r#"{"text":"Big task?","waiting":[{"text":"Small task?"}]}"#;
+    phone.write_row(2000, "chatDrafts:new", two);
+
+    let clock = Box::new(WoundClock::new(10_000));
+    let mut turn = phone.turn(clock, TurnSubject::Draft(Chat::New));
+    let opened = turn.open().unwrap();
+    assert_eq!(opened.question().words().as_str(), "Big task?");
+    assert_eq!(
+        phone.row("chatDrafts:new").as_deref(),
+        Some(r#"{"text":"","waiting":[{"text":"Small task?"}]}"#)
+    );
+
+    let left = Chat::In(phone.held().threads[0].id().clone());
+    let typed_since = r#"{"text":"Typed since.","waiting":[{"text":"Last task?"}]}"#;
+    phone.write_row(11_000, &left.row_key(), typed_since);
+    turn.withdraw(opened.question()).unwrap();
+    assert_eq!(phone.row(&left.row_key()), None);
+    assert_eq!(
+        phone.row("chatDrafts:new").as_deref(),
+        Some(
+            r#"{"text":"Big task? Typed since.","waiting":[{"text":"Small task?"},{"text":"Last task?"}]}"#
+        )
+    );
 }
 
 #[test]
@@ -487,6 +521,38 @@ fn a_row_of_a_round_of_another_turn_strands_no_answer() {
 }
 
 #[test]
+fn a_question_over_a_log_still_arriving_is_refused_before_anything_is_sent_and_stays_in_its_field()
+{
+    let folder = Folder::new("log_arriving");
+    let phone = Phone::new(folder.path());
+    phone.make();
+    phone.sign_in();
+    phone.ask("Big task?");
+
+    let clock = Box::new(WoundClock::new(10_000));
+    let mut turn = phone.turn(clock, TurnSubject::Draft(Chat::New));
+    let profile = phone.coach.profile(SeatKind::Bound).unwrap();
+    let mut machine = Turn::new(Arc::new(profile), SeatKind::Bound, ports(), 0);
+    let over = loop {
+        match machine.next(0) {
+            Next::Step(_) => machine.step(&mut turn, 0),
+            Next::Over(over) => break over.clone(),
+            Next::Ask { .. } | Next::Wait { .. } | Next::Elsewhere => {
+                panic!("the turn went on")
+            }
+        }
+    };
+
+    let code = Some(EndCode::Product("log-arriving".into()));
+    let end = TurnEnd::new(EndState::Failed, words(""), false, code);
+    assert_eq!(over, TurnOver::Unrecorded(end));
+    assert_eq!(turn.take_faults(), []);
+    let held = phone.held();
+    assert_eq!((held.told().as_str(), held.marks), ("draft", 0));
+    assert_eq!(held.questions("Big task?"), 1);
+}
+
+#[test]
 fn a_turn_of_somebody_else_reads_nothing_and_writes_nothing() {
     let folder = Folder::new("other_seat");
     let phone = Phone::new(folder.path());
@@ -508,10 +574,15 @@ fn a_conversation_that_is_deleted_takes_its_turn_its_pictures_and_what_was_typed
     let mut asked = Asked::new("deleted");
     asked.save_note("one");
     let chat = Chat::In(asked.thread());
-    let picture = parsed(r#"{"mediaType":"image/jpeg","original":"","model":"/9j/4AAQ"}"#);
+    let model = vec![255, 216, 255, 224, 0, 16];
+    let picture = PictureFiles::new("image/jpeg", vec![], model);
     let typed = ChatDraft::new("Small task?".to_owned(), Some("small-picture".to_owned()));
     let keep = KeepChatDraft::new(chat.clone(), typed, Some(picture));
     asked.phone.act(12_000, keep);
+    let waits = r#"{"text":"Small task?","picture":"small-picture","waiting":[{"text":"","picture":"next-picture"}]}"#;
+    asked.phone.write_row(12_000, &chat.row_key(), waits);
+    let next = r#"{"mediaType":"image/jpeg","original":"","model":"/9j/4AAQ"}"#;
+    asked.phone.write_row(12_000, "picture:next-picture", next);
 
     asked.phone.act(12_000, DeleteConversation::new(asked.thread()));
     assert_eq!(asked.phone.row(&chat.row_key()), None);

@@ -168,6 +168,57 @@ impl StepDraft {
         *self == StepDraft::default()
     }
 
+    // How many texts are unsaved on the page, those that wait among them.
+    pub fn texts(&self) -> usize {
+        let fields = [&self.name, &self.description, &self.note];
+        let fields = fields.into_iter().flatten().count();
+
+        fields + self.line.iter().count() + self.waiting.len()
+    }
+
+    // With what was typed on the same page on the phone's other seat. Where words stand here already the others wait as lines of their own, for the page to bring back one by one.
+    pub fn joined(self, came: StepDraft) -> StepDraft {
+        let mut waiting = self.waiting;
+        let parts = [
+            (self.name, came.name),
+            (self.description, came.description),
+            (self.note, came.note),
+        ];
+        let [name, description, note] = parts.map(|parts| match parts {
+            (Some(stood), Some(came)) => {
+                if !came.text.trim().is_empty() && came.text != stood.text {
+                    let words = Typed::new(came.text, String::new());
+                    waiting.push(DraftLine::new(LineTarget::NewSubtask, words));
+                }
+                Some(stood)
+            }
+            (stood, came) => stood.or(came),
+        });
+
+        let line = match (self.line, came.line) {
+            (Some(stood), Some(came)) => {
+                if came != stood {
+                    waiting.push(came);
+                }
+                Some(stood)
+            }
+            (stood, came) => stood.or(came),
+        };
+        for came in came.waiting {
+            if !waiting.contains(&came) {
+                waiting.push(came);
+            }
+        }
+
+        StepDraft {
+            name,
+            description,
+            note,
+            line,
+            waiting,
+        }
+    }
+
     fn from_row(row: &Json) -> StepDraft {
         let typed = |member: &str| row.get(member).and_then(Typed::from_row);
         let waiting = row.get("waiting").and_then(Json::as_array).unwrap_or_default();
@@ -242,8 +293,11 @@ impl Saving {
 pub struct StepDrafts(BTreeMap<StepId, StepDraft>);
 
 impl StepDrafts {
+    // The kind of row the registry declares it under.
+    pub const KIND: &'static str = "stepDrafts";
+
     pub fn key(tree: TreeId) -> String {
-        format!("stepDrafts:{}", tree.text())
+        format!("{}:{}", StepDrafts::KIND, tree.text())
     }
 
     // What of the row can be read: it is the phone's own, and nothing is refused for its sake.
@@ -272,6 +326,18 @@ impl StepDrafts {
             self.0.insert(step, draft);
         }
         self
+    }
+
+    pub fn texts(&self) -> usize {
+        self.0.values().map(StepDraft::texts).sum()
+    }
+
+    // With the drafts that came to this row, each beside that of its own step.
+    pub fn joined(self, came: StepDrafts) -> StepDrafts {
+        came.0.into_iter().fold(self, |mut drafts, (step, came)| {
+            let stood = drafts.0.remove(&step).unwrap_or_default();
+            drafts.with_draft(step, stood.joined(came))
+        })
     }
 
     pub fn without_steps(mut self, steps: &[StepId]) -> StepDrafts {
@@ -339,6 +405,27 @@ mod tests {
         let big = StepDraft::default().with_name(Some(name));
         let step = StepId::new("big-task").unwrap();
         assert_eq!(drafts, StepDrafts::default().with_draft(step, big));
+    }
+
+    #[test]
+    fn a_line_from_the_other_seat_waits_behind_the_one_that_stands_and_is_there_once() {
+        let line = |text: &str| {
+            let words = Typed::new(text.to_owned(), String::new());
+            DraftLine::new(LineTarget::NewSubtask, words)
+        };
+        let page = |text: &str, waiting: &[&str]| {
+            let waiting = waiting.iter().map(|text| line(text)).collect();
+            StepDraft::default().with_line(Some(line(text))).with_waiting(waiting)
+        };
+
+        let stood = page("Big task", &["First task"]);
+        let came = page("Small task", &["First task", "Second task"]);
+        let met = page("Big task", &["First task", "Small task", "Second task"]);
+        assert_eq!(stood.joined(came), met);
+
+        let alone = page("Big task", &[]);
+        assert_eq!(alone.clone().joined(alone.clone()), alone);
+        assert_eq!(StepDraft::default().joined(alone.clone()), alone);
     }
 
     #[test]

@@ -88,6 +88,7 @@ internal class WorkoutActs(
     val onList: () -> Unit,
     val onFinish: () -> Unit,
     val onHide: () -> Unit,
+    val onCoach: (() -> Unit)?,
     val onDiscard: () -> Unit,
     val onReadAgain: () -> Unit,
     val onMovement: MovementActs,
@@ -198,6 +199,7 @@ private fun WorkoutBar(workout: Workout, isFinishing: Boolean, acts: WorkoutActs
 
     Box {
         TopBar(workout.routine ?: stringResource(R.string.free_workout), onTitle = { isMenuOpen = true }) {
+            acts.onCoach?.let { IconButton(Design.drawable.forum, stringResource(R.string.coach), it) }
             IconButton(Design.drawable.assignment, stringResource(R.string.this_workout), acts.onList)
             Button(
                 stringResource(R.string.finish),

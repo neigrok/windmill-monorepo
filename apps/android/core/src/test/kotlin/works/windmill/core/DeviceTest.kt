@@ -1,6 +1,7 @@
 package works.windmill.core
 
 import java.io.File
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -89,12 +90,13 @@ class DeviceTest {
         device(backedUp, leftOut).use { device ->
             val program = device.program()
             val expected = HeldMovement(press, "Big press", MovementPattern.PRESS, MovementLoading.ONE_DUMBBELL, formerNames = emptyList())
-            assertEquals(listOf(routine), program.routines())
+            assertEquals(listOf(ListedRoutine(routine, LastTrained.Never)), program.routines())
             assertEquals(listOf(expected), program.movements("big"))
 
             val typed = TypedRoutine(routine.id, isNew = false, "Bigger day", routine.lines, movements = emptyList())
             assertEquals(GymAnswer(GymEnd.Done, written), device.saveRoutine(program, typed))
-            assertEquals(listOf(routine.copy(name = "Bigger day")), device.program().routines())
+            val renamed = routine.copy(name = "Bigger day")
+            assertEquals(listOf(ListedRoutine(renamed, LastTrained.Never)), device.program().routines())
         }
     }
 
@@ -164,8 +166,9 @@ class DeviceTest {
             )
             assertEquals(listOf(PlanOffer.SAVE, 1u, true), listOf(receipt.offer, receipt.minutes, receipt.isFirst))
             assertEquals(written, device.keepPlan(device.program(), workout))
-            val kept = device.program().routines().single { it.id == routine }
+            val (kept, lastTrained) = device.program().routines().single { it.routine.id == routine }
             assertEquals(rack.movements.map { it.id }, kept.lines.map { it.movement })
+            assertEquals(LastTrained.At(rack.startedAtMs), lastTrained)
 
             assertEquals(written, device.discardWorkout(device.program(), workout))
             assertEquals(ReceiptState.NoneEnded, device.receipt(workout).state)
@@ -225,6 +228,46 @@ class DeviceTest {
     )
 
     // Two rows at a time, as a screen takes them.
+    @Test
+    fun `what is typed for Coach and a note are there for the next device over the same stores`() {
+        val backedUp = phone.newFolder("backed_up")
+        val leftOut = phone.newFolder("left_out")
+        val written = GymAnswer(GymEnd.Done, written(LaneName.GYM))
+        val picture = "picture-of-the-big-task"
+        val original = byteArrayOf(1, 2, 3)
+
+        val note = device(backedUp, leftOut).use { device ->
+            assertEquals(true, checkNotNull(device.gymSetup().setup).isOffered())
+            val field = checkNotNull(device.gymQuestion(thread = null).question)
+            val chosen = QuestionPicture.Chosen(picture, "image/png", original, model = byteArrayOf(4))
+            assertEquals(written, device.keepGymQuestion(field, "Big task?", chosen))
+
+            val notes = checkNotNull(device.notes().notes)
+            val id = checkNotNull(device.mintNoteId(notes).id)
+            assertEquals(written, device.saveNote(notes, TypedNote(id, isNew = true, "Big goal\nSmall steps")))
+            HeldNote(id, "Big goal", "Small steps", "Big goal\nSmall steps")
+        }
+
+        device(backedUp, leftOut).use { device ->
+            assertEquals(false, checkNotNull(device.gymSetup().setup).isOffered())
+            val field = checkNotNull(device.gymQuestion(thread = null).question)
+            assertEquals("Big task?", field.text())
+            assertEquals(picture, field.picture()?.id)
+            assertArrayEquals(original, field.picture()?.bytes)
+            assertArrayEquals(original, (device.gymSentPicture(picture).picture as SentPicture.Here).bytes)
+            assertEquals(listOf(note), checkNotNull(device.notes().notes).all())
+
+            val conversations = checkNotNull(device.gymConversations().conversations)
+            assertEquals(listOf(0u, emptyList<GymConversationRow>(), true), conversations.run { listOf(count(), window(0u, 5u), hasUnsent()) })
+            val gone = checkNotNull(device.gymConversation("gone-talk").conversation)
+            assertEquals(listOf(null, 0u, emptyList<GymMessage>()), gone.run { listOf(title(), count(), window(0u, 5u)) })
+
+            val name = GymProposalName.Routine("gone-proposal")
+            val decided = device.decideGymProposal(checkNotNull(device.gymProposals().proposals), name, GymVerdict.APPLY)
+            assertEquals(GymEnd.Refused(GymRefusal.Gone(GymRecord.Proposal("gone-proposal"))), decided.end)
+        }
+    }
+
     private fun HeldRoadmap.steps(column: BoardColumnName): List<BoardStep> {
         val board = board(everyStep)
         val windows = generateSequence(0u) { first -> first + 2u }.map { first -> board.window(column, first, count = 2u) }

@@ -16,7 +16,6 @@ use product_gym::plan::PlanEntry;
 use product_gym::routine::Routine;
 use product_gym::time::EpochMillis;
 use product_gym::values::Name;
-use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
@@ -34,17 +33,13 @@ impl Opened for Gym {
 }
 
 impl Product for Gym {
-    type Shown = GymPicture;
-    type Refused = Refused;
     type Unreadable = Unreadable;
 
     const LANE: Lane = Lane::Gym;
     const UNREADABLE: &'static str = "gym.unreadable";
 
-    fn read(&self, moment: &ClockReading) -> Result<Option<Held<GymPicture>>, StoreError> {
-        let observed = self.picture(EpochMillis::new(moment.wall()))?;
-
-        Ok(observed.into_parts().0.ok())
+    fn has_forgotten(&self) -> bool {
+        self.store().has_forgotten()
     }
 }
 
@@ -58,6 +53,7 @@ impl Synced for Gym {
 
 impl Performs<GymAct> for Gym {
     type Made = ();
+    type Refused = Refused;
 
     fn perform(
         &self,
@@ -181,9 +177,10 @@ impl Device {
     // The gym as it stands, or none where it could not be read. Where the workout or the log alone could not be, that is told beside the rest.
     pub fn gym_picture(&self) -> (Option<Held<GymPicture>>, Turn) {
         let call = CallName::new("gym.picture");
-        let (gym, turn) = self.gym.read(call, &self.clock.now());
+        let now = EpochMillis::new(self.clock.now().wall());
+        let (gym, turn) = self.gym.read(call, |gym| Ok(gym.picture(now)?.into_parts().0.ok()));
 
-        match gym.as_ref().is_none_or(|gym| gym.shown().is_whole()) {
+        match gym.as_ref().is_none_or(|gym| gym.shown().is_readable()) {
             true => (gym, turn),
             false => (gym, turn.with_report(Door::<Gym>::unreadable(call))),
         }
@@ -194,19 +191,6 @@ impl Device {
             CallName::new("gym.save_routine"),
             self.gym_plan(gym),
             || typed.save(gym.shown().program()).map(GymAct::SaveRoutine),
-        )
-    }
-
-    // Every routine that is shown, in the order they now stand.
-    pub fn reorder_routines(
-        &self,
-        gym: &Held<GymPicture>,
-        order: Vec<RoutineId>,
-    ) -> Answer<Refused> {
-        self.gym.act(
-            CallName::new("gym.reorder_routines"),
-            self.gym_plan(gym),
-            || Ok(GymAct::ReorderRoutines(order)),
         )
     }
 
@@ -249,8 +233,8 @@ impl Device {
         })
     }
 
-    pub(crate) fn gym_plan(&self, gym: &Held<GymPicture>) -> WritePlan {
-        WritePlan::new(gym.binding().cloned(), self.clock.now())
+    pub(crate) fn gym_plan<S>(&self, shown: &Held<S>) -> WritePlan {
+        WritePlan::new(shown.binding().cloned(), self.clock.now())
     }
 }
 
@@ -324,23 +308,16 @@ mod tests {
     fn a_new_routine_goes_after_the_rest_and_an_edited_one_stays_where_it_was() {
         let phone = Phone::new("placed");
         let small = phone.add_routine("Small day");
-        let big = phone.add_routine("Big day");
+        phone.add_routine("Big day");
         let gym = phone.gym();
         let positions = gym.shown().program().routines().all().iter().map(Routine::position);
         assert_eq!(phone.routine_names(), ["Small day", "Big day"]);
         assert_eq!(positions.collect::<Vec<_>>(), [0, 1]);
 
         let lines = vec![line("back-squat")];
-        let typed = TypedRoutine::new(small.clone(), "Light day".to_owned(), lines).edited();
+        let typed = TypedRoutine::new(small, "Light day".to_owned(), lines).edited();
         assert_eq!(phone.device.save_routine(&phone.gym(), typed), written());
         assert_eq!(phone.routine_names(), ["Light day", "Big day"]);
-
-        let order = vec![big, small];
-        assert_eq!(
-            phone.device.reorder_routines(&phone.gym(), order),
-            written()
-        );
-        assert_eq!(phone.routine_names(), ["Big day", "Light day"]);
     }
 
     #[test]

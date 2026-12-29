@@ -1,5 +1,7 @@
 package works.windmill.app
 
+import java.time.Instant
+import java.time.ZoneId
 import works.windmill.core.GymAnswer
 import works.windmill.core.GymEnd as StoredEnd
 import works.windmill.core.Device
@@ -9,6 +11,7 @@ import works.windmill.core.HeldGym
 import works.windmill.core.HeldMovement
 import works.windmill.core.HeldRoutine
 import works.windmill.core.LaneName
+import works.windmill.core.LastTrained as StoredTraining
 import works.windmill.core.Library
 import works.windmill.core.MadeMovement
 import works.windmill.core.MintedId
@@ -22,6 +25,7 @@ import works.windmill.core.TypedMovement
 import works.windmill.core.TypedRoutine
 import works.windmill.core.gymLimits
 import works.windmill.gym.routines.Equipment
+import works.windmill.gym.routines.LastTrained
 import works.windmill.gym.routines.Limits
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.MovementChange
@@ -65,7 +69,7 @@ class StoredGym(private val phone: PhoneDevice) : GymStore {
     }
 
     private inner class Moment(private val held: HeldGym) : GymMoment {
-        override val program = StoredProgram(held)
+        override val program = StoredProgram(held, phone.now())
         override val workout = StoredWorkout(held, writes)
         override val log = StoredLog(held, program, phone, lane, writes)
         override val routineAtHand = held.routineAtHand()?.let { id -> program.routines.find { it.id == id } }
@@ -141,14 +145,27 @@ object LibraryRules : ProgramRules {
         works.windmill.core.takesAssistance(loading(equipment, isPair))
 }
 
-private class StoredProgram(private val held: HeldGym) : Program {
-    override val routines = held.routines().map(::shownRoutine)
+private class StoredProgram(private val held: HeldGym, private val now: Instant) : Program {
+    override val isWhole = held.isWhole()
+    private val listed = held.routines()
+    private val trained = listed.associate { it.routine.id to it.lastTrained }
+    override val routines = listed.map { shownRoutine(it.routine) }
     override val movements = held.movements(words = "").map(::shownMovement)
 
     private val byId = movements.associateBy(Movement::id)
 
     // Only the page to choose a movement asks for them.
     override val foremost by lazy { held.foremost().mapNotNull { byId[it.id] } }
+
+    override fun lastTrained(routine: String): LastTrained = when (val trained = trained[routine]) {
+        null, StoredTraining.NotKnown -> LastTrained.NotKnown
+        StoredTraining.Never -> LastTrained.Never
+        is StoredTraining.At -> LastTrained.DaysAgo.between(
+            Instant.ofEpochMilli(trained.startedAtMs),
+            now,
+            ZoneId.systemDefault(),
+        )
+    }
 
     override fun movement(id: String) = byId[id]
 
@@ -157,7 +174,7 @@ private class StoredProgram(private val held: HeldGym) : Program {
 
 internal fun shownTarget(held: PlanSet) = SetTarget(held.reps?.toInt(), held.loadKg)
 
-private fun shownRoutine(held: HeldRoutine) = Routine(held.id, held.name, held.lines.map(::shownLine))
+internal fun shownRoutine(held: HeldRoutine) = Routine(held.id, held.name, held.lines.map(::shownLine))
 
 internal fun shownLine(held: StoredLine) = PlanLine(
     held.movement,
@@ -215,7 +232,7 @@ private fun refusal(refusal: GymRefusal, hasLines: Boolean): Refusal = when (ref
     is GymRefusal.LoadFloor -> Refusal.LoadUnderZero
     is GymRefusal.Gone -> when (refusal.record) {
         is GymRecord.Routine -> Refusal.Gone
-        is GymRecord.Movement, is GymRecord.Workout, is GymRecord.Set -> Refusal.Other
+        is GymRecord.Movement, is GymRecord.Workout, is GymRecord.Set, is GymRecord.Note, is GymRecord.Proposal -> Refusal.Other
     }
     is GymRefusal.Stale -> Refusal.ChangedElsewhere
     GymRefusal.OtherRoutines, is GymRefusal.Taken -> Refusal.Other
@@ -225,4 +242,7 @@ private fun refusal(refusal: GymRefusal, hasLines: Boolean): Refusal = when (ref
     GymRefusal.PlanAbsent, is GymRefusal.MovementAbsent, is GymRefusal.MovementLogged, GymRefusal.MovementRepeated -> Refusal.Other
     // And only a weigh-in by these.
     GymRefusal.BodyWeight, GymRefusal.WeighInAhead -> Refusal.Other
+    // And only a note or a decision on a proposal by these.
+    GymRefusal.NoteBlank, GymRefusal.CoachNoteTooLong, GymRefusal.NotesFull, is GymRefusal.ProposalSettled,
+    is GymRefusal.ProposalOutdated -> Refusal.Other
 }

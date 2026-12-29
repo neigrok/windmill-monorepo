@@ -8,7 +8,7 @@ use crate::digest::RowHash;
 use crate::errors::{RecordError, RecordFault};
 use crate::id::{RecordId, RecordKey};
 use crate::jcs::{Canonical, ObjectWriter};
-use crate::json::Json;
+use crate::json::{Json, ObjectBuilder};
 use crate::record::{ObjectMembers, Part, Record};
 use crate::seq::{Seq, Serial};
 
@@ -92,6 +92,22 @@ impl Row {
 
         let record = Record::decode(type_decl, row)?;
         Ok(Self::new(id, record, seq, rc, ru))
+    }
+
+    // A row as a page carries it. A dead one comes thin, without its times, which nobody asks of it: they are read as nought.
+    pub fn decode_paged(registry: &Registry, row: &Json) -> Result<Self, RecordError> {
+        let life = row.get("life").and_then(Json::as_array).and_then(<[Json]>::first);
+        let dead = life.is_some_and(|state| state.as_str() == Some("dead"));
+        let Some(thin) = row.as_object().filter(|_| dead && row.get("rc").is_none()) else {
+            return Self::decode(registry, row);
+        };
+
+        let whole = ObjectBuilder::new().count("rc", 0).count("ru", 0);
+        let members = thin.members().iter();
+        let whole = members.fold(whole, |whole, (name, value)| {
+            whole.json(name, value.clone())
+        });
+        Self::decode(registry, &whole.object())
     }
 
     // A serial of one of its record's own serial fields, in place of the one it held.

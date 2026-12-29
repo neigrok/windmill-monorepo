@@ -1,8 +1,13 @@
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::{env, fs, process};
 
+use device_kit::errors::StoreError;
+use device_kit::own_rows::NoOwnRows;
 use device_kit::store::{DataPlace, ProductStore};
+use device_kit::syncing::orders::Question;
 use device_testing::line::Line;
 use device_testing::phone::Phone;
 use device_testing::service::Service;
@@ -44,7 +49,14 @@ impl Folder {
         let place = DataPlace::new(folder, folder);
         let registry =
             include_str!("../../../../../api-contract/journal/sync/journal.registry.json");
-        ProductStore::new(&place, "journal", registry, Presence::new(true)).unwrap()
+        ProductStore::new(
+            &place,
+            "journal",
+            registry,
+            Presence::new(true),
+            Arc::new(NoOwnRows),
+        )
+        .unwrap()
     }
 
     pub fn phone(&self, service: &Rc<dyn Service>) -> Phone {
@@ -58,15 +70,30 @@ impl Drop for Folder {
     }
 }
 
-struct WritePage {
-    day: &'static str,
+#[derive(Clone)]
+pub struct WritePage {
+    day: String,
     is_held: bool,
+    rounds: Rc<Cell<u32>>,
 }
 
-impl WritingFunction for WritePage {
-    type Answer = ();
+impl WritePage {
+    pub fn new(day: &str, is_held: bool) -> WritePage {
+        WritePage {
+            day: day.to_owned(),
+            is_held,
+            rounds: Rc::default(),
+        }
+    }
+}
 
-    fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+// It answers with the round it ran in, since a call that is made again runs it again.
+impl WritingFunction for WritePage {
+    type Answer = u32;
+
+    fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<u32>, TurnError> {
+        self.rounds.set(self.rounds.get() + 1);
+
         let day = self.day;
         let page =
             format!(r#"[{{"op":"write","t":"page","id":"{day}","x":{{"body":"Big task"}}}}]"#);
@@ -77,10 +104,11 @@ impl WritingFunction for WritePage {
         let registry = desk.store().registry();
         let opts = self.is_held.then_some(&held);
         let gesture = Gesture::decode(registry, Some(&scope), Some(&page), opts)?;
-        Ok(Drafted::new((), Some(gesture)))
+        Ok(Drafted::new(self.rounds.get(), Some(gesture)))
     }
 }
 
+#[derive(Clone)]
 struct Days;
 
 impl ReadingFunction for Days {
@@ -96,17 +124,19 @@ impl ReadingFunction for Days {
     }
 }
 
+#[derive(Clone)]
 struct Whole;
 
 impl ReadingFunction for Whole {
     type Answer = String;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<String, TurnError> {
-        Ok(store.read(&DeviceQuery)?.canonical().into_string())
+        Ok(store.read(&DeviceQuery::Stored)?.canonical().into_string())
     }
 }
 
-struct WhoseItIs;
+#[derive(Clone)]
+pub struct WhoseItIs;
 
 impl ReadingFunction for WhoseItIs {
     type Answer = Option<Binding>;
@@ -120,10 +150,16 @@ impl ReadingFunction for WhoseItIs {
 pub trait Person {
     fn signs_in(&mut self, account: &str);
 
-    fn writes_page(&mut self, day: &'static str);
+    fn writes_page(&mut self, day: &str);
+
+    // A page the store takes no step for yet.
+    fn saves_page(&self, day: &str);
+
+    // The round in which it was written, where it was.
+    fn tries_page(&self, day: &str) -> Result<u32, StoreError>;
 
     // A page that waits a few seconds before it goes, as an act that offers an Undo does.
-    fn writes_held_page(&mut self, day: &'static str);
+    fn writes_held_page(&mut self, day: &str);
 
     fn is_signed_in(&self) -> bool;
 
@@ -132,8 +168,11 @@ pub trait Person {
     // All that the store holds.
     fn whole(&self) -> String;
 
-    // The requests that were made, by their doors and accounts, a push with the numbers of its entries.
+    // What was sent, by its doors and accounts, a push with the numbers of its entries.
     fn requests(&mut self) -> Vec<String>;
+
+    // The scopes each pull asked for, those with a cursor by a plus.
+    fn pulls(&mut self) -> Vec<String>;
 }
 
 impl Person for Phone {
@@ -150,19 +189,28 @@ impl Person for Phone {
         self.step();
     }
 
-    fn writes_page(&mut self, day: &'static str) {
-        let (whose, _) = self.store().read(WhoseItIs).unwrap().into_parts();
-        let plan = WritePlan::new(whose, self.moment());
-        let is_held = false;
-        self.store().write(plan, WritePage { day, is_held }).unwrap();
+    fn writes_page(&mut self, day: &str) {
+        self.saves_page(day);
         self.step();
     }
 
-    fn writes_held_page(&mut self, day: &'static str) {
+    fn saves_page(&self, day: &str) {
+        self.tries_page(day).unwrap();
+    }
+
+    fn tries_page(&self, day: &str) -> Result<u32, StoreError> {
+        let (whose, _) = self.store().read(WhoseItIs).unwrap().into_parts();
+        let plan = WritePlan::new(whose, self.moment());
+        let is_held = false;
+        let written = self.store().write(plan, WritePage::new(day, is_held))?;
+        Ok(*written.answer())
+    }
+
+    fn writes_held_page(&mut self, day: &str) {
         let (whose, _) = self.store().read(WhoseItIs).unwrap().into_parts();
         let plan = WritePlan::new(whose, self.moment());
         let is_held = true;
-        self.store().write(plan, WritePage { day, is_held }).unwrap();
+        self.store().write(plan, WritePage::new(day, is_held)).unwrap();
         self.step();
     }
 
@@ -180,21 +228,45 @@ impl Person for Phone {
     }
 
     fn requests(&mut self) -> Vec<String> {
-        let requests = self.line().sent().iter().map(|request| {
+        let sent = self.line().sent().iter();
+        let requests = sent.filter_map(|request| {
             let account = request.account().as_str();
-            let Some(body) = request.body() else {
-                return format!("{} {account}", request.path());
+            let body = match request.question() {
+                Question::Hello => return Some(format!("{} {account}", request.path())),
+                Question::Push(body) => body,
+                Question::Pull(_) => return None,
             };
 
-            let body = Json::parse(body.as_bytes()).unwrap();
+            let body = Json::parse(body.as_str().as_bytes()).unwrap();
             let entries = body.get("intents").and_then(Json::as_array).unwrap();
             let numbers = entries.iter().map(|entry| {
                 let n = entry.get("n").and_then(Json::as_number).unwrap();
                 n.safe_count().unwrap().to_string()
             });
             let numbers = numbers.collect::<Vec<String>>().join(",");
-            format!("{} {account} {numbers}", request.path())
+            Some(format!("{} {account} {numbers}", request.path()))
         });
         requests.collect()
+    }
+
+    fn pulls(&mut self) -> Vec<String> {
+        let pulls = self.line().sent().iter().filter_map(|request| {
+            let Question::Pull(body) = request.question() else {
+                return None;
+            };
+
+            let body = Json::parse(body.as_str().as_bytes()).unwrap();
+            let scopes = body.get("scopes").and_then(Json::as_array).unwrap();
+            let scopes = scopes.iter().map(|asked| {
+                let scope = asked.get("scope").and_then(Json::as_str).unwrap();
+                match asked.get("cursor").and_then(Json::as_str) {
+                    Some(_) => format!("{scope}+"),
+                    None => scope.to_owned(),
+                }
+            });
+            let scopes = scopes.collect::<Vec<String>>().join(",");
+            Some(format!("{} {scopes}", request.account().as_str()))
+        });
+        pulls.collect()
     }
 }

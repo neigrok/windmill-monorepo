@@ -10,6 +10,7 @@ use crate::drawn::{DrawnRecord, RoadmapScope};
 use crate::errors::ActError;
 use crate::reading::RoadmapReading;
 
+#[derive(Clone)]
 pub struct RenameRoadmap {
     tree: TreeId,
     title: TreeTitle,

@@ -14,7 +14,7 @@ use crate::model::device_row::DeviceRow;
 use crate::model::inverse_request::InverseRequest;
 use crate::model::notice::Notice;
 use crate::model::outbox_entry::{LocalId, OutboxEntry};
-use crate::model::replica_meta::ReplicaMeta;
+use crate::model::replica_meta::{ReplicaMeta, ReplicaStateName};
 use crate::model::reversible_act::ReversibleAct;
 use crate::model::scope_records::{KnownScope, SpentId};
 use crate::model::unread::Unread;
@@ -355,6 +355,19 @@ impl ReplicaTables {
         self.meta.as_ref()
     }
 
+    // The id its meta gives where it stands in a state, whether or not the rest of the meta reads.
+    pub fn named_in(&self, state: ReplicaStateName) -> Option<String> {
+        let stored = self.meta.as_ref().map(ReplicaMeta::canonical).or_else(|| {
+            let mut unread = self.unread.iter();
+            unread.find(|kept| kept.table() == Table::ReplicaMeta)?.text()
+        })?;
+        let meta = Json::parse(stored.as_str().as_bytes()).ok()?;
+
+        let said = |member: &str| meta.get(member).and_then(Json::as_str);
+        let replica = said("replica").filter(|_| said("state") == Some(state.name()));
+        replica.map(str::to_owned)
+    }
+
     pub fn notices(&self) -> &[Notice] {
         &self.notices
     }
@@ -440,10 +453,12 @@ impl ReplicaTables {
         staging.sort_by(|(a, ..), (b, ..)| a.cmp(b));
         let is_staged = |key: &Key| staging.iter().any(|(_, set, _)| key.parts().starts_with(set));
 
+        // What is still to be deleted of a set no view reads is no part of the device.
         let rows = self.confirmed.iter().map(|row| {
             let key = ConfirmedRow::key(row.row_set(), row.type_name(), row.id());
             (key, row.canonical())
         });
+        let rows = rows.filter(|(key, _)| !self.cursors.iter().any(|cursor| cursor.leaves(key)));
         let rows = by_key(Table::ConfirmedRow, rows.collect());
         let (staged, confirmed): (BTreeMap<Key, Canonical>, BTreeMap<Key, Canonical>) =
             rows.into_iter().partition(|(key, _)| is_staged(key));

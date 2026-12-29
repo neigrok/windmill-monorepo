@@ -1,7 +1,8 @@
-use device_coach::asked::ChatDraft;
+use device_coach::asked::{ChatDraft, ChatRow};
 use device_kit::draft::{Draft, RecordWrite};
 use device_kit::picture_row::PictureRow;
 use sync_core::id::RecordId;
+use sync_core::json::ObjectBuilder;
 use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::function::WritingDesk;
 
@@ -35,12 +36,12 @@ impl WithdrawnFrom {
 // What stands in the drafts that a question may go back to.
 #[derive(Clone, Default)]
 pub struct TypedSince {
-    in_thread: Option<ChatDraft>,
-    in_new: Option<ChatDraft>,
+    in_thread: ChatRow,
+    in_new: ChatRow,
 }
 
 impl TypedSince {
-    pub fn new(in_thread: Option<ChatDraft>, in_new: Option<ChatDraft>) -> TypedSince {
+    pub fn new(in_thread: ChatRow, in_new: ChatRow) -> TypedSince {
         TypedSince { in_thread, in_new }
     }
 }
@@ -110,18 +111,25 @@ impl WithdrawTurn {
             return Decision::unchanged(Err(RecordRefusal::TurnWrote));
         }
 
-        let in_new = typed.in_new.filter(|_| chat == Chat::New);
-        let later = typed.in_thread.iter().chain(&in_new).cloned();
+        let TypedSince { in_thread, in_new } = typed;
+        let in_new = match chat {
+            Chat::New => in_new,
+            Chat::In(_) => ChatRow::default(),
+        };
+        let later = in_thread.typed().into_iter().chain(in_new.typed()).cloned();
         let asked = later.fold(self.asked.clone(), ChatDraft::followed_by);
+
         let draft = self.removal(from, asked.picture());
-        let draft = match (&chat, &typed.in_thread) {
-            (Chat::New, Some(_)) => {
+        let draft = match chat == Chat::New && !in_thread.is_empty() {
+            true => {
                 let left = Chat::In(self.ids.thread().clone());
                 draft.with_device_row(&left.row_key(), None)
             }
-            (Chat::New, None) | (Chat::In(_), _) => draft,
+            false => draft,
         };
-        let draft = draft.with_device_row(&chat.row_key(), Some(asked.row()));
+        let row = in_new.with_typed(Some(&asked)).joined(in_thread.with_typed(None));
+        let row = row.fields().map(ObjectBuilder::object);
+        let draft = draft.with_device_row(&chat.row_key(), row);
         Decision::new(Ok(chat), draft)
     }
 }
@@ -137,8 +145,8 @@ impl CoachAct for WithdrawTurn {
             reading.mark()?,
         );
         let typed = TypedSince::new(
-            reading.draft(&Chat::In(self.ids.thread().clone()))?,
-            reading.draft(&Chat::New)?,
+            reading.chat_row(&Chat::In(self.ids.thread().clone()))?,
+            reading.chat_row(&Chat::New)?,
         );
 
         Ok(self.decision(&from, typed))

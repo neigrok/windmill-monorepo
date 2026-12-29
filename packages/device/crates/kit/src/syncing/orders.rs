@@ -4,6 +4,7 @@ use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::limits::{ByteCount, HELLO_RESPONSE_MAX_BYTES, SCOPED_RESPONSE_MAX_BYTES};
 use sync_replica::outcome::{Decided, Telemetry};
+use sync_replica::puller::pull_answer::PullAnswer;
 use sync_replica::sender::server_answer::ServerAnswer;
 
 use crate::errors::StoreError;
@@ -22,11 +23,57 @@ impl AskId {
     }
 }
 
+// The number one store gave a socket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SocketId(u64);
+
+impl SocketId {
+    pub fn new(number: u64) -> SocketId {
+        SocketId(number)
+    }
+
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
+// The socket by which a service tells of a change as it is made, whole but for the credential.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Socket {
+    id: SocketId,
+    account: AccountId,
+    schema: u64,
+}
+
+impl Socket {
+    pub fn new(id: SocketId, account: AccountId, schema: u64) -> Socket {
+        Socket {
+            id,
+            account,
+            schema,
+        }
+    }
+
+    pub fn id(&self) -> SocketId {
+        self.id
+    }
+
+    pub fn account(&self) -> &AccountId {
+        &self.account
+    }
+
+    // Where the door stands, below the path its product's service is served at. A browser may set no header there, so the version of the registry goes in the path.
+    pub fn path(&self) -> String {
+        format!("/v1/sync/live?schema={}", self.schema)
+    }
+}
+
 // What a request asks of its product's service.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Question {
     Hello,
     Push(Canonical),
+    Pull(Canonical),
 }
 
 // One request, whole but for the credential, which goes by the name of the account it is made as.
@@ -52,6 +99,10 @@ impl Request {
         self.ask
     }
 
+    pub fn question(&self) -> &Question {
+        &self.question
+    }
+
     pub fn account(&self) -> &AccountId {
         &self.account
     }
@@ -66,6 +117,7 @@ impl Request {
         match &self.question {
             Question::Hello => "/v1/sync/hello",
             Question::Push(_) => "/v1/sync/push",
+            Question::Pull(_) => "/v1/sync/pull",
         }
     }
 
@@ -73,7 +125,7 @@ impl Request {
     pub fn body(&self) -> Option<&str> {
         match &self.question {
             Question::Hello => None,
-            Question::Push(body) => Some(body.as_str()),
+            Question::Push(body) | Question::Pull(body) => Some(body.as_str()),
         }
     }
 
@@ -81,7 +133,7 @@ impl Request {
     pub fn longest_answer(&self) -> ByteCount {
         match &self.question {
             Question::Hello => HELLO_RESPONSE_MAX_BYTES,
-            Question::Push(_) => SCOPED_RESPONSE_MAX_BYTES,
+            Question::Push(_) | Question::Pull(_) => SCOPED_RESPONSE_MAX_BYTES,
         }
     }
 }
@@ -94,13 +146,23 @@ pub enum Order {
     GiveUp(AskId),
     WakeAfter(Duration),
     Rest,
+    OpenLive(Socket),
+    SendLive { socket: SocketId, text: Box<str> },
+    // One that is closed says nothing more, and its end is no news.
+    CloseLive(SocketId),
 }
 
 // What came to a store from outside.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum Heard {
+    // To a hello or to a push.
     Answered { ask: AskId, answer: ServerAnswer },
+    Pulled { ask: AskId, answer: PullAnswer },
     NoAnswer(AskId),
+    LiveOpened(SocketId),
+    LiveMessage { socket: SocketId, bytes: Vec<u8> },
+    // It did not open, or it ended.
+    LiveEnded(SocketId),
     // The timer that was ordered fired.
     Woke,
     // The app came to the front, or its process began there.
@@ -108,6 +170,8 @@ pub enum Heard {
     // The app left the front.
     Behind,
     NetworkBack,
+    // The phone has no network any more.
+    NetworkGone,
 }
 
 // What came of one step of a store.
@@ -171,6 +235,19 @@ impl Stepped {
     pub fn with_told(mut self, told: &[Telemetry]) -> Stepped {
         self.told.extend_from_slice(told);
         self
+    }
+
+    // What the two of them have to say, as one.
+    pub fn followed_by(mut self, next: Stepped) -> Stepped {
+        self.orders.extend(next.orders);
+        self.told.extend(next.told);
+        self.failures.extend(next.failures);
+
+        Stepped {
+            has_more: self.has_more || next.has_more,
+            has_changed: self.has_changed || next.has_changed,
+            ..self
+        }
     }
 
     pub(crate) fn with_turn(self, decided: &Decided) -> Stepped {

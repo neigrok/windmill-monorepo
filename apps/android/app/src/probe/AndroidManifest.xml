@@ -14,5 +14,11 @@
             android:name=".probe.JournalActivity"
             android:exported="true"
             android:launchMode="singleTop" />
+
+        <!-- A long conversation with Coach, opened by the cable alone. -->
+        <activity
+            android:name=".probe.CoachActivity"
+            android:exported="true"
+            android:launchMode="singleTop" />
     </application>
 </manifest>

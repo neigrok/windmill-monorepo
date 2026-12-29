@@ -18,6 +18,16 @@ enum Watch {
 }
 
 impl Watch {
+    // Begins to watch a call, and answers the watch over the call around it. Like `end` it is one function for every answer: Android's way to a thread's value is long, and in `Entry::run` it stood once for each call of the library.
+    fn begin() -> Watch {
+        WATCH.replace(Watch::On)
+    }
+
+    // Goes back to the watch around, and answers where the call that ends here panicked.
+    fn end(outer: Watch) -> Option<PanicPlace> {
+        WATCH.replace(outer).place()
+    }
+
     // Answers whether the panic belongs to a call, which then answers for it.
     fn note(&mut self, place: Option<PanicPlace>) -> bool {
         match (&*self, place) {
@@ -65,11 +75,11 @@ impl Entry {
         call: CallName,
         work: impl FnOnce() -> Answer,
     ) -> Result<Answer, Report> {
-        let outer_watch = WATCH.replace(Watch::On);
+        let outer = Watch::begin();
         let answered = panic::catch_unwind(AssertUnwindSafe(work));
-        let watch = WATCH.replace(outer_watch);
+        let place = Watch::end(outer);
 
-        answered.map_err(|_| Report::new(call, Cause::Panic(watch.place())))
+        answered.map_err(|_| Report::new(call, Cause::Panic(place)))
     }
 }
 

@@ -44,6 +44,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.pictures.waitFor
+import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.FakePlan
 import works.windmill.roadmap.kept.FakeRoadmap
@@ -285,11 +287,11 @@ class RoadmapRoomTest {
             tap("New roadmap")
             copy("nothing of a plan")
             tap("A copied plan")
-            onNodeWithText("No text to paste").assertIsDisplayed()
+            waitFor(hasText("No text to paste"))
 
             copy("# Learn to sail")
             tap("A copied plan")
-            onNodeWithText("Tie a knot").assertIsDisplayed()
+            waitFor(hasText("Tie a knot"))
             tap("Create")
             assertEquals(listOf("Learn to sail"), store.moment.roadmaps.map { it.title })
             assertEquals(listOf("Up next", "Tie a knot"), list())
@@ -313,7 +315,7 @@ class RoadmapRoomTest {
             onNodeWithContentDescription("New step").performTouchInput { longClick() }
             waitForIdle()
             tap("Paste steps")
-            onNodeWithText("Buy paint").assertIsDisplayed()
+            waitFor(hasText("Buy paint"))
             assertEquals(4, store.steps("big").size)
 
             tap("Add")
@@ -358,6 +360,79 @@ class RoadmapRoomTest {
 
             onNodeWithText("Task 4999").assertIsDisplayed()
             assertEquals(100, store.windows)
+        }
+    }
+
+    // What the page says, beside its bar, and whether it turns, once a ring that comes late has come.
+    private fun AndroidComposeUiTest<ComponentActivity>.told(): Pair<List<String>, Boolean> {
+        waitForIdle()
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        val words = listOf("Needs a connection", "This roadmap isn’t on this phone.", "Couldn’t load this roadmap", "No roadmaps yet")
+        val turns = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).fetchSemanticsNodes().isNotEmpty()
+
+        return words.filter { onAllNodes(hasText(it)).fetchSemanticsNodes().isNotEmpty() } to turns
+    }
+
+    @Test
+    fun `a roadmap on its way turns only while it can come, and says so where it cannot`() {
+        store = RoadmapFake(listOf(FakeRoadmap("coming", null, emptyList(), awaits = Awaits.Answers), small))
+        inRoom {
+            val offline = listOf("Needs a connection", "This roadmap isn’t on this phone.")
+            val expected = mapOf(
+                Awaits.Answers to (emptyList<String>() to true),
+                Awaits.Network to (offline to false),
+                // Their words come with the way to sign in.
+                Awaits.SignIn to (emptyList<String>() to false),
+                Awaits.Update to (emptyList<String>() to false),
+            )
+
+            val shown = Awaits.entries.associateWith { awaits ->
+                store.change { roadmaps -> roadmaps.map { if (it.id == "coming") it.copy(awaits = awaits) else it } }
+                told()
+            }
+            assertEquals(expected, shown)
+
+            // It closes no way to the others, and goes by no name that it does not have.
+            tap("Still syncing")
+            tap("Small roadmap")
+            onNodeWithText("Only task").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `no roadmap is said to be missing from a search before all of them are here`() {
+        val here = List(9) { FakeRoadmap("$it", "Roadmap $it", listOf(FakeStep("step", "Big task"))) }
+        store = RoadmapFake(here + FakeRoadmap("coming", null, emptyList(), awaits = Awaits.Answers), awaits = Awaits.Answers)
+        inRoom {
+            tap("Roadmap 0")
+            tap("All roadmaps…")
+            type("garden", "Find a roadmap")
+            onNodeWithText("Still syncing").assertIsDisplayed()
+            onNodeWithText("No roadmaps match “garden”").assertDoesNotExist()
+
+            // All are listed, and the words may be the title of the one that has none yet.
+            store.wait(null)
+            waitForIdle()
+            onNodeWithText("Still syncing").assertIsDisplayed()
+
+            store.change { here }
+            waitForIdle()
+            onNodeWithText("No roadmaps match “garden”").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `a room with nothing in it is called empty only once all of it is here`() {
+        store = RoadmapFake(emptyList(), awaits = Awaits.Answers)
+        inRoom {
+            assertEquals(emptyList<String>() to true, told())
+
+            store.wait(Awaits.Network)
+            assertEquals(listOf("Needs a connection") to false, told())
+
+            store.wait(null)
+            assertEquals(listOf("No roadmaps yet") to false, told())
         }
     }
 }

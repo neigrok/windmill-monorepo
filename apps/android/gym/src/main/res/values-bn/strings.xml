@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="a_removal">সরানোর প্রস্তাব</string>
     <string name="add">যোগ করুন</string>
     <string name="add_movement">ব্যায়াম যোগ করুন</string>
     <string name="add_set">সেট যোগ করুন</string>
@@ -7,6 +8,13 @@
     <string name="all_movements">সব ব্যায়াম</string>
     <string name="all_there_is">সব</string>
     <string name="already_added">আগেই যোগ হয়েছে</string>
+    <string name="answer_cut_short">মাঝপথে থেমে গেছে। চালিয়ে যেতে Coach-কে বলুন।</string>
+    <string name="answer_declined">Coach এই প্রশ্নের উত্তর দিতে অস্বীকার করেছে।</string>
+    <string name="answer_failed">Coach শেষ করতে পারেনি। আবার জিজ্ঞেস করুন।</string>
+    <string name="answer_interrupted">বাধা পড়েছে। যতটুকু এসেছে, রাখা হয়েছে।</string>
+    <string name="answer_stopped">থামানো হয়েছে।</string>
+    <string name="answering">উত্তর দেওয়া হচ্ছে</string>
+    <string name="answering_elsewhere">অন্য ডিভাইসে উত্তর দেওয়া হচ্ছে</string>
     <string name="barbell">বারবেল</string>
     <string name="best_in_twelve_weeks">12 সপ্তাহে সেরা: %1$s, %2$s থেকে।</string>
     <string name="bodyweight">শরীরের ওজন</string>
@@ -15,6 +23,7 @@
     <string name="cable">কেবল</string>
     <string name="cancel_deletion">বাতিল</string>
     <string name="cannot_undo">%1$s, %2$s। এটি আর ফেরানো যাবে না।</string>
+    <string name="cannot_undo_this">এটি আর ফেরানো যাবে না।</string>
     <string name="changed_elsewhere">এটি অন্য কোথাও বদলেছে। সর্বশেষ ভার্সনটি দেখে নিন।</string>
     <string name="chart_window">সময়সীমা</string>
     <string name="check_current_set">ওয়ার্কআউটটি বদলেছে। বর্তমান সেটটি দেখে নিন।</string>
@@ -23,6 +32,20 @@
     <string name="choose_first_movement">আপনার প্রথম ব্যায়াম বেছে নিন</string>
     <string name="closed_after_four_hours">সেট ছাড়া চার ঘণ্টা পর বন্ধ হয়ে গেছে</string>
     <string name="coach">Coach</string>
+    <string name="coach_is_thinking">Coach ভাবছে</string>
+    <string name="coach_sign_in">সাইন ইন করুন</string>
+    <string name="conversation">কথোপকথন</string>
+    <string name="conversation_history">ইতিহাস</string>
+    <string name="conversation_not_deleted">এই কথোপকথনটা মোছা গেল না। আবার চেষ্টা করুন।</string>
+    <string name="conversations_listed_on_device">এই ডিভাইসে Coach-কে যা জিজ্ঞেস করবেন, তা এখানে দেখা যাবে।</string>
+    <string name="conversations_listed_on_phone">এই ফোনে Coach-কে যা জিজ্ঞেস করবেন, তা এখানে দেখা যাবে।</string>
+    <string name="copied">কপি হয়েছে</string>
+    <string name="copy_answer">উত্তর কপি করুন</string>
+    <string name="copy_question">প্রশ্ন কপি করুন</string>
+    <plurals name="count_of_changes">
+        <item quantity="one">%1$sটি পরিবর্তন</item>
+        <item quantity="other">%1$sটি পরিবর্তন</item>
+    </plurals>
     <plurals name="count_of_characters">
         <item quantity="one">%1$s বা তার কম অক্ষর ব্যবহার করুন।</item>
         <item quantity="other">%1$s বা তার কম অক্ষর ব্যবহার করুন।</item>
@@ -31,6 +54,10 @@
         <item quantity="one">%1$sটি ব্যায়াম</item>
         <item quantity="other">%1$sটি ব্যায়াম</item>
     </plurals>
+    <plurals name="count_of_notes">
+        <item quantity="one">%1$sটি নোট</item>
+        <item quantity="other">%1$sটি নোট</item>
+    </plurals>
     <plurals name="count_of_reps">
         <item quantity="one">%1$s রেপ</item>
         <item quantity="other">%1$s রেপ</item>
@@ -38,6 +65,10 @@
     <plurals name="count_of_sets">
         <item quantity="one">%1$s সেট</item>
         <item quantity="other">%1$s সেট</item>
+    </plurals>
+    <plurals name="count_of_weeks">
+        <item quantity="one">%1$s সপ্তাহ</item>
+        <item quantity="other">%1$s সপ্তাহ</item>
     </plurals>
     <plurals name="count_of_weigh_ins">
         <item quantity="one">%1$sটি ওজন এন্ট্রি</item>
@@ -48,8 +79,16 @@
         <item quantity="other">%1$sটি ওয়ার্কআউট</item>
     </plurals>
     <string name="create_movement">“%1$s” তৈরি করুন</string>
+    <string name="created_a_movement">একটি ব্যায়াম তৈরি করেছে</string>
+    <string name="created_a_routine">একটি রুটিন তৈরি করেছে</string>
+    <plurals name="created_routines">
+        <item quantity="one">%1$sটি রুটিন তৈরি হয়েছে</item>
+        <item quantity="other">%1$sটি রুটিন তৈরি হয়েছে</item>
+    </plurals>
     <string name="default_in_a_row">ডিফল্ট</string>
     <string name="default_rest">ডিফল্ট</string>
+    <string name="delete_conversation">কথোপকথন মুছুন</string>
+    <string name="delete_conversation_question">এই কথোপকথন মুছবেন?</string>
     <string name="delete_routine">রুটিন মুছুন</string>
     <string name="delete_routine_question">%1$s মুছবেন?</string>
     <string name="delete_set">সেট মুছুন</string>
@@ -67,6 +106,7 @@
     <string name="discard_routine_changes">রুটিনের পরিবর্তন বাদ দেবেন?</string>
     <string name="discard_workout">ওয়ার্কআউট বাদ দিন</string>
     <string name="discard_workout_question">এই ওয়ার্কআউটটি বাদ দেবেন?</string>
+    <string name="draft">খসড়া</string>
     <string name="dumbbells">ডাম্বেল</string>
     <string name="duration">সময়কাল</string>
     <string name="earlier_weigh_in">আগের ওজন এন্ট্রি</string>
@@ -76,6 +116,7 @@
     <string name="edit_routine">রুটিন এডিট করুন</string>
     <string name="edit_sets">সেট এডিট করুন</string>
     <string name="ended_early">আগেই শেষ।</string>
+    <string name="enlarge_photo">ছবি বড় করুন</string>
     <string name="equipment">সরঞ্জাম</string>
     <string name="estimated_best">আনুমানিক সেরা · %1$s</string>
     <string name="estimated_kg">আনুমানিক %1$s kg</string>
@@ -103,6 +144,8 @@
     <string name="help_two_dumbbells">একটি ডাম্বেলের ওজন লিখুন। ভলিউমে দুটিই গোনা হয়।</string>
     <string name="hide_workout">ওয়ার্কআউট লুকান</string>
     <string name="in_the_log_still">এর জন্য আপনি যা লগ করেছেন, সব এখনো লগে আছে।</string>
+    <string name="interrupted">বাধা পড়েছে</string>
+    <string name="jump_to_latest">সবশেষ মেসেজে যান</string>
     <string name="keep_editing">এডিট চালিয়ে যান</string>
     <string name="keep_it">রাখুন</string>
     <string name="kettlebell">কেটলবেল</string>
@@ -135,6 +178,7 @@
         <item quantity="other">%1$s ঘ. %2$s মি.</item>
     </plurals>
     <string name="machine">মেশিন</string>
+    <string name="made_a_movement">একটি ব্যায়াম তৈরি করেছে</string>
     <string name="matches">মিল</string>
     <string name="max">সর্বোচ্চ</string>
     <string name="max_in_a_row">সর্বোচ্চ</string>
@@ -155,11 +199,15 @@
     <string name="movements">ব্যায়াম</string>
     <string name="name_and_equipment_apply_everywhere">নাম আর সরঞ্জাম সব জায়গায় প্রযোজ্য। লক্ষ্যগুলো এই রুটিনেই থাকে।</string>
     <string name="name_it_to_save_it">সেভ করতে একটি নাম দিন।</string>
+    <string name="never_trained">কখনো ট্রেনিং হয়নি</string>
     <string name="new_best">নতুন সেরা</string>
     <string name="new_best_in">নতুন সেরা · %1$s</string>
+    <string name="new_chat">নতুন চ্যাট</string>
     <string name="new_movement">নতুন ব্যায়াম</string>
     <string name="new_routine">নতুন রুটিন</string>
     <string name="next_movement">পরের ব্যায়াম</string>
+    <string name="no_app_opens_link">এখানে কোনো অ্যাপ এই লিংক খোলে না।</string>
+    <string name="no_conversations_yet">এখনো কোনো কথোপকথন নেই</string>
     <string name="no_estimate_in_window">এই সময়সীমায় গ্রহণযোগ্য কোনো অনুমান নেই।</string>
     <string name="no_finished_workouts_yet">এখনো কোনো শেষ হওয়া ওয়ার্কআউট নেই</string>
     <string name="no_load_yet">এখনো ওজন নেই</string>
@@ -191,19 +239,46 @@
     <string name="open_target">খোলা লক্ষ্য</string>
     <string name="open_workout">ওয়ার্কআউট খুলুন</string>
     <string name="other_equipment">অন্যান্য</string>
+    <string name="out_of_date">পুরোনো হয়ে গেছে</string>
     <string name="over_plan">পরিকল্পনার চেয়ে +%1$s বেশি</string>
     <string name="past_best">আগের সেরা %1$s (%2$s) ছাড়িয়ে গেছে</string>
     <string name="past_workouts_stay">আপনার আগের %1$s ওয়ার্কআউটগুলো লগে থেকে যায়।</string>
     <string name="personal_record">ব্যক্তিগত রেকর্ড</string>
+    <string name="photo">ছবি</string>
+    <string name="photo_unavailable">ছবি পাওয়া যাচ্ছে না</string>
     <string name="pick_movement_in_app">অ্যাপে একটি ব্যায়াম বেছে নিন।</string>
     <string name="plan_of">পরিকল্পনা %1$s</string>
     <string name="planned_as">পরিকল্পনা %1$s</string>
+    <string name="proposal_applied">প্রয়োগ হয়েছে</string>
+    <string name="proposal_rejected">নাকচ হয়েছে</string>
+    <string name="proposed_routine_change">আপনার একটি রুটিনের জন্য প্রস্তাব লিখেছে</string>
+    <string name="proposed_routine_removal">একটি রুটিন সরানোর প্রস্তাব লিখেছে</string>
+    <string name="proposed_workout_change">এই ওয়ার্কআউটের জন্য একটি পরিবর্তন লিখেছে</string>
+    <string name="read_bodyweight">আপনার শরীরের ওজন পড়েছে</string>
+    <string name="read_last_time">একটি ব্যায়াম গতবার কেমন করেছেন তা পড়েছে</string>
+    <string name="read_last_times">প্রতিটি ব্যায়াম গতবার কেমন করেছেন তা পড়েছে</string>
+    <string name="read_movement_history">আপনার ব্যায়ামের ইতিহাস পড়েছে</string>
+    <string name="read_movement_list">আপনার ব্যায়ামের তালিকা পড়েছে</string>
+    <string name="read_notes">আপনার নোটগুলো পড়েছে</string>
+    <string name="read_nothing">আপনার লগ থেকে কিছুই পড়েনি</string>
+    <string name="read_one_workout">একটি ওয়ার্কআউট পড়েছে</string>
+    <string name="read_program">আপনার প্রোগ্রাম পড়েছে</string>
+    <string name="read_recent_workouts">আপনার সাম্প্রতিক ওয়ার্কআউটগুলো পড়েছে</string>
+    <string name="read_twice_counts_once">একটি ওয়ার্কআউট দুবার পড়লেও একবার গোনা হয়।</string>
+    <plurals name="read_workouts">
+        <item quantity="one">%1$sটি ওয়ার্কআউট পড়েছে</item>
+        <item quantity="other">%1$sটি ওয়ার্কআউট পড়েছে</item>
+    </plurals>
+    <string name="read_your_workouts">আপনার ওয়ার্কআউটগুলো পড়েছে</string>
     <string name="receipt_done">হয়ে গেছে</string>
     <string name="records">রেকর্ড</string>
     <string name="remove_from_workout">ওয়ার্কআউট থেকে সরান</string>
     <string name="remove_movement">ব্যায়াম সরান</string>
     <string name="remove_question">%1$s সরাবেন?</string>
     <string name="removed_from_plan">সরানো হয়েছে</string>
+    <string name="report_answer">উত্তরটা রিপোর্ট করুন</string>
+    <string name="report_needs_a_connection">রিপোর্ট করতে ইন্টারনেট লাগবে।</string>
+    <string name="report_this_answer">এই উত্তরটা রিপোর্ট করুন</string>
     <string name="reps">রেপ</string>
     <string name="reps_at_load">%1$s: %3$s kg-এ %2$s</string>
     <string name="reps_out_of_range">রেপ, 1 থেকে %1$s।</string>
@@ -217,6 +292,7 @@
     <string name="rest_target">বিশ্রামের লক্ষ্য %1$s</string>
     <string name="routine">রুটিন</string>
     <string name="routine_changed_since">আপনি শুরু করার পর %1$s বদলেছে।</string>
+    <string name="routine_created">রুটিন তৈরি হয়েছে</string>
     <string name="routine_gone">রুটিনটি আর আপনার প্রোগ্রামে নেই</string>
     <string name="routine_gone_meanwhile">রুটিনটি আর আপনার প্রোগ্রামে নেই।</string>
     <string name="routine_gone_not_started">রুটিনটি পাওয়া যাচ্ছে না। কোনো ওয়ার্কআউট শুরু হয়নি।</string>
@@ -224,10 +300,14 @@
     <string name="routine_needs_a_movement">একটি রুটিনে অন্তত একটি ব্যায়াম থাকতে হয়।</string>
     <string name="routine_not_deleted">এই রুটিনটি মোছা যায়নি। আবার চেষ্টা করুন।</string>
     <string name="routine_not_saved">এই রুটিনটি সেভ করা যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="routine_removed">সরানো হয়েছে</string>
     <string name="routines">রুটিন</string>
     <string name="save">সেভ করুন</string>
     <string name="save_to_routine">সেভ করুন: %1$s</string>
+    <string name="saved_a_note">একটি নোট সেভ করেছে</string>
     <string name="search_movements">ব্যায়াম খুঁজুন</string>
+    <string name="select_text">লেখা বাছাই করুন</string>
+    <string name="send">পাঠান</string>
     <string name="set_current">সেট %1$s, চলছে, %2$s</string>
     <string name="set_gone">সেটটি আর এখানে নেই।</string>
     <plurals name="set_logged">
@@ -253,6 +333,7 @@
     <string name="start">শুরু করুন</string>
     <string name="start_named">%1$s শুরু করুন</string>
     <string name="start_workout">ওয়ার্কআউট শুরু করুন</string>
+    <string name="stopped">থামানো হয়েছে</string>
     <string name="swap_movement">ব্যায়াম বদলান</string>
     <string name="swap_named">%1$s বদলান</string>
     <string name="targets">লক্ষ্য</string>
@@ -262,11 +343,13 @@
     <string name="three_reps_short">তিন রেপ কম</string>
     <string name="time_with_target">%1$s, লক্ষ্য %2$s</string>
     <string name="today_in_a_row">আজ</string>
+    <string name="trained_when">শেষ ট্রেনিং %1$s</string>
     <string name="trained_every_week">%1$s মাসের প্রতি সপ্তাহে ট্রেনিং করেছেন</string>
     <string name="two">দুটি</string>
     <string name="two_reps_short">দুই রেপ কম</string>
     <string name="under_plan">পরিকল্পনার চেয়ে %1$s কম</string>
     <string name="use_date">এই তারিখ নিন</string>
+    <string name="used_in_order">Coach যা ব্যবহার করেছে, ক্রম অনুযায়ী</string>
     <string name="used_to_be">আগে ছিল “%1$s”</string>
     <string name="varied_sets">ভিন্ন ভিন্ন সেট</string>
     <string name="volume">ভলিউম</string>
@@ -280,6 +363,9 @@
     <string name="weight_not_a_number">এটি এখনো সংখ্যা নয়।</string>
     <string name="weight_out_of_range">%1$s থেকে %2$s kg-এর মধ্যে</string>
     <string name="well_done">ভালো হয়েছে।</string>
+    <string name="what_a_report_holds">আপনার প্রশ্ন, এই উত্তর আর এখানে যা লিখবেন, Windmill তা পাবে।</string>
+    <string name="what_coach_read">Coach যা পড়েছে</string>
+    <string name="what_is_wrong">কী সমস্যা? (না লিখলেও চলে)</string>
     <string name="workout">ওয়ার্কআউট</string>
     <string name="workout_changed_elsewhere">এই ওয়ার্কআউটটি অন্য কোথাও বদলেছে। সর্বশেষ ভার্সনটি দেখে নিন।</string>
     <string name="workout_more">আরও</string>
@@ -291,4 +377,7 @@
     <string name="workout_time">ওয়ার্কআউটের সময়</string>
     <string name="workout_unavailable">ওয়ার্কআউট পাওয়া যাচ্ছে না</string>
     <string name="yesterday_in_a_row">গতকাল</string>
+    <string name="history_needs_a_connection">আপনার পুরো ট্রেনিংয়ের ইতিহাস সিঙ্ক শেষ করতে ইন্টারনেট সংযোগ লাগবে।</string>
+    <string name="record_needs_a_connection">আপনার পুরো ট্রেনিং রেকর্ড সিঙ্ক শেষ করতে ইন্টারনেট সংযোগ লাগবে।</string>
+    <string name="record_still_syncing">এখনো সিঙ্ক হচ্ছে</string>
 </resources>

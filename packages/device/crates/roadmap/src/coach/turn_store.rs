@@ -161,7 +161,7 @@ impl TurnStore {
 
     pub fn read<A, F>(&mut self, function: F) -> Result<A, ProductFailure>
     where
-        F: ReadingFunction<Answer = Result<A, Unreadable>>,
+        F: ReadingFunction<Answer = Result<A, Unreadable>> + Clone,
     {
         match self.roadmaps.store().read(function).map(|read| read.into_parts().0) {
             Ok(Ok(answer)) => Ok(answer),
@@ -198,7 +198,7 @@ impl TurnStore {
     }
 
     // The same of an act that finds its own work done: it is made once more where the store does not know whether it was.
-    pub fn settle<A: TurnAct + Clone>(&self, act: A) -> Result<A::Made, TurnFault>
+    pub fn settle<A: TurnAct>(&self, act: A) -> Result<A::Made, TurnFault>
     where
         A::Made: Clone,
     {

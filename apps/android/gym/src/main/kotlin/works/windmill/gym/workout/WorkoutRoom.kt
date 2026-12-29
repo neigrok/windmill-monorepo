@@ -57,6 +57,9 @@ internal class WorkoutPlace(
     val programWork: ProgramWork,
     val notice: WorkoutNotice?,
     val snackbar: @Composable () -> Unit,
+
+    // None where the room has no Coach.
+    val onCoach: (() -> Unit)? = null,
 ) {
     val work = workouts.work
     val open = pages.open
@@ -169,6 +172,7 @@ internal fun RackPage(place: WorkoutPlace) {
                 place.perform(Act.Finish)
             },
             onHide = place::hide,
+            onCoach = place.onCoach,
             onDiscard = { asksToDiscard = true },
             onReadAgain = work::readAgain,
             onMovement = MovementActs(

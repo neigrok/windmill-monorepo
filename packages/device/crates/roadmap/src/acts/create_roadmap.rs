@@ -18,6 +18,7 @@ use crate::made_note::MadeNote;
 use crate::reading::RoadmapReading;
 
 // A roadmap with its name, its kinds and its first steps. Its record is written first, and the rest of it once that stands.
+#[derive(Clone)]
 pub struct CreateRoadmap {
     planting: Planting,
     // The id its surface was given before, so that asked for twice it is made once.
