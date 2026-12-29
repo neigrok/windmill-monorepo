@@ -217,7 +217,9 @@ turn of Coach's asks anew at each of its writes, and a test winds.
 - **AiExchange** (`ai_exchange.rs`): what goes between those answers and the account's door, a request at a time: the
   account's are read first, then what waits is written. A door that fails is left alone until the person answers again,
   the account is at rest again or the network is back. A write that the door will not take, whatever comes, is not sent
-  again in the same process and holds up no other. `Device` holds it in a lock through each change, and seats it in the
+  again in the same process and holds up no other. The person's answer stands on the phone all the same, and the page AI
+  services names it (`refused_features`): Coach and Talk go by the phone's answer, and echoes are made by the account's.
+  `Device` holds it in a lock through each change, and seats it in the
   same turn as the events, where a change of account comes to rest: whose the answers are is written with the answers.
 - **AccountDesk** (`account_desk.rs`) is where the phone's one change of account at a time is made. The order of it over
   three stores is the replica's (`account_change`): the desk reads where each store stands, takes the next step, and reads

@@ -16,6 +16,7 @@ import androidx.core.view.WindowCompat
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.Whose
+import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.outside.Way
 import works.windmill.design.bars.underButtons
 import works.windmill.design.pages.PageStack
@@ -42,6 +43,7 @@ fun Windmill(
     roadmap: @Composable (menu: @Composable () -> Unit) -> Unit,
     way: Way? = null,
     signIn: SignInKeeper? = null,
+    aiAnswers: AiAnswersKeeper? = null,
 ) {
     val appearance = remembered.appearance
     AndroidWears(appearance)
@@ -86,7 +88,7 @@ fun Windmill(
                         )
                         Page.You ->
                             if (signIn != null) {
-                                KeptYou(signIn, pages, appearance, remembered::choose)
+                                KeptYou(signIn, pages, appearance, remembered::choose, aiAnswers)
                             } else {
                                 YouPage(
                                     appearance,
@@ -97,6 +99,7 @@ fun Windmill(
                             }
                         Page.AboutWindmill -> AboutWindmill(onBack = pages::back)
                         Page.Account -> signIn?.let { KeptAccount(it, pages) }
+                        Page.AiServices -> if (account != null && aiAnswers != null) KeptAiServices(aiAnswers, account, pages)
                         Page.EmailAddress -> signIn?.let { KeptAddressPage(it, pages) }
                         is Page.EmailCode -> signIn?.let { KeptCodePage(page.address, it, pages) }
                     }
@@ -118,7 +121,15 @@ private val SignInKeeper.wayBack: (() -> Unit)?
 private val Page.palette: Palette
     get() = when (this) {
         is Page.InRoom -> room.palette
-        Page.Introduction, Page.WhereToStart, Page.You, Page.AboutWindmill, Page.Account, Page.EmailAddress, is Page.EmailCode -> Palette.Shell
+        Page.Introduction,
+        Page.WhereToStart,
+        Page.You,
+        Page.AboutWindmill,
+        Page.Account,
+        Page.AiServices,
+        Page.EmailAddress,
+        is Page.EmailCode,
+        -> Palette.Shell
     }
 
 // What Android draws itself is as light as the app: the clock and the buttons over a page and, from Android 12 on, the

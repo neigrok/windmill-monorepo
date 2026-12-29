@@ -8,6 +8,20 @@
     <string name="add_to_your_account">Zu deinem Konto hinzufügen?</string>
     <string name="add_work">Hinzufügen</string>
     <string name="address_unfinished">Die Adresse sieht unvollständig aus. Schau dir das Ende noch mal an.</string>
+    <string name="ai_choice_not_saved">Deine Auswahl ließ sich nicht speichern. Versuch es noch einmal.</string>
+    <string name="ai_choice_only_here">Dein Konto konnte deine Auswahl für %1$s nicht speichern. Sie gilt nur auf diesem Smartphone.</string>
+    <string name="ai_coach">Coach</string>
+    <string name="ai_coach_shares">Chats, Fotos, Roadmap, Protokoll, Notizen</string>
+    <string name="ai_coach_shares_asked">Chats und Fotos, mit der Roadmap, dem Protokoll oder den Notizen, um die es geht</string>
+    <string name="ai_echoes">Echos</string>
+    <string name="ai_echoes_off_refused">Dein Konto konnte deine Auswahl für die Echos nicht speichern. Dort sind sie vielleicht noch an. Versuch es später noch einmal.</string>
+    <string name="ai_echoes_on_refused">Dein Konto konnte deine Auswahl für die Echos nicht speichern. Dort sind sie vielleicht noch aus. Versuch es später noch einmal.</string>
+    <string name="ai_echoes_shares">Tagebuchseiten, nachdem du speicherst</string>
+    <string name="ai_not_now">Nicht jetzt</string>
+    <string name="ai_off">Aus</string>
+    <string name="ai_services">KI-Dienste</string>
+    <string name="ai_talk">Talk</string>
+    <string name="ai_talk_shares">Deine Stimme, während du sprichst</string>
     <string name="all_stays_in_account">Alles bleibt in deinem Konto und verschwindet nur von diesem Smartphone.</string>
     <string name="appearance">Darstellung</string>
     <string name="backed_up">Gesichert</string>
@@ -100,6 +114,7 @@
     <string name="known_roadmaps">Roadmaps</string>
     <string name="known_training">Trainingsdaten</string>
     <string name="leave_broken">Nicht jetzt</string>
+    <string name="leave_off">Aus lassen</string>
     <string name="light">Hell</string>
     <string name="list_of_last">%1$s und %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -111,10 +126,12 @@
     <string name="next">Weiter</string>
     <string name="not_backed_up_yet">Noch nicht gesichert</string>
     <string name="not_signed_in">Nicht angemeldet</string>
+    <string name="nothing_opens_policy">Hier öffnet keine App diesen Link.</string>
     <string name="only_on_this_phone">Nur auf diesem Smartphone</string>
     <string name="page_of_four">Seite %1$s von 4</string>
     <string name="pick_up">Mach da weiter, wo du aufgehört hast</string>
     <string name="pick_up_words">Deine Seiten und dein Protokoll kommen zurück auf dieses Smartphone.</string>
+    <string name="privacy_policy">Datenschutzerklärung</string>
     <string name="resend_code">Code erneut senden</string>
     <string name="resend_code_in">Code erneut senden in %1$s</string>
     <string name="roadmap">Roadmap</string>
@@ -138,6 +155,10 @@
     <string name="system">System</string>
     <string name="three_ways">Drei Wege zu wachsen.</string>
     <string name="three_ways_words">Ein Skilltree, ein Tagebuch und ein Trainingsprotokoll unter einem Dach. Du kannst auch ohne Konto starten.</string>
+    <string name="turn_on">Einschalten</string>
+    <string name="turn_on_coach">Coach einschalten?</string>
+    <string name="turn_on_echoes">Echos einschalten?</string>
+    <string name="turn_on_talk">Talk einschalten?</string>
     <plurals name="unsent_at_sign_out">
         <item quantity="one">%1$s Änderung wurde von deinem Konto noch nicht bestätigt. Behalte sie auf diesem Smartphone, bis du dich wieder anmeldest, oder verwirf sie von diesem Smartphone.</item>
         <item quantity="other">%1$s Änderungen wurden von deinem Konto noch nicht bestätigt. Behalte sie auf diesem Smartphone, bis du dich wieder anmeldest, oder verwirf sie von diesem Smartphone.</item>
@@ -147,5 +168,6 @@
     <string name="we_send_a_code">Wir senden dir einen sechsstelligen Code.</string>
     <string name="where_to_start">Womit anfangen?</string>
     <string name="where_to_start_words">Deine Roadmap, dein Tagebuch und dein Training, ohne Konto.</string>
+    <string name="works_with_ai_service">Es arbeitet mit einem KI-Dienst, den wir nutzen. Alles andere funktioniert auch ohne.</string>
     <string name="you">Profil</string>
 </resources>

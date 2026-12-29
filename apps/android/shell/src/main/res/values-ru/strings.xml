@@ -8,6 +8,20 @@
     <string name="add_to_your_account">Добавить в аккаунт?</string>
     <string name="add_work">Добавить</string>
     <string name="address_unfinished">Похоже, адрес не дописан. Проверь, как он заканчивается.</string>
+    <string name="ai_choice_not_saved">Не удалось сохранить твой выбор. Попробуй ещё раз.</string>
+    <string name="ai_choice_only_here">Твой выбор для %1$s не сохранился в аккаунте. Он действует только на этом телефоне.</string>
+    <string name="ai_coach">Coach</string>
+    <string name="ai_coach_shares">Чаты, фото, карта, журнал, заметки</string>
+    <string name="ai_coach_shares_asked">Чаты и фото, а также карта, журнал или заметки, о которых они</string>
+    <string name="ai_echoes">Эхо</string>
+    <string name="ai_echoes_off_refused">Твой выбор для эха не сохранился в аккаунте. Там оно, возможно, ещё включено. Попробуй позже.</string>
+    <string name="ai_echoes_on_refused">Твой выбор для эха не сохранился в аккаунте. Там оно, возможно, ещё выключено. Попробуй позже.</string>
+    <string name="ai_echoes_shares">Страницы дневника, после сохранения</string>
+    <string name="ai_not_now">Не сейчас</string>
+    <string name="ai_off">Выключено</string>
+    <string name="ai_services">ИИ-сервисы</string>
+    <string name="ai_talk">Talk</string>
+    <string name="ai_talk_shares">Твой голос, пока ты говоришь</string>
     <string name="all_stays_in_account">Всё твоё останется в аккаунте и исчезнет только с этого телефона.</string>
     <string name="appearance">Оформление</string>
     <string name="backed_up">В резервной копии</string>
@@ -120,6 +134,7 @@
     <string name="known_roadmaps">карты</string>
     <string name="known_training">тренировки</string>
     <string name="leave_broken">Не сейчас</string>
+    <string name="leave_off">Оставить выключенным</string>
     <string name="light">Светлое</string>
     <string name="list_of_last">%1$s и %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -131,10 +146,12 @@
     <string name="next">Далее</string>
     <string name="not_backed_up_yet">Ещё не в резервной копии</string>
     <string name="not_signed_in">Вход не выполнен</string>
+    <string name="nothing_opens_policy">Здесь нет приложения, которое откроет эту ссылку.</string>
     <string name="only_on_this_phone">Только на этом телефоне</string>
     <string name="page_of_four">Страница %1$s из 4</string>
     <string name="pick_up">Продолжи с того же места</string>
     <string name="pick_up_words">Твои страницы и журнал вернутся на этот телефон.</string>
+    <string name="privacy_policy">Политика конфиденциальности</string>
     <string name="resend_code">Отправить код снова</string>
     <string name="resend_code_in">Отправить снова через %1$s</string>
     <string name="roadmap">Карта</string>
@@ -158,6 +175,10 @@
     <string name="system">Системное</string>
     <string name="three_ways">Три способа расти.</string>
     <string name="three_ways_words">Дерево навыков, дневник и журнал тренировок под одной крышей. Начать можно и без аккаунта.</string>
+    <string name="turn_on">Включить</string>
+    <string name="turn_on_coach">Включить Coach?</string>
+    <string name="turn_on_echoes">Включить эхо?</string>
+    <string name="turn_on_talk">Включить Talk?</string>
     <plurals name="unsent_at_sign_out">
         <item quantity="one">%1$s изменение ещё не подтверждено аккаунтом. Оставь его на этом телефоне до следующего входа или удали с этого телефона.</item>
         <item quantity="few">%1$s изменения ещё не подтверждены аккаунтом. Оставь их на этом телефоне до следующего входа или удали с этого телефона.</item>
@@ -169,5 +190,6 @@
     <string name="we_send_a_code">Мы отправим код из шести цифр.</string>
     <string name="where_to_start">С чего начать?</string>
     <string name="where_to_start_words">Твоя карта, дневник и тренировки — без аккаунта.</string>
+    <string name="works_with_ai_service">Работает с ИИ-сервисом, которым мы пользуемся. Всё остальное работает и без него.</string>
     <string name="you">Профиль</string>
 </resources>

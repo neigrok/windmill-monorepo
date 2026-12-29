@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
                 roadmap = { menu -> KeptRoadmap(app.roadmap, menu) },
                 way,
                 app.signIn,
+                app.aiAnswers,
             )
         }
     }

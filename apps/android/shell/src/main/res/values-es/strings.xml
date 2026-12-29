@@ -8,6 +8,20 @@
     <string name="add_to_your_account">¿Añadir a tu cuenta?</string>
     <string name="add_work">Añadir</string>
     <string name="address_unfinished">Parece que la dirección está incompleta. Revisa el final.</string>
+    <string name="ai_choice_not_saved">No se pudo guardar tu elección. Vuelve a intentarlo.</string>
+    <string name="ai_choice_only_here">Tu cuenta no pudo guardar tu elección para %1$s. Solo vale en este teléfono.</string>
+    <string name="ai_coach">Coach</string>
+    <string name="ai_coach_shares">Chats, fotos, hoja de ruta, registro, notas</string>
+    <string name="ai_coach_shares_asked">Chats y fotos, con la hoja de ruta, el registro o las notas de los que tratan</string>
+    <string name="ai_echoes">Ecos</string>
+    <string name="ai_echoes_off_refused">Tu cuenta no pudo guardar tu elección para los ecos. Puede que ahí sigan activados. Vuelve a intentarlo más tarde.</string>
+    <string name="ai_echoes_on_refused">Tu cuenta no pudo guardar tu elección para los ecos. Puede que ahí sigan desactivados. Vuelve a intentarlo más tarde.</string>
+    <string name="ai_echoes_shares">Páginas del diario, después de guardar</string>
+    <string name="ai_not_now">Ahora no</string>
+    <string name="ai_off">Desactivado</string>
+    <string name="ai_services">Servicios de IA</string>
+    <string name="ai_talk">Talk</string>
+    <string name="ai_talk_shares">Tu voz, mientras hablas</string>
     <string name="all_stays_in_account">Todo lo tuyo se queda en tu cuenta y solo se quita de este teléfono.</string>
     <string name="appearance">Apariencia</string>
     <string name="backed_up">Con copia de seguridad</string>
@@ -110,6 +124,7 @@
     <string name="known_roadmaps">hojas de ruta</string>
     <string name="known_training">entrenamientos</string>
     <string name="leave_broken">Ahora no</string>
+    <string name="leave_off">Dejar desactivado</string>
     <string name="light">Claro</string>
     <string name="list_of_last">%1$s y %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -121,10 +136,12 @@
     <string name="next">Siguiente</string>
     <string name="not_backed_up_yet">Aún sin copia de seguridad</string>
     <string name="not_signed_in">Sin sesión iniciada</string>
+    <string name="nothing_opens_policy">Ninguna app de aquí abre este enlace.</string>
     <string name="only_on_this_phone">Solo en este teléfono</string>
     <string name="page_of_four">Página %1$s de 4</string>
     <string name="pick_up">Sigue donde lo dejaste</string>
     <string name="pick_up_words">Tus páginas y tu registro vuelven a este teléfono.</string>
+    <string name="privacy_policy">Política de privacidad</string>
     <string name="resend_code">Reenviar código</string>
     <string name="resend_code_in">Reenviar código en %1$s</string>
     <string name="roadmap">Hoja de ruta</string>
@@ -148,6 +165,10 @@
     <string name="system">Sistema</string>
     <string name="three_ways">Tres formas de crecer.</string>
     <string name="three_ways_words">Un árbol de habilidades, un diario y un registro de entrenamiento bajo un mismo techo. Puedes empezar sin cuenta.</string>
+    <string name="turn_on">Activar</string>
+    <string name="turn_on_coach">¿Activar Coach?</string>
+    <string name="turn_on_echoes">¿Activar los ecos?</string>
+    <string name="turn_on_talk">¿Activar Talk?</string>
     <plurals name="unsent_at_sign_out">
         <item quantity="one">Tu cuenta aún no ha confirmado %1$s cambio. Consérvalo en este teléfono hasta que vuelvas a iniciar sesión, o descártalo de este teléfono.</item>
         <item quantity="many">Tu cuenta aún no ha confirmado %1$s de cambios. Consérvalos en este teléfono hasta que vuelvas a iniciar sesión, o descártalos de este teléfono.</item>
@@ -158,5 +179,6 @@
     <string name="we_send_a_code">Te enviaremos un código de seis dígitos.</string>
     <string name="where_to_start">¿Por dónde empezar?</string>
     <string name="where_to_start_words">Tu hoja de ruta, tu diario y tus entrenamientos, sin necesidad de cuenta.</string>
+    <string name="works_with_ai_service">Funciona con un servicio de IA que usamos. Todo lo demás funciona sin él.</string>
     <string name="you">Tú</string>
 </resources>

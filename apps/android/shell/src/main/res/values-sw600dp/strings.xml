@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_unread">Couldn\'t read the account. Your work stays on this device. Try again.</string>
+    <string name="ai_choice_only_here">Your account couldn’t save your choice for %1$s. It counts only on this device.</string>
     <string name="all_stays_in_account">Your work stays in your account and leaves this device.</string>
     <string name="discards_it">It is deleted from this device. You can’t undo this.</string>
     <string name="discards_them">They are deleted from this device. You can’t undo this.</string>

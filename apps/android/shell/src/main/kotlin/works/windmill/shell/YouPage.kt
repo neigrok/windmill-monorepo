@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import works.windmill.core.AiAnswers
 import works.windmill.design.R as Design
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.bars.BackButton
@@ -106,6 +107,9 @@ class UnfinishedSignIn(
     val onCancel: () -> Unit,
 )
 
+// The way to the services that Coach, Talk and Echoes may work with, and which of the three do.
+class AiServicesDoor(val answers: AiAnswers?, val onOpen: () -> Unit)
+
 // What is the person's and belongs to no room. A row comes with the step that gives it something to do.
 @Composable
 fun YouPage(
@@ -116,6 +120,7 @@ fun YouPage(
     owner: Owner = Owner.Phone(),
     isOffline: Boolean = false,
     unfinished: UnfinishedSignIn? = null,
+    aiServices: AiServicesDoor? = null,
 ) {
     Scaffold(topBar = { TopBar(stringResource(R.string.you), lead = { BackButton(onBack) }) }) { bars ->
         Column(
@@ -137,6 +142,14 @@ fun YouPage(
 
             Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
                 AppearanceRow(appearance, onAppearance)
+                aiServices?.let {
+                    ListRow(
+                        RowWords(stringResource(R.string.ai_services), second = it.answers.named()),
+                        voice = RowVoice.Body,
+                        place = RowPlace.Middle,
+                        acts = RowActs(it.onOpen),
+                    )
+                }
                 ListRow(
                     RowWords(stringResource(R.string.about_windmill)),
                     voice = RowVoice.Body,

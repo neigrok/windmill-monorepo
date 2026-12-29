@@ -1515,5 +1515,61 @@
         "other": "%lld изменения ещё не подтверждены аккаунтом. Оставь их на этом устройстве до следующего входа или удали с этого устройства."
       }
     }
+  },
+  {
+    "android": "Your account couldn’t save your choice for %@. It counts only on this phone.",
+    "iphone": "Your choice couldn’t be saved. Try again.",
+    "why": "The iPhone’s switch does not say that the account would not take it.",
+    "words": {
+      "bn": "%@-এর জন্য আপনার বাছাই অ্যাকাউন্টে সেভ করা যায়নি। এটি শুধু এই ফোনেই চলবে।",
+      "de": "Dein Konto konnte deine Auswahl für %@ nicht speichern. Sie gilt nur auf diesem Smartphone.",
+      "es": "Tu cuenta no pudo guardar tu elección para %@. Solo vale en este teléfono.",
+      "fr": "Ton compte n’a pas pu enregistrer ton choix pour %@. Il ne vaut que sur ce téléphone.",
+      "id": "Pilihanmu untuk %@ tidak bisa disimpan di akunmu. Pilihan ini hanya berlaku di ponsel ini.",
+      "pt-BR": "Sua conta não conseguiu salvar sua escolha para %@. Ela só vale neste celular.",
+      "ru": "Твой выбор для %@ не сохранился в аккаунте. Он действует только на этом телефоне."
+    }
+  },
+  {
+    "android": "Your account couldn’t save your choice for %@. It counts only on this device.",
+    "iphone": "Your choice couldn’t be saved. Try again.",
+    "why": "The iPhone’s switch does not say that the account would not take it.",
+    "words": {
+      "bn": "%@-এর জন্য আপনার বাছাই অ্যাকাউন্টে সেভ করা যায়নি। এটি শুধু এই ডিভাইসেই চলবে।",
+      "de": "Dein Konto konnte deine Auswahl für %@ nicht speichern. Sie gilt nur auf diesem Gerät.",
+      "es": "Tu cuenta no pudo guardar tu elección para %@. Solo vale en este dispositivo.",
+      "fr": "Ton compte n’a pas pu enregistrer ton choix pour %@. Il ne vaut que sur cet appareil.",
+      "id": "Pilihanmu untuk %@ tidak bisa disimpan di akunmu. Pilihan ini hanya berlaku di perangkat ini.",
+      "pt-BR": "Sua conta não conseguiu salvar sua escolha para %@. Ela só vale neste dispositivo.",
+      "ru": "Твой выбор для %@ не сохранился в аккаунте. Он действует только на этом устройстве."
+    }
+  },
+  {
+    "android": "Your account couldn’t save your choice for echoes. They may still be on there. Try again later.",
+    "iphone": "Your choice couldn’t be saved. Try again.",
+    "why": "The account makes echoes by its own answer, so the phone’s alone does not turn them on or off.",
+    "words": {
+      "bn": "প্রতিধ্বনির জন্য আপনার বাছাই অ্যাকাউন্টে সেভ করা যায়নি। সেখানে এটি এখনও চালু থাকতে পারে। পরে আবার চেষ্টা করুন।",
+      "de": "Dein Konto konnte deine Auswahl für die Echos nicht speichern. Dort sind sie vielleicht noch an. Versuch es später noch einmal.",
+      "es": "Tu cuenta no pudo guardar tu elección para los ecos. Puede que ahí sigan activados. Vuelve a intentarlo más tarde.",
+      "fr": "Ton compte n’a pas pu enregistrer ton choix pour les échos. Ils y sont peut-être encore activés. Réessaie plus tard.",
+      "id": "Pilihanmu untuk gema tidak bisa disimpan di akunmu. Di sana gema mungkin masih menyala. Coba lagi nanti.",
+      "pt-BR": "Sua conta não conseguiu salvar sua escolha para os ecos. Lá eles talvez ainda estejam ativados. Tente de novo mais tarde.",
+      "ru": "Твой выбор для эха не сохранился в аккаунте. Там оно, возможно, ещё включено. Попробуй позже."
+    }
+  },
+  {
+    "android": "Your account couldn’t save your choice for echoes. They may still be off there. Try again later.",
+    "iphone": "Your choice couldn’t be saved. Try again.",
+    "why": "The account makes echoes by its own answer, so the phone’s alone does not turn them on or off.",
+    "words": {
+      "bn": "প্রতিধ্বনির জন্য আপনার বাছাই অ্যাকাউন্টে সেভ করা যায়নি। সেখানে এটি এখনও বন্ধ থাকতে পারে। পরে আবার চেষ্টা করুন।",
+      "de": "Dein Konto konnte deine Auswahl für die Echos nicht speichern. Dort sind sie vielleicht noch aus. Versuch es später noch einmal.",
+      "es": "Tu cuenta no pudo guardar tu elección para los ecos. Puede que ahí sigan desactivados. Vuelve a intentarlo más tarde.",
+      "fr": "Ton compte n’a pas pu enregistrer ton choix pour les échos. Ils y sont peut-être encore désactivés. Réessaie plus tard.",
+      "id": "Pilihanmu untuk gema tidak bisa disimpan di akunmu. Di sana gema mungkin masih mati. Coba lagi nanti.",
+      "pt-BR": "Sua conta não conseguiu salvar sua escolha para os ecos. Lá eles talvez ainda estejam desativados. Tente de novo mais tarde.",
+      "ru": "Твой выбор для эха не сохранился в аккаунте. Там оно, возможно, ещё выключено. Попробуй позже."
+    }
   }
 ]

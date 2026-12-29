@@ -8,6 +8,20 @@
     <string name="add_to_your_account">Adicionar à sua conta?</string>
     <string name="add_work">Adicionar</string>
     <string name="address_unfinished">O endereço parece incompleto. Confira o final.</string>
+    <string name="ai_choice_not_saved">Não foi possível salvar sua escolha. Tente de novo.</string>
+    <string name="ai_choice_only_here">Sua conta não conseguiu salvar sua escolha para %1$s. Ela só vale neste celular.</string>
+    <string name="ai_coach">Coach</string>
+    <string name="ai_coach_shares">Conversas, fotos, roteiro, registro, notas</string>
+    <string name="ai_coach_shares_asked">Conversas e fotos, com o roteiro, o registro ou as notas de que tratam</string>
+    <string name="ai_echoes">Ecos</string>
+    <string name="ai_echoes_off_refused">Sua conta não conseguiu salvar sua escolha para os ecos. Lá eles talvez ainda estejam ativados. Tente de novo mais tarde.</string>
+    <string name="ai_echoes_on_refused">Sua conta não conseguiu salvar sua escolha para os ecos. Lá eles talvez ainda estejam desativados. Tente de novo mais tarde.</string>
+    <string name="ai_echoes_shares">Páginas do diário, depois que você salva</string>
+    <string name="ai_not_now">Agora não</string>
+    <string name="ai_off">Desativado</string>
+    <string name="ai_services">Serviços de IA</string>
+    <string name="ai_talk">Talk</string>
+    <string name="ai_talk_shares">Sua voz, enquanto você fala</string>
     <string name="all_stays_in_account">Tudo o que é seu continua na sua conta e só sai deste celular.</string>
     <string name="appearance">Aparência</string>
     <string name="backed_up">Com backup</string>
@@ -110,6 +124,7 @@
     <string name="known_roadmaps">roteiros</string>
     <string name="known_training">treinos</string>
     <string name="leave_broken">Agora não</string>
+    <string name="leave_off">Deixar desativado</string>
     <string name="light">Claro</string>
     <string name="list_of_last">%1$s e %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -121,10 +136,12 @@
     <string name="next">Próximo</string>
     <string name="not_backed_up_yet">Sem backup ainda</string>
     <string name="not_signed_in">Sem login</string>
+    <string name="nothing_opens_policy">Nenhum app aqui abre este link.</string>
     <string name="only_on_this_phone">Só neste celular</string>
     <string name="page_of_four">Página %1$s de 4</string>
     <string name="pick_up">Continue de onde parou</string>
     <string name="pick_up_words">Suas páginas e seu registro voltam para este celular.</string>
+    <string name="privacy_policy">Política de privacidade</string>
     <string name="resend_code">Reenviar código</string>
     <string name="resend_code_in">Reenviar código em %1$s</string>
     <string name="roadmap">Roteiro</string>
@@ -148,6 +165,10 @@
     <string name="system">Sistema</string>
     <string name="three_ways">Três jeitos de crescer.</string>
     <string name="three_ways_words">Uma árvore de habilidades, um diário e um registro de treinos sob o mesmo teto. Você pode começar sem conta.</string>
+    <string name="turn_on">Ativar</string>
+    <string name="turn_on_coach">Ativar o Coach?</string>
+    <string name="turn_on_echoes">Ativar os ecos?</string>
+    <string name="turn_on_talk">Ativar o Talk?</string>
     <plurals name="unsent_at_sign_out">
         <item quantity="one">%1$s alteração ainda não foi confirmada pela sua conta. Mantenha neste celular até entrar de novo, ou descarte deste celular.</item>
         <item quantity="many">%1$s de alterações ainda não foram confirmadas pela sua conta. Mantenha neste celular até entrar de novo, ou descarte deste celular.</item>
@@ -158,5 +179,6 @@
     <string name="we_send_a_code">Vamos enviar um código de seis dígitos.</string>
     <string name="where_to_start">Por onde começar?</string>
     <string name="where_to_start_words">Seu roteiro, seu diário e seus treinos, sem precisar de conta.</string>
+    <string name="works_with_ai_service">Funciona com um serviço de IA que usamos. Todo o resto funciona sem ele.</string>
     <string name="you">Você</string>
 </resources>
