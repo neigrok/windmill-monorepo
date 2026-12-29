@@ -138,8 +138,10 @@ abstract class BuildPhoneLibrary @Inject constructor(processes: ExecOperations) 
     fun build() {
         val hostTools = ndk.get().dir("toolchains/llvm/prebuilt").asFile.listFiles().orEmpty().single { it.isDirectory }
         val cargoHome = System.getenv("CARGO_HOME") ?: "${System.getProperty("user.home")}/.cargo"
+        // Functions of the same code are kept once, whichever type each was written out for (android.md, Budgets).
         val rustFlags = listOf(
             "-Clink-arg=-Wl,--build-id=sha1",
+            "-Clink-arg=-Wl,--icf=all",
             "--remap-path-prefix=$cargoHome=cargo",
             "--remap-path-prefix=${repository.get().asFile.canonicalPath}=.",
         )
