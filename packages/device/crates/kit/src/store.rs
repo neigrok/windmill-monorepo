@@ -396,6 +396,16 @@ impl ProductStore {
         Ok(Awaits::new(due.silence(), self.syncing().has_network()))
     }
 
+    // Whether something keeps here what a person made, longer than a request takes: no network, a service that takes nothing now, a session that ended or an app too old. What is merely on its way is not kept, and with nobody signed in there is no account it could go to.
+    pub fn is_held_back(&self, app_version: &str) -> Result<bool, StoreError> {
+        let due = self.read(ReadDue::new(app_version))?.into_parts().0;
+        let syncing = self.syncing();
+        let is_cut_off = !syncing.has_network() || syncing.is_failing();
+
+        // A store that asks nothing cannot say whether it owes anything.
+        Ok(due.silence().is_some() || (due.owes() && is_cut_off))
+    }
+
     // Reads an answer to one of the requests that are out. That of a pull may take a while, and no step waits for it. Nothing is read of one that nobody waits for.
     pub fn receive(
         &self,

@@ -4,9 +4,10 @@ use std::sync::Arc;
 use product_gym::body::WeighIn;
 use product_gym::ids::{MovementId, RoutineId};
 use product_gym::movement::Movement;
+use product_gym::reads::last_time::LastSet;
 use product_gym::reads::program::LastTrainings;
 use product_gym::time::EpochMillis;
-use product_gym::workout::NotedWorkout;
+use product_gym::workout::{LoggedWorkout, NotedWorkout};
 
 use crate::catalogue::Catalogue;
 use crate::errors::Unreadable;
@@ -26,6 +27,7 @@ pub struct Logbook {
 impl Logbook {
     const FOREMOST_COUNT: usize = 6;
     const RECENT_WORKOUT_COUNT: usize = 50;
+    const TRAINING_COUNT: usize = 20;
     // The movements most programs begin with, for one that has no log to tell by.
     const OPENERS: [&'static str; 6] = [
         "back-squat",
@@ -91,6 +93,30 @@ impl Logbook {
             .collect();
 
         LastTrainings::new(&trainings)
+    }
+
+    // The last set of each movement that was ever lifted. None until all of the log is here, for each workout that comes in could hold a later one.
+    pub fn last_sets(&self) -> Vec<LastSet> {
+        if !self.is_whole {
+            return Vec::new();
+        }
+
+        let workouts: Vec<LoggedWorkout> = self.workouts.iter().map(NotedWorkout::logged).collect();
+        LastSet::all(&workouts)
+    }
+
+    // The latest workouts of a routine that are finished, the newest first, by the link its last training is told by. None until all of the log is here.
+    pub fn trainings(&self, routine: &RoutineId) -> Vec<&NotedWorkout> {
+        if !self.is_whole {
+            return Vec::new();
+        }
+
+        let finished = self.workouts.iter().filter(|noted| !noted.workout().is_open());
+        let own = finished.filter(|noted| noted.workout().history_routine() == Some(routine));
+        let mut newest_first: Vec<&NotedWorkout> = own.collect();
+        newest_first.sort_by(|left, right| right.workout().compare_start(left.workout()));
+        newest_first.truncate(Logbook::TRAINING_COUNT);
+        newest_first
     }
 
     // The movements a person most likely looks for: those trained in the most of the latest workouts, then the openers.
@@ -161,6 +187,77 @@ mod tests {
             logbook.last_trainings(),
             LastTrainings::new(&[(&routine("routine1"), imported_at)])
         );
+    }
+
+    #[test]
+    fn a_movement_s_last_set_is_the_end_of_its_newest_workout_and_untold_until_the_log_is_whole() {
+        let ramp = [
+            ("back-squat", 60.0, 5),
+            ("dip", 0.0, 8),
+            ("back-squat", 100.0, 3),
+        ];
+        let log = SampleLog::new().with_workout("2027-01-05T18:00:00Z", 60, &ramp).with_workout(
+            "2027-01-01T18:00:00Z",
+            60,
+            &[("back-squat", 120.0, 1)],
+        );
+
+        let last_sets = log.logbook("2027-01-15T18:00:00Z").last_sets();
+        let told: Vec<_> = last_sets
+            .iter()
+            .map(|last| {
+                (
+                    last.movement().as_str(),
+                    last.load().kg(),
+                    last.reps().count(),
+                    last.at(),
+                )
+            })
+            .collect();
+        let began_at = SampleLog::at("2027-01-05T18:00:00Z");
+        assert_eq!(
+            told,
+            [
+                ("back-squat", 100.0, 3, began_at),
+                ("dip", 0.0, 8, began_at)
+            ]
+        );
+
+        let cut_short = log.cut_short().logbook("2027-01-15T18:00:00Z");
+        assert_eq!(cut_short.last_sets(), []);
+    }
+
+    #[test]
+    fn a_routine_s_history_is_its_latest_finished_workouts_and_untold_until_the_log_is_whole() {
+        let big_day = RoutineId::new("big-day").unwrap();
+        let small_day = RoutineId::new("small-day").unwrap();
+        let began = |id: &str, at: u64, routine: &RoutineId| {
+            Workout::new(WorkoutId::new(id).unwrap(), EpochMillis::new(at))
+                .with_routine(None, Some(routine.clone()))
+        };
+        let finish = || Finish::new(EpochMillis::new(90_000), None);
+        let finished = (1..=21).map(|at| {
+            began(&format!("workout{at:02}"), at * 1_000, &big_day).with_finish(finish())
+        });
+        let others = [
+            began("workout50", 50_000, &small_day).with_finish(finish()),
+            began("workout60", 60_000, &big_day),
+        ];
+        let workouts = finished.chain(others).map(|workout| NotedWorkout::new(workout, vec![]));
+        let workouts: Arc<[NotedWorkout]> = workouts.collect();
+        let logbook = |is_whole: bool| {
+            let now = EpochMillis::new(100_000);
+            Logbook::new(workouts.clone(), WeighIns::new(vec![]), now, is_whole)
+        };
+        let told = |logbook: &Logbook| -> Vec<String> {
+            let trainings = logbook.trainings(&big_day).into_iter();
+            trainings.map(|noted| noted.id().as_str().to_owned()).collect()
+        };
+
+        let newest_twenty: Vec<String> =
+            (2..=21).rev().map(|at| format!("workout{at:02}")).collect();
+        assert_eq!(told(&logbook(true)), newest_twenty);
+        assert_eq!(told(&logbook(false)), [""; 0]);
     }
 
     #[test]

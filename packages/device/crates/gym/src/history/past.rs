@@ -11,6 +11,7 @@ use crate::catalogue::Catalogue;
 use crate::history::chart::ChartWindow;
 use crate::history::logbook::Logbook;
 use crate::history::moments::Moments;
+use crate::history::unsent::UnsentWorkouts;
 
 // A workout that is over, on the day it began where the person is.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,6 +19,7 @@ pub struct PastWorkout {
     noted: NotedWorkout,
     span: Span,
     day: LocalDay,
+    is_unsent: bool,
 }
 
 impl PastWorkout {
@@ -35,6 +37,11 @@ impl PastWorkout {
 
     pub fn day(&self) -> LocalDay {
         self.day
+    }
+
+    // Whether something keeps it, or a set of it, from the person's account.
+    pub fn is_unsent(&self) -> bool {
+        self.is_unsent
     }
 }
 
@@ -98,6 +105,7 @@ impl History {
                 noted: noted.clone(),
                 span,
                 day: zone.day(History::instant(span.started_at()))?,
+                is_unsent: false,
             });
         }
         workouts.sort_by(|left, right| right.noted.workout().compare_start(left.noted.workout()));
@@ -134,6 +142,19 @@ impl History {
             today,
             is_whole: logbook.is_whole(),
         })
+    }
+
+    // With those told that this phone alone holds.
+    pub fn with_unsent(self, unsent: &UnsentWorkouts) -> History {
+        let workouts = self.workouts.into_iter().map(|past| PastWorkout {
+            is_unsent: unsent.holds(past.id()),
+            ..past
+        });
+
+        History {
+            workouts: workouts.collect(),
+            ..self
+        }
     }
 
     // An instant of a workout, as the phone's calendar takes it.
