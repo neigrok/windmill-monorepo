@@ -504,6 +504,26 @@ fn signed_out_a_record_is_answered_the_gestures_whose_own_deltas_write_it_oldest
     );
 }
 
+// An older app keeps what a newer one queued under a type it does not know: no view draws that, so nothing is said to be pending under it.
+#[test]
+fn what_is_queued_under_a_type_the_registry_does_not_declare_is_not_pending() {
+    let replica = Replica::new(load_probe_registry().unwrap());
+    let ready = r#""state":"ready","lineage":"anon""#;
+    let ghost =
+        r#"{"t":"ghost","id":"ghost001","f":{"title":["Old ghost","5000:0:r_aaaaaaaaaaaa"]}}"#;
+    let deltas = format!(r#","d":[{},{ghost}]"#, card("card0001", "Big task"));
+    let device = device(
+        None,
+        &[entry("g_save/0", "self/probe", 1, ready, &deltas, "")],
+    );
+
+    let mut host = MemoryHost::new(&replica);
+    host.request(&StepCall::seed_device(&device)).unwrap();
+    let own = ScopeRef::new("self/probe").unwrap();
+    let pending = host.query(&StepCall::pending_records(&own)).unwrap();
+    assert_eq!(pending.into_string(), r#"[["card","card0001"]]"#);
+}
+
 // Once an account holds the replica nothing of its queue was never sent for good: it goes to the server, so a save replaces nothing, and is told so after the replicas alone, whatever the queue holds. A command says whether the server took it, and none may be superseded.
 #[test]
 fn signed_in_no_write_is_unsent_which_one_round_tells_and_a_command_says_whether_the_server_took_it()
