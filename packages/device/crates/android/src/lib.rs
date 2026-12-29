@@ -2,6 +2,7 @@ pub mod account;
 pub mod ai_answers;
 pub mod ai_call;
 pub mod ai_passes;
+pub mod coach_turn;
 pub mod device;
 pub mod events;
 pub mod graph;
@@ -14,6 +15,8 @@ pub mod not_taken;
 pub mod notes;
 #[cfg(feature = "probe")]
 pub mod probe;
+#[cfg(feature = "probe")]
+pub mod probe_coach;
 pub mod roadmap;
 pub mod roadmap_details;
 mod roadmap_openable;

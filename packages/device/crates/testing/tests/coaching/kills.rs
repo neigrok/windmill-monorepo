@@ -1,47 +1,47 @@
-use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::{env, process};
 
 use device_ai::ids::CallId;
+use device_ai::passes::{PassDesk, PassNumber, PassSeat};
 use device_ai::refusals::CallRefusal;
-use device_ai::service::{AnswerEnd, Ask, Said, ServiceEvent, ServiceHeard, Stop};
-use device_ai::words::{WordedJson, Words};
+use device_ai::wire::request::Method;
+use device_app::coach_turn::{CoachAsk, CoachTurn, TurnNext};
+use device_app::service_line::SentCall;
 use device_coach::end::TurnOver;
 use device_coach::profile::Profile;
-use device_coach::told::SeatKind;
-use device_coach::turn::{Heard, Next, Turn};
 use sync_core::json::Json;
 
 use crate::kept::{Held, KeptProduct};
 use crate::phone::Phone;
+use crate::wire::{self, PlayedClock, Reply};
 
 // One process of the app, from its start to its end or to the so-many-th moment at which it is killed.
 pub struct Life {
     folder: PathBuf,
     killed_at: Option<usize>,
-    moments: Cell<usize>,
+    moments: AtomicUsize,
 }
 
 impl Life {
-    fn new(folder: &Path, killed_at: Option<usize>) -> Life {
-        Life {
+    pub fn new(folder: &Path, killed_at: Option<usize>) -> Arc<Life> {
+        Arc::new(Life {
             folder: folder.to_owned(),
             killed_at,
-            moments: Cell::new(0),
-        }
+            moments: AtomicUsize::new(0),
+        })
     }
 
     pub fn passes(&self, moment: &str) {
-        if self.killed_at == Some(self.moments.get()) {
+        if self.killed_at == Some(self.moments.fetch_add(1, Ordering::SeqCst)) {
             println!("killed as {moment}");
             process::abort();
         }
-        self.moments.set(self.moments.get() + 1);
     }
 
     // What the world outside the app saw, which outlives it.
@@ -51,7 +51,7 @@ impl Life {
         writeln!(ledger, "{line}").unwrap();
     }
 
-    fn ledger(&self) -> Vec<String> {
+    pub fn ledger(&self) -> Vec<String> {
         let ledger = fs::read_to_string(self.folder.join("ledger")).unwrap_or_default();
         ledger.lines().map(str::to_owned).collect()
     }
@@ -59,7 +59,7 @@ impl Life {
 
 // What the service does with each call, by its first letter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Script {
+pub enum Script {
     // Two abilities in the first round, and the answer in the second.
     TwoRounds,
     // The answer breaks after its first words, and is there when it is asked for again.
@@ -78,65 +78,74 @@ impl Script {
         Script::Refused,
     ];
 
-    fn answer(self, call: &str) -> Vec<Said> {
-        let text = |text: &str| Said::Text(Words::new(text.to_owned()));
-        let ended = |stop: Stop, message: &str| {
-            let message = Json::parse(message.as_bytes()).unwrap();
-            Said::Ended(AnswerEnd::new(stop, WordedJson::new(message)))
+    fn answer(self, call: &str, is_first: bool) -> Vec<Vec<u8>> {
+        let json = |data: String| Json::parse(data.as_bytes()).unwrap();
+        let started = json(format!(
+            r#"{{"callId":"{call}","served":"small","maxTokens":100}}"#
+        ));
+        let text = |text: &str| json(format!(r#"{{"delta":"{text}"}}"#));
+        let ended = |stop: &str, parts: &str| {
+            json(format!(
+                r#"{{"stop":"{stop}","message":{{"role":"assistant","parts":[{parts}],"carry":"opaque"}},"charged":"0","allowance":null}}"#
+            ))
         };
-        let calls = r#"{"role":"assistant","parts":[{"toolCall":{"id":"first","name":"write","input":{}}},{"toolCall":{"id":"second","name":"write","input":{}}}]}"#;
+        let calls = r#"{"toolCall":{"id":"first","name":"write","input":{}}},{"toolCall":{"id":"second","name":"write","input":{}}}"#;
 
-        if self == Script::TwoRounds && call.starts_with('A') {
-            let calls = ended(Stop::ToolCalls, calls);
-            return vec![Said::Started, text("One "), calls];
-        }
-        let end = ended(Stop::Completed, r#"{"role":"assistant","parts":[]}"#);
-        vec![Said::Started, text("Two "), text("three"), end]
+        let events = if self == Script::TwoRounds && is_first {
+            vec![
+                ("started", started),
+                ("text", text("One ")),
+                ("ended", ended("tool_calls", calls)),
+            ]
+        } else {
+            vec![
+                ("started", started),
+                ("text", text("Two ")),
+                ("text", text("three")),
+                ("ended", ended("completed", r#"{"text":"Two three"}"#)),
+            ]
+        };
+        let numbered = events.into_iter().zip(1..);
+        numbered.map(|((name, data), id)| Reply::event(id, name, &data)).collect()
     }
 
-    // What is heard of one ask, event by event. A call is taken on once, by its id, and answered from that again and again.
-    fn heard(self, life: &Life, ask: Ask<'_>) -> Vec<ServiceHeard> {
-        let (call, after, sends_words) = match ask {
-            Ask::Pass { .. } => return vec![ServiceHeard::PassReady],
-            Ask::Picture(_) => unreachable!("the question has no picture"),
-            Ask::Words(leaving) => (leaving.call(), None, true),
-            Ask::Answer { call, after } => (call, after, false),
+    // What is answered to one request. A call is taken on once, by its id, and answered from that again and again.
+    pub fn reply(self, life: &Life, sent: &SentCall) -> Reply {
+        let mut path = sent.path().split('/').skip(3);
+        let call = path.next().unwrap();
+        let after = path.next().unwrap().split_once("?after=");
+        let after: usize = after.map_or(0, |(_, after)| after.parse().unwrap());
+        let (method, sends_words) = match sent.method() {
+            Method::Put => ("PUT", true),
+            Method::Get => ("GET", false),
         };
-        let taken = format!("taken {}", call.as_str());
+        let taken = format!("taken {call}");
         let is_taken = life.ledger().contains(&taken);
-        life.wrote(&format!(
-            "{} {}",
-            if sends_words { "PUT" } else { "GET" },
-            call.as_str()
-        ));
+        life.wrote(&format!("{method} {call}"));
 
         if self == Script::Refused && sends_words {
-            return vec![ServiceHeard::Refused(CallRefusal::SubjectExhausted)];
+            return Reply::Refused(CallRefusal::SubjectExhausted);
         }
         if !is_taken && !sends_words {
-            return vec![ServiceHeard::Refused(CallRefusal::CallUnknown)];
+            return Reply::Refused(CallRefusal::CallUnknown);
         }
         if !is_taken {
             life.wrote(&taken);
         }
         if self == Script::LostAtFirst && !is_taken {
-            return vec![ServiceHeard::Lost];
+            return Reply::Nothing;
         }
 
-        let events = self.answer(call.as_str()).into_iter().zip(1..);
-        let events = events
-            .filter(|(_, id)| after.is_none_or(|after| *id > after))
-            .map(|(said, id)| ServiceHeard::Event(ServiceEvent::new(id, said)));
-        let mut events: Vec<ServiceHeard> = events.collect();
+        let is_first = life.ledger().iter().find(|line| line.starts_with("taken ")) == Some(&taken);
+        let mut events = self.answer(call, is_first).split_off(after);
         if self == Script::Breaks && sends_words {
             events.truncate(2);
-            events.push(ServiceHeard::Lost);
         }
-        events
+        Reply::Events(events)
     }
 }
 
-fn profile() -> Arc<Profile> {
+pub fn profile() -> Arc<Profile> {
     let profile = r#"{
         "name": "test.coach", "version": 1, "label": "test", "system": ["Be useful."], "model": "small", "effort": "low",
         "output": { "maxTokens": 100, "minTokens": null },
@@ -149,52 +158,66 @@ fn profile() -> Arc<Profile> {
 }
 
 // A start of the app: a turn its last process left is taken up, and else the question that waits is sent.
-fn start_app(script: Script, life: &Life) -> Option<TurnOver> {
-    let mut product = KeptProduct::new(&life.folder, life);
-    let calls = ["A", "B", "C"].map(|letter| CallId::new(&letter.repeat(22)).unwrap());
-    let ports = Phone::new(true).ports(calls.to_vec());
-    let held = product.held();
-    let mut now = 0;
-    let mut turn = match Found::new(&held) {
-        Found::RunningTurn => Turn::recovered(profile(), SeatKind::Anon, ports, now),
-        Found::Question => Turn::new(profile(), SeatKind::Anon, ports, now),
+fn start_app(script: Script, life: &Arc<Life>) -> Option<TurnOver> {
+    let product = KeptProduct::new(&life.folder, life);
+    let begin = match Found::new(&product.held()) {
+        Found::RunningTurn => CoachTurn::taking_up,
+        Found::Question => CoachTurn::new,
         Found::Nothing => return None,
     };
+    let calls = ["A", "B", "C"].map(|letter| CallId::new(&letter.repeat(22)).unwrap());
+    let clock = PlayedClock::new(1_000);
+    let passes = Arc::new(Mutex::new(PassDesk::new()));
+    let ask = CoachAsk::new(Box::new(product), profile(), PassSeat::Installation);
+    let turn = begin(
+        ask,
+        Phone::new(true).ports(calls.to_vec()),
+        passes,
+        Box::new(clock.clone()),
+    );
 
-    let mut stream: Option<(u64, std::vec::IntoIter<ServiceHeard>)> = None;
     loop {
         life.passes("the turn is asked what to do");
-        let heard = match turn.next(now) {
-            Next::Over(over) => return Some(over.clone()),
-            Next::Elsewhere => unreachable!("every ability runs here"),
-            Next::Step(_) => {
-                turn.step(&mut product, now);
-                continue;
+        let (next, left) = turn.next();
+        match next {
+            TurnNext::Over(over) => return Some(over),
+            TurnNext::Steps => {
+                turn.step();
             }
-            Next::Wait { until } => {
-                now = until;
-                Heard::Clock
+            TurnNext::Waits => {
+                clock.goes_on(left);
+                turn.wake();
             }
-            Next::Ask { number, ask, .. } => {
-                let mut events = match stream.take().filter(|(of, _)| *of == number) {
-                    Some((_, events)) => events,
-                    None => script.heard(life, ask).into_iter(),
-                };
-                life.passes("the service has answered");
-                let heard = events.next().unwrap();
-                stream = Some((number, events));
-                Heard::Service { number, heard }
+            TurnNext::NeedsPass { .. } => {
+                life.passes("a pass is found");
+                turn.hear_pass(Ok(PassNumber::new(1)));
             }
-        };
-        turn.hear(heard, now);
+            TurnNext::Sends(sent) => {
+                let reply = script.reply(life, &sent);
+                life.passes("the service has taken the request");
+                hear_reply(&turn, reply, || life.passes("a part of the answer came"));
+            }
+        }
     }
 }
 
-struct Folder(PathBuf);
+// Reads a reply to the end of what is listened to.
+pub fn hear_reply(turn: &CoachTurn, reply: Reply, mut each: impl FnMut()) {
+    for bytes in reply.begin(turn) {
+        let (is_over, _) = wire::hear(turn, &bytes);
+        each();
+        if is_over {
+            return;
+        }
+    }
+    turn.end_answer();
+}
+
+pub struct Folder(pub PathBuf);
 
 impl Folder {
-    fn new(name: &str) -> Folder {
-        let folder = env::temp_dir().join(format!("device_coach_{name}_{}", process::id()));
+    pub fn new(name: &str) -> Folder {
+        let folder = env::temp_dir().join(format!("coaching_{name}_{}", process::id()));
         fs::create_dir_all(&folder).unwrap();
         Folder(folder)
     }
@@ -215,9 +238,9 @@ impl Folder {
                 "--ignored",
                 "--nocapture",
             ])
-            .env("DEVICE_COACH_FOLDER", &self.0)
-            .env("DEVICE_COACH_SCRIPT", format!("{script:?}"))
-            .env("DEVICE_COACH_KILLED_AT", moment.to_string())
+            .env("COACHING_FOLDER", &self.0)
+            .env("COACHING_SCRIPT", format!("{script:?}"))
+            .env("COACHING_KILLED_AT", moment.to_string())
             .output()
             .unwrap();
         let said = String::from_utf8_lossy(&started.stdout).into_owned();
@@ -298,8 +321,13 @@ impl Restart {
         }
 
         if self.found == Found::RunningTurn {
-            let is_a_read = |line: &String| line.starts_with("GET ");
-            assert!(self.asked.iter().all(is_a_read), "{at}: {:?}", self.asked);
+            let (swept, asked): (Vec<&String>, Vec<&String>) =
+                self.asked.iter().partition(|line| *line == "sweep");
+            assert_eq!(swept.len(), 1, "{at}");
+            assert!(
+                asked.iter().all(|line| line.starts_with("GET ")),
+                "{at}: {asked:?}"
+            );
             assert!(
                 !matches!(self.over, Some(TurnOver::Withdrawn { .. })),
                 "{at}"
@@ -312,11 +340,11 @@ impl Restart {
 #[ignore = "it is killed: the tests below run it, in a process of its own"]
 fn a_life_that_is_killed() {
     let said = |name: &str| env::var(name).unwrap();
-    let named = |script: &Script| format!("{script:?}") == said("DEVICE_COACH_SCRIPT");
+    let named = |script: &Script| format!("{script:?}") == said("COACHING_SCRIPT");
     let script = Script::ALL.into_iter().find(named).unwrap();
-    let killed_at = said("DEVICE_COACH_KILLED_AT").parse().unwrap();
+    let killed_at = said("COACHING_KILLED_AT").parse().unwrap();
 
-    let life = Life::new(Path::new(&said("DEVICE_COACH_FOLDER")), Some(killed_at));
+    let life = Life::new(Path::new(&said("COACHING_FOLDER")), Some(killed_at));
     start_app(script, &life);
 }
 
@@ -370,14 +398,14 @@ fn a_turn_is_taken_up_again_where_the_process_that_took_it_up_died() {
         assert_eq!(restart.held.effects.len(), 2);
         moments += 1;
     }
-    assert_eq!(moments, 18);
+    assert_eq!(moments, 15);
 }
 
 #[test]
 fn a_turn_of_two_rounds_is_taken_up_wherever_its_process_died() {
     let (moments, ends) = ends_after_each_kill(Script::TwoRounds);
 
-    assert_eq!(moments, 43);
+    assert_eq!(moments, 37);
     assert_eq!(
         ends,
         [
@@ -394,7 +422,7 @@ fn a_turn_of_two_rounds_is_taken_up_wherever_its_process_died() {
 fn a_turn_whose_answer_broke_is_taken_up_wherever_its_process_died() {
     let (moments, ends) = ends_after_each_kill(Script::Breaks);
 
-    assert_eq!(moments, 26);
+    assert_eq!(moments, 22);
     assert_eq!(
         ends,
         [
@@ -410,7 +438,7 @@ fn a_turn_whose_answer_broke_is_taken_up_wherever_its_process_died() {
 fn a_turn_whose_words_are_sent_again_is_taken_up_wherever_its_process_died() {
     let (moments, ends) = ends_after_each_kill(Script::LostAtFirst);
 
-    assert_eq!(moments, 26);
+    assert_eq!(moments, 22);
     assert_eq!(
         ends,
         [
@@ -426,7 +454,7 @@ fn a_turn_whose_words_are_sent_again_is_taken_up_wherever_its_process_died() {
 fn a_question_that_was_refused_is_never_lost_on_its_way_back() {
     let (moments, ends) = ends_after_each_kill(Script::Refused);
 
-    assert_eq!(moments, 11);
+    assert_eq!(moments, 12);
     assert_eq!(
         ends,
         [

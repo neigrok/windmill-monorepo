@@ -19,6 +19,7 @@ use device_roadmap::roadmaps::Roadmaps;
 use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
 
+use crate::coach_turn::{CoachDesk, PhoneConnection};
 use crate::door::Door;
 use crate::entry::Entry;
 use crate::report::{CallName, Cause, Report};
@@ -65,6 +66,9 @@ pub struct Device {
     pub(crate) ai: Mutex<AiExchange>,
     // No store is asked while it is locked.
     pub(crate) passes: Arc<Mutex<PassDesk>>,
+    // Locked after the account, and before any store.
+    pub(crate) coach: Mutex<CoachDesk>,
+    pub(crate) connection: Arc<PhoneConnection>,
     pub(crate) clock: PhoneClock,
     pub(crate) entry: Entry,
     // Whether Coach's room in the gym was read in this process.
@@ -95,6 +99,8 @@ impl Device {
             events: Mutex::new(EventPost::new()),
             ai: Mutex::new(AiExchange::new()),
             passes: Arc::new(Mutex::new(PassDesk::new())),
+            coach: Mutex::new(CoachDesk::default()),
+            connection: Arc::new(PhoneConnection::new()),
             clock: PhoneClock::new(&start.boot),
             entry,
             has_gym_coach_begun: AtomicBool::new(false),
@@ -158,6 +164,8 @@ impl Device {
 
     // What came from outside to the store of a lane, and the step it makes of it.
     pub fn hear(&self, lane: Lane, heard: Heard) -> Turn {
+        self.connection.hear(&heard);
+
         self.sync(lane, Some(heard))
     }
 
