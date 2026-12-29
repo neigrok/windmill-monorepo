@@ -9,6 +9,7 @@ import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.Whose
+import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.events.EventKeeper
 import works.windmill.app.outside.NoticeKeeper
 import works.windmill.app.outside.Outside
@@ -47,7 +48,8 @@ class WindmillApplication : Application() {
         environment = if (BuildConfig.BUILD_TYPE == "release") "production" else "development",
     )
     val events = EventKeeper(phone, network, vault, build, scope)
-    val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, scope)
+    val aiAnswers = AiAnswersKeeper(phone, phoneFile, network, vault, events::tell, scope)
+    val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, aiAnswers::readAgain, scope)
     val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
     val signIn = SignInKeeper(
         AccountDoors(network, events::tell),
@@ -60,7 +62,7 @@ class WindmillApplication : Application() {
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
-    private val life = AppLife(driver, account, signIn, events, scope)
+    private val life = AppLife(driver, account, signIn, aiAnswers, events, scope)
 
     override fun onCreate() {
         super.onCreate()

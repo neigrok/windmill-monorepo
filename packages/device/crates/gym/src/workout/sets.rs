@@ -1,6 +1,6 @@
 use device_kit::draft::{Draft, RecordWrite};
 use product_gym::errors::RecordRef;
-use product_gym::ids::{MovementId, SetId, WorkoutId};
+use product_gym::ids::{SetId, WorkoutId};
 use product_gym::rules::sets::SetNumbers;
 use product_gym::values::{HeldLoad, Reps};
 use product_gym::workout::{LoggedSet, LoggedWorkout, NotedSet};
@@ -44,17 +44,21 @@ impl<'l> SetBook<'l> {
 
         let held: Vec<&LoggedSet> = self.log.sets(set.workout()).collect();
         SetNumbers::new(&held).number(set).map_err(|_| Refused::SetNumberSpent)?;
-        self.refuse_load(set.movement(), set.load())?;
+        self.catalogue.refuse_load(set.movement(), set.load())?;
 
-        let id = RecordId::named(set.id().as_str());
-        let created = RecordWrite::create(GymScope::SET, id)
+        Ok(Draft::new().with(SetBook::created(noted)))
+    }
+
+    pub fn created(noted: &NotedSet) -> RecordWrite {
+        let set = noted.set();
+
+        RecordWrite::create(GymScope::SET, RecordId::named(set.id().as_str()))
             .with_value("sessionId", Json::String(set.workout().as_str().into()))
             .with_value("exerciseId", Json::String(set.movement().as_str().into()))
             .with_value("weightKg", Kilograms::written(set.load().kg()))
             .with_value("reps", SetBook::written_reps(set.reps()))
             .with_value("note", Json::String(noted.note().into()))
-            .with_value("completedAt", Instant::written(set.completed_at()));
-        Ok(Draft::new().with(created))
+            .with_value("completedAt", Instant::written(set.completed_at()))
     }
 
     // None where the set stands so already. A load that is left alone is not judged again.
@@ -72,7 +76,7 @@ impl<'l> SetBook<'l> {
 
         let is_reloaded = fixed.load() != held.set().load();
         if is_reloaded {
-            self.refuse_load(fixed.movement(), fixed.load())?;
+            self.catalogue.refuse_load(fixed.movement(), fixed.load())?;
         }
 
         let mut update = RecordWrite::update(GymScope::SET, RecordId::named(fix.id.as_str()));
@@ -98,21 +102,7 @@ impl<'l> SetBook<'l> {
 
     // Whether its load may be logged for its movement.
     pub fn takes_load(&self, set: &RackSet) -> bool {
-        self.refuse_load(set.movement(), set.load()).is_ok()
-    }
-
-    fn refuse_load(&self, movement: &MovementId, load: HeldLoad) -> Result<(), Refused> {
-        let load = load.in_cents();
-        if load.is_past_bound() {
-            return Err(Refused::SetLoadBound);
-        }
-
-        let movement = self.catalogue.find(movement);
-        let takes_assistance = movement.is_none_or(|movement| movement.takes_assistance());
-        match load.kg() < 0.0 && !takes_assistance {
-            true => Err(Refused::SetLoadFloor),
-            false => Ok(()),
-        }
+        self.catalogue.refuse_load(set.movement(), set.load()).is_ok()
     }
 
     fn written_reps(reps: Reps) -> Json {
@@ -136,6 +126,25 @@ impl SetValues {
             note: note.to_owned(),
         })
     }
+
+    pub fn load(&self) -> HeldLoad {
+        self.load
+    }
+
+    pub fn reps(&self) -> Reps {
+        self.reps
+    }
+
+    pub fn note(&self) -> &str {
+        &self.note
+    }
+
+    pub fn refuse_note(&self) -> Result<(), Refused> {
+        match NotedSet::NOTE_BYTES.contains(&self.note.len()) {
+            true => Ok(()),
+            false => Err(Refused::SetNote),
+        }
+    }
 }
 
 impl From<&NotedSet> for SetValues {
@@ -158,9 +167,7 @@ pub struct SetFix {
 
 impl SetFix {
     pub fn new(id: SetId, opened: SetValues, left: SetValues) -> Result<SetFix, Refused> {
-        if !NotedSet::NOTE_BYTES.contains(&left.note.len()) {
-            return Err(Refused::SetNote);
-        }
+        left.refuse_note()?;
 
         Ok(SetFix { id, opened, left })
     }

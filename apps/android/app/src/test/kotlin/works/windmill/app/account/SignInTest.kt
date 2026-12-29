@@ -122,7 +122,7 @@ class SignInTest {
         val told = mutableListOf<AppEvent>()
         val phone = phoneDevice(folder.root) { }
         private val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
-        val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, scope)
+        val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, { }, scope)
         val training = NoTraining()
         val update = UpdateKeeper(phone, training, told::add, scope)
         val signIn = SignInKeeper(AccountDoors(server, told::add), account, update, told::add, scope)
