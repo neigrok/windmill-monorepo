@@ -290,6 +290,26 @@ class WritingTest {
     }
 
     @Test
+    fun `a page that is too long with refused words says that it is full until it was made shorter`() = runTest {
+        val writing = writing("Big task")
+        val both = "Big task and small task"
+        writing.arrived(DayPage(tonight, both))
+        assertEquals(Writing.Trouble.PageFull, writing.trouble)
+        assertEquals(Writing.Trouble.PageFull, writing(both).trouble)
+
+        writing.typed("Big task and small", composing = false)
+        writing.typed(both, composing = false)
+        assertEquals(Writing.Trouble.PageFull, writing.trouble)
+
+        writing.typed("Big task, small task", composing = false)
+        writing.save()
+        runCurrent()
+        assertEquals(listOf("4: $both -> Big task, small task"), pages.texts)
+        answer(Saved.Made("Big task, small task"))
+        assertNull(writing.trouble)
+    }
+
+    @Test
     fun `half an emoji is mended in what is sent and stays as it is in the field`() = runTest {
         val writing = writing()
         val half = "ok \uD83D"

@@ -292,11 +292,12 @@ impl CommitAct {
                 }
             };
 
-            // A segment that queued nothing, ended nothing and wrote no device row leaves the clock to the next, and has no stamp.
+            // A segment that queued nothing, ended nothing, wrote no device row and let go of no notice leaves the clock to the next, and has no stamp.
             let has_written = !local_ids.is_empty()
                 || !retired.is_empty()
                 || !superseded.is_empty()
-                || !gesture.device_rows().is_empty();
+                || !gesture.device_rows().is_empty()
+                || !gesture.let_go().is_empty();
             if has_written {
                 staged.slice = Some(slice.after(&segment_batch.writes()));
                 staged.batch.append(segment_batch);

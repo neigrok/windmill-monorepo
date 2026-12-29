@@ -46,7 +46,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   woken after the longest wait between two tries, so no lane ever stops for good. An answer nobody can read is reported by
   nobody: a hotel's sign-in page is one.
 - **The journal's calls** (`journal.rs`): the room, a page saved, a page deleted.
-- **The gym's calls** (`gym.rs`): the picture of the gym at one moment, a routine saved, put in order or deleted, a movement saved by itself, and the
+- **The gym's calls** (`gym.rs`): the picture of the gym at one moment, a routine saved or deleted, a movement saved by itself, and the
   ids an editor needs. A `TypedRoutine` says whether it is new, so an editor left open over a routine that is gone since
   does not make it again.
 - **The workout's calls** (`workout.rs`): a start, the acts on a workout, and the receipt of one that is over. Each act names
@@ -161,6 +161,15 @@ earlier acts it takes the place of, with the fields it is guarded by, what it en
 and whether it is held. A draft may be `calling` a command of the server's instead, `predicting` each write the phone
 expects of it. It becomes the replica's gesture by the registry, so a field no registry declares
 fails the turn. A draft of changes alone can wait in a row of the phone's, for an act that writes in more than one go.
+
+**What the service refused stands in no record any more.** `Refusals` (`refusals.rs`) are what a product's account did not
+take and nobody has let go of, read in the turn of whoever asks, so a room shows them beside what it draws. A `Refusal`
+has a scope, the service's own code, and every record the change wrote with all that hung on it; what a person is told of
+it is each product's. One that came back after it was let go of tells only what is new in it, since a room that carried
+the rest on would say it twice. It is let go of in the write that carries it on (`Draft::letting_go`), so no instant holds
+it twice or not at all, or by itself (`ProductStore::let_go`), where a person gives it up. A room hands it out with the
+reading it was told by (`Refusal::as_read`), and both take that and never an id, so what came to it since is told on. A
+draft that is held, or waits in a row, cannot let go.
 
 `Held` (`acts.rs`) is what a store showed, with whose it is. An act on it ends as `Acted`, whose `Outcome` is the same four
 for every product: done, refused by a rule of the product's, not taken by the phone's own replica, or over a record that
@@ -277,6 +286,11 @@ of those it is given.
   there is no server to join two edits, so the phone joins them and writes the day whole in the place of its earlier
   saves. Both answer the contract's `page-actions.json`.
 - **PageAct** (`acts.rs`): a page saved or deleted, and its `JournalOutcome`.
+- **RefusedSave** (`refused.rs`): a save that the account did not take, for one with another device's words in it was longer
+  than a page may be. No record holds its words, so the room shows the page with them joined in, by the shared text merge and
+  whatever its length, and says that it does (`Room::holds_refused`). The next save of that day writes the page whole over
+  what the account has, and lets go of the refusal in the same write (`HeldDay::draft`), so no word is lost and none said
+  twice. A deletion lets go of them too, and so does a save that only takes the refused words out, which writes nothing else.
 - **DrawnRecord** (`drawn.rs`): a stored record read into the journal's values.
 - **Room** (`room.rs`): `tonight` is the page of the day it is asked for, an empty one where there is none, and whether
   the placeholder and the first open's note belong beside it. `Reach` says whether all that the account has is on this
@@ -286,14 +300,19 @@ of those it is given.
 ## `device_gym`
 
 What a routine and a movement are is `product_gym`'s, and so is the way an account's words lie over a seed. The room asks
-it for its picture; the order of the routines has a call and no way on the screen yet.
+it for its picture. The shared cases let a person put the routines in an order, and `GymAct` answers them; no phone has a way
+to it on the screen, so the app has no call for it.
 
 - **Gym** (`gym.rs`): the gym's store, with the movements every account has (`seeds.rs`), which are built into the library
   from the contract's list. It answers its picture and a receipt, takes the acts, and mints the ids an editor needs before
   it saves.
 - **GymPicture** (`picture.rs`): the program and the open workout, read in one turn, so no screen shows two moments. Where a
   stored workout is not readable the program is there still, and the picture says that nobody knows of the workout.
-- **Program** (`routines.rs`): the routines in their order, beside the catalogue of the same moment.
+- **Program** (`routines.rs`): the routines in the order they are stored, beside the catalogue of the same moment. A
+  `ListedRoutine` is one as the list shows it, with when it was last trained: the one trained last comes first
+  (`LastTrainings` of `product_gym`, which Coach's program is ordered by too). The list counts finished workouts by the link of
+  the history, as the iPhone's does; Coach's program counts those started from the routine, as the abilities say everywhere.
+  Until the whole log is here the routines stand as they are stored, so no row moves while the log comes in.
 - **Catalogue** (`catalogue.rs`): every movement by its name, and the search. `FormerNames` is the phone's own row of the
   names movements went by, so an old name finds its movement before the account has answered the rename.
 - **MovementEdit** (`movement_edit.rs`): a movement beside the one its form was opened over. `HeldMovements` is what the
@@ -499,6 +518,12 @@ product's too (`written_plan`).
   that is not taken: that one and those after it stay in the note, and the roadmap is told of once and tried again when its
   note says something else or the app starts anew. What is left of a roadmap that is gone goes with its note (`DropLeft`).
   Steps pasted into a roadmap with something left go behind it, and are not pasted where that is refused.
+- **SetAside** (`set_aside/`): what a person wrote that no roadmap holds: a change the service refused, or a **LostDraft**, typed
+  on the page of a step that is gone by now. The list of roadmaps carries it, by roadmap and by why, as the `cannotLand` cases
+  of `landing-actions.json` say it. A change goes by the first of its records that has words, and Copy has the words of all.
+  A refused mark or link between steps has none and is not listed, and a code that no person brings about is told to us, once.
+  A roadmap that is gone is named by what the phone read of it since the app started (`KnownNames`), which nothing keeps.
+  `DiscardSetAside` takes the changes as the list showed them, so what comes to one meanwhile stays.
 - **StepLosses** and **Openers** (`losses.rs`): what goes with a delete, told before it is asked: the roadmaps the steps
   own, what the person keeps beside them, and the steps elsewhere that open what goes. Of the last nothing is said until
   every roadmap of the person's is on the phone. All of them are read only where a roadmap goes.
@@ -622,7 +647,7 @@ the load changes (`load_steps`).
 | `device_gym` | `device_ai`, `device_coach`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
 | `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
 | `device_roadmap` | `device_ai`, `device_coach`, `device_graph`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
-| `device_android` | `device_account`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors` and `sync_core`; its tests, `sync_core` and `sync_replica_sqlite` |
+| `device_android` | `device_account`, `device_app`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_core`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`; its tests, `sync_replica_sqlite` |
 
 | `device_testing` | anything here but `device_android`, and the services with what they stand on; no crate but its own tests may name it |
 

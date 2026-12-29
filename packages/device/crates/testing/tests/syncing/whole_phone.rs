@@ -15,20 +15,21 @@ use device_app::turn::{End, Lane, Turn};
 use device_gym::coach::records::chat::Chat;
 use device_gym::gym::Gym;
 use device_gym::picture::GymPicture;
+use device_gym::routines::LastTrained;
 use device_journal::journal::Journal;
 use device_kit::acts::Held;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::syncing::awaits::Awaits;
 use device_kit::syncing::orders::{AskId, Heard, Order, Request};
 use device_roadmap::acts::mark_step::StepMark;
-use device_roadmap::open::Asked;
+use device_roadmap::open::{Asked, OpenRoadmap};
 use device_roadmap::read_plan::ReadPlan;
 use device_roadmap::roadmaps::Roadmaps;
 use device_testing::service::{self, Service};
 use product_gym::ids::MovementId;
 use product_gym::plan::{PlanEntry, Targets};
 use product_journal::day::Day;
-use sync_core::id::{AccountId, ProductName};
+use sync_core::id::AccountId;
 use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
 use sync_replica::instance::presence::Presence;
@@ -222,7 +223,7 @@ impl<'s> WholePhone<'s> {
                 }
                 Progress::Stands(Standstill::Clears(product)) => {
                     self.cleared.push(product.as_str().to_owned());
-                    self.device.clear_showings(product, &self.credentials)
+                    self.device.clear_showings(Lane::serving(&product), &self.credentials)
                 }
                 Progress::Stands(
                     Standstill::Rests
@@ -237,18 +238,16 @@ impl<'s> WholePhone<'s> {
         }
     }
 
-    fn greet(&self, hello: &FirstHello) -> (ProductName, Option<ServerAnswer>) {
-        let lanes = [Lane::Journal, Lane::Gym, Lane::Roadmap];
-        let lane = lanes.into_iter().find(|lane| lane.product() == hello.product().as_str());
-        let lane = lane.unwrap();
+    fn greet(&self, hello: &FirstHello) -> (Lane, Option<ServerAnswer>) {
+        let lane = Lane::serving(hello.product());
         if self.down == Some(lane) {
-            return (hello.product().clone(), None);
+            return (lane, None);
         }
 
         let sent_at = self.device.moment();
         let (status, body) = self.services.behind(lane).answer(hello.request(), sent_at.wall());
         let answer = ServerAnswer::new(status, &body, sent_at, self.device.moment());
-        (hello.product().clone(), Some(answer))
+        (lane, Some(answer))
     }
 
     pub fn comes_to_the_front(&mut self) {
@@ -424,11 +423,41 @@ impl<'s> WholePhone<'s> {
         self.follow(answer.turn().clone());
     }
 
-    // Routines put in an order by whoever looked at the gym before one of them came.
-    pub fn is_refused_an_order(&mut self, gym: &Held<GymPicture>) {
-        let unknown = self.device.mint_routine_id(gym).0.unwrap();
-        let answer = self.device.reorder_routines(gym, vec![unknown]);
+    // Without a line it is no routine.
+    pub fn is_refused_a_routine(&mut self, gym: &Held<GymPicture>) {
+        let id = self.device.mint_routine_id(gym).0.unwrap();
+        let typed = TypedRoutine::new(id, "Empty day".to_owned(), vec![]);
+        let answer = self.device.save_routine(gym, typed);
         assert!(matches!(answer.end(), End::Refused(_)));
+        self.follow(answer.turn().clone());
+    }
+
+    // The routines as their list shows them, and whether each was ever trained.
+    pub fn listed_routines(&self) -> Vec<(String, LastTrained)> {
+        let gym = self.gym();
+        let listed = gym.shown().listed_routines().into_iter();
+        listed
+            .map(|listed| {
+                let name = listed.routine().name().as_str().to_owned();
+                (name, listed.last_trained())
+            })
+            .collect()
+    }
+
+    pub fn starts_workout(&mut self, routine: &str) {
+        let gym = self.gym();
+        let routines = gym.shown().program().routines().all();
+        let routine = routines.iter().find(|held| held.name().as_str() == routine).unwrap();
+        let answer = self.device.start_workout(&gym, Some(routine.id().clone()));
+        assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+    }
+
+    pub fn finishes_workout(&mut self) {
+        let gym = self.gym();
+        let workout = gym.shown().workout().unwrap().unwrap().id().clone();
+        let answer = self.device.finish_workout(&gym, workout);
+        assert_eq!(answer.end(), &End::Done(()));
         self.follow(answer.turn().clone());
     }
 
@@ -446,11 +475,24 @@ impl<'s> WholePhone<'s> {
         self.follow(read);
     }
 
-    pub fn marks_the_first_step(&mut self) {
+    // The first of the list, as a person opens it.
+    pub fn first_roadmap(&self) -> Held<OpenRoadmap> {
         let tree = self.device.roadmaps().0.unwrap().shown().listings()[0].tree();
         let Some(Asked::Open(open)) = self.device.open_roadmap(tree).0 else {
             panic!("the roadmap is not read");
         };
+        *open
+    }
+
+    pub fn renames_the_first_roadmap(&mut self, name: &str) {
+        let open = self.first_roadmap();
+        let answer = self.device.rename_roadmap(&open, name);
+        assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+    }
+
+    pub fn marks_the_first_step(&mut self) {
+        let open = self.first_roadmap();
         let row = open.shown().rows().iter().find(|row| row.takes_mark()).unwrap();
         let complete = StepMark::Complete {
             out_of_order: false,

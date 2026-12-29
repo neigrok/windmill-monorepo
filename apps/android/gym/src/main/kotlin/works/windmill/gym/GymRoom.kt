@@ -102,13 +102,15 @@ import works.windmill.gym.workout.WorkoutPlace
 import works.windmill.gym.workout.Workouts
 
 // The program as it stands, and the work on it, which outlives the screen. Without `workouts` none can be started, and
-// without `logs` none that is over can be seen.
+// without `logs` none that is over can be seen. What the account `refused` is told until it is closed.
 class Gym(
     val program: Program,
     val work: ProgramWork,
     val workouts: Workouts? = null,
     val logs: Logs? = null,
     val coach: Coach? = null,
+    val refused: RefusedChange? = null,
+    val closeRefused: suspend () -> Boolean = { true },
 )
 
 // Coach's pages are built, and nothing sends a question yet. Step 25 of android.md §12 turns this one switch, and until
@@ -157,7 +159,9 @@ fun GymRoom(
 
     val open = pages.open
     val snacks = remember { SnackbarHostState() }
-    val snackbar = @Composable { SnackbarPlace(snacks) }
+    val refusedLine = remember { SnackbarHostState() }
+    // What passes goes before what stands until it is closed.
+    val snackbar = @Composable { SnackbarPlace(if (snacks.currentSnackbarData != null) snacks else refusedLine) }
     val scope = rememberCoroutineScope()
 
     AnswersOf(gym, pages, snacks)
@@ -178,6 +182,8 @@ fun GymRoom(
     val front = workoutPages.open
     val start = workouts?.let { { routine: Routine -> it.work.start(routine.id) } }
     place?.let { WorkoutAnswers(it, snacks, onStarted = { if (pages.open.draft == null) pages.closeAll() }) }
+
+    RefusedLine(gym.refused, numbers(gym.work.store.limits), refusedLine, snacks, gym.closeRefused)
 
     LaunchedEffect(way) {
         val under = workouts?.open

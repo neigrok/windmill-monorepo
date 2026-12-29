@@ -1,4 +1,5 @@
 use device_kit::syncing::orders::Order;
+use sync_core::id::ProductName;
 
 use crate::report::Report;
 
@@ -17,6 +18,23 @@ impl Lane {
             Lane::Journal => "journal",
             Lane::Gym => "gym",
             Lane::Roadmap => "roadmap",
+        }
+    }
+
+    pub fn product_name(self) -> ProductName {
+        match ProductName::new(self.product()) {
+            Ok(name) => name,
+            Err(_) => unreachable!("the product of a lane has a name"),
+        }
+    }
+
+    // The lane of a store that this device holds, by its product.
+    pub fn serving(product: &ProductName) -> Lane {
+        let mut lanes = [Lane::Journal, Lane::Gym, Lane::Roadmap].into_iter();
+
+        match lanes.find(|lane| lane.product() == product.as_str()) {
+            Some(lane) => lane,
+            None => unreachable!("a store of this device has a lane"),
         }
     }
 }

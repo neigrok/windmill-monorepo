@@ -130,10 +130,6 @@ fn serve(services: &[(&str, Box<dyn Service>)], stream: TcpStream) -> io::Result
             named.eq_ignore_ascii_case(name).then_some(value)
         })
     };
-    let account = || {
-        let session = header("Authorization").unwrap();
-        AccountId::new(session.strip_prefix("Bearer session of ").unwrap()).unwrap()
-    };
     let mut body = vec![0; header("Content-Length").map_or(0, |length| length.parse().unwrap())];
     reader.read_exact(&mut body)?;
 
@@ -141,13 +137,19 @@ fn serve(services: &[(&str, Box<dyn Service>)], stream: TcpStream) -> io::Result
     let (product, door) = path.trim_start_matches('/').split_once('/').unwrap();
     let service = services.iter().find(|(name, _)| *name == product);
     let (_, service) = service.unwrap();
-    let (status, answer) = match door {
-        "records" => (200, service.records().join("\n").into_bytes()),
-        door if door.starts_with("v1/sync/live") => serve_live(&**service, door, &account(), body),
-        door => {
+    let session = header("Authorization").and_then(|line| line.strip_prefix("Bearer session of "));
+    let account = session.map(|name| AccountId::new(name).unwrap());
+    let (status, answer) = match (door, account) {
+        ("records", _) => (200, service.records().join("\n").into_bytes()),
+        // A credential of nobody's.
+        (_, None) => (401, vec![]),
+        (door, Some(account)) if door.starts_with("v1/sync/live") => {
+            serve_live(&**service, door, &account, body)
+        }
+        (door, Some(account)) => {
             let question = service::question(&format!("/{door}"), &body);
             let schema = header("Sync-Schema").unwrap().parse().unwrap();
-            let request = Request::new(AskId::new(1), question, account(), schema);
+            let request = Request::new(AskId::new(1), question, account, schema);
 
             service.answer(&request, now())
         }

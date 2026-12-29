@@ -14,6 +14,7 @@ use sync_core::record::Text;
 
 use crate::errors::FrameFault;
 use crate::gestures::command::{Command, Prediction, Projection};
+use crate::model::notice::ReadNotice;
 use crate::model::references::RecordName;
 
 // What a change does to its record. A delete of a keyed record is a put that removes it, and a move is dropped at its anchor and writes the one field that places it.
@@ -410,6 +411,7 @@ pub struct Gesture<C> {
     device_rows: Vec<(Box<str>, Option<Json>)>,
     retired: BTreeSet<RecordName>,
     superseded: Vec<GestureId>,
+    let_go: Vec<ReadNotice>,
     atomic: bool,
     hold: bool,
     gesture_id: Option<GestureId>,
@@ -467,6 +469,7 @@ impl Gesture<SaidChange> {
             "gestureId",
             "guard",
             "hold",
+            "letGo",
             "local",
             "predict",
             "retire",
@@ -475,7 +478,7 @@ impl Gesture<SaidChange> {
         ];
         let no_opts = shape(
             "args.opts",
-            "a command and what it predicts, guards, device rows, what it ends, whether it is atomic or held, and a gesture id",
+            "a command and what it predicts, guards, device rows, what it ends, the notices it lets go of, whether it is atomic or held, and a gesture id",
         );
         let opts = match opts {
             Some(opts) => {
@@ -583,6 +586,33 @@ impl Gesture<SaidChange> {
             superseded.push(gesture);
         }
 
+        // The notices whose content the gesture carries again, as they were read, each once.
+        let no_let_go = shape(
+            "args.opts.letGo",
+            "notices by their ids and how many dependents each was read with, each once",
+        );
+        let listed = match member("letGo") {
+            Some(let_go) => let_go.as_array().ok_or(no_let_go.clone())?,
+            None => &[],
+        };
+        let mut let_go: Vec<ReadNotice> = Vec::new();
+        for notice in listed {
+            let notice = ReadNotice::decode(notice).ok_or(no_let_go.clone())?;
+            if let_go.iter().any(|named| named.id() == notice.id()) {
+                return Err(no_let_go);
+            }
+            let_go.push(notice);
+        }
+
+        // An Undo takes a held gesture back whole, and what it carried on would stand nowhere.
+        let hold = flag("hold", "args.opts.hold")?;
+        if hold && !let_go.is_empty() {
+            return Err(shape(
+                "args.opts.letGo",
+                "none in a gesture an Undo may take back",
+            ));
+        }
+
         let gesture_id = match member("gestureId") {
             Some(id) => {
                 let id = id.as_str().ok_or(shape("args.opts.gestureId", "a gesture id"))?;
@@ -600,8 +630,9 @@ impl Gesture<SaidChange> {
             device_rows,
             retired,
             superseded,
+            let_go,
             atomic: flag("atomic", "args.opts.atomic")?,
-            hold: flag("hold", "args.opts.hold")?,
+            hold,
             gesture_id,
         })
     }
@@ -654,6 +685,7 @@ impl Gesture<SaidChange> {
             device_rows: self.device_rows.clone(),
             retired: self.retired.clone(),
             superseded: self.superseded.clone(),
+            let_go: self.let_go.clone(),
             atomic: self.atomic,
             hold: self.hold,
             gesture_id: self.gesture_id.clone(),
@@ -704,6 +736,11 @@ impl<C> Gesture<C> {
     // The gestures it replaces whole, by their ids, in the order it listed them.
     pub fn superseded(&self) -> &[GestureId] {
         &self.superseded
+    }
+
+    // The notices it lets go of as it commits, as they were read: what they held then is in the gesture, or the person has had enough of it.
+    pub fn let_go(&self) -> &[ReadNotice] {
+        &self.let_go
     }
 
     // Whether it is one intent: an atomic gesture is, a held one, which is undone whole, and one that calls a command.

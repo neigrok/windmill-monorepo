@@ -22,7 +22,7 @@ use sync_replica_sqlite::function::WritePlan;
 use crate::device::Device;
 use crate::door::{Door, Opened, Performs, Product, Synced};
 use crate::report::CallName;
-use crate::turn::{Answer, Lane, Turn};
+use crate::turn::{Answer, End, Lane, Turn};
 
 impl Opened for Gym {
     const OPENING: CallName = CallName::new("gym.open");
@@ -194,24 +194,24 @@ impl Device {
         )
     }
 
-    // Every routine that is shown, in the order they now stand.
-    pub fn reorder_routines(
-        &self,
-        gym: &Held<GymPicture>,
-        order: Vec<RoutineId>,
-    ) -> Answer<Refused> {
-        self.gym.act(
-            CallName::new("gym.reorder_routines"),
-            self.gym_plan(gym),
-            || Ok(GymAct::ReorderRoutines(order)),
-        )
-    }
-
     pub fn delete_routine(&self, gym: &Held<GymPicture>, id: RoutineId) -> Answer<Refused> {
         self.gym.act(
             CallName::new("gym.delete_routine"),
             self.gym_plan(gym),
             || Ok(GymAct::DeleteRoutine(id)),
+        )
+    }
+
+    // The line that this picture of the gym tells is closed. Where it tells none, that is done already.
+    pub fn close_refused_change(&self, gym: &Held<GymPicture>) -> Answer<Refused> {
+        let Some(refused) = gym.shown().refused() else {
+            return Answer::new(End::Done(()), Turn::default());
+        };
+
+        self.gym.act(
+            CallName::new("gym.close_refused_change"),
+            self.gym_plan(gym),
+            || Ok(GymAct::CloseRefused(refused.as_read().clone())),
         )
     }
 
@@ -321,23 +321,16 @@ mod tests {
     fn a_new_routine_goes_after_the_rest_and_an_edited_one_stays_where_it_was() {
         let phone = Phone::new("placed");
         let small = phone.add_routine("Small day");
-        let big = phone.add_routine("Big day");
+        phone.add_routine("Big day");
         let gym = phone.gym();
         let positions = gym.shown().program().routines().all().iter().map(Routine::position);
         assert_eq!(phone.routine_names(), ["Small day", "Big day"]);
         assert_eq!(positions.collect::<Vec<_>>(), [0, 1]);
 
         let lines = vec![line("back-squat")];
-        let typed = TypedRoutine::new(small.clone(), "Light day".to_owned(), lines).edited();
+        let typed = TypedRoutine::new(small, "Light day".to_owned(), lines).edited();
         assert_eq!(phone.device.save_routine(&phone.gym(), typed), written());
         assert_eq!(phone.routine_names(), ["Light day", "Big day"]);
-
-        let order = vec![big, small];
-        assert_eq!(
-            phone.device.reorder_routines(&phone.gym(), order),
-            written()
-        );
-        assert_eq!(phone.routine_names(), ["Big day", "Light day"]);
     }
 
     #[test]

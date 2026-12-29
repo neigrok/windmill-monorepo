@@ -291,9 +291,15 @@ impl Diff {
         })
     }
 
-    // Every delta of the gesture, in the order of its changes: what a notice of a gesture refused whole holds.
-    pub fn deltas(&self) -> Vec<RecordDelta> {
-        self.deltas.iter().map(|(_, delta)| delta.clone()).collect()
+    // Every delta of the gesture, in the order of its changes and each text with the one it was edited from: what a notice of a gesture refused whole holds.
+    pub fn refused_deltas(&self) -> Vec<RecordDelta> {
+        let deltas = self.deltas.iter().map(|(_, delta)| {
+            let edited_from = self.edited_from.get(delta.name()).into_iter().flatten();
+            let edited_from =
+                edited_from.map(|(field, from)| (field.clone(), Json::String(from.clone())));
+            delta.clone().with_text_bases(&edited_from.collect())
+        });
+        deltas.collect()
     }
 
     // The command it calls, as the server hears it.
@@ -382,7 +388,7 @@ impl Diff {
     // The law's grouping under a gesture id: one intent of every delta, or one for each record with that record's guards, a guard on a record no delta writes going with the first. A gesture that writes nothing and calls nothing has no intent, and its guards go with none.
     pub fn intents(&self, gesture: &Gesture<Change>, gesture_id: &GestureId) -> Vec<Intent> {
         let scope = gesture.scope();
-        let deltas = self.deltas();
+        let deltas: Vec<RecordDelta> = self.deltas.iter().map(|(_, delta)| delta.clone()).collect();
         if deltas.is_empty() && self.cmd.is_none() {
             return Vec::new();
         }

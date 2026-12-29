@@ -408,4 +408,28 @@
     <string name="opened_roadmap">Roadmap</string>
     <string name="opens_this_roadmap">Opens this roadmap</string>
     <string name="stays_and_is_ordinary">%1$s stays. This step becomes ordinary.</string>
+    <string name="access_ended">Editing access ended.</string>
+    <string name="copy_change">Copy</string>
+    <string name="deleted_elsewhere">The roadmap was deleted elsewhere.</string>
+    <string name="discard_change">Discard</string>
+    <string name="discard_all">Discard all</string>
+    <plurals name="discard_set_aside_question">
+        <item quantity="one">Discard %1$s change?</item>
+        <item quantity="other">Discard %1$s changes?</item>
+    </plurals>
+    <string name="guide_edited">Guide edited</string>
+    <string name="kind_edited">Kind edited</string>
+    <string name="link_edited">Link edited</string>
+    <string name="new_kind">New kind</string>
+    <string name="note_edited">Note edited</string>
+    <string name="combined_note_too_long">The combined note is too long.</string>
+    <string name="reached_its_limit">The roadmap reached its limit.</string>
+    <string name="one_removed_from_device">It’s removed from this device.</string>
+    <string name="one_removed_from_phone">It’s removed from this phone.</string>
+    <string name="removed_from_device">They’re removed from this device.</string>
+    <string name="removed_from_phone">They’re removed from this phone.</string>
+    <string name="roadmap_renamed">Roadmap renamed</string>
+    <string name="set_aside_title">Set aside</string>
+    <string name="step_edited">Step edited</string>
+    <string name="subtask_edited">Subtask edited</string>
 </resources>

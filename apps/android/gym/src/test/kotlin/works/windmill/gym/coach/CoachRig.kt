@@ -10,6 +10,7 @@ import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
+import works.windmill.gym.RefusedChange
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
@@ -20,7 +21,12 @@ import works.windmill.gym.workout.WorkoutWork
 import works.windmill.gym.workout.Workouts
 
 // The gym with a conversation, "Big talk", that made these proposals. What a connected tool proposed stands in none.
-class CoachRig(proposals: List<Proposal>, tools: List<Proposal> = emptyList(), private val isTraining: Boolean = false) {
+class CoachRig(
+    proposals: List<Proposal>,
+    tools: List<Proposal> = emptyList(),
+    private val isTraining: Boolean = false,
+    private val refused: RefusedChange? = null,
+) {
     private val legs = Routine("legs", "Legs", listOf(PlanLine("back-squat", List(3) { SetTarget(5, 100.0) }), PlanLine("leg-curl")))
     private val arms = Routine("arms", "Arms", listOf(PlanLine("dumbbell-press"), PlanLine("chin-up")))
     private val program = ProgramFake(listOf(legs, arms))
@@ -47,7 +53,7 @@ class CoachRig(proposals: List<Proposal>, tools: List<Proposal> = emptyList(), p
         WindmillTheme(Palette.Gym) {
             GymRoom(
                 menu = { IconButton(Design.drawable.exercise, "Gym", {}) },
-                Gym(program.program, work, workouts, coach = coach),
+                Gym(program.program, work, workouts, coach = coach, refused = refused),
                 hasCoach = true,
             )
         }

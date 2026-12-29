@@ -52,6 +52,28 @@
     }
   },
   {
+    "android": "Your writing is still on this phone. This page hasn't been backed up.",
+    "iphone": "Your writing is still on this phone. This page hasn't been backed up.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Dein Text ist noch auf diesem Smartphone. Diese Seite wurde noch nicht gesichert."
+    }
+  },
+  {
+    "android": "Your writing is still on this device. This page hasn't been backed up.",
+    "iphone": "Your writing is still on this phone. This page hasn't been backed up.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "আপনার লেখা এখনো এই ডিভাইসে আছে। এই পাতার ব্যাকআপ হয়নি।",
+      "de": "Dein Text ist noch auf diesem Gerät. Diese Seite wurde noch nicht gesichert.",
+      "es": "Lo que escribiste sigue en este dispositivo. No se ha hecho copia de seguridad de esta página.",
+      "fr": "Ton texte est toujours sur cet appareil. Cette page n’a pas été sauvegardée.",
+      "id": "Tulisanmu masih ada di perangkat ini. Halaman ini belum dicadangkan.",
+      "pt-BR": "O que você escreveu continua neste dispositivo. Esta página ainda não tem backup.",
+      "ru": "Твой текст всё ещё на этом устройстве. Эта страница не сохранена в резервной копии."
+    }
+  },
+  {
     "android": "Couldn’t open your work",
     "iphone": "Couldn't open the journal on this phone. %@",
     "why": "Here it stands for any room, on a tablet too, and never repeats what the system says of the failure.",
@@ -914,6 +936,72 @@
       "id": "Dari alat yang terhubung",
       "pt-BR": "De uma ferramenta conectada",
       "ru": "От подключённого инструмента"
+    }
+  },
+  {
+    "android": "Set aside",
+    "iphone": "Set Aside",
+    "why": "Android writes the name of a page like a sentence."
+  },
+  {
+    "android": "Discard all",
+    "iphone": "Discard All",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "They’re removed from this phone.",
+    "iphone": "They’re removed from this iPhone.",
+    "why": "The iPhone’s sentence names an iPhone.",
+    "words": {
+      "bn": "এগুলো এই ফোন থেকে সরে যাবে।",
+      "de": "Sie werden von diesem Smartphone entfernt.",
+      "es": "Se quitan de este teléfono.",
+      "fr": "Ce contenu est supprimé de ce téléphone.",
+      "id": "Semuanya dihapus dari ponsel ini.",
+      "pt-BR": "Isso é removido deste celular.",
+      "ru": "Они удаляются с этого телефона."
+    }
+  },
+  {
+    "android": "They’re removed from this device.",
+    "iphone": "They’re removed from this iPhone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এগুলো এই ডিভাইস থেকে সরে যাবে।",
+      "de": "Sie werden von diesem Gerät entfernt.",
+      "es": "Se quitan de este dispositivo.",
+      "fr": "Ce contenu est supprimé de cet appareil.",
+      "id": "Semuanya dihapus dari perangkat ini.",
+      "pt-BR": "Isso é removido deste dispositivo.",
+      "ru": "Они удаляются с этого устройства."
+    }
+  },
+  {
+    "android": "It’s removed from this phone.",
+    "iphone": "They’re removed from this iPhone.",
+    "why": "Android asks before one change is discarded too.",
+    "words": {
+      "bn": "এটা এই ফোন থেকে সরে যাবে।",
+      "de": "Sie wird von diesem Smartphone entfernt.",
+      "es": "Se quita de este teléfono.",
+      "fr": "Ce contenu est supprimé de ce téléphone.",
+      "id": "Ini dihapus dari ponsel ini.",
+      "pt-BR": "Isso é removido deste celular.",
+      "ru": "Оно удалится с этого телефона."
+    }
+  },
+  {
+    "android": "It’s removed from this device.",
+    "iphone": "They’re removed from this iPhone.",
+    "why": "Android asks before one change is discarded too, on tablets and foldables as well.",
+    "words": {
+      "bn": "এটা এই ডিভাইস থেকে সরে যাবে।",
+      "de": "Sie wird von diesem Gerät entfernt.",
+      "es": "Se quita de este dispositivo.",
+      "fr": "Ce contenu est supprimé de cet appareil.",
+      "id": "Ini dihapus dari perangkat ini.",
+      "pt-BR": "Isso é removido deste dispositivo.",
+      "ru": "Оно удалится с этого устройства."
     }
   }
 ]

@@ -49,6 +49,13 @@ impl<A> Observed<A> {
     pub fn into_parts(self) -> (A, Watch) {
         (self.answer, self.watch)
     }
+
+    pub fn map<B>(self, change: impl FnOnce(A) -> B) -> Observed<B> {
+        Observed {
+            answer: change(self.answer),
+            watch: self.watch,
+        }
+    }
 }
 
 // What came of a product's function that writes.

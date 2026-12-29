@@ -44,12 +44,14 @@ impl Device {
     pub fn hear_first_hellos(
         &self,
         account: &AccountId,
-        answers: &[(ProductName, Option<ServerAnswer>)],
+        answers: &[(Lane, Option<ServerAnswer>)],
         credentials: &[AccountId],
     ) -> (Progress, Turn) {
         let call = CallName::new("account.hear_first_hellos");
+        let answers = answers.iter().map(|(lane, answer)| (lane.product_name(), answer.clone()));
+        let answers: Vec<(ProductName, Option<ServerAnswer>)> = answers.collect();
         self.change_account(call, credentials, |desk, stores| {
-            desk.welcomed(stores, account, answers);
+            desk.welcomed(stores, account, &answers);
         })
     }
 
@@ -97,14 +99,12 @@ impl Device {
         self.change_account(call, credentials, |desk, _| desk.chosen_to_leave(answer))
     }
 
-    // Nothing of the product is shown outside the app any more.
-    pub fn clear_showings(
-        &self,
-        product: ProductName,
-        credentials: &[AccountId],
-    ) -> (Progress, Turn) {
+    // Nothing of the lane's product is shown outside the app any more.
+    pub fn clear_showings(&self, lane: Lane, credentials: &[AccountId]) -> (Progress, Turn) {
         let call = CallName::new("account.clear_showings");
-        self.change_account(call, credentials, |desk, _| desk.cleared(product))
+        self.change_account(call, credentials, |desk, _| {
+            desk.cleared(lane.product_name())
+        })
     }
 
     // Says a thing to the desk and lets it go on. All three stores open first: one that does not is told of, and holds up the change and nothing else.
