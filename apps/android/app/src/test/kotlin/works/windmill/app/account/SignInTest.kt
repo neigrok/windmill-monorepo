@@ -17,6 +17,7 @@ import java.time.Duration
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -60,9 +61,13 @@ class SignInTest {
     private class Server : Network {
         val asked = mutableListOf<String>()
 
+        // Until when an answer to a code stays out.
+        var answersAt: Job? = null
+
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
             val body = request.body.orEmpty()
             asked += request.path
+            if (request.path == "/v1/auth/verify-code") answersAt?.join()
 
             return when {
                 request.path == "/v1/auth/magic-link" -> ServiceAnswer(200, ByteArray(0))
@@ -145,6 +150,8 @@ class SignInTest {
 
             typeCode("654321")
             until { app.signIn.refusal != null }
+            waitForIdle()
+            assertEquals(1, onAllNodes(hasText(WRONG)).fetchSemanticsNodes().size)
             assertEquals(listOf(Page.WhereToStart, Page.EmailAddress, Page.EmailCode("john@example.com")), pages.all.toList())
 
             typeCode("123456")
@@ -154,6 +161,22 @@ class SignInTest {
 
             val screens = app.told.filterIsInstance<AppEvent.FirstRunScreenViewed>().map { it.screen }
             assertEquals(listOf(AccountScreen.KEEP, AccountScreen.ADDRESS, AccountScreen.CODE), screens)
+        }
+
+    @Test
+    fun `a code that is put right while the first is checked is checked next, and nothing is said of the first`() =
+        played(Page.EmailCode("john@example.com")) { app, pages ->
+            waitForIdle()
+            val answers = Job()
+            app.server.answersAt = answers
+            typeCode("654321")
+            until { app.server.asked == listOf("/v1/auth/verify-code") }
+
+            typeCode("123456")
+            assertEquals(0, onAllNodes(hasText(WRONG)).fetchSemanticsNodes().size)
+            answers.complete()
+            until { pages.all.last() !is Page.EmailCode }
+            assertEquals(List(2) { "/v1/auth/verify-code" }, app.server.asked.filter { "verify" in it })
         }
 
     @Test
@@ -199,6 +222,7 @@ class SignInTest {
 
     private companion object {
         val DAY: LocalDate = LocalDate.parse("2026-01-01")
+        const val WRONG = "That code didn't work. Check the digits, or send a fresh one."
         const val OPENED = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"first-token"}"""
     }
 }

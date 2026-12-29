@@ -136,7 +136,7 @@ class PicturesTest {
             Picture("sign-in-$folder", name, phone, lead = lead) { Shell(content) }
         fun code(name: String, resendsIn: Int, isChecking: Boolean, refusal: SignInRefusal?) =
             shown(name, lead = { onNode(hasSetTextAction()).performTextReplacement("123456") }) {
-                CodePage(address, resendsIn, isChecking, refusal, {}, {}, {}, {})
+                CodePage(address, resendsIn, isChecking, refusal, {}, {}, {}, {}, {})
             }
         fun question(name: String, isDiscarding: Boolean) = shown(name) {
             JoinQuestion(asked, joining, isDiscarding, {}, {}, {}, {})

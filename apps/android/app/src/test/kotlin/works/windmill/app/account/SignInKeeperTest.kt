@@ -1,0 +1,195 @@
+package works.windmill.app.account
+
+import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import works.windmill.app.Page
+import works.windmill.app.phoneDevice
+import works.windmill.shell.SignInRefusal
+import works.windmill.system.Network
+import works.windmill.system.Seal
+import works.windmill.system.ServiceAnswer
+import works.windmill.system.ServiceRequest
+import works.windmill.system.SessionVault
+
+class SignInKeeperTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    // Answers each request when the test says so.
+    private class Server : Network {
+        val asked = mutableListOf<String>()
+        private val answers = mutableListOf<CompletableDeferred<ServiceAnswer?>>()
+
+        override suspend fun send(request: ServiceRequest): ServiceAnswer? {
+            val answer = CompletableDeferred<ServiceAnswer?>()
+            asked += Regex("\"code\":\"(\\d+)\"").find(request.body.orEmpty())?.groupValues?.get(1) ?: request.path
+            answers += answer
+
+            return answer.await()
+        }
+
+        suspend fun answers(status: Int, body: String = "") =
+            says(ServiceAnswer(status, body.encodeToByteArray()))
+
+        suspend fun loses() = says(null)
+
+        private suspend fun says(answer: ServiceAnswer?) {
+            answers.removeFirst().complete(answer)
+            repeat(10) { yield() }
+        }
+    }
+
+    private object NoSeal : Seal {
+        override fun close(bytes: ByteArray) = bytes
+
+        override fun open(closed: ByteArray) = closed
+    }
+
+    private suspend fun SignInKeeper.types(code: String) {
+        typeCode("john@example.com", code)
+        repeat(10) { yield() }
+    }
+
+    private suspend fun until(isSo: () -> Boolean) = withTimeout(10_000) {
+        while (!isSo()) delay(20)
+    }
+
+    private fun played(test: suspend CoroutineScope.(Server, SignInKeeper) -> Unit) = runBlocking {
+        val server = Server()
+        val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
+        val account = AccountKeeper(phoneDevice(folder.root), server, vault, { }, { }, { }, this)
+
+        test(server, SignInKeeper(AccountDoors(server) { }, account, { }, this))
+        coroutineContext.job.cancelChildren()
+    }
+
+    @Test
+    fun `a refusal is of the code it came to, and is over with the first digit that changes`() = played { server, signIn ->
+        signIn.types("654321")
+        server.answers(410)
+        assertEquals(SignInRefusal.WrongCode, signIn.refusal)
+
+        signIn.types("65432")
+        assertEquals(null, signIn.refusal)
+        signIn.types("654321")
+        server.answers(429)
+        assertEquals(SignInRefusal.TooManyCodes, signIn.refusal)
+        assertEquals(listOf("654321", "654321"), server.asked)
+    }
+
+    @Test
+    fun `a code typed while another is checked is checked next, and what was said of the first is not told`() =
+        played { server, signIn ->
+            signIn.types("654321")
+            signIn.types("111111")
+            server.answers(410)
+            assertEquals(null, signIn.refusal)
+            assertEquals(true, signIn.isUnderWay)
+
+            server.answers(410)
+            assertEquals(SignInRefusal.WrongCode, signIn.refusal)
+            assertEquals(listOf("654321", "111111"), server.asked)
+        }
+
+    @Test
+    fun `a phone that is turned while a code is checked or after it says what went wrong, and the page before never does`() = played { server, signIn ->
+        val page = Page.EmailCode("john@example.com")
+        signIn.types("654321")
+        // The page that is drawn anew tells where the person is, and what stands in its field.
+        suspend fun turns() {
+            signIn.standOn(page)
+            signIn.types("654321")
+        }
+
+        turns()
+        server.answers(410)
+        assertEquals(SignInRefusal.WrongCode, signIn.refusal)
+        turns()
+        assertEquals(SignInRefusal.WrongCode, signIn.refusal)
+        assertEquals(listOf("654321"), server.asked)
+
+        signIn.types("111111")
+        signIn.standOn(Page.EmailAddress)
+        server.answers(410)
+        assertEquals(null, signIn.refusal)
+    }
+
+    @Test
+    fun `a code that signed somebody in is spent, whatever its page tells before it is gone`() = played { server, signIn ->
+        signIn.types("654321")
+        server.answers(200, """{"session":"session of John Doe","user":{"id":"John Doe","name":null,"email":null}}""")
+        until { signIn.reached == Reached.End }
+
+        signIn.standOn(Page.EmailCode("john@example.com"))
+        signIn.types("654321")
+        signIn.types("65432")
+        signIn.types("111111")
+        signIn.follow()
+        signIn.types("111111")
+        assertEquals(null, signIn.refusal)
+        assertEquals(listOf("654321"), server.asked)
+    }
+
+    @Test
+    fun `a code that had no connection is checked as the network comes back or Done is pressed, and a wrong one is not`() =
+        played { server, signIn ->
+            signIn.types("654321")
+            server.loses()
+            assertEquals(SignInRefusal.NoConnection, signIn.refusal)
+
+            signIn.hearNetwork(isThere = false)
+            signIn.hearNetwork(isThere = true)
+            repeat(10) { yield() }
+            server.loses()
+            signIn.checkAgain()
+            repeat(10) { yield() }
+            server.answers(410)
+            assertEquals(SignInRefusal.WrongCode, signIn.refusal)
+
+            signIn.hearNetwork(isThere = true)
+            signIn.checkAgain()
+            repeat(10) { yield() }
+            assertEquals(listOf("654321", "654321", "654321"), server.asked)
+        }
+
+    @Test
+    fun `whoever left the page they asked from is not led to the code, though they came to it again`() =
+        played { server, signIn ->
+            signIn.standOn(Page.EmailAddress)
+            signIn.send("john@example.com")
+            repeat(10) { yield() }
+            signIn.standOn(Page.You)
+            signIn.standOn(Page.EmailAddress)
+            server.answers(200)
+            assertEquals(null, signIn.reached)
+
+            signIn.send("jane@example.com")
+            repeat(10) { yield() }
+            server.answers(200)
+            assertEquals(Reached.Code("jane@example.com"), signIn.reached)
+        }
+
+    @Test
+    fun `another code that could not be sent is said to be so though the field was emptied for it`() =
+        played { server, signIn ->
+            signIn.types("654321")
+            server.answers(410)
+            signIn.sendAgain("john@example.com")
+            repeat(10) { yield() }
+            server.answers(429)
+            signIn.types("")
+            assertEquals(SignInRefusal.TooManyCodes, signIn.refusal)
+            assertEquals(listOf("654321", "/v1/auth/magic-link"), server.asked)
+        }
+}

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runComposeUiTest
@@ -40,25 +41,25 @@ class EmailPagesTest {
     }
 
     @Test
-    fun `a code checks itself at its last digit, pasted with spaces or in the digits of Bengali`() = runComposeUiTest {
-        val checked = mutableListOf<String>()
+    fun `a code is told as it stands in the field, pasted with spaces or in the digits of Bengali`() = runComposeUiTest {
+        val told = mutableListOf<String>()
         setContent {
             WindmillTheme(Palette.Shell) {
-                CodePage("john@example.com", 0, isChecking = false, refusal = null, onCode = checked::add, {}, {}, {})
+                CodePage("john@example.com", 0, isChecking = false, refusal = null, onCode = told::add, onDone = { told += "done" }, {}, {}, {})
             }
         }
 
         onNode(hasSetTextAction()).performTextInput("12345")
         waitForIdle()
-        assertEquals(emptyList<String>(), checked)
-
         onNode(hasSetTextAction()).performTextInput("6")
         waitForIdle()
         onNode(hasSetTextAction()).performTextReplacement("654 321")
         waitForIdle()
         onNode(hasSetTextAction()).performTextReplacement("১২৩৪৫৬")
         waitForIdle()
-        assertEquals(listOf("123456", "654321", "123456"), checked)
+        onNode(hasSetTextAction()).performImeAction()
+        waitForIdle()
+        assertEquals(listOf("", "12345", "123456", "654321", "123456", "done"), told)
     }
 
     @Test
@@ -68,7 +69,7 @@ class EmailPagesTest {
         var resent = 0
         setContent {
             WindmillTheme(Palette.Shell) {
-                CodePage("john@example.com", resendsIn, isChecking = false, refusal, onCode = {}, onResend = { resent += 1 }, {}, {})
+                CodePage("john@example.com", resendsIn, isChecking = false, refusal, onCode = {}, onDone = {}, onResend = { resent += 1 }, {}, {})
             }
         }
         onNode(hasSetTextAction()).performTextInput("123456")

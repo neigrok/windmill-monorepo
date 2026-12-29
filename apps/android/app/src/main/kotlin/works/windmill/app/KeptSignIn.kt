@@ -31,6 +31,9 @@ import works.windmill.shell.YouPage
 fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
     val account = signIn.account
 
+    val page = pages.all.last()
+    LaunchedEffect(page) { signIn.standOn(page) }
+
     LaunchedEffect(signIn.reached) {
         when (val reached = signIn.reached) {
             is Reached.Code -> pages.open(Page.EmailCode(reached.address))
@@ -95,7 +98,6 @@ private fun KeptJoinQuestion(signIn: SignInKeeper, asks: AccountProgress.Asks) {
 
 @Composable
 fun KeptAddressPage(signIn: SignInKeeper, pages: Pages) {
-    LaunchedEffect(Unit) { signIn.openPage() }
     Viewed(signIn, AccountScreen.ADDRESS)
 
     AddressPage(
@@ -111,7 +113,6 @@ fun KeptAddressPage(signIn: SignInKeeper, pages: Pages) {
 
 @Composable
 fun KeptCodePage(address: String, signIn: SignInKeeper, pages: Pages) {
-    LaunchedEffect(Unit) { signIn.openPage() }
     Viewed(signIn, AccountScreen.CODE)
 
     CodePage(
@@ -119,10 +120,11 @@ fun KeptCodePage(address: String, signIn: SignInKeeper, pages: Pages) {
         signIn.resendsIn,
         isChecking = signIn.isUnderWay,
         signIn.refusal,
-        onCode = { signIn.check(address, it) },
+        onCode = { signIn.typeCode(address, it) },
+        onDone = signIn::checkAgain,
         onResend = {
             signIn.choose(AccountScreen.CODE, AccountAction.RESEND)
-            signIn.send(address)
+            signIn.sendAgain(address)
         },
         onChange = {
             signIn.choose(AccountScreen.CODE, AccountAction.CHANGE_EMAIL)
