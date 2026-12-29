@@ -358,6 +358,39 @@ impl AccountDesk {
         mem::take(&mut self.told)
     }
 
+    // Whether what goes on next takes the stores from one person to another, or begins to.
+    pub fn changes_hands(
+        &self,
+        stores: &PhoneStores<'_>,
+        credentials: &[AccountId],
+    ) -> Result<bool, StoreError> {
+        match stores.phone().answered_sign_out()? {
+            KeptSignOut::Answered(_) => return Ok(true),
+            KeptSignOut::Nothing | KeptSignOut::Unreadable => {}
+        }
+
+        Ok(
+            match stores.standing(credentials)?.next_step(&self.wish.change()) {
+                AccountStep::CancelSignIn { .. }
+                | AccountStep::SignOut { .. }
+                | AccountStep::BeginSignIn { .. }
+                | AccountStep::AskSignIn { .. }
+                | AccountStep::CheckSignIn { .. }
+                | AccountStep::SignIn { .. }
+                | AccountStep::BeginSignOut(_)
+                | AccountStep::CheckSignOut(_) => true,
+                AccountStep::ForgetCredential(_)
+                | AccountStep::Clear { .. }
+                | AccountStep::DiscardUnsent { .. }
+                | AccountStep::EndSession { .. }
+                | AccountStep::SignedIn(_)
+                | AccountStep::SignOutOpen(_)
+                | AccountStep::Overtaken
+                | AccountStep::Done => false,
+            },
+        )
+    }
+
     // Every step until one is not the stores' to take.
     pub fn go_on(
         &mut self,
