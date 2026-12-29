@@ -42,6 +42,7 @@ import works.windmill.app.remembersNothing
 import works.windmill.core.AccountAction
 import works.windmill.core.AccountScreen
 import works.windmill.core.AppEvent
+import works.windmill.core.StoreOnPhone
 import works.windmill.gym.GymRoom
 import works.windmill.journal.JournalRoom
 import works.windmill.roadmap.RoadmapRoom
@@ -100,7 +101,7 @@ class SignInTest {
     private inner class App(scope: CoroutineScope) {
         val server = Server()
         val told = mutableListOf<AppEvent>()
-        val phone = phoneDevice(folder.root)
+        val phone = phoneDevice(folder.root) { }
         private val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
         val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, scope)
         val signIn = SignInKeeper(AccountDoors(server, told::add), account, told::add, scope)
@@ -242,7 +243,7 @@ class SignInTest {
         played(Page.InRoom(Room.Journal)) { app, pages ->
             app.writes("Big task")
             app.journal.look()
-            until { app.journal.offersKeep }
+            waitUntilSo { app.journal.offersKeep }
 
             app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep)
             tap("Continue with email")
@@ -254,9 +255,27 @@ class SignInTest {
             app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep)
             waitForIdle()
             onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).performSemanticsAction(SemanticsActions.Dismiss)
-            until { !app.journal.offersKeep }
+            waitUntilSo { !app.journal.offersKeep }
             assertEquals(false, app.signIn.isOffering)
         }
+
+    @Test
+    fun `a broken store is set aside from its question alone, and Not now leaves it`() {
+        val files = File(folder.newFolder("backed_up", "stores", "gym"), "gym.db")
+        files.writeText("Original entity ".repeat(100))
+
+        played(Page.InRoom(Room.Journal)) { app, _ ->
+            var wentOn = 0
+            app.account.stores.tryAgain(listOf(StoreOnPhone.GYM)) { wentOn += 1 }
+            tap("Not now")
+            assertEquals(0, onAllNodes(hasText("Couldn’t open your training")).fetchSemanticsNodes().size)
+            assertEquals(0, wentOn)
+
+            app.account.stores.tryAgain(listOf(StoreOnPhone.GYM)) { wentOn += 1 }
+            tap("Set it aside")
+            waitUntilSo { wentOn == 1 }
+        }
+    }
 
     @Test
     fun `without a connection the offer rests, and says why`() = played(Page.InRoom(Room.Gym)) { app, _ ->

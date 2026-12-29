@@ -168,7 +168,7 @@ class PicturesTest {
         Picture("store-shut", name, phone) { Shell { StoreShut(onTryAgain = {}, menu) } }
 
     private fun broken(name: String, phone: Phone, store: StoreOnPhone) =
-        Picture("store-shut", name, phone) { Shell { BrokenStoreQuestion(store, onSetAside = {}, onLeave = {}) } }
+        Picture("store-shut", name, phone, sameEverywhere = false) { Shell { BrokenStoreQuestion(store, onSetAside = {}, onLeave = {}) } }
 
     @Composable
     private fun Menu() = IconButton(works.windmill.design.R.drawable.book_2, "Journal", {})

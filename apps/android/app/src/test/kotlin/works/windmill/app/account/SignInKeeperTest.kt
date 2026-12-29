@@ -15,8 +15,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import works.windmill.app.Page
 import works.windmill.app.BrokenStores
+import works.windmill.app.Page
 import works.windmill.app.phoneDevice
 import works.windmill.shell.SignInRefusal
 import works.windmill.system.Credential
