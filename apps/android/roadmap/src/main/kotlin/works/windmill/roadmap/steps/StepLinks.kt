@@ -55,7 +55,7 @@ import works.windmill.roadmap.kept.TypedAddress
 // The links of a step: those it carries for all who see it, and under them the person's own. A new one is typed in its place
 // in the list, as an address alone, and one that stands is renamed there.
 @Composable
-fun StepLinks(step: String, roadmap: OpenRoadmap, work: RoadmapWork, onBack: () -> Unit, snackbar: @Composable () -> Unit) {
+fun StepLinks(step: ListedStep, roadmap: OpenRoadmap, work: RoadmapWork, onBack: () -> Unit, snackbar: @Composable () -> Unit) {
     val scroll = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val opensLink = linkOpener(work)
@@ -69,7 +69,7 @@ fun StepLinks(step: String, roadmap: OpenRoadmap, work: RoadmapWork, onBack: () 
     // What a new link's line comes to, or none while that is no address.
     var address by remember { mutableStateOf<TypedAddress?>(null) }
 
-    LaunchedEffect(roadmap) { roadmap.page(step)?.let { page = it } ?: onBack() }
+    LaunchedEffect(roadmap, step) { step.page(roadmap)?.let { page = it } ?: onBack() }
     LaunchedEffect(isAdding) {
         if (isAdding) snapshotFlow { words.text.toString() }.collectLatest { address = work.store.address(it) }
     }
@@ -90,7 +90,7 @@ fun StepLinks(step: String, roadmap: OpenRoadmap, work: RoadmapWork, onBack: () 
         if (change != null && !isSaving) {
             isSaving = true
             scope.launch {
-                val refusal = work.changed(roadmap.id, step, change)
+                val refusal = step.changed(change)
                 if (refusal == null) end() else work.refuse(refusal)
                 isSaving = false
             }
@@ -106,7 +106,6 @@ fun StepLinks(step: String, roadmap: OpenRoadmap, work: RoadmapWork, onBack: () 
         val shown = page ?: return@RoomPage
         val rename = stringResource(R.string.rename)
         val delete = stringResource(R.string.delete)
-        val write = { change: StepChange -> work.change(roadmap.id, step, change) }
         val count = shown.links.size + if (shown.takesLinks) 1 else 0
 
         LazyColumn(
@@ -128,7 +127,7 @@ fun StepLinks(step: String, roadmap: OpenRoadmap, work: RoadmapWork, onBack: () 
                         words.setTextAndPlaceCursorAtEnd(link.title)
                         renamed = link.url
                     },
-                    LineAct(delete, Design.drawable.delete, destroys = true) { write(StepChange.DeleteLink(link)) },
+                    LineAct(delete, Design.drawable.delete, destroys = true) { step.change(StepChange.DeleteLink(link)) },
                 )
                 ActedRow(place, acts) { hold -> LinkRow(link, place, onTap = { opensLink(link) }, hold) }
             }
@@ -149,7 +148,7 @@ fun StepLinks(step: String, roadmap: OpenRoadmap, work: RoadmapWork, onBack: () 
             if (shown.beside.links.isNotEmpty()) item { SectionHead(stringResource(R.string.only_you), voice = HeadVoice.Quiet) }
             itemsIndexed(shown.beside.links, key = { _, own -> own.id }) { at, own ->
                 val place = RowPlace.at(at, shown.beside.links.size)
-                val away = LineAct(delete, Design.drawable.delete, destroys = true) { write(StepChange.DeleteOwnLink(own.id)) }
+                val away = LineAct(delete, Design.drawable.delete, destroys = true) { step.change(StepChange.DeleteOwnLink(own.id)) }
                 ActedRow(place, listOf(away)) { hold -> LinkRow(own.link, place, onTap = { opensLink(own.link) }, hold) }
             }
         }

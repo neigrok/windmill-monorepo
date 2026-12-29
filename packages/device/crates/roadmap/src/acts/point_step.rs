@@ -60,6 +60,11 @@ impl PointStep {
             return Ok(Decision::new((), None));
         }
 
+        Ok(Decision::new((), Some(self.written())))
+    }
+
+    // It stands beside the step, in the person's own part of the roadmap.
+    pub fn written(&self) -> (RoadmapScope, Draft) {
         let id = DrawnRecord::step_id(&self.step);
         let draft = match self.opens {
             Some(opens) => {
@@ -70,10 +75,8 @@ impl PointStep {
             }
             None => Draft::new().with(RecordWrite::put(DrawnRecord::POINTER, id, false)),
         };
-        Ok(Decision::new(
-            (),
-            Some((RoadmapScope::Overlay(self.tree), draft)),
-        ))
+
+        (RoadmapScope::Overlay(self.tree), draft)
     }
 }
 

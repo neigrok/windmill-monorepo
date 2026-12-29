@@ -44,7 +44,7 @@ fun plantedRoadmap(title: String, steps: List<PlantedStep>): Roadmap = runBlocki
 
     keeper.create(NewRoadmap(id, title, plan = null))
     for (step in steps) {
-        keeper.create(NewStep(step.title, id, step.title, description = "", step.after))
+        keeper.create(NewStep(step.title, id, step.title, requires = listOfNotNull(step.after)))
         keeper.recolour(id, chosen(Choice(setOf(step.title))), step.hue)
         if (step.isDone) keeper.mark(id, step.title, isDone = true)
     }

@@ -17,11 +17,12 @@ use device_roadmap::losses::{Openers, OwnedRoadmap, StepLosses};
 use device_roadmap::open::{Asked, LegendRow, NewStepLanding, OpenRoadmap};
 use device_roadmap::opened_roadmap::OpenedRoadmap;
 use device_roadmap::read_plan::{LandingStep, PastedSteps, PlanCounts, ReadPlan};
+use device_roadmap::step::new_step::NewStep;
 use product_roadmap::account::{Counts, OpeningStatus};
 use product_roadmap::errors::{Capacity, LinksError, TextError};
 use product_roadmap::ids::{KindId, StepId, TreeId};
 use product_roadmap::reads::graph::StepState;
-use product_roadmap::records::Hue;
+use product_roadmap::records::{Hue, Link};
 use product_roadmap::roadmap::Roadmap;
 use product_roadmap::values::{
     GuideText, KindDescription, KindLabel, OwnLinkTitle, StepDescription, StepLabel, StepNoteText,
@@ -568,12 +569,11 @@ impl From<BoardColumnName> for StepState {
     }
 }
 
-// Where a step that is still to be made will stand, and the hue it begins with.
+// Where a step that is still to be made will stand.
 #[derive(Debug, PartialEq, uniffi::Record)]
 #[uniffi(name = "NewStepLanding")]
 pub struct NewStepLandingOut {
     pub column: BoardColumnName,
-    pub hue: RoadmapHue,
     // The names of the steps it will wait for.
     pub waits: Vec<String>,
 }
@@ -582,7 +582,6 @@ impl From<NewStepLanding> for NewStepLandingOut {
     fn from(landing: NewStepLanding) -> Self {
         NewStepLandingOut {
             column: BoardColumnName::from(landing.state()),
-            hue: RoadmapHue::from(NewStepLanding::HUE),
             waits: landing.waits().to_vec(),
         }
     }
@@ -1124,26 +1123,56 @@ impl From<&Openers> for OpenersOut {
 #[derive(uniffi::Record)]
 #[uniffi(name = "TypedStep")]
 pub struct TypedStepIn {
-    // One that was minted for it.
-    pub id: String,
+    pub step: NewStepIn,
     pub name: String,
     pub description: String,
-    pub hue: RoadmapHue,
-    pub follows: Vec<String>,
 }
 
 impl TypedStepIn {
     fn typed(self) -> Option<TypedStep> {
-        let follows = step_ids(&self.follows)?;
-
         Some(TypedStep::new(
-            StepId::new(&self.id).ok()?,
+            self.step.chosen()?,
             self.name,
             self.description,
-            Hue::from(self.hue),
-            follows,
         ))
     }
+}
+
+// A step that is still to be made, with what was chosen of its places so far.
+#[derive(uniffi::Record)]
+#[uniffi(name = "NewStep")]
+pub struct NewStepIn {
+    // One that was minted for it.
+    pub id: String,
+    // None where the person chose no kind.
+    pub hue: Option<RoadmapHue>,
+    pub requires: Vec<String>,
+    pub opens: Vec<String>,
+    // The roadmap it opens.
+    pub roadmap: Option<String>,
+    pub links: Vec<NewLinkIn>,
+}
+
+impl NewStepIn {
+    pub(crate) fn chosen(self) -> Option<NewStep> {
+        let roadmap = self.roadmap.map(|roadmap| TreeId::new(&roadmap)).transpose().ok()?;
+        let links = self.links.into_iter().map(|link| Link::new(link.url, link.title));
+
+        let step = NewStep::new(StepId::new(&self.id).ok()?)
+            .with_hue(self.hue.map_or(NewStep::HUE, Hue::from))
+            .with_requires(step_ids(&self.requires)?)
+            .with_opens(step_ids(&self.opens)?)
+            .with_roadmap(roadmap)
+            .with_links(links.collect());
+        Some(step)
+    }
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "NewLink")]
+pub struct NewLinkIn {
+    pub url: String,
+    pub title: String,
 }
 
 #[derive(uniffi::Enum)]
@@ -1527,7 +1556,7 @@ mod tests {
 
     use super::*;
     use crate::device::DeviceStartIn;
-    use crate::roadmap_step::{LinkedSideIn, StepDraftIo, TypedWordsIo};
+    use crate::roadmap_step::{LinkedSideIn, LinkedStepIn, StepDraftIo, TypedWordsIo};
 
     #[test]
     fn every_hue_and_every_column_comes_back_from_kotlin_as_it_went() {
@@ -1703,8 +1732,9 @@ mod tests {
             println!("the page in {:?}", started.elapsed());
             let started = Instant::now();
             let words = String::new();
-            let choices =
-                roadmap.choices(page.step.id.clone(), LinkedSideIn::Requires, words, vec![]);
+            let step = page.step.id.clone();
+            let big = LinkedStepIn::Standing { step };
+            let choices = roadmap.choices(big, LinkedSideIn::Requires, words, vec![]);
             choices.unwrap().unwrap().window(0, 50).unwrap();
             println!("the steps it may follow in {:?}", started.elapsed());
             let typed = |text: &str, over: &str| {
