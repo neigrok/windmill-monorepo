@@ -1,0 +1,97 @@
+package works.windmill.app.ai
+
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.awaitCancellation
+import works.windmill.system.Credential
+import works.windmill.system.Network
+import works.windmill.system.ServiceAnswer
+import works.windmill.system.ServiceRequest
+import works.windmill.system.ServiceSocket
+import works.windmill.system.ServiceStream
+import works.windmill.system.StreamedRequest
+import works.windmill.system.StreamingNetwork
+
+// What the service says to one request. One that stays open says nothing more and does not end, and what comes later is said once a test says it.
+class Said(val status: Int, val contentType: String, val isLeftOpen: Boolean = false, val later: Deferred<String>? = null, val body: (callId: String) -> String)
+
+// Every door of ours that a question goes through, each request counted by what it asks for and who asks.
+class PlayedAiService : Network, StreamingNetwork {
+    val asked = mutableListOf<String>()
+    val bodies = mutableListOf<String>()
+    val says = ArrayDeque<Said>()
+    var openStreams = 0
+    var refusesPasses = false
+    var beforePass: suspend () -> Unit = { }
+    private var passes = 0
+
+    override suspend fun send(request: ServiceRequest): ServiceAnswer? = when (request.path) {
+        "/v1/ai/installations" -> {
+            asked += "installation"
+            answer(201, """{"allowance":null,"bound":false,"credential":"${"i".repeat(43)}"}""")
+        }
+        "/v1/ai/passes" -> {
+            asked += "pass for ${request.credential?.token ?: "the phone"}"
+            passes += 1
+            val pass = "pass-$passes"
+            beforePass()
+            if (refusesPasses) {
+                answer(401, """{"error":"No.","code":"invalid_installation"}""")
+            } else {
+                answer(200, """{"expiresIn":600000,"pass":"$pass"}""")
+            }
+        }
+        "/v1/me/ai-services" -> answer(200, """{"coach":$UNASKED,"talk":$UNASKED,"echoes":$UNASKED}""")
+        else -> null
+    }
+
+    override suspend fun <Made> stream(request: StreamedRequest, read: suspend (ServiceStream) -> Made): Made {
+        val (call, rest) = checkNotNull(Regex("/v1/calls/([^/]+)/(.*)").matchEntire(request.path)).destructured
+        asked += "$rest under ${request.credential.token}"
+        request.body?.let { bodies += it.bytes.decodeToString() }
+
+        val said = says.removeFirst()
+        val left = ArrayDeque<suspend () -> String>()
+        left += { said.body(call) }
+        said.later?.let { later -> left += later::await }
+        openStreams += 1
+        try {
+            return read(
+                object : ServiceStream {
+                    override val status = said.status
+                    override val contentType = said.contentType
+
+                    override suspend fun next(): ByteArray? =
+                        left.removeFirstOrNull()?.invoke()?.toByteArray() ?: if (said.isLeftOpen) awaitCancellation() else null
+                },
+            )
+        } finally {
+            openStreams -= 1
+        }
+    }
+
+    private fun answer(status: Int, body: String) = ServiceAnswer(status, body.toByteArray())
+
+    override suspend fun open(path: String, credential: Credential): ServiceSocket? = null
+
+    private companion object {
+        const val UNASKED = """{"answer":"unasked","answeredAt":null}"""
+    }
+}
+
+private fun event(id: Int, name: String, data: String) = "id: $id\nevent: $name\ndata: $data\n\n"
+
+fun started(call: String) = event(1, "started", """{"callId":"$call","served":"small","maxTokens":100}""")
+
+fun text(id: Int, words: String) = event(id, "text", """{"delta":"$words"}""")
+
+fun ended(id: Int): String {
+    val message = """{"role":"assistant","parts":[{"text":"Done"}],"carry":"wm-carry.v1.one"}"""
+    return event(id, "ended", """{"stop":"completed","message":$message,"charged":"0.01","allowance":null}""")
+}
+
+fun events(isLeftOpen: Boolean = false, later: Deferred<String>? = null, body: (String) -> String) =
+    Said(200, "text/event-stream", isLeftOpen, later, body)
+
+fun refusal(status: Int, code: String) = Said(status, "application/json") { """{"code":"$code","allowance":null}""" }
+
+fun whole(isLeftOpen: Boolean = false) = events(isLeftOpen) { started(it) + text(2, "Done") + ended(3) }

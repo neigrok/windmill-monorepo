@@ -1,5 +1,6 @@
 package works.windmill.app
 
+import android.app.job.JobScheduler
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
@@ -14,11 +15,15 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import works.windmill.app.account.Whose
+import works.windmill.app.ai.ProductCoach
+import works.windmill.app.behind.BehindService
+import works.windmill.app.behind.WorkBehind
 import works.windmill.app.outside.Way
 import works.windmill.core.AccountProgress
 import works.windmill.core.AiFeature
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.PassUse
+import works.windmill.core.ProbeCoach
 import works.windmill.gym.GymWay
 import works.windmill.gym.workout.Outcome
 import works.windmill.pictures.waitUntilSo
@@ -91,6 +96,44 @@ class WindmillApplicationTest {
     }
 
     @Test
+    fun `a question asks Android for a job, which holds on through a stop of its own and ends with the turn`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
+        waitUntilSo { app.remembered.firstPage != null }
+        signIn()
+        val jobs = app.getSystemService(JobScheduler::class.java)
+        assertEquals(null, jobs.getPendingJob(WorkBehind.NUMBER))
+
+        val sent = app.scope.async {
+            app.aiAnswers.turn(AiFeature.COACH, isOn = true)
+            app.coachTurns.finish()
+            app.chat.typeQuestion("Big task")
+            app.coachTurns.ask { device, account -> app.chat.ask(device, account) }
+        }
+        waitUntilSo { app.services.openStreams == 1 }
+        assertEquals(true, sent.await())
+        val asked = checkNotNull(jobs.getPendingJob(WorkBehind.NUMBER))
+        assertEquals(true, asked.isExpedited)
+        assertEquals(BehindService::class.java.name, asked.service.className)
+        val service = app.packageManager.getServiceInfo(asked.service, 0)
+        assertEquals("android.permission.BIND_JOB_SERVICE", service.permission)
+
+        var finished = 0
+        app.behind.begin { finished += 1 }
+        waitForIdle()
+        assertEquals(true, app.behind.halt())
+        assertEquals(false, app.behind.halt())
+        assertEquals(1, app.services.openStreams)
+        app.behind.begin { finished += 1 }
+
+        val leaving = app.scope.async { app.account.askToLeave("John Doe") }
+        waitUntilSo { leaving.isCompleted || app.account.progress is AccountProgress.AsksToLeave }
+        app.account.answer(LeaveAnswer.DISCARD)
+        waitUntilSo { finished == 1 && app.coachTurns.running == null }
+        assertEquals(0, app.services.openStreams)
+        phone.close()
+    }
+
+    @Test
     fun `whoever leaves takes along the question that Coach has not answered yet`() = runEmptyComposeUiTest {
         val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
         waitUntilSo { app.remembered.firstPage != null }
@@ -115,6 +158,10 @@ class WindmillApplicationTest {
 
 // Its services sign anybody in, begin an answer that they never end, and take only a newer app for the rest.
 class PlayedApplication(val services: NewerServices = NewerServices()) : WindmillApplication(services, services, NoSeal) {
+    val chat by lazy { ProbeCoach(filesDir.path) }
+
+    override fun coaches() = listOf(ProductCoach(chat::takeUp))
+
     class NewerServices : Network, StreamingNetwork {
         @Volatile var openStreams = 0
             private set
