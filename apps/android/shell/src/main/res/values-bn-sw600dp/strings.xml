@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_unread">অ্যাকাউন্টটি পড়া যায়নি। আপনার কাজ এই ডিভাইসেই থাকে। আবার চেষ্টা করুন।</string>
+    <string name="discards_it">এটি এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
+    <string name="discards_them">এগুলো এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
+    <string name="discards_these">%1$s এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
+    <string name="join_it_question">সাইন ইন করার আগের %1$s এই ডিভাইসে আছে। আপনার অ্যাকাউন্টে আগে থেকেই %2$s আছে। এটি যোগ করুন, অথবা এই ডিভাইস থেকে বাদ দিন।</string>
+    <string name="join_them_question">সাইন ইন করার আগের %1$s এই ডিভাইসে আছে। আপনার অ্যাকাউন্টে আগে থেকেই %2$s আছে। এগুলো যোগ করুন, অথবা এই ডিভাইস থেকে বাদ দিন।</string>
+    <string name="keep_your_log_words">এটি শুধু এই ডিভাইসেই আছে। ব্যাকআপ রাখতে আর ওয়েবে খুলতে সাইন ইন করুন।</string>
+    <string name="keep_your_pages_words">এগুলো শুধু এই ডিভাইসেই আছে। ব্যাকআপ রাখতে আর ওয়েবে খুলতে সাইন ইন করুন।</string>
+    <string name="only_on_this_phone">শুধু এই ডিভাইসে</string>
+    <string name="pick_up_words">আপনার পাতা আর লগ এই ডিভাইসে ফিরে আসে।</string>
+    <string name="sign_in_needs_connection_pages">সাইন ইন করতে ইন্টারনেট সংযোগ লাগে। আপনার পাতাগুলো এই ডিভাইসে সেভ করা আছে।</string>
+    <string name="sign_in_needs_connection_work">সাইন ইন করতে ইন্টারনেট সংযোগ লাগে। আপনার কাজ এই ডিভাইসেই থাকে।</string>
+    <string name="sign_in_not_now">এই মুহূর্তে সাইন ইন শেষ করা যাচ্ছে না। আপনার লেখা এখনো এই ডিভাইসে আছে।</string>
+    <string name="update_to_sign_in">সাইন ইন করতে Windmill আপডেট করুন। আপনার কাজ এই ডিভাইসে সেভ করা আছে।</string>
+</resources>

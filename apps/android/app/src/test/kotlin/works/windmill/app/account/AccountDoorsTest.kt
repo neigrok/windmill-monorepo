@@ -58,15 +58,15 @@ class AccountDoorsTest {
             DoorRefusal.UnfinishedAddress,
             DoorRefusal.TooManyCodes,
             DoorRefusal.NewerAppAlone,
-            DoorRefusal.NoAnswer,
+            DoorRefusal.NotNow,
             DoorRefusal.NoAnswer,
         )
         assertEquals(refusals.map(CodeRequest::Refused), requested)
 
         val typed = listOf(410, 400, 429, 426, 503, null).map { typed(it) }
-        assertEquals(listOf("WrongCode", "WrongCode", "TooManyCodes", "NewerAppAlone", "NoAnswer", "NoAnswer"), typed)
+        assertEquals(listOf("WrongCode", "WrongCode", "TooManyCodes", "NewerAppAlone", "NotNow", "NoAnswer"), typed)
         val strange = listOf("<html>", "{}", """{"user":{"id":""},"session":"first-token"}""", """{"user":{"id":"John Doe"}}""")
-        assertEquals(List(4) { "NoAnswer" }, strange.map { typed(200, it) })
+        assertEquals(List(4) { "NotNow" }, strange.map { typed(200, it) })
     }
 
     @Test

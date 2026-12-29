@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_unread">Das Konto ließ sich nicht lesen. Deine Arbeit bleibt auf diesem Gerät. Versuch es noch einmal.</string>
+    <string name="discards_it">Es wird von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.</string>
+    <string name="discards_them">Sie werden von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.</string>
+    <string name="discards_these">Folgendes wird von diesem Gerät gelöscht: %1$s. Das lässt sich nicht rückgängig machen.</string>
+    <string name="join_it_question">Auf diesem Gerät gibt es %1$s aus der Zeit vor deiner Anmeldung. Dein Konto hat bereits %2$s. Du kannst das hinzufügen oder von diesem Gerät verwerfen.</string>
+    <string name="join_them_question">Auf diesem Gerät gibt es %1$s aus der Zeit vor deiner Anmeldung. Dein Konto hat bereits %2$s. Füge sie hinzu oder verwirf sie von diesem Gerät.</string>
+    <string name="keep_your_log_words">Es liegt nur auf diesem Gerät. Melde dich an, um es zu sichern und im Web zu öffnen.</string>
+    <string name="keep_your_pages_words">Sie liegen nur auf diesem Gerät. Melde dich an, um sie zu sichern und im Web zu öffnen.</string>
+    <string name="only_on_this_phone">Nur auf diesem Gerät</string>
+    <string name="pick_up_words">Deine Seiten und dein Protokoll kommen zurück auf dieses Gerät.</string>
+    <string name="sign_in_needs_connection_pages">Zur Anmeldung braucht es eine Verbindung. Deine Seiten sind auf diesem Gerät gespeichert.</string>
+    <string name="sign_in_needs_connection_work">Zur Anmeldung braucht es eine Verbindung. Deine Arbeit bleibt auf diesem Gerät.</string>
+    <string name="sign_in_not_now">Die Anmeldung lässt sich gerade nicht abschließen. Dein Text ist noch auf diesem Gerät.</string>
+    <string name="update_to_sign_in">Aktualisiere Windmill, um dich anzumelden. Deine Arbeit ist auf diesem Gerät gespeichert.</string>
+</resources>

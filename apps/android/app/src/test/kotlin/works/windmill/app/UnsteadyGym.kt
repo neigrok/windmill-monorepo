@@ -3,6 +3,7 @@ package works.windmill.app
 import java.io.File
 import java.time.LocalDate
 import works.windmill.core.DeviceStart
+import works.windmill.core.Report
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.MovementChange
 import works.windmill.gym.routines.PlanLine
@@ -13,13 +14,11 @@ import works.windmill.gym.workout.NewSet
 import works.windmill.gym.workout.Place
 
 // The library over stores in this folder, as in the app.
-fun phoneDevice(folder: File): PhoneDevice {
+fun phoneDevice(folder: File, tell: (Report) -> Unit = { throw AssertionError("${it.call} failed") }): PhoneDevice {
     val backedUp = File(folder, "backed_up").apply { mkdirs() }
     val leftOut = File(folder, "left_out").apply { mkdirs() }
 
-    return PhoneDevice({ DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo") }) {
-        throw AssertionError("${it.call} failed")
-    }
+    return PhoneDevice({ DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo") }, tell)
 }
 
 // For a gym whose pages alone are looked at.

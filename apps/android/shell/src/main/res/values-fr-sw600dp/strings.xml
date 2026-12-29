@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_unread">Impossible de lire le compte. Ton travail reste sur cet appareil. Réessaie.</string>
+    <string name="discards_it">Ce contenu est supprimé de cet appareil. C’est irréversible.</string>
+    <string name="discards_them">Ce contenu est supprimé de cet appareil. C’est irréversible.</string>
+    <string name="discards_these">Tout cela est supprimé de cet appareil : %1$s. C’est irréversible.</string>
+    <string name="join_it_question">Cet appareil contient %1$s d’avant ta connexion. Ton compte contient déjà %2$s. Ajoute ce contenu, ou supprime-le de cet appareil.</string>
+    <string name="join_them_question">Cet appareil contient %1$s d’avant ta connexion. Ton compte contient déjà %2$s. Ajoute ce contenu, ou supprime-le de cet appareil.</string>
+    <string name="keep_your_log_words">Il n’existe que sur cet appareil. Connecte-toi pour le sauvegarder et l’ouvrir sur le web.</string>
+    <string name="keep_your_pages_words">Elles n’existent que sur cet appareil. Connecte-toi pour les sauvegarder et les ouvrir sur le web.</string>
+    <string name="only_on_this_phone">Uniquement sur cet appareil</string>
+    <string name="pick_up_words">Tes pages et ton carnet reviennent sur cet appareil.</string>
+    <string name="sign_in_needs_connection_pages">La connexion au compte nécessite Internet. Tes pages sont enregistrées sur cet appareil.</string>
+    <string name="sign_in_needs_connection_work">La connexion au compte nécessite Internet. Ton travail reste sur cet appareil.</string>
+    <string name="sign_in_not_now">Impossible de terminer la connexion pour l’instant. Ton texte est toujours sur cet appareil.</string>
+    <string name="update_to_sign_in">Mets à jour Windmill pour te connecter. Ton travail est enregistré sur cet appareil.</string>
+</resources>

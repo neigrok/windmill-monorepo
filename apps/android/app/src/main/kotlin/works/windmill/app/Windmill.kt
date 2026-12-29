@@ -13,6 +13,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
+import works.windmill.app.account.SignInKeeper
+import works.windmill.app.account.Whose
 import works.windmill.app.outside.Way
 import works.windmill.design.bars.underButtons
 import works.windmill.design.pages.PageStack
@@ -23,11 +25,13 @@ import works.windmill.shell.Appearance
 import works.windmill.shell.Introduction
 import works.windmill.shell.Room
 import works.windmill.shell.RoomMenu
+import works.windmill.shell.SignInOffer
 import works.windmill.shell.WhereToStart
 import works.windmill.shell.YouPage
 
 // The whole app on the screen: each page in its own colours, as light as a person wants them, and the ways from one to
-// another. A `way` from outside the app leads into its room, and the room follows it to its end.
+// another. A `way` from outside the app leads into its room, and the room follows it to its end. Without a `signIn` the
+// phone's rooms are all there is.
 @Composable
 fun Windmill(
     pages: Pages,
@@ -36,6 +40,7 @@ fun Windmill(
     gym: @Composable (menu: @Composable () -> Unit) -> Unit,
     roadmap: @Composable (menu: @Composable () -> Unit) -> Unit,
     way: Way? = null,
+    signIn: SignInKeeper? = null,
 ) {
     val appearance = remembered.appearance
     AndroidWears(appearance)
@@ -58,26 +63,42 @@ fun Windmill(
                                 remembered.introductionSeen()
                             },
                         )
-                        Page.WhereToStart -> WhereToStart(onRoom = ::enter)
+                        Page.WhereToStart -> WhereToStart(onRoom = ::enter, onSignIn = signIn?.wayBack)
                         is Page.InRoom -> InRoom(page.room, onRoom = ::enter, onYou = { pages.open(Page.You) }, journal, gym, roadmap)
-                        Page.You -> YouPage(
-                            appearance,
-                            onAppearance = remembered::choose,
-                            onAbout = { pages.open(Page.AboutWindmill) },
-                            onBack = pages::back,
-                        )
+                        Page.You ->
+                            if (signIn != null) {
+                                KeptYou(signIn, pages, appearance, remembered::choose)
+                            } else {
+                                YouPage(
+                                    appearance,
+                                    onAppearance = remembered::choose,
+                                    onAbout = { pages.open(Page.AboutWindmill) },
+                                    onBack = pages::back,
+                                )
+                            }
                         Page.AboutWindmill -> AboutWindmill(onBack = pages::back)
+                        Page.EmailAddress -> signIn?.let { KeptAddressPage(it, pages) }
+                        is Page.EmailCode -> signIn?.let { KeptCodePage(page.address, it, pages) }
                     }
                 }
             }
         }
+
+        signIn?.let { KeptSignIn(it, pages) }
     }
 }
+
+// Whoever is signed in, or on their way, is not asked to sign in again.
+private val SignInKeeper.wayBack: (() -> Unit)?
+    get() = when (account.whose) {
+        Whose.Phones, null -> ({ offer(SignInOffer.PickUp) }).takeIf { !account.isJoining }
+        is Whose.Persons -> null
+    }
 
 private val Page.palette: Palette
     get() = when (this) {
         is Page.InRoom -> room.palette
-        Page.Introduction, Page.WhereToStart, Page.You, Page.AboutWindmill -> Palette.Shell
+        Page.Introduction, Page.WhereToStart, Page.You, Page.AboutWindmill, Page.EmailAddress, is Page.EmailCode -> Palette.Shell
     }
 
 // What Android draws itself is as light as the app: the clock and the buttons over a page and, from Android 12 on, the

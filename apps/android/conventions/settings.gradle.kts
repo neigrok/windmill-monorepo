@@ -1,13 +1,16 @@
 pluginManagement {
+    // Two sources, as in the settings of the app.
     repositories {
-        mavenCentral()
+        mavenCentral { allowInsecureContinueWhenDisabled = true }
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
     }
 }
 
 dependencyResolutionManagement {
     repositories {
         google()
-        mavenCentral()
+        mavenCentral { allowInsecureContinueWhenDisabled = true }
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
     }
     versionCatalogs {
         create("libs") {
