@@ -213,6 +213,8 @@
     <string name="nothing_logged_yet">Belum ada yang dicatat</string>
     <string name="notification_off">Notifikasi mati</string>
     <string name="of_this_workout">%1$s · latihan ini</string>
+    <string name="on_this_device">Di perangkat ini</string>
+    <string name="on_this_phone">Di ponsel ini</string>
     <string name="one">Satu</string>
     <string name="one_dumbbell">Satu dumbel</string>
     <string name="one_mark_only">Maksimal satu angka di belakang koma.</string>
@@ -280,6 +282,7 @@
     <string name="routine_gone">Rutinitas itu sudah tidak ada di programmu</string>
     <string name="routine_gone_meanwhile">Rutinitas itu sudah tidak ada di programmu.</string>
     <string name="routine_gone_not_started">Rutinitas itu tidak ditemukan. Tidak ada latihan yang dimulai.</string>
+    <string name="routine_history">Riwayat</string>
     <string name="routine_name">Nama rutinitas</string>
     <string name="routine_needs_a_movement">Rutinitas berisi minimal satu gerakan.</string>
     <string name="routine_not_deleted">Rutinitas ini tidak bisa dihapus. Coba lagi.</string>
@@ -352,6 +355,8 @@
     <string name="workout_more">Lainnya</string>
     <string name="workout_no_longer_here">Latihan ini sudah tidak ada di sini</string>
     <string name="workout_no_longer_open">Latihan ini sudah tidak terbuka</string>
+    <string name="workout_not_on_account">Di ponsel ini, belum di akunmu.</string>
+    <string name="workout_not_on_account_on_device">Di perangkat ini, belum di akunmu.</string>
     <string name="workout_not_read">Latihanmu tidak bisa dibaca.</string>
     <string name="workout_only_on_device">Hanya di perangkat ini</string>
     <string name="workout_only_on_phone">Hanya di ponsel ini</string>

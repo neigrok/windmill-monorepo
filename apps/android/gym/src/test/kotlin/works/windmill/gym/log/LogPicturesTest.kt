@@ -56,6 +56,10 @@ class LogPicturesTest {
         log("small", small),
         log("on-its-side", onItsSide),
         log("wide", wide),
+        log("unsent-night", night, unsent()),
+        log("unsent-day", day, unsent()),
+        log("unsent-german", german, unsent()),
+        log("unsent-text-200", largeText, unsent()),
         log("empty", day, LogFake(ProgramFake(emptyList()), isEmpty = true)),
         log("unread", night, before = LogFake::lose),
         log("workout-menu", night, sameEverywhere = false) { act(hasText("Lower B"), SemanticsActions.OnLongClick) },
@@ -77,6 +81,10 @@ class LogPicturesTest {
         workout("on-its-side", onItsSide),
         workout("menu", day, sameEverywhere = false) { act(says("More")) },
         workout("closed-itself", day, of = "Free workout"),
+        workout("unsent-night", night, unsent()),
+        workout("unsent-german", german, unsent()),
+        workout("unsent-text-200", largeText, unsent()),
+        workout("unsent-closed", day, unsent(), of = "Free workout"),
         workout("fix-set", night, sameEverywhere = false) { act(says("Set 2, logged, 105 kilograms, 5 reps, +5 over plan")) },
         workout("delete-set", night, sameEverywhere = false) {
             act(says("Set 2, logged, 105 kilograms, 5 reps, +5 over plan"), SemanticsActions.OnLongClick)
@@ -125,6 +133,8 @@ class LogPicturesTest {
     )
     private val pictures = Pictures(all)
 
+    private fun unsent() = LogFake(ProgramFake(emptyList()), unsent = setOf("legs", "upper", "closed"))
+
     private fun log(
         name: String,
         phone: Phone,
@@ -162,10 +172,11 @@ class LogPicturesTest {
     private fun workout(
         name: String,
         phone: Phone,
+        store: LogFake = LogFake(ProgramFake(emptyList())),
         of: String = "Lower B",
         sameEverywhere: Boolean = true,
         lead: ComposeUiTest.() -> Unit = {},
-    ) = log(name, phone, folder = "workout", sameEverywhere = sameEverywhere) {
+    ) = log(name, phone, store, folder = "workout", sameEverywhere = sameEverywhere) {
         act(hasText(of))
         lead()
     }

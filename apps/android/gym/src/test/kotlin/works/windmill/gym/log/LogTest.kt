@@ -17,9 +17,12 @@ import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.StateRestorationTester
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -375,6 +378,25 @@ class LogTest {
             store.complete()
             assertSays("No workouts yet")
             onNodeWithText("Your full training history needs a connection to finish syncing.").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun `a workout that is not on the account yet says so in the list and on its page, and no other does`() {
+        store = LogFake(program, unsent = setOf("legs", "closed"))
+        inLog {
+            onAllNodes(hasContentDescription("On this phone")).assertCountEquals(2)
+            onNode(hasText("Lower B")).assert(hasContentDescription("On this phone"))
+
+            tap("Lower B")
+            assertSays("On this phone, not yet on your account.")
+            goBack()
+            tap("Free workout")
+            assertSays("On this phone, not yet on your account.")
+            goBack()
+            onNode(hasText("Upper A") and hasContentDescription("New best")).performClick()
+            waitForIdle()
+            onNodeWithText("On this phone, not yet on your account.").assertDoesNotExist()
         }
     }
 

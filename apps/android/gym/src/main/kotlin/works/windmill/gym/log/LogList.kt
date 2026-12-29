@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,6 +49,7 @@ import works.windmill.gym.R
 import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.routines.counted
+import works.windmill.gym.workout.isTablet
 
 // So many rows before the last one the older ones are asked for, so that nobody waits for them.
 private const val AHEAD = 12
@@ -189,7 +191,7 @@ private fun TrainedRow(row: LogRow.Trained, place: RowPlace, dates: LogDates, ac
             place = place,
             acts = RowActs(onTap = { acts.onWorkout(workout) }, onHold = { isHeld = true }),
             lead = { Icon(painterResource(Design.drawable.exercise), contentDescription = null) },
-            trail = if (row.isBest) ({ Medal(stringResource(R.string.new_best)) }) else null,
+            trail = if (row.isBest || workout.isUnsent) ({ TrainedMarks(row) }) else null,
         )
     }
 
@@ -211,6 +213,17 @@ private fun TrainedRow(row: LogRow.Trained, place: RowPlace, dates: LogDates, ac
             symbol = Design.drawable.delete,
             destroys = true,
         )
+    }
+}
+
+@Composable
+private fun TrainedMarks(row: LogRow.Trained) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.close), verticalAlignment = Alignment.CenterVertically) {
+        if (row.workout.isUnsent) {
+            val symbol = if (isTablet) Design.drawable.tablet_android else Design.drawable.smartphone
+            Icon(painterResource(symbol), onThisPhone, Modifier.size(20.dp))
+        }
+        if (row.isBest) Medal(stringResource(R.string.new_best))
     }
 }
 

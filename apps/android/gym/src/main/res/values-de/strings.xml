@@ -227,6 +227,8 @@
     <string name="nothing_logged_yet">Noch nichts eingetragen</string>
     <string name="notification_off">Mitteilung aus</string>
     <string name="of_this_workout">%1$s · dieses Training</string>
+    <string name="on_this_device">Auf diesem Gerät</string>
+    <string name="on_this_phone">Auf diesem Smartphone</string>
     <string name="one">Eine</string>
     <string name="one_dumbbell">Eine Kurzhantel</string>
     <string name="one_mark_only">Nur ein Komma oder Punkt.</string>
@@ -296,6 +298,7 @@
     <string name="routine_gone">Diese Routine ist nicht mehr in deinem Programm</string>
     <string name="routine_gone_meanwhile">Diese Routine ist nicht mehr in deinem Programm.</string>
     <string name="routine_gone_not_started">Diese Routine wurde nicht gefunden. Kein Training wurde gestartet.</string>
+    <string name="routine_history">Verlauf</string>
     <string name="routine_name">Name der Routine</string>
     <string name="routine_needs_a_movement">Eine Routine braucht mindestens eine Übung.</string>
     <string name="routine_not_deleted">Diese Routine ließ sich nicht löschen. Versuch es noch einmal.</string>
@@ -371,6 +374,8 @@
     <string name="workout_more">Mehr</string>
     <string name="workout_no_longer_here">Dieses Training ist nicht mehr da</string>
     <string name="workout_no_longer_open">Dieses Training ist nicht mehr offen</string>
+    <string name="workout_not_on_account">Auf diesem Smartphone, noch nicht in deinem Konto.</string>
+    <string name="workout_not_on_account_on_device">Auf diesem Gerät, noch nicht in deinem Konto.</string>
     <string name="workout_not_read">Dein Training ließ sich nicht lesen.</string>
     <string name="workout_only_on_device">Nur auf diesem Gerät</string>
     <string name="workout_only_on_phone">Nur auf diesem Smartphone</string>

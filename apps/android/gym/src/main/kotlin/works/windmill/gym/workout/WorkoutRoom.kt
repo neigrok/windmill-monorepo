@@ -301,6 +301,7 @@ internal fun NextMovementPage(place: WorkoutPlace) {
 
     MovementPicker(
         place.program,
+        numbers(place.programWork.store.limits),
         isInRoutine = { workout?.movement(it.id) != null },
         onPick = { place.take(it, isNew = false) },
         onNew = { name ->

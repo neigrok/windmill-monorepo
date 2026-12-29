@@ -86,6 +86,7 @@ internal fun FinishedWorkoutPage(
     val workout = finished.workout
     val notes = listOfNotNull(
         stringResource(R.string.closed_after_four_hours).takeIf { finished.closedItself },
+        notOnAccountYet.takeIf { workout.isUnsent },
         stringResource(R.string.no_sets_in_workout).takeIf { finished.movements.isEmpty() },
     )
 

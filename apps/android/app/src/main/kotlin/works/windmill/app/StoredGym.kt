@@ -1,6 +1,7 @@
 package works.windmill.app
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import works.windmill.core.GymAnswer
 import works.windmill.core.GymEnd as StoredEnd
@@ -25,6 +26,7 @@ import works.windmill.core.TypedMovement
 import works.windmill.core.TypedRoutine
 import works.windmill.core.gymLimits
 import works.windmill.gym.routines.Equipment
+import works.windmill.gym.routines.LastSet
 import works.windmill.gym.routines.LastTrained
 import works.windmill.gym.routines.Limits
 import works.windmill.gym.routines.Movement
@@ -37,6 +39,7 @@ import works.windmill.gym.routines.Refusal
 import works.windmill.gym.routines.Routine
 import works.windmill.gym.routines.RoutineSave
 import works.windmill.gym.routines.SetTarget
+import works.windmill.gym.routines.Training
 
 // The gym in the phone's store.
 class StoredGym(private val phone: PhoneDevice) : GymStore {
@@ -146,7 +149,10 @@ object LibraryRules : ProgramRules {
 }
 
 private class StoredProgram(private val held: HeldGym, private val now: Instant) : Program {
+    private val zone = ZoneId.systemDefault()
+
     override val isWhole = held.isWhole()
+    override val today: LocalDate = now.atZone(zone).toLocalDate()
     private val listed = held.routines()
     private val trained = listed.associate { it.routine.id to it.lastTrained }
     override val routines = listed.map { shownRoutine(it.routine) }
@@ -154,22 +160,30 @@ private class StoredProgram(private val held: HeldGym, private val now: Instant)
 
     private val byId = movements.associateBy(Movement::id)
 
-    // Only the page to choose a movement asks for them.
+    // Only the page to choose a movement asks for these two.
     override val foremost by lazy { held.foremost().mapNotNull { byId[it.id] } }
+    private val lastSets by lazy {
+        held.lastSets().associate { it.movement to LastSet(it.loadKg, it.reps.toInt(), daysSince(it.startedAtMs)) }
+    }
 
     override fun lastTrained(routine: String): LastTrained = when (val trained = trained[routine]) {
         null, StoredTraining.NotKnown -> LastTrained.NotKnown
         StoredTraining.Never -> LastTrained.Never
-        is StoredTraining.At -> LastTrained.DaysAgo.between(
-            Instant.ofEpochMilli(trained.startedAtMs),
-            now,
-            ZoneId.systemDefault(),
-        )
+        is StoredTraining.At -> daysSince(trained.startedAtMs)
+    }
+
+    override fun trainings(routine: String) = held.trainings(routine).map {
+        val day = Instant.ofEpochMilli(it.startedAtMs).atZone(zone).toLocalDate()
+        Training(it.workout, day, it.setCount.toInt(), it.movementCount.toInt())
     }
 
     override fun movement(id: String) = byId[id]
 
+    override fun lastSet(movement: String) = lastSets[movement]
+
     override fun search(words: String) = held.movements(words).mapNotNull { byId[it.id] }
+
+    private fun daysSince(startedAtMs: Long) = LastTrained.DaysAgo.between(Instant.ofEpochMilli(startedAtMs), now, zone)
 }
 
 internal fun shownTarget(held: PlanSet) = SetTarget(held.reps?.toInt(), held.loadKg)

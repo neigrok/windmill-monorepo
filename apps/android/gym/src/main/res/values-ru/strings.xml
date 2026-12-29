@@ -255,6 +255,8 @@
     <string name="nothing_logged_yet">Пока ничего не записано</string>
     <string name="notification_off">Уведомление выключено</string>
     <string name="of_this_workout">%1$s · эта тренировка</string>
+    <string name="on_this_device">На этом устройстве</string>
+    <string name="on_this_phone">На этом телефоне</string>
     <string name="one">Одна</string>
     <string name="one_dumbbell">Одна гантель</string>
     <string name="one_mark_only">Только один десятичный разделитель.</string>
@@ -328,6 +330,7 @@
     <string name="routine_gone">Этого комплекса больше нет в твоей программе</string>
     <string name="routine_gone_meanwhile">Этого комплекса больше нет в твоей программе.</string>
     <string name="routine_gone_not_started">Комплекс не найден. Тренировка не начата.</string>
+    <string name="routine_history">История</string>
     <string name="routine_name">Название комплекса</string>
     <string name="routine_needs_a_movement">В комплексе должно быть хотя бы одно упражнение.</string>
     <string name="routine_not_deleted">Не удалось удалить комплекс. Попробуй ещё раз.</string>
@@ -409,6 +412,8 @@
     <string name="workout_more">Ещё</string>
     <string name="workout_no_longer_here">Этой тренировки больше нет</string>
     <string name="workout_no_longer_open">Эта тренировка больше не открыта</string>
+    <string name="workout_not_on_account">На этом телефоне, но ещё не в аккаунте.</string>
+    <string name="workout_not_on_account_on_device">На этом устройстве, но ещё не в аккаунте.</string>
     <string name="workout_not_read">Не удалось загрузить тренировку.</string>
     <string name="workout_only_on_device">Только на этом устройстве</string>
     <string name="workout_only_on_phone">Только на этом телефоне</string>

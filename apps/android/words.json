@@ -22,6 +22,50 @@
     }
   },
   {
+    "android": "On this phone",
+    "iphone": "On this phone",
+    "why": "The German words name an iPhone.",
+    "words": {
+      "de": "Auf diesem Smartphone"
+    }
+  },
+  {
+    "android": "On this device",
+    "iphone": "On this phone",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই ডিভাইসে",
+      "de": "Auf diesem Gerät",
+      "es": "En este dispositivo",
+      "fr": "Sur cet appareil",
+      "id": "Di perangkat ini",
+      "pt-BR": "Neste dispositivo",
+      "ru": "На этом устройстве"
+    }
+  },
+  {
+    "android": "On this phone, not yet on your account.",
+    "iphone": "On this phone, not yet on your account.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Auf diesem Smartphone, noch nicht in deinem Konto."
+    }
+  },
+  {
+    "android": "On this device, not yet on your account.",
+    "iphone": "On this phone, not yet on your account.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই ডিভাইসে আছে, এখনো আপনার অ্যাকাউন্টে যায়নি।",
+      "de": "Auf diesem Gerät, noch nicht in deinem Konto.",
+      "es": "En este dispositivo, aún no en tu cuenta.",
+      "fr": "Sur cet appareil, pas encore dans ton compte.",
+      "id": "Di perangkat ini, belum di akunmu.",
+      "pt-BR": "Neste dispositivo, ainda não na sua conta.",
+      "ru": "На этом устройстве, но ещё не в аккаунте."
+    }
+  },
+  {
     "android": "%1$@ %2$@ %3$@",
     "iphone": "journal.date-line",
     "why": "The iPhone's catalog keeps the order of a date under a name."

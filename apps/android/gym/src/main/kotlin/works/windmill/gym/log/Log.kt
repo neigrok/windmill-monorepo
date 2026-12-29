@@ -68,6 +68,9 @@ data class PastWorkout(
     val finishedAt: Instant,
     val minutes: Int,
     val countOfSets: Int,
+
+    // Whether something keeps it, or a set of it, from its person's account.
+    val isUnsent: Boolean = false,
 )
 
 // What a day's weigh-in says. It has no time where it was said on a later day.

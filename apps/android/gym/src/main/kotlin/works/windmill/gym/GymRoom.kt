@@ -305,6 +305,7 @@ fun GymRoom(
             GymPage.Picker -> whileOpen(open.draft)?.let { draft ->
                 MovementPicker(
                     gym.program,
+                    numbers(gym.work.store.limits),
                     isInRoutine = { draft.holds(it.id) },
                     onPick = { pages.openForm(it, line = null) },
                     onNew = { name ->

@@ -170,6 +170,14 @@ class DeviceTest {
             assertEquals(rack.movements.map { it.id }, kept.lines.map { it.movement })
             assertEquals(LastTrained.At(rack.startedAtMs), lastTrained)
 
+            val program = device.program()
+            val lastSets = listOf(
+                LastSet("back-squat", loadKg = 82.5, reps = 5u, rack.startedAtMs),
+                LastSet("pull-up", loadKg = -20.0, reps = 8u, rack.startedAtMs),
+            )
+            assertEquals(lastSets, program.lastSets().sortedBy { it.movement })
+            assertEquals(listOf(Training(workout, rack.startedAtMs, setCount = 3u, movementCount = 2u)), program.trainings(routine))
+
             assertEquals(written, device.discardWorkout(device.program(), workout))
             assertEquals(ReceiptState.NoneEnded, device.receipt(workout).state)
         }

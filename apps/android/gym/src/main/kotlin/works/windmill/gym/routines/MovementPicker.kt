@@ -45,6 +45,7 @@ import works.windmill.gym.R
 @Composable
 fun MovementPicker(
     program: Program,
+    numbers: Numbers,
     isInRoutine: (Movement) -> Boolean,
     onPick: (Movement) -> Unit,
     onNew: (name: String) -> Unit,
@@ -94,8 +95,13 @@ fun MovementPicker(
                 }
             }
 
-            movements(R.string.the_six, foremost, words, isInRoutine, onPick)
-            movements(if (words.isEmpty()) R.string.all_movements else R.string.matches, found, words, isInRoutine, onPick)
+            val choice = @Composable { movement: Movement, place: RowPlace ->
+                MovementChoice(movement, movement.formerNameHolding(words), program.lastSet(movement.id), numbers, isInRoutine(movement), place) {
+                    onPick(movement)
+                }
+            }
+            movements(R.string.the_six, foremost, choice)
+            movements(if (words.isEmpty()) R.string.all_movements else R.string.matches, found, choice)
 
             if (found.isEmpty() && foremost.isEmpty() && program.isWhole) {
                 item("none") { QuietLine(stringResource(R.string.no_movement_by_that_name)) }
@@ -108,25 +114,21 @@ fun MovementPicker(
 private fun LazyListScope.movements(
     @StringRes head: Int,
     movements: List<Movement>,
-    words: String,
-    isInRoutine: (Movement) -> Boolean,
-    onPick: (Movement) -> Unit,
+    choice: @Composable (Movement, RowPlace) -> Unit,
 ) {
     if (movements.isEmpty()) return
 
     item(head) { SectionHead(stringResource(head), voice = HeadVoice.Quiet) }
     itemsIndexed(movements, key = { _, movement -> movement.id }) { at, movement ->
-        MovementChoice(
-            movement,
-            formerName = movement.formerNames.find { words.isNotEmpty() && !movement.name.holds(words) && it.holds(words) },
-            isInRoutine = isInRoutine(movement),
-            place = RowPlace.at(at, movements.size),
-            onPick = { onPick(movement) },
-        )
+        choice(movement, RowPlace.at(at, movements.size))
     }
 }
 
 private fun String.holds(words: String) = contains(words, ignoreCase = true)
+
+// The older name that the words were found in, where its own does not hold them.
+private fun Movement.formerNameHolding(words: String): String? =
+    if (words.isEmpty() || name.holds(words)) null else formerNames.find { it.holds(words) }
 
 private fun Movement.isCalled(words: String) = (formerNames + name).any { it.equals(words, ignoreCase = true) }
 
@@ -134,12 +136,18 @@ private fun Movement.isCalled(words: String) = (formerNames + name).any { it.equ
 private fun MovementChoice(
     movement: Movement,
     formerName: String?,
+    lastSet: LastSet?,
+    numbers: Numbers,
     isInRoutine: Boolean,
     place: RowPlace,
     onPick: () -> Unit,
 ) {
     val equipment = stringResource(equipmentName(movement.equipment, movement.isPair))
-    val second = listOfNotNull(equipment, formerName?.let { stringResource(R.string.used_to_be, it) }).joinToString(" · ")
+    val second = listOfNotNull(
+        equipment,
+        formerName?.let { stringResource(R.string.used_to_be, it) },
+        lastSet?.words(movement.equipment, numbers),
+    ).joinToString(" · ")
 
     Box(Modifier.alpha(if (isInRoutine) RESTING else 1f)) {
         ListRow(
