@@ -311,7 +311,12 @@ class RoadmapDetailsTest {
     }
 
     @Test
-    fun `the kinds opened from a step lead back to the step`() = inDetails {
+    fun `the kinds lead back to where they were opened, the roadmap's details or a step`() = inDetails {
+        tap("Kinds")
+        onNodeWithText("Export").assertDoesNotExist()
+        goBack()
+        onNodeWithText("Export").assertIsDisplayed()
+
         goBack()
         does("Edit", "First task")
         tap("Kind")
