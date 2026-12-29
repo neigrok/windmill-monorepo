@@ -8,7 +8,7 @@ its decisions and what is still to be built are in
 
 | Crate | Holds | Depends on |
 |---|---|---|
-| `domain` | what an account, a session, a sign-in mail, a door and an Apple ticket are, and what may be done to them; the traits of what is outside | nothing of ours |
+| `domain` | what an account, a session, a sign-in mail, a door, an Apple ticket, an agent's key and its connection are, and what may be done to them; the traits of what is outside | nothing of ours |
 | `storage` | one repository a table, `Database::commit`, the migrations | `domain` |
 | `vendors` | Apple, Google, the seal of Apple's tokens, the mail service, the machine's clock and randomness | `domain` |
 | `actions` | one file an action: load, decide, write | `domain`, `storage` |
@@ -28,7 +28,9 @@ So these hold without a word in an action:
 - a link or a code is spent in the same transaction that makes the session;
 - of five tries at a code sent at once, each counts;
 - a sign-in that meets a close is judged again, on the closed account;
-- a door opens one account, whichever of two asked for it first, and an Apple ticket makes one.
+- a door opens one account, whichever of two asked for it first, and an Apple ticket makes one;
+- a code or a refresh token brought twenty times at once gives one pair of tokens;
+- a key or a connection made as its account closes is ended with it, since each saves the account as it was.
 
 An answer that writes nothing can rest on a row that has moved. Where that would be told to a person wrongly, the action
 saves the row as it was, and so is begun again.
@@ -56,6 +58,20 @@ never merge, so a door that opens another is refused.
 
 Apple's refresh token is kept sealed (`Seal`), in the boxes the C++ server writes, and is owed back when its door goes. Why a
 provider's answer proved nobody is in the request's line; the person is told only that it failed.
+
+## Agents
+
+An agent acts for a person with a key they made (`AgentKey`), or by OAuth 2.1. Then its program registers itself
+(`AgentClient`), its person says yes on the site (`Consent`, a code for ten minutes, spent by the first who brings it), and it
+gets a `TokenPair` under a `Connection`, of which an account has one for each client. Only a page of ours sends that yes.
+
+- What a token opens is what both it and its connection name (`ToolScope`), so a yes to less narrows every token at once.
+- A refresh token is spent for the next pair. Brought again within half a minute it is a retry and is refused; later it was
+  copied, and the whole connection ends.
+- An ended key or connection is marked and owed to each product service, and its row stays until they have heard. A
+  connection's codes and tokens go at once.
+- Every id and challenge is checked for its spelling before it reaches the database, and a redirect is read one way or
+  refused (`RedirectUri`).
 
 A secret prints nowhere: `Token` and `SignInCode` have no text for a log, and only a digest is stored.
 

@@ -20,6 +20,10 @@ impl OwedCallRepository {
             Owing::SessionEnded { session } => {
                 Self::owe_revocation(connection, session.uuid()).await
             }
+            Owing::KeyEnded { key } => Self::owe_revocation(connection, key.uuid()).await,
+            Owing::ConnectionEnded { connection: ended } => {
+                Self::owe_revocation(connection, ended.uuid()).await
+            }
             Owing::ForkFollowed {
                 account,
                 source,

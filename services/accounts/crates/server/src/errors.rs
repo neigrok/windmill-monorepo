@@ -29,6 +29,8 @@ pub struct ApiError {
 pub struct ErrorOut {
     error: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    error_description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     detail: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     code: Option<&'static str>,
@@ -40,6 +42,7 @@ impl ApiError {
         Self {
             body: ErrorOut {
                 error: sentence.to_owned(),
+                error_description: None,
                 detail: None,
                 code: None,
             },
@@ -52,6 +55,7 @@ impl ApiError {
         Self {
             body: ErrorOut {
                 error: sentence.to_owned(),
+                error_description: None,
                 detail: None,
                 code: Some(code),
             },
@@ -121,11 +125,42 @@ impl ApiError {
         )
     }
 
+    // As OAuth spells a refusal, its code first and in words what is wrong, where that is told.
+    pub fn oauth(status: StatusCode, code: &'static str, sentence: &str) -> Self {
+        Self {
+            body: ErrorOut {
+                error: code.to_owned(),
+                error_description: Some(sentence.to_owned()).filter(|told| !told.is_empty()),
+                detail: None,
+                code: None,
+            },
+            failure: Arc::new(Failure::refused(status, code, &sentence)),
+            is_retried: false,
+        }
+    }
+
+    pub fn login_required(sentence: &'static str) -> Self {
+        Self::oauth(StatusCode::UNAUTHORIZED, "login_required", sentence)
+    }
+
+    // The door is shut to agents nobody knows yet, and this line is the only sign of it.
+    pub fn crowded(unapproved: i64) -> Self {
+        let status = StatusCode::SERVICE_UNAVAILABLE;
+        let code = "temporarily_unavailable";
+        let sentence = "too many clients have registered here recently; try again shortly";
+        let cause = format!("{unapproved} clients nobody approved registered in the last hour");
+        Self {
+            failure: Arc::new(Failure::failed(status, code, &cause)),
+            ..Self::oauth(status, code, sentence)
+        }
+    }
+
     pub fn undelivered(cause: &Undelivered) -> Self {
         let code = "unreachable";
         Self {
             body: ErrorOut {
                 error: "Can't reach windmill.works".to_owned(),
+                error_description: None,
                 detail: Some("Nothing you've written is lost."),
                 code: Some(code),
             },
@@ -149,6 +184,7 @@ impl From<ActionError> for ApiError {
         Self {
             body: ErrorOut {
                 error: failure.sentence(App::NAME, Sender::App),
+                error_description: None,
                 detail: None,
                 code: Some(failure.code()),
             },

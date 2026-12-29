@@ -1,9 +1,16 @@
+use actions::mint_agent_key::MintedKey;
 use axum::body::Bytes;
 use axum::extract::{FromRequest, Request};
 use axum::response::{IntoResponse, Response};
 use domain::account::Account;
+use domain::agent_client::AgentClient;
+use domain::agent_key::AgentKey;
+use domain::clock::EpochMillis;
+use domain::connection::{ConnectedAgent, IssuedTokens, TokenPair};
+use domain::consent::ConsentRequest;
 use domain::door::{Door, Provider};
 use domain::session::{Session, SessionId};
+use domain::tool_scope::ToolScope;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -212,4 +219,213 @@ impl SessionOut {
 #[derive(Serialize)]
 pub struct SessionsOut {
     pub sessions: Vec<SessionOut>,
+}
+
+#[derive(Default, Deserialize)]
+pub struct KeyIn {
+    pub name: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MintedKeyOut {
+    id: Uuid,
+    name: String,
+    token: String,
+    created_ms: i64,
+}
+
+impl From<MintedKey> for MintedKeyOut {
+    fn from(minted: MintedKey) -> Self {
+        Self {
+            id: minted.key.id().uuid(),
+            name: minted.key.name().as_str().to_owned(),
+            token: minted.token.as_str().to_owned(),
+            created_ms: minted.key.created_at().get(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyOut {
+    id: Uuid,
+    name: String,
+    created_ms: i64,
+    last_used_ms: Option<i64>,
+}
+
+impl From<&AgentKey> for KeyOut {
+    fn from(key: &AgentKey) -> Self {
+        Self {
+            id: key.id().uuid(),
+            name: key.name().as_str().to_owned(),
+            created_ms: key.created_at().get(),
+            last_used_ms: key.last_used_at().map(EpochMillis::get),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct KeysOut {
+    pub keys: Vec<KeyOut>,
+}
+
+// Every level of every product is published, since an agent cannot ask for one it was never told of.
+#[derive(Serialize)]
+pub struct OAuthMetadataOut {
+    issuer: String,
+    authorization_endpoint: String,
+    token_endpoint: String,
+    registration_endpoint: String,
+    response_types_supported: [&'static str; 1],
+    grant_types_supported: [&'static str; 2],
+    code_challenge_methods_supported: [&'static str; 1],
+    token_endpoint_auth_methods_supported: [&'static str; 1],
+    scopes_supported: Vec<String>,
+}
+
+impl OAuthMetadataOut {
+    pub fn new(origin: &str) -> Self {
+        Self {
+            issuer: origin.to_owned(),
+            authorization_endpoint: format!("{origin}/oauth/authorize"),
+            token_endpoint: format!("{origin}/oauth/token"),
+            registration_endpoint: format!("{origin}/oauth/register"),
+            response_types_supported: [ConsentRequest::RESPONSE_TYPE],
+            grant_types_supported: ["authorization_code", "refresh_token"],
+            code_challenge_methods_supported: [ConsentRequest::CHALLENGE_METHOD],
+            token_endpoint_auth_methods_supported: ["none"],
+            scopes_supported: ToolScope::every().words(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ClientIn {
+    #[serde(default)]
+    pub redirect_uris: Vec<String>,
+    #[serde(default)]
+    pub client_name: String,
+}
+
+#[derive(Serialize)]
+pub struct ClientOut {
+    client_id: String,
+    client_name: String,
+    redirect_uris: Vec<String>,
+}
+
+impl From<&AgentClient> for ClientOut {
+    fn from(client: &AgentClient) -> Self {
+        let redirects = client.redirects().iter();
+        Self {
+            client_id: client.id().as_str().to_owned(),
+            client_name: client.name().as_str().to_owned(),
+            redirect_uris: redirects.map(|redirect| redirect.as_str().to_owned()).collect(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct RegisteredClientOut {
+    #[serde(flatten)]
+    client: ClientOut,
+    token_endpoint_auth_method: &'static str,
+    grant_types: [&'static str; 2],
+    response_types: [&'static str; 1],
+}
+
+impl From<&AgentClient> for RegisteredClientOut {
+    fn from(client: &AgentClient) -> Self {
+        Self {
+            client: ClientOut::from(client),
+            token_endpoint_auth_method: "none",
+            grant_types: ["authorization_code", "refresh_token"],
+            response_types: [ConsentRequest::RESPONSE_TYPE],
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct DecisionIn {
+    pub client_id: String,
+    pub redirect_uri: String,
+    pub code_challenge: String,
+    pub resource: String,
+    pub scope: String,
+    pub state: String,
+    pub approve: bool,
+}
+
+// The page is reached only by a request that asked for a code and hashed its challenge.
+impl From<DecisionIn> for ConsentRequest {
+    fn from(sent: DecisionIn) -> Self {
+        Self {
+            client: sent.client_id,
+            redirect: sent.redirect_uri,
+            response_type: Self::RESPONSE_TYPE.to_owned(),
+            challenge: sent.code_challenge,
+            challenge_method: Self::CHALLENGE_METHOD.to_owned(),
+            resource: sent.resource,
+            scope: sent.scope,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct DecisionOut {
+    pub redirect: String,
+}
+
+#[derive(Serialize)]
+pub struct TokensOut {
+    access_token: String,
+    token_type: &'static str,
+    expires_in: u64,
+    refresh_token: String,
+    scope: String,
+}
+
+impl From<IssuedTokens> for TokensOut {
+    fn from(issued: IssuedTokens) -> Self {
+        Self {
+            access_token: issued.access.as_str().to_owned(),
+            token_type: "Bearer",
+            expires_in: TokenPair::ACCESS_LIFETIME.as_secs(),
+            refresh_token: issued.refresh.as_str().to_owned(),
+            scope: issued.scope.text(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionOut {
+    client_id: String,
+    name: String,
+    granted_ms: i64,
+    last_used_ms: i64,
+    scope: String,
+    products: Vec<&'static str>,
+}
+
+impl From<&ConnectedAgent> for ConnectionOut {
+    fn from(agent: &ConnectedAgent) -> Self {
+        let connection = &agent.connection;
+        Self {
+            client_id: connection.client().as_str().to_owned(),
+            name: agent.name.as_str().to_owned(),
+            granted_ms: connection.granted_at().get(),
+            last_used_ms: connection.last_used_at().get(),
+            scope: connection.scope().text(),
+            products: agent.products.iter().map(|product| product.name()).collect(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct ConnectionsOut {
+    pub grants: Vec<ConnectionOut>,
 }

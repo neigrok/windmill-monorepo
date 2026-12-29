@@ -1,7 +1,9 @@
 use std::time::Duration;
 
 use crate::account::{AccountId, DisplayName};
+use crate::agent_key::AgentKeyId;
 use crate::clock::EpochMillis;
+use crate::connection::ConnectionId;
 use crate::session::SessionId;
 use crate::sign_in::ForkSource;
 
@@ -38,6 +40,12 @@ pub enum Owing {
     },
     SessionEnded {
         session: SessionId,
+    },
+    KeyEnded {
+        key: AgentKeyId,
+    },
+    ConnectionEnded {
+        connection: ConnectionId,
     },
     // The sign-in itself asks for the copy first, so the sweep leaves it alone until `held_until`.
     ForkFollowed {

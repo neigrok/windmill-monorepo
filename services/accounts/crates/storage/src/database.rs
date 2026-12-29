@@ -6,12 +6,17 @@ use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 
 use crate::accounts::AccountRepository;
+use crate::agent_clients::AgentClientRepository;
+use crate::agent_keys::AgentKeyRepository;
 use crate::apple_tickets::AppleTicketRepository;
+use crate::connections::ConnectionRepository;
+use crate::consents::ConsentRepository;
 use crate::doors::DoorRepository;
 use crate::errors::{SaveError, StoreFault};
 use crate::owed_calls::OwedCallRepository;
 use crate::sessions::SessionRepository;
 use crate::sign_in_mails::SignInMailRepository;
+use crate::token_pairs::TokenPairRepository;
 
 static MIGRATIONS: Migrator = sqlx::migrate!("../../migrations");
 
@@ -53,8 +58,24 @@ impl Database {
         AccountRepository::new(self.pool.clone())
     }
 
+    pub fn agent_clients(&self) -> AgentClientRepository {
+        AgentClientRepository::new(self.pool.clone())
+    }
+
+    pub fn agent_keys(&self) -> AgentKeyRepository {
+        AgentKeyRepository::new(self.pool.clone())
+    }
+
     pub fn apple_tickets(&self) -> AppleTicketRepository {
         AppleTicketRepository::new(self.pool.clone())
+    }
+
+    pub fn connections(&self) -> ConnectionRepository {
+        ConnectionRepository::new(self.pool.clone())
+    }
+
+    pub fn consents(&self) -> ConsentRepository {
+        ConsentRepository::new(self.pool.clone())
     }
 
     pub fn doors(&self) -> DoorRepository {
@@ -67,6 +88,10 @@ impl Database {
 
     pub fn sign_in_mails(&self) -> SignInMailRepository {
         SignInMailRepository::new(self.pool.clone())
+    }
+
+    pub fn token_pairs(&self) -> TokenPairRepository {
+        TokenPairRepository::new(self.pool.clone())
     }
 
     // The whole batch or none of it. Each table is written in one order, so no two batches wait on each other in a circle.
@@ -93,6 +118,33 @@ impl Database {
         }
         for session in batch.ended_sessions() {
             SessionRepository::end(&mut transaction, session, now).await?;
+        }
+        for key in batch.keys() {
+            AgentKeyRepository::save(&mut transaction, key).await?;
+        }
+        for key in batch.ended_keys() {
+            AgentKeyRepository::end(&mut transaction, key, now).await?;
+        }
+        for client in batch.clients() {
+            AgentClientRepository::insert(&mut transaction, client, now).await?;
+        }
+        for consent in batch.consents() {
+            ConsentRepository::insert(&mut transaction, consent).await?;
+        }
+        for consent in batch.spent_consents() {
+            ConsentRepository::spend(&mut transaction, consent).await?;
+        }
+        for connection in batch.connections() {
+            ConnectionRepository::save(&mut transaction, connection).await?;
+        }
+        for connection in batch.ended_connections() {
+            ConnectionRepository::end(&mut transaction, connection, now).await?;
+        }
+        for (account, client) in batch.forgotten_tokens() {
+            TokenPairRepository::forget(&mut transaction, *account, client).await?;
+        }
+        for pair in batch.token_pairs() {
+            TokenPairRepository::save(&mut transaction, pair).await?;
         }
         for owing in batch.owings() {
             OwedCallRepository::owe(&mut transaction, owing).await?;
