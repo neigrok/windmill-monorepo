@@ -8,15 +8,26 @@ use crate::app::App;
 
 pub mod apple;
 pub mod apple_native;
+pub mod authorize;
 pub mod create_apple_account;
+pub mod decide_consent;
+pub mod end_agent_key;
+pub mod end_connection;
 pub mod end_other_sessions;
 pub mod end_session;
 pub mod google_callback;
 pub mod google_start;
+pub mod issue_tokens;
+pub mod list_agent_keys;
+pub mod list_connections;
 pub mod list_sessions;
 pub mod log_out;
 pub mod magic_link;
 pub mod me;
+pub mod mint_agent_key;
+pub mod oauth_metadata;
+pub mod read_client;
+pub mod register_client;
 pub mod remove_apple;
 pub mod rename;
 pub mod request_line;
@@ -24,6 +35,17 @@ pub mod verify;
 pub mod verify_code;
 
 pub fn router(app: Arc<App>) -> Router {
+    // An agent looks under either name, and under either with the path it connects to.
+    let documents = [
+        "/.well-known/oauth-authorization-server",
+        "/.well-known/oauth-authorization-server/mcp",
+        "/.well-known/openid-configuration",
+        "/.well-known/openid-configuration/mcp",
+    ];
+    let metadata = documents.into_iter().fold(Router::new(), |routes, document| {
+        routes.route(document, get(oauth_metadata::oauth_metadata))
+    });
+
     Router::new()
         .route("/v1/auth/magic-link", post(magic_link::magic_link))
         .route("/v1/auth/verify", post(verify::verify))
@@ -50,6 +72,22 @@ pub fn router(app: Arc<App>) -> Router {
             get(list_sessions::list_sessions).delete(end_other_sessions::end_other_sessions),
         )
         .route("/v1/sessions/{id}", delete(end_session::end_session))
+        .route(
+            "/v1/mcp-keys",
+            post(mint_agent_key::mint_agent_key).get(list_agent_keys::list_agent_keys),
+        )
+        .route("/v1/mcp-keys/{id}", delete(end_agent_key::end_agent_key))
+        .route("/oauth/register", post(register_client::register_client))
+        .route("/oauth/authorize", get(authorize::authorize))
+        .route("/oauth/token", post(issue_tokens::issue_tokens))
+        .route("/v1/oauth/client", get(read_client::read_client))
+        .route("/v1/oauth/decision", post(decide_consent::decide_consent))
+        .route("/v1/oauth/grants", get(list_connections::list_connections))
+        .route(
+            "/v1/oauth/grants/{client}",
+            delete(end_connection::end_connection),
+        )
+        .merge(metadata)
         .route_layer(middleware::from_fn(request_line::request_line))
         .with_state(app)
 }

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use actions::action::Workbench;
 use axum::Router;
 use axum::http::HeaderName;
+use domain::tool_scope::McpResource;
 use service_process::environment::ListenAddress;
 use service_process::rate_limit::RateLimit;
 use service_web::cors::Cors;
@@ -41,6 +42,8 @@ impl Service {
     // Where the edge names a request's client.
     pub const CLIENT_ADDRESS: &str = "cf-connecting-ip";
     pub const DATABASE_CONNECTIONS: u32 = 16;
+    // Where the agents' gateway answers, beside the service at one origin.
+    pub const MCP_PATH: &str = "/mcp";
 
     pub async fn start(settings: Settings) -> Result<Self, StartError> {
         // The library's connections come with an engine, which here has no work: a thread that sleeps.
@@ -51,6 +54,7 @@ impl Service {
         let database = database.map_err(StartError::Store)?;
         database.migrate().await.map_err(StartError::Migrate)?;
 
+        let api_origin = settings.api_url.origin().ascii_serialization();
         let app = App {
             workbench: Workbench {
                 database: database.clone(),
@@ -64,6 +68,8 @@ impl Service {
             google: settings.google.map(Google::new).transpose().map_err(StartError::Client)?,
             pages: PagePolicy::new(settings.origins.clone()),
             app_origin: settings.origins.app().as_str().to_owned(),
+            mcp: Arc::new(McpResource::new(format!("{api_origin}{}", Self::MCP_PATH))),
+            api_origin,
             cookies: settings.cookies,
             limits: SignInLimits::new(),
             addresses: addresses.clone(),

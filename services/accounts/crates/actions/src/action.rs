@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use domain::account::AccountId;
 use domain::arrival::Arrival;
-use domain::clock::Clock;
-use domain::secrets::Mint;
+use domain::caller::SignedIn;
+use domain::clock::{Clock, EpochMillis};
+use domain::secrets::{Digest, Mint};
 use domain::session::{SessionId, UserAgent};
 use domain::sign_in::ForkSource;
 use storage::database::Database;
@@ -29,6 +30,21 @@ impl Workbench {
             session: SessionId::new(self.mint.id()),
             token: self.mint.token(),
         }
+    }
+
+    pub async fn find_signed_in(
+        &self,
+        session: &Digest,
+        now: EpochMillis,
+    ) -> Result<Option<SignedIn>, StoreFault> {
+        let Some(session) = self.database.sessions().find_by_digest(session).await? else {
+            return Ok(None);
+        };
+        let Some(account) = self.database.accounts().find(session.account()).await? else {
+            return Ok(None);
+        };
+
+        Ok(SignedIn::new(session, account, now))
     }
 }
 

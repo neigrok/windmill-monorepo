@@ -9,6 +9,7 @@ use service_process::environment::{ListenAddress, VariableError, Variables};
 use service_process::telemetry::TelemetryConfig;
 use service_web::cors::AllowedOrigins;
 use sqlx::postgres::PgConnectOptions;
+use url::Url;
 use vendors::apple::{AppleConfig, AppleKey};
 use vendors::google::GoogleConfig;
 use vendors::resend::ResendConfig;
@@ -27,6 +28,7 @@ pub struct Settings {
     pub apple: Option<AppleConfig>,
     pub serves_apple_tokens: bool,
     pub google: Option<GoogleConfig>,
+    pub api_url: Url,
     pub telemetry: TelemetryConfig,
 }
 
@@ -73,6 +75,7 @@ impl Settings {
             apple: Self::apple(variables)?,
             serves_apple_tokens: variables.optional("APPLE_NATIVE_ENABLED")? == Some("1"),
             google: Self::google(variables)?,
+            api_url: variables.service_url("WINDMILL_API_URL")?,
             telemetry: TelemetryConfig::new(variables)?,
         })
     }
