@@ -173,6 +173,7 @@ pub enum RestoreOutcome {
 pub enum SignInDoor {
     Email,
     Google,
+    Apple,
 }
 
 #[derive(uniffi::Enum)]
@@ -414,6 +415,7 @@ impl SignInDoor {
         match self {
             SignInDoor::Email => "email",
             SignInDoor::Google => "google",
+            SignInDoor::Apple => "apple",
         }
     }
 }

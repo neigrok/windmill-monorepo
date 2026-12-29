@@ -69,8 +69,8 @@ word of the library's own list or a number (`device_android/src/events.rs`), so 
 | `auth_restore` | outcome: anonymous, signed_in, paused, failed | the app starts |
 | `auth_code_requested` | method | a code is asked for |
 | `auth_code_sent` | method; outcome: ok, failed | the server answered, or did not |
-| `auth_sign_in_started` | method: email, google | a code was typed, or Google's door was tapped |
-| `auth_signed_in` | method: email, google; outcome: ok, linked, failed, cancelled | all three rooms are the account's, Google was added to the account that is here (`linked`), or it came to nothing |
+| `auth_sign_in_started` | method: email, google, apple | a code was typed, or Google's or Apple's door was tapped |
+| `auth_signed_in` | method: email, google, apple; outcome: ok, linked, failed, cancelled | all three rooms are the account's, Google or Apple was added to the account that is here (`linked`), or it came to nothing |
 | `room_adoption_answered` | room; action: add, discard | the question at a sign-in is answered, once for each room it named |
 | `auth_signed_out` | outcome: refused | a store or the phone's file held a sign-out up |
 | `sign_in_restore` | stage: started, room_opened, complete; no counts, names or rooms | a sign-in from *Where to start?* brings back what is counted; the room last written to opens by itself, since its records are in, nothing can come, or nothing lands for 10 s; every room’s records are in |
