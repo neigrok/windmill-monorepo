@@ -8,6 +8,7 @@ use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use crate::accounts::AccountRepository;
 use crate::agent_clients::AgentClientRepository;
 use crate::agent_keys::AgentKeyRepository;
+use crate::apple_revokes::AppleRevokeRepository;
 use crate::apple_tickets::AppleTicketRepository;
 use crate::connections::ConnectionRepository;
 use crate::consents::ConsentRepository;
@@ -87,6 +88,14 @@ impl Database {
         GoogleNonceRepository::new(self.pool.clone())
     }
 
+    pub fn apple_revokes(&self) -> AppleRevokeRepository {
+        AppleRevokeRepository::new(self.pool.clone())
+    }
+
+    pub fn owed_calls(&self) -> OwedCallRepository {
+        OwedCallRepository::new(self.pool.clone())
+    }
+
     pub fn sessions(&self) -> SessionRepository {
         SessionRepository::new(self.pool.clone())
     }
@@ -156,6 +165,23 @@ impl Database {
         }
         for pair in batch.token_pairs() {
             TokenPairRepository::save(&mut transaction, pair).await?;
+        }
+        for revoke in batch.apple_revokes() {
+            AppleRevokeRepository::save(&mut transaction, revoke).await?;
+        }
+        for revoke in batch.removed_apple_revokes() {
+            AppleRevokeRepository::remove(&mut transaction, revoke).await?;
+        }
+        for call in batch.calls() {
+            OwedCallRepository::save(&mut transaction, call).await?;
+        }
+        for call in batch.removed_calls() {
+            OwedCallRepository::remove(&mut transaction, call).await?;
+        }
+        for id in batch.dropped_credentials() {
+            SessionRepository::drop_ended(&mut transaction, id).await?;
+            AgentKeyRepository::drop_ended(&mut transaction, id).await?;
+            ConnectionRepository::drop_ended(&mut transaction, id).await?;
         }
         for owing in batch.owings() {
             OwedCallRepository::owe(&mut transaction, owing).await?;

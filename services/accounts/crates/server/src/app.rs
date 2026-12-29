@@ -7,18 +7,22 @@ use service_web::service_name::ServiceName;
 use sync_http::head::AddressSource;
 use vendors::apple::Apple;
 use vendors::google::Google;
+use vendors::product_doors::ProductClient;
 use vendors::resend::Resend;
 
 use crate::cookies::Cookies;
 use crate::limits::SignInLimits;
+use crate::owed_calls::OwedCalls;
 use crate::page_policy::PagePolicy;
 
 // What the routes share.
 pub struct App {
     pub workbench: Workbench,
     pub postman: Arc<Resend>,
+    pub doors: Arc<ProductClient>,
+    pub owed_calls: OwedCalls,
     pub reviewer: Option<Reviewer>,
-    pub apple: Option<Apple>,
+    pub apple: Option<Arc<Apple>>,
     // Whether an app's own identity token opens the door too.
     pub serves_apple_tokens: bool,
     pub google: Option<Google>,

@@ -22,6 +22,20 @@ impl TokenPairRepository {
         Self { pool }
     }
 
+    pub async fn find_by_access(&self, access: &Digest) -> Result<Option<TokenPair>, StoreFault> {
+        let row: Option<TokenPairRow> = sqlx::query_as(
+            "select token_hash, refresh_hash, client_id, user_id, resource, scope, expires_ms, refresh_expires_ms,
+                    rotated_ms, version
+             from oauth_tokens
+             where token_hash = $1 and refresh_hash is not null and refresh_expires_ms is not null",
+        )
+        .bind(access.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(row.map(TokenPair::from))
+    }
+
     pub async fn find_by_refresh(&self, refresh: &Digest) -> Result<Option<TokenPair>, StoreFault> {
         let row: Option<TokenPairRow> = sqlx::query_as(
             "select token_hash, refresh_hash, client_id, user_id, resource, scope, expires_ms, refresh_expires_ms,

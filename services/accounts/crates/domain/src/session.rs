@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::account::AccountId;
 use crate::clock::EpochMillis;
+use crate::owed::ProductService;
 use crate::secrets::Digest;
 use crate::version::Version;
 
@@ -35,12 +36,33 @@ impl UserAgent {
     }
 }
 
+// A copy of a product's records on one device, by the name it pushes under.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplicaId(String);
+
+impl ReplicaId {
+    pub fn parse(sent: &str) -> Option<Self> {
+        let digits = sent.strip_prefix("rp_")?;
+        let is_named = digits.len() == 32
+            && digits.bytes().all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'));
+        is_named.then(|| Self(sent.to_owned()))
+    }
+
+    pub fn stored(id: String) -> Self {
+        Self(id)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 // The replica a session last pushed each product for, none before its first push.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionReplicas {
-    pub roadmap: Option<String>,
-    pub gym: Option<String>,
-    pub journal: Option<String>,
+    pub roadmap: Option<ReplicaId>,
+    pub gym: Option<ReplicaId>,
+    pub journal: Option<ReplicaId>,
 }
 
 // One device's stay in an account, for 90 days from its last use.
@@ -59,8 +81,6 @@ pub struct Session {
 
 impl Session {
     pub const LIFETIME: Duration = Duration::from_secs(90 * 24 * 60 * 60);
-    // Requests sent together are one use, so they write the row once.
-    pub const ONE_USE: Duration = Duration::from_secs(60);
 
     pub fn new(
         id: SessionId,
@@ -147,11 +167,30 @@ impl Session {
         now < self.expires_at
     }
 
+    // None where it pushed for that replica before.
+    pub fn pushed(&self, service: ProductService, replica: &ReplicaId) -> Option<Self> {
+        let mut replicas = self.replicas.clone();
+        let kept = match service {
+            ProductService::Roadmap => &mut replicas.roadmap,
+            ProductService::Gym => &mut replicas.gym,
+            ProductService::Journal => &mut replicas.journal,
+        };
+        if kept.as_ref() == Some(replica) {
+            return None;
+        }
+
+        *kept = Some(replica.clone());
+        Some(Self {
+            replicas,
+            ..self.clone()
+        })
+    }
+
     // None where this use changes nothing: the session is rolled forward already and the device goes by the same name.
     pub fn used(&self, user_agent: &UserAgent, now: EpochMillis) -> Option<Self> {
         let is_renamed = !user_agent.0.is_empty() && *user_agent != self.user_agent;
-        let is_same_use = now < self.last_seen_at.after(Self::ONE_USE)
-            && self.expires_at >= now.before(Self::ONE_USE).after(Self::LIFETIME);
+        let is_same_use = now < self.last_seen_at.after(EpochMillis::ONE_USE)
+            && self.expires_at >= now.before(EpochMillis::ONE_USE).after(Self::LIFETIME);
         if is_same_use && !is_renamed {
             return None;
         }

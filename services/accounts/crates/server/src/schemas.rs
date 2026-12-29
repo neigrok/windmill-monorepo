@@ -9,7 +9,8 @@ use domain::clock::EpochMillis;
 use domain::connection::{ConnectedAgent, IssuedTokens, TokenPair};
 use domain::consent::ConsentRequest;
 use domain::door::{Door, Provider};
-use domain::session::{Session, SessionId};
+use domain::secrets::Token;
+use domain::session::{ReplicaId, Session, SessionId};
 use domain::tool_scope::ToolScope;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -129,6 +130,21 @@ pub struct SignedInOut {
     pub session: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub apple_attached: Option<bool>,
+    // The copy of the roadmap whose link brought the person.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forked_tree: Option<String>,
+}
+
+impl SignedInOut {
+    // An app that keeps its session itself asks for it in the body.
+    pub fn new(account: &Account, token: &Token, transport: Option<&str>) -> Self {
+        Self {
+            user: UserOut::from(account),
+            session: (transport == Some("bearer")).then(|| token.as_str().to_owned()),
+            apple_attached: None,
+            forked_tree: None,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -191,7 +207,8 @@ impl MeOut {
         let mail = SignInMethodOut::Email {
             email: account.email().as_str().to_owned(),
         };
-        let replicas = session.replicas().clone();
+        let replicas = session.replicas();
+        let shown = |replica: &ReplicaId| replica.as_str().to_owned();
 
         Self {
             user: UserOut::from(account),
@@ -200,9 +217,9 @@ impl MeOut {
                 .chain(doors.into_iter().map(SignInMethodOut::from))
                 .collect(),
             session: session.id().uuid(),
-            roadmap_replica: replicas.roadmap,
-            gym_replica: replicas.gym,
-            journal_replica: replicas.journal,
+            roadmap_replica: replicas.roadmap.as_ref().map(shown),
+            gym_replica: replicas.gym.as_ref().map(shown),
+            journal_replica: replicas.journal.as_ref().map(shown),
         }
     }
 }

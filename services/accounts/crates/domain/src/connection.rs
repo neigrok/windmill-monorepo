@@ -113,6 +113,15 @@ impl Connection {
         self.version
     }
 
+    // None where this is still the use noted last.
+    pub fn used(&self, now: EpochMillis) -> Option<Self> {
+        let is_same_use = now < self.last_used_at.after(EpochMillis::ONE_USE);
+        (!is_same_use).then(|| Self {
+            last_used_at: now,
+            ..self.clone()
+        })
+    }
+
     // The newest yes says what every token of the connection opens at most.
     pub fn approved_again(self, consent: &Consent, now: EpochMillis) -> Self {
         Self {

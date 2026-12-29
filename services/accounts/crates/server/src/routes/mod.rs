@@ -5,6 +5,7 @@ use axum::middleware;
 use axum::routing::{delete, get, post};
 
 use crate::app::App;
+use crate::request_line::RequestLine;
 
 pub mod apple;
 pub mod apple_native;
@@ -33,7 +34,6 @@ pub mod register_client;
 pub mod remove_apple;
 pub mod remove_google;
 pub mod rename;
-pub mod request_line;
 pub mod verify;
 pub mod verify_code;
 
@@ -97,6 +97,9 @@ pub fn router(app: Arc<App>) -> Router {
             delete(end_connection::end_connection),
         )
         .merge(metadata)
-        .route_layer(middleware::from_fn(request_line::request_line))
+        .route_layer(middleware::from_fn_with_state(
+            RequestLine::PUBLIC,
+            RequestLine::log,
+        ))
         .with_state(app)
 }

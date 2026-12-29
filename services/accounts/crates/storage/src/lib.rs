@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod agent_clients;
 pub mod agent_keys;
+pub mod apple_revokes;
 pub mod apple_tickets;
 pub mod connections;
 pub mod consents;

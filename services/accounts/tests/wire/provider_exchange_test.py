@@ -103,8 +103,18 @@ class ProviderExchangeTest(WireTest):
 
         kept = self.sql(f"select seal_key, refresh_token_sealed from user_identities where subject = '{subject}'")
         self.assertNotIn("john-refresh-token", kept)
+        self.outside.answers["POST", "/auth/revoke"] = 503
         self.assertEqual(self.ask("DELETE", "/v1/me/sign-in-methods/apple", bearer=again.json["session"]).status, 204)
         self.assertIn(kept, self.sql("select seal_key, refresh_token_sealed from owed_apple_revokes").splitlines())
+
+        attempts = "select coalesce(max(attempts), -1) from owed_apple_revokes"
+        self.wait(lambda: self.sql(attempts) == "1", "Apple was asked and was away")
+        self.outside.answers["POST", "/auth/revoke"] = 200
+        self.sql("update owed_apple_revokes set next_attempt_ms = null")
+        self.wait(lambda: self.sql(attempts) == "-1", "Apple forgot the token")
+        revoked = [parse_qs(body) for _, path, _, body in self.outside.taken() if path == "/auth/revoke"]
+        self.assertEqual([(form["token"], form["token_type_hint"], form["client_id"]) for form in revoked],
+                         [(["john-refresh-token"], ["refresh_token"], ["test.windmill"])] * 2)
 
     def test_a_signed_in_person_gets_a_door_and_nobody_else_gets_the_same(self):
         john, jane, subject = self.person(), self.person("jane.doe"), uuid.uuid4().hex

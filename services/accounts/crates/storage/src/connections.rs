@@ -97,6 +97,16 @@ impl ConnectionRepository {
 
         SaveError::unless_one(Self::TABLE, written.rows_affected())
     }
+
+    // One of another kind is not found here, and that is no fault.
+    pub async fn drop_ended(connection: &mut PgConnection, id: &str) -> Result<(), SaveError> {
+        sqlx::query("delete from oauth_grants where id::text = $1 and revoked_ms is not null")
+            .bind(id)
+            .execute(connection)
+            .await?;
+
+        Ok(())
+    }
 }
 
 #[derive(sqlx::FromRow)]

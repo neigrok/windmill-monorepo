@@ -4,12 +4,13 @@ use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
 use base64::Engine;
 use base64::prelude::{BASE64_STANDARD, BASE64_URL_SAFE_NO_PAD};
+use domain::apple_revoke::{AppleRevoker, RevokeAnswer};
 use domain::clock::EpochMillis;
 use domain::door::{Identity, Provider, Subject};
-use domain::secrets::Digest;
-use reqwest::Client;
+use domain::secrets::{Digest, SealedSecret};
 use reqwest::header::CONTENT_TYPE;
 use reqwest::redirect::Policy;
+use reqwest::{Client, StatusCode};
 use serde_json::{Value, json};
 use url::Url;
 use url::form_urlencoded::Serializer;
@@ -66,6 +67,8 @@ pub struct Apple {
 impl Apple {
     // An app gives a sign-in up after 8 s, and the longest of them asks Apple twice.
     pub const DEADLINE: Duration = Duration::from_secs(3);
+    // A revoke is asked by a sweep, where no person waits.
+    const REVOKE_DEADLINE: Duration = Duration::from_secs(10);
     pub const LONGEST_NONCE: usize = 256;
     const ISSUER: &str = "https://appleid.apple.com";
     const SECRET_SECONDS: i64 = 3600;
@@ -178,5 +181,45 @@ impl Apple {
             name: None,
             refresh_token: None,
         })
+    }
+}
+
+impl AppleRevoker for Apple {
+    async fn revoke(&self, token: &SealedSecret, now: EpochMillis) -> RevokeAnswer {
+        let (Some(key), Some(seal)) = (&self.config.key, &self.config.seal) else {
+            return RevokeAnswer::Refused("unconfigured");
+        };
+        let Some(token) = seal.open(token) else {
+            return RevokeAnswer::Unsealable;
+        };
+        let Ok(client_secret) = self.client_secret(key, now) else {
+            return RevokeAnswer::Refused("unsigned");
+        };
+
+        let form = Serializer::new(String::new())
+            .append_pair("client_id", &self.config.client_id)
+            .append_pair("client_secret", &client_secret)
+            .append_pair("token", &token)
+            .append_pair("token_type_hint", "refresh_token")
+            .finish();
+        let asked = self
+            .client
+            .post(self.address("/auth/revoke"))
+            .timeout(Self::REVOKE_DEADLINE)
+            .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(form)
+            .send()
+            .await;
+
+        let Ok(answer) = asked else {
+            return RevokeAnswer::Refused("unanswered");
+        };
+        if answer.status() == StatusCode::OK {
+            return RevokeAnswer::Settled;
+        }
+        match ProviderError::word(answer).await {
+            "invalid_grant" => RevokeAnswer::Settled,
+            word => RevokeAnswer::Refused(word),
+        }
     }
 }
