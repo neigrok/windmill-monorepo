@@ -8,9 +8,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import works.windmill.app.PhoneDevice
 import works.windmill.core.CoachTurn
@@ -53,22 +53,26 @@ class CoachTurns(
 ) {
     private class Carried(val turn: CoachTurn, val job: Job)
 
-    // Held for as long as a turn runs.
-    private val oneTurn = Mutex()
+    // One turn at a time: nobody holds the line, somebody has only begun, or a turn waits for the service.
+    private enum class Line { Free, Begun, Answers }
+
+    private val line = MutableStateFlow(Line.Free)
     private val stops = Channel<Unit>(Channel.CONFLATED)
     private var carried: Carried? = null
 
     var running by mutableStateOf<RunningTurn?>(null)
         private set
 
-    // Whether the question was sent. It is not while another turn runs, and whatever an earlier one left is ended first.
+    // Whether the question was sent. It is not while another one is answered, and whatever an earlier process left is ended first. Whoever has only begun, as the app does at each start to see what was left, is through in a moment, and a question waits for that.
     suspend fun ask(begin: (Device, String?) -> CoachTurn?): Boolean = scope.async {
-        if (!oneTurn.tryLock()) return@async false
+        while (!line.compareAndSet(Line.Free, Line.Begun)) {
+            if (line.first { it != Line.Begun } == Line.Answers) return@async false
+        }
 
         takeUp()
         val turn = begun(begin)
         if (turn == null) {
-            oneTurn.unlock()
+            line.value = Line.Free
             return@async false
         }
 
@@ -76,7 +80,7 @@ class CoachTurns(
             try {
                 carry(turn)
             } finally {
-                oneTurn.unlock()
+                line.value = Line.Free
             }
         }
         true
@@ -84,7 +88,13 @@ class CoachTurns(
 
     // Ends whatever an earlier process left running, and returns once no turn runs.
     suspend fun finish() = scope.async {
-        oneTurn.withLock { takeUp() }
+        while (!line.compareAndSet(Line.Free, Line.Begun)) line.first { it == Line.Free }
+
+        try {
+            takeUp()
+        } finally {
+            line.value = Line.Free
+        }
     }.await()
 
     // What the service may have taken already is read to its end, so nothing is cut off here.
@@ -154,6 +164,7 @@ class CoachTurns(
                 val waitsForService = next !is TurnNext.Steps && next !is TurnNext.Over
                 if (waitsForService && !isStaying) {
                     isStaying = true
+                    line.value = Line.Answers
                     staying.begin()
                 }
                 when (next) {
