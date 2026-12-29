@@ -402,7 +402,7 @@ nonisolated struct CoachBoard {
         guard let proposed = board.proposals.first(where: { $0.id == id }) else { continue }
         if proposed.removing { calls.append(("propose_routine_removal", ["id": proposed.id, "routineId": proposed.routine, "summary": "You have not done it in 8 weeks."])) }
         else { calls.append(("propose_routine_change", ["id": proposed.id, "routineId": proposed.routine, "name": proposed.name, "entries": CoachBoard.json(proposed.entries),
-                                                    "removes": CoachBoard.removes(from: board.routines.first { $0.id == proposed.routine }?.entries ?? [], to: proposed.entries), "summary": ""])) }
+                                                    "removes": CoachBoard.removes(from: board.entries(routine: proposed.routine), to: proposed.entries), "summary": ""])) }
       }
       for (index, routine) in creates.enumerated() {
         calls.append(("create_routine", ["id": routine.id, "name": routine.name, "position": index, "entries": CoachBoard.json(routine.entries)]))
@@ -446,6 +446,11 @@ nonisolated struct CoachBoard {
       if let rest = entry.restSeconds { line["restSeconds"] = rest }
       return line
     }
+  }
+  // What a routine holds as Coach proposes a change to it: the board starts with it, or an earlier turn made it.
+  func entries(routine: String) -> [RoutineEntry] {
+    let held = routines + turns.flatMap(\.creates)
+    return held.first { $0.id == routine }?.entries ?? []
   }
   // The movements a proposed document takes out of the one it is read against, as its call names them.
   static func removes(from held: [RoutineEntry], to proposed: [RoutineEntry]) -> [String] {
