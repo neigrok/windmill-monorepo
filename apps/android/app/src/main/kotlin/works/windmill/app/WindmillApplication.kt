@@ -10,6 +10,7 @@ import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
+import works.windmill.app.ai.AiLine
 import works.windmill.app.ai.AiPasses
 import works.windmill.app.events.EventKeeper
 import works.windmill.app.outside.NoticeKeeper
@@ -52,6 +53,7 @@ class WindmillApplication : Application() {
     val events = EventKeeper(phone, network, vault, build, scope)
     val aiAnswers = AiAnswersKeeper(phone, phoneFile, network, vault, events::tell, scope)
     private val aiPasses = AiPasses(phone, phoneFile, network, vault, events::tell, scope)
+    private val aiLine = AiLine(phone, phoneFile, network, aiPasses, scope)
     val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope)
     val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
     val signIn = SignInKeeper(
@@ -106,6 +108,7 @@ class WindmillApplication : Application() {
     private fun accountRests() {
         aiAnswers.readAgain()
         aiPasses.settle()
+        aiLine.letGoOfOthers()
     }
 
     private suspend fun readAgain(lane: LaneName) {
