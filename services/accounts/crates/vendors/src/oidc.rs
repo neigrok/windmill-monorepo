@@ -1,9 +1,11 @@
 use std::error::Error;
 use std::fmt;
 
+use aws_lc_rs::signature::{RSA_PKCS1_2048_8192_SHA256, RsaPublicKeyComponents};
 use base64::Engine;
 use base64::prelude::BASE64_URL_SAFE_NO_PAD;
 use domain::account::Email;
+use domain::clock::EpochMillis;
 use domain::door::ProviderAddress;
 use reqwest::{RequestBuilder, Response, StatusCode};
 use serde_json::Value;
@@ -18,6 +20,9 @@ pub struct IdToken<'t> {
 }
 
 impl<'t> IdToken<'t> {
+    pub const MOST_BYTES: usize = 16_384;
+    const CLOCK_SLACK_SECONDS: i64 = 60;
+
     pub fn parse(token: &'t str) -> Option<Self> {
         let (signed, signature) = token.rsplit_once('.')?;
         let (header, claims) = signed.split_once('.')?;
@@ -57,6 +62,54 @@ impl<'t> IdToken<'t> {
                 false
             }
         }
+    }
+
+    // One of the provider's published keys has the token's id, and it alone is asked.
+    pub fn check_signature(&self, keys: &Value) -> Result<(), ProviderError> {
+        let unproven = ProviderError::Unproven("signature");
+        let is_rs256 = self.header["alg"] == "RS256" && self.header.get("crit").is_none();
+        let Some(key_id) = self.header["kid"].as_str().filter(|_| is_rs256) else {
+            return Err(unproven);
+        };
+
+        let listed = keys["keys"].as_array().ok_or(ProviderError::Unread)?;
+        let mut named = listed.iter().filter(|key| key["kid"] == key_id);
+        let (Some(key), None) = (named.next(), named.next()) else {
+            return Err(unproven);
+        };
+        if key["kty"] != "RSA" || key["alg"] != "RS256" || key["use"] != "sig" {
+            return Err(unproven);
+        }
+
+        let part = |name: &str| {
+            let encoded = key[name].as_str()?;
+            BASE64_URL_SAFE_NO_PAD.decode(encoded).ok()
+        };
+        let (Some(n), Some(e)) = (part("n"), part("e")) else {
+            return Err(ProviderError::Unread);
+        };
+        RsaPublicKeyComponents { n, e }
+            .verify(
+                &RSA_PKCS1_2048_8192_SHA256,
+                self.signed.as_bytes(),
+                &self.signature,
+            )
+            .map_err(|_| unproven)
+    }
+
+    pub fn check_times(&self, now: EpochMillis) -> Result<(), ProviderError> {
+        let now = now.get() / 1000;
+        let (Some(issued), Some(expires)) = (self.seconds("iat"), self.seconds("exp")) else {
+            return Err(ProviderError::Unproven("time"));
+        };
+
+        let is_begun = !self.has("nbf") || self.seconds("nbf").is_some_and(|start| start <= now);
+        let is_current =
+            issued <= now + Self::CLOCK_SLACK_SECONDS && issued < expires && now < expires;
+        if !is_begun || !is_current {
+            return Err(ProviderError::Unproven("time"));
+        }
+        Ok(())
     }
 
     // None where no address is named. One the provider has not verified refuses the token.

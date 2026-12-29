@@ -77,6 +77,19 @@ pub struct AppleTokenIn {
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct GoogleTokenIn {
+    pub identity_token: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NonceOut {
+    pub nonce: String,
+    pub expires_at: i64,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TicketIn {
     pub apple_ticket: Option<String>,
 }
@@ -120,7 +133,7 @@ pub struct SignedInOut {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AppleSignInOut {
+pub struct ProviderSignInOut {
     pub user: UserOut,
     pub session: String,
     pub created: bool,

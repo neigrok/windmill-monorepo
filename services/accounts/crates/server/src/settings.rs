@@ -38,6 +38,7 @@ impl Settings {
     const RESEND: &str = "https://api.resend.com";
     const APPLE: &str = "https://appleid.apple.com";
     const GOOGLE: &str = "https://oauth2.googleapis.com";
+    const GOOGLE_KEYS: &str = "https://www.googleapis.com";
     const SENDER: &str = "Windmill <login@windmill.works>";
 
     pub fn new(variables: &Variables) -> Result<Self, SettingsError> {
@@ -144,10 +145,12 @@ impl Settings {
         };
 
         let base_url = variables.optional("GOOGLE_BASE_URL")?.unwrap_or(Self::GOOGLE);
+        let keys_url = variables.optional("GOOGLE_KEYS_BASE_URL")?.unwrap_or(Self::GOOGLE_KEYS);
         let mut callback = variables.service_url("WINDMILL_API_URL")?;
         callback.set_path("/v1/auth/google/callback");
         Ok(Some(GoogleConfig {
             base_url: Variables::parsed_service_url("GOOGLE_BASE_URL", base_url)?,
+            keys_url: Variables::parsed_service_url("GOOGLE_KEYS_BASE_URL", keys_url)?,
             client_id: client_id.to_owned(),
             client_secret: client_secret.to_owned(),
             redirect_uri: callback.into(),

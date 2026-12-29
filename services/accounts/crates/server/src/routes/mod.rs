@@ -16,6 +16,8 @@ pub mod end_connection;
 pub mod end_other_sessions;
 pub mod end_session;
 pub mod google_callback;
+pub mod google_native;
+pub mod google_nonce;
 pub mod google_start;
 pub mod issue_tokens;
 pub mod list_agent_keys;
@@ -29,6 +31,7 @@ pub mod oauth_metadata;
 pub mod read_client;
 pub mod register_client;
 pub mod remove_apple;
+pub mod remove_google;
 pub mod rename;
 pub mod request_line;
 pub mod verify;
@@ -60,6 +63,12 @@ pub fn router(app: Arc<App>) -> Router {
         .route(
             "/v1/auth/google/callback",
             get(google_callback::google_callback),
+        )
+        .route("/v1/auth/google/nonce", post(google_nonce::google_nonce))
+        .route("/v1/auth/google/native", post(google_native::google_native))
+        .route(
+            "/v1/me/sign-in-methods/google",
+            delete(remove_google::remove_google),
         )
         .route("/v1/auth/logout", post(log_out::log_out))
         .route("/v1/me", get(me::me).patch(rename::rename))

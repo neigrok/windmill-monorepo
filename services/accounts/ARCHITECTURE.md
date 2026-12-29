@@ -8,7 +8,7 @@ its decisions and what is still to be built are in
 
 | Crate | Holds | Depends on |
 |---|---|---|
-| `domain` | what an account, a session, a sign-in mail, a door, an Apple ticket, an agent's key and its connection are, and what may be done to them; the traits of what is outside | nothing of ours |
+| `domain` | what an account, a session, a sign-in mail, a door, an Apple ticket, a nonce of Google's, an agent's key and its connection are, and what may be done to them; the traits of what is outside | nothing of ours |
 | `storage` | one repository a table, `Database::commit`, the migrations | `domain` |
 | `vendors` | Apple, Google, the seal of Apple's tokens, the mail service, the machine's clock and randomness | `domain` |
 | `actions` | one file an action: load, decide, write | `domain`, `storage` |
@@ -45,12 +45,15 @@ A mail is kept before it is sent. One that cannot be sent answers `502`, and the
    (`SentCredentials`) and rolls the session forward, once a minute at most.
 4. A body's fields are read by type, and one of the wrong type is a missing one.
 
-5. The Apple doors take JSON from a listed page or from an app (`PagePolicy`), so no other site reaches them with a
+5. The Apple doors and a phone's Google door take JSON from a listed page or from an app (`PagePolicy`), so no other site reaches them with a
    person's cookies.
 
 ## Apple and Google
 
-`Apple::verify` proves the token an app sends: Apple's signature, this app, this nonce, the time. A code is redeemed at the
+`Apple::verify` proves the token an app sends: Apple's signature, this app, this nonce, the time. `Google::verify` does the same for the
+statement a phone is given, and the nonce in it is one this service gave (`GoogleNonce`), taken by the first who brings it.
+A statement is judged before its nonce, so a failed one takes none. A credential whose session has ended is refused there
+before either, since its sender asked for a door to that account and not for another account. A code is redeemed at the
 provider itself, over TLS and with the service's own secret, so the token that comes back is read without its signature. A
 proven `Identity` opens the account its door was made for, and otherwise the one at its address, which then has the door.
 With neither, Google makes an account, and Apple leaves a ticket: its person says whether they have one already. Accounts
