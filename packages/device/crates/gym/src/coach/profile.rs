@@ -235,8 +235,13 @@ impl GymCoach {
     pub fn refusal_label(code: &str) -> &'static str {
         let outcomes = CallOutcome::all().into_iter().map(CallOutcome::name);
         let spent = GymCoach::ONCE_A_TURN.iter().map(|once| once.code);
-        let mut labels =
-            outcomes.chain(spent).chain([Gate::STOPPED, RecordRefusal::LogArriving.name()]);
+        let of_a_turn = [
+            Gate::STOPPED,
+            Gate::TOO_MANY,
+            Gate::NOT_OFFERED,
+            RecordRefusal::LogArriving.name(),
+        ];
+        let mut labels = outcomes.chain(spent).chain(of_a_turn);
 
         labels.find(|label| *label == code).unwrap_or(Profile::PRODUCT_REFUSED)
     }
