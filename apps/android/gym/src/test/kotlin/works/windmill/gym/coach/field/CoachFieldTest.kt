@@ -209,6 +209,7 @@ class CoachFieldTest {
             assertEquals("" to 1, typed() to sent)
 
             // The field of the next new chat is empty too.
+            tapSymbol("History")
             tapSymbol("New chat")
             assertGone("Is a deload due?")
             assertEquals("", typed())
