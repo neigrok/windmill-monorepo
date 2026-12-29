@@ -903,9 +903,9 @@ until a store holds a replica every gesture is answered `not-writable`.
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
-| 25 | **The AI service from this phone.** The ask, AI services, the installation, the pass, one call. | The wire's fixtures; no word leaves before *Turn on*, nor once the file with the answer is lost or does not open. | 19a | SH-53 to SH-59 |
+| 25 | **The AI service from this phone.** The ask, AI services, the installation, the pass, one call. You shows its row *AI services* to a person who is signed in: its switches are the account's and count at once. | The wire's fixtures; no word leaves before *Turn on*, nor once the file with the answer is lost or does not open. | 19a | SH-53 to SH-59 |
 | 26 | **A Coach turn**, for no product. A door that answered `503 anonymous_ai_unavailable` is asked again on the next UTC day or by the next version of the app, and not before (D-21): the note is this step's, and step 25 asks it. | Every turn story: the gate, a lost connection, a refused pass, a kill in each round. | 3 to begin, 8 to end | — |
-| 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). A withdrawn question goes back to the chat's draft in the withdrawal's own commit (coach-engine.md §5): the `localOnly` device row `chatDrafts` of gym's registry (engine.md A.2), which moves no version of it. Until step 25 Coach is not offered `share_session` and `revoke_share`, since only the account makes and ends a link; that step adds the two. The import of a setup's drafts is not built: only the iPhone's kept answers call it, and in the service Coach makes a routine by `create_routine`, so the 23 cases of `ImportCoachRoutineBatch` in `coach-onboarding-actions.json` are of a retired route. Owed as soon as `rust-client` is joined: the signed-in side of the proposals over a synced store, by a test of that name: an Apply the account refuses leaves the routine as the account has it, and the card says why. What its screens still need from Rust is listed by board below the tables. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
+| 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). A withdrawn question goes back to the chat's draft in the withdrawal's own commit (coach-engine.md §5): the `localOnly` device row `chatDrafts` of gym's registry (engine.md A.2), which moves no version of it. Coach is not offered `share_session` and `revoke_share`, since only the account makes and ends a link, until this step or step 23, whichever comes later, adds the two. Signed out, You gets its row *AI services* here: until Coach can be asked there is nothing on this phone to switch. The import of a setup's drafts is not built: only the iPhone's kept answers call it, and in the service Coach makes a routine by `create_routine`, so the 23 cases of `ImportCoachRoutineBatch` in `coach-onboarding-actions.json` are of a retired route. Owed as soon as `rust-client` is joined: the signed-in side of the proposals over a synced store, by a test of that name: an Apply the account refuses leaves the routine as the account has it, and the card says why. What its screens still need from Rust is listed by board below the tables. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
 | 28 | **Coach in Roadmap**, with its review. A kind that an applied proposal recolours is written by plain writes behind one seam, which moves to `roadmap.recolourKind` once `rust-client` is joined into `android-app`. As on the iPhone, there is no Undo of what Coach wrote; what was undone on the web reads *Undone*. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
 | 29 | **Echoes.** | An echo opened on its day and back. | 9, 25 | JO-15 to JO-18 |
 | 30 | **Talk.** | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
@@ -937,7 +937,7 @@ They come in three pull requests: a conversation read, with its photos, what it 
 the notes; and the field, with its photo and the first chat. They stand in `gym/coach`, and Coach's words are read into
 blocks in `gym/coach/answer`, by the app's own reader of Markdown, which the iPhone's cases hold.
 
-**Nothing in the app leads to them until step 25.** One value in `GymRoom.kt`, `COACH_IS_OPEN`, is off, and with it Coach's
+**Nothing in the app leads to them until this step turns them on.** One value in `GymRoom.kt`, `COACH_IS_OPEN`, is off, and with it Coach's
 tab, its button on the rack and its pages are absent. Whoever turns it gives the screens the acts they have as values
 already: to send, to stop, to sign in and to report. One that is none has no button.
 
@@ -972,7 +972,8 @@ and its records, the proposals and the notes. Its calls stand in `device_app` an
 Who runs a turn is open too: `GymTurn` and `device_coach`'s `Turn` do no I/O and own no thread, so step 25's client drives
 them, and `device_app` keeps the one that runs. The room hears of each write as it does of any other. A person's stop, a
 change of seat and a lost connection go to `Turn` as they happen, whichever screen is open. `SweepPictures` is called at a
-quiet moment and lets go of the pictures nothing names. `share_session` and `revoke_share` come with step 25.
+quiet moment and lets go of the pictures nothing names. `share_session` and `revoke_share` come with step 23 or 27,
+whichever is later.
 
 ### Step 35: what our pages should say of a failure report
 
