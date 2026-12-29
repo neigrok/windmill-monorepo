@@ -402,13 +402,15 @@ What Coach or a connected agent asked to change, and what a person said to it. A
 
 - **HeldProposals** (`held.rs`): the proposals beside what they would change, of one reading, with the routines as the
   account last confirmed them. Without an account the stamps of the records tell which proposal a later one or a change
-  overtook, as the account will at sign-in.
+  overtook, as the account will at sign-in. When a proposal was made is the account's own time of taking it, so one that
+  still waits to be sent has none.
 - **StandingRoutineProposal**, **StandingWorkoutProposal** (`routine.rs`, `workout.rs`): one of them beside its routine or
   its workout. Each says whether it waits, was decided or is out of date, and drafts what a decision writes. What is out of
   date is refused with its reason, and nothing is written.
 - **Decision** (`decision.rs`): the server's command with the settled proposal; an Apply predicts the routine or the plan too.
 - **ProposedLines** (`lines.rs`): the lines of a change, the loads they may ask for, and the blocks a card lists, as typed
-  values that the app words. **ProposalBoard** (`board.rs`): the cards, the newest first.
+  values that the app words. **ProposalBoard** (`board.rs`): the cards, the newest first. One that removes a routine
+  says when that was last done, only where the whole log is here.
 
 ### `coach/`
 
