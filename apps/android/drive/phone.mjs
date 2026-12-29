@@ -140,9 +140,9 @@ export function installProbe({ abi, built }) {
 }
 
 // What a walk stood before, and what Android and the app said until then, while it can still be asked.
-function keepMoment(number) {
+export function keepMoment(name) {
   mkdirSync(pictures, { recursive: true });
-  const kept = join(pictures, `${basename(process.argv[1], '.mjs')}-fail-${number}`);
+  const kept = join(pictures, `${basename(process.argv[1], '.mjs')}-${name}`);
 
   writeFileSync(`${kept}.png`, picture());
   writeFileSync(`${kept}.log`, adb('logcat', '-d', '-b', 'main,system,events,crash', '-t', '5000'));
@@ -153,6 +153,6 @@ const found = [];
 export const say = (holds, text) => {
   found.push(holds);
   console.log(`${holds ? '  ok   ' : '  FAIL '} ${text}`);
-  if (!holds) keepMoment(found.filter((held) => !held).length);
+  if (!holds) keepMoment(`fail-${found.filter((held) => !held).length}`);
 };
 export const allHolds = () => found.every(Boolean);

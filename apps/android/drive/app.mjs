@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, installProbe, OPTIONS, phone, picture, pictures, say, screen, within } from './phone.mjs';
+import { allHolds, APP, installProbe, keepMoment, OPTIONS, phone, picture, pictures, say, screen, within } from './phone.mjs';
 
 const GESTURES = 'com.android.internal.systemui.navbar.gestural';
 const BACK = 4;
@@ -47,14 +47,13 @@ function touch(part, said) {
 const tap = async (said, where) => touch(await within(10_000, () => find(said, where)), said);
 
 // What still moves stands elsewhere by the time the finger comes, so it is touched only once it was twice in one place.
-async function tapOnceStill(said, where) {
+function onceStill(said, where) {
   let last;
-  const still = await within(20_000, () => {
+  return within(20_000, () => {
     const before = last;
     last = find(said, where);
     return last && last.x === before?.x && last.y === before?.y ? last : null;
   });
-  touch(still, said);
 }
 
 const press = (key) => phone(`input keyevent ${key}`);
@@ -109,18 +108,26 @@ async function searchByName(field) {
 // As a person does, out of the list of all apps. Android keeps an app after its last Back only where the home screen
 // has opened it. The list may raise its keyboard under the finger, soon after a start of the phone above all, and a
 // letter is typed instead, which may leave no icon of ours. Whatever a tap has opened, only our own app in front ends this.
+// A home screen may tell of an icon that it does not show, so what stood there before a fruitless tap is kept as well.
+let fruitless = 0;
 async function openByIcon() {
   await openAllApps();
 
   for (let taps = 0; taps < 3; taps += 1) {
     if (taps > 0) {
-      console.log('         the tap missed the icon, so it is tapped again');
       const field = icon() ? null : screen().find((part) => part.isField);
       if (field) await searchByName(field);
       if (!icon()) await openAllApps();
     }
-    await tapOnceStill('Windmill', ({ isField }) => !isField);
+    const still = await onceStill('Windmill', ({ isField }) => !isField);
+    const stood = picture();
+    touch(still, 'Windmill');
     if (await within(10_000, inFront)) return;
+
+    fruitless += 1;
+    console.log(`         the tap on the icon at ${still.x}, ${still.y} opened nothing`);
+    writeFileSync(join(pictures, `app-icon-${fruitless}-before.png`), stood);
+    keepMoment(`icon-${fruitless}`);
   }
 }
 
