@@ -13,6 +13,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -241,6 +243,27 @@ class NotTakenTest {
             listOf(15 to 0, 15 to 5, 15 to 9, 15 to 30, 15 to 34, 15 to 45).map { (hour, minute) -> store.at(hour, minute).toEpochMilli() },
             listOf(draft.startedMs) + draft.sets.map { it.doneMs } + draft.finishedMs,
         )
+    }
+
+    @Test
+    fun `at ordinary text size the clock has a dial, and the hour that is touched on it comes into the form`() {
+        store.waiting = listOf(store.legs("legs", WhyNotTaken.Overlap, Remedy.Fix))
+
+        inLog {
+            tap("Legs · Yesterday · 4 sets")
+            tap("Fix workout")
+            tap("12:00 PM")
+            onAllNodes(hasSetTextAction()).assertCountEquals(0)
+
+            onNode(hasContentDescription("3 o'clock", substring = true) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+            waitForIdle()
+            tap("Use time")
+            onNodeWithText("3:00 PM").assertIsDisplayed()
+            tap("Save and retry")
+        }
+
+        val draft = (store.asked.single().second as NotTakenAct.Fix).draft
+        assertEquals(store.at(15, 0).toEpochMilli(), draft.startedMs)
     }
 
     @Test
