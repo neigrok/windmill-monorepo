@@ -5,7 +5,8 @@ reviews, code and roadmap nodes can cite them.
 
 ## §0 Status and scope
 
-**Status:** A design, not built. The owner asked on 2026-12-29 for the last C++ to go. Merging one account into another
+**Status:** Being built (§5): sign-in by mail, sessions and the profile are written, and nothing of it is deployed. The
+owner asked on 2026-12-29 for the last C++ to go. Merging one account into another
 was removed the same day, ahead of this.
 
 **Scope:** `backend/` is the last C++ in the repository: one program, `windmill_server`, which keeps the accounts every
@@ -52,7 +53,7 @@ needs it. `vendors` implements them, `actions` never names it, and only `server`
 |---|---|
 | `account` | `Account`: its address, its name, whether it stands, is closing or is final. `close`, `revive`, `rename` |
 | `sign_in` | the mailed link and its code as one `SignInMail`; `spend_link`, `try_code`; the store reviewer's code |
-| `session` | `Session`: rolled forward, revoked, the replica each product last pushed for |
+| `session` | `Session`: rolled forward once a minute at most, revoked, the replica each product last pushed for |
 | `door` | `Door`, an Apple or Google identity that opens an account; `AppleTicket`, its question while it waits |
 | `agent` | an agent's key, and the OAuth client, code, grant and token; the scopes and the resources they name |
 | `owed` | `OwedCall`: what a service is owed, its lanes, its waits, its verdicts. `claim`, `finish`, `retry` |
@@ -65,7 +66,8 @@ Telemetry (`events`, `feedback`, `server_errors`) has no rules worth a module. I
 
 - **D-4 Every action writes one `Batch`.** An action loads through repositories, the domain answers what changes, and
   one transaction writes it. Entities that change carry a `version`, and the batch compares it. A lost race is
-  `OptimisticLockingError`, and the whole action runs again. This replaces the row locks and advisory locks of
+  `OptimisticLockingError`, and the whole action runs again, up to eight times,
+  before the caller is told `503`. A key another write took is a lost race too. This replaces the row locks and advisory locks of
   `PgAuthRepository`, except the sweeps' own (`PgSweepMutex`), whose names stay the same.
 - **D-5 Uniqueness belongs to the database.** One address, one account; one identity, one door. An action inserts and
   reads the constraint's answer. It never asks first.
@@ -107,7 +109,7 @@ Each was found reading the C++ code. None changes an answer a correct client get
 | A link or code is spent in one transaction and the session made in another, so a crash between them loses the sign-in | one batch does both |
 | `bindIdentity` updates the owner of a door on conflict, so in a race a Google identity can move to another account | an insert; the constraint's refusal is `identity-taken` |
 | A JSON field of the wrong type throws, and the caller reads `500` | typed bodies; `400` with the route's own `code` |
-| The limit on links for an address is read, then written, so requests sent at once pass it | the count is part of the versioned write |
+| The limit on links for an address is read, then written, so requests sent at once pass it | each mail takes the next number of its address, which is unique, so of two at once one counts again |
 | `main.cpp` has 969 lines and reads its variables throughout | `Settings::new(&variables)`, which refuses to start on a wrong one, naming it |
 
 ## §5 The way there
@@ -124,6 +126,8 @@ Each step lands by itself, and the server works after each.
 3. **`service_web`** (D-3). *Done.* The products keep their behaviour; their tests say so.
 4. **Build**, in this order, each with its routes: sign-in and sessions; doors; keys and OAuth; the internal doors and
    owed calls; the close and its erasure; Windmill One; AI answers, installations and passes; telemetry.
+   *Sign-in by mail, sessions and the profile are done*; `.github/workflows/accounts.yml` names the pinned tests the
+   service keeps so far, and each part adds its own. A sign-in that follows a roadmap waits for the owed calls.
    Apple in the browser, which the Android app needs (D-16 of `docs/foundation/android.md`, on the branch
    `android-app`), is written here and never in C++.
 5. **Swap** (§6).
@@ -135,8 +139,9 @@ Each step lands by itself, and the server works after each.
 - **D-6 The image is replaced, and the data is not touched.** The deploy stops the server and starts the service under
   the same names, on the same database. The service is down for the seconds between.
 - **D-7 The first migration takes the schema as it stands.** It creates every table an empty database lacks and changes
-  nothing where they exist, as `schema.sql` does on each deploy. The second adds `version`, `not null default 0`. Both
-  only add, so the C++ image still runs on the database after them.
+  nothing where they exist, as `schema.sql` does on each deploy. The second adds `version`, `not null default 1`,
+  since 0 is an entity no row holds yet, and numbers an address's mails. Both only add, so the C++ image still runs on
+  the database after them.
 - **D-8 Going back is the old image.** Tokens, codes and seals have the same form in both, so a session made by one is
   good in the other. This holds until step 6, which therefore waits a week after the swap.
 - **The order on the day:** a backup by hand; the pinned tests green against the Rust image; the swap; then a sign-in by
