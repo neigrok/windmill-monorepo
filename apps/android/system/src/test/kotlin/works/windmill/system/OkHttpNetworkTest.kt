@@ -8,9 +8,15 @@ import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.toList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -180,6 +186,125 @@ class OkHttpNetworkTest {
     }
 
     @Test
+    fun `a stream says whose it is and what it brings, and its answer is read as it comes`() = runBlocking {
+        val isRead = CompletableFuture<Unit>()
+        val heard = CompletableFuture<String>()
+        thread {
+            server.accept().use { phone ->
+                heard.complete(asked(phone))
+                phone.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 18\r\n\r\nBig task".toByteArray())
+                isRead.get(10, TimeUnit.SECONDS)
+                phone.getOutputStream().write("Small task".toByteArray())
+            }
+        }
+
+        val made = stream(words("Größer")) { answer ->
+            val first = answer.next()?.decodeToString()
+            isRead.complete(Unit)
+            val rest = generateSequence { runBlocking { answer.next() } }.joinToString("") { it.decodeToString() }
+            listOf(answer.status, answer.contentType, first, rest, answer.next())
+        }
+
+        assertEquals(listOf(200, "text/event-stream", "Big task", "Small task", null), made)
+        val expected = """
+            PUT /v1/calls/a-call/text HTTP/1.1
+            Authorization: Bearer John-Doe
+            Accept-Encoding: identity
+            Accept: text/event-stream
+            Content-Type: application/json
+            Content-Length: 8
+            Host: 127.0.0.1:${server.localPort}
+            Connection: Keep-Alive
+            User-Agent: okhttp/5.5.1
+
+            Größer
+        """.trimIndent()
+        assertEquals(expected, heard.get(10, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `a stream that breaks off or falls silent ends, and one that never began is none`() = runBlocking {
+        serveOne("HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nBig")
+        assertEquals(listOf("Big", null), stream(words("{}")) { listOf(it.next()?.decodeToString(), it.next()) })
+
+        val over = CompletableFuture<Unit>()
+        thread {
+            repeat(2) { answered ->
+                server.accept().use { phone ->
+                    asked(phone)
+                    if (answered == 0) phone.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n".toByteArray())
+                    phone.getInputStream().read()
+                }
+            }
+            over.complete(Unit)
+        }
+        assertEquals("ended", stream(words("{}", silence = 200.milliseconds)) { it.next() ?: "ended" })
+        assertNull(stream(words("{}", silence = 200.milliseconds)) { "begun" })
+        assertEquals(Unit, over.get(10, TimeUnit.SECONDS))
+    }
+
+    // The service would answer for as long as it is let.
+    @Test
+    fun `whoever lets a stream go closes its connection, by returning, by failing or by being stopped`() = runBlocking {
+        val closed = LinkedBlockingQueue<Int>()
+        thread {
+            repeat(4) { number ->
+                server.accept().use { phone ->
+                    asked(phone)
+                    if (number < 3) phone.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 9000\r\n\r\nBig".toByteArray())
+                    phone.soTimeout = 10_000
+                    runCatching { phone.getInputStream().read() }.onFailure { check(it !is SocketTimeoutException) }
+                }
+                closed.add(number)
+            }
+        }
+
+        stream(words("{}")) { it.next() }
+        assertEquals(0, closed.poll(10, TimeUnit.SECONDS))
+
+        val failed = runCatching { stream(words("{}")) { error("Not taken") } }
+        assertEquals("Not taken", failed.exceptionOrNull()?.message)
+        assertEquals(1, closed.poll(10, TimeUnit.SECONDS))
+
+        val isWaiting = CompletableDeferred<Unit>()
+        val reading = launch(Dispatchers.Default) {
+            network.stream(words("{}")) {
+                it.next()
+                isWaiting.complete(Unit)
+                it.next()
+            }
+        }
+        isWaiting.await()
+        delay(200)
+        reading.cancel()
+        assertEquals(2, closed.poll(10, TimeUnit.SECONDS))
+
+        val asking = launch(Dispatchers.Default) { network.stream(words("{}")) { it.next() } }
+        delay(500)
+        asking.cancel()
+        assertEquals(3, closed.poll(10, TimeUnit.SECONDS))
+    }
+
+    // To these OkHttp would send a request once more by itself.
+    @Test
+    fun `words are sent once, whatever comes back`() = runBlocking {
+        serveOne("HTTP/1.1 408 Timeout\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+
+        assertEquals(408, stream(words("{}")) { it.status })
+        server.soTimeout = 500
+        assertNull(runCatching { server.accept() }.getOrNull())
+    }
+
+    @Test
+    fun `an answer is asked for without a body`() = runBlocking {
+        val heard = serveOne("HTTP/1.1 410 Gone\r\nContent-Length: 0\r\n\r\n")
+        val request = StreamedRequest("/v1/calls/a-call/result", emptyMap(), Credential("John-Doe"), body = null, 10.seconds)
+
+        assertEquals(listOf(410, "", null), stream(request) { listOf(it.status, it.contentType, it.next()) })
+        assertEquals("GET /v1/calls/a-call/result HTTP/1.1", heard.get(10, TimeUnit.SECONDS).lines().first())
+    }
+
+    @Test
     fun `a credential has no text of its own`() = assertEquals("a credential", Credential("John-Doe").toString())
 
     private suspend fun send(request: ServiceRequest) = withTimeout(10_000) { network.send(request) }
@@ -192,19 +317,35 @@ class OkHttpNetworkTest {
         longest,
     )
 
+    private suspend fun <Made> stream(request: StreamedRequest, read: suspend (ServiceStream) -> Made) =
+        withTimeout(20_000) { network.stream(request, read) }
+
+    private fun words(body: String, silence: Duration = 10.seconds) = StreamedRequest(
+        "/v1/calls/a-call/text",
+        headers = mapOf("Accept" to "text/event-stream"),
+        Credential("John-Doe"),
+        StreamedBody("application/json", body.toByteArray()),
+        silence,
+    )
+
+    // What a phone asks, whole.
+    private fun asked(phone: Socket): String {
+        val input = phone.getInputStream()
+        val said = StringBuilder()
+        while (!said.endsWith("\r\n\r\n")) said.append(input.read().toChar())
+        val length = Regex("Content-Length: (\\d+)").find(said)?.groupValues?.get(1)?.toInt() ?: 0
+        said.append(input.readNBytes(length).decodeToString())
+        return said.toString().replace("\r\n", "\n")
+    }
+
     // Answers one request, and gives what it said.
     private fun serveOne(answer: String): CompletableFuture<String> {
         val heard = CompletableFuture<String>()
         thread {
             server.accept().use { phone ->
-                val input = phone.getInputStream()
-                val said = StringBuilder()
-                while (!said.endsWith("\r\n\r\n")) said.append(input.read().toChar())
-                val length = Regex("Content-Length: (\\d+)").find(said)?.groupValues?.get(1)?.toInt() ?: 0
-                said.append(input.readNBytes(length).decodeToString())
-
+                val asked = asked(phone)
                 phone.getOutputStream().write(answer.toByteArray())
-                heard.complete(said.toString().replace("\r\n", "\n"))
+                heard.complete(asked)
             }
         }
         return heard

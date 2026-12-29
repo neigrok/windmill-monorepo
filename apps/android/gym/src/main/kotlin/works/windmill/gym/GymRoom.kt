@@ -113,7 +113,7 @@ class Gym(
     val closeRefused: suspend () -> Boolean = { true },
 )
 
-// Coach's pages are built, and nothing sends a question yet. Step 25 of android.md §12 turns this one switch, and until
+// Coach's pages are built, and nothing sends a question yet. Step 27 of android.md §12 turns this one switch, and until
 // then the room has no way that leads to them.
 private const val COACH_IS_OPEN = false
 
