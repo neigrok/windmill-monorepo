@@ -531,8 +531,7 @@ connected tools and API keys the close revoked; from
 `closesMs` the close is final, and the account is erased by the first sign-in that meets it or by
 `ClosedAccountSweep` ([accounts](../../backend/AUTH.md)). Until then its subscriptions stay bound, so
 an account that comes back finds them as it left them. Every account the backend deletes owes the service
-`DELETE /internal/v1/accounts/{accountId}`: the erasure of a finally closed account, and an empty account
-folded into another (`POST /v1/auth/link`), which may hold a subscription the copy has not shown yet. A
+`DELETE /internal/v1/accounts/{accountId}`: the erasure of a finally closed account. A
 trigger on the delete of a `users` row records it in `owed_subscription_unbinds` in the deleting
 transaction, so neither a service outage nor a path that forgets leaves a subscription bound to an account
 that is gone. The backend calls the door once an erasure commits, and its sweep tries every unbind owed

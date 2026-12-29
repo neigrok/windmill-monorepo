@@ -291,12 +291,13 @@ pub enum CallOutcome {
     Refused,
     LoadFloor,
     LoadBound,
+    RemovesDiffer,
     ResultTooLarge,
     CoachTurnVolume,
 }
 
 impl CallOutcome {
-    pub fn all() -> [CallOutcome; 10] {
+    pub fn all() -> [CallOutcome; 11] {
         [
             CallOutcome::Ok,
             CallOutcome::NotOffered,
@@ -306,6 +307,7 @@ impl CallOutcome {
             CallOutcome::Refused,
             CallOutcome::LoadFloor,
             CallOutcome::LoadBound,
+            CallOutcome::RemovesDiffer,
             CallOutcome::ResultTooLarge,
             CallOutcome::CoachTurnVolume,
         ]
@@ -321,6 +323,7 @@ impl CallOutcome {
             CallOutcome::Refused => "refused",
             CallOutcome::LoadFloor => "load-floor",
             CallOutcome::LoadBound => "load-bound",
+            CallOutcome::RemovesDiffer => "removes-differ",
             CallOutcome::ResultTooLarge => "result-too-large",
             CallOutcome::CoachTurnVolume => "coach-turn-volume",
         }
@@ -337,6 +340,7 @@ impl CallOutcome {
             | CallOutcome::Refused
             | CallOutcome::LoadFloor
             | CallOutcome::LoadBound
+            | CallOutcome::RemovesDiffer
             | CallOutcome::ResultTooLarge
             | CallOutcome::CoachTurnVolume => true,
         }

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "platform/domain/McpResource.h"
-#include "platform/ports/AccountFootprint.h"
 #include "platform/ports/AuthRepository.h"
 #include "platform/ports/Clock.h"
 #include "platform/ports/EmailSender.h"
@@ -191,10 +190,6 @@ struct FakeAuthRepository : AuthRepository {
   bool failLinks = false;
   std::vector<std::string> erased;                  // ids, in the order eraseAccount took them
   std::vector<std::string> followedForks;           // "<account> <source>", each as a sign-in's session owed its plant
-  bool refuseTakeOver = false;
-  bool refuseFold = false;
-  bool foldedFirst = false;
-  std::optional<ReleaseMoved> releaseMoved;  // how the fence's release of every drop moves before it commits
   bool erasureOwed = false;
   std::set<std::string> owedErasures;        // ids endAccount answered owed, each until the account is erased
   int nextUserId = 0;
@@ -354,16 +349,6 @@ struct FakeAuthRepository : AuthRepository {
     }
     return removed;
   }
-  TakeOverOutcome takeOverIdentity(const ProviderIdentity& identity, const UserId& from, const UserId& to,
-                                   UnixMs) override {
-    if (refuseTakeOver || findIdentity(identity.provider, identity.subject) != std::optional<UserId>{from})
-      return FoldRefused{};
-    if (releaseMoved) return *releaseMoved;
-    identities.at({toString(identity.provider), identity.subject}) = to;
-    if (identity.appleRefreshToken) appleRefreshTokens.insert_or_assign(identity.subject, *identity.appleRefreshToken);
-    deleteUser(from);
-    return Folded{};
-  }
   void insertAppleTicket(const std::string& digest, const StoredAppleTicket& ticket) override {
     appleTickets.insert_or_assign(digest, ticket);
   }
@@ -412,20 +397,6 @@ struct FakeAuthRepository : AuthRepository {
     if (created) for (const auto& [key, stored] : appleTickets)
       if (stored.identity.subject == ticket->identity.subject) spentAppleTickets.insert(key);
     return {AppleTicketOutcome::completed, user, created};
-  }
-  // `refuseFold` plays data written to `from` after the service asked its footprint; `foldedFirst`, a link of `from`
-  // from another tab folding it after this one's session was read.
-  FoldOutcome foldAccount(const UserId& from, const UserId& to, const std::string& linkDigest, UnixMs now) override {
-    const auto link = links.find(linkDigest);
-    if (link == links.end() || link->second.consumedAt) return FoldLinkSpent{};
-    if (refuseFold) return FoldRefused{};
-    if (foldedFirst || !usersById.count(from.str())) return FoldedAccountGone{};
-    if (releaseMoved) return *releaseMoved;
-    link->second.consumedAt = now;
-    for (auto& [key, owner] : identities)
-      if (owner == from) owner = to;
-    deleteUser(from);
-    return Folded{};
   }
 
   void insertLink(const std::string& digest, const std::string& codeDigest, const Email& email,
@@ -544,16 +515,6 @@ struct FakeAuthRepository : AuthRepository {
     it->second.closesAt = closesAt;
     usersByEmail[it->second.email.value].deletedAt = at;
     usersByEmail[it->second.email.value].closesAt = closesAt;
-  }
-};
-
-// Every account named here holds something a merge would destroy. The real one is a UNION of per-product existence probes.
-struct FakeAccountFootprint : AccountFootprint {
-  std::set<std::string> withData;
-  std::optional<std::string> unanswered;  // the footprint kept elsewhere gives no answer, worded so
-  bool anyData(const UserId& userId) override {
-    if (unanswered) throw FootprintUnanswered(*unanswered);
-    return withData.count(userId.str()) > 0;
   }
 };
 

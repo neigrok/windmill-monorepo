@@ -78,7 +78,8 @@ export class ConnectGesture {
     this.captureEl.addEventListener('pointermove', this.onMove);
     this.captureEl.addEventListener('pointerup', this.onUp);
     this.captureEl.addEventListener('selectstart', this.onSelectStart);
-    this.active = { ...active, pointerId: event.pointerId, result: null };
+    // A step deleted elsewhere in the middle of the drag keeps the place the drag began at.
+    this.active = { ...active, anchor: this.nodesById.get(active.anchorId), pointerId: event.pointerId, result: null };
     if (this.onFadeNodes) this.onFadeNodes(active.cycleNodes);
     this.svg.classList.add('st-connect--on');
     this.onMove(event);
@@ -97,7 +98,7 @@ export class ConnectGesture {
     const rect = this.canvas.getBoundingClientRect();
     const px = event.clientX - rect.left;
     const py = event.clientY - rect.top;
-    const anchor = this.nodesById.get(this.active.anchorId);
+    const anchor = this.nodesById.get(this.active.anchorId) ?? this.active.anchor;
     const ax = (anchor.x - cam.x) * cam.zoom + cam.viewportWidth / 2;
     const ay = (anchor.y - cam.y) * cam.zoom + cam.viewportHeight / 2;
 
@@ -119,7 +120,7 @@ export class ConnectGesture {
         this.showRing(ex, ey, rim, 'invalid');
         this.showTip(ex, ey, rim, t('roadmap.connect.loop'));
       } else if (valid) {
-        const sameBranch = this.nodesById.get(from).branch === this.nodesById.get(to).branch;
+        const sameBranch = anchor.branch === node.branch;
         const redundant = this.active.mode === 'create' && this.active.sourceDescendants && this.active.sourceDescendants.has(to);
         const crossBranch = !sameBranch;
         if (redundant || crossBranch) {
@@ -143,21 +144,28 @@ export class ConnectGesture {
 
   onUp = (event) => {
     if (!this.active || event.pointerId !== this.active.pointerId) return;
-    if (this.captureEl.hasPointerCapture(event.pointerId)) this.captureEl.releasePointerCapture(event.pointerId);
-    this.captureEl.removeEventListener('pointermove', this.onMove);
-    this.captureEl.removeEventListener('pointerup', this.onUp);
-    this.captureEl.removeEventListener('selectstart', this.onSelectStart);
     const { mode, edge, result } = this.active;
-    this.active = null;
-    this.svg.classList.remove('st-connect--on');
-    this.hideRing();
-    this.hideTip();
-    if (this.onRestoreNodes) this.onRestoreNodes();
+    this.end();
     if (!result) return;
     if (mode === 'create') { if (this.onConnect) this.onConnect(result.from, result.to); return; }
     if (result.from === edge.from && result.to === edge.to) return; // dropped back on its own end
     if (this.onReconnect) this.onReconnect(edge.from, edge.to, result.from, result.to);
   };
+
+  // The drag put down, with no link made: its ghost, its ring and the steps it dimmed go with it.
+  end() {
+    if (!this.active) return;
+    const { pointerId } = this.active;
+    this.active = null;
+    if (this.captureEl.hasPointerCapture(pointerId)) this.captureEl.releasePointerCapture(pointerId);
+    this.captureEl.removeEventListener('pointermove', this.onMove);
+    this.captureEl.removeEventListener('pointerup', this.onUp);
+    this.captureEl.removeEventListener('selectstart', this.onSelectStart);
+    this.svg.classList.remove('st-connect--on');
+    this.hideRing();
+    this.hideTip();
+    if (this.onRestoreNodes) this.onRestoreNodes();
+  }
 
   // The parents map with one edge removed, so a reconnect never counts the moving edge against itself.
   parentsWithout(from, to) {

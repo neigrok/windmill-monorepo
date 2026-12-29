@@ -44,8 +44,8 @@ export function menuCases({ browserType, width }) {
         await headMore(page)[input]();
         assert.deepEqual(await page.getByRole('menu').locator('[role="menuitem"], [role="separator"]').evaluateAll((rows) => rows.map((row) => (row.getAttribute('role') === 'separator' ? '—' : row.textContent))),
           width < 760
-            ? ['New step', 'Coach', ROADMAP_VERBS.shareRoadmap, '—', ROADMAP_VERBS.activity, ROADMAP_VERBS.export, ROADMAP_VERBS.settings, ...(fine ? [ROADMAP_VERBS.keyboardShortcuts] : [])]
-            : [`${ROADMAP_VERBS.activity}A`, ROADMAP_VERBS.export, ROADMAP_VERBS.settings, ...(fine ? [`${ROADMAP_VERBS.keyboardShortcuts}?`] : [])]);
+            ? ['New step', 'Coach', ROADMAP_VERBS.shareRoadmap, '—', ROADMAP_VERBS.activity, ROADMAP_VERBS.export, 'Move to folderNo folder', ROADMAP_VERBS.settings, ...(fine ? [ROADMAP_VERBS.keyboardShortcuts] : [])]
+            : [`${ROADMAP_VERBS.activity}A`, ROADMAP_VERBS.export, 'Move to folderNo folder', ROADMAP_VERBS.settings, ...(fine ? [`${ROADMAP_VERBS.keyboardShortcuts}?`] : [])]);
         await page.keyboard.press('Escape');
         await page.getByRole('menu').waitFor({ state: 'detached' });
         if (width < 760) {

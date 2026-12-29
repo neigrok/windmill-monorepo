@@ -356,7 +356,7 @@ Run on the build Mac: iOS app builds and simulators. `build-mac build`, `unit`, 
 Only a simulator test that needs a server on this Mac stays here. If the build Mac cannot be reached, say so and run the job here
 Run in CI: the full Rust, C++ and web suites, and clippy across a workspace. Open a draft PR, or start one workflow with `gh workflow run sync.yml --ref <branch>`. The repo is public, so a push publishes the branch
 Mutation runs have no workflow yet: run them here, only on the files you changed
-`cargo`, `cmake`, `swift` and `xcodebuild` queue by themselves for one of the Mac's two build slots and get 4 workers each (`tools/mac-build-slots`). Start any other heavy command through a slot too: `build-slot npm test`
+`cargo`, `cmake`, `swift` and `xcodebuild` queue by themselves for one of the Mac's three build slots and get 3 workers each (`tools/mac-build-slots`). Start any other heavy command through a slot too: `build-slot npm test`
 Don't add a lock of your own, and don't call these tools by their absolute path
 Start heavy commands and `build-mac` in the background: a `perl -e 'alarm …'` limit counts only the work, but the Bash tool's timeout counts the wait too
 

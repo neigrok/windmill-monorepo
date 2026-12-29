@@ -31,20 +31,21 @@ fn over_every_corpus_device_the_order_of_keys_and_of_search_keys_is_the_order_of
         }
     }
 
-    // Each set stands in the order of its parts, so its bytes rise from each to the next wherever the two orders are one.
-    let key_bytes: Vec<Vec<u8>> = keys.iter().map(Key::bytes).collect();
+    // The keys stand in the order of their bytes and the search keys in that of their parts, and in each set the other order rises from each to the next too.
+    let key_parts = keys.iter().map(|key| (key.table(), key.parts()));
+    assert!(key_parts.is_sorted_by(|one, next| one < next));
+    let key_bytes: Vec<&[u8]> = keys.iter().map(Key::bytes).collect();
+    assert!(key_bytes.is_sorted_by(|one, next| one < next));
     let search_bytes: Vec<Vec<u8>> =
         search_keys.iter().map(|(table, search_key)| search_key.bytes(*table)).collect();
-    let falls = |bytes: &[Vec<u8>]| bytes.windows(2).filter(|pair| pair[0] >= pair[1]).count();
-    assert_eq!(falls(&key_bytes), 0);
-    assert_eq!(falls(&search_bytes), 0);
+    assert!(search_bytes.is_sorted_by(|one, next| one < next));
 
     // A key begins another where its bytes begin the other's and a part follows them, which is what a range's two bounds rest on.
     let mut begun_otherwise = 0;
     for (key, bytes) in keys.iter().zip(&key_bytes) {
         for (other, other_bytes) in keys.iter().zip(&key_bytes) {
             let begins = key.table() == other.table() && other.parts().starts_with(key.parts());
-            let followed = other_bytes.strip_prefix(bytes.as_slice());
+            let followed = other_bytes.strip_prefix(*bytes);
             let begun = followed.is_some_and(|rest| rest.first() != Some(&KeyPart::PAST));
             begun_otherwise += usize::from(begins != begun);
         }

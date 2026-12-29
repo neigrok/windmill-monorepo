@@ -27,7 +27,7 @@ export function journalServer() {
 }
 
 // The journal writes of `device` that wait to be sent, oldest first: the day, the words with the text they were typed over, and
-// the answers.
+// the fields beside them.
 export function queuedPages(device) {
   return device.activeReplica.entries(SCOPE).flatMap(({ intent, baseTexts }) => intent.d
     .filter(({ t }) => t === 'page')
@@ -36,9 +36,9 @@ export function queuedPages(device) {
 }
 
 // An account's page of `day` as its server holds it, `seq` its order among the account's.
-export function accountPage(day, seq, text, { source = 'typed' } = {}) {
+export function accountPage(day, seq, text, { source = 'typed', mood = null, energy = null } = {}) {
   const stamp = `${seq}:0:srv`;
-  return { t: 'page', id: day, seq, rc: 1, ru: seq, f: { mood: [null, stamp], energy: [null, stamp], source: [source, stamp] },
+  return { t: 'page', id: day, seq, rc: 1, ru: seq, f: { mood: [mood, stamp], energy: [energy, stamp], source: [source, stamp] },
     x: { body: { text, rev: seq, merged: false } } };
 }
 

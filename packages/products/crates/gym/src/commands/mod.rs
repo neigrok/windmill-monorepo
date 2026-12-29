@@ -6,6 +6,7 @@ pub mod create_movement;
 pub mod create_routine;
 pub mod dismiss_proposal;
 pub mod dismiss_workout_proposal;
+pub mod edit_note;
 pub mod finish_workout;
 pub mod import_workout;
 pub mod log_sets;

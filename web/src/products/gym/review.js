@@ -54,18 +54,15 @@ function topSetOf(sets) {
   return loaded.reduce((top, set) => (set.weightKg > top.weightKg ? set : top), loaded[0]) ?? sets[0];
 }
 
-// The plan reads in the readout formula and the effort in the same shape. The top set stands against
-// the plan's own top set, and `now.sets` counts only the sets at the top load, so short is read on
-// reps alone, at a load that did not go up. An open line (`planned: {}`) is nothing to measure
-// against, so the row falls through to last time.
+// The heading says last time, so an arrow always points from last time. The plan speaks only where the
+// movement fell short of it, and in words that name it. The top set stands against the plan's own top
+// set, and `now.sets` counts only the sets at the top load, so short is read on reps alone, at a load
+// that did not go up.
 function detailOf({ now, before, planned }) {
-  const scheme = planned?.sets ?? [];
-  if (scheme.length > 0) {
-    const top = topSetOf(scheme);
-    const short = top.reps != null && now.reps < top.reps && (top.weightKg == null || now.weightKg <= top.weightKg);
-    if (short) return t('gym.review.plannedShort', { plan: entryLabel(planned), effort: effortLabel(now) });
-    return `${entryLabel(planned)} → ${effortLabel(now)}`;
-  }
+  const target = topSetOf(planned?.sets ?? []);
+  const short = target?.reps != null && now.reps < target.reps && (target.weightKg == null || now.weightKg <= target.weightKg);
+  if (short) return t('gym.review.plannedShort', { plan: entryLabel(planned), effort: effortLabel(now) });
+
   if (before) return `${effortLabel(before)} → ${effortLabel(now)}`;
   return effortLabel(now);
 }

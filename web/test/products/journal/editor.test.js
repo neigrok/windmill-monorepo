@@ -11,8 +11,8 @@ import { signIn } from '../../platform/sync/signIn.js';
 import { Refusal } from '../../../../packages/api-contract/sync/reference/server/admit.js';
 import { accountPage, openJournal, queuedPages } from './harness.mjs';
 
-// One tab's editor over the web's engine, whose saves reach no server, with no room open: `type` and `answer` change the page
-// the tab's screen would draw, and `told` is each thing the editor said, as `words · phase · failure · landed`.
+// One tab's editor over the web's engine, whose saves reach no server, with no room open: `type` changes the page the tab's
+// screen would draw, and `told` is each thing the editor said, as `words · phase · failure · landed`.
 class Tab {
   static async opens(t, { account = null } = {}) {
     const tab = new Tab();
@@ -45,10 +45,8 @@ class Tab {
     return writing ?? pagesOf(this.engine).find((page) => page.day === day) ?? emptyPage(day);
   }
 
-  type(body, drawn = this.drawn()) { this.change('body', body, drawn); }
-  answer(field, value) { this.change(field, value, this.drawn()); }
-  change(field, value, drawn) {
-    this.editor.change(field, value, drawn, { binding: this.engine.activeBinding(), state: this.engine.getSnapshot().state });
+  type(body, drawn = this.drawn()) {
+    this.editor.type(body, drawn, { binding: this.engine.activeBinding(), state: this.engine.getSnapshot().state });
   }
 
   async pause() { await this.env.pass(600); }
@@ -94,8 +92,8 @@ class Tab {
   async queued() { return queuedPages(await this.env.device()); }
 
   // The account's page of a day arrives, `seq` its order among the account's.
-  async lands(seq, text, { day = this.today, source = 'typed' } = {}) {
-    await this.phone.land(accountPage(day, seq, text, { source }));
+  async lands(seq, text, { day = this.today, ...fields } = {}) {
+    await this.phone.land(accountPage(day, seq, text, fields));
   }
 }
 
@@ -189,22 +187,30 @@ test('a save that fails says why: the store broke, the page is too long, a newer
   });
 });
 
-test('an answer is saved at once with the words before it, and words are saved as the page hides and for whoever stays when it would go', async (t) => {
+test('words are saved as the page hides and for whoever stays when it would go', async (t) => {
   const tab = await Tab.opens(t, { account: 'A' });
-  tab.type('One.');
-  tab.answer('mood', 4);
-  await tab.rests();
   tab.type('One. Two.');
   tab.hides();
   await tab.rests();
   tab.type('One. Two. Three.');
   const asks = tab.asksToLeave();
   await tab.rests();
-  assert.deepEqual({ asks, says: tab.says(), queued: await tab.queued() }, { asks: true, says: 'nothing · - · 3', queued: [
-    { day: '2026-10-01', body: 'One.', over: '', mood: 4 },
-    { day: '2026-10-01', body: 'One. Two.', over: 'One.' },
+  assert.deepEqual({ asks, says: tab.says(), queued: await tab.queued() }, { asks: true, says: 'nothing · - · 2', queued: [
+    { day: '2026-10-01', body: 'One. Two.', over: '' },
     { day: '2026-10-01', body: 'One. Two. Three.', over: 'One. Two.' },
   ] });
+});
+
+// The room draws neither, so nothing a person sees would tell of one lost.
+test('typing over a page that holds a mood and an energy writes neither, and leaves both on the page', async (t) => {
+  const tab = await Tab.opens(t, { account: 'A' });
+  await tab.lands(1, 'Account text.', { mood: 7, energy: 0 });
+  tab.type('Account text. More.');
+  await tab.pause();
+  assert.deepEqual({ drawn: tab.drawn().document.fields(), queued: await tab.queued() }, {
+    drawn: { body: 'Account text. More.', mood: 7, energy: 0, source: 'typed' },
+    queued: [{ day: '2026-10-01', body: 'Account text. More.', over: 'Account text.' }],
+  });
 });
 
 test('a key that comes after a save joined another tab\'s page, and before the screen drew it, stays beside its words', async (t) => {
@@ -225,14 +231,14 @@ test('typing after the page is typed back elsewhere leaves it typed, though the 
   const tab = await Tab.opens(t, { account: 'A' });
   await tab.lands(1, 'Typed.\n\nSpoken.', { source: 'spoken' });
   tab.storeRefuses('AbortError');
-  tab.answer('mood', 4);
-  await tab.rests();
+  tab.type('Typed.\n\nSpoken. More.');
+  await tab.pause();
 
   tab.storeKeeps();
   await tab.lands(2, 'Typed.');
   tab.type('Typed. More.');
   await tab.pause();
-  assert.deepEqual(await tab.queued(), [{ day: '2026-10-01', body: 'Typed. More.', over: 'Typed.\n\nSpoken.', mood: 4 }]);
+  assert.deepEqual(await tab.queued(), [{ day: '2026-10-01', body: 'Typed. More.', over: 'Typed.\n\nSpoken.' }]);
 });
 
 test('a save stands though the notice it answers could not be taken back, and the day it was typed on ends without it', async (t) => {
@@ -241,8 +247,8 @@ test('a save stands though the notice it answers could not be taken back, and th
   const { transport, storage } = tab.env;
   transport.product.check = () => { throw new Refusal('too-large'); };
   transport.on('push', null);
-  tab.answer('mood', 9);
-  await tab.rests();
+  const page = tab.drawn();
+  await savePage(tab.engine, { ...page, document: new PageDocument({ ...page.document.fields(), mood: 9 }) });
   await tab.phone.send();
   transport.on('push', () => null);
 
@@ -256,7 +262,7 @@ test('a save stands though the notice it answers could not be taken back, and th
   tab.turnsDay('2026-10-02');
   await tab.rests();
   const speaking = tab.phone.published(SCOPE).notices.filter(({ dismissed }) => !dismissed).map(({ code }) => code);
-  assert.deepEqual({ speaking, says: tab.says(), drawn: tab.drawn().document.body, queued: await tab.queued() }, { speaking: ['too-large'], says: 'nothing · - · 2', drawn: '',
+  assert.deepEqual({ speaking, says: tab.says(), drawn: tab.drawn().document.body, queued: await tab.queued() }, { speaking: ['too-large'], says: 'nothing · - · 1', drawn: '',
     queued: [{ day: '2026-10-01', body: 'Account text. Late.', over: 'Account text.', mood: 9 }] });
 });
 

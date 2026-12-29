@@ -94,9 +94,6 @@ async fn no_line_holds_a_word_a_rating_a_pass_or_the_name_of_a_call_whatever_doo
             (Method::GET, "/health"),
             (Method::PUT, "/internal/accounts/Mary"),
             (Method::PUT, "/internal/accounts/Mary/echoes"),
-            (Method::GET, "/internal/accounts/Mary/footprint"),
-            (Method::POST, "/internal/accounts/Mary/fence"),
-            (Method::DELETE, "/internal/accounts/Mary/fence"),
             (Method::DELETE, "/internal/accounts/Mary"),
             (Method::POST, "/internal/credentials/s-Mary/revoke"),
         ];

@@ -232,7 +232,7 @@ mod tests {
                 sound[1].canonical().unwrap(),
             );
             let mut bodies: Vec<Body> = beside.iter().cloned().chain([stray]).collect();
-            bodies.sort_by_key(|body| body.key().bytes());
+            bodies.sort_by(|one, other| one.key().cmp(other.key()));
 
             let answered = Answered::new(Selection::new(whole_queue[0].clone()), bodies).unwrap();
             let loaded = Slice::new(vec![answered]);

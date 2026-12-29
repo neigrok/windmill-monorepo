@@ -1,9 +1,8 @@
 {
   "gym.units.symbol": "{unit, select, lb {lb} other {kg}}",
   "gym.product.name": "Training",
-  "gym.product.tagline": "Dein Trainingslog",
   "gym.root.kind": "Trainingslog",
-  "gym.root.line": "Ein Coach, der dein Log kennt.",
+  "gym.root.verb": "Trainieren.",
   "gym.root.link": "Log öffnen",
   "gym.root.title": "Ein Coach, {break}der dein Log kennt.",
   "gym.root.paragraph": "Frag was zu deinem Training, und die Antwort kommt aus deinem eigenen Log. Was dafür gelesen wurde, siehst du auch. Coach schlägt dir eine Änderung für deine Routine vor, und solange du sie nicht übernimmst, bleibt alles beim Alten. Nimm den Coach von Windmill oder häng deinen eigenen Assistenten an dasselbe Log.",
@@ -175,5 +174,9 @@
   "gym.landingHead.operatingSystem": "Webbrowser",
   "gym.routines.movementsHeading": "Übungen",
   "gym.routines.addMovement": "Übung dazunehmen",
-  "gym.runtime.setNoWorkout": "Das Training steht nicht mehr im Log, deshalb ist der Satz nicht dazugekommen."
+  "gym.runtime.setNoWorkout": "Das Training steht nicht mehr im Log, deshalb ist der Satz nicht dazugekommen.",
+  "gym.routines.start": "Starten",
+  "gym.routines.inProgress": "Läuft",
+  "gym.routines.loadFailed": "Die Routinen laden gerade nicht.",
+  "gym.routines.notStarted": "Das Training läuft noch nicht – {reason}."
 }

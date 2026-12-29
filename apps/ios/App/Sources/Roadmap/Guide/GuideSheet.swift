@@ -6,11 +6,12 @@ import SyncAPI
 import SyncCore
 import SyncObservation
 
-// The guide's page in Roadmap Details (Roadmap · iOS 08.1 to 08.5): the open roadmap's guide, read with the guides of the
-// roadmaps above it, which the domain reads from the phone's copy, and written on the same page from one draft. The draft
-// is saved once, by the domain's `WriteRoadmap` through the room's write door. Saving a blank draft removes the guide. A
-// draft holding the person's words keeps Details open on what it last read of a roadmap deleted meanwhile, here or by
-// another device, until Save or Discard.
+// The guide's page (Roadmap · iOS 08.1 to 08.5): in Roadmap Details the open roadmap's guide, read with the guide of the
+// folder it is in and those of the roadmaps above it, and from a folder's menu that folder's, which every roadmap in it
+// reads first (FI.4). The domain reads it from the phone's copy, and it is written on the same page from one draft, saved
+// once through the room's write door. Saving a blank draft removes the guide. A draft holding the person's words keeps its
+// sheet open on what it last read of a roadmap or a folder deleted meanwhile, here or by another device, until Save or
+// Discard; a folder's then says that it cannot be saved, and offers its words to copy.
 @Observable @MainActor
 final class GuideSheet: Identifiable {
   @ObservationIgnored private let _$observationRegistrar = DidSetRegistrar()
@@ -19,11 +20,23 @@ final class GuideSheet: Identifiable {
     case edit, add
   }
 
+  // What the guide is of: the roadmap the room has open, or a folder.
+  enum Subject {
+    case roadmap(DomainKit.ID<RoadmapEntry>), folder(DomainKit.ID<RoadmapFolder>)
+  }
+
+  // The guide as the phone's copy holds it, and those read with it from above, a folder's having none.
+  struct Read {
+    let text: String
+    let above: [Guide]
+  }
+
   unowned let room: RoadmapModel
-  // The roadmap whose guide the page shows.
-  let tree: DomainKit.ID<RoadmapEntry>
-  // The roadmap as the page last read it: the open one while it stands, and what it held once it is not the open one.
-  private(set) var open: RoadmapModel.OpenRoadmap
+  private(set) var subject: Subject
+  // The folder was deleted under the person's words, which can be copied and saved no more.
+  private(set) var isGone = false
+  // The guide as the page last read it: as it stands, and what it held once its roadmap or its folder does not.
+  private(set) var read: Read
   // The draft while the page writes; none while it reads.
   private(set) var draft: GuideDraft? {
     didSet {
@@ -37,31 +50,40 @@ final class GuideSheet: Identifiable {
   // Discard draft? stands over Cancel.
   var asksDiscard = false
 
-  init(of open: RoadmapModel.OpenRoadmap, room: RoadmapModel) {
+  // None for a roadmap that is not the open one, or a folder the phone does not hold.
+  init?(of subject: Subject, in room: RoadmapModel) {
+    guard let read = Self.read(subject, in: room) else { return nil }
     self.room = room
-    tree = open.id
-    self.open = open
+    self.subject = subject
+    self.read = read
   }
 
-  // The roadmap, while the room has it open.
-  var standing: RoadmapModel.OpenRoadmap? {
-    guard let shown = room.shown, shown.id == tree else { return nil }
-    return shown
+  static func read(_ subject: Subject, in room: RoadmapModel) -> Read? {
+    switch subject {
+    case .roadmap(let tree):
+      guard let shown = room.shown, shown.id == tree else { return nil }
+      return Read(text: shown.tree.meta?.guide ?? "", above: shown.guidesAbove)
+    case .folder(let id):
+      return room.account.folders.readAs(id.description).map { Read(text: $0.guide, above: []) }
+    }
   }
 
-  // The roadmap's own guide, as the phone's copy holds it or as this page has just written it.
-  var text: String { lastWrite ?? open.tree.meta?.guide ?? "" }
+  // The guide as it stands, while its roadmap is the open one or its folder is there.
+  var standing: Read? { Self.read(subject, in: room) }
+
+  // The guide itself, as the phone's copy holds it or as this page has just written it.
+  var text: String { lastWrite ?? read.text }
 
   // A guide of blanks alone is no guide.
   var written: Bool { !TextSpec.isBlank(text) }
 
-  var above: [Guide] { open.guidesAbove }
+  var above: [Guide] { read.above }
 
   // Edit, or Add Guide: the page writes, from the guide as it stands.
   func edit(via gesture: Via) {
     guard standing != nil, draft == nil else { return }
     draft = GuideDraft(text)
-    room.telemetry.event("roadmap_guide", properties: ["step": "edit", "via": gesture.rawValue])
+    tell(["step": "edit", "via": gesture.rawValue])
   }
 
   // What is typed, all of it: a draft that goes past the limit is refused there, as the footer then says, and told once
@@ -71,29 +93,41 @@ final class GuideSheet: Identifiable {
     let fitted = draft.fits
     draft.text = typed
     self.draft = draft
-    if fitted && !draft.fits { room.telemetry.event("roadmap_guide", properties: ["step": "tooLong"]) }
+    if fitted && !draft.fits { tell(["step": "tooLong"]) }
   }
 
   // Save, offered on a changed draft that fits: the draft's one write. Written, the page reads what it wrote, and a draft
   // begun from a guide another device has since replaced is told as a conflict, as the web tells it; refused or failed, the
-  // draft stays as it was typed, told by why, a roadmap the phone holds deleted among them.
+  // draft stays as it was typed, told by why, a roadmap or a folder the phone holds deleted among them.
   func save() {
-    guard let draft, draft.changed, draft.fits else { return }
+    guard let draft, draft.changed, draft.fits, !isGone else { return }
     let replaced = draft.base != text
-    switch room.write(WriteRoadmap(tree: tree, guide: draft.saved), as: "guide") {
+    let written = switch subject {
+    case .roadmap(let tree): room.write(WriteRoadmap(tree: tree, guide: draft.saved), as: "guide")
+    case .folder(let folder): room.write(ChangeFolder(folder: folder, guide: draft.saved), as: "guide")
+    }
+    switch written {
     case .committed:
       (self.draft, lastWrite) = (nil, draft.saved)
       room.feel(.success)
-      room.telemetry.event("roadmap_guide", properties: ["step": "save", "outcome": draft.saved.isEmpty ? "cleared" : "saved", "length": draft.lengthBucket])
-      if replaced { room.telemetry.event("roadmap_guide", properties: ["step": "conflict"]) }
+      tell(["step": "save", "outcome": draft.saved.isEmpty ? "cleared" : "saved", "length": draft.lengthBucket])
+      if replaced { tell(["step": "conflict"]) }
     case .unchanged: self.draft = nil
     case .refused:
-      room.telemetry.event("roadmap_guide", properties: ["step": "save", "outcome": "failed", "length": draft.lengthBucket, "reason": "refused"])
+      tell(["step": "save", "outcome": "failed", "length": draft.lengthBucket, "reason": "refused"])
     case .failed:
-      room.telemetry.event("roadmap_guide", properties: ["step": "save", "outcome": "failed", "length": draft.lengthBucket, "reason": "device"])
+      tell(["step": "save", "outcome": "failed", "length": draft.lengthBucket, "reason": "device"])
     case .overtaken:
-      room.telemetry.event("roadmap_guide", properties: ["step": "save", "outcome": "failed", "length": draft.lengthBucket, "reason": "account-changed"])
+      tell(["step": "save", "outcome": "failed", "length": draft.lengthBucket, "reason": "account-changed"])
     }
+  }
+
+  // Copy, in Save's place once the folder is gone: the words go to the clipboard, and the draft stays as it is.
+  func copy() {
+    guard let draft else { return }
+    room.clipboard.copy(draft.text)
+    room.feel(.success)
+    tell(["step": "copy"])
   }
 
   // Cancel: a changed draft asks once, and an unchanged one goes with nothing written.
@@ -104,27 +138,59 @@ final class GuideSheet: Identifiable {
       return
     }
     self.draft = nil
-    room.telemetry.event("roadmap_guide", properties: ["step": "cancel"])
+    tell(["step": "cancel"])
   }
 
-  // Discard, the question's one answer: the draft goes with nothing written, and Details with it where its roadmap is not
-  // the open one.
+  // Discard, the question's one answer: the draft goes with nothing written, and the sheet with it where the roadmap is not
+  // the open one, or the folder is gone.
   func discard() {
     draft = nil
-    room.telemetry.event("roadmap_guide", properties: ["step": "discard"])
-    if standing == nil { room.details = nil }
+    tell(["step": "discard"])
+    if standing == nil { leave() }
+  }
+
+  // The sheet the page stands in goes: Roadmap Details, or the folder's guide's own.
+  func leave() {
+    switch subject {
+    case .roadmap: room.details = nil
+    case .folder: room.folders.guide = nil
+    }
+  }
+
+  // Each step of the page is told, a folder's guide's as the folder's.
+  func tell(_ step: [String: String]) {
+    let told = switch subject {
+    case .roadmap: step
+    case .folder: step.merging(["target": "folder"]) { step, _ in step }
+    }
+    room.telemetry.event("roadmap_guide", properties: told)
   }
 
   // The room read the phone's copy anew (Roadmap on the sync engine §6), a guide this page wrote included. While the
-  // roadmap stands the page reads it as it is now, and a draft holding no change starts again from its guide, so the
-  // field shows what another device wrote; one that holds a change keeps the person's words, which its save writes over
-  // the guide. Once the roadmap is not the open one the page stays on what it last read.
+  // roadmap or the folder stands the page reads its guide as it is now, and a draft holding no change starts again from it,
+  // so the field shows what another device wrote; one that holds a change keeps the person's words, which its save writes
+  // over the guide. A folder's page goes on with the folder it is read as now, its elder where another device merged the
+  // two. Once it does not stand the page stays on what it last read, and a folder's says so once.
   func follow() {
-    guard let standing else { return }
-    open = standing
+    if case .folder(let folder) = subject, let now = room.folders.folder(folder.description) {
+      subject = .folder(DomainKit.ID(RecordID(now.id)))
+    }
+    guard let standing else {
+      guard case .folder = subject, !isGone, draft?.changed == true else { return }
+      isGone = true
+      room.say(Self.folderGone)
+      return tell(["step": "gone"])
+    }
+
+    read = standing
     lastWrite = nil
     guard let draft, !draft.changed, draft.base != text else { return }
     self.draft = GuideDraft(text)
+  }
+
+  static var folderGone: String {
+    String(localized: "The folder was deleted elsewhere. Copy your words to keep them.",
+           comment: "A folder's guide being written, once another device deleted the folder: why the words cannot be saved, over the Copy button")
   }
 
   // What VoiceOver reads of Guides in Roadmap Details: how many guides of the roadmaps above apply too.
@@ -180,11 +246,17 @@ struct GuideDraft: Equatable {
 }
 
 extension RoadmapModel.OpenRoadmap {
-  // The guides of the roadmaps above this one, nearest first, so the guide the person writes stands first (08.5), and
-  // equals in id byte order, as the domain orders them.
+  // The guides from above this roadmap: first that of the folder it is in, then those of the roadmaps above it, nearest
+  // first, so the guide the person writes stands before them (08.5), and equals in id byte order, as the domain orders them.
   var guidesAbove: [Guide] {
-    guides.filter { $0.distance > 0 }.sorted { a, b in
-      a.distance != b.distance ? a.distance < b.distance : a.tree.utf8.lexicographicallyPrecedes(b.tree.utf8)
+    let above = guides.compactMap { (guide: Guide) -> (guide: Guide, distance: Int)? in
+      switch guide.source {
+      case .folder: (guide, 0)
+      case .roadmap(_, let distance): distance > 0 ? (guide, distance) : nil
+      }
     }
+    return above.sorted { a, b in
+      a.distance != b.distance ? a.distance < b.distance : a.guide.source.id.utf8.lexicographicallyPrecedes(b.guide.source.id.utf8)
+    }.map(\.guide)
   }
 }

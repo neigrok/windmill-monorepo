@@ -26,7 +26,7 @@ export function Switch({ checked, onChange, label, labelledBy }) {
           background: checked ? 'var(--color-brand)' : 'var(--neutral-300)',
           position: 'relative',
           transition: 'background var(--duration-base) var(--ease-standard)',
-          boxShadow: ring ? '0 0 0 3px rgba(188, 108, 66, .35)' : 'none',
+          boxShadow: ring ? 'var(--focus-ring)' : 'none',
           flexShrink: 0,
         }}
       >

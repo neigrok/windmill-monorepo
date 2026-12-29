@@ -26,8 +26,8 @@ Nothing of the log is in it: the model asks for what the question needs, through
 ## How a refusal reads
 
 `refusals.json` holds a sentence for each refusal code of the gate but one: `not-offered`,
-`seat-required`, `one-proposal`, `one-note`, `coach-turn-volume` and `stopped`. `invalid-input` and the
-executor's own codes (`invalid-arguments`, `refused`, `load-floor`, `load-bound`, `result-too-large`) have no sentence
+`seat-required`, `one-proposal`, `one-note`, `coach-turn-volume` and `stopped`. It holds one more, for the executor's
+`removes-differ`, which tells the model how to send its proposal again. `invalid-input` and the executor's other codes (`invalid-arguments`, `refused`, `load-floor`, `load-bound`, `result-too-large`) have no sentence
 here. They carry an empty sentence, as
 [`agent/turns/gate-shape.json`](../../agent/turns/gate-shape.json) says. The prompt says what to do about
 `result-too-large`: ask for less.

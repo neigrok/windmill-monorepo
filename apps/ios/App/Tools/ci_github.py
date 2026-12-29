@@ -26,9 +26,10 @@ class GitHub:
         self.run(["gh", *arguments], check=True)
 
 
+# A job no machine picked up ends cancelled, without a step.
 def red_jobs(github, run_id):
     jobs = github.read(f"repos/{github.repository}/actions/runs/{run_id}/jobs?per_page=100")["jobs"]
-    return [job["name"] for job in jobs if job["conclusion"] in RED]
+    return [job["name"] if job["steps"] else f"{job['name']} (never got a machine)" for job in jobs if job["conclusion"] in RED]
 
 
 def report_body(workflow, ref, sha, url, jobs, closing):

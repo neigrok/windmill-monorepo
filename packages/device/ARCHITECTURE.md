@@ -492,11 +492,12 @@ What Coach or a connected agent asked to change, and what a person said to it. A
 
 What the model may read and write of the gym, and the turn that keeps it.
 
-- **GymAbility** (`ability.rs`): the sixteen that this phone runs, one file for each under `reads/` and `writes/`; the two
+- **GymAbility** (`ability.rs`): the eighteen that this phone runs, one file for each under `reads/` and `writes/`; the two
   proposals over a routine are one. Each is read from its call, a `CallInput` that holds the bounds a strict schema cannot
   state, and answered over a `StandingGym`: one reading of the store, of which a part is read only as a call asks for it.
 - **CoachAnswer** (`answer.rs`): what the model reads, how much of the log it was handed, and a `Draft` that nobody has
-  committed. A write whose id stands already is answered by what stands there, and writes nothing.
+  committed. A write whose id stands already is answered by what stands there, and writes nothing. What a call
+  makes is named beside its draft; a change to a note or its deletion names nothing.
 - **GymCoach** (`profile.rs`): the prompt, the tools, the limits and the first content, read from the contract's files, which
   are built into the library. `admit` holds a call to its name, its seat and its schema, in that order.
 - **`documents/`**: the workouts, the program and the proposals in the words of the catalog.
@@ -532,8 +533,8 @@ What the model may read and write of the gym, and the turn that keeps it.
 On an M-series Mac in a release build, with 200 conversations of 2,390 messages, one of 400 messages is read in some 47 ms
 the first time and 1.3 ms after a write, the list in 0.9 ms, and a window of twenty in 0.6 ms at most. No phone was measured.
 
-They answer sixteen of the files of `abilities-3` to the byte. A test names the other eight: the two shares are the
-account's to run, and the catalog withholds the other six from Coach.
+They answer eighteen of the files of `abilities-3` to the byte. A test names the others: the two shares are the
+account's to run, and the catalog withholds the rest from Coach.
 
 ## `device_roadmap`
 

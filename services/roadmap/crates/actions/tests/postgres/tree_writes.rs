@@ -49,7 +49,6 @@ use sync_server::errors::{AdapterReport, CallError, RuleError, StoreFault, Trans
 use sync_server::ports::call::{Built, CallAdmits, Initial, IntentBuilder};
 use sync_server::ports::clock::Entropy as EntropySource;
 use sync_server::ports::product::Locked;
-use sync_server::ports::store::{ReadTransaction, Store};
 use sync_server::threads::{CallCeiling, CallPlace};
 
 use crate::edit_tree::Racing;
@@ -1035,11 +1034,10 @@ async fn an_update_cut_after_its_filing_answers_that_it_filed_the_roadmap_and_di
     .await;
 }
 
-// create_tree founds its roadmap in one admit: its commit cut leaves Bob's empty account empty for sign-in.
+// create_tree founds its roadmap in one admit: its commit cut leaves Bob without a roadmap.
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_founding_cut_at_its_commit_leaves_an_empty_account_empty_and_its_resend_founds_one_roadmap()
- {
+async fn a_founding_cut_at_its_commit_leaves_no_roadmap_and_its_resend_founds_one() {
     with_postgres("tree_writes_founding_cut", async |stores, _tables, _options| {
         let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
         let readback = Readback::new(stores, "B");
@@ -1057,9 +1055,6 @@ async fn a_founding_cut_at_its_commit_leaves_an_empty_account_empty_and_its_rese
         let cut_commit = Cuts::new().with_cut(1, Cut::Transient);
         let cut = store.run(cut_commit, founding.run(&bob, &sending, &big_roadmap())).await.unwrap();
 
-        let mut read = store.read().await.unwrap();
-        let held_after_the_cut = read.find_footprint(&EngineAccount::new("B").unwrap()).await.unwrap().holds();
-        drop(read);
         let listed_after_the_cut = readback.roadmaps().await;
 
         let resent = store.run(Cuts::new(), founding.run(&bob, &sending, &big_roadmap())).await.unwrap();
@@ -1075,10 +1070,7 @@ async fn a_founding_cut_at_its_commit_leaves_an_empty_account_empty_and_its_rese
                 format!("made {made}"),
             ]
         );
-        assert_eq!(
-            (held_after_the_cut, listed_after_the_cut),
-            (false, Vec::<String>::new())
-        );
+        assert_eq!(listed_after_the_cut, Vec::<String>::new());
         assert_eq!(
             readback.roadmaps().await,
             [format!("{made} \"Big roadmap\" in None")]

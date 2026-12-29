@@ -87,6 +87,8 @@ enum class Ability {
     MakeRoutine,
     MakeMovement,
     SaveNote,
+    EditNote,
+    DeleteNote,
     ProposeRoutineChange,
     ProposeRoutineRemoval,
     ProposeWorkoutChange,

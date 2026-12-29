@@ -20,14 +20,15 @@
   --text-link-hover: #7C3F23;
   --color-success: #7D8C43;
   --color-success-bg: #F3F4E4;
-  --color-brand: #BC6C42;
-  --color-brand-hover: #9D5330;
+  --color-brand: #9D5330;
+  --color-brand-hover: #7C3F23;
   --color-brand-active: #7C3F23;
   --color-brand-soft: #F9EFE9;
   --accent-terracotta-100: #F3DFD2;
   --accent-terracotta-200: #EAC6B0;
   --accent-terracotta-400: #D08A5E;
   --kind-terracotta-glow: rgba(188, 108, 66, 0.5);
+  --kind-terracotta: #BC6C42; --kind-olive: #7D8C43; --kind-gold: #C4972F; --kind-plum: #8D4F83; --kind-sky: #5F8494;
   --focus-ring: 0 0 0 2px #F9F5EB, 0 0 0 4px #BC6C42;
   --shadow-xs: 0 1px 2px rgba(33, 27, 19, 0.06);
   --shadow-sm: 0 2px 8px rgba(33, 27, 19, 0.06), 0 1px 2px rgba(33, 27, 19, 0.04);
@@ -57,6 +58,7 @@ html[data-theme="dark"] {
   --accent-terracotta-200: #EAC6B0;
   --accent-terracotta-400: #D08A5E;
   --kind-terracotta-glow: rgba(221, 151, 111, 0.8);
+  --kind-terracotta: #D98B5F; --kind-olive: #9DAF5C; --kind-gold: #D9AE45; --kind-plum: #B06FA6; --kind-sky: #7BA6B8;
   --focus-ring: 0 0 0 4px rgba(208, 138, 94, 0.4);
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.44), 0 1px 2px rgba(0, 0, 0, 0.3);

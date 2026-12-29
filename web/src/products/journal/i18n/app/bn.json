@@ -1,6 +1,5 @@
 {
-  "journal.home.newBody": "আজ রাতে তিন লাইন লিখলেও চলবে।",
-  "journal.home.newLink": "লেখা শুরু করো →",
-  "journal.home.writerBody": "পাতা খোলাই আছে, তুমি এলেই হলো।",
-  "journal.home.writerLink": "জার্নাল খোলো →"
+  "journal.home.start": "লেখা শুরু করো",
+  "journal.home.keep": "লেখা চালিয়ে যাও",
+  "journal.home.today": "আজকের পাতা"
 }

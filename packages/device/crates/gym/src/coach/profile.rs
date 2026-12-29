@@ -89,6 +89,13 @@ impl GymCoach {
         },
     ];
 
+    // The catalog keeps these for an account, and the phone does not: Notes is for everybody, signed in or not. Each leaves this list once the catalog offers it to everyone.
+    const OPEN_SIGNED_OUT: [GymAbility; 3] = [
+        GymAbility::SaveNote,
+        GymAbility::EditNote,
+        GymAbility::DeleteNote,
+    ];
+
     const PROMPT: &'static str = include_str!("../../../../../api-contract/gym/coach/prompt.md");
     const WORDS: &'static str =
         include_str!("../../../../../api-contract/gym/coach/first-content.json");
@@ -262,7 +269,8 @@ impl Described {
             .bool("countsAsWrite", text("class")? == "add");
         Some(Described {
             ability,
-            needs_account: text("seats")? == "bound",
+            needs_account: text("seats")? == "bound"
+                && !GymCoach::OPEN_SIGNED_OUT.contains(&ability),
             tool: tool.object(),
             input: InputSchema::new(input)?,
         })
@@ -303,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_signed_out_is_offered_everything_but_what_needs_an_account() {
+    fn a_turn_signed_out_is_offered_all_that_one_signed_in_is_with_the_notes_among_it() {
         let coach = GymCoach::new().unwrap();
         let reads = "list_routines list_exercises list_sessions get_session get_sessions last_time get_last_times get_stats list_notes list_bodyweight";
         let proposals = "propose_routine_change propose_routine_removal propose_workout_change";
@@ -313,15 +321,34 @@ mod tests {
             "save_note 1 one-note",
         ];
 
-        let (tools, groups) = offered(&coach.profile(SeatKind::Bound).unwrap());
-        let writes = "create_routine! create_exercise! save_note!";
-        assert_eq!(tools, format!("{reads} {writes} {proposals}"));
-        assert_eq!(groups, once);
+        let writes = "create_routine! create_exercise! save_note! edit_note delete_note";
+        for seat in [SeatKind::Bound, SeatKind::Anon] {
+            let (tools, groups) = offered(&coach.profile(seat).unwrap());
+            assert_eq!(tools, format!("{reads} {writes} {proposals}"));
+            assert_eq!(groups, once);
+        }
+    }
 
-        let (tools, groups) = offered(&coach.profile(SeatKind::Anon).unwrap());
-        let writes = "create_routine! create_exercise!";
-        assert_eq!(tools, format!("{reads} {writes} {proposals}"));
-        assert_eq!(groups, once[..2]);
+    #[test]
+    fn what_the_catalog_keeps_for_an_account_is_not_offered_signed_out_but_for_the_notes() {
+        let stated = r#"{"description":"Big task","class":"add","seats":"bound","strict":true,"agent":"runs","input":{"type":"object","properties":{},"required":[],"additionalProperties":false}}"#;
+        let stated = Json::parse(stated.as_bytes()).unwrap();
+        let admitted = GymAbility::all()
+            .into_iter()
+            .filter(|&ability| Described::new(ability, &stated).unwrap().admits(SeatKind::Anon));
+        assert_eq!(
+            admitted.collect::<Vec<GymAbility>>(),
+            GymCoach::OPEN_SIGNED_OUT
+        );
+
+        let catalog = Json::parse(GymCoach::CATALOG.as_bytes()).unwrap();
+        let kept = catalog.get("abilities").and_then(Json::as_array).unwrap().iter();
+        let kept =
+            kept.filter(|stated| stated.get("seats").and_then(Json::as_str) == Some("bound"));
+        let kept: Vec<&str> =
+            kept.map(|stated| stated.get("name").and_then(Json::as_str).unwrap()).collect();
+        let is_kept = |ability: &GymAbility| kept.contains(&ability.name());
+        assert!(GymCoach::OPEN_SIGNED_OUT.iter().all(is_kept), "{kept:?}");
     }
 
     #[test]
@@ -365,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn a_call_is_refused_for_its_name_then_its_seat_then_its_shape() {
+    fn a_call_is_refused_for_its_name_and_then_for_its_shape_whoever_asks() {
         let coach = GymCoach::new().unwrap();
         let malformed = Json::parse(br#"{"title":7}"#).unwrap();
         let note = Json::parse(br#"{"id":"note-0001","title":"Big task","body":""}"#).unwrap();
@@ -384,7 +411,7 @@ mod tests {
                 Err(CoachRefusal::NotOffered),
                 Err(CoachRefusal::NotOffered),
                 Err(CoachRefusal::NotOffered),
-                Err(CoachRefusal::SeatRequired),
+                Err(CoachRefusal::InvalidInput),
                 Err(CoachRefusal::InvalidInput),
                 Ok(GymAbility::SaveNote),
             ]

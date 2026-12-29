@@ -1,6 +1,7 @@
-// A column's run of step cards: only the cards in the Board scroller's view render, each measured as it paints, with a spacer
-// standing in for every stretch skipped. A folded Done ends with Show all. Steps that arrive while the Board is
-// mounted wake once. A step the room has a landing line for (§6) carries it under its card, and says when the line is in view.
+// A column's list of steps, Up next's as cards and Locked's and Done's as rows: only the ones in the Board scroller's view
+// render, each measured as it paints, with a spacer standing in for every stretch skipped. A folded Done ends with Show
+// all. Steps that arrive while the Board is mounted wake once. A step the room has a landing line for (§6) carries it
+// under it, and says when the line is in view.
 
 import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -15,29 +16,42 @@ import { TreeDoor } from '../room/useTreeVisit.js';
 export const WAKE_MS = 2400; // the Arrived edge settles over two 1200ms pulses
 const REACH = 600; // the least the window reaches past the view on each side, in px
 const FIRST_PAINT = { first: 0, last: 25 };
-const FIRST_RUN = { gap: 4, width: 360 };
+const FIRST_RUN = { gap: 0, width: 360, row: 36 };
 const NOTHING_ARRIVED = new Set();
+const NOTHING_LEAVING = new Map();
 
-// A card's frame (padding and border above and below its text), the width its sides take (padding, border, the kind dot
-// and its gap), a tree pill's height with its margins, and each clamped line's height with an Inter glyph's average advance
-// at its size and weight.
-const CARD = { frame: 26, sides: 46, gap: 2, pill: 30 };
+// A card's frame (padding and border above and below its text), the width its sides take (padding, border, the ring's place
+// and its gap), a tree pill's height; a row's sides and the room its steps to go take; and each clamped line's height with
+// an Inter glyph's average advance at its size and weight.
+const CARD = { frame: 24, sides: 60, gap: 2, pill: 26 };
+const ROW = { sides: 54, toGo: 54 };
 const LINES = {
   title: { height: 20, advance: 6.5 },
+  name: { height: 20, advance: 6.3 },
   reason: { height: 18, advance: 6.1 },
   excerpt: { height: 20, advance: 6.0 },
   landed: { height: 20, advance: 6.0 },
 };
+const LANDED_GAP = 4;
 
-// An unmeasured card's height in a run `width` wide: each of its texts wraps to one or two lines by its length.
-export function estimatedHeight(card, width) {
-  const room = Math.max(1, width - CARD.sides);
+// The height `text` takes in `room` px, clamped to two lines.
+function clampedHeight(text, line, room) {
+  return Math.min(2, Math.max(1, Math.ceil((text.length * line.advance) / Math.max(1, room)))) * line.height;
+}
+
+// An unmeasured step's height in a run `width` wide: each of its texts wraps to one or two lines by its length, and a row
+// of one line stands `row` px tall.
+export function estimatedHeight(card, { width, row }) {
+  if (card.column !== 'upNext') {
+    const room = width - ROW.sides - (card.needs ? ROW.toGo : 0);
+    return row - LINES.name.height + clampedHeight(card.step.label ?? '', LINES.name, room);
+  }
   const texts = [
     [card.step.label ?? '', LINES.title],
     [reasonLine(card) ?? '', LINES.reason],
     [card.step.description?.trim() ?? '', LINES.excerpt],
   ].filter(([text], index) => index === 0 || text !== '');
-  const lines = texts.map(([text, line]) => Math.min(2, Math.max(1, Math.ceil((text.length * line.advance) / room))) * line.height);
+  const lines = texts.map(([text, line]) => clampedHeight(text, line, width - CARD.sides));
   const rows = card.opening && card.opening.face !== 'unread' ? [...lines, CARD.pill] : lines;
   return CARD.frame + rows.reduce((sum, height) => sum + height, 0) + (rows.length - 1) * CARD.gap;
 }
@@ -95,7 +109,7 @@ export class CardStack {
 export function useRegroup(board, { quiet = 0, phone = false, root } = {}) {
   const [state, setState] = useState({
     target: board, timeline: board, board, counts: board, quiet,
-    arrived: NOTHING_ARRIVED, leaving: NOTHING_ARRIVED, dimmed: NOTHING_ARRIVED,
+    arrived: NOTHING_ARRIVED, leaving: NOTHING_LEAVING, dimmed: NOTHING_ARRIVED,
     moved: [], phase: 'settled',
   });
   const positions = useRef(new Map());
@@ -105,7 +119,7 @@ export function useRegroup(board, { quiet = 0, phone = false, root } = {}) {
   if (board !== state.target) {
     const change = board && state.board
       ? regroup(state.board, board)
-      : { arrived: NOTHING_ARRIVED, leaving: NOTHING_ARRIVED, moved: [] };
+      : { arrived: NOTHING_ARRIVED, leaving: NOTHING_LEAVING, moved: [] };
     const reset = change.arrived.size === 0 && change.moved.some((move) => move.from === 'done');
     const continuingQuiet = state.phase === 'quiet' && quiet === state.quiet && board?.treeId === state.target?.treeId
       && change.arrived.size === 0 && change.leaving.size === 0;
@@ -123,7 +137,7 @@ export function useRegroup(board, { quiet = 0, phone = false, root } = {}) {
       board: moving ? state.board : board,
       counts: moving ? state.counts : board,
       arrived: downward ? NOTHING_ARRIVED : change.arrived,
-      leaving: downward ? NOTHING_ARRIVED : change.leaving,
+      leaving: downward ? NOTHING_LEAVING : change.leaving,
       moved: continuingQuiet ? state.moved : change.moved,
       dimmed: continuingQuiet ? state.dimmed : dimmed,
       phase,
@@ -149,7 +163,7 @@ export function useRegroup(board, { quiet = 0, phone = false, root } = {}) {
       }
       setState((current) => ({
         ...current, board: current.target, counts: current.target,
-        leaving: NOTHING_ARRIVED, phase: 'settled',
+        leaving: NOTHING_LEAVING, phase: 'settled',
       }));
     };
 
@@ -163,7 +177,7 @@ export function useRegroup(board, { quiet = 0, phone = false, root } = {}) {
       } else {
         timers.push(setTimeout(() => setState((current) => ({
           ...current, board: current.target, counts: current.target,
-          leaving: NOTHING_ARRIVED, phase: 'waking',
+          leaving: NOTHING_LEAVING, phase: 'waking',
         })), 280));
         timers.push(setTimeout(finish, 760));
       }
@@ -171,7 +185,7 @@ export function useRegroup(board, { quiet = 0, phone = false, root } = {}) {
       const travels = state.moved.some((move) => state.arrived.has(move.id));
       if (travels) {
         timers.push(setTimeout(() => setState((current) => ({
-          ...current, board: current.target, leaving: NOTHING_ARRIVED, phase: 'travelling',
+          ...current, board: current.target, leaving: NOTHING_LEAVING, phase: 'travelling',
         })), 430));
         timers.push(setTimeout(finish, 750));
       } else {
@@ -194,17 +208,14 @@ export function useRegroup(board, { quiet = 0, phone = false, root } = {}) {
 
   useLayoutEffect(() => {
     if (state.phase === 'leaving') {
-      const cards = [...root.current?.querySelectorAll('.st-board-card') ?? []];
+      const cards = [...root.current?.querySelectorAll('.st-board-item') ?? []];
       positions.current = new Map(cards.map((element) => [element.dataset.stepId, element.getBoundingClientRect()]));
       const leaving = cards.filter((element) => state.leaving.has(element.dataset.stepId) && !state.arrived.has(element.dataset.stepId));
       animations.current = leaving.map((element) => {
         const box = positions.current.get(element.dataset.stepId);
         const frames = reduced ? [{ opacity: 1 }, { opacity: 0 }] : [
           { opacity: 1, height: `${box.height}px` },
-          {
-            opacity: 0, height: '0px', minHeight: '0px', paddingTop: '0px', paddingBottom: '0px',
-            borderTopWidth: '0px', borderBottomWidth: '0px', marginBottom: `-${getComputedStyle(element.closest('.st-board-cards')).rowGap}`,
-          },
+          { opacity: 0, height: '0px', marginBottom: `-${getComputedStyle(element.closest('.st-board-cards')).rowGap}` },
         ];
         return element.animate(frames, {
           delay: phone || reduced ? 0 : 150,
@@ -216,13 +227,12 @@ export function useRegroup(board, { quiet = 0, phone = false, root } = {}) {
     } else if (state.phase === 'travelling') {
       animations.current = state.moved.filter((move) => state.arrived.has(move.id)).flatMap(({ id }) => {
         const before = positions.current.get(id);
-        const element = root.current?.querySelector(`.st-board-card[data-step-id="${CSS.escape(id)}"]`);
+        const element = root.current?.querySelector(`.st-board-item[data-step-id="${CSS.escape(id)}"]`);
         if (!before || !element) return [];
         const after = element.getBoundingClientRect();
         const traveller = element.cloneNode(true);
-        traveller.removeAttribute('data-step-id');
-        traveller.setAttribute('aria-hidden', 'true');
-        traveller.tabIndex = -1;
+        for (const named of [traveller, ...traveller.querySelectorAll('[data-step-id]')]) named.removeAttribute('data-step-id');
+        traveller.inert = true;
         Object.assign(traveller.style, {
           position: 'fixed', zIndex: '5', pointerEvents: 'none', margin: '0',
           left: `${after.left}px`, top: `${after.top}px`, width: `${after.width}px`, height: `${after.height}px`,
@@ -264,14 +274,13 @@ export function useRegroup(board, { quiet = 0, phone = false, root } = {}) {
 // The run scrolls in the Board's scroller around it (`data-board-scroller`), which from 744px every column's run shares. The
 // roving stop, a card focus is moving to and the selected step always render, so focus and a reveal from the Graph reach
 // them wherever the Board has scrolled.
-export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVED, selectedId, onSelect, onExpandDone, swipe = false, onComplete, selection = null, selectable, onHold, leaving = NOTHING_ARRIVED, pinned = NOTHING_ARRIVED, dimmed = NOTHING_ARRIVED, marks = null }) {
+export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVED, selectedId, onSelect, onExpandDone, swipe = false, onComplete, selection = null, selectable, onHold, leaving = NOTHING_LEAVING, pinned = NOTHING_ARRIVED, dimmed = NOTHING_ARRIVED, marks = null }) {
   const [swiped, setSwiped] = useState(null);
   const openTree = useContext(TreeDoor);
   const landed = useContext(Landed);
   const listRef = useRef(null);
   const scrollerRef = useRef(null);
   const heights = useRef(new Map());
-  const lineHeights = useRef(new Map());
   const latest = useRef(null);
   const anchor = useRef(null);
   const laidOut = useRef(null); // the cards the window was last laid out with
@@ -287,12 +296,13 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
 
   // The landing line under a step's card, every one of its lines as one note; null where it has none.
   const lineOf = (id) => (landed.lines.has(id) ? landingNote(landed.lines.get(id)) : null);
-  // A card and its landing line take one slot of the run.
+  // A card and its landing line take one slot of the run, measured as one.
   const stack = useMemo(
     () => new CardStack(cards.map((card) => {
-      const cardHeight = heights.current.get(card.id) ?? estimatedHeight(card, run.width);
+      const measuredHeight = heights.current.get(card.id);
+      if (measuredHeight !== undefined) return measuredHeight;
       const line = lineOf(card.id);
-      return line === null ? cardHeight : cardHeight + run.gap + (lineHeights.current.get(card.id) ?? estimatedLineHeight(line, run.width));
+      return estimatedHeight(card, run) + (line === null ? 0 : LANDED_GAP + estimatedLineHeight(line, run.width));
     }), run.gap),
     [cards, measured, run, landed.lines],
   );
@@ -401,7 +411,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
     standOff(Math.abs(eased) < 1 ? 0 : eased);
   };
 
-  // The scroller's size sets the view and the run's width and gap, which shape every estimate; a card's settled size replaces
+  // The scroller's size sets the view and the run's width, gap and row, which shape every estimate; a card's settled size replaces
   // its estimate. The run itself goes unobserved: it sets its own least height as cards settle.
   useLayoutEffect(() => {
     const list = listRef.current;
@@ -412,16 +422,16 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
       let changed = false;
       for (const { target, borderBoxSize } of entries) {
         if (target === scroller) {
-          const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
-          setRun((current) => (current.gap === gap && current.width === list.clientWidth ? current : { gap, width: list.clientWidth }));
+          const style = getComputedStyle(list);
+          const gap = parseFloat(style.rowGap) || 0;
+          const row = parseFloat(style.getPropertyValue('--st-board-row')) || FIRST_RUN.row;
+          setRun((current) => (current.gap === gap && current.width === list.clientWidth && current.row === row ? current : { gap, width: list.clientWidth, row }));
           continue;
         }
-        const line = target.dataset.landedFor;
-        const sizes = line === undefined ? heights.current : lineHeights.current;
-        const id = line ?? target.dataset.stepId;
+        const id = target.dataset.stepId;
         const height = borderBoxSize?.[0]?.blockSize ?? target.offsetHeight;
-        if (height === 0 || sizes.get(id) === height) continue;
-        sizes.set(id, height);
+        if (height === 0 || heights.current.get(id) === height) continue;
+        heights.current.set(id, height);
         changed = true;
       }
       if (changed) {
@@ -451,7 +461,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   useLayoutEffect(() => {
     keepAnchor();
     laidOut.current = cards;
-    const rendered = new Set(listRef.current.querySelectorAll(':scope > .st-board-card, :scope > .st-board-swipe, :scope > .st-board-landed'));
+    const rendered = new Set(listRef.current.querySelectorAll(':scope > .st-board-item'));
     for (const element of observed.current) if (!rendered.has(element)) observer.current.unobserve(element);
     for (const element of rendered) if (!observed.current.has(element)) observer.current.observe(element);
     observed.current = rendered;
@@ -466,7 +476,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
     const seen = new IntersectionObserver((entries) => {
       for (const entry of entries) if (entry.intersectionRatio >= 0.5) shown(entry.target.dataset.landedFor);
     }, { threshold: 0.5 });
-    for (const element of listRef.current.querySelectorAll(':scope > .st-board-landed')) seen.observe(element);
+    for (const element of listRef.current.querySelectorAll('.st-board-landed')) seen.observe(element);
     return () => seen.disconnect();
   }, [items, landed]);
 
@@ -474,7 +484,7 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
   useEffect(() => {
     if (folded || !refocus.current) return;
     refocus.current = false;
-    listRef.current.querySelector(`[data-step-id="${CSS.escape(cards[DONE_RECENT_LIMIT].id)}"]`)?.focus();
+    listRef.current.querySelector(`.st-board-card[data-step-id="${CSS.escape(cards[DONE_RECENT_LIMIT].id)}"]`)?.focus();
   }, [folded]);
 
   const expand = (event) => {
@@ -484,13 +494,13 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
 
   return (
     <>
-      <div className="st-board-cards" ref={listRef}>
+      <ol className="st-board-cards" ref={listRef}>
         {items.map((item) => {
-          if (typeof item !== 'number') return <div key={`spacer-${item.from}`} className="st-board-cards-spacer" style={{ height: item.spacer }} aria-hidden />;
+          if (typeof item !== 'number') return <li key={`spacer-${item.from}`} className="st-board-cards-spacer" style={{ height: item.spacer }} aria-hidden />;
           const card = cards[item];
           const line = lineOf(card.id);
           return (
-            <React.Fragment key={card.id}>
+            <li key={card.id} className={leaving.has(card.id) ? 'st-board-item is-leaving' : 'st-board-item'} data-step-id={card.id} aria-setsize={cards.length} aria-posinset={item + 1}>
               <StepCard
                 card={card}
                 selected={card.id === selectedId}
@@ -505,15 +515,15 @@ export function ColumnCards({ shown, stopId, pendingId, arrived = NOTHING_ARRIVE
                 onSwipe={setSwiped}
                 onComplete={onComplete}
                 onOpenTree={openTree}
-                leaving={leaving.has(card.id)}
+                completing={leaving.get(card.id) === 'done'}
                 dimmed={dimmed.has(card.id)}
                 mark={marks ? marks.get(card.id) ?? 'kept' : null}
               />
               {line !== null && <p className="st-board-landed" data-landed-for={card.id}>{line}</p>}
-            </React.Fragment>
+            </li>
           );
         })}
-      </div>
+      </ol>
       {folded && (
         <button type="button" tabIndex={stopId === SHOW_ALL ? 0 : -1} className="st-board-show-all" onClick={expand}>
           {showAllDone({ total })}

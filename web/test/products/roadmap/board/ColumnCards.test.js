@@ -32,18 +32,18 @@ function learnToSailBoard() {
   return new Board(tree, { completed: new Set(['course', 'parts', 'rig']), completedAt: { course: 100, parts: 200, rig: 300 } });
 }
 
-test('estimatedHeight — an unmeasured card counts its frame and, for each of its texts, one line or two by its length', () => {
+test('estimatedHeight — an unmeasured card counts its frame and one line or two for each of its texts, a row only its name’s', () => {
   const board = learnToSailBoard();
   const byId = new Map(board.columns.flatMap((column) => column.cards).map((card) => [card.id, card]));
-  const estimate = (width) => ['dock', 'solo', 'bowline', 'rig'].map((id) => estimatedHeight(byId.get(id), width));
-  assert.deepEqual([estimate(420), estimate(200)], [[88, 66, 68, 68], [126, 84, 88, 88]]);
+  const estimate = (width) => ['wind', 'bowline', 'dock', 'rig'].map((id) => estimatedHeight(byId.get(id), { width, row: 36 }));
+  assert.deepEqual([estimate(420), estimate(160)], [[86, 66, 36, 36], [124, 86, 56, 36]]);
 });
 
 test('estimatedHeight — a card that opens a tree counts its pill’s row, and none where nothing was read of the tree', () => {
-  const card = (opening) => ({ step: { label: 'Learn to sail', description: 'Feel confident sailing on my own.' }, needs: null, unlocks: null, opening });
+  const card = (opening) => ({ column: 'upNext', step: { label: 'Learn to sail', description: 'Feel confident sailing on my own.' }, needs: null, unlocks: null, opening });
   const read = Opening.fromWire({ treeId: 't_sail', title: 'Learn to sail', state: 'open', done: 3, total: 8, loop: false });
 
-  assert.deepEqual([card(null), card(read), card(Opening.unread('t_sail'))].map((each) => estimatedHeight(each, 420)), [68, 100, 68]);
+  assert.deepEqual([card(null), card(read), card(Opening.unread('t_sail'))].map((each) => estimatedHeight(each, { width: 420, row: 36 })), [66, 94, 66]);
 });
 
 test('CardStack — the range holds every card any part of which lies in view, the gap counted between cards', () => {
@@ -73,17 +73,18 @@ function knotsDone(count) {
 
 function runMarkup(board, props) {
   return renderToStaticMarkup(React.createElement(ColumnCards, { onSelect: () => {}, onExpandDone: () => {}, ...props }))
-    .replace(/<span class="st-board-card-dot"[^]*?<\/button>/g, '</button>')
+    .replace(/<span class="st-board-card-mark"[^]*?<\/button>/g, '</button>')
+    .replace(/<li class="st-board-item"[^>]*><div[^>]*>|<\/div><\/li>/g, '')
     .replace(/<svg[^]*?<\/svg>/g, '<svg/>');
 }
 
 test('ColumnCards — a folded Done paints its twelve newest, then Show all, which holds the roving stop', () => {
   const board = knotsDone(14);
-  const card = (n, tabIndex = -1) => `<button type="button" class="st-board-card st-board-card--done" style="--st-board-kind:var(--kind-plum)" data-step-id="knot${n}" tabindex="${tabIndex}"></button>`;
+  const card = (n, tabIndex = -1) => `<button type="button" class="st-board-card st-board-card--done" data-step-id="knot${n}" tabindex="${tabIndex}"></button>`;
   assert.equal(runMarkup(board, { shown: board.shownCards('done'), stopId: SHOW_ALL }), [
-    '<div class="st-board-cards">',
+    '<ol class="st-board-cards">',
     ...[13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((n) => card(n)),
-    '</div>',
+    '</ol>',
     '<button type="button" tabindex="0" class="st-board-show-all">Show all 14</button>',
   ].join(''));
 });
@@ -95,7 +96,7 @@ test('ColumnCards — a long column first paints the top of its run, the roving 
     .map(([, n, tabIndex, spacer]) => (spacer ? `spacer ${spacer}` : `${n}${tabIndex === '0' ? ' stop' : ''}`));
   assert.deepEqual(rendered, [
     ...Array.from({ length: 26 }, (_, index) => String(199 - index)),
-    'spacer 1146', '150 stop', 'spacer 1446', '120', 'spacer 5946', '0',
+    'spacer 828', '150 stop', 'spacer 1044', '120', 'spacer 4284', '0',
   ]);
 });
 

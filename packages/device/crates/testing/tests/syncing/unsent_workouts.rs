@@ -286,3 +286,37 @@ fn the_time_it_takes_to_tell_what_is_unsent_beside_three_hundred_workouts_is_tol
         }
     }
 }
+
+#[test]
+#[ignore = "it measures, and only a release build tells anything"]
+fn the_time_sixty_workouts_take_to_be_pushed_and_to_arrive_is_told() {
+    let services = Services::new();
+    let folder = Folder::new("workouts_pushed");
+    let mut phone = WholePhone::signed_in(&folder, &services);
+    phone.comes_to_the_front();
+    phone.makes_routine("Big day");
+    phone.down = Some(Lane::Gym);
+    for _ in 0..60 {
+        phone.starts_workout("Big day");
+        for _ in 0..15 {
+            phone.logs_set();
+        }
+        phone.finishes_workout();
+    }
+
+    phone.down = None;
+    let started = Instant::now();
+    phone.comes_to_the_front();
+    println!("pushed in {:?}", started.elapsed());
+    let sent = phone.unsent_workouts();
+    assert!(!sent.contains(&true));
+
+    for round in 0..60 {
+        let folder = Folder::new(&format!("workouts_arrive_{round}"));
+        let mut arriving = WholePhone::signed_in(&folder, &services);
+        let started = Instant::now();
+        arriving.comes_to_the_front();
+        println!("arrived in {:?}", started.elapsed());
+        assert_eq!(arriving.unsent_workouts(), sent);
+    }
+}

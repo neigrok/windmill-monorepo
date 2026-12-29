@@ -75,6 +75,7 @@ class WarningGateTests(unittest.TestCase):
 
     def test_a_build_with_only_deprecations_passes(self):
         self.compile("Other/Theirs.swift")
+        (self.root / "App").mkdir()
         status, output = self.run_gate("--sources", self.root / "App", self.build)
         self.assertEqual((0, "No warning kept from our sources, in 1 diagnostics files.\n"), (status, output))
 
@@ -83,6 +84,17 @@ class WarningGateTests(unittest.TestCase):
         (self.root / "App/Sources/Ours.swift").unlink()
         status, output = self.run_gate("--sources", self.root / "App", self.build)
         self.assertEqual((0, "No warning kept from our sources, in 1 diagnostics files.\n"), (status, output))
+
+    def test_a_folder_of_sources_that_is_not_there_is_refused(self):
+        self.compile("App/Sources/Ours.swift")
+        status, output = self.run_gate("--sources", self.root / "App/Sources", "--sources", self.root / "App/../Kit", self.build)
+        self.assertEqual((f"No folder of sources at {self.root}/App/../Kit, which is {self.root}/Kit.", ""), (status, output))
+
+    # A build of the App holds no other Swift of ours than these folders' and its tests'.
+    def test_every_folder_the_app_is_built_of_counts_as_ours(self):
+        app = Path(__file__).resolve().parents[2]
+        swift = {path.relative_to(app).parts[0] for path in app.rglob("*.swift")} - {"Tests", "UITests", "Tools", "Generated"}
+        self.assertEqual([*(app / folder for folder in sorted(swift)), app.parent / "WindmillKit"], self.gate.OUR_SOURCES)
 
     def test_a_folder_without_diagnostics_is_refused(self):
         status, output = self.run_gate(self.build)

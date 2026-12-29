@@ -8,8 +8,8 @@ import XCTest
 // step's page holding words stays when the browser's delete of its step reaches the phone, and the check brings the step back;
 // a shared link says it needs a connection while the server does not answer, and opens once it does; changes made away
 // from the server to a roadmap a browser deletes are set aside, copied and discarded; a delete lands though the phone
-// leaves at once; a pasted plan is planted, and pasted steps are added; and Activity shows a browser's completion once it
-// has synced. Each case ends with what the stack saw.
+// leaves at once; a pasted plan is planted, and pasted steps are added; Activity shows a browser's completion once it has
+// synced; and folders made on either side reach the other with their roadmaps. Each case ends with what the stack saw.
 @MainActor final class RoadmapSyncIntegrationFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
@@ -310,5 +310,73 @@ import XCTest
     XCTAssertTrue(row("Completed Name the boat parts, ").waitForExistence(timeout: 10))
     XCTAssertTrue(row("Completed Choose a sailing course, ").exists)
     try stack.end(words: ["E2E Plan", "Name the boat parts"], events: ["roadmap_activity"])
+  }
+
+  // Roadmap · iOS FI.1 to FI.4, FI.7 and FI.9: the phone makes a folder and moves a roadmap into it, and a browser reads the
+  // folder with that roadmap. The browser makes a second folder and files another roadmap in it, and the phone shows it in All
+  // Roadmaps with its count, and the roadmap on its page. The phone deletes that folder with its roadmap, and both are gone
+  // from the browser.
+  func testFoldersPassBetweenThePhoneAndABrowser() throws {
+    let stack = try RoadmapStack(self)
+    try stack.plant("E2E Plan")
+    try stack.plant("E2E Refit")
+    let cruise = try stack.plant("E2E Cruise")
+    let app = stack.launch()
+    let row = { (roadmap: String) in
+      app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-listed", roadmap + ", 0 of 6 done")).first
+    }
+    let folder = { (name: String, holds: String) in
+      app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@ AND value == %@", "roadmap-folder", name, holds)).first
+    }
+    let rows = { app.buttons.matching(identifier: "roadmap-listed").allElementsBoundByIndex.map(\.label) }
+    let folders = { app.buttons.matching(identifier: "roadmap-folder").allElementsBoundByIndex.map { $0.label + ", " + $0.words } }
+
+    stack.title("E2E", in: app).tap()
+    app.buttons["All Roadmaps…"].tap()
+    XCTAssertTrue(["E2E Plan", "E2E Refit", "E2E Cruise"].allSatisfy { row($0).waitForExistence(timeout: 60) })
+
+    app.buttons["roadmap-list-new"].tap()
+    XCTAssertTrue(app.buttons["roadmap-list-new-folder"].waitForExistence(timeout: 5))
+    app.buttons["roadmap-list-new-folder"].tap()
+    let name = app.alerts.textFields.firstMatch
+    XCTAssertTrue(name.waitForExistence(timeout: 5))
+    name.typeText("E2E Boats")
+    app.alerts.buttons["Create"].tap()
+    XCTAssertTrue(folder("E2E Boats", "0 roadmaps").waitForExistence(timeout: 10))
+
+    row("E2E Refit").swipeLeft()
+    XCTAssertTrue(app.buttons["Move"].waitForHittable(timeout: 5))
+    app.buttons["Move"].tap()
+    let boats = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-move-folder", "E2E Boats")).first
+    XCTAssertTrue(boats.waitForHittable(timeout: 10))
+    boats.tap()
+    XCTAssertTrue(folder("E2E Boats", "1 roadmap").waitForExistence(timeout: 10))
+    stack.wait("the browser reads the phone's folder with its roadmap") { read in
+      read.folders == [.init(name: "E2E Boats", roadmaps: ["E2E Refit"])]
+        && read.roadmaps.map(\.title).sorted() == ["E2E Cruise", "E2E Plan", "E2E Refit"]
+    }
+
+    try stack.makeFolder("E2E Trips", holding: cruise)
+    XCTAssertTrue(folder("E2E Trips", "1 roadmap").waitForExistence(timeout: 60), "the browser's folder reaches the phone with its count")
+    XCTAssertTrue(row("E2E Cruise").waitForNonExistence(timeout: 10))
+    XCTAssertEqual(folders(), ["E2E Boats, 1 roadmap", "E2E Trips, 1 roadmap"])
+    XCTAssertEqual(rows(), ["E2E Plan, 0 of 6 done"])
+    folder("E2E Trips", "1 roadmap").tap()
+    XCTAssertTrue(app.navigationBars["E2E Trips"].waitForExistence(timeout: 10) && row("E2E Cruise").waitForExistence(timeout: 10))
+    XCTAssertEqual(rows(), ["E2E Cruise, 0 of 6 done"])
+
+    app.buttons["roadmap-folder-more"].tap()
+    XCTAssertTrue(app.buttons["Delete Folder"].waitForExistence(timeout: 5))
+    app.buttons["Delete Folder"].tap()
+    XCTAssertTrue(app.buttons["Delete 1 Roadmap Too"].waitForExistence(timeout: 5))
+    app.buttons["Delete 1 Roadmap Too"].tap()
+    XCTAssertTrue(app.navigationBars["All Roadmaps"].waitForExistence(timeout: 10))
+    XCTAssertTrue(folder("E2E Trips", "1 roadmap").waitForNonExistence(timeout: 10))
+    XCTAssertEqual(folders(), ["E2E Boats, 1 roadmap"])
+    XCTAssertEqual(rows(), ["E2E Plan, 0 of 6 done"])
+    stack.wait("the browser holds neither the folder nor its roadmap") { read in
+      read.folders == [.init(name: "E2E Boats", roadmaps: ["E2E Refit"])] && read.roadmaps.map(\.title).sorted() == ["E2E Plan", "E2E Refit"]
+    }
+    try stack.end(words: ["E2E Plan", "E2E Refit", "E2E Cruise", "E2E Boats", "E2E Trips"], events: ["roadmap_sheet", "roadmap_folder"])
   }
 }

@@ -708,6 +708,108 @@
     }
   },
   {
+    "name": "a remove of a card at once is a delete no window holds",
+    "input": {
+      "plan": [
+        {
+          "op": "remove",
+          "t": "card",
+          "id": "cardA001",
+          "held": false
+        }
+      ]
+    },
+    "expect": {
+      "gesture": {
+        "changes": [
+          {
+            "op": "delete",
+            "t": "card",
+            "id": "cardA001"
+          }
+        ],
+        "atomic": false,
+        "hold": false,
+        "guards": [],
+        "retire": [],
+        "cmd": null,
+        "predict": [],
+        "local": []
+      }
+    }
+  },
+  {
+    "name": "a remove of a card at once stands beside another write",
+    "input": {
+      "plan": [
+        {
+          "op": "remove",
+          "t": "card",
+          "id": "cardA001",
+          "held": false
+        },
+        {
+          "op": "update",
+          "t": "card",
+          "id": "cardB001",
+          "f": {
+            "title": "T"
+          },
+          "fields": [
+            "title"
+          ]
+        }
+      ]
+    },
+    "expect": {
+      "gesture": {
+        "changes": [
+          {
+            "op": "delete",
+            "t": "card",
+            "id": "cardA001"
+          },
+          {
+            "op": "update",
+            "t": "card",
+            "id": "cardB001",
+            "f": {
+              "title": "T"
+            }
+          }
+        ],
+        "atomic": true,
+        "hold": false,
+        "guards": [],
+        "retire": [],
+        "cmd": null,
+        "predict": [],
+        "local": []
+      }
+    }
+  },
+  {
+    "name": "rule 3: a held remove beside a remove at once",
+    "input": {
+      "plan": [
+        {
+          "op": "remove",
+          "t": "card",
+          "id": "cardA001"
+        },
+        {
+          "op": "remove",
+          "t": "card",
+          "id": "cardB001",
+          "held": false
+        }
+      ]
+    },
+    "expect": {
+      "error": true
+    }
+  },
+  {
     "name": "a named null field is written as null",
     "input": {"plan": [{"op": "update", "t": "card", "id": "cardA001", "f": {"size": null}, "fields": ["size"]}]},
     "expect": {

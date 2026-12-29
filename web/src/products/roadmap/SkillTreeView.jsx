@@ -14,8 +14,9 @@ import { useActivity } from './activity/useActivity.js';
 import { BoardQuery } from './board/Board.js';
 import { BoardToast } from './board/BoardToast.jsx';
 import BoardView from './board/BoardView.jsx';
-import { HeldDeletion } from './identity/HeldDeletion.js';
+import { HeldDeletion } from './identity/heldActs.js';
 import { RoadmapIdentity, RoadmapIdentityFallback } from './identity/RoadmapIdentity.jsx';
+import { RoomFolders, useRoomFolders } from './folders/RoomFolders.jsx';
 import { GuideEntry } from './guide/GuideEntry.jsx';
 import { GuideNote } from './guide/GuideNote.jsx';
 import { useRoomGuide } from './guide/useGuide.js';
@@ -175,7 +176,7 @@ export function SkillTreeView({ treeId, demo = false }) {
   const tabletEditor = editor === 'tablet';
   desktopEditorRef.current = desktopEditor;
   const who = { owner, reader, role: demo ? 'demo' : owner ? 'owner' : 'reader', demo, shared, phone, breakpoint, desktopEditor, tabletEditor };
-  useLayoutEffect(() => { if (knownReader) sceneRef.current?.setReadOnly?.(); }, [knownReader, scene]);
+  useLayoutEffect(() => { scene?.setReadOnly(!desktopEditor); }, [scene, desktopEditor]);
   const states = useMemo(() => (tree ? domainReading(tree, progress).states : new Map()), [tree, progress]);
   useEffect(() => { sceneRef.current?.applyStates(states); }, [states]);
   const shareStats = useMemo(() => (tree ? ShareStats.from(tree, states) : null), [tree, states]);
@@ -221,11 +222,11 @@ export function SkillTreeView({ treeId, demo = false }) {
     showToast(forkedToast({ count: tree.nodes.length }), { surface: decidedView === 'board' ? 'board' : 'graph', act: 'fork' });
   }, [decidedView]);
   // An Undo of this roadmap's deletion returns here, which says so once its view stands, and once (flow 51).
-  const [undoneDeletion] = useState(() => HeldDeletion.of(readNavigation().state));
+  const [undoneDeletion] = useState(() => HeldDeletion.undoneIn(readNavigation().state));
   useEffect(() => {
-    if (decidedView === null || !undoneDeletion?.undone || undoneDeletion.treeId !== treeId) return;
+    if (decidedView === null || undoneDeletion !== treeId) return;
     showToast(t('roadmap.deletion.undone'), { surface: decidedView === 'board' ? 'board' : 'graph', act: 'notice' });
-    updateNavigationState(HeldDeletion.without);
+    updateNavigationState(HeldDeletion.said);
   }, [decidedView]);
 
   // The Board's query, its acts and what a held delete projects.
@@ -314,6 +315,11 @@ export function SkillTreeView({ treeId, demo = false }) {
   }, [breakpoint, phone, boardHeld, showToast]);
   const boardTree = useMemo(() => (boardHeld && tree ? boardHeld.projected(tree) : tree), [boardHeld, tree]);
   room.standingTreeRef.current = boardTree;
+  const drawnTree = canvasView ? boardTree : tree;
+  useLayoutEffect(() => {
+    selection.follow(drawnTree);
+    tablet.follow(drawnTree);
+  }, [drawnTree]);
   const heldGraphModel = useMemo(() => {
     if (!canvasView || !boardHeld || !boardTree || !renderModel) return renderModel;
     const positions = new Map(renderModel.nodes.map((node) => [node.id, { x: node.x, y: node.y }]));
@@ -384,13 +390,15 @@ export function SkillTreeView({ treeId, demo = false }) {
     setForkOpen(true);
   };
   const verbs = useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room, listTrees: load.listTrees, openersOf: load.heldTrees.openersOf });
+  const folders = useRoomFolders({ treeId, title: tree?.title?.trim() || t('roadmap.common.untitled'), movable: owner && !inSubtree && boardFacts.loaded,
+    phone, filed: load.filed, replicaRef: room.replicaRef, showToast });
   const headVerbs = useHeadVerbs({
     treeId, standing: !loading && Boolean(tree), who, view, shareable: Boolean(tree) && !inSubtree, forkable: !owner && forkPresent,
     canAddStep: owner && boardFacts.loaded, coach, graphUnavailable,
     openShare, openFork, openShortcuts: () => setShortcutsOpen(true),
     newStep: (anchor) => newStepFromBoard('verbs', anchor ?? document.activeElement),
     activity, address: stepAddress, graphStepReturnRef: stepPage.graphStepReturnRef, setSelectedId,
-    projectionRef, boardTree, completed, showToast, shareOpen: share !== null,
+    projectionRef, boardTree, completed, showToast, shareOpen: share !== null, folders,
   });
   // What Display shows and narrows: the Board's kinds worn, the Graph's kinds in use, and the Graph's overlays.
   const legendWithCounts = useMemo(() => withCounts(legend, tree?.nodes ?? []), [legend, tree]);
@@ -460,7 +468,7 @@ export function SkillTreeView({ treeId, demo = false }) {
     toggleShortcuts: () => setShortcutsOpen((visible) => !visible),
     toggleOverlay: (overlay) => overlays.toggle(overlay, 'key'),
     openComposer,
-    selectEveryStep: () => selectAll(projectionRef.current?.nodes.map((node) => node.id) ?? []),
+    selectEveryStep: () => selectAll(boardTree?.nodes.map((node) => node.id) ?? []),
     focusFind: () => {
       const find = identityRef.current?.querySelector('.st-board-find-input');
       const folded = identityRef.current?.querySelector('.st-board-find-toggle');
@@ -524,7 +532,7 @@ export function SkillTreeView({ treeId, demo = false }) {
             title={boardAwaitsRoadmap ? undefined : tree?.title}
             loading={boardAwaitsRoadmap && !loadError}
             back={treeVisit.from === null ? null : { title: treeVisit.from.title, onBack: treeVisit.back }}
-            switcher={switcherShown ? <TreeSwitcher {...verbs.switcher} guide={guideEntry} /> : null}
+            switcher={switcherShown ? <TreeSwitcher {...verbs.switcher} shelf={folders.shelf} guide={guideEntry} /> : null}
             recovery={recovery?.place && <RecoveryTreeSwitcher key={`${account?.id ?? 'device'}:${treeId}`} place={recovery.place} listHeld={load.heldTrees.list}
               onPickTree={verbs.identitySheet.onPickTree} onNew={verbs.identitySheet.onNewRoadmap} onBrowse={verbs.identitySheet.onBrowse} />}
             progress={boardAwaitsRoadmap || !shownStats ? null : { done: shownStats.done, total: shownStats.total }}
@@ -532,6 +540,7 @@ export function SkillTreeView({ treeId, demo = false }) {
             guide={guideDoor === 'icon' && !phone ? guideEntry : null}
             sheetGuide={guideDoor === 'sheet' ? guideEntry : null}
             guideOpen={Boolean(guide?.opened)}
+            filing={folders.row}
             graphUnavailable={graphUnavailable}
             onGraphUnavailable={explainGraphUnavailable}
             find={!phone && boardFacts.loaded && !boardFacts.empty ? verbs.identityFind : null}
@@ -622,6 +631,8 @@ export function SkillTreeView({ treeId, demo = false }) {
           <GuideNote guide={guide} band={breakpoint} />
         </ErrorBoundary>
       )}
+
+      {folders.standing && <RoomFolders standing={folders.standing} />}
 
       {minimapShown && <Minimap
         nodes={heldGraphModel?.nodes ?? []}

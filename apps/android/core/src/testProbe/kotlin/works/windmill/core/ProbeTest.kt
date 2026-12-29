@@ -18,6 +18,7 @@ class ProbeTest {
                 "journal/domain/values.json" to 42u,
                 "roadmap/domain/account.json" to 13u,
                 "roadmap/domain/diagnostics.json" to 7u,
+                "roadmap/domain/folders.json" to 27u,
                 "roadmap/domain/graph.json" to 13u,
                 "roadmap/domain/guides.json" to 3u,
                 "roadmap/domain/legend.json" to 6u,

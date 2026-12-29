@@ -1,6 +1,7 @@
 use service_process::environment::Variables;
 use service_shell::errors::ConfigError;
-use service_shell::settings::{Secret, Settings};
+use service_shell::settings::Settings;
+use service_web::secret::Secret;
 use url::Url;
 
 use crate::product::JOURNAL;

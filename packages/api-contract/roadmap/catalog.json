@@ -3,7 +3,7 @@
   "abilities": [
     {
       "name": "get_tree",
-      "description": "One roadmap. `tree` is its title, its kinds, and its steps counted by state, in all and of each kind. `guides` are the notes on the person's roadmaps above it and on itself, farthest first, `yours` where the person wrote them. `steps` come each after the steps it follows; a step on a loop, or after one, last. A roadmap too large for one answer gives `tree` and `guides` alone, and its steps from `nextCursor`.",
+      "description": "One roadmap. `tree` is its title, its kinds, and its steps counted by state, in all and of each kind. `guides` are the notes on the folder it is in, on the person's roadmaps above it and on itself, farthest first, `yours` where the person wrote them; a folder's names its `folderId`. `steps` come each after the steps it follows; a step on a loop, or after one, last. A roadmap too large for one answer gives `tree` and `guides` alone, and its steps from `nextCursor`.",
       "input": {
         "type": "object",
         "properties": {
@@ -158,6 +158,9 @@
                 "treeId": {
                   "type": "string"
                 },
+                "folderId": {
+                  "type": "string"
+                },
                 "title": {
                   "type": "string"
                 },
@@ -175,7 +178,6 @@
                 }
               },
               "required": [
-                "treeId",
                 "text"
               ],
               "additionalProperties": false

@@ -227,16 +227,20 @@ import XCTest
     XCTAssertTrue(app.buttons["write-today"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
   }
 
-  func testAtTheLargestTextTheBandStacksItsSentenceOverItsControl() {
-    let app = launch("microphone-off", arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-    app.buttons["talk"].tap()
-    XCTAssertTrue(band(app).waitForExistence(timeout: 10))
-    let sentence = band(app).staticTexts["The microphone is off for Windmill."], control = app.buttons["talk-band-action"]
-    XCTAssertTrue(sentence.exists)
-    XCTAssertEqual(control.label, "Open Settings")
-    XCTAssertGreaterThanOrEqual(control.frame.minY, sentence.frame.maxY - 1, "The control stands on its own line under the sentence")
-    XCTAssertGreaterThanOrEqual(control.frame.height, 44)
-    XCTAssertTrue(control.isHittable)
+  // The longest control and the longest sentence, in the languages that run longest.
+  func testAtTheLargestTextTheBandKeepsItsControlOverTheBar() {
+    for (script, language) in [("microphone-off", "de"), ("limit", "ru")] {
+      let app = launch(script, arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "-AppleLanguages", "(\(language))"])
+      app.buttons["talk"].tap()
+      XCTAssertTrue(band(app).waitForExistence(timeout: 45))
+      let control = app.buttons["talk-band-action"], card = band(app)
+      XCTAssertTrue(control.waitForHittable(timeout: 10))
+
+      XCTAssertTrue(control.frame.minY >= card.frame.minY && control.frame.maxY <= app.buttons["talk"].frame.minY,
+                    "\(script): the control stands at \(control.frame) in the band at \(card.frame) over the bar from \(app.buttons["talk"].frame.minY)")
+      XCTAssertGreaterThanOrEqual(control.frame.height, 44)
+      XCTAssertGreaterThanOrEqual(card.staticTexts.firstMatch.frame.height, 150, "\(script): three lines of the sentence stand over the control")
+    }
   }
 
   // A finger beside Talk's glyph presses Talk as one on it does, and Write keeps the whole of its own place beside it. From iOS 26 on the

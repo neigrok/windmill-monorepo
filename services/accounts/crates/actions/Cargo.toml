@@ -1,0 +1,12 @@
+[package]
+name = "actions"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+domain = { path = "../domain" }
+storage = { path = "../storage" }
+
+[lints]
+workspace = true

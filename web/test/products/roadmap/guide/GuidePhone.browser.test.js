@@ -40,7 +40,7 @@ for (const engine of [chromium, webkit]) {
       await page.waitForFunction(() => document.activeElement.matches('.st-guide-sheet-entry'));
       assert.equal(await page.getByRole('dialog', { name: 'Roadmap', exact: true }).count(), 1);
       assert.deepEqual(await events(page), [
-        { step: 'open', door: 'sheet', view: 'graph', role: 'owner', above: 'none' },
+        { step: 'open', door: 'sheet', view: 'graph', role: 'owner', above: 'none', folder: 'no' },
         { step: 'edit', via: 'pencil' },
         { step: 'save', outcome: 'saved', length: '1-500' },
       ]);

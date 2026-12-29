@@ -525,7 +525,7 @@ public struct EffectsRead: Sendable {
       graft.imported.steps.filter { !led.contains(Array($0.key.utf8)) }.map { RoadmapTree.Edge(from: under, to: $0.key, present: true) }
     } ?? []
     let grafted = RoadmapTree(id: tree.id, present: tree.present, read: tree.read, own: tree.own, updatedAt: tree.updatedAt,
-                              stampedAt: tree.stampedAt, parent: tree.parent, meta: tree.meta,
+                              stampedAt: tree.stampedAt, parent: tree.parent, folder: tree.folder, meta: tree.meta,
                               nodes: tree.nodes + graft.imported.steps.map(\.planted),
                               edges: tree.edges + rooted + graft.imported.links.map { RoadmapTree.Edge(from: $0.from, to: $0.to, present: true) },
                               kinds: tree.kinds, marks: tree.marks, pointers: tree.pointers)

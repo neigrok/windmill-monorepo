@@ -3,7 +3,7 @@ import { compareText } from '../../../platform/domain-kit/core/jcs.js';
 import { Stamp } from '../../../platform/domain-kit/core/stamp.js';
 import { RoadmapTree } from './records.js';
 import { FollowGraph } from './graph.js';
-import { HUES } from './roadmapRules.js';
+import { HUES, asciiLower } from './roadmapRules.js';
 
 // A roadmap's legend, read from its kinds and the colours its steps wear: a RoadmapTree's, or any roadmap's held so.
 export class LegendRead {
@@ -53,9 +53,6 @@ export class LegendRead {
     };
   }
 }
-
-/** @param {string} text */
-function asciiLower(text) { return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase()); }
 
 // Roadmap Coach §5.1: a text with the case of every letter folded, in any alphabet, as the iPhone folds it: in upper case and
 // then in lower case, each letter by Unicode's full mapping alone. JavaScript writes a sigma that ends a word as `ς`, the one

@@ -95,13 +95,13 @@ final class DetailsSheet: Identifiable {
     room.details = nil
   }
 
-  // Guide: the open roadmap's own and those of the roadmaps above it, told with the view the sheet rose over and whether
+  // Guide: the open roadmap's own and those from above it, told with the view the sheet rose over and whether
   // guides from above apply here too.
   private func openGuide() {
     guard let open else { return }
-    guide = GuideSheet(of: open, room: room)
-    room.telemetry.event("roadmap_guide", properties: ["step": "open", "door": "details", "view": room.view(of: open).rawValue,
-                                                       "above": open.guidesAbove.isEmpty ? "none" : "some"])
+    guide = GuideSheet(of: .roadmap(open.id), in: room)
+    guide?.tell(["step": "open", "door": "details", "view": room.view(of: open).rawValue,
+                 "above": open.guidesAbove.isEmpty ? "none" : "some"])
   }
 
   // The guide's page left: an unchanged draft goes with nothing written.

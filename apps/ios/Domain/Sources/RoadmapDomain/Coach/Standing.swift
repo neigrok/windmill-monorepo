@@ -111,10 +111,11 @@ public struct StandingRoadmaps: Sendable {
   // §5 The roadmaps whose completion waits on a roadmap the device has not brought, by their ids.
   let uncertain: Set<[UInt8]>
 
-  // `trees` is every roadmap the device holds. One the person only reads carries as its marks what the room shows of the
+  // `trees` is every roadmap the device holds, `folders` the person's own. One the person only reads carries as its marks what the room shows of the
   // owner's: on a step that owns a subtree the device does not hold, the server's word of that subtree.
-  public init(trees: [RoadmapTree], held: [Held] = [], subtasks: [ChecklistItem] = [], listRead: Bool = true, stamps: [RecordStamps] = []) {
-    let account = RoadmapAccount(trees)
+  public init(trees: [RoadmapTree], folders: Folders = Folders(), held: [Held] = [], subtasks: [ChecklistItem] = [], listRead: Bool = true,
+              stamps: [RecordStamps] = []) {
+    let account = RoadmapAccount(trees, folders: folders)
     var progress = ByText<Progress>()
     for tree in account.trees {
       guard let openings = account.openings[tree.id] else { continue }
@@ -137,8 +138,8 @@ public struct StandingRoadmaps: Sendable {
   // overlay of it, whole once the device has pulled all three, a step under a delete the person can still undo absent from
   // it (`drawn` holds the delete, `stored` the step); the person's checklists; and the stamps of every register read.
   public init(reading runner: ActionRunner) throws {
-    let (entries, listRead) = try Self.list(from: runner)
-    self.init(copies: try entries.map { try Copy($0, listRead: listRead, from: runner) }, listRead: listRead)
+    let (entries, folders, listRead) = try Self.list(from: runner)
+    self.init(copies: try entries.map { try Copy($0, listRead: listRead, from: runner) }, folders: folders, listRead: listRead)
   }
 
   // D-2 of one roadmap of the person's own and of the roadmaps its reading reaches, through an act's reader: the roadmaps
@@ -146,7 +147,7 @@ public struct StandingRoadmaps: Sendable {
   // one roadmap so reads none of the others the device holds. It carries no owner marks: those are what the room read of a
   // roadmap the person only reads, which no reading of the person's own roadmap reaches.
   init(reaching treeId: String, reading read: ActReader) throws {
-    let (entries, listRead) = try Self.list(from: read)
+    let (entries, folders, listRead) = try Self.list(from: read)
     let listed = ByText<Record>(entries.map { (Array($0.id.description.utf8), $0) }) { _, last in last }
     var copies: [Copy] = []
     var copied = Set<[UInt8]>()
@@ -158,20 +159,20 @@ public struct StandingRoadmaps: Sendable {
       let named = [copy.tree.parent?.tree, copy.tree.meta?.root] + copy.tree.nodes.map(\.branch) + copy.tree.pointers.map { Optional($0.opens) }
       pending += named.compactMap { $0 }
     }
-    self.init(copies: copies, listRead: listRead)
+    self.init(copies: copies, folders: folders, listRead: listRead)
   }
 
-  // The person's list as the device holds it, and whether it holds the whole of it.
-  static func list(from read: some CopyReading) throws -> (entries: [Record], read: Bool) {
-    try read.reading(RoadmapEntry.scope) { (list: Reader) throws -> ([Record], Bool) in
-      (try list.repository(RoadmapEntry.self).records(in: .drawn), try list.firstPullComplete())
+  // The person's list and their folders as the device holds them, and whether it holds the whole of the list.
+  static func list(from read: some CopyReading) throws -> (entries: [Record], folders: Folders, read: Bool) {
+    try read.reading(RoadmapEntry.scope) { (list: Reader) throws -> ([Record], Folders, Bool) in
+      (try list.repository(RoadmapEntry.self).records(in: .drawn), try list.folders(), try list.firstPullComplete())
     }
   }
 
   // These standing roadmaps with the one of `treeId` read from the device's copy again, or without it where the person's list
   // no longer holds it: what a write to one roadmap costs, however many the device holds.
   public func rereading(_ treeId: String, from runner: ActionRunner) throws -> StandingRoadmaps {
-    let (entries, listRead) = try Self.list(from: runner)
+    let (entries, folders, listRead) = try Self.list(from: runner)
     let copies = try entries.filter { $0.id.description.utf8.elementsEqual(treeId.utf8) }.map { try Copy($0, listRead: listRead, from: runner) }
 
     let id = ID<RoadmapEntry>(RecordID(treeId))
@@ -181,7 +182,8 @@ public struct StandingRoadmaps: Sendable {
       if stamp.scope == list { return (try? stamp.id.asString()).map(isOther) ?? true }
       return stamp.scope != tree && stamp.scope != overlay
     }
-    return StandingRoadmaps(trees: account.trees.filter { isOther($0.id) } + copies.map(\.tree), held: held.filter { isOther($0.tree) } + copies.flatMap(\.held),
+    return StandingRoadmaps(trees: account.trees.filter { isOther($0.id) } + copies.map(\.tree), folders: folders,
+                            held: held.filter { isOther($0.tree) } + copies.flatMap(\.held),
                             subtasks: subtasks.filter { isOther($0.tree) } + copies.flatMap(\.subtasks), listRead: listRead,
                             stamps: others + copies.flatMap(\.stamps))
   }
@@ -224,15 +226,15 @@ public struct StandingRoadmaps: Sendable {
     }
   }
 
-  public init(copies: [Copy], listRead: Bool) {
-    self.init(trees: copies.map(\.tree), held: copies.flatMap(\.held), subtasks: copies.flatMap(\.subtasks), listRead: listRead,
+  public init(copies: [Copy], folders: Folders, listRead: Bool) {
+    self.init(trees: copies.map(\.tree), folders: folders, held: copies.flatMap(\.held), subtasks: copies.flatMap(\.subtasks), listRead: listRead,
               stamps: copies.flatMap(\.stamps))
   }
 
   // These standing roadmaps as they stand once every delete the person can still undo has let go of its step's slot: what
   // Apply waits on, and what the review draws of a proposal only those holds keep from folding (board 11.14c).
   public var releasingHolds: StandingRoadmaps {
-    StandingRoadmaps(trees: account.trees, held: [], subtasks: subtasks, listRead: listRead, stamps: stamps)
+    StandingRoadmaps(trees: account.trees, folders: account.folders, held: [], subtasks: subtasks, listRead: listRead, stamps: stamps)
   }
 
   // These standing roadmaps with `tree` in place of the roadmap of its id, read among the roadmaps that roadmap's reading
@@ -250,7 +252,7 @@ public struct StandingRoadmaps: Sendable {
         pending.append(opened)
       }
     }
-    return StandingRoadmaps(trees: Array(reached.values), held: held, subtasks: subtasks, listRead: listRead, stamps: stamps)
+    return StandingRoadmaps(trees: Array(reached.values), folders: account.folders, held: held, subtasks: subtasks, listRead: listRead, stamps: stamps)
   }
 
   // §10, §6 rule 1: the roadmap a call names, where it is the conversation's (`about`) or one of the person's own and the

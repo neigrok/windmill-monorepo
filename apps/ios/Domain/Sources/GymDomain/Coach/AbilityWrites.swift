@@ -98,6 +98,83 @@ public struct SaveNoteAbility: Decider {
   }
 }
 
+// `edit_note`: new words for a note the lifter sees, in the place it has. An edit that leaves it as it reads writes nothing.
+public struct EditNoteAbility: Decider {
+  public struct Loaded {
+    let note: Note?
+    let stored: [Note]
+    let moment: Moment
+  }
+
+  public let id: ID<Note>
+  // Nil leaves the text as it is.
+  public let title: String?
+  public let body: String?
+
+  public init(id: ID<Note>, title: String?, body: String?) {
+    self.id = id
+    self.title = title
+    self.body = body
+  }
+
+  public var scope: ScopeRef { Gym.scope }
+
+  public func load(_ read: Reader) throws -> Loaded {
+    let notes = read.repository(Note.self)
+    return Loaded(note: try notes.find(id, in: .drawn), stored: try notes.all(in: .stored), moment: read.moment)
+  }
+
+  public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<AbilityAnswer, GymRefusal> {
+    guard let note = loaded.note, let position = Note.position(of: id, stored: loaded.stored) else {
+      return .refuse(GymRefusal(Refused(.unknownRecord, subject: id.ref, path: .predicted)))
+    }
+    var edited = note
+    if let title { edited.title = title }
+    if let body { edited.body = body }
+
+    let valid = try Valid(edited, at: loaded.moment)
+    let answer = AbilityAnswer(CoachDocuments.note(valid.value, position: position))
+    let changed = valid.value.fields.filter { note.fields[$0.key] != $0.value }.map(\.key)
+    if changed.isEmpty { return .unchanged(answer) }
+
+    var plan = Plan()
+    plan.update(valid, fields: changed, guarded: true)
+    return .write(plan, answer)
+  }
+}
+
+// `delete_note`: the note goes at once, in the gesture that records the call, so no Undo window holds it. One deleted already
+// is done with, and an id no note ever had is refused, so Coach never says it deleted a note that was not there.
+public struct DeleteNoteAbility: Decider {
+  public struct Loaded {
+    let isKnown: Bool
+    let isDrawn: Bool
+  }
+
+  public let id: ID<Note>
+
+  public init(_ id: ID<Note>) {
+    self.id = id
+  }
+
+  public var scope: ScopeRef { Gym.scope }
+
+  public func load(_ read: Reader) throws -> Loaded {
+    let notes = read.repository(Note.self)
+    return Loaded(isKnown: try notes.record(id, in: .stored) != nil, isDrawn: try notes.find(id, in: .drawn) != nil)
+  }
+
+  public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<AbilityAnswer, GymRefusal> {
+    guard loaded.isKnown else { return .refuse(GymRefusal(Refused(.unknownRecord, subject: id.ref, path: .predicted))) }
+    let answer = AbilityAnswer(["deleted": true, "noteId": id.json])
+    guard loaded.isDrawn else { return .unchanged(answer) }
+
+    var plan = Plan()
+    plan.remove(id, held: false)
+    return .write(plan, answer)
+  }
+}
+
 // `propose_routine_change` and `propose_routine_removal`: a proposal is minted under the call's id and the lifter decides;
 // a proposal already standing under that id is its replay, whatever it holds.
 public struct ProposeRoutineCall: Decider {
@@ -108,10 +185,13 @@ public struct ProposeRoutineCall: Decider {
   }
 
   public let proposing: ProposeRoutine
+  // The movements the call names as taken out; nil for the removal of the whole routine, which takes out every one.
+  public let removes: [ID<Exercise>]?
   public let appBaseUrl: String
 
-  public init(_ proposing: ProposeRoutine, appBaseUrl: String) {
+  public init(_ proposing: ProposeRoutine, removes: [ID<Exercise>]?, appBaseUrl: String) {
     self.proposing = proposing
+    self.removes = removes
     self.appBaseUrl = appBaseUrl
   }
 
@@ -132,7 +212,9 @@ public struct ProposeRoutineCall: Decider {
     switch try proposing.proposed(over: loaded.proposing) {
     case .refuse(let refusal): return .refuse(refusal)
     case .unchanged: throw Violation(rule: "proposal.changes", path: "entries", reason: .custom("noChange"))
-    case .proposal(let valid, let plan): return .write(plan, AbilityAnswer(receipt(valid.value), created: [proposing.id.ref]))
+    case .proposal(let valid, let plan):
+      if let removes { try ProposalRules.checkRemoves(removes, of: valid.value.changes) }
+      return .write(plan, AbilityAnswer(receipt(valid.value), created: [proposing.id.ref]))
     }
   }
 }
@@ -146,9 +228,12 @@ public struct ProposeWorkoutCall: Decider {
   }
 
   public let proposing: ProposeWorkout
+  // The movements the call names as taken out.
+  public let removes: [ID<Exercise>]
 
-  public init(_ proposing: ProposeWorkout) {
+  public init(_ proposing: ProposeWorkout, removes: [ID<Exercise>]) {
     self.proposing = proposing
+    self.removes = removes
   }
 
   public var scope: ScopeRef { Gym.scope }
@@ -166,7 +251,9 @@ public struct ProposeWorkoutCall: Decider {
     switch try proposing.proposed(over: loaded.workout) {
     case .refuse(let refusal): return .refuse(refusal)
     case .unchanged: throw Violation(rule: WorkoutProposalRules.lines.changes.path, path: "entries", reason: .custom("noChange"))
-    case .proposal(let valid, let plan): return .write(plan, AbilityAnswer(receipt(valid.value), created: [proposing.id.ref]))
+    case .proposal(let valid, let plan):
+      try ProposalRules.checkRemoves(removes, of: valid.value.changes)
+      return .write(plan, AbilityAnswer(receipt(valid.value), created: [proposing.id.ref]))
     }
   }
 }

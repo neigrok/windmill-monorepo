@@ -9,6 +9,10 @@ requests to the Rust client's design (`RC-n`) are numbered so reviews, code and 
 Apple reviews the iPhone's 1.0. Nothing old is kept: the first step (§12, step 1) has removed the first Android app and
 everything that served it alone (Appendix A).
 
+**Before any of it goes into `main`:** the iPhone App's own unit and UI tests (`App tests` in *iOS CI*) pass on the head
+that goes there. The app reads `packages/api-contract`, which this branch changes, and a pull request into `android-app`
+may merge without those tests when GitHub finds no Mac for them.
+
 **Scope:** The whole app: what it is, its shape, where Kotlin ends and Rust begins, how the Rust client is hosted on a
 phone, what stands around the app, how it is proven, how it reaches Google Play, and the order it is built in.
 
@@ -836,9 +840,9 @@ the programs that measure the Board, the Graph and the calls over 5,000 steps ta
 took; the Board asked for again takes 0.02 ms more on an M-series Mac. The slow phone has to confirm two figures first:
 the Board after a mark, and the Graph as it is first seated.
 
-On 2026-12-29 the library is 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants.
-Of the code SQLite is 0.7 MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so
-much:
+With all three, and with the pages of what was not taken, the library is 7,120,824 bytes. Before them, on 2026-12-29, it
+was 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants. Of the code SQLite is 0.7
+MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so much:
 
 - a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the
   most of what it decides;
@@ -850,6 +854,18 @@ Where the library passes its budget again, there is a reserve, at a price. On 20
 two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
 processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The
 binding is a part of it that is spent.
+
+Three more ways were looked into on 2026-12-29 and left:
+
+- **Pieces of code that stand in many functions, kept once.** The compiler can lift them out
+  (`-enable-machine-outliner=always`), and each such piece costs a call. By how much a piece has to save before it is
+  lifted, 100, 200 or 400 bytes, it takes 430, 360 or 274 KB less. The instructions rise by 1 to 4 %, and the processor's
+  cycles by 3 to 15 %, since each call is one more jump to foresee: which is why cycles decide here, and not
+  instructions. An M-series Mac foresees jumps better than a cheap phone does.
+- **One sort for all types,** over their places in place of the values, takes up to 400 KB less by an estimate. It would
+  stand in the products' rules in place of the standard library's own, and is the next reserve.
+- **A standard library built with the app,** in place of the one that comes with Rust, would take 500 to 800 KB less by
+  an estimate. It needs a Rust that is not released, so it is refused.
 
 SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
 push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
@@ -905,6 +921,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 15 | **Roadmap: the step, kinds, the guide, Details, export.** | Editing text, notes, subtasks, links, requirements; the words of an unsaved step after a kill. | 14 | RM-039 to RM-043, RM-045 to RM-052, RM-058 to RM-062, RM-081 |
 | 16 | **Roadmap: the Graph.** | The layout's vectors bit for bit in Rust; drawing 5,000 steps under a finger. | 14 | RM-020 to RM-024 |
 | 17 | **Roadmap: roadmaps inside roadmaps.** | Openings, outlines, ways back, steps completed elsewhere. A roadmap is attached to a step and detached again. Making one under a step is left out, as on the iPhone (docs/design/ios/roadmap.md): no board has a door to it. A device could make one only once a `Draft` of the kit can call and predict in more than one scope; the client reads such commands already. | 15 | RM-063, RM-064, RM-066, RM-067, RM-070 to RM-074, RM-076 |
+| 17b | **Roadmap: folders.** The list by folder; a folder made, renamed, ungrouped and deleted, its guide, a roadmap filed in one or made in one. | `folders-actions.json`, `folders-undo.json` and the two cases of `roadmaps-actions.json` that name a folder. | 17 | the iPhone's boards of folders, carried over |
 
 **The account.** Needs the whole client.
 
@@ -940,7 +957,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 33 | **The sale.** | A purchase with a test card killed at every step and found again. | 4, 31, 32; **the choice of D-29: whose account sells** | SH-72 to SH-79, SH-81, SH-87 to SH-90 |
 | 34 | **Connected tools**, once the iPhone and the server have them. | — | 19a | SH-60 to SH-69 |
 | 35 | **Google Play's papers and the listing.** The declarations first, the health one before all, since the closed test opens only with them; at the end the pictures from the final build and the texts of our own pages that speak of Android. | Every declaration of §10 filed; the reviewer's account tried by somebody else; the round by ear (§11.3) made before the closed test opens. | 24 for the declarations; all that ships for the rest | — |
-| 36 | **The closed test, then the public version.** Before the first build goes to the store, Gradle's dependency verification is switched on, with SHA-256: until then nothing checks what Maven Central, its mirror or Google send. More than twelve people for fourteen days in a row, what they found mended, Google's questions answered; then a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people; the round by ear made again before the public version. | the declarations of 35 to open it, its rest to go public; the people of D-29 | — |
+| 36 | **The closed test, then the public version.** Before the first build goes to the store, Gradle's dependency verification is switched on, with SHA-256: until then nothing checks what Maven Central, its mirror or Google send. More than twelve people for fourteen days in a row, what they found mended, Google's questions answered; then a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people; the round by ear made again before the public version. | 17b and the declarations of 35 to open it, its rest to go public; the people of D-29 | — |
 
 - **What can begin before the Rust client is done:** steps 1 to 6, step 16's layout, step 26's turn, step 32, the
   products' new reads and Coach's abilities as pure functions over given records, and every screen, drawn from scenes.
@@ -1001,11 +1018,30 @@ and its records, the proposals and the notes. Its calls stand in `device_app` an
 | GY-83, notes | `Gym::notes` (`Notes::has_room`), `Gym::mint_note_id`, `GymAct::{SaveNote, MoveNote, DeleteNote}`, with a delete taken back as every other; `NoteText` takes the one text apart as the iPhone does, `Note::text` gives it back, and `note_length` measures what is typed as a save will | Nothing |
 | GY-89, a report | The question and the answer, both in `CoachMessage` | The call to `POST /v1/feedback` with the larger bound of D-21, which the server lacks; step 19a brings the network |
 
+**A note Coach changed or deleted.** `edit_note` and `delete_note` are written in `device_gym`, by the cases the iPhone
+runs. As on the iPhone, both land at once with the call's own record: no Undo holds a deletion, and neither has a card
+under the answer, so a person hears of them from Coach's words and from the step's name in What Coach read. Notes is
+for everybody, signed in or not (the owner, 2026-12-22), so Coach has `save_note`, `edit_note` and `delete_note` signed
+out too, as on the iPhone: `profile.rs` names the three, which the catalog keeps for an account.
+
 Who runs a turn is open too: `GymTurn` and `device_coach`'s `Turn` do no I/O and own no thread, so step 25's client drives
 them, and `device_app` keeps the one that runs. The room hears of each write as it does of any other. A person's stop, a
 change of seat and a lost connection go to `Turn` as they happen, whichever screen is open. `SweepPictures` is called at a
 quiet moment and lets go of the pictures nothing names. `share_session` and `revoke_share` come with step 23 or 27,
 whichever is later.
+
+### Step 17b: folders of roadmaps
+
+The website and the iPhone file roadmaps in folders. Until this step the phone reads them only so far as an answer or a page
+would be wrong without them: the guide of a roadmap's folder stands before the roadmap's own, for Coach in `get_tree` and among the
+guides above it on its details.
+
+Everything else is this step's, and until then the list shows every roadmap without its folder: the list in
+folders, making, renaming, filing, ungrouping and deleting one, the settling of twins, and a roadmap made in a folder. Its
+cases stand in `folders-actions.json` and `folders-undo.json`, and two more in `roadmaps-actions.json`, which
+`device_roadmap` passes over by name. Its boards are the iPhone's approved ones of folders, carried over to Android's own
+parts, with pictures before the merge. It lands before the closed test (36): a person's folders would otherwise be missing
+on this phone alone.
 
 ### Step 35: what our pages should say of a failure report
 
@@ -1184,7 +1220,6 @@ signing key is **kept** until the name is registered (§10).
 - The rules engine.md and `mobile/gym_coach.md` give for any client on Android: the fork guard's file outside every
   backup, when a sender may run, one account change over all stores.
 - `web/src/shell/settings/format.js`, which names a browser on Android in the list of sessions.
-- `services/gym/tools/copy/old_server/`, a frozen copy of a registry.
 
 ## Appendix B: Sources
 

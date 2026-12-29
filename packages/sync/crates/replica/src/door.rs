@@ -723,7 +723,7 @@ impl OutcomeFrames {
             next.send().iter().map(|outbound| self.canonical(outbound.canonical())).collect();
         let members = ObjectBuilder::new().json("send", Json::Array(send.into()));
         let members = match next.keyed_through() {
-            Some(key) => members.json("keyedThrough", self.add(key.bytes())),
+            Some(key) => members.json("keyedThrough", self.add(key.bytes().to_vec())),
             None => members,
         };
 
@@ -758,7 +758,7 @@ impl OutcomeFrames {
             KeySet::Keys(keys) => {
                 let mut named = Vec::new();
                 for key in keys {
-                    let frame = self.add(key.bytes());
+                    let frame = self.add(key.bytes().to_vec());
                     let key =
                         ObjectBuilder::new().json("key", frame).str("table", key.table().name());
                     named.push(key.object());
@@ -925,7 +925,7 @@ impl OutcomeFrames {
             let write = match write {
                 StoreWrite::Put(record) => {
                     let table = record.body().key().table();
-                    let key = self.add(record.body().key().bytes());
+                    let key = self.add(record.body().key().bytes().to_vec());
                     let body = self.add(record.body().bytes().to_vec());
                     let mut search_keys = Vec::new();
                     for search_key in record.search_keys() {
@@ -1723,19 +1723,20 @@ mod tests {
         // Under a range of search keys a record comes with the search key it was met at, and under no other selection.
         let taken_by_notices =
             br#"{"by":"searchRange","table":"Notice","within":["gesture","g_0001"]}"#;
-        let notice = Key::new(Table::Notice, vec![KeyPart::text("replica")]).bytes();
+        let notice = Key::new(Table::Notice, vec![KeyPart::text("replica")]);
+        let notice = notice.bytes();
         let first_gesture = SearchKey::gesture(&GestureId::new("g_0001"));
         let second_gesture = SearchKey::gesture(&GestureId::new("g_0002"));
         let one_met = r#"[{"found":[{"body":3,"key":2,"searchKey":4}],"selection":1}]"#;
         let met_at = |search_key: &[u8]| {
-            let named = [taken_by_notices, &notice[..], b"{}", search_key];
+            let named = [taken_by_notices, notice, b"{}", search_key];
             seed(one_met, &named)
         };
         assert_eq!(met_at(&first_gesture.bytes(Table::Notice)), seed("[]", &[]));
         assert_eq!(
             seed(
                 r#"[{"found":[{"body":3,"key":2}],"selection":1}]"#,
-                &[taken_by_notices, &notice, b"{}"]
+                &[taken_by_notices, notice, b"{}"]
             ),
             r#"{"fault":"shape","frame":0,"outcome":"unreadable","place":"slice.found.searchKey"}"#
         );
