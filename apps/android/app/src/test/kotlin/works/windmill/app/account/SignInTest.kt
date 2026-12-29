@@ -104,6 +104,7 @@ class SignInTest {
     }
 
     private inner class App(scope: CoroutineScope) {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val server = Server()
         val told = mutableListOf<AppEvent>()
         val phone = phoneDevice(folder.root) { }
@@ -119,20 +120,19 @@ class SignInTest {
 
     private fun played(first: Page, uses: ComposeUiTest.(App, Pages) -> Unit) = runEmptyComposeUiTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val app = App(scope)
         val pages = Pages(first)
         scope.launch { app.account.resume() }
-        activity.get().setContent {
+        app.activity.get().setContent {
             val keep = { app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep) }
-            val journal = @Composable { menu: @Composable () -> Unit -> KeptJournal(app.journal, activity.get().window, keep, menu = menu) }
+            val journal = @Composable { menu: @Composable () -> Unit -> KeptJournal(app.journal, app.activity.get().window, keep, menu = menu) }
             Windmill(pages, remembersNothing(), journal, { GymRoom(it) }, { RoadmapRoom(it) }, signIn = app.signIn)
         }
         waitUntilSo { app.account.progress != null }
 
         uses(app, pages)
         scope.cancel()
-        activity.close()
+        app.activity.close()
     }
 
     private fun ComposeUiTest.tap(words: String) {
@@ -317,6 +317,30 @@ class SignInTest {
 
             signIn(app, pages)
             assertEquals("Big task", app.words())
+        }
+
+    @Test
+    fun `a question that leaves the screen without an answer leaves its person signed in, and stands again only by a new tap`() =
+        played(Page.InRoom(Room.Journal)) { app, pages ->
+            signIn(app, pages)
+            app.writes("Big task")
+            runOnIdle { pages.open(Page.Account) }
+            tap("Sign out")
+            val asked = hasText("hasn’t been confirmed", substring = true)
+            waitUntilSo { onAllNodes(asked).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(true, app.account.progress is AccountProgress.AsksToLeave)
+
+            app.activity.pause().stop()
+            waitUntilSo { app.account.progress == AccountProgress.Rests }
+            app.activity.restart().start().resume()
+            waitForIdle()
+            assertEquals(0, onAllNodes(asked).fetchSemanticsNodes().size)
+            assertEquals(AccountProgress.Rests, app.account.progress)
+            assertEquals(true, app.account.whose is Whose.Persons)
+            assertEquals(Page.Account, pages.all.last())
+
+            tap("Sign out")
+            waitUntilSo { onAllNodes(asked).fetchSemanticsNodes().isNotEmpty() }
         }
 
     @Test
