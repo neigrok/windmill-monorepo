@@ -536,6 +536,8 @@ class SignInTest {
             tap("Sign in")
             walk(app)
             waitUntilSo { stand() == listOf("Already on Windmill?") }
+            // As on You, where the doors stand on the page and no offer lies under the question.
+            runOnIdle { app.signIn.lowerOffer() }
             runOnIdle { app.update.refuseSignIn() }
             waitUntilSo { app.update.isAsked }
             waitForIdle()
