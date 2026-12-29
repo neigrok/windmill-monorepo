@@ -24,12 +24,16 @@
     <string name="cancel_deletion">Batal</string>
     <string name="cannot_undo">%1$s, %2$s. Ini tidak bisa diurungkan.</string>
     <string name="cannot_undo_this">Ini tidak bisa diurungkan.</string>
+    <string name="change_already_exists">Perubahan ini sudah ada.</string>
+    <string name="change_not_accepted">Gym tidak bisa menerima perubahan ini. Coba lagi.</string>
     <string name="changed_elsewhere">Ini berubah di tempat lain. Tinjau versi terbaru.</string>
     <string name="chart_window">Rentang</string>
     <string name="check_current_set">Latihan berubah. Periksa set saat ini.</string>
     <string name="check_load_and_reps">Periksa beban dan rep sebelum mencatat.</string>
+    <string name="check_start_and_finish">Periksa waktu mulai dan selesai latihan.</string>
     <string name="check_target">Periksa target ini.</string>
     <string name="choose_first_movement">Pilih gerakan pertamamu</string>
+    <string name="choose_today_or_earlier">Pilih hari ini atau hari sebelumnya.</string>
     <string name="closed_after_four_hours">Ditutup setelah empat jam tanpa set</string>
     <string name="coach">Coach</string>
     <string name="coach_is_thinking">Coach sedang berpikir</string>
@@ -152,6 +156,7 @@
     <string name="last_twelve_weeks">12 minggu</string>
     <string name="later_weigh_in">Catatan berat berikutnya</string>
     <string name="later_workout">Latihan berikutnya</string>
+    <string name="line_not_closed">Gym tidak bisa menutup pesan ini. Coba lagi.</string>
     <string name="load">Beban</string>
     <string name="load_not_under_zero">Beban, 0 atau lebih.</string>
     <string name="load_too_big">Beban, %1$s atau kurang.</string>
@@ -178,8 +183,10 @@
     <string name="move_down">Pindah ke bawah</string>
     <string name="move_up">Pindah ke atas</string>
     <string name="moved_in_plan">Dipindahkan</string>
+    <string name="movement_already_logged">Gerakan itu sudah punya set yang tercatat.</string>
     <string name="movement_logged_stays">Gerakan dengan set yang tercatat tetap ada di latihan ini.</string>
     <string name="movement_name">Nama</string>
+    <string name="movement_no_longer_available">Gerakan ini sudah tidak tersedia.</string>
     <string name="movement_options">Opsi gerakan</string>
     <string name="movement_unavailable">Gerakan tidak tersedia</string>
     <string name="movements">Gerakan</string>
@@ -197,6 +204,7 @@
     <string name="no_estimate_in_window">Tidak ada perkiraan yang memenuhi syarat dalam rentang ini.</string>
     <string name="no_finished_workouts_yet">Belum ada latihan yang selesai</string>
     <string name="no_load_yet">belum ada beban</string>
+    <string name="no_longer_available">Ini sudah tidak tersedia.</string>
     <string name="no_movement_by_that_name">Tidak ada gerakan dengan nama itu.</string>
     <string name="no_routines_yet">Belum ada rutinitas</string>
     <string name="no_sets_in_workout">Tidak ada set di latihan ini.</string>
@@ -237,7 +245,9 @@
     <string name="pick_movement_in_app">Pilih gerakan di aplikasi.</string>
     <string name="plan_of">rencana %1$s</string>
     <string name="planned_as">Rencana %1$s</string>
+    <string name="proposal_already_answered">Usulan ini sudah dijawab.</string>
     <string name="proposal_applied">Diterapkan</string>
+    <string name="proposal_out_of_date">Saran ini sudah usang. Tidak ada yang diterapkan.</string>
     <string name="proposal_rejected">Ditolak</string>
     <string name="proposed_routine_change">Menulis usulan untuk salah satu rutinitasmu</string>
     <string name="proposed_routine_removal">Menulis usulan untuk menghapus rutinitas</string>
@@ -276,6 +286,7 @@
     <string name="rest_changed">Istirahat %1$s → %2$s</string>
     <string name="rest_of">istirahat %1$s</string>
     <string name="rest_target">Target istirahat %1$s</string>
+    <string name="room_for">Hanya muat %1$s. Hapus satu sebelum menambah yang lain.</string>
     <string name="routine">Rutinitas</string>
     <string name="routine_changed_since">%1$s berubah sejak kamu mulai.</string>
     <string name="routine_created">Rutinitas dibuat</string>
@@ -299,6 +310,10 @@
     <string name="set_gone">Set itu sudah tidak ada di sini.</string>
     <plurals name="set_logged">
         <item quantity="other">Set %1$s, tercatat, %2$s kilogram, %3$s rep</item>
+    </plurals>
+    <string name="set_not_sent">%1$s tidak terkirim. %2$s</string>
+    <plurals name="set_not_sent_no_room">
+        <item quantity="other">%1$s tidak terkirim. Hanya muat %2$s set — hapus satu.</item>
     </plurals>
     <string name="set_number">Set %1$s</string>
     <string name="set_of_all">Set %1$s dari %2$s</string>
@@ -332,6 +347,7 @@
     <string name="two">Dua</string>
     <string name="two_reps_short">kurang dua</string>
     <string name="under_plan">%1$s di bawah rencana</string>
+    <string name="unknown_movement">Gerakan</string>
     <string name="use_date">Pakai tanggal</string>
     <string name="used_in_order">Yang dipakai Coach, berurutan</string>
     <string name="used_to_be">dulu “%1$s”</string>
@@ -351,6 +367,7 @@
     <string name="what_coach_read">Yang dibaca Coach</string>
     <string name="what_is_wrong">Apa yang salah? (opsional)</string>
     <string name="workout">Latihan</string>
+    <string name="workout_already_finished">Latihan ini sudah selesai.</string>
     <string name="workout_changed_elsewhere">Latihan ini berubah di tempat lain. Tinjau versi terbaru.</string>
     <string name="workout_more">Lainnya</string>
     <string name="workout_no_longer_here">Latihan ini sudah tidak ada di sini</string>
@@ -360,6 +377,7 @@
     <string name="workout_not_read">Latihanmu tidak bisa dibaca.</string>
     <string name="workout_only_on_device">Hanya di perangkat ini</string>
     <string name="workout_only_on_phone">Hanya di ponsel ini</string>
+    <string name="workout_overlaps">Latihan ini bertabrakan dengan latihan lain.</string>
     <string name="workout_time">Waktu latihan</string>
     <string name="workout_unavailable">Latihan tidak tersedia</string>
     <string name="yesterday_in_a_row">kemarin</string>

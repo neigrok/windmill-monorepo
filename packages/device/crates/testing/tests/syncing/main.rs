@@ -7,6 +7,7 @@ mod pages;
 mod pulling;
 mod pushing;
 mod refusals;
+mod refused_gym;
 mod refused_pages;
 mod renaming;
 mod reopened;

@@ -41,6 +41,7 @@ import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.Routine
 import works.windmill.gym.routines.SetTarget
 import works.windmill.gym.routines.Training
+import works.windmill.gym.workout.Lift
 import works.windmill.gym.workout.WorkoutPicturesTest
 import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
@@ -82,6 +83,8 @@ class PicturesTest {
         "dumbbell-press" to LastSet(17.5, 10, LastTrained.DaysAgo(0)),
     )
 
+    private val lostSet = RefusedChange("2", WhyRefused.WorkoutFinished, RefusedSet("Back Squat", Lift(102.5, 5)))
+
     private val night = Phone(412, 839, night = true)
     private val day = Phone(412, 839)
     private val german = Phone(360, 724, language = "de")
@@ -99,6 +102,10 @@ class PicturesTest {
         list("text-200", largeText),
         list("wide", wide),
         Picture("list", "none", day) { Room(emptyList()) },
+        refused("night", night),
+        refused("bengali", bengali),
+        refused("day", day, lostSet),
+        refused("german-text-200", Phone(360, 724, language = "de", textScale = 2f), lostSet),
         list("menu", day, sameEverywhere = false) { act(hasText("Arms"), SemanticsActions.OnLongClick) },
         list("question", night, sameEverywhere = false) { askToDelete() },
         list("question-german", german, sameEverywhere = false) { askToDelete() },
@@ -152,6 +159,9 @@ class PicturesTest {
 
     private fun list(name: String, phone: Phone, sameEverywhere: Boolean = true, lead: ComposeUiTest.() -> Unit = {}) =
         Picture("list", name, phone, sameEverywhere = sameEverywhere, lead = lead) { Room(routines) }
+
+    private fun refused(name: String, phone: Phone, change: RefusedChange = RefusedChange("1", WhyRefused.WorkoutChanged)) =
+        Picture("refused", name, phone, sameEverywhere = false) { Room(routines, change) }
 
     private fun routine(name: String, phone: Phone) =
         Picture("routine", name, phone, lead = { openLegs() }) { Room(routines) }
@@ -223,20 +233,23 @@ class PicturesTest {
     }
 
     @Composable
-    private fun Room(routines: List<Routine>) {
+    private fun Room(routines: List<Routine>, refused: RefusedChange? = null) {
         val scope = rememberCoroutineScope()
-        val store = remember { 
+        val store = remember {
             ProgramFake(routines, listOf("back-squat", "chin-up"), lastTrained = lastTrained, trainings = mapOf("legs" to trainings), lastSets = lastSets)
         }
         val work = remember { ProgramWork(store, scope) }
 
         WindmillTheme(Palette.Gym) {
-            GymRoom(menu = { IconButton(Design.drawable.exercise, "Gym", {}) }, Gym(store.program, work))
+            GymRoom(menu = { IconButton(Design.drawable.exercise, "Gym", {}) }, Gym(store.program, work, refused = refused))
         }
     }
 
     @Test
     fun `the routines`() = pictures.assertUnchanged("list")
+
+    @Test
+    fun `what the account did not take`() = pictures.assertUnchanged("refused")
 
     @Test
     fun `a routine`() = pictures.assertUnchanged("routine")
@@ -252,5 +265,5 @@ class PicturesTest {
 
     @Test
     fun `every picture of the gym is taken and none is left over`() =
-        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + CoachPicturesTest().all).assertComplete(heaviest = 6_000_000)
+        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + CoachPicturesTest().all).assertComplete(heaviest = 6_200_000)
 }

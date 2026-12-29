@@ -24,12 +24,16 @@
     <string name="cancel_deletion">Cancel</string>
     <string name="cannot_undo">%1$s, %2$s. You can’t undo this.</string>
     <string name="cannot_undo_this">You can’t undo this.</string>
+    <string name="change_already_exists">This change already exists.</string>
+    <string name="change_not_accepted">Gym could not accept this change. Try again.</string>
     <string name="changed_elsewhere">This changed elsewhere. Review the latest version.</string>
     <string name="chart_window">Window</string>
     <string name="check_current_set">The workout changed. Check the current set.</string>
     <string name="check_load_and_reps">Check the weight and reps before logging.</string>
+    <string name="check_start_and_finish">Check the workout\'s start and finish times.</string>
     <string name="check_target">Check this target.</string>
     <string name="choose_first_movement">Choose your first movement</string>
+    <string name="choose_today_or_earlier">Choose today or an earlier day.</string>
     <string name="closed_after_four_hours">Closed after four hours without a set</string>
     <string name="coach">Coach</string>
     <string name="coach_is_thinking">Coach is thinking</string>
@@ -163,6 +167,7 @@
     <string name="last_twelve_weeks">12 weeks</string>
     <string name="later_weigh_in">Later weigh-in</string>
     <string name="later_workout">Later workout</string>
+    <string name="line_not_closed">Gym could not dismiss this message. Try again.</string>
     <string name="load">Load</string>
     <string name="load_not_under_zero">Load, 0 or more.</string>
     <string name="load_too_big">Load, %1$s or less.</string>
@@ -192,8 +197,10 @@
     <string name="move_down">Move down</string>
     <string name="move_up">Move up</string>
     <string name="moved_in_plan">Moved</string>
+    <string name="movement_already_logged">That movement already has a logged set.</string>
     <string name="movement_logged_stays">A movement with a logged set stays in this workout.</string>
     <string name="movement_name">Name</string>
+    <string name="movement_no_longer_available">This movement is no longer available.</string>
     <string name="movement_options">Movement options</string>
     <string name="movement_unavailable">Movement unavailable</string>
     <string name="movements">Movements</string>
@@ -211,6 +218,7 @@
     <string name="no_estimate_in_window">No eligible estimate in this window.</string>
     <string name="no_finished_workouts_yet">No finished workouts yet</string>
     <string name="no_load_yet">no load yet</string>
+    <string name="no_longer_available">This is no longer available.</string>
     <string name="no_movement_by_that_name">No movement by that name.</string>
     <string name="no_routines_yet">No routines yet</string>
     <string name="no_sets_in_workout">No sets in this workout.</string>
@@ -251,7 +259,9 @@
     <string name="pick_movement_in_app">Pick a movement in the app.</string>
     <string name="plan_of">plan %1$s</string>
     <string name="planned_as">Planned %1$s</string>
+    <string name="proposal_already_answered">This proposal has already been answered.</string>
     <string name="proposal_applied">Applied</string>
+    <string name="proposal_out_of_date">This suggestion is out of date. Nothing was applied.</string>
     <string name="proposal_rejected">Rejected</string>
     <string name="proposed_routine_change">Wrote a proposal for one of your routines</string>
     <string name="proposed_routine_removal">Wrote a proposal to remove a routine</string>
@@ -292,6 +302,7 @@
     <string name="rest_changed">Rest %1$s → %2$s</string>
     <string name="rest_of">rest %1$s</string>
     <string name="rest_target">Rest target %1$s</string>
+    <string name="room_for">There is room for %1$s. Remove one before adding another.</string>
     <string name="routine">Routine</string>
     <string name="routine_changed_since">%1$s changed since you started.</string>
     <string name="routine_created">Routine created</string>
@@ -316,6 +327,11 @@
     <plurals name="set_logged">
         <item quantity="one">Set %1$s, logged, %2$s kilograms, %3$s rep</item>
         <item quantity="other">Set %1$s, logged, %2$s kilograms, %3$s reps</item>
+    </plurals>
+    <string name="set_not_sent">%1$s not sent. %2$s</string>
+    <plurals name="set_not_sent_no_room">
+        <item quantity="one">%1$s not sent. Room for %2$s set — remove one.</item>
+        <item quantity="other">%1$s not sent. Room for %2$s sets — remove one.</item>
     </plurals>
     <string name="set_number">Set %1$s</string>
     <string name="set_of_all">Set %1$s of %2$s</string>
@@ -351,6 +367,7 @@
     <string name="two">Two</string>
     <string name="two_reps_short">two short</string>
     <string name="under_plan">%1$s under plan</string>
+    <string name="unknown_movement">Movement</string>
     <string name="use_date">Use date</string>
     <string name="used_in_order">What Coach used, in order</string>
     <string name="used_to_be">was “%1$s”</string>
@@ -370,6 +387,7 @@
     <string name="what_coach_read">What Coach read</string>
     <string name="what_is_wrong">What’s wrong? (optional)</string>
     <string name="workout">Workout</string>
+    <string name="workout_already_finished">This workout has already finished.</string>
     <string name="workout_changed_elsewhere">This workout changed elsewhere. Review the latest version.</string>
     <string name="workout_more">More</string>
     <string name="workout_no_longer_here">This workout is no longer here</string>
@@ -379,6 +397,7 @@
     <string name="workout_not_read">Your workout could not be read.</string>
     <string name="workout_only_on_device">Only on this device</string>
     <string name="workout_only_on_phone">Only on this phone</string>
+    <string name="workout_overlaps">This workout overlaps another workout.</string>
     <string name="workout_time">Workout time</string>
     <string name="workout_unavailable">Workout unavailable</string>
     <string name="yesterday_in_a_row">yesterday</string>

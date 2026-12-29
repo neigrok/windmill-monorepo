@@ -24,12 +24,16 @@
     <string name="cancel_deletion">Abbrechen</string>
     <string name="cannot_undo">%1$s, %2$s – das lässt sich nicht rückgängig machen.</string>
     <string name="cannot_undo_this">Das lässt sich nicht rückgängig machen.</string>
+    <string name="change_already_exists">Diese Änderung gibt es bereits.</string>
+    <string name="change_not_accepted">Das Protokoll konnte diese Änderung nicht annehmen. Versuch es noch einmal.</string>
     <string name="changed_elsewhere">Das wurde anderswo geändert. Prüfe die neueste Version.</string>
     <string name="chart_window">Zeitraum</string>
     <string name="check_current_set">Das Training hat sich geändert. Prüfe den aktuellen Satz.</string>
     <string name="check_load_and_reps">Prüfe Gewicht und Wiederholungen vor dem Eintragen.</string>
+    <string name="check_start_and_finish">Prüfe Start- und Endzeit des Trainings.</string>
     <string name="check_target">Prüfe diese Vorgabe.</string>
     <string name="choose_first_movement">Wähle deine erste Übung</string>
+    <string name="choose_today_or_earlier">Wähle heute oder einen früheren Tag.</string>
     <string name="closed_after_four_hours">Nach vier Stunden ohne Satz beendet</string>
     <string name="coach">Coach</string>
     <string name="coach_is_thinking">Coach denkt nach</string>
@@ -163,6 +167,7 @@
     <string name="last_twelve_weeks">12 Wochen</string>
     <string name="later_weigh_in">Späterer Gewichtseintrag</string>
     <string name="later_workout">Späteres Training</string>
+    <string name="line_not_closed">Diese Meldung ließ sich nicht ausblenden. Versuch es noch einmal.</string>
     <string name="load">Gewicht</string>
     <string name="load_not_under_zero">Gewicht: 0 oder mehr.</string>
     <string name="load_too_big">Gewicht: höchstens %1$s.</string>
@@ -192,8 +197,10 @@
     <string name="move_down">Nach unten</string>
     <string name="move_up">Nach oben</string>
     <string name="moved_in_plan">Verschoben</string>
+    <string name="movement_already_logged">Diese Übung hat bereits einen eingetragenen Satz.</string>
     <string name="movement_logged_stays">Eine Übung mit eingetragenem Satz bleibt in diesem Training.</string>
     <string name="movement_name">Name</string>
+    <string name="movement_no_longer_available">Diese Übung ist nicht mehr verfügbar.</string>
     <string name="movement_options">Übungsoptionen</string>
     <string name="movement_unavailable">Übung nicht verfügbar</string>
     <string name="movements">Übungen</string>
@@ -211,6 +218,7 @@
     <string name="no_estimate_in_window">Keine gültige Schätzung in diesem Zeitraum.</string>
     <string name="no_finished_workouts_yet">Noch keine beendeten Trainings</string>
     <string name="no_load_yet">noch kein Gewicht</string>
+    <string name="no_longer_available">Das ist nicht mehr verfügbar.</string>
     <string name="no_movement_by_that_name">Keine Übung mit diesem Namen.</string>
     <string name="no_routines_yet">Noch keine Routinen</string>
     <string name="no_sets_in_workout">Keine Sätze in diesem Training.</string>
@@ -251,7 +259,9 @@
     <string name="pick_movement_in_app">Wähle eine Übung in der App.</string>
     <string name="plan_of">Plan %1$s</string>
     <string name="planned_as">Geplant %1$s</string>
+    <string name="proposal_already_answered">Dieser Vorschlag wurde bereits beantwortet.</string>
     <string name="proposal_applied">Übernommen</string>
+    <string name="proposal_out_of_date">Dieser Vorschlag ist veraltet. Nichts wurde übernommen.</string>
     <string name="proposal_rejected">Abgelehnt</string>
     <string name="proposed_routine_change">Vorschlag für eine deiner Routinen geschrieben</string>
     <string name="proposed_routine_removal">Vorschlag geschrieben, eine Routine zu entfernen</string>
@@ -292,6 +302,7 @@
     <string name="rest_changed">Pause %1$s → %2$s</string>
     <string name="rest_of">Pause %1$s</string>
     <string name="rest_target">Pausenvorgabe %1$s</string>
+    <string name="room_for">Es ist Platz für %1$s. Entferne zuerst etwas, bevor du mehr hinzufügst.</string>
     <string name="routine">Routine</string>
     <string name="routine_changed_since">%1$s wurde geändert, seit du angefangen hast.</string>
     <string name="routine_created">Routine erstellt</string>
@@ -316,6 +327,11 @@
     <plurals name="set_logged">
         <item quantity="one">Satz %1$s, eingetragen, %2$s Kilogramm, %3$s Wiederholung</item>
         <item quantity="other">Satz %1$s, eingetragen, %2$s Kilogramm, %3$s Wiederholungen</item>
+    </plurals>
+    <string name="set_not_sent">%1$s nicht gesendet. %2$s</string>
+    <plurals name="set_not_sent_no_room">
+        <item quantity="one">%1$s nicht gesendet. Platz für %2$s Satz — entferne einen.</item>
+        <item quantity="other">%1$s nicht gesendet. Platz für %2$s Sätze — entferne einen.</item>
     </plurals>
     <string name="set_number">Satz %1$s</string>
     <string name="set_of_all">Satz %1$s von %2$s</string>
@@ -351,6 +367,7 @@
     <string name="two">Zwei</string>
     <string name="two_reps_short">zwei zu wenig</string>
     <string name="under_plan">%1$s unter Plan</string>
+    <string name="unknown_movement">Übung</string>
     <string name="use_date">Datum übernehmen</string>
     <string name="used_in_order">Was Coach verwendet hat, der Reihe nach</string>
     <string name="used_to_be">früher „%1$s“</string>
@@ -370,6 +387,7 @@
     <string name="what_coach_read">Was Coach gelesen hat</string>
     <string name="what_is_wrong">Was stimmt nicht? (optional)</string>
     <string name="workout">Training</string>
+    <string name="workout_already_finished">Dieses Training ist bereits beendet.</string>
     <string name="workout_changed_elsewhere">Dieses Training wurde anderswo geändert. Prüfe die neueste Version.</string>
     <string name="workout_more">Mehr</string>
     <string name="workout_no_longer_here">Dieses Training ist nicht mehr da</string>
@@ -379,6 +397,7 @@
     <string name="workout_not_read">Dein Training ließ sich nicht lesen.</string>
     <string name="workout_only_on_device">Nur auf diesem Gerät</string>
     <string name="workout_only_on_phone">Nur auf diesem Smartphone</string>
+    <string name="workout_overlaps">Dieses Training überschneidet sich mit einem anderen.</string>
     <string name="workout_time">Trainingszeit</string>
     <string name="workout_unavailable">Training nicht verfügbar</string>
     <string name="yesterday_in_a_row">gestern</string>
