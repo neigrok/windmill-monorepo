@@ -41,7 +41,7 @@ class LogKeeperTest {
     private inner class Opened(scope: CoroutineScope) {
         private val device = phoneDevice(phone.root)
         val store = UnsteadyGym(StoredGym(device))
-        val keeper = GymKeeper(store, LibraryRules, LibraryWorkoutRules(device), ::libraryWeights, NothingOutside, scope)
+        val keeper = GymKeeper(store, StoredCoach(device), LibraryRules, LibraryWorkoutRules(device), ::libraryWeights, NothingOutside, scope)
 
         val gym get() = checkNotNull(keeper.gym)
         val log: LogStore get() = checkNotNull(gym.logs).work.store

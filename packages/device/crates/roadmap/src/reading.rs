@@ -3,7 +3,9 @@ use std::slice;
 use std::sync::Arc;
 
 use device_kit::acts::Held;
+use device_kit::refusals::Refusals;
 use device_kit::syncing::awaits::Awaits;
+use product_roadmap::PRODUCT;
 use product_roadmap::account::{Account, OpeningKind};
 use product_roadmap::ids::{AccountId, KindId, StepId, TreeId};
 use product_roadmap::reads::neighbourhood::{Neighbourhood, Reach, Records, Wave};
@@ -40,10 +42,31 @@ use crate::made_note::MadeNote;
 use crate::open::Asked;
 use crate::openable::OpenableRoadmaps;
 use crate::roadmap_names::RoadmapNames;
+use crate::set_aside::changes::SetAside;
+use crate::set_aside::known_names::KnownNames;
+use crate::set_aside::lost_drafts::LostDraft;
 use crate::step::draft::StepDrafts;
 use crate::step::workspace::Workspaces;
 
-// The person's own list of roadmaps, as the store holds it now.
+// The person's own list of roadmaps as the store holds it now, and what no roadmap holds.
+pub struct ReadRoadmaps {
+    list: RoadmapList,
+    names: KnownNames,
+    refusals: Refusals,
+    lost: Vec<LostDraft>,
+}
+
+impl ReadRoadmaps {
+    pub fn names(&self) -> &KnownNames {
+        &self.names
+    }
+
+    // The list with what was set aside, named by all that the phone remembers.
+    pub fn into_list(self, names: &KnownNames) -> RoadmapList {
+        self.list.with_set_aside(SetAside::new(&self.refusals, &self.lost, names))
+    }
+}
+
 #[derive(Clone)]
 pub struct ReadList {
     awaits: Awaits,
@@ -56,14 +79,21 @@ impl ReadList {
 }
 
 impl ReadingFunction for ReadList {
-    type Answer = Result<Held<RoadmapList>, Unreadable>;
+    type Answer = Result<Held<ReadRoadmaps>, Unreadable>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let list = RoadmapReading::new(store).and_then(|mut reading| {
             let (account, own) = reading.whole()?;
             let outstanding = reading.outstanding(self.awaits)?;
             let list = RoadmapList::new(&account, &own).with_awaits(outstanding.unlisted());
-            Ok(Held::new(reading.binding, list))
+
+            let read = ReadRoadmaps {
+                list,
+                names: KnownNames::new(reading.binding.clone(), &account),
+                refusals: Refusals::read(reading.store, PRODUCT)?,
+                lost: reading.lost_drafts(&account, &own)?,
+            };
+            Ok(Held::new(reading.binding, read))
         });
         ReadingError::answered(list)
     }
@@ -473,6 +503,26 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
 
         let drafts = rows.first().map(|row| StepDrafts::new(row.value()));
         Ok(drafts.unwrap_or_default())
+    }
+
+    // What was typed on the pages of steps that are gone.
+    fn lost_drafts(
+        &mut self,
+        account: &Account,
+        own: &BTreeMap<TreeId, RoadmapDates>,
+    ) -> Result<Vec<LostDraft>, ReadingError> {
+        let rows = self.rows(DeviceRowsPart::Kind(StepDrafts::KIND.into()))?;
+        if rows.is_empty() || !self.is_whole(RoadmapScope::Account)? {
+            return Ok(Vec::new());
+        }
+
+        let unsaved = rows.iter().filter_map(|row| {
+            let tree = StepDrafts::tree(row.row_key())?;
+            Some((tree, StepDrafts::new(row.value())))
+        });
+        let unsaved: Vec<(TreeId, StepDrafts)> = unsaved.collect();
+        let listed = own.keys().copied().collect();
+        Ok(LostDraft::all(account, &listed, &unsaved))
     }
 
     // Whether words nobody saved go with these roadmaps and those under them.

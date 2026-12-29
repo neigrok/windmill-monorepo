@@ -1,10 +1,12 @@
 package works.windmill.pictures
 
 import android.content.ComponentName
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.testTag
@@ -23,6 +25,7 @@ import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
+import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.robolectric.RuntimeEnvironment
@@ -46,6 +49,7 @@ class Phone(
 
 // One picture in the repository. It shows the whole screen, or a part that is as high as it needs to be, once what leads
 // there is done. Every machine draws it alike, unless it is marked: then any of its pixels may be a step off, and none two.
+// A picture of something that is loaded beside the drawing, like a photo, names it, and is not taken before it is there.
 @OptIn(ExperimentalTestApi::class)
 class Picture(
     val folder: String,
@@ -53,6 +57,7 @@ class Picture(
     val phone: Phone,
     val wholeScreen: Boolean = true,
     val sameEverywhere: Boolean = true,
+    val loaded: SemanticsMatcher? = null,
     val lead: ComposeUiTest.() -> Unit = {},
     val content: @Composable () -> Unit,
 ) {
@@ -63,6 +68,23 @@ class Picture(
 @OptIn(ExperimentalTestApi::class)
 fun ComposeUiTest.press(what: SemanticsMatcher) {
     onNode(what and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+}
+
+// Waits for what another thread brings, which neither the clock of a test nor an idle screen knows of. Every such wait
+// goes through here. The main thread goes on meanwhile, with the phone's own clock, and what has changed is brought to
+// the screens: Compose does that by itself only until the first test of a process has ended.
+@OptIn(ExperimentalTestApi::class)
+fun ComposeUiTest.waitUntilSo(what: String? = null, isSo: () -> Boolean) = waitUntil(what, timeoutMillis = 30_000) {
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
+    Snapshot.sendApplyNotifications()
+    isSo()
+}
+
+// Until something is on the screen, like a photo or a copied text.
+@OptIn(ExperimentalTestApi::class)
+fun ComposeUiTest.waitFor(what: SemanticsMatcher) {
+    waitUntilSo("${what.description} is on the screen") { onAllNodes(what).fetchSemanticsNodes().isNotEmpty() }
+    waitForIdle()
 }
 
 // Holds what a module draws to its pictures, to the last step of a colour, except for those that are marked. A picture
@@ -114,6 +136,7 @@ class Pictures(private val all: List<Picture>) {
             mainClock.autoAdvance = true
             picture.lead(this)
             waitForIdle()
+            picture.loaded?.let { waitFor(it) }
 
             // Some pages stay blank until their window is asked to draw once more.
             runOnUiThread { activity!!.window.decorView.invalidate() }

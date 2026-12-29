@@ -1,8 +1,12 @@
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::{env, fs, process};
 
+use device_journal::acts::PageAct;
+use device_journal::edit::PageEdit;
+use device_journal::room::ReadRoom;
 use device_kit::errors::StoreError;
 use device_kit::own_rows::NoOwnRows;
 use device_kit::store::{DataPlace, ProductStore};
@@ -10,6 +14,7 @@ use device_kit::syncing::orders::Question;
 use device_testing::line::Line;
 use device_testing::phone::Phone;
 use device_testing::service::Service;
+use product_journal::day::Day;
 use sync_core::id::{AccountId, ScopeRef};
 use sync_core::json::Json;
 use sync_replica::gestures::gesture::Gesture;
@@ -71,14 +76,28 @@ impl Drop for Folder {
 
 #[derive(Clone)]
 pub struct WritePage {
-    pub day: String,
-    pub is_held: bool,
+    day: String,
+    is_held: bool,
+    rounds: Rc<Cell<u32>>,
 }
 
-impl WritingFunction for WritePage {
-    type Answer = ();
+impl WritePage {
+    pub fn new(day: &str, is_held: bool) -> WritePage {
+        WritePage {
+            day: day.to_owned(),
+            is_held,
+            rounds: Rc::default(),
+        }
+    }
+}
 
-    fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+// It answers with the round it ran in, since a call that is made again runs it again.
+impl WritingFunction for WritePage {
+    type Answer = u32;
+
+    fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<u32>, TurnError> {
+        self.rounds.set(self.rounds.get() + 1);
+
         let day = self.day;
         let page =
             format!(r#"[{{"op":"write","t":"page","id":"{day}","x":{{"body":"Big task"}}}}]"#);
@@ -89,7 +108,7 @@ impl WritingFunction for WritePage {
         let registry = desk.store().registry();
         let opts = self.is_held.then_some(&held);
         let gesture = Gesture::decode(registry, Some(&scope), Some(&page), opts)?;
-        Ok(Drafted::new((), Some(gesture)))
+        Ok(Drafted::new(self.rounds.get(), Some(gesture)))
     }
 }
 
@@ -140,7 +159,8 @@ pub trait Person {
     // A page the store takes no step for yet.
     fn saves_page(&self, day: &str);
 
-    fn tries_page(&self, day: &str) -> Result<(), StoreError>;
+    // The round in which it was written, where it was.
+    fn tries_page(&self, day: &str) -> Result<u32, StoreError>;
 
     // A page that waits a few seconds before it goes, as an act that offers an Undo does.
     fn writes_held_page(&mut self, day: &str);
@@ -157,6 +177,12 @@ pub trait Person {
 
     // The scopes each pull asked for, those with a cursor by a plus.
     fn pulls(&mut self) -> Vec<String>;
+
+    // A day as the journal's own room shows it.
+    fn shown_words(&self, day: Day) -> String;
+
+    // Other words, typed over all that is shown.
+    fn saves_words(&mut self, day: Day, words: &str);
 }
 
 impl Person for Phone {
@@ -182,33 +208,35 @@ impl Person for Phone {
         self.tries_page(day).unwrap();
     }
 
-    fn tries_page(&self, day: &str) -> Result<(), StoreError> {
+    fn tries_page(&self, day: &str) -> Result<u32, StoreError> {
         let (whose, _) = self.store().read(WhoseItIs).unwrap().into_parts();
         let plan = WritePlan::new(whose, self.moment());
         let is_held = false;
-        self.store().write(
-            plan,
-            WritePage {
-                day: day.to_owned(),
-                is_held,
-            },
-        )?;
-        Ok(())
+        let written = self.store().write(plan, WritePage::new(day, is_held))?;
+        Ok(*written.answer())
     }
 
     fn writes_held_page(&mut self, day: &str) {
         let (whose, _) = self.store().read(WhoseItIs).unwrap().into_parts();
         let plan = WritePlan::new(whose, self.moment());
         let is_held = true;
-        self.store()
-            .write(
-                plan,
-                WritePage {
-                    day: day.to_owned(),
-                    is_held,
-                },
-            )
-            .unwrap();
+        self.store().write(plan, WritePage::new(day, is_held)).unwrap();
+        self.step();
+    }
+
+    fn shown_words(&self, day: Day) -> String {
+        let room = self.store().read(ReadRoom).unwrap().into_parts().0.unwrap();
+        room.shown().page(day).document().body().to_owned()
+    }
+
+    fn saves_words(&mut self, day: Day, words: &str) {
+        let room = self.store().read(ReadRoom).unwrap().into_parts().0.unwrap();
+        let shown = room.shown().page(day);
+        let edit = PageEdit::new(shown.with_body(words.to_owned()).unwrap(), shown);
+
+        let plan = WritePlan::new(room.binding().cloned(), self.moment());
+        let saved = self.store().write(plan, PageAct::Save(edit)).unwrap();
+        assert_eq!(*saved.answer(), Ok(()));
         self.step();
     }
 

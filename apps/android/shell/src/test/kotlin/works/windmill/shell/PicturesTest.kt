@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -136,18 +137,23 @@ class PicturesTest {
         val address = "john@example.com"
         val asked = listOf(CountedWork(LaneName.GYM, mapOf("session" to 2uL, "routine" to 1uL), drafts = 0uL))
         val joining = listOf(CountedWork(LaneName.JOURNAL, mapOf("page" to 3uL), drafts = 0uL))
-        fun shown(name: String, lead: ComposeUiTest.() -> Unit = {}, content: @Composable () -> Unit) =
-            Picture("sign-in-$folder", name, phone, lead = lead) { Shell(content) }
+        fun shown(name: String, sameEverywhere: Boolean = true, lead: ComposeUiTest.() -> Unit = {}, content: @Composable () -> Unit) =
+            Picture("sign-in-$folder", name, phone, sameEverywhere = sameEverywhere, lead = lead) { Shell(content) }
         fun code(name: String, resendsIn: Int, isChecking: Boolean, refusal: SignInRefusal?) =
             shown(name, lead = { onNode(hasSetTextAction()).performTextReplacement("123456") }) {
-                CodePage(address, resendsIn, isChecking, refusal, {}, {}, {}, {})
+                CodePage(address, resendsIn, isChecking, refusal, {}, {}, {}, {}, {})
             }
-        fun question(name: String, isDiscarding: Boolean) = shown(name) {
+        // The corners of a dialog lie over a scrim.
+        fun question(name: String, isDiscarding: Boolean) = shown(name, sameEverywhere = false) {
             JoinQuestion(asked, joining, isDiscarding, {}, {}, {}, {})
         }
 
         return offers.map { offer ->
-            shown("offer-${offer.name.lowercase()}") { Surface { Offer(offer, isOffline = offer == SignInOffer.PickUp, onEmail = {}) } }
+            shown("offer-${offer.name.lowercase()}") {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Offer(offer, isOffline = offer == SignInOffer.PickUp, onEmail = {})
+                }
+            }
         } + listOf(
             shown("address") { AddressPage(isSending = false, refusal = null, {}, {}) },
             shown("address-too-many-codes") { AddressPage(isSending = false, SignInRefusal.TooManyCodes, {}, {}) },

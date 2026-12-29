@@ -42,3 +42,13 @@ opt-level = 3
 # A push of a full queue taken in: 1.04, and 1.09 where this too is small.
 [profile.release.package.sync_core]
 opt-level = 3
+
+# The binding and the calls it makes only hand over what the crates below them made, once for each of some two hundred calls. They are built smallest.
+[profile.release.package.device_android]
+opt-level = "z"
+
+[profile.release.package.device_app]
+opt-level = "z"
+
+[profile.release.package.uniffi_core]
+opt-level = "z"

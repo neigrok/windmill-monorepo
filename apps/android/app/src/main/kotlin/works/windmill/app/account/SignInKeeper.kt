@@ -10,9 +10,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import works.windmill.app.Page
 import works.windmill.core.AppEvent
+import works.windmill.shell.CODE_DIGITS
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInRefusal
+import works.windmill.system.Session
 
 // Where the way in has led, for the pages to follow.
 sealed interface Reached {
@@ -31,6 +34,13 @@ class SignInKeeper(
     private val scope: CoroutineScope,
 ) {
     private var counting: Job? = null
+
+    // The page the person is on and how many they came to before it, the code as it stands in its field, and the last one
+    // of it that the server was asked about.
+    private var standing: Page? = null
+    private var visits = 0
+    private var typed = ""
+    private var asked: String? = null
 
     // What an account is offered for. The sheet still says it while it goes down.
     var offer by mutableStateOf(SignInOffer.PickUp)
@@ -55,8 +65,10 @@ class SignInKeeper(
     var isOffline by mutableStateOf(false)
         private set
 
+    // A code that had no connection is checked once there is one.
     fun hearNetwork(isThere: Boolean) {
         isOffline = !isThere
+        if (isThere && refusal == SignInRefusal.NoConnection) checkAgain()
     }
 
     fun offer(offered: SignInOffer) {
@@ -68,26 +80,52 @@ class SignInKeeper(
         isOffering = false
     }
 
-    // A page of the way in is opened anew, and what went wrong on the last one is over.
-    fun openPage() {
-        if (!isUnderWay) refusal = null
+    // What went wrong on one page is over on the next. A phone that is turned shows the same page, and what went wrong on it.
+    fun standOn(page: Page) {
+        if (page == standing) return
+
+        standing = page
+        visits += 1
+        refusal = null
+        typed = ""
+        asked = null
     }
 
-    fun send(address: String) = begin {
-        when (val asked = doors.requestCode(address)) {
-            CodeRequest.Sent -> {
-                countDown()
-                reached = Reached.Code(address)
-            }
-            is CodeRequest.Refused -> refusal = asked.why.told
-        }
+    fun send(address: String) {
+        standOn(Page.EmailAddress)
+        begin { request(address) }
     }
 
-    fun check(address: String, code: String) = begin {
-        when (val answer = doors.verifyCode(address, code)) {
-            is CodeAnswer.SignedIn -> if (account.signIn(answer.session)) reached = Reached.End else refusal = SignInRefusal.NotKept
-            is CodeAnswer.Refused -> refusal = answer.why.told
+    fun sendAgain(address: String) {
+        standOn(Page.EmailCode(address))
+        if (!isUnderWay) typed = ""
+        begin { request(address) }
+    }
+
+    // The code as it stands in the field now. It is checked at its last digit, and what was said of another is over.
+    fun typeCode(address: String, code: String) {
+        standOn(Page.EmailCode(address))
+        if (code == typed) return
+
+        typed = code
+        refusal = null
+        if (!isUnderWay) asked = null
+        checkCode()
+    }
+
+    // Asks about the same code once more, where the server may not have judged it.
+    fun checkAgain() {
+        when (refusal) {
+            SignInRefusal.NoConnection, SignInRefusal.NotNow, SignInRefusal.TooManyCodes -> asked = null
+            SignInRefusal.WrongCode,
+            SignInRefusal.UnfinishedAddress,
+            SignInRefusal.NewerAppAlone,
+            SignInRefusal.NotKept,
+            null,
+            -> return
         }
+
+        checkCode()
     }
 
     // The pages stand where the way led.
@@ -95,19 +133,60 @@ class SignInKeeper(
         reached = null
     }
 
-    // A second tap, while the first is still on its way, asks for nothing.
-    private fun begin(step: suspend () -> Unit) {
+    // A second tap, while the first is still on its way, asks for nothing. What went wrong is told where it was tried
+    // alone, and a code that was typed meanwhile is checked next.
+    private fun begin(step: suspend () -> SignInRefusal?) {
         if (isUnderWay) return
 
+        val visit = visits
         isUnderWay = true
         refusal = null
         scope.launch {
             try {
-                step()
+                val refused = step()
+                if (visits == visit) refusal = refused
             } finally {
                 isUnderWay = false
             }
+            checkCode()
         }
+    }
+
+    // Whoever went on meanwhile is not led back to the code.
+    private suspend fun request(address: String): SignInRefusal? {
+        val visit = visits
+
+        return when (val answer = doors.requestCode(address)) {
+            CodeRequest.Sent -> {
+                countDown()
+                if (visits == visit) reached = Reached.Code(address)
+                null
+            }
+            is CodeRequest.Refused -> answer.why.told
+        }
+    }
+
+    // A code is spent by the sign-in, and its page may still stand for a moment.
+    private fun checkCode() {
+        if (reached == Reached.End) return
+        val page = standing as? Page.EmailCode ?: return
+        val code = typed
+        if (isUnderWay || code.length < CODE_DIGITS || code == asked) return
+
+        asked = code
+        begin {
+            when (val answer = doors.verifyCode(page.address, code)) {
+                is CodeAnswer.SignedIn -> signIn(answer.session)
+                is CodeAnswer.Refused -> answer.why.told.takeIf { typed == code }
+            }
+        }
+    }
+
+    private suspend fun signIn(session: Session): SignInRefusal? {
+        if (!account.signIn(session)) return SignInRefusal.NotKept
+
+        reached = Reached.End
+        return null
     }
 
     private fun countDown() {

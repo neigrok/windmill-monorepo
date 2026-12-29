@@ -1,5 +1,7 @@
 package works.windmill.app
 
+import java.time.Instant
+import java.time.ZoneId
 import works.windmill.core.GymAnswer
 import works.windmill.core.GymEnd as StoredEnd
 import works.windmill.core.Device
@@ -9,6 +11,7 @@ import works.windmill.core.HeldGym
 import works.windmill.core.HeldMovement
 import works.windmill.core.HeldRoutine
 import works.windmill.core.LaneName
+import works.windmill.core.LastTrained as StoredTraining
 import works.windmill.core.Library
 import works.windmill.core.MadeMovement
 import works.windmill.core.MintedId
@@ -18,10 +21,16 @@ import works.windmill.core.NameFault as StoredFault
 import works.windmill.core.PlanLine as StoredLine
 import works.windmill.core.PlanSet
 import works.windmill.core.ReceiptState
+import works.windmill.core.RefusedChange as StoredRefusedChange
+import works.windmill.core.RefusedWhy
 import works.windmill.core.TypedMovement
 import works.windmill.core.TypedRoutine
 import works.windmill.core.gymLimits
+import works.windmill.gym.RefusedChange
+import works.windmill.gym.RefusedSet
+import works.windmill.gym.WhyRefused
 import works.windmill.gym.routines.Equipment
+import works.windmill.gym.routines.LastTrained
 import works.windmill.gym.routines.Limits
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.MovementChange
@@ -33,6 +42,7 @@ import works.windmill.gym.routines.Refusal
 import works.windmill.gym.routines.Routine
 import works.windmill.gym.routines.RoutineSave
 import works.windmill.gym.routines.SetTarget
+import works.windmill.gym.workout.Lift
 
 // The gym in the phone's store.
 class StoredGym(private val phone: PhoneDevice) : GymStore {
@@ -65,10 +75,12 @@ class StoredGym(private val phone: PhoneDevice) : GymStore {
     }
 
     private inner class Moment(private val held: HeldGym) : GymMoment {
-        override val program = StoredProgram(held)
+        override val program = StoredProgram(held, phone.now())
         override val workout = StoredWorkout(held, writes)
         override val log = StoredLog(held, program, phone, lane, writes)
         override val routineAtHand = held.routineAtHand()?.let { id -> program.routines.find { it.id == id } }
+
+        override val refused = held.refusedChange()?.let(::shownRefusal)
 
         override suspend fun newRoutineId() = minted(lane.ask { it.mintRoutineId(held) })
 
@@ -88,6 +100,8 @@ class StoredGym(private val phone: PhoneDevice) : GymStore {
 
         override suspend fun delete(routine: String) =
             writes.write({ it.deleteRoutine(held, routine) }) { refusal(it, hasLines = true) }
+
+        override suspend fun closeRefused() = writes.write({ it.closeRefusedChange(held) }) { refusal(it, hasLines = true) }
 
         private fun minted(id: MintedId): String? {
             phone.tell(id.turn)
@@ -110,6 +124,30 @@ class GymWrites(private val phone: PhoneDevice, private val lane: PhoneDevice.La
             StoredEnd.NotKnown -> GymEnd.NotKnown
         }
     }
+}
+
+private fun shownRefusal(refused: StoredRefusedChange) = RefusedChange(
+    refused.id,
+    shownWhy(refused.why),
+    refused.set?.let { RefusedSet(it.movement, Lift(it.loadKg, it.reps.toInt())) },
+)
+
+internal fun shownWhy(why: RefusedWhy): WhyRefused = when (why) {
+    RefusedWhy.ChangedElsewhere -> WhyRefused.ChangedElsewhere
+    RefusedWhy.Gone -> WhyRefused.Gone
+    RefusedWhy.ThereAlready -> WhyRefused.ThereAlready
+    is RefusedWhy.Full -> WhyRefused.Full(why.cap.toInt())
+    RefusedWhy.WeighInAhead -> WhyRefused.WeighInAhead
+    RefusedWhy.WorkoutFinished -> WhyRefused.WorkoutFinished
+    RefusedWhy.WorkoutOpen -> WhyRefused.WorkoutOpen
+    RefusedWhy.WorkoutOverlap -> WhyRefused.WorkoutOverlap
+    RefusedWhy.WorkoutChanged -> WhyRefused.WorkoutChanged
+    RefusedWhy.WorkoutUndated -> WhyRefused.WorkoutUndated
+    RefusedWhy.MovementGone -> WhyRefused.MovementGone
+    RefusedWhy.MovementLogged -> WhyRefused.MovementLogged
+    RefusedWhy.ProposalSettled -> WhyRefused.ProposalSettled
+    RefusedWhy.ProposalOutdated -> WhyRefused.ProposalOutdated
+    RefusedWhy.Other -> WhyRefused.Other
 }
 
 // The rules a form asks as it is filled in, by the library.
@@ -141,15 +179,27 @@ object LibraryRules : ProgramRules {
         works.windmill.core.takesAssistance(loading(equipment, isPair))
 }
 
-private class StoredProgram(private val held: HeldGym) : Program {
+private class StoredProgram(private val held: HeldGym, private val now: Instant) : Program {
     override val isWhole = held.isWhole()
-    override val routines = held.routines().map(::shownRoutine)
+    private val listed = held.routines()
+    private val trained = listed.associate { it.routine.id to it.lastTrained }
+    override val routines = listed.map { shownRoutine(it.routine) }
     override val movements = held.movements(words = "").map(::shownMovement)
 
     private val byId = movements.associateBy(Movement::id)
 
     // Only the page to choose a movement asks for them.
     override val foremost by lazy { held.foremost().mapNotNull { byId[it.id] } }
+
+    override fun lastTrained(routine: String): LastTrained = when (val trained = trained[routine]) {
+        null, StoredTraining.NotKnown -> LastTrained.NotKnown
+        StoredTraining.Never -> LastTrained.Never
+        is StoredTraining.At -> LastTrained.DaysAgo.between(
+            Instant.ofEpochMilli(trained.startedAtMs),
+            now,
+            ZoneId.systemDefault(),
+        )
+    }
 
     override fun movement(id: String) = byId[id]
 

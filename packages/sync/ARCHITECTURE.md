@@ -776,7 +776,9 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     `dismiss` holds `Dismiss`, the ids of notices, each once: it reads the replicas' metas and then every notice it
     names by its key, puts each one the active replica holds as dismissed, one dismissed already and one that
     does not decode not at all, and answers for each whether the replica holds it (engine.md D-17). It reads no
-    binding and tells no event, and its change names the scope of each notice a read showed before it.
+    binding and tells no event, and its change names the scope of each notice a read showed before it. Its
+    `Dismissal` is what does so, and a commit asks it for the notices its gesture lets go of (engine.md §7.1), so
+    both leave a notice the same.
   - `account_change`: one account change over the several stores of a host (engine.md §7.10), beside the calls and not
     one of them: it reads no store. `standing` holds `StoreStanding`, where one store stands, which the query of that
     name answers; `change` holds `AccountChange`, what a host asks of all its stores, with how far its `Question` has
@@ -1029,7 +1031,9 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     form its type does not read hides only itself, engine.md §7.6, so it is a notice still, kept as it came; its
     id is its form's, which its key is held to; a scope of no product the registry declares is such a form;
     `Notice::decoded` is what a read or a dismissal meets under a key, none where it is hidden or its bytes do
-    not parse, and `is_shown_to` and `dismissed` are a product's read of it and its dismissal) and
+    not parse, `is_shown_to` and `dismissed` are a product's read of it and its dismissal, and
+    `undismissed_content` is what folded into it since, by a count its store keeps beside the position. A
+    `ReadNotice` is the notice as someone read it: a dismissal that names it so takes no more than was read) and
     `device_row` (a product's row under its key, with its kind: the name the registry declares its key's pattern
     under, which its search key is made of, `SearchKey::kind`, so the rows of one kind are one range,
     `KeySet::device_rows`; a row under a key no pattern takes carries none). An entry's local id is its intent's gesture id and an index (engine.md §2.5): one that names

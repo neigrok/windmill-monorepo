@@ -25,6 +25,8 @@ class StoredJournal(private val phone: PhoneDevice) : JournalStore {
 
     // A write goes to the journal that was on the screen, whoever has signed in since.
     private inner class Moment(private val held: HeldJournal) : JournalMoment {
+        override val refusedDays = held.refusedDays().map(LocalDate::parse).toSet()
+
         override fun tonight(today: LocalDate): Tonight {
             val tonight = checkNotNull(held.tonight(today.toString())) { "a day of Kotlin's is none of the journal's" }
 

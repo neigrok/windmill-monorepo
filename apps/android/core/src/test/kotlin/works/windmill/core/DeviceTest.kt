@@ -90,12 +90,13 @@ class DeviceTest {
         device(backedUp, leftOut).use { device ->
             val program = device.program()
             val expected = HeldMovement(press, "Big press", MovementPattern.PRESS, MovementLoading.ONE_DUMBBELL, formerNames = emptyList())
-            assertEquals(listOf(routine), program.routines())
+            assertEquals(listOf(ListedRoutine(routine, LastTrained.Never)), program.routines())
             assertEquals(listOf(expected), program.movements("big"))
 
             val typed = TypedRoutine(routine.id, isNew = false, "Bigger day", routine.lines, movements = emptyList())
             assertEquals(GymAnswer(GymEnd.Done, written), device.saveRoutine(program, typed))
-            assertEquals(listOf(routine.copy(name = "Bigger day")), device.program().routines())
+            val renamed = routine.copy(name = "Bigger day")
+            assertEquals(listOf(ListedRoutine(renamed, LastTrained.Never)), device.program().routines())
         }
     }
 
@@ -165,8 +166,9 @@ class DeviceTest {
             )
             assertEquals(listOf(PlanOffer.SAVE, 1u, true), listOf(receipt.offer, receipt.minutes, receipt.isFirst))
             assertEquals(written, device.keepPlan(device.program(), workout))
-            val kept = device.program().routines().single { it.id == routine }
+            val (kept, lastTrained) = device.program().routines().single { it.routine.id == routine }
             assertEquals(rack.movements.map { it.id }, kept.lines.map { it.movement })
+            assertEquals(LastTrained.At(rack.startedAtMs), lastTrained)
 
             assertEquals(written, device.discardWorkout(device.program(), workout))
             assertEquals(ReceiptState.NoneEnded, device.receipt(workout).state)

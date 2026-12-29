@@ -34,7 +34,7 @@ import works.windmill.design.over.MenuItem
 
 // A day gone by, which is read and no longer written. Its date line holds what can be done with it.
 @Composable
-fun EarlierPage(page: DayPage, onDelete: () -> Unit) {
+fun EarlierPage(page: DayPage, isBackedUp: Boolean, onDelete: () -> Unit) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
 
@@ -46,6 +46,7 @@ fun EarlierPage(page: DayPage, onDelete: () -> Unit) {
         )
     }
     Text(page.words, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+    if (!isBackedUp) DisableSelection { NotKept(Writing.Trouble.NotBackedUp, comesIntoSight = false) }
 }
 
 // The line carries no mark, so that the page stays paper: a press on it opens the menu. TalkBack has what the menu holds

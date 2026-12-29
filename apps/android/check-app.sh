@@ -162,6 +162,8 @@ if grep -q 'android:usesCleartextTraffic' "$opened/manifest"; then
   fail "the manifest rules on traffic without encryption itself, where Android's own answer is no"
 fi
 
+./check-address.sh "$BUILD" || broken=1
+
 if (( broken )); then
   exit 1
 fi

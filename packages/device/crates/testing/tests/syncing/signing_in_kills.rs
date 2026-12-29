@@ -66,10 +66,7 @@ impl Process {
             if self.writes_after == Some(step) {
                 let whose = journal.store().read(WhoseItIs).unwrap().into_parts().0;
                 let moment = ClockReading::new(1_800_000_000_000, 0, "first boot");
-                let page = WritePage {
-                    day: "2026-01-03".to_owned(),
-                    is_held: false,
-                };
+                let page = WritePage::new("2026-01-03", false);
                 journal.store().write(WritePlan::new(whose, moment), page).unwrap();
             }
 

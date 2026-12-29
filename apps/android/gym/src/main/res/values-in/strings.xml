@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="a_removal">penghapusan</string>
     <string name="add">Tambah</string>
     <string name="add_movement">Tambah gerakan</string>
     <string name="add_set">Tambah set</string>
@@ -7,6 +8,13 @@
     <string name="all_movements">Semua gerakan</string>
     <string name="all_there_is">Semua</string>
     <string name="already_added">Sudah ditambahkan</string>
+    <string name="answer_cut_short">Terpotong. Minta Coach untuk melanjutkan.</string>
+    <string name="answer_declined">Coach menolak menjawab ini.</string>
+    <string name="answer_failed">Coach tidak bisa menyelesaikan jawabannya. Tanyakan lagi.</string>
+    <string name="answer_interrupted">Terputus. Yang sudah sampai tetap disimpan.</string>
+    <string name="answer_stopped">Dihentikan.</string>
+    <string name="answering">Menjawab</string>
+    <string name="answering_elsewhere">Sedang menjawab di perangkat lain</string>
     <string name="barbell">Barbel</string>
     <string name="best_in_twelve_weeks">Terbaik dalam 12 minggu: %1$s, dari %2$s.</string>
     <string name="bodyweight">Berat badan</string>
@@ -15,25 +23,49 @@
     <string name="cable">Kabel</string>
     <string name="cancel_deletion">Batal</string>
     <string name="cannot_undo">%1$s, %2$s. Ini tidak bisa diurungkan.</string>
+    <string name="cannot_undo_this">Ini tidak bisa diurungkan.</string>
+    <string name="change_already_exists">Perubahan ini sudah ada.</string>
+    <string name="change_not_accepted">Gym tidak bisa menerima perubahan ini. Coba lagi.</string>
     <string name="changed_elsewhere">Ini berubah di tempat lain. Tinjau versi terbaru.</string>
     <string name="chart_window">Rentang</string>
     <string name="check_current_set">Latihan berubah. Periksa set saat ini.</string>
     <string name="check_load_and_reps">Periksa beban dan rep sebelum mencatat.</string>
+    <string name="check_start_and_finish">Periksa waktu mulai dan selesai latihan.</string>
     <string name="check_target">Periksa target ini.</string>
     <string name="choose_first_movement">Pilih gerakan pertamamu</string>
+    <string name="choose_today_or_earlier">Pilih hari ini atau hari sebelumnya.</string>
     <string name="closed_after_four_hours">Ditutup setelah empat jam tanpa set</string>
     <string name="coach">Coach</string>
+    <string name="coach_is_thinking">Coach sedang berpikir</string>
+    <string name="coach_sign_in">Masuk</string>
+    <string name="conversation">Percakapan</string>
+    <string name="conversation_history">Riwayat</string>
+    <string name="conversation_not_deleted">Percakapan ini tidak bisa dihapus. Coba lagi.</string>
+    <string name="conversations_listed_on_device">Yang kamu tanyakan ke Coach di perangkat ini akan tercantum di sini.</string>
+    <string name="conversations_listed_on_phone">Yang kamu tanyakan ke Coach di ponsel ini akan tercantum di sini.</string>
+    <string name="copied">Disalin</string>
+    <string name="copy_answer">Salin jawaban</string>
+    <string name="copy_question">Salin pertanyaan</string>
+    <plurals name="count_of_changes">
+        <item quantity="other">%1$s perubahan</item>
+    </plurals>
     <plurals name="count_of_characters">
         <item quantity="other">Gunakan maksimal %1$s karakter.</item>
     </plurals>
     <plurals name="count_of_movements">
         <item quantity="other">%1$s gerakan</item>
     </plurals>
+    <plurals name="count_of_notes">
+        <item quantity="other">%1$s catatan</item>
+    </plurals>
     <plurals name="count_of_reps">
         <item quantity="other">%1$s rep</item>
     </plurals>
     <plurals name="count_of_sets">
         <item quantity="other">%1$s set</item>
+    </plurals>
+    <plurals name="count_of_weeks">
+        <item quantity="other">%1$s minggu</item>
     </plurals>
     <plurals name="count_of_weigh_ins">
         <item quantity="other">%1$s kali timbang</item>
@@ -42,8 +74,15 @@
         <item quantity="other">%1$s latihan</item>
     </plurals>
     <string name="create_movement">Buat “%1$s”</string>
+    <string name="created_a_movement">Membuat gerakan</string>
+    <string name="created_a_routine">Membuat rutinitas</string>
+    <plurals name="created_routines">
+        <item quantity="other">Membuat %1$s rutinitas</item>
+    </plurals>
     <string name="default_in_a_row">bawaan</string>
     <string name="default_rest">Bawaan</string>
+    <string name="delete_conversation">Hapus percakapan</string>
+    <string name="delete_conversation_question">Hapus percakapan ini?</string>
     <string name="delete_routine">Hapus rutinitas</string>
     <string name="delete_routine_question">Hapus %1$s?</string>
     <string name="delete_set">Hapus set</string>
@@ -60,6 +99,7 @@
     <string name="discard_routine_changes">Buang perubahan rutinitas?</string>
     <string name="discard_workout">Buang latihan</string>
     <string name="discard_workout_question">Buang latihan ini?</string>
+    <string name="draft">Draf</string>
     <string name="dumbbells">Dumbel</string>
     <string name="duration">Durasi</string>
     <string name="earlier_weigh_in">Catatan berat sebelumnya</string>
@@ -69,6 +109,7 @@
     <string name="edit_routine">Edit rutinitas</string>
     <string name="edit_sets">Edit set</string>
     <string name="ended_early">Berakhir lebih awal.</string>
+    <string name="enlarge_photo">Perbesar foto</string>
     <string name="equipment">Alat</string>
     <string name="estimated_best">Perkiraan terbaik · %1$s</string>
     <string name="estimated_kg">perkiraan %1$s kg</string>
@@ -96,6 +137,8 @@
     <string name="help_two_dumbbells">Masukkan berat satu dumbel. Volume menghitung keduanya.</string>
     <string name="hide_workout">Sembunyikan latihan</string>
     <string name="in_the_log_still">Semua yang kamu catat untuknya masih ada di log.</string>
+    <string name="interrupted">Terputus</string>
+    <string name="jump_to_latest">Lompat ke terbaru</string>
     <string name="keep_editing">Lanjut mengedit</string>
     <string name="keep_it">Simpan</string>
     <string name="kettlebell">Kettlebell</string>
@@ -113,6 +156,7 @@
     <string name="last_twelve_weeks">12 minggu</string>
     <string name="later_weigh_in">Catatan berat berikutnya</string>
     <string name="later_workout">Latihan berikutnya</string>
+    <string name="line_not_closed">Gym tidak bisa menutup pesan ini. Coba lagi.</string>
     <string name="load">Beban</string>
     <string name="load_not_under_zero">Beban, 0 atau lebih.</string>
     <string name="load_too_big">Beban, %1$s atau kurang.</string>
@@ -126,6 +170,7 @@
         <item quantity="other">%1$s j %2$s mnt</item>
     </plurals>
     <string name="machine">Mesin</string>
+    <string name="made_a_movement">Membuat gerakan</string>
     <string name="matches">Hasil yang cocok</string>
     <string name="max">Maks</string>
     <string name="max_in_a_row">maks</string>
@@ -138,21 +183,28 @@
     <string name="move_down">Pindah ke bawah</string>
     <string name="move_up">Pindah ke atas</string>
     <string name="moved_in_plan">Dipindahkan</string>
+    <string name="movement_already_logged">Gerakan itu sudah punya set yang tercatat.</string>
     <string name="movement_logged_stays">Gerakan dengan set yang tercatat tetap ada di latihan ini.</string>
     <string name="movement_name">Nama</string>
+    <string name="movement_no_longer_available">Gerakan ini sudah tidak tersedia.</string>
     <string name="movement_options">Opsi gerakan</string>
     <string name="movement_unavailable">Gerakan tidak tersedia</string>
     <string name="movements">Gerakan</string>
     <string name="name_and_equipment_apply_everywhere">Nama dan alat berlaku di mana saja. Target tetap di rutinitas ini.</string>
     <string name="name_it_to_save_it">Beri nama untuk menyimpannya.</string>
+    <string name="never_trained">belum pernah dilatih</string>
     <string name="new_best">Terbaik baru</string>
     <string name="new_best_in">Terbaik baru · %1$s</string>
+    <string name="new_chat">Obrolan baru</string>
     <string name="new_movement">Gerakan baru</string>
     <string name="new_routine">Rutinitas baru</string>
     <string name="next_movement">Gerakan berikutnya</string>
+    <string name="no_app_opens_link">Tidak ada aplikasi di sini yang membuka tautan ini.</string>
+    <string name="no_conversations_yet">Belum ada percakapan</string>
     <string name="no_estimate_in_window">Tidak ada perkiraan yang memenuhi syarat dalam rentang ini.</string>
     <string name="no_finished_workouts_yet">Belum ada latihan yang selesai</string>
     <string name="no_load_yet">belum ada beban</string>
+    <string name="no_longer_available">Ini sudah tidak tersedia.</string>
     <string name="no_movement_by_that_name">Tidak ada gerakan dengan nama itu.</string>
     <string name="no_routines_yet">Belum ada rutinitas</string>
     <string name="no_sets_in_workout">Tidak ada set di latihan ini.</string>
@@ -181,19 +233,47 @@
     <string name="open_target">target bebas</string>
     <string name="open_workout">Buka latihan</string>
     <string name="other_equipment">Lainnya</string>
+    <string name="out_of_date">Usang</string>
     <string name="over_plan">+%1$s di atas rencana</string>
     <string name="past_best">Melewati %1$s dari %2$s</string>
     <string name="past_workouts_stay">Latihan %1$s sebelumnya tetap ada di log.</string>
     <string name="personal_record">Rekor pribadi</string>
+    <string name="photo">Foto</string>
+    <string name="photo_unavailable">Foto tidak tersedia</string>
     <string name="pick_movement_in_app">Pilih gerakan di aplikasi.</string>
     <string name="plan_of">rencana %1$s</string>
     <string name="planned_as">Rencana %1$s</string>
+    <string name="proposal_already_answered">Usulan ini sudah dijawab.</string>
+    <string name="proposal_applied">Diterapkan</string>
+    <string name="proposal_out_of_date">Saran ini sudah usang. Tidak ada yang diterapkan.</string>
+    <string name="proposal_rejected">Ditolak</string>
+    <string name="proposed_routine_change">Menulis usulan untuk salah satu rutinitasmu</string>
+    <string name="proposed_routine_removal">Menulis usulan untuk menghapus rutinitas</string>
+    <string name="proposed_workout_change">Menulis perubahan untuk latihan ini</string>
+    <string name="read_bodyweight">Membaca berat badanmu</string>
+    <string name="read_last_time">Membaca terakhir kali kamu melatih satu gerakan</string>
+    <string name="read_last_times">Membaca terakhir kali kamu melatih setiap gerakan</string>
+    <string name="read_movement_history">Membaca riwayat gerakanmu</string>
+    <string name="read_movement_list">Membaca daftar gerakanmu</string>
+    <string name="read_notes">Membaca catatanmu</string>
+    <string name="read_nothing">Tidak membaca apa pun dari log kamu</string>
+    <string name="read_one_workout">Membaca satu latihan</string>
+    <string name="read_program">Membaca programmu</string>
+    <string name="read_recent_workouts">Membaca latihan terbarumu</string>
+    <string name="read_twice_counts_once">Latihan yang dibaca dua kali dihitung sekali.</string>
+    <plurals name="read_workouts">
+        <item quantity="other">Membaca %1$s latihan</item>
+    </plurals>
+    <string name="read_your_workouts">Membaca latihanmu</string>
     <string name="receipt_done">Selesai</string>
     <string name="records">Rekor</string>
     <string name="remove_from_workout">Hapus dari latihan</string>
     <string name="remove_movement">Hapus gerakan</string>
     <string name="remove_question">Hapus %1$s?</string>
     <string name="removed_from_plan">Dihapus</string>
+    <string name="report_answer">Laporkan jawaban</string>
+    <string name="report_needs_a_connection">Untuk melapor perlu koneksi.</string>
+    <string name="report_this_answer">Laporkan jawaban ini</string>
     <string name="reps">Rep</string>
     <string name="reps_at_load">%1$s %2$s dengan %3$s kg</string>
     <string name="reps_out_of_range">Rep, 1 sampai %1$s.</string>
@@ -204,8 +284,10 @@
     <string name="rest_changed">Istirahat %1$s → %2$s</string>
     <string name="rest_of">istirahat %1$s</string>
     <string name="rest_target">Target istirahat %1$s</string>
+    <string name="room_for">Hanya muat %1$s. Hapus satu sebelum menambah yang lain.</string>
     <string name="routine">Rutinitas</string>
     <string name="routine_changed_since">%1$s berubah sejak kamu mulai.</string>
+    <string name="routine_created">Rutinitas dibuat</string>
     <string name="routine_gone">Rutinitas itu sudah tidak ada di programmu</string>
     <string name="routine_gone_meanwhile">Rutinitas itu sudah tidak ada di programmu.</string>
     <string name="routine_gone_not_started">Rutinitas itu tidak ditemukan. Tidak ada latihan yang dimulai.</string>
@@ -213,14 +295,22 @@
     <string name="routine_needs_a_movement">Rutinitas berisi minimal satu gerakan.</string>
     <string name="routine_not_deleted">Rutinitas ini tidak bisa dihapus. Coba lagi.</string>
     <string name="routine_not_saved">Rutinitas ini tidak bisa disimpan. Coba lagi.</string>
+    <string name="routine_removed">Dihapus</string>
     <string name="routines">Rutinitas</string>
     <string name="save">Simpan</string>
     <string name="save_to_routine">Simpan ke %1$s</string>
+    <string name="saved_a_note">Menyimpan catatan</string>
     <string name="search_movements">Cari gerakan</string>
+    <string name="select_text">Pilih teks</string>
+    <string name="send">Kirim</string>
     <string name="set_current">Set %1$s, saat ini, %2$s</string>
     <string name="set_gone">Set itu sudah tidak ada di sini.</string>
     <plurals name="set_logged">
         <item quantity="other">Set %1$s, tercatat, %2$s kilogram, %3$s rep</item>
+    </plurals>
+    <string name="set_not_sent">%1$s tidak terkirim. %2$s</string>
+    <plurals name="set_not_sent_no_room">
+        <item quantity="other">%1$s tidak terkirim. Hanya muat %2$s set — hapus satu.</item>
     </plurals>
     <string name="set_number">Set %1$s</string>
     <string name="set_of_all">Set %1$s dari %2$s</string>
@@ -239,6 +329,7 @@
     <string name="start">Mulai</string>
     <string name="start_named">Mulai %1$s</string>
     <string name="start_workout">Mulai latihan</string>
+    <string name="stopped">Dihentikan</string>
     <string name="swap_movement">Tukar gerakan</string>
     <string name="swap_named">Tukar %1$s</string>
     <string name="targets">Target</string>
@@ -248,11 +339,14 @@
     <string name="three_reps_short">kurang tiga</string>
     <string name="time_with_target">%1$s, target %2$s</string>
     <string name="today_in_a_row">hari ini</string>
+    <string name="trained_when">dilatih %1$s</string>
     <string name="trained_every_week">Berlatih setiap minggu sepanjang %1$s</string>
     <string name="two">Dua</string>
     <string name="two_reps_short">kurang dua</string>
     <string name="under_plan">%1$s di bawah rencana</string>
+    <string name="unknown_movement">Gerakan</string>
     <string name="use_date">Pakai tanggal</string>
+    <string name="used_in_order">Yang dipakai Coach, berurutan</string>
     <string name="used_to_be">dulu “%1$s”</string>
     <string name="varied_sets">Set bervariasi</string>
     <string name="volume">Volume</string>
@@ -266,7 +360,11 @@
     <string name="weight_not_a_number">Itu belum berupa angka.</string>
     <string name="weight_out_of_range">Antara %1$s dan %2$s kg</string>
     <string name="well_done">Kerja bagus.</string>
+    <string name="what_a_report_holds">Windmill menerima pertanyaanmu, jawaban ini, dan yang kamu tulis di sini.</string>
+    <string name="what_coach_read">Yang dibaca Coach</string>
+    <string name="what_is_wrong">Apa yang salah? (opsional)</string>
     <string name="workout">Latihan</string>
+    <string name="workout_already_finished">Latihan ini sudah selesai.</string>
     <string name="workout_changed_elsewhere">Latihan ini berubah di tempat lain. Tinjau versi terbaru.</string>
     <string name="workout_more">Lainnya</string>
     <string name="workout_no_longer_here">Latihan ini sudah tidak ada di sini</string>
@@ -274,6 +372,7 @@
     <string name="workout_not_read">Latihanmu tidak bisa dibaca.</string>
     <string name="workout_only_on_device">Hanya di perangkat ini</string>
     <string name="workout_only_on_phone">Hanya di ponsel ini</string>
+    <string name="workout_overlaps">Latihan ini bertabrakan dengan latihan lain.</string>
     <string name="workout_time">Waktu latihan</string>
     <string name="workout_unavailable">Latihan tidak tersedia</string>
     <string name="yesterday_in_a_row">kemarin</string>

@@ -59,7 +59,7 @@ class Listed<T>(private val items: List<T>, private val onAsked: () -> Unit = {}
 }
 
 // Roadmaps in memory. Whatever changes them gives the room a new moment, as the store on a phone does.
-class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0, awaits: Awaits? = null) : RoadmapStore {
+class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = emptyList(), awaits: Awaits? = null) : RoadmapStore {
     var moment by mutableStateOf(Moment(roadmaps, setAside, awaits))
         private set
 
@@ -111,6 +111,20 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0, awaits: Awaits
     // What the rest of the list waits for now.
     fun wait(awaits: Awaits?) {
         moment = Moment(moment.roadmaps, moment.setAside, awaits)
+    }
+
+    // What a sync has set aside since.
+    fun setAside(groups: List<AsideGroup>) {
+        moment = Moment(moment.roadmaps, groups, moment.awaits)
+    }
+
+    // What was discarded, by the changes that the list it was discarded from showed.
+    val discarded = mutableListOf<AsideChange>()
+
+    override suspend fun discard(from: Roadmaps, changes: Set<String>) = act {
+        discarded += from.setAside.flatMap { it.changes }.filter { it.id in changes }
+        val left = moment.setAside.map { group -> group.copy(changes = group.changes.filter { it !in discarded }) }
+        setAside(left.filter { it.changes.isNotEmpty() })
     }
 
     fun steps(roadmap: String) = moment.roadmaps.single { it.id == roadmap }.steps
@@ -278,7 +292,7 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: Int = 0, awaits: Awaits
 
     private fun open(roadmap: String) = Opened(moment.roadmaps.single { it.id == roadmap })
 
-    inner class Moment(val roadmaps: List<FakeRoadmap>, override val setAside: Int, override val awaits: Awaits?) : Roadmaps {
+    inner class Moment(val roadmaps: List<FakeRoadmap>, override val setAside: List<AsideGroup>, override val awaits: Awaits?) : Roadmaps {
         override val listed = roadmaps.map { roadmap ->
             val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
             val isOnItsWay = roadmap.awaits != null

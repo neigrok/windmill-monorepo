@@ -23,6 +23,51 @@ impl AskId {
     }
 }
 
+// The number one store gave a socket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SocketId(u64);
+
+impl SocketId {
+    pub fn new(number: u64) -> SocketId {
+        SocketId(number)
+    }
+
+    pub fn number(self) -> u64 {
+        self.0
+    }
+}
+
+// The socket by which a service tells of a change as it is made, whole but for the credential.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Socket {
+    id: SocketId,
+    account: AccountId,
+    schema: u64,
+}
+
+impl Socket {
+    pub fn new(id: SocketId, account: AccountId, schema: u64) -> Socket {
+        Socket {
+            id,
+            account,
+            schema,
+        }
+    }
+
+    pub fn id(&self) -> SocketId {
+        self.id
+    }
+
+    pub fn account(&self) -> &AccountId {
+        &self.account
+    }
+
+    // Where the door stands, below the path its product's service is served at. A browser may set no header there, so the version of the registry goes in the path.
+    pub fn path(&self) -> String {
+        format!("/v1/sync/live?schema={}", self.schema)
+    }
+}
+
 // What a request asks of its product's service.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Question {
@@ -101,6 +146,10 @@ pub enum Order {
     GiveUp(AskId),
     WakeAfter(Duration),
     Rest,
+    OpenLive(Socket),
+    SendLive { socket: SocketId, text: Box<str> },
+    // One that is closed says nothing more, and its end is no news.
+    CloseLive(SocketId),
 }
 
 // What came to a store from outside.
@@ -110,6 +159,10 @@ pub enum Heard {
     Answered { ask: AskId, answer: ServerAnswer },
     Pulled { ask: AskId, answer: PullAnswer },
     NoAnswer(AskId),
+    LiveOpened(SocketId),
+    LiveMessage { socket: SocketId, bytes: Vec<u8> },
+    // It did not open, or it ended.
+    LiveEnded(SocketId),
     // The timer that was ordered fired.
     Woke,
     // The app came to the front, or its process began there.

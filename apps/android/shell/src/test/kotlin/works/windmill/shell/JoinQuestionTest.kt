@@ -9,13 +9,17 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.swipeUp
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import works.windmill.core.CountedWork
 import works.windmill.core.LaneName
 import works.windmill.design.theme.Palette
@@ -102,4 +106,25 @@ class JoinQuestionTest {
                 "Your account already has training and journal pages. Add them, or discard them from this phone."
             assertEquals(listOf("Add to your account?", question), said())
         }
+
+    @Test
+    fun `in German and in text of twice the size a finger reaches the end of the question, where what joins either way stands`() {
+        RuntimeEnvironment.setQualifiers("de-w360dp-h724dp-mdpi")
+        RuntimeEnvironment.setFontScale(2f)
+        val gym = work(LaneName.GYM, "session" to 2, "routine" to 1)
+        val journal = work(LaneName.JOURNAL, "page" to 3)
+
+        asked(listOf(gym), joining = listOf(journal)) {
+            val question = onNodeWithText("So oder so", substring = true)
+            fun isWhole(): Boolean {
+                val node = question.fetchSemanticsNode()
+                return node.positionInRoot.y + node.size.height <= node.boundsInRoot.bottom
+            }
+            assertEquals(false, isWhole())
+
+            onNode(hasScrollAction()).performTouchInput { repeat(5) { swipeUp() } }
+            waitForIdle()
+            assertEquals(true, isWhole())
+        }
+    }
 }

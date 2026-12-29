@@ -1,0 +1,66 @@
+package works.windmill.app
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.SignInKeeper
+import works.windmill.app.events.EventKeeper
+import works.windmill.core.Heard
+
+// The stores of the app, for whoever tells them what goes on around them.
+interface Stores {
+    fun start()
+
+    fun hear(heard: Heard)
+}
+
+// What the app does as it starts, comes to the front and leaves it, and as the network comes and goes. The scope runs on
+// one thread, so whatever the stores are told waits in its order.
+class AppLife(
+    private val stores: Stores,
+    private val account: AccountKeeper,
+    private val signIn: SignInKeeper,
+    private val events: EventKeeper,
+    private val scope: CoroutineScope,
+) {
+    private val isKnown = CompletableDeferred<Unit>()
+
+    // Nothing is asked of a service before the stores know whether an account is leaving. What they hear until then waits.
+    fun start() {
+        scope.launch {
+            account.resume()
+            stores.start()
+            isKnown.complete(Unit)
+        }
+    }
+
+    fun comeToFront() {
+        hear(Heard.InFront)
+        account.endSessions()
+        events.begin()
+    }
+
+    fun goBehind() {
+        events.end()
+        hear(Heard.Behind)
+    }
+
+    fun networkIsBack() {
+        hear(Heard.NetworkBack)
+        signIn.hearNetwork(isThere = true)
+        account.endSessions()
+    }
+
+    fun networkIsGone() {
+        hear(Heard.NetworkGone)
+        signIn.hearNetwork(isThere = false)
+    }
+
+    private fun hear(heard: Heard) {
+        scope.launch {
+            isKnown.await()
+            stores.hear(heard)
+        }
+    }
+}

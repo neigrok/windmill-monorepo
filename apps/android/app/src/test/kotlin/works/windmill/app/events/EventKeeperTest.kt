@@ -19,6 +19,7 @@ import works.windmill.system.Network
 import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
+import works.windmill.system.ServiceSocket
 import works.windmill.system.Session
 import works.windmill.system.SessionVault
 
@@ -37,6 +38,8 @@ class EventKeeperTest {
             taken += "${request.path} by ${request.credential?.token}: ${names.joinToString()}"
             return ServiceAnswer(202, """{"accepted":${names.size}}""".toByteArray())
         }
+
+        override suspend fun open(path: String, credential: Credential): ServiceSocket? = null
     }
 
     private object NoSeal : Seal {
@@ -74,6 +77,17 @@ class EventKeeperTest {
         process(phoneDevice(folder.root), intake, AppEvent.AuthRestore(RestoreOutcome.SIGNED_IN))
         val expected = listOf("/v1/events by null: auth_restore", "/v1/events by first-token: auth_restore")
         assertEquals(expected, intake.taken)
+    }
+
+    @Test
+    fun `all that waits goes at once, one batch after another`() = runBlocking {
+        val intake = Intake()
+        val events = EventKeeper(phoneDevice(folder.root), intake, vault, build, this)
+        repeat(60) { events.tell(AppEvent.AuthCodeRequested) }
+        coroutineContext.job.children.forEach { it.join() }
+
+        events.post()
+        assertEquals(listOf(50, 10), intake.taken.map { it.split(", ").size })
     }
 
     @Test
