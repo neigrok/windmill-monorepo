@@ -84,7 +84,7 @@ class AppLifeTest {
         val events = EventKeeper(phone, server, vault, build, scope)
         val aiAnswers = AiAnswersKeeper(phone, phone.Lane(), server, vault, { }, scope)
         private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), { }, { }, scope)
-        val signIn = SignInKeeper(AccountDoors(server) { }, account, { }, scope)
+        val signIn = SignInKeeper(AccountDoors(server) { }, account, UpdateKeeper(phone, NoTraining(), { }, scope), { }, scope)
         val life = AppLife(stores, account, signIn, aiAnswers, events, scope)
     }
 

@@ -44,6 +44,7 @@
     <string name="email_address">Adresse e-mail</string>
     <string name="finish_signing_in">Terminer la connexion</string>
     <string name="get_started">Commencer</string>
+    <string name="get_update">Obtenir la mise à jour</string>
     <string name="golden_hour">Une voyageuse suit un chemin sinueux vers un moulin à vent au coucher du soleil.</string>
     <string name="gym">Entraînement</string>
     <plurals name="held_changes">
@@ -101,6 +102,7 @@
     <string name="join_them_question">Ce téléphone contient %1$s d’avant ta connexion. Ton compte contient déjà %2$s. Ajoute ce contenu, ou supprime-le de ce téléphone.</string>
     <string name="journal">Journal</string>
     <string name="keep_unsent">Garder</string>
+    <string name="keep_working_here">Continuer à travailler sur ce téléphone</string>
     <string name="keep_your_log">Garde ton carnet</string>
     <string name="keep_your_log_words">Il n’existe que sur ce téléphone. Connecte-toi pour le sauvegarder et l’ouvrir sur le web.</string>
     <string name="keep_your_pages">Garde tes pages</string>
@@ -154,7 +156,10 @@
         <item quantity="other">%1$s modifications n’ont pas encore été confirmées par ton compte. Garde-les sur ce téléphone jusqu’à ta prochaine connexion, ou supprime-les de ce téléphone.</item>
     </plurals>
     <string name="update_finishes_sign_in">Ta connexion se terminera une fois Windmill mis à jour.</string>
+    <string name="update_not_opened">Impossible d’ouvrir la mise à jour. Réessaie.</string>
+    <string name="update_required">Mise à jour nécessaire</string>
     <string name="update_to_sign_in">Mets à jour Windmill pour te connecter. Ton travail est enregistré sur ce téléphone.</string>
+    <string name="update_to_sync">Mets à jour Windmill pour continuer à synchroniser. Ton travail est enregistré sur ce téléphone.</string>
     <string name="we_send_a_code">Nous enverrons un code à six chiffres.</string>
     <string name="where_to_start">Par où commencer ?</string>
     <string name="where_to_start_words">Ton parcours, ton journal et ton entraînement, sans compte.</string>

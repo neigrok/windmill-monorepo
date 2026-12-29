@@ -46,7 +46,14 @@ fun KeptGym(
     if (keeper.isShut) {
         WindmillTheme(Palette.Shell) { StoreShut(onTryAgain = keeper::look, menu) }
     } else {
-        GymRoom(menu, keeper.gym, workoutNotice(keeper, notice, outside), open, onArrived = onArrived)
+        GymRoom(
+            menu,
+            keeper.gym,
+            workoutNotice(keeper, notice, outside),
+            open,
+            onArrived = onArrived,
+            onWorkoutInFront = { keeper.isWorkoutInFront = it },
+        )
     }
 }
 

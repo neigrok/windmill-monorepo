@@ -68,6 +68,16 @@ class PicturesTest {
                 unfinished("sign-in-waits", Phone(412, 839), SignInStand.NoAnswer),
                 unfinished("sign-in-waits-for-the-update", Phone(412, 839, night = true), SignInStand.NewerAppAlone),
                 unfinished("sign-in-waits-text-200", Phone(360, 724, language = "de", textScale = 2f), SignInStand.NoConnection),
+                updating("update-needed", Phone(412, 839)),
+                updating("update-needed-paused", Phone(412, 839, night = true), isPaused = true),
+                updating("update-needed-text-200", Phone(320, 640, language = "de", textScale = 2f)),
+                Picture("you", "update-needed-signed-out", Phone(412, 839)) {
+                    Shell { YouPage(Appearance.System, {}, {}, {}, Owner.Phone(onEmail = {}), onUpdate = {}) }
+                },
+                update("day", Phone(412, 839), isSignedIn = true),
+                update("night", Phone(412, 839, night = true), isSignedIn = false),
+                update("text-200", Phone(360, 724, language = "de", textScale = 2f), isSignedIn = true),
+                update("wide", wide, isSignedIn = true),
                 shut("day", Phone(412, 839)),
                 shut("night", Phone(412, 839, night = true)),
                 shut("german-in-a-room", Phone(360, 724, language = "de")) { Menu() },
@@ -130,6 +140,14 @@ class PicturesTest {
             val paused = if (isPaused) Paused(onSignInAgain = {}) else null
             Shell { YouPage(Appearance.System, {}, {}, {}, Owner.Person("John", "john@example.com", isBackedUp, {}, paused)) }
         }
+
+    private fun updating(name: String, phone: Phone, isPaused: Boolean = false) = Picture("you", name, phone) {
+        val owner = Owner.Person("John", "john@example.com", isBackedUp = false, {}, if (isPaused) Paused(onSignInAgain = {}) else null)
+        Shell { YouPage(Appearance.System, {}, {}, {}, owner, onUpdate = {}) }
+    }
+
+    private fun update(name: String, phone: Phone, isSignedIn: Boolean) =
+        Picture("update", name, phone, sameEverywhere = false) { Shell { UpdateQuestion(isSignedIn, onUpdate = {}, onKeep = {}) } }
 
     // The account's page as it rests, counts and was refused, and both halves of its question.
     private fun signingOut(folder: String, phone: Phone): List<Picture> {
@@ -264,6 +282,9 @@ class PicturesTest {
     fun `You says what this phone alone holds, and calls a tablet a device`() = pictures.assertUnchanged("you")
 
     @Test
+    fun `a newer app is asked for with nothing lost`() = pictures.assertUnchanged("update")
+
+    @Test
     fun `a store that cannot be opened says one thing, alone and in a room's place`() = pictures.assertUnchanged("store-shut")
 
     @Test
@@ -291,6 +312,6 @@ class PicturesTest {
     fun `signing out looks as in its pictures in German at the largest text`() = pictures.assertUnchanged("sign-out-text-200")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 2800 KB`() =
-        pictures.assertComplete(heaviest = 2_800_000)
+    fun `there is a picture of each and of nothing else, and together they weigh less than 3000 KB`() =
+        pictures.assertComplete(heaviest = 3_000_000)
 }

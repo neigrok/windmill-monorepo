@@ -44,6 +44,7 @@
     <string name="email_address">Адрес эл. почты</string>
     <string name="finish_signing_in">Завершить вход</string>
     <string name="get_started">Начать</string>
+    <string name="get_update">Обновить</string>
     <string name="golden_hour">Путница идёт по извилистой тропе к ветряной мельнице на закате.</string>
     <string name="gym">Тренировки</string>
     <plurals name="held_changes">
@@ -111,6 +112,7 @@
     <string name="join_them_question">На этом телефоне есть данные, сохранённые до входа: %1$s. В твоём аккаунте уже есть %2$s. Добавь их в аккаунт или удали с этого телефона.</string>
     <string name="journal">Дневник</string>
     <string name="keep_unsent">Оставить</string>
+    <string name="keep_working_here">Продолжить на этом телефоне</string>
     <string name="keep_your_log">Сохрани журнал</string>
     <string name="keep_your_log_words">Это хранится только на этом телефоне. Войди, чтобы сохранить копию и открывать её в браузере.</string>
     <string name="keep_your_pages">Сохрани страницы</string>
@@ -165,7 +167,10 @@
         <item quantity="other">%1$s изменения ещё не подтверждены аккаунтом. Оставь их на этом телефоне до следующего входа или удали с этого телефона.</item>
     </plurals>
     <string name="update_finishes_sign_in">Вход завершится после обновления Windmill.</string>
+    <string name="update_not_opened">Не удалось открыть обновление. Попробуй ещё раз.</string>
+    <string name="update_required">Нужно обновление</string>
     <string name="update_to_sign_in">Обнови Windmill, чтобы войти. Твои данные сохранены на этом телефоне.</string>
+    <string name="update_to_sync">Обнови Windmill, чтобы синхронизация продолжилась. Твои данные сохранены на этом телефоне.</string>
     <string name="we_send_a_code">Мы отправим код из шести цифр.</string>
     <string name="where_to_start">С чего начать?</string>
     <string name="where_to_start_words">Твоя карта, дневник и тренировки — без аккаунта.</string>

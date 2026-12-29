@@ -95,6 +95,8 @@ pub struct WholePhone<'s> {
     pub cleared: Vec<String>,
     // Whether the services take the credential of the account.
     pub is_let_in: bool,
+    // The service that takes only a newer app.
+    pub outgrown_by: Option<Lane>,
     // What a person saw of the roadmaps and of tonight's page as the stores took their steps, each picture once.
     pub seen: Vec<String>,
     // A look may write, and its turn is followed like any other: only a test about what is seen asks for it.
@@ -139,6 +141,7 @@ impl<'s> WholePhone<'s> {
             waiting: vec![],
             cleared: vec![],
             is_let_in: true,
+            outgrown_by: None,
             seen: vec![],
             is_watched: false,
             reports: vec![],
@@ -315,9 +318,12 @@ impl<'s> WholePhone<'s> {
         }
 
         let sent_at = self.device.moment();
-        let (status, body) = match self.is_let_in {
-            true => self.services.behind(lane).answer(request, sent_at.wall()),
-            false => (401, br#"{"error":"unauthenticated"}"#.to_vec()),
+        let (status, body) = if !self.is_let_in {
+            (401, br#"{"error":"unauthenticated"}"#.to_vec())
+        } else if self.outgrown_by == Some(lane) {
+            (426, br#"{"error":"upgrade-required"}"#.to_vec())
+        } else {
+            self.services.behind(lane).answer(request, sent_at.wall())
         };
         let came_at = self.device.moment();
         let (heard, turn) =

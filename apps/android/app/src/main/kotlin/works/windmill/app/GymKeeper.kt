@@ -37,7 +37,7 @@ class GymKeeper(
     outside: GymOutside,
     private val scope: CoroutineScope,
     private val onKeep: () -> (() -> Unit)? = { null },
-) : ProgramStore, ProgramRules by rules {
+) : ProgramStore, ProgramRules by rules, Training {
     private val newest = NewestGym(store, outside)
     private val workouts = WorkoutKeeper(newest, workoutRules)
     private val work = ProgramWork(this, scope)
@@ -66,6 +66,11 @@ class GymKeeper(
     var isShut by mutableStateOf(false)
         private set
 
+    // One that is open or its receipt stands before the person.
+    var isWorkoutInFront by mutableStateOf(false)
+
+    override val isUnderWay get() = isWorkoutInFront || newest.workout != null
+
     // A person has come to the gym, or asks for it once more.
     fun look() {
         scope.launch { isShut = !newest.read() && newest.moment == null }
@@ -87,7 +92,7 @@ class GymKeeper(
     fun forgetQuestions() = coachWork.forgetQuestions()
 
     // For what stands outside the app, which may be the first to ask in this process.
-    suspend fun readOnce() {
+    override suspend fun readOnce() {
         if (newest.moment == null) newest.read()
     }
 

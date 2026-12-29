@@ -51,9 +51,14 @@ class WindmillApplication : Application() {
     val events = EventKeeper(phone, network, vault, build, scope)
     val aiAnswers = AiAnswersKeeper(phone, phoneFile, network, vault, events::tell, scope)
     val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, aiAnswers::readAgain, scope)
-    val signIn = SignInKeeper(AccountDoors(network, events::tell), account, events::tell, scope)
-
     val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
+    val signIn = SignInKeeper(
+        AccountDoors(network, events::tell),
+        account,
+        UpdateKeeper(phone, gym, events::tell, scope),
+        events::tell,
+        scope,
+    )
     val outsideActs = OutsideActs(gym, outside, notice)
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 
@@ -96,10 +101,13 @@ class WindmillApplication : Application() {
         is Whose.Persons -> null
     }
 
-    private suspend fun readAgain(lane: LaneName) = when (lane) {
-        LaneName.JOURNAL -> journal.readAgain()
-        LaneName.GYM -> gym.readAgain()
-        LaneName.ROADMAP -> roadmap.readAgain()
+    private suspend fun readAgain(lane: LaneName) {
+        when (lane) {
+            LaneName.JOURNAL -> journal.readAgain()
+            LaneName.GYM -> gym.readAgain()
+            LaneName.ROADMAP -> roadmap.readAgain()
+        }
+        signIn.update.look()
     }
 
     // The gym alone shows anything outside the app.

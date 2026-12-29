@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use device_kit::errors::StoreError;
 use device_kit::store::ProductStore;
+use device_kit::syncing::awaits::Awaits;
 use sync_core::id::{AccountId, ProductName};
 use sync_replica::account_change::standing::StoreStanding;
 use sync_replica::account_change::stores::{AccountStores, RememberedBy, StandingStore, StoreName};
@@ -224,6 +225,17 @@ impl<'s> PhoneStores<'s> {
         }
 
         Ok(true)
+    }
+
+    // Whether a service takes only a newer app than this one. It is asked for nothing more by this version.
+    pub fn needs_update(&self) -> Result<bool, StoreError> {
+        for store in [self.seat].into_iter().chain(self.beside.iter().copied()) {
+            if store.awaits(self.app_version)? == Awaits::Update {
+                return Ok(true);
+            }
+        }
+
+        Ok(false)
     }
 
     // Whether the account left it: where it did not, the store holds other work than a Discard names. Whoever leaves owes the phone a clean-up, by a name of its own.

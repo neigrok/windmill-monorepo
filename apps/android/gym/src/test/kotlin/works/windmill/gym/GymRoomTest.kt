@@ -184,7 +184,7 @@ class GymRoomTest {
             WhyRefused.WorkoutOpen to "Finish the open workout first.",
             WhyRefused.WorkoutOverlap to "This workout overlaps another workout.",
             WhyRefused.WorkoutChanged to "This workout changed elsewhere. Review the latest version.",
-            WhyRefused.WorkoutUndated to "Check the workout's start and finish times.",
+            WhyRefused.WorkoutUndated to "Check the workout’s start and finish times.",
             WhyRefused.MovementGone to "This movement is no longer available.",
             WhyRefused.MovementLogged to "That movement already has a logged set.",
             WhyRefused.ProposalSettled to "This proposal has already been answered.",

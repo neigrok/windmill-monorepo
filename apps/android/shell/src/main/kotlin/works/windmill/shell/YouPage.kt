@@ -116,6 +116,7 @@ fun YouPage(
     owner: Owner = Owner.Phone(),
     isOffline: Boolean = false,
     unfinished: UnfinishedSignIn? = null,
+    onUpdate: (() -> Unit)? = null,
 ) {
     Scaffold(topBar = { TopBar(stringResource(R.string.you), lead = { BackButton(onBack) }) }) { bars ->
         Column(
@@ -131,8 +132,11 @@ fun YouPage(
         ) {
             unfinished?.let { FinishSigningIn(it) }
             when (owner) {
-                is Owner.Phone -> ThisPhone(owner, isOffline)
-                is Owner.Person -> Person(owner)
+                is Owner.Phone -> {
+                    ThisPhone(owner, isOffline)
+                    onUpdate?.let { GetUpdate(RowPlace.Alone, it) }
+                }
+                is Owner.Person -> Person(owner, onUpdate)
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
@@ -185,10 +189,10 @@ internal fun ActRow(@StringRes words: Int, ink: Color, place: RowPlace, onTap: (
 
 // Some have no name at the server, and are known by their address alone.
 @Composable
-private fun Person(person: Owner.Person) {
+private fun Person(person: Owner.Person, onUpdate: (() -> Unit)?) {
     val name = person.name.ifBlank { person.email }
     val standing = when {
-        person.paused != null -> R.string.syncing_paused
+        person.paused != null || onUpdate != null -> R.string.syncing_paused
         person.isBackedUp == null -> null
         person.isBackedUp -> R.string.backed_up
         else -> R.string.not_backed_up_yet
@@ -197,11 +201,25 @@ private fun Person(person: Owner.Person) {
     Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
         ListRow(
             RowWords(name, second = standing?.let { stringResource(it) }),
-            place = if (person.paused == null) RowPlace.Alone else RowPlace.Top,
+            place = if (person.paused == null && onUpdate == null) RowPlace.Alone else RowPlace.Top,
             acts = RowActs(person.onAccount),
             lead = { Portrait(name) },
         )
-        person.paused?.let { ActRow(R.string.sign_in_again, MaterialTheme.colorScheme.primary, RowPlace.Bottom, it.onSignInAgain) }
+        person.paused?.let {
+            val place = if (onUpdate == null) RowPlace.Bottom else RowPlace.Middle
+            ActRow(R.string.sign_in_again, MaterialTheme.colorScheme.primary, place, it.onSignInAgain)
+        }
+        onUpdate?.let { GetUpdate(RowPlace.Bottom, it) }
+    }
+}
+
+// It leads out of the app.
+@Composable
+private fun GetUpdate(place: RowPlace, onUpdate: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.primary
+
+    ActRow(R.string.get_update, ink, place, onUpdate) {
+        Icon(painterResource(Design.drawable.arrow_outward), contentDescription = null, tint = ink)
     }
 }
 
