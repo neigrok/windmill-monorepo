@@ -7,13 +7,23 @@ pub struct Number(f64);
 
 // The value of plain decimal text: digits only, no sign and no leading zero, within a u64.
 pub fn plain_decimal(text: &str) -> Result<u64, DecimalError> {
-    let digits = !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
     let leading_zero = text.len() > 1 && text.starts_with('0');
-    if !digits || leading_zero {
+    if text.is_empty() || leading_zero {
         return Err(DecimalError::NotPlainDecimal);
     }
 
-    text.parse().map_err(|_| DecimalError::BeyondU64)
+    // Read to its end past the greatest u64 too, since what is no decimal at all is told first.
+    let mut value = Some(0_u64);
+    for byte in text.bytes() {
+        if !byte.is_ascii_digit() {
+            return Err(DecimalError::NotPlainDecimal);
+        }
+
+        let digit = u64::from(byte - b'0');
+        value = value.and_then(|value| value.checked_mul(10)?.checked_add(digit));
+    }
+
+    value.ok_or(DecimalError::BeyondU64)
 }
 
 impl Number {
@@ -155,6 +165,42 @@ impl From<u32> for Number {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_decimal_text_is_digits_alone_up_to_the_greatest_u64_and_what_is_no_decimal_is_told_first()
+     {
+        let read = [
+            "0",
+            "10",
+            "18446744073709551615",
+            "18446744073709551616",
+            "99999999999999999999",
+            "99999999999999999999:",
+            "",
+            "00",
+            "+1",
+            "1/",
+            "1:",
+        ]
+        .map(plain_decimal);
+
+        assert_eq!(
+            read,
+            [
+                Ok(0),
+                Ok(10),
+                Ok(18_446_744_073_709_551_615),
+                Err(DecimalError::BeyondU64),
+                Err(DecimalError::BeyondU64),
+                Err(DecimalError::NotPlainDecimal),
+                Err(DecimalError::NotPlainDecimal),
+                Err(DecimalError::NotPlainDecimal),
+                Err(DecimalError::NotPlainDecimal),
+                Err(DecimalError::NotPlainDecimal),
+                Err(DecimalError::NotPlainDecimal),
+            ]
+        );
+    }
 
     #[test]
     fn negative_zero_is_zero() {

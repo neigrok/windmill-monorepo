@@ -278,8 +278,8 @@ readers, and says what changed.
   the next, 3.28 to 3.50 across the versions this app runs on [S4], and one of ours is the same in a test on the Mac.
   Its flags stand once, in `sqlite.toml` beside the crate, which the cargo configuration of `packages/sync` and of
   `packages/device` includes, and a build without them stops: so the SQLite the tests run over is the one that ships.
-  They leave out what no store here asks for, full-text search and its like. On a phone's processor it then adds
-  1.3 MB to a library, and 1.9 MB as it comes.
+  They leave out what no store here asks for: full-text search, JSON, dates and their like. On a phone's processor it
+  added 1.3 MB to a library built fast, and 1.9 MB as it comes; §11.5 has what it takes now.
 - **Settings of every connection:** a write-ahead log, `synchronous=FULL`, foreign keys on, a busy timeout, what
   SQLite sorts kept in memory (`temp_store`), so that no text of a person's goes to a file of its own making, what it
   deletes written over (`secure_delete`), and the log cut back to 4 MiB once a large body has swelled it. Each is
@@ -365,14 +365,24 @@ CREATE INDEX search_by_body ON search (body);
 ### §5.3 Leaving, sleeping and dying
 
 - **D-12 The app runs in front, and at most one short job runs behind it.** No foreground service, no push message, no
-  exact alarm, no wake lock of ours.
+  exact alarm, no wake lock of ours. *(Corrected 2026-12-29 in two points, for a Coach turn.)* The job is asked for as
+  its work begins, when a question is sent, and not at the moment of leaving. From then on it is under way: a process
+  that is killed while the person still looks is started again as well, and nothing has to be asked for in the seconds
+  in which Android freezes it. That costs nothing, since an expedited job spends no quota while the app is on top.
+  From Android 16 on one that goes on after the app is left does. And it is `JobScheduler`'s own job, not WorkManager's:
+  that is a library with a database of its own, which would hold the same work a second time, beside the store that
+  already knows what is left to do. The job is one, by its number (`behind/WorkBehind`). It needs a network, is
+  expedited from Android 12 on, and is a common one on Android 11 or where Android has no quota left for it. It is
+  finished the moment its work is over, so that none hangs on. Where Android takes it back, the work stands where it is
+  and the job is wanted again. No permission is asked for it: it does not outlive a restart of the phone, after which
+  the next start of the app finds the work by its mark.
 
 What Android does, and what the design makes of it:
 
 | What happens | What is so | What the app does |
 |---|---|---|
 | The app leaves the front (`ON_STOP` of the process) | engine.md §7.3 releases what is held and flushes. | The driver says *behind*. What is ready is sent at once; the live connection closes; a take of Talk ends (journal-talk.md §5.4). |
-| Ten seconds or so later | A process with nothing on the screen is frozen, and its TCP connections are ended [S5]. | Nothing may depend on finishing. If something is still owed, one unique job of WorkManager, asked for at the moment of leaving, waits for a network, opens the stores with nobody present, sends, and ends when the replica says it owes nothing (RC-4). |
+| Ten seconds or so later | A process with nothing on the screen is frozen, and its TCP connections are ended [S5]. | Nothing may depend on finishing. A Coach turn goes on in the one job of D-12, in this process or in a new one. What a store still owes will join the same job, which then opens the stores with nobody present, sends, and ends when the replica says it owes nothing (RC-4). Until then the next opening of the app sends it. |
 | Doze, or a bucket for apps seldom used | No network, and jobs wait for a window [S6] [S7]. | The job waits. The work is in the store, and opening the app sends it. No screen ever claims that something was synced when it was not. |
 | The process is killed, at any instant | Whatever a call had answered is on the disk; whatever it had not is not. | The next start runs the engine's start (§5.2), which releases what was held, in every replica of the store, and takes a fresh actor. Requests in flight are lost and sent again under the same ids. A Coach turn or a take of Talk is found again by its mark (coach-engine.md D-6, journal-talk.md §5.6). |
 | The app comes back after hours | Timers did not run while it was frozen. | Every timer is compared again with the clock that counts sleep (RC-6), the live connection opens anew, and what changed elsewhere is pulled. |
@@ -849,9 +859,9 @@ the programs that measure the Board, the Graph and the calls over 5,000 steps ta
 took; the Board asked for again takes 0.02 ms more on an M-series Mac. The slow phone has to confirm two figures first:
 the Board after a mark, and the Graph as it is first seated.
 
-On 2026-12-29 the library is 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants.
-Of the code SQLite is 0.7 MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so
-much:
+With all three, and with the pages of what was not taken, the library is 7,120,824 bytes. Before them, on 2026-12-29, it
+was 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants. Of the code SQLite is 0.7
+MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so much:
 
 - a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the
   most of what it decides;
@@ -864,9 +874,35 @@ two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 
 processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The
 binding is a part of it that is spent.
 
+Three more ways were looked into on 2026-12-29 and left:
+
+- **Pieces of code that stand in many functions, kept once.** The compiler can lift them out
+  (`-enable-machine-outliner=always`), and each such piece costs a call. By how much a piece has to save before it is
+  lifted, 100, 200 or 400 bytes, it takes 430, 360 or 274 KB less. The instructions rise by 1 to 4 %, and the processor's
+  cycles by 3 to 15 %, since each call is one more jump to foresee: which is why cycles decide here, and not
+  instructions. Now that a row is read quicker, 400 keeps every measured program within 1.05 of the cycles it took before
+  that, the nearest being sixty workouts pushed at 1.050 (in time), Coach's reads at 1.049 and the Board at 1.041. That
+  is no margin, since an M-series Mac foresees jumps better than a cheap phone does. So it is a reserve that is measured,
+  and a phone has to confirm it.
+- **One sort for all types,** over their places in place of the values, takes up to 400 KB less by an estimate. It would
+  stand in the products' rules in place of the standard library's own, and is the next reserve.
+- **A standard library built with the app,** in place of the one that comes with Rust, would take 500 to 800 KB less by
+  an estimate. It needs a Rust that is not released, so it is refused.
+
 SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
 push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
 worst by the fewest cycles of a run.
+
+Since 2026-12-29 it is also built without what no store asks for: its JSON (45 KB), its dates (15 KB), a cache shared
+between connections (10 KB), databases handed over as bytes (6 KB) and its outdated calls (2 KB), as SQLite compiled
+alone for a phone tells it. Two more reserves lie there:
+
+- **Its virtual tables, 71 KB** by the same measure. A store reads its settings through them (`pragma_…`) as it opens,
+  which plain `PRAGMA` calls can do, and a test finds a photo's pages by `dbstat`, which it would have to find in the
+  file itself. SQLite warns that not every part can be left out of the source it hands out ready-made, since its parser
+  is made beforehand. So this is trusted once the whole corpus and the tests of the killed process and the failing disk
+  have run over it.
+- **SQLite at `z`, about 106 KB** of the whole library. What it costs in speed is not measured.
 
 The budget was 7 MB until step 18, whose driver brings the whole of the sync client into the app:
 
@@ -996,12 +1032,18 @@ The part of step 27 below the screens stands in `device_gym` (`packages/device/A
 and its records, the proposals and the notes. Its calls stand in `device_app` and `device_android`, and in Kotlin behind
 `CoachStore`, but for whatever starts or ends a turn, which is step 25's. *There* is written and tested; *to build* is not.
 
+An open point, for the day somebody asks: the model does not read an ability's properties in the order of the shared
+files. Both phones sort the members of every object by key as they read it, and the AI service sorts them once more
+before it asks the provider. In 7 places of Gym's catalog and 17 of Roadmap's the file has another order, which would
+reach the model only through a change on all three sides.
+
 | Boards | There | To build |
 |---|---|---|
 | GY-01, the greeting | `KeepChatDraft` for what is typed or chosen; `Chat::New` for a conversation not begun; `Gym::setup`, whose `offers_setup` is the iPhone's `CoachSetupEligibility`; `PhoneFile::{is_coach_setup_answered, keep_coach_setup_answered}`, one row of `phone.db` for each seat, by the handle of its replica | Nothing. The shell adds that nothing else is open |
 | GY-02, a photo | `KeepChatDraft` takes the picture as `ChosenPicture`, under an id of 22 to 64 letters that Kotlin makes (a random UUID), and lets go of the one it replaces; one picture a question; `Gym::typed` gives it back with its bytes, and `Gym::sent_picture` that of a message | Nothing. The ways to a photo, the two sizes and the id stand in `gym/coach/field` |
 | A question while the log is still arriving | `OpenTurn` refuses it with `log-arriving`, before anything is written or sent, and it stays in its field; `is_whole` of a conversation, of the list, of the proposals and of the notes, without which no screen says that there is none | The sentence, from the turn's end, with step 25 |
 | GY-03, GY-70, GY-71, GY-75, a conversation | `Gym::conversation` (`RoomConversation`): the messages in order and in windows, each answer with its `AnswerStanding`, what its calls made that still stands, its line, and whether a call needs an account | Nothing. The step's name is a code that Kotlin words |
+| A conversation of somebody who is paused | A turn that a process left running is taken up only once its person has signed in again, so until then its answer still says *running* (`CoachTurns`) | A word there for that state, if a room can show it while the account is paused |
 | GY-05, GY-06, routines saved | `RoomAnswer::made`; `GymAct::StartWorkout` | Nothing. GY-04 is not built (its row says why) |
 | GY-07, GY-08, GY-76, GY-78, refused or used up | `EndCode` and `Access` of `device_coach`; `CallRefusal` of `device_ai`; a refused question is back in its field (`WithdrawTurn`) | The last refusal as a typed value for the notice, with the time it ends. All but the drawing waits for steps 19a and 25 |
 | GY-09, GY-22, GY-72 to GY-74, proposals | `Gym::proposals` (`ProposalBoard`, `ProposalCard`, `ChangeBlock`, `ProposalStanding`), `waiting_on` for a routine's row, `GymAct::DecideProposal` | With an account: a decision that waits for its answer, one that no connection holds up, and one the account refused, with why. It comes with the test the row of step 27 owes |

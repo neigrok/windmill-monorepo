@@ -218,6 +218,15 @@ impl Device {
                 vec![journal.store(), gym.store()],
             );
             say(&mut desk, &stores);
+
+            // Whatever Coach still wrote for whoever leaves is written first, so it goes out with the rest of theirs.
+            let ended = match desk.changes_hands(&stores, credentials) {
+                Ok(false) => Turn::default(),
+                Ok(true) | Err(_) => {
+                    let mut coach = self.coach.lock().unwrap_or_else(PoisonError::into_inner);
+                    coach.change_seat()
+                }
+            };
             let went_on = desk.go_on(&stores, credentials);
 
             // A phone whose change is over knows whose events come from now on, and whose the answers about AI are.
@@ -231,14 +240,15 @@ impl Device {
                 }),
                 Ok(_) | Err(_) => Ok(()),
             };
-            (went_on, seated, desk.take_told())
+            (went_on, seated, ended, desk.take_told())
         });
         let (progress, turn) = match went_on {
-            Ok((went_on, seated, words)) => {
+            Ok((went_on, seated, ended, words)) => {
                 let unseated = seated
                     .err()
-                    .map(|error| Unanswered::failed(CallName::new("account.seat"), &error).turn());
-                let told = words.into_iter().fold(unseated.unwrap_or_default(), |turn, word| {
+                    .map(|error| Unanswered::failed(CallName::new("account.seat"), &error).turn())
+                    .unwrap_or_default();
+                let told = words.into_iter().fold(ended.followed_by(unseated), |turn, word| {
                     turn.with_report(Report::new(call, Cause::word(word)))
                 });
                 match went_on {

@@ -7,7 +7,8 @@ use device_ai::refusals::PassRefusal;
 use device_ai::service::Stop;
 use device_ai::wire::request::Method;
 use device_ai::words::Words;
-use device_app::ai_call::{self, CallNext, CallOver, SentCall};
+use device_app::ai_call::{self, CallNext, CallOver};
+use device_app::service_line::SentCall;
 
 use crate::ai_answers::AiFeatureIo;
 use crate::ai_passes::PassUseIo;
@@ -67,7 +68,7 @@ impl AiCall {
                     expired: expired.map(PassNumber::value),
                 },
                 CallNext::Sends(sent) => CallNextOut::Sends {
-                    request: Arc::new(CallRequest(sent)),
+                    request: Arc::new(CallRequest::new(sent)),
                 },
                 CallNext::Waits => CallNextOut::Waits,
                 CallNext::Over(over) => CallNextOut::Over { over: over.into() },
@@ -78,16 +79,7 @@ impl AiCall {
 
     // The number of the pass that was found, or the code of why there is none, or neither where no answer came.
     pub fn hear_pass(&self, number: Option<u64>, refusal: Option<String>) -> TurnOut {
-        let found = match (number, refusal) {
-            (Some(number), _) => Ok(PassNumber::new(number)),
-            (None, Some(code)) => {
-                let refusal = PassRefusal::new(&code).unwrap_or(PassRefusal::Unreadable);
-                Err(DoorFault::Refused(refusal))
-            }
-            (None, None) => Err(DoorFault::Lost),
-        };
-
-        TurnOut::from(&self.0.hear_pass(found))
+        TurnOut::from(&self.0.hear_pass(CallRequest::found_pass(number, refusal)))
     }
 
     pub fn begin_answer(&self, status: u16, content_type: &str) {
@@ -210,6 +202,27 @@ pub struct HeardBytesOut {
 // One request to the service, but for its pass. It may hold what a person wrote, so it is no record, which prints what it holds.
 #[derive(uniffi::Object)]
 pub struct CallRequest(SentCall);
+
+impl CallRequest {
+    pub(crate) fn new(sent: SentCall) -> CallRequest {
+        CallRequest(sent)
+    }
+
+    // The pass a request goes under, as the phone says it: a number, or the code of why there is none, or neither where no answer came.
+    pub(crate) fn found_pass(
+        number: Option<u64>,
+        refusal: Option<String>,
+    ) -> Result<PassNumber, DoorFault> {
+        match (number, refusal) {
+            (Some(number), _) => Ok(PassNumber::new(number)),
+            (None, Some(code)) => {
+                let refusal = PassRefusal::new(&code).unwrap_or(PassRefusal::Unreadable);
+                Err(DoorFault::Refused(refusal))
+            }
+            (None, None) => Err(DoorFault::Lost),
+        }
+    }
+}
 
 #[uniffi::export]
 impl CallRequest {

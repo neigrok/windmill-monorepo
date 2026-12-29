@@ -404,7 +404,12 @@ mod tests {
             [
                 "ENABLE_API_ARMOR",
                 "ENABLE_DBSTAT_VTAB",
-                "OMIT_LOAD_EXTENSION"
+                "OMIT_DATETIME_FUNCS",
+                "OMIT_DEPRECATED",
+                "OMIT_DESERIALIZE",
+                "OMIT_JSON",
+                "OMIT_LOAD_EXTENSION",
+                "OMIT_SHARED_CACHE"
             ]
         );
     }

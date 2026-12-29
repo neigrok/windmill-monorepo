@@ -221,6 +221,31 @@ impl Turn {
         &self.profile
     }
 
+    // How it ended, or none while it runs.
+    pub fn over(&self) -> Option<&TurnOver> {
+        match &self.phase {
+            Phase::Over(over) => Some(over),
+            Phase::Opening
+            | Phase::Recovering
+            | Phase::Uploading(_)
+            | Phase::KeepingRound(_)
+            | Phase::Asking(_)
+            | Phase::Calling(_)
+            | Phase::Ending(_) => None,
+        }
+    }
+
+    // Whether what the ask of this number brings is still heard.
+    pub fn listens_to(&self, number: u64) -> bool {
+        let is_asking = matches!(self.phase, Phase::Uploading(_) | Phase::Asking(_));
+        is_asking && number == self.asks
+    }
+
+    // Whether the next step gives the product the words that came since the last one.
+    pub fn has_text_to_show(&self) -> bool {
+        self.has_new_text && matches!(self.phase, Phase::Asking(_) | Phase::Calling(_))
+    }
+
     // The answer so far.
     pub fn text(&self) -> &Words {
         &self.text
@@ -243,7 +268,9 @@ impl Turn {
             Phase::Opening => Next::Step(Step::Open),
             Phase::Recovering => Next::Step(Step::Recover),
             Phase::KeepingRound(_) => Next::Step(Step::KeepRound),
-            Phase::Asking(_) | Phase::Calling(_) if self.has_new_text => Next::Step(Step::Show),
+            Phase::Asking(_) | Phase::Calling(_) if self.has_text_to_show() => {
+                Next::Step(Step::Show)
+            }
             Phase::Uploading(uploading) => match uploading.ask() {
                 Some(ask) => Next::Ask {
                     number,
@@ -310,7 +337,7 @@ impl Turn {
     }
 
     // The one product call that `next` named.
-    pub fn step<P: TurnRecords + Abilities>(&mut self, product: &mut P, now: u64) {
+    pub fn step<P: TurnRecords + Abilities + ?Sized>(&mut self, product: &mut P, now: u64) {
         // A product that panics leaves the turn at this end, so nothing it was asked for is asked twice.
         let unlucky = Phase::Ending(self.failed_or_interrupted(EndCode::HostFault));
 
@@ -345,7 +372,7 @@ impl Turn {
         self.settle(now);
     }
 
-    fn step_call<P: TurnRecords + Abilities>(
+    fn step_call<P: TurnRecords + Abilities + ?Sized>(
         &mut self,
         mut calling: Calling,
         product: &mut P,
@@ -397,7 +424,7 @@ impl Turn {
         }
     }
 
-    fn write_end<P: TurnRecords>(&mut self, ending: Ending, product: &mut P, now: u64) {
+    fn write_end<P: TurnRecords + ?Sized>(&mut self, ending: Ending, product: &mut P, now: u64) {
         let end = TurnEnd::new(
             ending.state,
             self.text.clone(),
@@ -416,15 +443,15 @@ impl Turn {
             Some(_) | None => product.end(&end).map(TurnOver::Recorded),
         };
         match written {
-            Ok(over) => self.over(over, &end, now),
+            Ok(over) => self.finish(over, &end, now),
             Err(ProductFailure::Gone | ProductFailure::StaleSeat) => {
-                self.over(TurnOver::Gone, &end, now);
+                self.finish(TurnOver::Gone, &end, now);
             }
             Err(failure) => {
                 if failure == ProductFailure::Fault {
                     self.told.push(Told::Fault(Fault::Product));
                 }
-                self.over(TurnOver::Unrecorded(end.clone()), &end, now);
+                self.finish(TurnOver::Unrecorded(end.clone()), &end, now);
             }
         }
     }
@@ -685,7 +712,7 @@ impl Turn {
         let ending = match failure {
             ProductFailure::Gone => {
                 let end = TurnEnd::new(EndState::Interrupted, self.text.clone(), false, None);
-                self.over(TurnOver::Gone, &end, now);
+                self.finish(TurnOver::Gone, &end, now);
                 return;
             }
             ProductFailure::StaleSeat => Ending::new(EndState::Interrupted),
@@ -802,10 +829,10 @@ impl Turn {
 
         let text = self.text.clone();
         let end = TurnEnd::new(ending.state, text, ending.is_truncated, ending.code);
-        self.over(TurnOver::Unrecorded(end.clone()), &end, now);
+        self.finish(TurnOver::Unrecorded(end.clone()), &end, now);
     }
 
-    fn over(&mut self, over: TurnOver, end: &TurnEnd, now: u64) {
+    fn finish(&mut self, over: TurnOver, end: &TurnEnd, now: u64) {
         let end = match &over {
             TurnOver::Recorded(taken) => taken,
             TurnOver::Withdrawn { .. } | TurnOver::Unrecorded(_) | TurnOver::Gone => end,

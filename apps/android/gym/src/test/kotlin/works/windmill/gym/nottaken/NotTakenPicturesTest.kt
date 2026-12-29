@@ -11,6 +11,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import org.junit.Test
@@ -77,6 +78,7 @@ class NotTakenPicturesTest {
         fix("german-text-200", german, outside),
         fix("outside-german-text-200", german, outside) { onNode(hasScrollToIndexAction()).performScrollToIndex(8) },
         fix("set", night, missing, sameEverywhere = false) { act(says("Set 1, logged, 50")) },
+        fix("day-german-text-200", german, outside, sameEverywhere = false) { onAllNodes(hasText("22. Okt."))[0].performClick() },
         // In large text the time is typed. The dial of ordinary text is Material's, and two processors draw it more than a step apart.
         fix("time-german-text-200", german, overlap, sameEverywhere = false) { act(hasText("12:00")) },
     )

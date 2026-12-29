@@ -374,7 +374,8 @@ mod tests {
         let upper = range.upper(*table);
 
         let held_by_parts = keys.each_ref().map(|key| threads.holds(key));
-        let held_by_bytes = keys.each_ref().map(|key| lower <= key.bytes() && key.bytes() < upper);
+        let held_by_bytes =
+            keys.each_ref().map(|key| *lower <= *key.bytes() && *key.bytes() < *upper);
 
         assert_eq!(held_by_parts, [false, true, true, false, false, false]);
         assert_eq!(held_by_bytes, held_by_parts);

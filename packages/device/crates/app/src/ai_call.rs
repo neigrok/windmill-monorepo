@@ -5,12 +5,10 @@ use device_account::phone_file::PhoneFile;
 use device_ai::asking::{Asked, Asking, NoAnswer};
 use device_ai::consent::{AiConsent, TurnedOn};
 use device_ai::doors::DoorFault;
-use device_ai::ids::CallId;
-use device_ai::passes::{PassDesk, PassNumber, PassSeat, PassUse};
+use device_ai::ids::{CallId, CallIds};
+use device_ai::passes::{PassNumber, PassSeat, PassUse};
 use device_ai::refusals::CallFailure;
-use device_ai::service::{AnswerEnd, Ask, ServiceHeard};
-use device_ai::wire::answer::{Awaited, CallAnswer};
-use device_ai::wire::request::{CallRequest, Method};
+use device_ai::service::{AnswerEnd, ServiceHeard};
 use device_ai::words::Words;
 use device_kit::clock::PhoneClock;
 use sync_core::id::AccountId;
@@ -19,6 +17,7 @@ use sync_replica_sqlite::entropy::{Entropy, SystemEntropy};
 use crate::device::Device;
 use crate::door::Door;
 use crate::report::{CallName, Cause, Report};
+use crate::service_line::{LineNeed, SentCall, ServiceLine};
 use crate::turn::Turn;
 
 // Whether the person who asks has the feature turned on, read from the phone's file each time. Where that does not say, or somebody else is signed in by now, it is off.
@@ -29,6 +28,18 @@ pub struct PhoneConsent {
 }
 
 impl PhoneConsent {
+    pub(crate) fn new(
+        phone: &Arc<Door<PhoneFile>>,
+        seat: PassSeat,
+        feature: AiFeature,
+    ) -> PhoneConsent {
+        PhoneConsent {
+            phone: Arc::clone(phone),
+            seat,
+            feature,
+        }
+    }
+
     pub fn is_seated(&self) -> bool {
         let (account, _) = self.phone.ask(CallName::new("ai.seat"), PhoneFile::ai_account);
 
@@ -54,6 +65,16 @@ impl AiConsent for PhoneConsent {
     }
 }
 
+// Names for calls from the phone's own random source.
+pub struct DrawnCallIds;
+
+impl CallIds for DrawnCallIds {
+    fn mint(&mut self) -> Option<CallId> {
+        let drawn: [u8; 16] = SystemEntropy.draw(16)?.try_into().ok()?;
+        Some(CallId::drawn(u128::from_be_bytes(drawn)))
+    }
+}
+
 // How a call ended.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CallOver {
@@ -62,44 +83,6 @@ pub enum CallOver {
     NoAnswer(NoAnswer),
     // The feature is off, and nothing of the call has left.
     TurnedOff,
-}
-
-// What a request to the service is made of, but for its pass.
-#[derive(Clone, PartialEq, Eq)]
-pub struct SentCall {
-    method: Method,
-    path: String,
-    content_type: &'static str,
-    body: Vec<u8>,
-}
-
-impl SentCall {
-    fn new(request: &CallRequest<'_>) -> SentCall {
-        let body = request.body();
-
-        SentCall {
-            method: request.method(),
-            path: request.path().to_owned(),
-            content_type: body.map_or("", |body| body.content_type()),
-            body: body.map_or(Vec::new(), |body| body.bytes().to_vec()),
-        }
-    }
-
-    pub fn method(&self) -> Method {
-        self.method
-    }
-
-    pub fn path(&self) -> &str {
-        &self.path
-    }
-
-    pub fn content_type(&self) -> &'static str {
-        self.content_type
-    }
-
-    pub fn body(&self) -> &[u8] {
-        &self.body
-    }
 }
 
 // The one thing to do now for a call.
@@ -114,20 +97,15 @@ pub enum CallNext {
 
 struct Standing {
     asking: Asking,
-    // The pass that the last request went under.
-    pass: Option<PassNumber>,
-    awaited: Option<Awaited>,
-    answer: Option<CallAnswer>,
+    line: ServiceLine,
     over: Option<CallOver>,
 }
 
 // One question to the AI service and its answer, from the first pass to the last event, as a phone carries it: it is told what to do now and says what came of that. What was sent once stays asked for, and an event that comes again is dropped by `Asking`.
 pub struct AiCall {
     usage: PassUse,
-    label: Box<str>,
     clock: PhoneClock,
     consent: PhoneConsent,
-    passes: Arc<Mutex<PassDesk>>,
     standing: Mutex<Standing>,
 }
 
@@ -151,33 +129,19 @@ impl AiCall {
         }
 
         let left = standing.asking.until().saturating_sub(now);
-        let request = match standing.asking.ask() {
-            None => return (CallNext::Waits, left),
-            Some(Ask::Pass { is_renewed }) => {
-                let expired = standing.pass.filter(|_| is_renewed);
-                return (CallNext::NeedsPass { expired }, left);
-            }
-            Some(Ask::Words(words)) => CallRequest::words(words, &self.label),
-            Some(Ask::Picture(picture)) => CallRequest::picture(picture),
-            Some(Ask::Answer { call, after }) => CallRequest::answer(call, after),
+        let Standing { asking, line, .. } = &mut *standing;
+        let next = match asking.ask().map(|ask| line.need(ask)) {
+            None => CallNext::Waits,
+            Some(LineNeed::Pass { expired }) => CallNext::NeedsPass { expired },
+            Some(LineNeed::Sends(sent)) => CallNext::Sends(sent),
         };
-        let sent = SentCall::new(&request);
-        standing.awaited = Some(request.awaited().clone());
-        standing.answer = None;
-        (CallNext::Sends(sent), left)
+        (next, left)
     }
 
     // The pass that was found, or why there is none.
     pub fn hear_pass(&self, found: Result<PassNumber, DoorFault>) -> Turn {
         let mut standing = self.standing.lock().unwrap_or_else(PoisonError::into_inner);
-        let heard = match found {
-            Ok(number) => {
-                standing.pass = Some(number);
-                ServiceHeard::PassReady
-            }
-            Err(DoorFault::Refused(refusal)) => ServiceHeard::PassRefused(refusal),
-            Err(DoorFault::Lost) => ServiceHeard::Lost,
-        };
+        let heard = standing.line.hear_pass(found);
 
         self.hear(&mut standing, vec![heard]).1
     }
@@ -185,20 +149,17 @@ impl AiCall {
     // An answer has begun, by its status and the kind of its body.
     pub fn begin_answer(&self, status: u16, content_type: &str) {
         let mut standing = self.standing.lock().unwrap_or_else(PoisonError::into_inner);
-
-        let answer = standing.awaited.as_ref();
-        standing.answer = answer.map(|awaited| CallAnswer::new(awaited, status, content_type));
+        standing.line.begin_answer(status, content_type);
     }
 
     // The next bytes of the answer: the words they bring, and whether nothing more of this answer is listened to.
     pub fn hear_bytes(&self, bytes: &[u8]) -> (Words, bool, Turn) {
         let mut standing = self.standing.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(answer) = &mut standing.answer else {
+        let Some(heard) = standing.line.hear_bytes(bytes) else {
             return (Words::default(), true, Turn::default());
         };
 
-        let heard = answer.hear(bytes);
-        let is_over = answer.is_over();
+        let is_over = standing.line.is_over();
         let (words, turn) = self.hear(&mut standing, heard);
         (words, is_over || standing.over.is_some(), turn)
     }
@@ -206,10 +167,7 @@ impl AiCall {
     // The answer has ended or broken off, or none has begun.
     pub fn end_answer(&self) -> Turn {
         let mut standing = self.standing.lock().unwrap_or_else(PoisonError::into_inner);
-        let heard = match &mut standing.answer {
-            Some(answer) => answer.end(),
-            None => Some(ServiceHeard::Lost),
-        };
+        let heard = standing.line.end_answer();
 
         self.hear(&mut standing, heard.into_iter().collect()).1
     }
@@ -281,9 +239,6 @@ impl AiCall {
                     // Whoever looked for the pass has reported its refusal.
                     NoAnswer::Offline | NoAnswer::PassRefused(_) | NoAnswer::TimedOut => None,
                 };
-                if matches!(why, NoAnswer::Refused(refusal) if refusal.is_spent()) {
-                    self.passes.lock().unwrap_or_else(PoisonError::into_inner).forget();
-                }
                 (CallOver::NoAnswer(why), fault)
             }
         };
@@ -305,27 +260,18 @@ impl Device {
         label: &str,
         body: Words,
     ) -> (Option<AiCall>, Turn) {
-        let drawn = SystemEntropy.draw(16).and_then(|drawn| drawn.try_into().ok());
-        let Some(bits) = drawn.map(u128::from_be_bytes) else {
+        let Some(id) = DrawnCallIds.mint() else {
             let told = Report::new(CallName::new("ai.begin_call"), Cause::word("ai.no_entropy"));
             return (None, Turn::default().with_report(told));
         };
 
         let now = self.clock.now().mono();
         let call = AiCall {
-            label: label.into(),
             clock: self.clock.clone(),
-            consent: PhoneConsent {
-                phone: Arc::clone(&self.phone),
-                seat: usage.seat().clone(),
-                feature,
-            },
-            passes: Arc::clone(&self.passes),
+            consent: PhoneConsent::new(&self.phone, usage.seat().clone(), feature),
             standing: Mutex::new(Standing {
-                asking: Asking::new(CallId::drawn(bits), body, &[], now),
-                pass: None,
-                awaited: None,
-                answer: None,
+                asking: Asking::new(id, body, &[], now),
+                line: ServiceLine::new(label, Arc::clone(&self.passes)),
                 over: None,
             }),
             usage,
@@ -343,6 +289,7 @@ mod tests {
     use device_ai::doors::DoorAnswer;
     use device_ai::refusals::CallRefusal;
     use device_ai::service::Stop;
+    use device_ai::wire::request::Method;
     use device_kit::store::DataPlace;
     use sync_replica::instance::presence::Presence;
 

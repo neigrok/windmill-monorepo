@@ -36,6 +36,13 @@ class NetworkWatchTest {
         connectivity.setDefaultNetworkActive(false)
         watch.start()
         assertEquals(listOf("gone", "back", "gone at first"), told)
+
+        // A turn of Coach asks beside the page in front, and goes on asking without it.
+        watch.start()
         watch.stop()
+        assertEquals(true, listens())
+        assertEquals(listOf("gone", "back", "gone at first"), told)
+        watch.stop()
+        assertEquals(false, listens())
     }
 }

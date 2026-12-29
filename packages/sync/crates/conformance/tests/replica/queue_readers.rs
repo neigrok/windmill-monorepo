@@ -599,7 +599,7 @@ fn an_entry_that_does_not_decode_ends_the_reading_that_meets_it_and_a_name_said_
     let second_card = RecordId::new(&Json::String("card0002".into())).unwrap();
     let touched = SearchKey::touched(&handle, "card", &second_card, &own);
     let torn = ByteRecord::new(
-        writing.bytes(),
+        writing.bytes().to_vec(),
         br#"{"intent":"#.to_vec(),
         vec![touched.bytes(Table::OutboxEntry)],
     );

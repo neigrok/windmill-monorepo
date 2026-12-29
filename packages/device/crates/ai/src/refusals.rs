@@ -208,7 +208,7 @@ impl CallRefusal {
     }
 
     // The status it comes with. Under another it is not the service's own.
-    pub(crate) fn status(self) -> u16 {
+    pub fn status(self) -> u16 {
         match self {
             CallRefusal::InvalidRequest | CallRefusal::ProviderRejected => 400,
             CallRefusal::PassMissing
