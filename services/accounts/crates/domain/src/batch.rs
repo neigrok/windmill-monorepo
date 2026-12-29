@@ -1,4 +1,11 @@
-use crate::account::Account;
+use crate::account::{Account, AccountId};
+use crate::agent_client::{AgentClient, ClientId};
+use crate::agent_key::AgentKey;
+use crate::apple_ticket::AppleTicket;
+use crate::connection::{Connection, TokenPair};
+use crate::consent::Consent;
+use crate::door::Door;
+use crate::google_nonce::GoogleNonce;
 use crate::owed::Owing;
 use crate::session::Session;
 use crate::sign_in::SignInMail;
@@ -8,8 +15,22 @@ use crate::sign_in::SignInMail;
 pub struct Batch {
     accounts: Vec<Account>,
     mails: Vec<SignInMail>,
+    doors: Vec<Door>,
+    removed_doors: Vec<Door>,
+    tickets: Vec<AppleTicket>,
+    nonces: Vec<GoogleNonce>,
+    spent_nonces: Vec<GoogleNonce>,
     sessions: Vec<Session>,
     ended_sessions: Vec<Session>,
+    keys: Vec<AgentKey>,
+    ended_keys: Vec<AgentKey>,
+    clients: Vec<AgentClient>,
+    consents: Vec<Consent>,
+    spent_consents: Vec<Consent>,
+    connections: Vec<Connection>,
+    ended_connections: Vec<Connection>,
+    forgotten_tokens: Vec<(AccountId, ClientId)>,
+    token_pairs: Vec<TokenPair>,
     owings: Vec<Owing>,
 }
 
@@ -35,6 +56,26 @@ impl Batch {
         self.mails.push(mail);
     }
 
+    pub fn save_door(&mut self, door: Door) {
+        self.doors.push(door);
+    }
+
+    pub fn remove_door(&mut self, door: Door) {
+        self.removed_doors.push(door);
+    }
+
+    pub fn save_ticket(&mut self, ticket: AppleTicket) {
+        self.tickets.push(ticket);
+    }
+
+    pub fn save_nonce(&mut self, nonce: GoogleNonce) {
+        self.nonces.push(nonce);
+    }
+
+    pub fn spend_nonce(&mut self, nonce: GoogleNonce) {
+        self.spent_nonces.push(nonce);
+    }
+
     pub fn save_session(&mut self, session: Session) {
         self.sessions.push(session);
     }
@@ -44,6 +85,49 @@ impl Batch {
             session: session.id(),
         });
         self.ended_sessions.push(session);
+    }
+
+    pub fn save_key(&mut self, key: AgentKey) {
+        self.keys.push(key);
+    }
+
+    pub fn end_key(&mut self, key: AgentKey) {
+        self.owings.push(Owing::KeyEnded { key: key.id() });
+        self.ended_keys.push(key);
+    }
+
+    pub fn save_client(&mut self, client: AgentClient) {
+        self.clients.push(client);
+    }
+
+    pub fn save_consent(&mut self, consent: Consent) {
+        self.consents.push(consent);
+    }
+
+    pub fn spend_consent(&mut self, consent: Consent) {
+        self.spent_consents.push(consent);
+    }
+
+    pub fn save_connection(&mut self, connection: Connection) {
+        self.connections.push(connection);
+    }
+
+    // No token from before it serves under it.
+    pub fn begin_connection(&mut self, connection: Connection) {
+        self.forgotten_tokens.push((connection.account(), connection.client().clone()));
+        self.connections.push(connection);
+    }
+
+    pub fn end_connection(&mut self, connection: Connection) {
+        self.owings.push(Owing::ConnectionEnded {
+            connection: connection.id(),
+        });
+        self.forgotten_tokens.push((connection.account(), connection.client().clone()));
+        self.ended_connections.push(connection);
+    }
+
+    pub fn save_tokens(&mut self, pair: TokenPair) {
+        self.token_pairs.push(pair);
     }
 
     pub fn owe(&mut self, owing: Owing) {
@@ -58,12 +142,68 @@ impl Batch {
         &self.mails
     }
 
+    pub fn doors(&self) -> &[Door] {
+        &self.doors
+    }
+
+    pub fn removed_doors(&self) -> &[Door] {
+        &self.removed_doors
+    }
+
+    pub fn tickets(&self) -> &[AppleTicket] {
+        &self.tickets
+    }
+
+    pub fn nonces(&self) -> &[GoogleNonce] {
+        &self.nonces
+    }
+
+    pub fn spent_nonces(&self) -> &[GoogleNonce] {
+        &self.spent_nonces
+    }
+
     pub fn sessions(&self) -> &[Session] {
         &self.sessions
     }
 
     pub fn ended_sessions(&self) -> &[Session] {
         &self.ended_sessions
+    }
+
+    pub fn keys(&self) -> &[AgentKey] {
+        &self.keys
+    }
+
+    pub fn ended_keys(&self) -> &[AgentKey] {
+        &self.ended_keys
+    }
+
+    pub fn clients(&self) -> &[AgentClient] {
+        &self.clients
+    }
+
+    pub fn consents(&self) -> &[Consent] {
+        &self.consents
+    }
+
+    pub fn spent_consents(&self) -> &[Consent] {
+        &self.spent_consents
+    }
+
+    pub fn connections(&self) -> &[Connection] {
+        &self.connections
+    }
+
+    pub fn ended_connections(&self) -> &[Connection] {
+        &self.ended_connections
+    }
+
+    pub fn forgotten_tokens(&self) -> &[(AccountId, ClientId)] {
+        &self.forgotten_tokens
+    }
+
+    pub fn token_pairs(&self) -> &[TokenPair] {
+        &self.token_pairs
     }
 
     pub fn owings(&self) -> &[Owing] {

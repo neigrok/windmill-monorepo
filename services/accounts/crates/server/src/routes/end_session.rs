@@ -48,7 +48,7 @@ pub async fn end_session(
     // The cookie of a session that has ended goes with it, the caller's own ended now or, on a repeat, before.
     let mut response = StatusCode::NO_CONTENT.into_response();
     if is_callers || is_lapsed {
-        app.cookies.clear(response.headers_mut());
+        app.cookies.clear_session(response.headers_mut());
     }
     Ok(response)
 }
