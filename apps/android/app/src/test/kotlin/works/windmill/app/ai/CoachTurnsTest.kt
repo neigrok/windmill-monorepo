@@ -21,12 +21,15 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.rules.Timeout
 import works.windmill.app.BrokenStores
+import works.windmill.app.PhoneDevice
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.phoneDevice
 import works.windmill.core.AccountProgress
 import works.windmill.core.AiFeature
+import works.windmill.core.Cause
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.ProbeCoach
+import works.windmill.core.Report
 import works.windmill.system.Credential
 import works.windmill.system.Seal
 import works.windmill.system.Session
@@ -46,9 +49,13 @@ class CoachTurnsTest {
     }
 
     // One process of the app over the files of a phone, and all that it does ends as it is killed.
-    private inner class Process(private val root: File, server: PlayedAiService, tests: CoroutineScope) : Staying {
+    private inner class Process(
+        private val root: File,
+        server: PlayedAiService,
+        tests: CoroutineScope,
+        private val phone: PhoneDevice = phoneDevice(root),
+    ) : Staying {
         private val own = tests + Job(tests.coroutineContext.job)
-        private val phone = phoneDevice(root)
         private val lane = phone.Lane()
         private val vault = SessionVault({ File(root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
         private val answers = AiAnswersKeeper(phone, lane, server, vault, { }, own)
@@ -248,11 +255,12 @@ class CoachTurnsTest {
     }
 
     @Test
-    fun `while the store refuses the end of an answer, the next question stays in its field`() = runBlocking {
+    fun `while the store refuses the end of an answer, we are told and the next question stays in its field`() = runBlocking {
         val rest = CompletableDeferred<String>()
         val server = PlayedAiService()
         server.says += events(later = rest) { started(it) + text(2, "Big ") }
-        val app = Process(folder.root, server, this)
+        val reports = mutableListOf<Report>()
+        val app = Process(folder.root, server, this, phoneDevice(folder.root, reports::add))
         app.turnsCoachOn()
         app.asks("Big task")
         until { app.chat()[1] == "Big " }
@@ -261,13 +269,17 @@ class CoachTurnsTest {
         app.refusesWrites(true)
         rest.complete(ended(3))
         until { app.turns.running == null }
-        server.says += List(3) { whole() }
+        server.says += List(2) { events { started(it) + ended(2) } }
         repeat(2) { assertEquals(false, app.sends()) }
         assertEquals(listOf("Big task", "running", "Small task"), app.chat().let { listOf(it.first(), it.last(), app.coach(null).chat().draft) })
         assertEquals(2, server.asked.count { it.startsWith("result") })
 
+        // Each end that was refused is told once, and by our own words alone.
+        val refused = List(3) { Report("coach.step", Cause.Failure("agent-host", code = null)) }
+        assertEquals(refused, reports)
+
         app.refusesWrites(false)
-        server.says += whole()
+        server.says += List(2) { whole() }
         assertEquals(true, app.sends())
         app.turns.finish()
         assertEquals(listOf("Small task", "Done", "completed"), app.chat())
