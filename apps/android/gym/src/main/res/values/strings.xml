@@ -267,6 +267,8 @@
     <string name="notification_off">Notification off</string>
     <string name="now_in_workout">now</string>
     <string name="of_this_workout">%1$s · this workout</string>
+    <string name="on_this_device">On this device</string>
+    <string name="on_this_phone">On this phone</string>
     <string name="one">One</string>
     <string name="one_dumbbell">One dumbbell</string>
     <string name="one_mark_only">One decimal point only.</string>
@@ -356,6 +358,7 @@
     <string name="routine_gone">That routine is no longer in your program</string>
     <string name="routine_gone_meanwhile">That routine is no longer in your program.</string>
     <string name="routine_gone_not_started">That routine can’t be found. No workout was started.</string>
+    <string name="routine_history">History</string>
     <string name="routine_name">Routine name</string>
     <string name="routine_needs_a_movement">A routine is at least one movement.</string>
     <string name="routine_not_deleted">This routine could not be deleted. Try again.</string>
@@ -451,6 +454,8 @@
     <string name="workout_more">More</string>
     <string name="workout_no_longer_here">This workout is no longer here</string>
     <string name="workout_no_longer_open">This workout is no longer open</string>
+    <string name="workout_not_on_account">On this phone, not yet on your account.</string>
+    <string name="workout_not_on_account_on_device">On this device, not yet on your account.</string>
     <string name="workout_not_read">Your workout could not be read.</string>
     <string name="workout_only_on_device">Only on this device</string>
     <string name="workout_only_on_phone">Only on this phone</string>

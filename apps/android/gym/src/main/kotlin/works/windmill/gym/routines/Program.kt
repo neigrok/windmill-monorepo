@@ -1,6 +1,7 @@
 package works.windmill.gym.routines
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlinx.serialization.Serializable
@@ -11,10 +12,16 @@ interface Program {
     // Whether all of it is here. Until then nobody can say that there is no routine, or no movement by some name.
     val isWhole: Boolean
 
+    // The day it was read on, where the phone is.
+    val today: LocalDate
+
     // In the order a list shows them: the one trained last first, once the whole log is here.
     val routines: List<Routine>
 
     fun lastTrained(routine: String): LastTrained
+
+    // Its latest workouts that are over, the newest first. None until the whole log is here.
+    fun trainings(routine: String): List<Training>
 
     // Every movement by its name.
     val movements: List<Movement>
@@ -23,6 +30,9 @@ interface Program {
     val foremost: List<Movement>
 
     fun movement(id: String): Movement?
+
+    // None where it was never lifted, and until the whole log is here.
+    fun lastSet(movement: String): LastSet?
 
     // The movements that go by these words or went by them once.
     fun search(words: String): List<Movement>
@@ -74,6 +84,12 @@ sealed interface LastTrained {
         }
     }
 }
+
+// A workout of a routine that is over.
+data class Training(val workout: String, val day: LocalDate, val countOfSets: Int, val countOfMovements: Int)
+
+// The last set of a movement in the workouts that are over, and when that workout was.
+data class LastSet(val loadKg: Double, val reps: Int, val trained: LastTrained.DaysAgo)
 
 // A movement of a routine. Without sets its plan is open, and without a rest the app's own holds.
 @Serializable

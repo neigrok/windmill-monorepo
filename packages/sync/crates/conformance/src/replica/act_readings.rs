@@ -159,6 +159,7 @@ impl ActReadings {
             ask(Box::new(|scope| StepCall::view(scope, ViewKind::Stored)));
             ask(Box::new(|scope| StepCall::records_of(scope, None)));
             ask(Box::new(StepCall::queued_commands));
+            ask(Box::new(StepCall::pending_records));
             ask(Box::new(|scope| StepCall::pulled(scope, starting_actor())));
 
             // The names the act says, whatever a segment made of them.

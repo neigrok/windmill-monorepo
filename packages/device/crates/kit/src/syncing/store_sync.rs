@@ -59,6 +59,8 @@ pub(crate) struct StoreSync {
     is_woken: bool,
     // As the phone last said.
     has_network: bool,
+    // The service took nothing the last time it was sent something.
+    is_failing: bool,
     // What a missing part of the store waits for, as whoever shows that was last told.
     awaits: Awaits,
     // What came between two steps or of one that failed, and the next one tells.
@@ -90,6 +92,7 @@ impl StoreSync {
             is_kicked: true,
             is_woken: false,
             has_network: true,
+            is_failing: false,
             awaits: Awaits::Answers,
             owed: Stepped::default(),
             is_given_up: false,
@@ -148,6 +151,18 @@ impl StoreSync {
 
     pub fn has_network(&self) -> bool {
         self.has_network
+    }
+
+    // Whether the last request of its own that it sent ended without an answer, or with word that the service cannot take it now.
+    pub fn is_failing(&self) -> bool {
+        self.is_failing
+    }
+
+    // Whoever shows what waits here is told when that changes, and not at each try.
+    fn hear_of_service(&mut self, is_failing: bool) {
+        if is_failing != mem::replace(&mut self.is_failing, is_failing) {
+            self.owed = mem::take(&mut self.owed).with_change();
+        }
     }
 
     pub fn is_sending(&self, ask: AskId) -> bool {
@@ -224,7 +239,9 @@ impl StoreSync {
         if let Exchange::Answered { asked, answer } = &self.sending {
             let answered =
                 now.engine.decide(now.answered(asked, answer.clone(), self.live.is_open()));
-            return self.answered(answered, stepped);
+            // Such a push is changed before it goes again, so nothing keeps it here.
+            let is_heard = matches!(answer.status(), 200 | 400 | 409 | 413);
+            return self.answered(answered, is_heard, stepped);
         }
         if due.first_hold().is_some_and(|ends| ends <= now.moment.wall()) {
             let released = now.engine.decide(AskedRequest::ReleaseDue(now.moment.clone()))?;
@@ -302,6 +319,7 @@ impl StoreSync {
             is_behind: self.is_behind,
             is_silent: self.is_silent,
             has_network: self.has_network,
+            is_failing: self.is_failing,
             awaits: self.awaits,
             owed,
             live_told: mem::take(&mut self.live_told),
@@ -338,6 +356,7 @@ impl StoreSync {
             })?;
             self.sending = Exchange::Idle;
             self.next = next.ask();
+            self.hear_of_service(true);
             stepped = self.adopt(&next, stepped);
         }
 
@@ -473,6 +492,7 @@ impl StoreSync {
     fn answered(
         &mut self,
         answered: Result<Settled, CallError<TurnError>>,
+        is_heard: bool,
         stepped: Stepped,
     ) -> Result<Stepped, CallError<TurnError>> {
         let settled = match answered {
@@ -490,6 +510,7 @@ impl StoreSync {
             self.next = next.ask();
             self.sending = Exchange::Idle;
         }
+        self.hear_of_service(!is_heard);
         Ok(self.taken(&settled, stepped))
     }
 

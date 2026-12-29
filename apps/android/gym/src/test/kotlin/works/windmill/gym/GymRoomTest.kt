@@ -21,6 +21,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -31,11 +32,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,6 +54,7 @@ import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.routines.Equipment
 import works.windmill.gym.routines.Kept
+import works.windmill.gym.routines.LastSet
 import works.windmill.gym.routines.LastTrained
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.MovementChange
@@ -60,6 +64,7 @@ import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.Refusal
 import works.windmill.gym.routines.Routine
 import works.windmill.gym.routines.SetTarget
+import works.windmill.gym.routines.Training
 
 @RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalTestApi::class)
@@ -421,6 +426,59 @@ class GymRoomTest {
         waitForIdle()
         onNodeWithText("Chin-up").assertIsDisplayed()
         onNodeWithText("Bodyweight · was “Pull-up underhand”", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a movement to choose says its last set and when that was, by an older name too, and one never lifted nothing`() {
+        val eightDaysAgo = LastTrained.DaysAgo(8)
+        val lastSets = mapOf(
+            "back-squat" to LastSet(102.5, 5, eightDaysAgo),
+            "chin-up" to LastSet(0.0, 8, LastTrained.DaysAgo(0)),
+            "leg-curl" to LastSet(0.0, 12, eightDaysAgo),
+        )
+        store = ProgramFake(listOf(arms), lastSets = lastSets)
+        inRoom {
+            tap("Arms")
+            tapSymbol("Edit")
+            tap("Add movement")
+            onNode(hasText("Back Squat")).assert(hasText("Barbell · 102.5\u00A0×\u00A05 · 8 days ago"))
+            onNode(hasText("Chin-up")).assert(hasText("Bodyweight · 8\u00A0reps · today"))
+            onNode(hasText("Leg Curl")).assert(hasText("Machine · 0\u00A0×\u00A012 · 8 days ago"))
+            onNode(hasText("Dumbbell Press")).assert(hasText("Dumbbells"))
+
+            onNode(hasSetTextAction()).performTextInput("underhand")
+            waitForIdle()
+            onNode(hasText("Chin-up")).assert(hasText("Bodyweight · was “Pull-up underhand” · 8\u00A0reps · today"))
+
+            // Its own name holds these words as well as the older one.
+            onNode(hasSetTextAction()).performTextReplacement("up")
+            waitForIdle()
+            onNode(hasText("Chin-up")).assert(hasText("Bodyweight · 8\u00A0reps · today"))
+        }
+    }
+
+    @Test
+    fun `a routine's editor lists its workouts that are over, and a routine without one has no history`() {
+        val trainings = listOf(
+            Training("late", LocalDate.of(2026, 10, 15), countOfSets = 13, countOfMovements = 4),
+            Training("early", LocalDate.of(2025, 12, 4), countOfSets = 1, countOfMovements = 1),
+        )
+        store = ProgramFake(listOf(legs, arms), trainings = mapOf("legs" to trainings))
+        inRoom {
+            editLegs()
+            val list = onNode(hasScrollToIndexAction())
+            list.performScrollToNode(hasText("Thu, Oct 15"))
+            onNode(hasText("Thu, Oct 15")).assert(hasText("13 sets · 4 movements"))
+            list.performScrollToNode(hasText("Delete routine"))
+            onNode(hasText("Thu, Dec 4, 2025")).assert(hasText("1 set · 1 movement"))
+            goBack()
+            goBack()
+
+            tap("Arms")
+            tapSymbol("Edit")
+            onNodeWithText("Delete routine").assertIsDisplayed()
+            onNodeWithText("History").assertDoesNotExist()
+        }
     }
 
     @Test

@@ -11,15 +11,28 @@ use crate::report::CallName;
 use crate::turn::{Answer, End, Turn};
 
 impl Device {
-    // The log of the gym as it was read, by the calendar of the zone the phone is in. It asks no store. None where the log could not be read, which was told as the gym was, or where nobody can say what day it is.
+    // The log of the gym as it was read, by the calendar of the zone the phone is in. None where the log could not be read, which was told as the gym was, or where nobody can say what day it is.
     pub fn history(&self, gym: &Held<GymPicture>, zone: &str) -> (Option<History>, Turn) {
         let Ok(logbook) = gym.shown().logbook() else {
             return (None, Turn::default());
         };
 
-        self.in_zone(CallName::new("gym.history"), zone, |zone| {
+        let call = CallName::new("gym.history");
+        let (history, turn) = self.in_zone(call, zone, |zone| {
             History::new(logbook, gym.shown().program().catalogue(), zone)
-        })
+        });
+        let Some(history) = history else {
+            return (None, turn);
+        };
+
+        // A log that nobody can say this of is shown all the same.
+        let (unsent, told) =
+            self.gym.read(call, |gym| Ok(gym.unsent_workouts(&self.app_version)?.ok()));
+        let history = match unsent {
+            Some(unsent) => history.with_unsent(&unsent),
+            None => history,
+        };
+        (Some(history), turn.followed_by(told))
     }
 
     // What the person weighed on a day that has come where they are. It takes the place of the day's weigh-in, if there is one.
