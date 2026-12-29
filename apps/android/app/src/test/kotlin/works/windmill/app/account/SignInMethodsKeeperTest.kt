@@ -115,6 +115,8 @@ class SignInMethodsKeeperTest {
         page.opens()
         assertEquals(SignInMethods("john@example.com", google = null, apple), page.keeper.methods)
 
+        // The second tap finds the first under way.
+        page.keeper.addGoogle()
         page.keeper.addGoogle()
         page.rests()
         assertEquals(SignInMethods("john@example.com", "john@example.org", apple), page.keeper.methods)
