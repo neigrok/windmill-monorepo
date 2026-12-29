@@ -186,7 +186,7 @@ class ArrivalTest {
         waitUntilSo { stands("The gym") }
         waitUntilSo { app.restored.size == 3 }
         assertEquals(listOf(RestoreStage.STARTED, RestoreStage.ROOM_OPENED, RestoreStage.COMPLETE), app.restored)
-        assertEquals(null, app.signIn.arrivals.opening)
+        assertEquals(listOf(null, null), listOf(app.signIn.arrivals.opening, app.signIn.arrivals.arrival))
     }
 
     @Test

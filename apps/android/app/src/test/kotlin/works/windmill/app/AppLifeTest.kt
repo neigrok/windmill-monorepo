@@ -127,6 +127,9 @@ class AppLifeTest {
             app.seal.isThere.countDown()
             until { app.stores.words.size == 5 }
             assertEquals(listOf("start", "InFront", "NetworkGone", "NetworkBack", "Behind"), app.stores.words)
+
+            app.life.comeToFront()
+            assertEquals(true, app.signIn.arrivals.isInFront)
         }
 
     @Test
