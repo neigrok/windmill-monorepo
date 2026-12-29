@@ -424,6 +424,8 @@
     <string name="note_edited">নোট এডিট হয়েছে</string>
     <string name="combined_note_too_long">মিলিত নোটটি বেশি লম্বা।</string>
     <string name="reached_its_limit">রোডম্যাপটি তার সীমায় পৌঁছেছে।</string>
+    <string name="one_removed_from_device">এটা এই ডিভাইস থেকে সরে যাবে।</string>
+    <string name="one_removed_from_phone">এটা এই ফোন থেকে সরে যাবে।</string>
     <string name="removed_from_device">এগুলো এই ডিভাইস থেকে সরে যাবে।</string>
     <string name="removed_from_phone">এগুলো এই ফোন থেকে সরে যাবে।</string>
     <string name="roadmap_renamed">রোডম্যাপের নাম বদলেছে</string>

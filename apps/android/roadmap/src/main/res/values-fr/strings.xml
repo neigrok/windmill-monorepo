@@ -478,6 +478,8 @@
     <string name="note_edited">Note modifiée</string>
     <string name="combined_note_too_long">La note combinée est trop longue.</string>
     <string name="reached_its_limit">Le parcours a atteint sa limite.</string>
+    <string name="one_removed_from_device">Ce contenu est supprimé de cet appareil.</string>
+    <string name="one_removed_from_phone">Ce contenu est supprimé de ce téléphone.</string>
     <string name="removed_from_device">Ce contenu est supprimé de cet appareil.</string>
     <string name="removed_from_phone">Ce contenu est supprimé de ce téléphone.</string>
     <string name="roadmap_renamed">Parcours renommé</string>

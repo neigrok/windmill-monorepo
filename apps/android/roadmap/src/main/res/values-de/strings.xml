@@ -424,6 +424,8 @@
     <string name="note_edited">Notiz bearbeitet</string>
     <string name="combined_note_too_long">Die zusammengeführte Notiz ist zu lang.</string>
     <string name="reached_its_limit">Die Roadmap hat ihre Grenze erreicht.</string>
+    <string name="one_removed_from_device">Sie wird von diesem Gerät entfernt.</string>
+    <string name="one_removed_from_phone">Sie wird von diesem Smartphone entfernt.</string>
     <string name="removed_from_device">Sie werden von diesem Gerät entfernt.</string>
     <string name="removed_from_phone">Sie werden von diesem Smartphone entfernt.</string>
     <string name="roadmap_renamed">Roadmap umbenannt</string>

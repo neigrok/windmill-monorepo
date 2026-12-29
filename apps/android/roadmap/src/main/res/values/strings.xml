@@ -424,6 +424,8 @@
     <string name="note_edited">Note edited</string>
     <string name="combined_note_too_long">The combined note is too long.</string>
     <string name="reached_its_limit">The roadmap reached its limit.</string>
+    <string name="one_removed_from_device">It’s removed from this device.</string>
+    <string name="one_removed_from_phone">It’s removed from this phone.</string>
     <string name="removed_from_device">They’re removed from this device.</string>
     <string name="removed_from_phone">They’re removed from this phone.</string>
     <string name="roadmap_renamed">Roadmap renamed</string>

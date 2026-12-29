@@ -90,14 +90,22 @@ internal fun SetAsidePage(roadmaps: Roadmaps, work: RoadmapWork, onClose: () -> 
     }
 
     asked?.let { about ->
+        val isOne = about.changes.size == 1
+        val leaves = when {
+            isOne && isPhone() -> R.string.one_removed_from_phone
+            isOne -> R.string.one_removed_from_device
+            isPhone() -> R.string.removed_from_phone
+            else -> R.string.removed_from_device
+        }
+
         Dialog(
             title = counted(R.plurals.discard_set_aside_question, about.changes.size),
-            yes = Answer(stringResource(if (about.changes.size == 1) R.string.discard_change else R.string.discard_all), destroys = true) {
+            yes = Answer(stringResource(if (isOne) R.string.discard_change else R.string.discard_all), destroys = true) {
                 asked = null
                 work.discard(about.roadmaps, about.changes)
             },
             onNo = { asked = null },
-            text = stringResource(if (isPhone()) R.string.removed_from_phone else R.string.removed_from_device),
+            text = stringResource(leaves),
             no = stringResource(R.string.leave_it),
         )
     }

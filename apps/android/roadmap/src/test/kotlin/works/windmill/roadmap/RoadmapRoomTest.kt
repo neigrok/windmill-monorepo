@@ -377,9 +377,15 @@ class RoadmapRoomTest {
             tap("Discard")
             tap("Cancel")
             assertEquals(emptyList<AsideChange>(), store.discarded)
+            tap("Discard all")
+            onNodeWithText("Discard 2 changes?").assertIsDisplayed()
+            onNodeWithText("They’re removed from this phone.").assertIsDisplayed()
+            tap("Cancel")
+
             onAllNodes(hasContentDescription("More"))[0].performClick()
             tap("Discard")
             onNodeWithText("Discard 1 change?").assertIsDisplayed()
+            onNodeWithText("It’s removed from this phone.").assertIsDisplayed()
             tap("Discard")
             assertEquals(listOf(renamed), store.discarded)
 

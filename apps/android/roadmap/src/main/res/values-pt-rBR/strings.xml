@@ -478,6 +478,8 @@
     <string name="note_edited">Nota editada</string>
     <string name="combined_note_too_long">A nota combinada ficou longa demais.</string>
     <string name="reached_its_limit">O roteiro chegou ao limite.</string>
+    <string name="one_removed_from_device">Isso é removido deste dispositivo.</string>
+    <string name="one_removed_from_phone">Isso é removido deste celular.</string>
     <string name="removed_from_device">Isso é removido deste dispositivo.</string>
     <string name="removed_from_phone">Isso é removido deste celular.</string>
     <string name="roadmap_renamed">Roteiro renomeado</string>

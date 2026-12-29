@@ -370,6 +370,8 @@
     <string name="note_edited">Catatan diedit</string>
     <string name="combined_note_too_long">Gabungan catatan terlalu panjang.</string>
     <string name="reached_its_limit">Roadmap mencapai batasnya.</string>
+    <string name="one_removed_from_device">Ini dihapus dari perangkat ini.</string>
+    <string name="one_removed_from_phone">Ini dihapus dari ponsel ini.</string>
     <string name="removed_from_device">Semuanya dihapus dari perangkat ini.</string>
     <string name="removed_from_phone">Semuanya dihapus dari ponsel ini.</string>
     <string name="roadmap_renamed">Nama roadmap diganti</string>

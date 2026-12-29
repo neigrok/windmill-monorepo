@@ -532,6 +532,8 @@
     <string name="note_edited">Заметка изменена</string>
     <string name="combined_note_too_long">Объединённая заметка слишком длинная.</string>
     <string name="reached_its_limit">Карта достигла предела.</string>
+    <string name="one_removed_from_device">Оно удалится с этого устройства.</string>
+    <string name="one_removed_from_phone">Оно удалится с этого телефона.</string>
     <string name="removed_from_device">Они удаляются с этого устройства.</string>
     <string name="removed_from_phone">Они удаляются с этого телефона.</string>
     <string name="roadmap_renamed">Карта переименована</string>
