@@ -37,14 +37,14 @@ impl ProbeCoach {
         ProbeCoach(ChatFile(Path::new(&folder).join("probe_chat.json")))
     }
 
-    // What stands in the field from now on, and an empty chat behind it.
-    pub fn type_question(&self, words: String) -> Result<(), FailureOut> {
+    // What stands in the field from now on, and an empty chat behind it. Answers whether it was written.
+    pub fn type_question(&self, words: String) -> Result<bool, FailureOut> {
         let typed = ProbeChat {
             draft: Some(words),
             ..ProbeChat::default()
         };
 
-        FailureOut::or_read("probe.type_question", || self.0.write(&typed).is_ok()).map(|_| ())
+        FailureOut::or_read("probe.type_question", || self.0.write(&typed).is_ok())
     }
 
     pub fn chat(&self) -> Result<ProbeChat, FailureOut> {

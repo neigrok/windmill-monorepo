@@ -110,9 +110,9 @@ fn what_a_process_left_is_taken_up_by_one_of_all_who_come_for_it_and_before_a_ne
     let folder = Folder::new("one_of_all");
     let (left, sent) = {
         let process = Process::new(&folder);
-        let (turn, sent) = process.sending();
-        let reply = Script::TwoRounds.reply(&process.life, &sent);
-        drop(reply);
+        let (_, sent) = process.sending();
+        // The service takes the words, and nobody is left to read its answer.
+        Script::TwoRounds.reply(&process.life, &sent);
         (process.product.held().told(), sent)
     };
     assert_eq!(left, r#"running """#);
@@ -203,23 +203,25 @@ fn an_app_that_starts_again_with_the_same_account_leaves_the_turn_alone() {
 }
 
 #[test]
-fn a_question_goes_back_to_its_field_while_the_phone_has_no_network() {
-    let folder = Folder::new("network");
-    let process = Process::new(&folder);
-    run(&process.take_up().unwrap(), &process.life);
+fn a_question_goes_back_to_its_field_only_while_the_phone_has_no_network() {
+    for (name, comes_back) in [("no_network", false), ("network_back", true)] {
+        let folder = Folder::new(name);
+        let process = Process::new(&folder);
+        run(&process.take_up().unwrap(), &process.life);
 
-    process.device.hear(Lane::Journal, Heard::NetworkGone);
-    let over = run(&process.ask().unwrap(), &process.life);
-    assert!(matches!(over, TurnOver::Withdrawn { .. }));
-    assert_eq!(process.product.held().told(), "draft");
-    assert_eq!(process.life.ledger(), ["sweep"]);
+        process.device.hear(Lane::Journal, Heard::NetworkGone);
+        if comes_back {
+            process.device.hear(Lane::Journal, Heard::NetworkBack);
+        }
+        run(&process.ask().unwrap(), &process.life);
 
-    process.device.hear(Lane::Journal, Heard::NetworkBack);
-    run(&process.ask().unwrap(), &process.life);
-    assert_eq!(
-        process.product.held().told(),
-        r#"completed "One Two three""#
-    );
+        let asked = process.life.ledger().iter().any(|line| line.starts_with("PUT "));
+        let told = process.product.held().told();
+        match comes_back {
+            true => assert_eq!((asked, &*told), (true, r#"completed "One Two three""#)),
+            false => assert_eq!((asked, &*told), (false, "draft")),
+        }
+    }
 }
 
 #[test]

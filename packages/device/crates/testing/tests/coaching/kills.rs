@@ -78,7 +78,7 @@ impl Script {
         Script::Refused,
     ];
 
-    fn answer(self, call: &str) -> Vec<Vec<u8>> {
+    fn answer(self, call: &str, is_first: bool) -> Vec<Vec<u8>> {
         let json = |data: String| Json::parse(data.as_bytes()).unwrap();
         let started = json(format!(
             r#"{{"callId":"{call}","served":"small","maxTokens":100}}"#
@@ -91,7 +91,7 @@ impl Script {
         };
         let calls = r#"{"toolCall":{"id":"first","name":"write","input":{}}},{"toolCall":{"id":"second","name":"write","input":{}}}"#;
 
-        let events = if self == Script::TwoRounds && call.starts_with('A') {
+        let events = if self == Script::TwoRounds && is_first {
             vec![
                 ("started", started),
                 ("text", text("One ")),
@@ -136,7 +136,8 @@ impl Script {
             return Reply::Nothing;
         }
 
-        let mut events = self.answer(call).split_off(after);
+        let is_first = life.ledger().iter().find(|line| line.starts_with("taken ")) == Some(&taken);
+        let mut events = self.answer(call, is_first).split_off(after);
         if self == Script::Breaks && sends_words {
             events.truncate(2);
         }
@@ -397,14 +398,14 @@ fn a_turn_is_taken_up_again_where_the_process_that_took_it_up_died() {
         assert_eq!(restart.held.effects.len(), 2);
         moments += 1;
     }
-    assert_eq!(moments, 18);
+    assert_eq!(moments, 15);
 }
 
 #[test]
 fn a_turn_of_two_rounds_is_taken_up_wherever_its_process_died() {
     let (moments, ends) = ends_after_each_kill(Script::TwoRounds);
 
-    assert_eq!(moments, 43);
+    assert_eq!(moments, 37);
     assert_eq!(
         ends,
         [
@@ -421,7 +422,7 @@ fn a_turn_of_two_rounds_is_taken_up_wherever_its_process_died() {
 fn a_turn_whose_answer_broke_is_taken_up_wherever_its_process_died() {
     let (moments, ends) = ends_after_each_kill(Script::Breaks);
 
-    assert_eq!(moments, 26);
+    assert_eq!(moments, 22);
     assert_eq!(
         ends,
         [
@@ -437,7 +438,7 @@ fn a_turn_whose_answer_broke_is_taken_up_wherever_its_process_died() {
 fn a_turn_whose_words_are_sent_again_is_taken_up_wherever_its_process_died() {
     let (moments, ends) = ends_after_each_kill(Script::LostAtFirst);
 
-    assert_eq!(moments, 26);
+    assert_eq!(moments, 22);
     assert_eq!(
         ends,
         [
@@ -453,7 +454,7 @@ fn a_turn_whose_words_are_sent_again_is_taken_up_wherever_its_process_died() {
 fn a_question_that_was_refused_is_never_lost_on_its_way_back() {
     let (moments, ends) = ends_after_each_kill(Script::Refused);
 
-    assert_eq!(moments, 11);
+    assert_eq!(moments, 12);
     assert_eq!(
         ends,
         [

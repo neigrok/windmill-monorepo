@@ -199,7 +199,8 @@ impl TurnRecords for StoryProduct {
 
         let opened = op("open").json("input", at(&desk.story, "input").clone());
         desk.calls.push(opened.object());
-        desk.marks.push(desk.mark(None));
+        let mark = desk.mark(None);
+        desk.marks.push(mark);
 
         let question = Words::new(text(&desk.story, "input.question"));
         let context = list(&desk.story, "host.open.context").into_iter();
