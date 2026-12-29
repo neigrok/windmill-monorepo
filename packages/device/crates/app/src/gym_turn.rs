@@ -3,7 +3,7 @@ use std::sync::Arc;
 use device_account::event_queue::{Event, EventValue};
 use device_ai::passes::PassSeat;
 use device_coach::end::EndCode;
-use device_coach::told::{SeatKind, Told, TurnTold};
+use device_coach::told::{SeatKind, Told};
 use device_gym::coach::ability::GymAbility;
 use device_gym::coach::gym_turn::{GymTurn, TurnSubject};
 use device_gym::coach::profile::{CoachWordsFault, GymCoach};
@@ -53,7 +53,36 @@ impl CoachProduct for GymTurn {
                     ],
                 ))
             }
-            Told::Turn(told) => Some(Event::from(told)),
+            Told::Turn(told) => {
+                let label =
+                    |name: &'static str, value: &'static str| (name, EventValue::Label(value));
+                let count = |name: &'static str, value: u64| {
+                    let value = u32::try_from(value).unwrap_or(u32::MAX);
+                    (name, EventValue::Number(value))
+                };
+
+                let mut properties = vec![
+                    label("state", told.state().name()),
+                    label("seat", told.seat().name()),
+                    count("rounds", told.rounds()),
+                    count("ability_calls", told.runs()),
+                    count("refusals", told.refusals()),
+                    count("answer_bytes", told.answer_bytes() as u64),
+                    count("duration_ms", told.duration_ms()),
+                ];
+                let code = told.code().map(|code| match code {
+                    EndCode::Product(refusal) => GymCoach::refusal_label(refusal),
+                    EndCode::Pass(_)
+                    | EndCode::Call(_)
+                    | EndCode::Answer(_)
+                    | EndCode::InvalidAnswer
+                    | EndCode::AnswerTimeout
+                    | EndCode::ModelCallLimit
+                    | EndCode::HostFault => code.label(),
+                });
+                properties.extend(code.map(|code| label("code", code)));
+                Some(Event::new("coach_turn", properties))
+            }
             // It is reported, and is no figure.
             Told::Fault(_) => None,
         }
@@ -74,38 +103,6 @@ impl CoachProduct for GymTurn {
 
     fn sweep_pictures(&mut self) {
         GymTurn::sweep_pictures(self);
-    }
-}
-
-impl From<&TurnTold> for Event {
-    fn from(told: &TurnTold) -> Event {
-        let label = |name: &'static str, value: &'static str| (name, EventValue::Label(value));
-        let count = |name: &'static str, value: u64| {
-            let value = u32::try_from(value).unwrap_or(u32::MAX);
-            (name, EventValue::Number(value))
-        };
-
-        let mut properties = vec![
-            label("state", told.state().name()),
-            label("seat", told.seat().name()),
-            count("rounds", told.rounds()),
-            count("ability_calls", told.runs()),
-            count("refusals", told.refusals()),
-            count("answer_bytes", told.answer_bytes() as u64),
-            count("duration_ms", told.duration_ms()),
-        ];
-        let code = told.code().map(|code| match code {
-            EndCode::Product(refusal) => GymCoach::refusal_label(refusal),
-            EndCode::Pass(_)
-            | EndCode::Call(_)
-            | EndCode::Answer(_)
-            | EndCode::InvalidAnswer
-            | EndCode::AnswerTimeout
-            | EndCode::ModelCallLimit
-            | EndCode::HostFault => code.label(),
-        });
-        properties.extend(code.map(|code| label("code", code)));
-        Event::new("coach_turn", properties)
     }
 }
 
