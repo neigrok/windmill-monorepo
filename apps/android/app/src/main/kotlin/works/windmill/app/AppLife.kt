@@ -47,6 +47,7 @@ class AppLife(
     fun comeToFront() {
         hear(Heard.InFront)
         signIn.arrivals.hearFront(isInFront = true)
+        account.lookAgain()
         account.endSessions()
         events.begin()
     }

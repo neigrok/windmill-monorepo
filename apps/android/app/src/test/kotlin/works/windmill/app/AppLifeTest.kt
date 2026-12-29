@@ -1,8 +1,10 @@
 package works.windmill.app
 
 import java.io.File
+import java.security.GeneralSecurityException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
@@ -22,6 +24,7 @@ import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.AppleStand
 import works.windmill.app.account.AppleWalkEnd
 import works.windmill.app.account.AppleWalkKeeper
+import works.windmill.app.account.Person
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
@@ -80,10 +83,15 @@ class AppLifeTest {
     private class SlowSeal : Seal {
         val isThere = CountDownLatch(1)
 
+        @Volatile var isBroken = false
+        val looks = AtomicInteger()
+
         override fun close(bytes: ByteArray) = bytes
 
         override fun open(closed: ByteArray): ByteArray {
             isThere.await(30, TimeUnit.SECONDS)
+            looks.incrementAndGet()
+            if (isBroken) throw GeneralSecurityException()
             return closed
         }
     }
@@ -105,7 +113,7 @@ class AppLifeTest {
         val server = Server()
         val stores = Told()
         private val phone = phoneDevice(folder.root)
-        private val vault = SessionVault({ File(folder.root, "sessions") }, seal) { throw AssertionError(it.word) }
+        private val vault = SessionVault({ File(folder.root, "sessions") }, seal) { if (!seal.isBroken) throw AssertionError(it.word) }
         private val build = AppBuild(version = "1.0.0", build = "1", release = "android-1.0.0-1", environment = "development")
         val events = EventKeeper(phone, server, vault, build, scope)
         val aiAnswers = AiAnswersKeeper(phone, phone.Lane(), server, vault, { }, scope)
@@ -185,6 +193,57 @@ class AppLifeTest {
         app.seal.isThere.countDown()
         until { app.apple.ended != null }
         assertEquals(AppleWalkEnd(AppleWish.ADD, AppleEnd.Added), app.apple.ended)
+    }
+
+    @Test
+    fun `a link that finds the credentials closed waits for the next time the app comes to the front`() = afterWalk { app ->
+        app.seal.isBroken = true
+        app.seal.isThere.countDown()
+        app.life.start()
+        app.apple.hear("https://windmill.works/signin/apple?code=${"a".repeat(43)}")
+        until { app.account.progress != null }
+        delay(500)
+        assertEquals(0, app.server.asked.count { it == "/v1/auth/apple/browser" })
+
+        app.seal.isBroken = false
+        app.life.comeToFront()
+        until { app.apple.ended != null }
+        assertEquals(AppleWalkEnd(AppleWish.ADD, AppleEnd.Added), app.apple.ended)
+    }
+
+    @Test
+    fun `credentials that open at the second look name whoever is signed in`() = afterWalk { app ->
+        app.seal.isBroken = true
+        app.seal.isThere.countDown()
+        app.life.start()
+        until { app.account.progress != null }
+        assertEquals(Whose.Persons(Person("John Doe", name = "", email = "", isPaused = false)), app.account.whose)
+
+        app.seal.isBroken = false
+        app.life.comeToFront()
+        app.account.untilSettled()
+        assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
+    }
+
+    @Test
+    fun `where the credentials never open the rooms do, a sign-in says at once that it is not kept, and nobody looks without end`() = played { app ->
+        app.seal.isBroken = true
+        app.seal.isThere.countDown()
+        app.life.start()
+        repeat(3) {
+            app.life.comeToFront()
+            until { app.account.progress != null }
+            delay(500)
+
+            val looks = app.seal.looks.get()
+            delay(1500)
+            assertEquals(looks, app.seal.looks.get())
+            app.life.goBehind()
+        }
+
+        assertEquals(Whose.Phones, app.account.whose)
+        assertEquals(listOf("start") + List(3) { listOf("InFront", "Behind") }.flatten(), app.stores.words)
+        assertEquals(false, app.account.signIn(Session("John Doe", Credential("first-token"), name = "John", email = "john@example.com")))
     }
 
     @Test

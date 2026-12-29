@@ -224,6 +224,11 @@ class AccountKeeper(
         carry { device, kept -> device.resumeAccount(kept) }
     }
 
+    // What the phone could not read the last time may be readable now. A sign-in that this holds up waits for its person's own word.
+    fun lookAgain() {
+        if (progress != null && !isSettled.value && !isJoining) goOnAsBefore()
+    }
+
     // Of all the sessions that the server is still to end. Asked as one ends, and as the network or the person comes back.
     fun endSessions() {
         scope.launch {

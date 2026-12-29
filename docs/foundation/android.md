@@ -545,6 +545,9 @@ dropped, so nobody is led into an account that is not theirs.
 A link that starts the app is heard before anybody knows who is signed in. So it waits until the stores and the file of
 the credentials have been read. The offer the walk began on rises again with it.
 
+A file that the phone cannot open is no lost one. The rooms are there without it, and each time the app comes to the
+front the account is looked at once more, with whatever waits for it. In between nobody asks.
+
 Closing the tab leaves the sheet as it was. A new press replaces the attempt. It is forgotten
 where another account is signed in than when it began, and where it stands more than fifteen minutes from the phone's
 clock, before or after, since a person may set that clock. A code that has come is sent all the same: whether it is late
