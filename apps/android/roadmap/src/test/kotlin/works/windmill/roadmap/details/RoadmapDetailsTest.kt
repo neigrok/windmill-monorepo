@@ -17,16 +17,21 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runAndroidComposeUiTest
+import androidx.compose.ui.test.swipeLeft
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
@@ -179,7 +184,7 @@ class RoadmapDetailsTest {
         onNodeWithContentDescription("Save").assertIsNotEnabled()
 
         goBack()
-        onNodeWithText("Discard changes?").assertIsDisplayed()
+        onNodeWithText("Discard draft?").assertIsDisplayed()
         tap("Cancel")
         type("Two steps a day.", "What are you working toward?")
         tapSymbol("Save")
@@ -189,7 +194,7 @@ class RoadmapDetailsTest {
         tap("Edit")
         type("Nothing", "What are you working toward?")
         tapSymbol("Discard changes")
-        tap("Discard changes")
+        tap("Discard")
         onNodeWithText("Two steps a day.").assertIsDisplayed()
         assertEquals("Two steps a day.", about.guide)
     }
@@ -280,6 +285,27 @@ class RoadmapDetailsTest {
         waitForIdle()
         onNodeWithText("Add kind").assertDoesNotExist()
         onNodeWithText("A roadmap has up to six kinds.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a swipe asks before it deletes a kind that no step wears, and moves no other`() = inDetails {
+        tap("Kinds")
+        onNodeWithContentDescription("Delete Rest?").assertDoesNotExist()
+
+        onNode(hasText("Build") and hasClickAction()).performTouchInput { swipeLeft() }
+        waitForIdle()
+        onNodeWithText("Delete Build?").assertDoesNotExist()
+
+        onNode(hasText("Rest") and hasClickAction()).performTouchInput { swipeLeft() }
+        waitForIdle()
+        onNodeWithText("Delete Rest?").assertIsDisplayed()
+        tap("Cancel")
+        assertEquals(3, about.kinds.size)
+
+        onNode(hasText("Rest") and hasClickAction()).performCustomAccessibilityActionWithLabel("Delete kind")
+        waitForIdle()
+        tap("Delete kind")
+        assertEquals(listOf("build", null), about.kinds.map { it.id })
     }
 
     @Test

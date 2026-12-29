@@ -65,7 +65,7 @@ fun SwipedRow(
 // What a swipe does, and what shows from under the row while a finger is down.
 class Swipe(val words: String, @DrawableRes val symbol: Int, val destroys: Boolean = false, val act: () -> Unit)
 
-// A row that two swipes act on, one from each side, or one, or none. It comes back at once, and what the act changes shows on
+// A row that two swipes act on, one from each side, or one, or none: a finger drawn across it never taps it. It comes back at once, and what the act changes shows on
 // the list. TalkBack is told of neither: the row names the same acts itself.
 @Composable
 fun SwipedRow(
@@ -85,7 +85,6 @@ fun SwipedRow(
         modifier = modifier,
         enableDismissFromStartToEnd = fromStart != null,
         enableDismissFromEndToStart = fromEnd != null,
-        gesturesEnabled = fromStart != null || fromEnd != null,
         onDismiss = { side ->
             when (side) {
                 SwipeToDismissBoxValue.StartToEnd -> fromStart?.act?.invoke()
