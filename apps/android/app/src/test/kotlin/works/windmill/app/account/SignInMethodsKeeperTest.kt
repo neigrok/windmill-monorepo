@@ -2,9 +2,11 @@ package works.windmill.app.account
 
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -42,6 +44,9 @@ class SignInMethodsKeeperTest {
         var google: String? = null
         var hasApple = true
         var isThere = true
+
+        // Until when the next answer of the account about itself stays out.
+        var answersAt: Job? = null
         var statement = ServiceAnswer(200, """{"user":{"id":"John Doe"},"attached":true}""".toByteArray())
 
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
@@ -49,7 +54,11 @@ class SignInMethodsKeeperTest {
             if (!isThere) return null
 
             return when (request.path) {
-                "/v1/me" -> ServiceAnswer(200, me().toByteArray())
+                "/v1/me" -> {
+                    val said = me()
+                    answersAt.also { answersAt = null }?.join()
+                    ServiceAnswer(200, said.toByteArray())
+                }
                 "/v1/auth/google/nonce" -> ServiceAnswer(201, """{"nonce":"first-nonce"}""".toByteArray())
                 "/v1/auth/google/native" -> statement.also { if ("attached" in it.body.decodeToString()) google = "john@example.org" }
                 "/v1/me/sign-in-methods/apple" -> ServiceAnswer(204, ByteArray(0)).also { hasApple = false }
@@ -193,6 +202,22 @@ class SignInMethodsKeeperTest {
             page.rests()
             assertEquals(MethodRefusal.GoogleFailed, page.keeper.refusal)
         }
+    }
+
+    @Test
+    fun `an answer that comes after a later one brings nothing back`() = played { page ->
+        page.opens()
+        val slow = Job()
+        page.server.answersAt = slow
+        page.keeper.open("John Doe")
+        page.until { page.server.answersAt == null }
+
+        page.keeper.askToRemove(Provider.APPLE)
+        page.keeper.remove()
+        page.rests()
+        slow.complete()
+        repeat(10) { yield() }
+        assertEquals(SignInMethods("john@example.com", google = null, apple = null), page.keeper.methods)
     }
 
     @Test

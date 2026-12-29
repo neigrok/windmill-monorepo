@@ -3,6 +3,7 @@ package works.windmill.shell
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
@@ -62,6 +63,12 @@ class AccountPageTest {
         onNodeWithText("Hide My Email", substring = true).performClick()
         assertEquals(listOf(Provider.GOOGLE, Provider.APPLE), asked)
         onNodeWithText("random@example.net", substring = true).assertDoesNotExist()
+
+        // Nothing on the row shows what a tap does, so TalkBack says it.
+        val says = listOf("john@example.org", "Hide My Email").map { row ->
+            onNodeWithText(row, substring = true).fetchSemanticsNode().config[SemanticsActions.OnClick].label
+        }
+        assertEquals(listOf("Remove Google", "Remove Apple"), says)
         onNodeWithText("Continue with Google").assertDoesNotExist()
 
         google = null

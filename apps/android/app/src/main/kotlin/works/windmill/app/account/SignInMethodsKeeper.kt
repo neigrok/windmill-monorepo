@@ -31,6 +31,7 @@ class SignInMethodsKeeper(
     private val scope: CoroutineScope,
 ) {
     private var account: String? = null
+    private var readings = 0
 
     // None until the account has said so.
     var methods by mutableStateOf<SignInMethods?>(null)
@@ -117,12 +118,15 @@ class SignInMethodsKeeper(
         }
     }
 
-    // Where the account does not answer, what it said before stands.
+    // Where the account does not answer, what it said before stands. An answer that comes after a later question is of how
+    // the account stood before.
     private suspend fun read(asked: String) {
+        readings += 1
+        val reading = readings
         val credential = (vault.holding(asked) as? Holding.Kept)?.credential ?: return
         val found = doors.methods(credential) ?: return
 
-        if (account == asked) methods = found
+        if (account == asked && reading == readings) methods = found
     }
 
     // A Google account that opens another account is told in a dialog, and nothing else of it on the page.

@@ -123,7 +123,7 @@ private fun Ways(ways: SignInWays) {
                     RowWords(stringResource(R.string.google), second = address),
                     voice = RowVoice.Body,
                     place = RowPlace.at(1, count),
-                    acts = RowActs(onTap = { ways.onRemove(Provider.GOOGLE) }),
+                    acts = RowActs(onTap = { ways.onRemove(Provider.GOOGLE) }, tapSays = stringResource(R.string.remove_google)),
                     lead = { GoogleMark(Modifier.padding(2.dp)) },
                 )
             }
@@ -135,7 +135,7 @@ private fun Ways(ways: SignInWays) {
                     ),
                     voice = RowVoice.Body,
                     place = RowPlace.at(if (ways.google == null) 1 else 2, count),
-                    acts = RowActs(onTap = { ways.onRemove(Provider.APPLE) }),
+                    acts = RowActs(onTap = { ways.onRemove(Provider.APPLE) }, tapSays = stringResource(R.string.remove_apple)),
                     lead = { AppleMark() },
                 )
             }

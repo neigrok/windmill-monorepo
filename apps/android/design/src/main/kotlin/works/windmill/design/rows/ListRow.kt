@@ -24,6 +24,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -61,8 +63,14 @@ private val RowPadding = PaddingValues(horizontal = Space.side, vertical = 14.dp
 @Composable
 fun chosenGround(isChosen: Boolean): Color = if (isChosen) MaterialTheme.colorScheme.primaryContainer else Color.Unspecified
 
-// What a tap and a held finger do. TalkBack says `holdSays` for the second, since nothing on the row shows it.
-class RowActs(val onTap: () -> Unit, val holdSays: String? = null, val onHold: (() -> Unit)? = null)
+// What a tap and a held finger do. TalkBack says `holdSays` for the second, since nothing on the row shows it, and
+// `tapSays` for a tap that does something else than open what the row names.
+class RowActs(
+    val onTap: () -> Unit,
+    val holdSays: String? = null,
+    val onHold: (() -> Unit)? = null,
+    val tapSays: String? = null,
+)
 
 // The words of a row, and how it says them. A name is read whole. Only a long list, whose rows each open their page,
 // shortens it. `marked` is the part of the second line that a search has found.
@@ -135,7 +143,7 @@ fun ListRow(
         onLongClick = acts.onHold,
         onLongClickLabel = acts.holdSays,
         shapes = place.shapes,
-        modifier = lifted,
+        modifier = acts.tapSays?.let { lifted.semantics { onClick(it, action = null) } } ?: lifted,
         leadingContent = lead,
         trailingContent = trail,
         colors = place.colours(voice, ground),
