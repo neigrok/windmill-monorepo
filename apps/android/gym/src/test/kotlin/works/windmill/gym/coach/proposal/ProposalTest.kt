@@ -169,6 +169,9 @@ class ProposalTest {
 
             tap("Apply")
             assertEquals(listOf(heavyId to Verdict.Apply), rig.talks.decisions)
+
+            // What the decision says passes first.
+            mainClock.advanceTimeBy(11_000)
             onNodeWithText("Back Squat 102.5 × 5 not sent. This workout has already finished.").assertIsDisplayed()
         }
     }
