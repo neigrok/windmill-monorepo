@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_unread">Impossible de lire le compte. Ton travail reste sur cet appareil. Réessaie.</string>
-    <string name="all_stays_in_account">Tes pages et ton carnet restent dans ton compte et quittent cet appareil.</string>
+    <string name="all_stays_in_account">Tout reste dans ton compte et s’en va seulement de cet appareil.</string>
     <string name="discards_it">Ce contenu est supprimé de cet appareil. C’est irréversible.</string>
     <string name="discards_them">Ce contenu est supprimé de cet appareil. C’est irréversible.</string>
     <string name="discards_these">Tout cela est supprimé de cet appareil : %1$s. C’est irréversible.</string>

@@ -1423,25 +1423,31 @@
     }
   },
   {
-    "android": "Your pages and log stay in your account and leave this phone.",
+    "android": "Your work stays in your account and leaves this phone.",
     "iphone": "Your pages and log stay in your account and leave this phone.",
-    "why": "The German sentence names an iPhone.",
+    "why": "Whoever holds only roadmaps has neither pages nor a log.",
     "words": {
-      "de": "Deine Seiten und dein Protokoll bleiben in deinem Konto und verlassen dieses Smartphone."
+      "bn": "আপনার সব কাজ আপনার অ্যাকাউন্টেই থাকবে, শুধু এই ফোন থেকে সরে যাবে।",
+      "de": "Alles bleibt in deinem Konto und verschwindet nur von diesem Smartphone.",
+      "es": "Todo lo tuyo se queda en tu cuenta y solo se quita de este teléfono.",
+      "fr": "Tout reste dans ton compte et s’en va seulement de ce téléphone.",
+      "id": "Semua punyamu tetap ada di akunmu, cuma hilang dari ponsel ini.",
+      "pt-BR": "Tudo o que é seu continua na sua conta e só sai deste celular.",
+      "ru": "Всё твоё останется в аккаунте и исчезнет только с этого телефона."
     }
   },
   {
-    "android": "Your pages and log stay in your account and leave this device.",
+    "android": "Your work stays in your account and leaves this device.",
     "iphone": "Your pages and log stay in your account and leave this phone.",
-    "why": "The app runs on tablets and foldables too.",
+    "why": "Whoever holds only roadmaps has neither pages nor a log, and the app runs on tablets and foldables too.",
     "words": {
-      "bn": "আপনার পাতা আর লগ আপনার অ্যাকাউন্টে থাকে, আর এই ডিভাইস থেকে সরে যায়।",
-      "de": "Deine Seiten und dein Protokoll bleiben in deinem Konto und verlassen dieses Gerät.",
-      "es": "Tus páginas y tu registro se quedan en tu cuenta y salen de este dispositivo.",
-      "fr": "Tes pages et ton carnet restent dans ton compte et quittent cet appareil.",
-      "id": "Halaman dan log kamu tetap tersimpan di akunmu dan tidak lagi ada di perangkat ini.",
-      "pt-BR": "Suas páginas e seu registro continuam na sua conta e são removidos deste dispositivo.",
-      "ru": "Страницы и журнал остаются в твоём аккаунте и удаляются с этого устройства."
+      "bn": "আপনার সব কাজ আপনার অ্যাকাউন্টেই থাকবে, শুধু এই ডিভাইস থেকে সরে যাবে।",
+      "de": "Alles bleibt in deinem Konto und verschwindet nur von diesem Gerät.",
+      "es": "Todo lo tuyo se queda en tu cuenta y solo se quita de este dispositivo.",
+      "fr": "Tout reste dans ton compte et s’en va seulement de cet appareil.",
+      "id": "Semua punyamu tetap ada di akunmu, cuma hilang dari perangkat ini.",
+      "pt-BR": "Tudo o que é seu continua na sua conta e só sai deste dispositivo.",
+      "ru": "Всё твоё останется в аккаунте и исчезнет только с этого устройства."
     }
   },
   {

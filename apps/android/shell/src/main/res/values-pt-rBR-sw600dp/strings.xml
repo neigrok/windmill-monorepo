@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_unread">Não foi possível ler a conta. O que você fez continua neste dispositivo. Tente de novo.</string>
-    <string name="all_stays_in_account">Suas páginas e seu registro continuam na sua conta e são removidos deste dispositivo.</string>
+    <string name="all_stays_in_account">Tudo o que é seu continua na sua conta e só sai deste dispositivo.</string>
     <string name="discards_it">Isso é excluído deste dispositivo. Não dá para desfazer.</string>
     <string name="discards_them">Tudo é excluído deste dispositivo. Não dá para desfazer.</string>
     <string name="discards_these">Isto é excluído deste dispositivo: %1$s. Não dá para desfazer.</string>

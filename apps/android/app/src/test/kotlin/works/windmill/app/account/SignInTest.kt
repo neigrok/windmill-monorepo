@@ -117,8 +117,9 @@ class SignInTest {
         val journal = JournalKeeper(StoredJournal(phone), scope) { 100 }
         val remembered = remembersNothing()
 
-        // The services take the credential no more.
-        val refused = Driver(phone, server, { Holding.Nothing }, { }, scope)
+        // The services take the credential no more, for as long as it `isRefused`.
+        var isRefused = true
+        val driver = Driver(phone, server, { if (isRefused) Holding.Nothing else Holding.Unknown }, { }, scope)
 
         fun words(): String = runBlocking { checkNotNull(StoredJournal(phone).read()).words(DAY) }
 
@@ -356,8 +357,8 @@ class SignInTest {
         played(Page.InRoom(Room.Journal)) { app, pages ->
             signIn(app, pages)
             runOnIdle { pages.open(Page.You) }
-            app.refused.start()
-            app.refused.hear(Heard.InFront)
+            app.driver.start()
+            app.driver.hear(Heard.InFront)
             waitUntilSo { onAllNodes(hasText("Syncing paused")).fetchSemanticsNodes().isNotEmpty() }
 
             tap("John")
@@ -372,6 +373,14 @@ class SignInTest {
             assertEquals(Page.EmailAddress, pages.all.last())
             tap("Send code")
             waitUntilSo { pages.all.last() == Page.EmailCode("john@example.com") }
+            waitForIdle()
+
+            app.isRefused = false
+            typeCode("123456")
+            waitUntilSo { pages.all.last() == Page.You }
+            waitUntilSo { onAllNodes(hasText("Syncing paused")).fetchSemanticsNodes().isEmpty() }
+            assertEquals(0, onAllNodes(hasText("Sign in again")).fetchSemanticsNodes().size)
+            assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
         }
 
     @Test

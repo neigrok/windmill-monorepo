@@ -8,7 +8,7 @@
     <string name="add_to_your_account">Добавить в аккаунт?</string>
     <string name="add_work">Добавить</string>
     <string name="address_unfinished">Похоже, адрес не дописан. Проверь, как он заканчивается.</string>
-    <string name="all_stays_in_account">Страницы и журнал остаются в твоём аккаунте и удаляются с этого телефона.</string>
+    <string name="all_stays_in_account">Всё твоё останется в аккаунте и исчезнет только с этого телефона.</string>
     <string name="appearance">Оформление</string>
     <string name="backed_up">В резервной копии</string>
     <string name="broken_pages">Не удалось открыть страницы твоего дневника</string>

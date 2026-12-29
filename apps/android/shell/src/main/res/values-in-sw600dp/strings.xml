@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_unread">Akun tidak bisa dibaca. Pekerjaanmu tetap di perangkat ini. Coba lagi.</string>
-    <string name="all_stays_in_account">Halaman dan log kamu tetap tersimpan di akunmu dan tidak lagi ada di perangkat ini.</string>
+    <string name="all_stays_in_account">Semua punyamu tetap ada di akunmu, cuma hilang dari perangkat ini.</string>
     <string name="discards_it">Data itu dihapus dari perangkat ini. Ini tidak bisa diurungkan.</string>
     <string name="discards_them">Data itu dihapus dari perangkat ini. Ini tidak bisa diurungkan.</string>
     <string name="discards_these">%1$s dihapus dari perangkat ini. Ini tidak bisa diurungkan.</string>

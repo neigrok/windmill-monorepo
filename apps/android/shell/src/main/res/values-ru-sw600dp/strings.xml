@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="account_unread">Не удалось загрузить аккаунт. Твои данные остаются на этом устройстве. Попробуй ещё раз.</string>
-    <string name="all_stays_in_account">Страницы и журнал остаются в твоём аккаунте и удаляются с этого устройства.</string>
+    <string name="all_stays_in_account">Всё твоё останется в аккаунте и исчезнет только с этого устройства.</string>
     <string name="discards_it">Это будет удалено с этого устройства. Отменить нельзя.</string>
     <string name="discards_them">Всё это будет удалено с этого устройства. Отменить нельзя.</string>
     <string name="discards_these">С этого устройства будет удалено: %1$s. Это нельзя отменить.</string>
