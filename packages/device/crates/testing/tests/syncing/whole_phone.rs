@@ -21,7 +21,7 @@ use device_kit::store::{DataPlace, ProductStore};
 use device_kit::syncing::awaits::Awaits;
 use device_kit::syncing::orders::{AskId, Heard, Order, Request};
 use device_roadmap::acts::mark_step::StepMark;
-use device_roadmap::open::Asked;
+use device_roadmap::open::{Asked, OpenRoadmap};
 use device_roadmap::read_plan::ReadPlan;
 use device_roadmap::roadmaps::Roadmaps;
 use device_testing::service::{self, Service};
@@ -446,11 +446,24 @@ impl<'s> WholePhone<'s> {
         self.follow(read);
     }
 
-    pub fn marks_the_first_step(&mut self) {
+    // The first of the list, as a person opens it.
+    pub fn first_roadmap(&self) -> Held<OpenRoadmap> {
         let tree = self.device.roadmaps().0.unwrap().shown().listings()[0].tree();
         let Some(Asked::Open(open)) = self.device.open_roadmap(tree).0 else {
             panic!("the roadmap is not read");
         };
+        *open
+    }
+
+    pub fn renames_the_first_roadmap(&mut self, name: &str) {
+        let open = self.first_roadmap();
+        let answer = self.device.rename_roadmap(&open, name);
+        assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+    }
+
+    pub fn marks_the_first_step(&mut self) {
+        let open = self.first_roadmap();
         let row = open.shown().rows().iter().find(|row| row.takes_mark()).unwrap();
         let complete = StepMark::Complete {
             out_of_order: false,
