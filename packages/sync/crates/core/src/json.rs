@@ -300,7 +300,7 @@ impl<'a> JsonWalk<'a> {
             }
         }
 
-        let key = self.reader.key(&BTreeMap::new())?;
+        let key = self.reader.key(&Members::new())?;
         if !met.insert(key.clone()) {
             return Err(JsonError::RepeatedKey { at });
         }
@@ -364,10 +364,57 @@ struct Reader<'a> {
 
 enum Open {
     Array(Vec<Json>),
-    Object {
-        members: BTreeMap<Box<str>, Json>,
-        key: Box<str>,
-    },
+    Object { members: Members, key: Box<str> },
+}
+
+// The members of an object met so far. Canonical text names them in order, and one that does not is put in order beside a map, so no text makes a reader move what it read again and again.
+enum Members {
+    InOrder(Vec<(Box<str>, Json)>),
+    Unordered(BTreeMap<Box<str>, Json>),
+}
+
+impl Members {
+    fn new() -> Self {
+        Self::InOrder(Vec::new())
+    }
+
+    fn follows(met: &[(Box<str>, Json)], name: &str) -> bool {
+        met.last().is_none_or(|(last, _)| Object::compare_keys(last, name).is_lt())
+    }
+
+    fn holds(&self, name: &str) -> bool {
+        match self {
+            Self::InOrder(met) => {
+                !Self::follows(met, name) && met.iter().any(|(held, _)| **held == *name)
+            }
+            Self::Unordered(met) => met.contains_key(name),
+        }
+    }
+
+    fn with(self, name: Box<str>, value: Json) -> Self {
+        match self {
+            Self::InOrder(mut met) if Self::follows(&met, &name) => {
+                met.push((name, value));
+                Self::InOrder(met)
+            }
+            Self::InOrder(met) => {
+                let mut unordered: BTreeMap<Box<str>, Json> = met.into_iter().collect();
+                unordered.insert(name, value);
+                Self::Unordered(unordered)
+            }
+            Self::Unordered(mut met) => {
+                met.insert(name, value);
+                Self::Unordered(met)
+            }
+        }
+    }
+
+    fn object(self) -> Object {
+        match self {
+            Self::InOrder(met) => Object(met.into_boxed_slice()),
+            Self::Unordered(met) => Object::new(met),
+        }
+    }
 }
 
 impl<'a> Reader<'a> {
@@ -421,7 +468,7 @@ impl<'a> Reader<'a> {
                     return Ok(Some(Json::Object(Object::default())));
                 }
 
-                let members = BTreeMap::new();
+                let members = Members::new();
                 let key = self.key(&members)?;
                 self.open.push(Open::Object { members, key });
                 Ok(None)
@@ -488,8 +535,8 @@ impl<'a> Reader<'a> {
                         }
                     }
                 }
-                Open::Object { mut members, key } => {
-                    members.insert(key, value);
+                Open::Object { members, key } => {
+                    let members = members.with(key, value);
                     match self.peek() {
                         Some(b',') => {
                             self.at += 1;
@@ -499,7 +546,7 @@ impl<'a> Reader<'a> {
                         }
                         Some(b'}') => {
                             self.at += 1;
-                            value = Json::Object(Object::new(members));
+                            value = Json::Object(members.object());
                         }
                         Some(_) | None => {
                             return Err(JsonError::Expected {
@@ -515,7 +562,7 @@ impl<'a> Reader<'a> {
         Ok(Some(value))
     }
 
-    fn key(&mut self, members: &BTreeMap<Box<str>, Json>) -> Result<Box<str>, JsonError> {
+    fn key(&mut self, members: &Members) -> Result<Box<str>, JsonError> {
         self.skip_whitespace();
         let at = self.at;
         if self.peek() != Some(b'"') {
@@ -523,7 +570,7 @@ impl<'a> Reader<'a> {
         }
 
         let key = self.string()?;
-        if members.contains_key(&key) {
+        if members.holds(&key) {
             return Err(JsonError::RepeatedKey { at });
         }
 
@@ -775,6 +822,31 @@ mod tests {
                 Err(JsonError::RepeatedKey { at: 13 }),
             ]
         );
+    }
+
+    // Four members under every four of four names: 24 of the 256 texts name each once, in each order there is.
+    #[test]
+    fn members_read_as_one_object_in_whatever_order_and_the_first_that_comes_again_is_refused() {
+        let names = ["a", "ab", "\u{1f600}", "\u{e000}"];
+        let in_order: Vec<(Box<str>, Json)> =
+            names.iter().map(|name| ((*name).into(), Json::Null)).collect();
+
+        let mut whole = 0;
+        for order in 0..256 {
+            let taken = [order / 64, order / 16 % 4, order / 4 % 4, order % 4].map(|at| names[at]);
+            let members = taken.map(|name| format!(r#""{name}":null"#));
+            let read = Json::parse(format!("{{{}}}", members.join(",")).as_bytes());
+
+            let again = (1..4).find(|at| taken[..*at].contains(&taken[*at]));
+            let Some(again) = again else {
+                whole += 1;
+                assert_eq!(read.unwrap().as_object().unwrap().members(), in_order);
+                continue;
+            };
+            let at = 1 + members[..again].iter().map(|member| member.len() + 1).sum::<usize>();
+            assert_eq!(read, Err(JsonError::RepeatedKey { at }));
+        }
+        assert_eq!(whole, 24);
     }
 
     #[test]

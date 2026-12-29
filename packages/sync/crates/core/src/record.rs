@@ -59,6 +59,13 @@ impl<T> Fields<T> {
         }
     }
 
+    // Room for so many values from the start, since a row's are read one after another.
+    pub fn with_room(values: usize) -> Self {
+        Self {
+            entries: Vec::with_capacity(values),
+        }
+    }
+
     // The value of a field, none for one these values lack, another type's included; another registry's stops the read.
     pub fn get(&self, declared: &TypeDecl, field: &FieldDecl) -> Option<&T> {
         // A part answering another registry than it reads by, or a caller holding two, stops here; admission counts it a fault.
@@ -95,6 +102,10 @@ impl<T> Fields<T> {
 
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
     }
 }
 
@@ -170,7 +181,7 @@ impl Register {
         Self { value, stamp }
     }
 
-    // The shape only: which field may hold it is Lattices::with_register's to check.
+    // The shape only: which field may hold it is Lattices::put_register's to check.
     pub fn decode(register: &Json) -> Result<Self, RecordError> {
         let Some([value, stamp]) = register.as_array() else {
             let fault = RecordFault::NotARegister(register.kind());
@@ -189,6 +200,10 @@ impl Register {
 
     pub fn stamp(&self) -> Stamp {
         self.stamp
+    }
+
+    pub fn with_stamp(self, stamp: Stamp) -> Self {
+        Self { stamp, ..self }
     }
 
     // Equal values tie, and others order by the bytes of their canonical texts.
@@ -411,58 +426,57 @@ impl Lattices {
         let mut lattices = Self::new(type_decl);
 
         if let Some(life) = members.get("life") {
-            let life = Life::decode(life).and_then(|life| lattices.with_life(life));
-            lattices = life.map_err(|error| error.within("life"))?;
+            let life = Life::decode(life).and_then(|life| lattices.put_life(life));
+            life.map_err(|error| error.within("life"))?;
         }
 
         if let Some(born) = members.get("born") {
-            let born = Born::decode(born).and_then(|born| lattices.with_born(born));
-            lattices = born.map_err(|error| error.within("born"))?;
+            let born = Born::decode(born).and_then(|born| lattices.put_born(born));
+            born.map_err(|error| error.within("born"))?;
         }
 
-        for (name, register) in Part::Registers.members(members.object())? {
+        let registers = Part::Registers.members(members.object())?;
+        lattices.registers = Fields::with_room(registers.len());
+        for (name, register) in registers {
             let Some(field) = type_decl.field(name) else {
                 continue;
             };
 
             let register = Register::decode(register)
-                .and_then(|register| lattices.with_register(field, register));
-            lattices = register.map_err(|error| error.within(&format!("f.{name}")))?;
+                .and_then(|register| lattices.put_register(field, register));
+            register.map_err(|error| error.within(&format!("f.{name}")))?;
         }
 
         Ok(lattices)
     }
 
-    pub fn with_life(self, life: Life) -> Result<Self, RecordError> {
+    // Each `put` leaves the lattices as they are where it refuses.
+    pub fn put_life(&mut self, life: Life) -> Result<(), RecordError> {
         if !self.type_decl.life() {
             let fault = RecordFault::LifeOnLifelessType(self.type_decl.name().into());
             return Err(RecordError::new("", fault));
         }
 
-        Ok(Self {
-            life: Some(life),
-            ..self
-        })
+        self.life = Some(life);
+        Ok(())
     }
 
-    pub fn with_born(self, born: Born) -> Result<Self, RecordError> {
+    pub fn put_born(&mut self, born: Born) -> Result<(), RecordError> {
         if !self.type_decl.identity().is_born() {
             let fault = RecordFault::BornOnUnbornType(self.type_decl.name().into());
             return Err(RecordError::new("", fault));
         }
 
-        Ok(Self {
-            born: Some(born),
-            ..self
-        })
+        self.born = Some(born);
+        Ok(())
     }
 
     // A register of this declaration's own lattice field; a ranked field's holds a ranked value.
-    pub fn with_register(
-        mut self,
+    pub fn put_register(
+        &mut self,
         field: &FieldDecl,
         register: Register,
-    ) -> Result<Self, RecordError> {
+    ) -> Result<(), RecordError> {
         self.type_decl.check_own(field)?;
         Part::Registers.check(field)?;
 
@@ -484,6 +498,25 @@ impl Lattices {
         }
 
         self.registers.insert(field.id(), register);
+        Ok(())
+    }
+
+    pub fn with_life(mut self, life: Life) -> Result<Self, RecordError> {
+        self.put_life(life)?;
+        Ok(self)
+    }
+
+    pub fn with_born(mut self, born: Born) -> Result<Self, RecordError> {
+        self.put_born(born)?;
+        Ok(self)
+    }
+
+    pub fn with_register(
+        mut self,
+        field: &FieldDecl,
+        register: Register,
+    ) -> Result<Self, RecordError> {
+        self.put_register(field, register)?;
         Ok(self)
     }
 
@@ -609,8 +642,9 @@ impl Record {
 
         let lattices = Lattices::decode(type_decl, &members)?;
 
-        let mut texts = Fields::new();
-        for (name, text) in Part::Texts.members(members.object())? {
+        let written = Part::Texts.members(members.object())?;
+        let mut texts = Fields::with_room(written.len());
+        for (name, text) in written {
             let Some(field) = type_decl.field(name) else {
                 continue;
             };
@@ -620,17 +654,17 @@ impl Record {
             texts.insert(field.id(), text);
         }
 
-        let mut serials = Fields::new();
-        for (name, serial) in Part::Serials.members(members.object())? {
+        let written = Part::Serials.members(members.object())?;
+        let mut serials = Fields::with_room(written.len());
+        for (name, serial) in written {
             let Some(field) = type_decl.field(name) else {
                 continue;
             };
 
-            let place = format!("v.{name}");
-            Part::Serials.check(field).map_err(|error| error.within(&place))?;
+            Part::Serials.check(field).map_err(|error| error.within(&format!("v.{name}")))?;
             let Some(serial) = Serial::parse(serial) else {
                 let fault = RecordFault::NotASerial(serial.kind());
-                return Err(RecordError::new(&place, fault));
+                return Err(RecordError::new(&format!("v.{name}"), fault));
             };
             serials.insert(field.id(), serial);
         }
@@ -638,14 +672,22 @@ impl Record {
         let mut undeclared = BTreeMap::new();
         for part in Part::ALL {
             let values = part.members(members.object())?;
+            // As many read as written is all of them, which is a row of every registry but a newer one's.
+            let read = match part {
+                Part::Registers => lattices.registers.len(),
+                Part::Texts => texts.len(),
+                Part::Serials => serials.len(),
+            };
+            if read == values.len() {
+                continue;
+            }
+
             let kept: Vec<(Box<str>, Json)> = values
                 .iter()
                 .filter(|(name, _)| type_decl.field(name).is_none())
                 .cloned()
                 .collect();
-            if !kept.is_empty() {
-                undeclared.insert(part, kept);
-            }
+            undeclared.insert(part, kept);
         }
 
         Ok(Self {
@@ -670,20 +712,30 @@ impl Record {
     }
 
     // A text of one of the record's own text fields, in place of the one it held.
-    pub fn with_text(mut self, field: &FieldDecl, text: Text) -> Result<Self, RecordError> {
+    pub fn put_text(&mut self, field: &FieldDecl, text: Text) -> Result<(), RecordError> {
         self.type_decl().check_own(field)?;
         Part::Texts.check(field)?;
 
         self.texts.insert(field.id(), text);
+        Ok(())
+    }
+
+    pub fn with_text(mut self, field: &FieldDecl, text: Text) -> Result<Self, RecordError> {
+        self.put_text(field, text)?;
         Ok(self)
     }
 
     // A serial of one of the record's own serial fields, in place of the one it held.
-    pub fn with_serial(mut self, field: &FieldDecl, serial: Serial) -> Result<Self, RecordError> {
+    pub fn put_serial(&mut self, field: &FieldDecl, serial: Serial) -> Result<(), RecordError> {
         self.type_decl().check_own(field)?;
         Part::Serials.check(field)?;
 
         self.serials.insert(field.id(), serial);
+        Ok(())
+    }
+
+    pub fn with_serial(mut self, field: &FieldDecl, serial: Serial) -> Result<Self, RecordError> {
+        self.put_serial(field, serial)?;
         Ok(self)
     }
 
@@ -1013,11 +1065,24 @@ mod tests {
             r#""life":["alive","5:0:r_aaaaaaaaaaaa"],"v":{"number":7},"#,
             r#""x":{"notes":{"merged":true,"rev":3,"text":"First \"draft\""},"été":{"merged":true}}}"#,
         );
-        let read = Canonical::parse(read.as_bytes()).unwrap();
+        // A part of which nothing is declared stands beside one of as many that are.
+        let undeclared_register = r#"{"f":{"shine":["gold","4:0:r_aaaaaaaaaaaa"]},"x":{"notes":{"merged":false,"rev":1,"text":""}}}"#;
+        let undeclared_text = r#"{"v":{"number":7},"x":{"memo":{"merged":true}}}"#;
+        let undeclared_serial =
+            r#"{"v":{"speed":7},"x":{"notes":{"merged":false,"rev":1,"text":""}}}"#;
+        let records = [
+            read,
+            undeclared_register,
+            undeclared_text,
+            undeclared_serial,
+        ];
 
-        let record = Record::decode(task, &Json::parse(read.as_str().as_bytes()).unwrap()).unwrap();
+        let encoded = records.map(|record| {
+            let record = Json::parse(record.as_bytes()).unwrap();
+            Record::decode(task, &record).unwrap().encode()
+        });
 
-        assert_eq!(record.encode(), read);
+        assert_eq!(encoded.each_ref().map(Canonical::as_str), records);
     }
 
     #[test]
@@ -1202,6 +1267,39 @@ mod tests {
         });
 
         assert_eq!(named, [vec![r#"movedTo "l2""#.to_string()], vec![]]);
+    }
+
+    // Whoever puts a part in place may let its refusal go, so nothing of a refused one is held.
+    #[test]
+    fn a_record_that_refuses_a_part_holds_what_it_held() {
+        let registry = task_registry();
+        let task = registry.type_decl("task").unwrap();
+        let pin = registry.type_decl("pin").unwrap();
+        let read = |type_decl, record: &str| {
+            Record::decode(type_decl, &Json::parse(record.as_bytes()).unwrap()).unwrap()
+        };
+        let stamp = Stamp::parse("5:0:r_aaaaaaaaaaaa").unwrap();
+        let unranked = Register::new(Json::String("Big task".into()), stamp);
+        let whole = r#"{"f":{"title":["Big task","5:0:r_aaaaaaaaaaaa"]},"v":{"number":1},"x":{"notes":{"merged":false,"rev":3,"text":"First draft"}}}"#;
+        let donor = read(task, whole);
+
+        let title = task.field("title").unwrap();
+        let notes = task.field("notes").unwrap();
+        let mut held = donor.lattices().clone();
+        assert!(held.put_register(task.field("stage").unwrap(), unranked.clone()).is_err());
+        assert!(held.put_register(notes, unranked).is_err());
+        assert_eq!(&held, donor.lattices());
+
+        let mut record = donor.clone();
+        let serial = donor.serial(task.field("number").unwrap()).unwrap();
+        assert!(record.put_text(title, donor.text(notes).unwrap().clone()).is_err());
+        assert!(record.put_serial(notes, serial).is_err());
+        assert_eq!(record, donor);
+
+        let mut lifeless = Lattices::new(pin);
+        assert!(lifeless.put_life(Life::new(LifeState::Alive, stamp)).is_err());
+        assert!(lifeless.put_born(Born::new(stamp)).is_err());
+        assert_eq!(lifeless, Lattices::new(pin));
     }
 
     #[test]

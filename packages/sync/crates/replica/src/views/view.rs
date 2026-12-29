@@ -220,14 +220,14 @@ impl ViewRecord {
         for (field, write) in declared.texts() {
             let rev = after.text(field).map_or(Seq::ZERO, Text::rev);
             let text = Text::new(write.text(), rev, false);
-            after = after.clone().with_text(field, text).unwrap_or(after);
+            after.put_text(field, text).ok();
         }
 
         for (name, serial) in delta.serials() {
             let Some(field) = type_decl.field(name) else {
                 continue;
             };
-            after = after.clone().with_serial(field, serial).unwrap_or(after);
+            after.put_serial(field, serial).ok();
         }
 
         Self {
