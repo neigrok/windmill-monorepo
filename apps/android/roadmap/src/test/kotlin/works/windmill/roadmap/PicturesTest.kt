@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import java.time.Clock
 import java.time.Instant
@@ -397,12 +398,17 @@ class PicturesTest {
             picture("step-details", "requires-night", night, listOf(furnished)) { openRequires() } +
             picture("step-details", "requires-text-200", largeText, listOf(furnished)) { openRequires() } +
             picture("step-details", "links", day, listOf(furnished)) { openDetails(); tap("Links") } +
-            overlaid("step-details", "new-link", day, listOf(furnished)) { openDetails(); tap("Links"); tap("New link") } +
+            picture("step-details", "new-link", day, listOf(furnished)) { typeLink() } +
+            picture("step-details", "new-link-text-200", largeText, listOf(furnished)) { typeLink() } +
 
-            overlaidEverywhere("details", listOf(furnished)) { openAbout() } +
+            everywhere("details", listOf(furnished)) { openAbout() } +
             overlaid("details", "order", day, listOf(furnished)) { openAbout(); tap("Order") } +
             everywhere("kinds", listOf(furnished)) { openKinds() } +
             picture("kinds", "edited", day, listOf(furnished)) { openKinds(); tap("Edit") } +
+            picture("kinds", "worn", day, listOf(furnished)) {
+                openKinds()
+                onNode(hasText("Build") and hasClickAction()).performTouchInput { swipeLeft() }
+            } +
             everywhere("kind", listOf(furnished)) { openKinds(); tap("Build") } +
             everywhere("guide", listOf(furnished)) { openGuide() } +
             picture("guide", "none", day, listOf(house)) { openGuide() } +
@@ -657,6 +663,13 @@ class PicturesTest {
         tap("Edit")
     }
 
+    private fun ComposeUiTest.typeLink() {
+        openDetails()
+        tap("Links")
+        tap("New link")
+        type("https://example.com/permit")
+    }
+
     private fun ComposeUiTest.openAbout() {
         act(hasText(house.title.orEmpty()), SemanticsActions.OnClick)
         tap("Roadmap details")
@@ -674,7 +687,7 @@ class PicturesTest {
 
     private fun ComposeUiTest.writeGuide(words: String) {
         openGuide()
-        tap("Edit")
+        act(hasContentDescription("Edit"), SemanticsActions.OnClick)
         type(words)
     }
 

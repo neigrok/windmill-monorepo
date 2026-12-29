@@ -118,5 +118,6 @@ internal fun refusalWords(why: Refusal): String = when (why) {
     Refusal.OpensThisRoadmap -> stringResource(R.string.opens_this_roadmap)
     Refusal.NothingOpens -> stringResource(R.string.nothing_opens_link)
     Refusal.NotExported -> stringResource(R.string.file_not_saved)
+    Refusal.KindIsWorn -> stringResource(R.string.worn_kinds_stay)
     Refusal.Other -> stringResource(R.string.not_saved)
 }
