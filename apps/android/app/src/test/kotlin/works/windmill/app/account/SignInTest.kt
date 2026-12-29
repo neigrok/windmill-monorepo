@@ -43,10 +43,12 @@ import works.windmill.app.StoredJournal
 import works.windmill.app.Windmill
 import works.windmill.app.phoneDevice
 import works.windmill.app.remembersNothing
+import works.windmill.app.syncing.Driver
 import works.windmill.core.AccountAction
 import works.windmill.core.AccountProgress
 import works.windmill.core.AccountScreen
 import works.windmill.core.AppEvent
+import works.windmill.core.Heard
 import works.windmill.core.StoreOnPhone
 import works.windmill.gym.GymRoom
 import works.windmill.pictures.waitUntilSo
@@ -55,6 +57,7 @@ import works.windmill.shell.Room
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInRefusal
 import works.windmill.system.Credential
+import works.windmill.system.Holding
 import works.windmill.system.Network
 import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
@@ -112,6 +115,10 @@ class SignInTest {
         val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, scope)
         val signIn = SignInKeeper(AccountDoors(server, told::add), account, told::add, scope)
         val journal = JournalKeeper(StoredJournal(phone), scope) { 100 }
+        val remembered = remembersNothing()
+
+        // The services take the credential no more.
+        val refused = Driver(phone, server, { Holding.Nothing }, { }, scope)
 
         fun words(): String = runBlocking { checkNotNull(StoredJournal(phone).read()).words(DAY) }
 
@@ -126,7 +133,7 @@ class SignInTest {
         app.activity.get().setContent {
             val keep = { app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep) }
             val journal = @Composable { menu: @Composable () -> Unit -> KeptJournal(app.journal, app.activity.get().window, keep, menu = menu) }
-            Windmill(pages, remembersNothing(), journal, { GymRoom(it) }, { RoadmapRoom(it) }, signIn = app.signIn)
+            Windmill(pages, app.remembered, journal, { GymRoom(it) }, { RoadmapRoom(it) }, signIn = app.signIn)
         }
         waitUntilSo { app.account.progress != null }
 
@@ -293,6 +300,7 @@ class SignInTest {
             onNode(confirmed).performClick()
             waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
             assertEquals(Whose.Phones, app.account.whose)
+            assertEquals(Page.WhereToStart, app.remembered.firstPage)
 
             val choices = app.told.filterIsInstance<AppEvent.FirstRunChoice>().map { it.action }
             val expected = listOf(AccountAction.SIGN_OUT, AccountAction.CANCEL, AccountAction.SIGN_OUT, AccountAction.KEEP)
@@ -341,6 +349,29 @@ class SignInTest {
 
             tap("Sign out")
             waitUntilSo { onAllNodes(asked).fetchSemanticsNodes().isNotEmpty() }
+        }
+
+    @Test
+    fun `an account that paused says so while one looks, and is signed in to again at its own address`() =
+        played(Page.InRoom(Room.Journal)) { app, pages ->
+            signIn(app, pages)
+            runOnIdle { pages.open(Page.You) }
+            app.refused.start()
+            app.refused.hear(Heard.InFront)
+            waitUntilSo { onAllNodes(hasText("Syncing paused")).fetchSemanticsNodes().isNotEmpty() }
+
+            tap("John")
+            assertEquals(0, onAllNodes(hasText("john@example.com")).fetchSemanticsNodes().size)
+            tap("Sign out")
+            tap("Cancel")
+            runOnIdle { pages.back() }
+
+            tap("Sign in again")
+            waitUntilSo { onAllNodes(hasText("john@example.com")).fetchSemanticsNodes().isNotEmpty() }
+            tap("Continue with email")
+            assertEquals(Page.EmailAddress, pages.all.last())
+            tap("Send code")
+            waitUntilSo { pages.all.last() == Page.EmailCode("john@example.com") }
         }
 
     @Test

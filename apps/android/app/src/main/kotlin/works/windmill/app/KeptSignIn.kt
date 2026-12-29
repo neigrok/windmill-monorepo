@@ -25,6 +25,7 @@ import works.windmill.core.AccountWaiting
 import works.windmill.core.AppEvent
 import works.windmill.core.JoinChoice
 import works.windmill.core.LeaveAnswer
+import works.windmill.core.UnsentCount
 import works.windmill.shell.AccountPage
 import works.windmill.shell.AddressPage
 import works.windmill.shell.Appearance
@@ -163,13 +164,13 @@ fun KeptYou(signIn: SignInKeeper, pages: Pages, appearance: Appearance, onAppear
     Viewed(signIn, AccountScreen.YOU)
     if (stand != null) Viewed(signIn, AccountScreen.AUTH_PENDING)
 
-    // What was made before a person came here goes on being sent while they look.
-    LifecycleStartEffect(account.whose) {
+    // The stores go on sending while a person looks.
+    LifecycleStartEffect(account) {
         val looking = lifecycleScope.launch {
-            do {
-                account.lookAtBackup()
+            while (true) {
+                account.look()
                 delay(1.seconds)
-            } while (account.isBackedUp != true)
+            }
         }
         onStopOrDispose { looking.cancel() }
     }
@@ -255,7 +256,7 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages) {
     if (!isLeaving || asks == null) return
 
     SignOutQuestion(
-        unsent = asks.unsent.sumOf { it.changes + it.refused + it.drafts }.toInt(),
+        unsent = asks.unsent.inAll(),
         onKeep = {
             signIn.choose(AccountScreen.YOU, AccountAction.KEEP)
             account.answer(LeaveAnswer.KEEP)
@@ -270,6 +271,8 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages) {
         },
     )
 }
+
+internal fun List<UnsentCount>.inAll(): Int = sumOf { it.changes + it.refused + it.drafts }.toInt()
 
 private val AccountKeeper.person: Person?
     get() = (whose as? Whose.Persons)?.person

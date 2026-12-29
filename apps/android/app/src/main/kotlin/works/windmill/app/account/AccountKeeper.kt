@@ -183,10 +183,15 @@ class AccountKeeper(
         hasLeft = false
     }
 
-    suspend fun lookAtBackup() {
+    // The stores send, and may be refused, while nobody changes the account. So whoever shows how it stands looks again. What a change of account says of it meanwhile is newer.
+    suspend fun look() {
         val looked = lane.ask { it.isBackedUp() }
         phone.tell(looked.turn)
         isBackedUp = looked.isBackedUp
+
+        val before = whose
+        val found = whose()
+        if (before is Whose.Persons && found is Whose.Persons && whose === before) whose = found
     }
 
     // Whatever waits is tried again.

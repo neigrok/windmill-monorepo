@@ -28,6 +28,7 @@ import works.windmill.app.BrokenStores
 import works.windmill.app.PhoneDevice
 import works.windmill.app.StoredJournal
 import works.windmill.app.WriteEnd
+import works.windmill.app.inAll
 import works.windmill.app.phoneDevice
 import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.PlainNetwork
@@ -205,19 +206,19 @@ class AccountKeeperTest {
         val app = App(server, this)
         app.starts()
         app.signsIn("John Doe")
-        app.account.lookAtBackup()
+        app.account.look()
         assertEquals(true, app.account.isBackedUp)
 
         server.isThere = false
         app.writes("Big task")
-        app.account.lookAtBackup()
+        app.account.look()
         assertEquals(false, app.account.isBackedUp)
 
         server.isThere = true
         app.driver.hear(Heard.NetworkBack)
         until { services.pages() == 1 }
         until {
-            app.account.lookAtBackup()
+            app.account.look()
             app.account.isBackedUp == true
         }
     }
@@ -561,6 +562,15 @@ class AccountKeeperTest {
         val next = App(server, this)
         next.starts()
         assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.SIGNED_IN)), next.told)
+    }
+
+    @Test
+    fun `what a sign-out counts is every room's changes, what was refused and what is still typed`() {
+        val rooms = listOf(
+            UnsentCount(LaneName.JOURNAL, changes = 1uL, refused = 10uL, drafts = 100uL),
+            UnsentCount(LaneName.GYM, changes = 2uL, refused = 20uL, drafts = 200uL),
+        )
+        assertEquals(333, rooms.inAll())
     }
 
     @Test

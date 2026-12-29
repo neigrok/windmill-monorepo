@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
+import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.Whose
 import works.windmill.app.outside.Way
@@ -76,7 +77,7 @@ fun Windmill(
                         Page.WhereToStart -> WhereToStart(onRoom = ::enter, onSignIn = signIn?.wayBack)
                         is Page.InRoom -> InRoom(
                             page.room,
-                            isPaused = (signIn?.account?.whose as? Whose.Persons)?.person?.isPaused == true,
+                            account,
                             onRoom = ::enter,
                             onYou = { pages.open(Page.You) },
                             journal,
@@ -148,7 +149,7 @@ private fun AndroidWears(appearance: Appearance) {
 @Composable
 private fun InRoom(
     room: Room,
-    isPaused: Boolean,
+    account: AccountKeeper?,
     onRoom: (Room) -> Unit,
     onYou: () -> Unit,
     journal: @Composable (menu: @Composable () -> Unit) -> Unit,
@@ -156,6 +157,9 @@ private fun InRoom(
     roadmap: @Composable (menu: @Composable () -> Unit) -> Unit,
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(menuOpen) { if (menuOpen) account?.look() }
+
+    val isPaused = (account?.whose as? Whose.Persons)?.person?.isPaused == true
     val menu = @Composable {
         RoomMenu(room, menuOpen, onOpen = { menuOpen = it }, onRoom, onYou, isPaused)
     }
