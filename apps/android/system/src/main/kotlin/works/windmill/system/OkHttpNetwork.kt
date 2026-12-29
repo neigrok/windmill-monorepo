@@ -3,7 +3,10 @@ package works.windmill.system
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
+import kotlin.time.toJavaDuration
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -13,13 +16,16 @@ import okhttp3.ConnectionSpec
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.BufferedSink
 
 // Our services over OkHttp, at one origin. It logs nothing and keeps nothing: no cookie, no cache.
-class OkHttpNetwork internal constructor(private val origin: String, connections: List<ConnectionSpec>) : Network {
+class OkHttpNetwork internal constructor(private val origin: String, connections: List<ConnectionSpec>) :
+    Network, StreamingNetwork {
     // Speaks TLS alone, whatever the origin says.
     constructor(origin: String) : this(origin, listOf(ConnectionSpec.MODERN_TLS))
 
@@ -50,6 +56,31 @@ class OkHttpNetwork internal constructor(private val origin: String, connections
         waiting.invokeOnCancellation { opening.cancel() }
     }
 
+    override suspend fun <Made> stream(request: StreamedRequest, read: suspend (ServiceStream) -> Made): Made? {
+        val silence = request.longestSilence.toJavaDuration()
+        val patient = client.newBuilder().readTimeout(silence).writeTimeout(silence).build()
+        val call = patient.newCall(addressed(request))
+        val answer = OpenStream(call, begun(call) ?: return null)
+
+        return try {
+            read(answer)
+        } finally {
+            answer.close()
+        }
+    }
+
+    // None where no answer began.
+    private suspend fun begun(call: Call): Response? = suspendCancellableCoroutine { waiting ->
+        waiting.invokeOnCancellation { call.cancel() }
+
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) = waiting.resume(null)
+
+            override fun onResponse(call: Call, response: Response) =
+                waiting.resume(response) { _, unread, _ -> unread.close() }
+        })
+    }
+
     private fun addressed(path: String, credential: Credential?): Request.Builder {
         val addressed = Request.Builder().url(origin + path)
 
@@ -64,6 +95,15 @@ class OkHttpNetwork internal constructor(private val origin: String, connections
         return addressed.build()
     }
 
+    // Nothing on the way may hold an answer back to make it smaller.
+    private fun addressed(request: StreamedRequest): Request {
+        val addressed = addressed(request.path, request.credential).header("Accept-Encoding", "identity")
+        request.headers.forEach { (name, value) -> addressed.header(name, value) }
+        request.body?.let { addressed.put(SentOnce(it)) }
+
+        return addressed.build()
+    }
+
     // The line may still break within an answer.
     private fun whole(response: Response, longest: Long): ServiceAnswer? = try {
         response.use {
@@ -72,6 +112,52 @@ class OkHttpNetwork internal constructor(private val origin: String, connections
         }
     } catch (_: IOException) {
         null
+    }
+
+    // Whoever asks says when it is sent again, and the client by itself never does.
+    private class SentOnce(private val body: StreamedBody) : RequestBody() {
+        override fun contentType() = body.contentType.toMediaType()
+
+        override fun contentLength() = body.bytes.size.toLong()
+
+        override fun writeTo(sink: BufferedSink) {
+            sink.write(body.bytes)
+        }
+
+        override fun isOneShot() = true
+    }
+
+    private class OpenStream(private val call: Call, private val response: Response) : ServiceStream {
+        private val source = response.body.source()
+
+        override val status = response.code
+        override val contentType = response.header("Content-Type").orEmpty()
+
+        // Whoever stops waiting closes the stream, and that ends the read.
+        override suspend fun next(): ByteArray? = suspendCancellableCoroutine { waiting ->
+            aside.execute { waiting.resume(piece()) }
+        }
+
+        @Synchronized
+        private fun piece(): ByteArray? = try {
+            if (source.exhausted()) null else source.readByteArray(minOf(source.buffer.size, LONGEST_PIECE))
+        } catch (_: IOException) {
+            null
+        }
+
+        // The end of the call ends a read that still waits, and what is left is let go after it.
+        fun close() {
+            call.cancel()
+            aside.execute(::letGo)
+        }
+
+        @Synchronized
+        private fun letGo() = response.close()
+
+        private companion object {
+            const val LONGEST_PIECE = 64L * 1024
+            val aside = Dispatchers.IO.asExecutor()
+        }
     }
 
     private class OpenSocket(private val socket: WebSocket, override val said: Channel<String>) : ServiceSocket {

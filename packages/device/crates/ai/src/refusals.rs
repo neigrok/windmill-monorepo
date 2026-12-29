@@ -182,6 +182,61 @@ impl CallRefusal {
         }
     }
 
+    // The status it comes with. Under another it is not the service's own.
+    pub(crate) fn status(self) -> u16 {
+        match self {
+            CallRefusal::InvalidRequest | CallRefusal::ProviderRejected => 400,
+            CallRefusal::PassMissing
+            | CallRefusal::PassSignature
+            | CallRefusal::PassAudience
+            | CallRefusal::PassMalformed
+            | CallRefusal::PassExpired => 401,
+            CallRefusal::FundingRequired | CallRefusal::DeviceBound => 403,
+            CallRefusal::CallUnknown => 404,
+            CallRefusal::Conflict => 409,
+            CallRefusal::ResultGone | CallRefusal::PictureGone => 410,
+            CallRefusal::TooLarge => 413,
+            CallRefusal::SubjectExhausted
+            | CallRefusal::FreeMonthExhausted
+            | CallRefusal::FreeDayExhausted
+            | CallRefusal::ConcurrencyExhausted
+            | CallRefusal::RateLimited => 429,
+            CallRefusal::Busy
+            | CallRefusal::Paused
+            | CallRefusal::AccountingUnavailable
+            | CallRefusal::ProviderUnavailable => 503,
+        }
+    }
+
+    // Whether an allowance may name it, as what stands before every question and not before one alone.
+    pub(crate) fn is_of_an_allowance(self) -> bool {
+        match self {
+            CallRefusal::DeviceBound
+            | CallRefusal::SubjectExhausted
+            | CallRefusal::FreeMonthExhausted
+            | CallRefusal::FreeDayExhausted
+            | CallRefusal::ConcurrencyExhausted => true,
+            CallRefusal::InvalidRequest
+            | CallRefusal::ProviderRejected
+            | CallRefusal::PassMissing
+            | CallRefusal::PassSignature
+            | CallRefusal::PassAudience
+            | CallRefusal::PassMalformed
+            | CallRefusal::PassExpired
+            | CallRefusal::FundingRequired
+            | CallRefusal::CallUnknown
+            | CallRefusal::Conflict
+            | CallRefusal::ResultGone
+            | CallRefusal::PictureGone
+            | CallRefusal::TooLarge
+            | CallRefusal::RateLimited
+            | CallRefusal::Busy
+            | CallRefusal::Paused
+            | CallRefusal::AccountingUnavailable
+            | CallRefusal::ProviderUnavailable => false,
+        }
+    }
+
     // What waiting does to it, and whether it says that the app is at fault.
     pub(crate) fn weight(self) -> Weight {
         match self {

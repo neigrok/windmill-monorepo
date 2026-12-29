@@ -11,6 +11,15 @@ pub enum MediaType {
     Png,
 }
 
+impl MediaType {
+    pub fn name(self) -> &'static str {
+        match self {
+            MediaType::Jpeg => "image/jpeg",
+            MediaType::Png => "image/png",
+        }
+    }
+}
+
 // A picture that goes to the service beside a question.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Picture {

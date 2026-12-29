@@ -11,7 +11,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_app` | the composition root: the one `Device`, what a call answers, and the one entry every call passes |
 | `device_kit` | what every product stands on: its store on this phone, and a person's local days, by the phone's own zone tables |
 | `device_account` | what belongs to the phone and to no product, in a file of its own |
-| `device_ai` | one call to the AI service: what is asked, when again and when no more; the pass and the network join with step 25 |
+| `device_ai` | one call to the AI service: what is asked, when again and when no more, and the wire: the request, and its answer read as it comes; the pass joins with step 25 |
 | `device_coach` | a Coach turn, for any product |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
 | `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
@@ -253,6 +253,14 @@ with no network in it: a caller carries out an `Ask` and gives back what came of
   sending nobody was asked about does not compile.
 - **Words and WordedJson** (`words.rs`): what a person or a model wrote. Printed, each says its size and no word. Ids
   that open an answer print their type's name.
+- **CallRequest** (`wire/request.rs`): one request, made of a sending that was let go: its method, its path, its body.
+  The pass is not in it; whoever carries it out adds that.
+- **CallAnswer** (`wire/answer.rs`): the answer as it comes, its status first and then its bytes, cut anywhere. A body that
+  stops without the event that ends a call is `Lost` however it stopped, and so is a refusal that is not the service's own;
+  what breaks the wire's rules is `Unreadable`. What came before stands. One event holds 2,000,000 bytes at most and a
+  refusal 64 KB, so a line that never ends is given up there. The shared cases are
+  `packages/api-contract/ai/wire/fixtures.json`, and a test names each part of them that is not claimed.
+- **Allowance** (`wire/allowance.rs`): what an answer or a refusal says is left.
 
 ## `device_coach`
 
