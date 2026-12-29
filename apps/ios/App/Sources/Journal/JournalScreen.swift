@@ -52,8 +52,10 @@ struct JournalScreen: View {
             ToolbarItem(placement: .topBarLeading) { RoomMenu(app: app) }
           }
         }.roomBar(.journal)
-        // What the keyboard's coming takes away goes at once: a fade beside it can stop the app for good (`AccountSheet`).
-        .animation(focused ? nil : reduceMotion ? .easeOut(duration: 0.2) : .default, value: wordsGoIn)
+        // What the keyboard's coming takes away goes at once: a fade beside it can stop the app for good (`AccountSheet`). At
+        // accessibility sizes a take's line stands at the page's foot, which would keep its room for the fade's time while the
+        // band already takes its own: the page, left with less than a line, loses its end.
+        .animation(focused || typeSize.isAccessibilitySize ? nil : reduceMotion ? .easeOut(duration: 0.2) : .default, value: wordsGoIn)
     }
     // The lock rises 10 pt above the bar's capsule over Talk while a hold is down (03T.21).
     .overlay {
@@ -133,12 +135,12 @@ struct JournalScreen: View {
               RoomTransient(message: Self.deleteFailure, room: .journal, actionTitle: String(localized: "Dismiss"), actionSymbol: "xmark",
                             actionIdentifier: "delete-failure-dismiss", action: model.dismissDeleteFailure, dismiss: model.dismissDeleteFailure,
                             type: .subheadline)
-                .accessibilityIdentifier("delete-failure").modifier(BoundedBand(limit: Self.bandLimit))
+                .accessibilityIdentifier("delete-failure")
             } else if let band = model.talkBand {
               RoomTransient(message: band.sentence, room: .journal, actionTitle: band.control.title,
                             actionSymbol: band.control == .dismiss ? "xmark" : nil, actionIdentifier: "talk-band-action",
                             action: { act(on: band.control) }, dismiss: model.dismissTalkBand, type: .subheadline, actionWeight: .semibold)
-                .accessibilityIdentifier("talk-band").modifier(BoundedBand(limit: Self.bandLimit))
+                .accessibilityIdentifier("talk-band")
             }
           }.roomMotion(model.talkBand).roomMotion(model.deleteFailed)
         }
@@ -189,13 +191,6 @@ struct JournalScreen: View {
   }
 
   static let deleteFailure = String(localized: "Couldn’t delete the page. Try again.")
-
-  // The band's cap at accessibility sizes. What passes it still shows under iOS 26's bar; the bar before it covers that, the
-  // band's one control first, so there the cap is higher by the bar.
-  static var bandLimit: CGFloat {
-    if #available(iOS 26.0, *) { return BoundedBand.limit }
-    return BoundedBand.limit + 84
-  }
 
   // A tap on the canvas outside the earlier pages (J.11): it lets go of words selected, or else writes on today while today
   // is on the screen, so a stray tap never throws a reader of earlier pages to the end.

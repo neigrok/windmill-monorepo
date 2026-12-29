@@ -114,7 +114,6 @@ const FIGURES = {
   'roadmap.tree.state.done': 'a fraction with no word',
   'roadmap.tree.state.doneHome': 'a fraction with no word',
   'roadmap.tree.state.loop': 'a fraction with no word',
-  'roadmap.resume.summaryTended': 'a relative time',
   'roadmap.scene.progress': 'a fraction with no word',
   'roadmap.step.requiresDone': 'a fraction with no word',
   'roadmap.step.subtaskTally': 'a fraction with no word',

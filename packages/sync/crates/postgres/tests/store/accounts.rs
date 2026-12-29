@@ -16,7 +16,6 @@ use crate::database::{probe_registry, wait_for_lock_waiters, with_store};
 fn opened<T>(outcome: Result<T, OpenError>) -> String {
     match outcome {
         Ok(_) => "opens".to_string(),
-        Err(OpenError::Fenced) => "refused as fenced".to_string(),
         Err(OpenError::Erased) => "refused as erased".to_string(),
         Err(OpenError::Store(fault)) => fault.to_string(),
     }

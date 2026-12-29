@@ -38,7 +38,7 @@ async function room(t) {
     session: { getSnapshot: () => snapshot, subscribe: () => () => {} },
     repository: { loadProgress: async () => assert.fail('an owner reads their own marks'), loadActivity: async () => [] } });
   assert.notEqual(await reading.read({ signal: new AbortController().signal }), null);
-  reading.follow({ onTree: (data) => { projectionRef.current = data; }, onProgress() {}, onWorkspace() {}, onGuides() {}, onLanding() {}, onActivity() {} });
+  reading.follow({ onTree: (data) => { projectionRef.current = data; }, onProgress() {}, onWorkspace() {}, onGuides() {}, onFiled() {}, onLanding() {}, onActivity() {} });
   t.after(() => reading.close());
   const session = sessionRef.current;
   projectionRef.current = session.treeData();
@@ -53,7 +53,7 @@ async function room(t) {
   };
   const selection = {
     selectedIdRef, selectedIdsRef: { current: new Set() }, selectedEdgesRef: { current: new Set() },
-    setSelectedId: (id) => { selectedIdRef.current = id; }, leaveMulti() {}, enterMulti() {}, toggleMember() {}, multiMode: false,
+    setSelectedId: (id) => { selectedIdRef.current = id; }, leaveMulti() {}, enterMulti() {}, holdSteps() {}, endMulti() {}, toggleMember() {}, multiMode: false,
   };
   const editing = renderHook(t, () => useGraphEditing({
     room: { sessionRef, projectionRef, sceneRef: { current: scene }, treeRef, standingTreeRef },

@@ -1,5 +1,6 @@
+use product_gym::commands::edit_note::NoteEdit;
 use product_gym::commands::update_movement::MovementEdit;
-use product_gym::ids::{RoutineId, WorkoutId};
+use product_gym::ids::{NoteId, RoutineId, WorkoutId};
 use product_gym::movement::OwnMovement;
 use product_gym::note::Note;
 use product_gym::proposal::RoutineProposal;
@@ -19,6 +20,8 @@ use crate::wire::WireJson;
 #[derive(Clone, Debug, PartialEq)]
 pub enum DoorWrite {
     Note(Note),
+    NoteEdit(NoteEdit),
+    NoteEnded(NoteId),
     Movement(OwnMovement),
     MovementEdit(MovementEdit),
     Routine(Routine),
@@ -39,6 +42,13 @@ impl DoorWrite {
                 ];
                 vec![deltas.written(created, registers)]
             }
+            Self::NoteEdit(edit) => {
+                let title = edit.title().map(|title| ("title", WireJson::text(title.as_str())));
+                let body = edit.body().map(|body| ("body", WireJson::text(body)));
+                let stored = deltas.stored(GymType::Note, edit.note().id().as_str(), rows);
+                vec![deltas.written(stored, title.into_iter().chain(body).collect())]
+            }
+            Self::NoteEnded(note) => vec![deltas.ended(GymType::Note, note.as_str(), rows)],
             Self::Movement(movement) => {
                 let created = deltas.created(GymType::Movement, movement.id().as_str());
                 let registers = vec![

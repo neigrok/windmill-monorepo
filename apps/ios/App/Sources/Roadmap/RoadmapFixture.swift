@@ -25,7 +25,10 @@ import SyncStore
 // day skipper*'s, 08.5). Of the account's questions: roadmap-sign-in (*Learn to sail* on an account the phone is not
 // signed in to, 10.7) and roadmap-unconfirmed (*Learn to sail*, five of whose steps the phone completes after the server
 // stops answering, 10.8). On a phone never signed in: roadmap-many, the nine roadmaps All Roadmaps draws, in no order a
-// server gave them; roadmap-handbook, the 5,000 steps the Graph's and the Board's budget is measured at; roadmap-full, a
+// server gave them; roadmap-folders, the folders *Windmill*, with a guide, and *Health* over *Learn to sail* and *Learn
+// Spanish* (FI.1 to FI.10), roadmap-folders-many, the same with *Windsurfing basics* beside them, the ninth, so All
+// Roadmaps finds (FI.11), roadmap-folders-gone, the first whose *Windmill* is ungrouped, as another device would, a second after
+// its guide or its name is written or its delete is asked, and roadmap-folders-alone, two folders and no roadmap; roadmap-handbook, the 5,000 steps the Graph's and the Board's budget is measured at; roadmap-full, a
 // roadmap at the steps the registry lets it hold; and roadmap-empty, which holds none. roadmap-unreadable cannot make its
 // views, and roadmap-unwritable, *Learn to sail* on a phone never signed in, cannot write once it is planted
 // (`faults(_:)`). A shared roadmap's covers (`prepareCover`): roadmap-cover, signed in to an account of the phone's own,
@@ -266,12 +269,13 @@ enum RoadmapFixture {
     let guide = ["roadmap-guide": Guides.sail, "roadmap-guide-above": Guides.sail, "roadmap-guide-long": Guides.long][board]
     // The name *Learn to sail*'s steps stand under where a board names them otherwise.
     let title = ["roadmap-long-name": "Coastal navigation for weekend sailors"][board] ?? "Learn to sail"
-    let local = ["roadmap-many", "roadmap-handbook", "roadmap-full", "roadmap-unwritable", "roadmap-signed-out"]
+    let local = ["roadmap-many", "roadmap-folders", "roadmap-folders-many", "roadmap-folders-gone", "roadmap-folders-alone", "roadmap-handbook", "roadmap-full", "roadmap-unwritable", "roadmap-signed-out"]
     guard completed != nil || board == "roadmap-no-steps" || local.contains(board) else { return true }
     do {
-      // roadmap-many, roadmap-handbook, roadmap-full, roadmap-unwritable and roadmap-signed-out are made on the phone
-      // itself, signed out: the first with *Learn to sail* remembered as the roadmap last open, the others holding their
-      // one roadmap alone, roadmap-signed-out *Learn to sail* with three steps done (Roadmap · iOS 11.18, 11.19a).
+      // roadmap-many, those of folders, roadmap-handbook, roadmap-full, roadmap-unwritable and roadmap-signed-out are
+      // made on the phone itself, signed out: roadmap-many and those of folders with *Learn to sail* remembered as the
+      // roadmap last open, but for roadmap-folders-alone, which holds no roadmap, the others holding their one roadmap alone, roadmap-signed-out *Learn to sail* with three steps done (Roadmap ·
+      // iOS 11.18, 11.19a).
       if local.contains(board) {
         guard let runner = model.runtime?.roadmapRunner else { throw AppFailure(message: "no runtime") }
         if board == "roadmap-handbook" {
@@ -291,8 +295,17 @@ enum RoadmapFixture {
           storeFull.store(true, ordering: .relaxed)
           return true
         }
+        if board == "roadmap-folders-alone" {
+          for name in ["Health", "Windmill"] { _ = try runner.runAct(CreateFolder(name: name)) }
+          return true
+        }
         let sail = try plantLearnToSail(runner).tree
         model.preferences.set(sail.description, forKey: RoadmapModel.lastOpen)
+        if board.hasPrefix("roadmap-folders") {
+          try plantFolders(beside: board == "roadmap-folders-many" ? [("Windsurfing basics", 2, 9)] : [], by: runner)
+          if board == "roadmap-folders-gone" { Task { @MainActor in await ungroupUnderWords(model.roadmap, by: runner) } }
+          return true
+        }
         for roadmap in others { try plant(roadmap, opening: sail, by: runner) }
         return true
       }
@@ -1121,6 +1134,45 @@ enum RoadmapFixture {
     guard !overlay.isEmpty else { return created }
     guard case .committed = try runner.runComposed(overlay) else { throw AppFailure(message: "\(roadmap.title) was not marked.") }
     return created
+  }
+
+  // The folders' boards, planted oldest first: *Learn Spanish* and any beside it in no folder, *Health* over two roadmaps,
+  // and *Windmill*, with its guide, over four, each roadmap of numbered steps with as many done as its board draws.
+  static func ungroupUnderWords(_ room: RoadmapModel?, by runner: ActionRunner) async {
+    guard let room else { return }
+    let isHeld = { () -> Bool in
+      if case .folder = room.question { return true }
+      return room.folders.holdsWords || room.folders.naming.map { !["", "Windmill"].contains($0.name) } == true
+    }
+    for _ in 0..<1_200 where !isHeld() { try? await Task.sleep(for: .milliseconds(100)) }
+    // What stands over the folder is on screen before the folder goes.
+    try? await Task.sleep(for: .seconds(1))
+    guard isHeld(), let windmill = room.account.folders.named("Windmill") else { return }
+    _ = try? runner.runAct(UngroupFolder(folder: ID(RecordID(windmill.id))))
+  }
+
+  static func plantFolders(beside others: [(title: String, done: Int, steps: Int)], by runner: ActionRunner) throws {
+    let folders: [(name: String?, guide: String, roadmaps: [(title: String, done: Int, steps: Int)])] = [
+      (nil, "", [("Learn Spanish", 12, 40)] + others),
+      ("Health", "", [("Run a 10k", 4, 10), ("Sleep better", 1, 6)]),
+      ("Windmill", "Small steps, each one something a person can see. Finish what is open before you start more.",
+       [("Launch plan", 6, 12), ("Coach on iPhone", 44, 56), ("Marketing site", 30, 134), ("Windmill app", 98, 143)]),
+    ]
+    for each in folders {
+      let folder = try each.name.map { (name: String) throws -> ID<RoadmapFolder> in
+        guard case .committed(let made, _) = try runner.runAct(CreateFolder(name: name, guide: each.guide)) else { throw AppFailure(message: "\(name) was not made.") }
+        return made.folder
+      }
+      for roadmap in each.roadmaps {
+        let steps = (1...roadmap.steps).map { ImportedStep(key: String($0), RoadmapStep.Changes(label: "Step \($0)", color: "terracotta")) }
+        guard case .committed(let created, _) = try runner.runAct(CreateRoadmap(title: roadmap.title, steps: ImportedSteps(steps: steps), folder: folder)),
+              case .committed = try runner.runComposed(created.steps.prefix(roadmap.done).map {
+                AnyActAction<RoadmapRefusal>(MarkStep.complete(tree: created.tree, step: $0.id))
+              }) else {
+          throw AppFailure(message: "\(roadmap.title) was not planted.")
+        }
+      }
+    }
   }
 
   // The boards' guides: *Learn to sail*'s, as 08.1 draws it, or a long one that ends as 08.3 draws it and stands 15

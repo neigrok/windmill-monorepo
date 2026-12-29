@@ -106,10 +106,28 @@ extension RoadmapTree {
               opens: try pointer.member("opens").asString(), setAt: try pointer.optionalStamp("setAt"))
     }
     self.init(id: id, present: try form.optionalBool("present"), read: read, own: try form.optionalBool("own"),
-              updatedAt: try form.optionalInstant("updatedAt"), stampedAt: try form.optionalInstant("stampedAt"), parent: parent, meta: meta,
+              updatedAt: try form.optionalInstant("updatedAt"), stampedAt: try form.optionalInstant("stampedAt"), parent: parent,
+              folder: try form.optionalString("folder"), meta: meta,
               nodes: try (form["nodes"]?.asArray() ?? []).map(Step.init(form:)), edges: edges,
               kinds: try (form["kinds"]?.asArray() ?? []).map(Kind.init(form:)), marks: marks, pointers: pointers)
   }
+}
+
+extension Folder {
+  init(form: JSON) throws {
+    self.init(id: try form.member("id").asString(), present: try form.optionalBool("present"), born: try form.optionalStamp("born"),
+              name: try form.member("name").asString(), guide: try form.optionalString("guide"))
+  }
+
+  // The folder as the person's list shows it, with the roadmaps of `list` in it.
+  func form(holding list: [ListedRoadmap]) -> JSON {
+    let roadmaps = list.filter { $0.folder == id }.map(\.id)
+    return ["id": .string(id), "name": .string(name), "guide": .string(guide), "roadmaps": .strings(roadmaps)]
+  }
+}
+
+extension Folders.Twins {
+  var form: JSON { ["folder": .string(folder), "twins": .strings(younger)] }
 }
 
 extension RoadmapTree.Edge {
@@ -198,9 +216,11 @@ extension RoadmapTree {
     let opened: [JSON] = pointers.map {
       ["node": .string($0.node), "present": .bool($0.present), "opens": .string($0.opens), "setAt": $0.setAt?.json ?? .null]
     }
-    return ["id": .string(id), "present": .bool(present), "read": .string(read.rawValue), "own": .bool(own), "updatedAt": .of(updatedAt),
-            "stampedAt": .of(stampedAt), "parent": place, "meta": words, "nodes": .array(steps), "edges": .array(links), "kinds": .array(legend), "marks": .array(marked),
-            "pointers": .array(opened)]
+    var form: JSON.Object = ["id": .string(id), "present": .bool(present), "read": .string(read.rawValue), "own": .bool(own), "updatedAt": .of(updatedAt),
+                             "stampedAt": .of(stampedAt), "parent": place, "meta": words, "nodes": .array(steps), "edges": .array(links),
+                             "kinds": .array(legend), "marks": .array(marked), "pointers": .array(opened)]
+    form["folder"] = folder.map { .string($0) }
+    return .object(form)
   }
 }
 
@@ -261,7 +281,13 @@ extension Progress {
 }
 
 extension Guide {
-  var form: JSON { ["tree": .string(tree), "title": .string(title), "text": .string(text), "own": .bool(own)] }
+  var form: JSON {
+    let named = switch source {
+    case .folder: "folder"
+    case .roadmap: "tree"
+    }
+    return [named: .string(source.id), "title": .string(title), "text": .string(text), "own": .bool(own)]
+  }
 }
 
 extension ActivityRead {

@@ -1,7 +1,7 @@
 {
   "roadmap.product.name": "রোডম্যাপ",
   "roadmap.root.kind": "লক্ষ্যের রোডম্যাপ",
-  "roadmap.root.line": "কী চাও, AI-কে বলো। ধাপে ধাপে প্ল্যান পেয়ে যাবে।",
+  "roadmap.root.verb": "শেখো।",
   "roadmap.root.link": "রোডম্যাপ শুরু করো",
   "roadmap.root.title": "কী চাও, AI-কে বলো। {break}ধাপে ধাপে প্ল্যান পেয়ে যাবে।",
   "roadmap.root.paragraph": "কী শিখতে বা বানাতে চাও, শুধু বলো। তোমার নিজের যে অ্যাসিস্ট্যান্ট Windmill অ্যাকাউন্টে কানেক্ট করা, সে-ই ধাপে ধাপে প্ল্যানটা লিখে দেবে। বদলাবে তুমি, আর ধাপগুলোও শেষ করবে তুমি।",
@@ -13,7 +13,6 @@
   "roadmap.root.shareText": "এক লিংকেই রোডম্যাপ পাবলিশ। যে কেউ কপি নিয়ে নিজের মতো করে নিতে পারবে।",
   "roadmap.root.request": "যা চেয়েছো",
   "roadmap.root.requestText": "পালতোলা নৌকা চালানো শিখতে চাই, একটা প্ল্যান করে দাও",
-  "roadmap.product.tagline": "যা শিখতে চাও, ধাপে ধাপে সাজাও",
   "roadmap.scene.byline": "Windmill ডেমো",
   "roadmap.scene.capsizeDrill": "নৌকা উল্টে গেলে কী করবে",
   "roadmap.scene.cleatsHitches": "ক্লিট আর গিঁট",
@@ -34,7 +33,6 @@
   "roadmap.scene.tidesCurrents": "জোয়ার-ভাটা আর স্রোত",
   "roadmap.scene.weatherWindows": "কখন আবহাওয়া ভালো",
   "roadmap.scene.whippingSplicing": "দড়ির মাথা বাঁধা আর জোড়া",
-  "roadmap.ago.justNow": "এইমাত্র",
   "roadmap.common.untitled": "নাম ছাড়া রোডম্যাপ",
   "roadmap.landingHead.title": "জীবনের লক্ষ্যের জন্য স্কিল ট্রি বানাও | Windmill রোডম্যাপ",
   "roadmap.landingHead.description": "যা শিখতে বা করতে চাও, ধাপে ধাপে সাজিয়ে স্কিল ট্রি বানাও। আগেরগুলো শেষ হলে পরের ধাপ খুলে যায়। ব্রাউজারেই শুরু, অ্যাকাউন্ট লাগে না।",
@@ -49,5 +47,8 @@
   "roadmap.step.completedOutcomeMany": "এরপর {count, plural, one {{shown}টা ধাপ} other {{shown}টা ধাপ}}",
   "roadmap.step.finishToUnlock": "{step} শেষ করো, তাহলেই খুলবে",
   "roadmap.quests.readout": "{count, plural, one {#টা ধাপ · {estimate}} other {#টা ধাপ · {estimate}}}",
-  "roadmap.workspace.note": "নোট"
+  "roadmap.workspace.note": "নোট",
+  "roadmap.complete.title": "{total, plural, one {#টা ধাপ শেষ} other {{totalShown}টা ধাপই শেষ}}",
+  "roadmap.recovery.failed": "তোমার রোডম্যাপগুলো লোড হলো না।",
+  "roadmap.step.untitled": "নাম ছাড়া ধাপ"
 }

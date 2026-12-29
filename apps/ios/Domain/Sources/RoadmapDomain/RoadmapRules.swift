@@ -76,9 +76,10 @@ public enum RoadmapRules {
 
   public static let book = RuleBook(
     registry: Roadmap.registry,
-    entities: [RoadmapEntry.self, RoadmapMeta.self, RoadmapStep.self, RoadmapLink.self, RoadmapKind.self, StepMark.self, StepPointer.self,
+    entities: [RoadmapEntry.self, RoadmapFolder.self, RoadmapMeta.self, RoadmapStep.self, RoadmapLink.self, RoadmapKind.self, StepMark.self, StepPointer.self,
                Subtask.self, WorkspaceLink.self, StepNote.self, CoachThread.self, CoachMessage.self, CoachProposal.self, CoachWriteFate.self],
     rules: RoadmapSpecs.all.map { .local($0) } + [
+      .local(RoadmapChecks.takenName, subject: RoadmapFolder.type),
       .local(RoadmapChecks.cycle, subject: RoadmapLink.type),
       .local(RoadmapChecks.wornHue, subject: RoadmapKind.type),
       .local(RoadmapChecks.opening, subject: StepMark.type),
@@ -112,6 +113,9 @@ extension TextSpec {
 }
 
 public enum RoadmapSpecs {
+  public static let folder = TextSpec("tree.folder", chars: 18, min: 18)
+  public static let folderName = TextSpec("folder.name", chars: 200, min: 1, trim: true)
+  public static let folderGuide = TextSpec("folder.guide", chars: 5000)
   public static let title = TextSpec("meta.title", chars: 200)
   public static let guide = TextSpec("meta.guide", chars: 5000)
   public static let visibility = ChoiceSpec("meta.visibility", values: ["private", "public"])
@@ -144,13 +148,14 @@ public enum RoadmapSpecs {
   public static let coachProposalId = TextSpec("coachMessage.proposalId", chars: 64, min: 8)
   public static let coachProposalChanges = CountSpec("coachProposal.changes", min: 1, max: 100)
 
-  static let all: [any ValueSpec] = [title, guide, visibility, label, icon, color, description, links, linkUrl, linkLabel, hue, recolourHue,
+  static let all: [any ValueSpec] = [folder, folderName, folderGuide, title, guide, visibility, label, icon, color, description, links, linkUrl, linkLabel, hue, recolourHue,
                                      kindLabel, kindDescription, mark, subtask, url, linkTitle, note, coachTreeId, coachTitle, coachStep, coachRole,
                                      coachReplica, coachText, coachRefusal, coachProposalId, coachPictures, coachPictureId, coachMediaType, coachProposalChanges]
 }
 
 // The rules a gesture checks over the records it reads, named as their violations name them.
 public enum RoadmapChecks {
+  public static let takenName = "folder.name.taken"
   public static let cycle = "edge.cycle"
   public static let wornHue = "kind.hue.worn"
   public static let opening = "progress.opening"

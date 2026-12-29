@@ -982,6 +982,12 @@ and its records, the proposals and the notes. Its calls stand in `device_app` an
 | GY-83, notes | `Gym::notes` (`Notes::has_room`), `Gym::mint_note_id`, `GymAct::{SaveNote, MoveNote, DeleteNote}`, with a delete taken back as every other; `NoteText` takes the one text apart as the iPhone does, `Note::text` gives it back, and `note_length` measures what is typed as a save will | Nothing |
 | GY-89, a report | The question and the answer, both in `CoachMessage` | The call to `POST /v1/feedback` with the larger bound of D-21, which the server lacks; step 19a brings the network |
 
+**A note Coach changed or deleted.** `edit_note` and `delete_note` are written in `device_gym`, by the cases the iPhone
+runs. As on the iPhone, both land at once with the call's own record: no Undo holds a deletion, and neither has a card
+under the answer, so a person hears of them from Coach's words and from the step's name in What Coach read. Still open:
+the iPhone gives Coach `save_note`, `edit_note` and `delete_note` signed out as well, and `profile.rs` gives a signed-out
+seat none of them, so there `save_note` asks for an account.
+
 Who runs a turn is open too: `GymTurn` and `device_coach`'s `Turn` do no I/O and own no thread, so step 25's client drives
 them, and `device_app` keeps the one that runs. The room hears of each write as it does of any other. A person's stop, a
 change of seat and a lost connection go to `Turn` as they happen, whichever screen is open. `SweepPictures` is called at a

@@ -1,10 +1,12 @@
 // The canvas — one continuous scroll, oldest at the top, today at the bottom.
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { usePages, useReadState } from './usePages.js';
+import { useReadState } from '../../platform/sync/react.js';
+import { SCOPE } from './pages.js';
+import { usePages } from './usePages.js';
 import { DayMarker } from './DayMarker.jsx';
-import { ScaleStrip } from './ScaleStrip.jsx';
-import { PageEchoes } from './echoes/PageEchoes.jsx';
+import { EchoNote } from './echoes/EchoNote.jsx';
+import { EchoCount, EchoInk } from './echoes/PageEchoes.jsx';
 import { writerTookTheScroll } from './openingGesture.js';
 import { proseRuns } from './links.js';
 import { TalkElsewhere } from './talk/Talk.jsx';
@@ -35,18 +37,15 @@ function wordCount(body) {
   return trimmed ? trimmed.split(/\s+/).length : 0;
 }
 
-const WHY_LINE = t('journal.canvas.scalesWhy');
-const WHY_READ_MS = 2500;
-
 export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = null }) {
   const {
     today, history, loading, firstRun,
-    body: typedBody, mood, energy, saveState, landed,
-    setBody, setMood, setEnergy, scalesInvitation, retire, settle,
+    body: typedBody, saveState, landed,
+    setBody, retire, settle,
   } = usePages();
-  const readState = useReadState();
+  const readState = useReadState('journal', SCOPE);
   // While a take runs the page is the one Talk shows, its arriving words in the paint alone; once it ends, its words are lit for as
-  // long as Undo is offered and the page is as the take left it. While Talk holds the page it takes no typing and no scale.
+  // long as Undo is offered and the page is as the take left it. While Talk holds the page it takes no typing.
   const talkPage = talk?.snapshot?.page ?? null;
   const taking = talk?.running === true && talkPage !== null;
   const body = taking ? settledText(talkPage) : typedBody;
@@ -57,6 +56,7 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
 
   const scrollRef = useRef(null);
   const textareaRef = useRef(null);
+  const paintRef = useRef(null);
   const columnRef = useRef(null);
   const openingRef = useRef(true);   // the canvas is still opening — the position is ours to take
   const focusedRef = useRef(false);
@@ -77,18 +77,6 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
     if (el) el.scrollIntoView({ block });
   };
 
-  // Echoes measure inside this canvas from outside it: it hands them the scroller, the day lookup, and
-  // the answer to ONE question about a day row — where its date stamp is on screen — which is what the
-  // margin's tie aims at. A question and not a node, so this canvas stays free to move `.journal-meta`
-  // without breaking a mark drawn somewhere else entirely.
-  const { holdCanvas } = echoes || {};
-  useEffect(() => {
-    if (!holdCanvas) return undefined;
-    const stampRect = (date) => dayElement(date)?.querySelector('.journal-meta')?.getBoundingClientRect() ?? null;
-    holdCanvas({ scroller: scrollRef.current, dayElement, stampRect });
-    return () => holdCanvas(null);
-  }, [holdCanvas]);
-
   // Talk hears the room while it is open: it hands over what was typed before Talk writes the page, and a take that opens lifts the
   // first-run note as a keystroke does.
   const settleRef = useRef(settle);
@@ -97,13 +85,6 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
   retireRef.current = retire;
   const driver = talk?.driver ?? null;
   useEffect(() => driver?.attach({ settle: () => settleRef.current(), takeBegan: () => retireRef.current('placeholder') }), [driver]);
-
-  const why = scalesInvitation && mood == null ? WHY_LINE : null;
-  useEffect(() => {
-    if (!why) return;
-    const timer = setTimeout(() => retireRef.current?.('scales'), WHY_READ_MS);
-    return () => clearTimeout(timer);
-  }, [why]);
 
   // Grow the composer to its content before the position below measures the bottom — on a change of
   // WIDTH as well as of text. The echo gutter opening re-wraps every line the field holds,
@@ -130,7 +111,8 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
     if (!openingRef.current || !scroller) return;
     const landed = focusDate ? dayElement(focusDate) : null;
     if (landed) landed.scrollIntoView({ block: 'start' });
-    else scroller.scrollTop = scroller.scrollHeight;
+    // The column's foot and not the scroller's: an open note may reach past it.
+    else scroller.scrollTop = columnRef.current.offsetTop + columnRef.current.offsetHeight - scroller.clientHeight;
   };
   const takeRef = useRef(takePosition);
   takeRef.current = takePosition;
@@ -197,12 +179,6 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
     return () => { cancelled = true; if (fade) clearTimeout(fade); };
   }, [flyTo, loading, today]);
 
-  const standingOn = focusDate || today;
-  // The page the echo margin is describing right now — the hook's own answer, run through the swap, so
-  // the row that lights and the panel that names it can never be two different days. Null below the
-  // margin's width: with no panel there is nothing addressing a page, so nothing lights one.
-  const addressedDay = echoes?.shownDay ?? null;
-
   const rendered = [];
   let lastMonth = null;
   for (const page of history) {
@@ -213,14 +189,12 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
     }
     const dayHighlight = highlight && highlight.day === page.day ? highlight : null;
     rendered.push(
-      <DayBlock
+      <WrittenDay
         key={page.day}
         page={page}
         born={isBorn(page.day)}
         highlight={dayHighlight}
         echoes={echoes}
-        standing={page.day === standingOn}
-        addressed={page.day === addressedDay}
       />,
     );
   }
@@ -241,14 +215,14 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
           <p className="journal-unread">{t('journal.canvas.unread')}</p>
         )}
 
-        <article className="journal-day journal-today" data-date={today}>
-          <DayMarker
-            date={today}
-            wordCount={wordCount(body)}
-            isToday
-            addressed={today === addressedDay}
-            trailing={<SavedNote state={saveState} landed={landed} />}
-          />
+        <Day
+          className="journal-today"
+          date={today}
+          wordCount={wordCount(body)}
+          trailing={<SavedNote state={saveState} landed={landed} />}
+          echoes={echoes}
+          textRef={paintRef}
+        >
           <div className="journal-page">
             <div className="journal-composer">
               <textarea
@@ -265,16 +239,14 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
               />
               {/* The field's own glyphs are transparent; these are the ones you read. Same font, same
                   box, same wrapping — so the paint sits exactly on the text the caret is moving through. */}
-              <div className="journal-input-paint" aria-hidden="true">
+              <div ref={paintRef} className="journal-input-paint" aria-hidden="true">
                 <Prose text={painted} inert unsettled={taking ? talkPage.unsettled : []} lit={lit} />
               </div>
             </div>
             {talk && <TalkElsewhere talk={talk} />}
-            {echoes && <PageEchoes echoes={echoes} day={today} standing={today === standingOn} />}
           </div>
-          <ScaleStrip day={today} mood={mood} energy={energy} onMood={holdsPage ? ignore : setMood} onEnergy={holdsPage ? ignore : setEnergy} why={why} />
           {firstRun && <p className="journal-privacy">{t('journal.canvas.privacy')}</p>}
-        </article>
+        </Day>
       </div>
     </div>
   );
@@ -285,26 +257,34 @@ function MonthDivider({ iso }) {
   return <div className="journal-month">{capitalized(MONTH_YEAR.format(new Date(year, month - 1, 1)))}</div>;
 }
 
-// The writing and its echoes share one positioning context, .journal-page.
-function DayBlock({ page, born, highlight = null, echoes = null, standing = false, addressed = false }) {
+// A page under its date, with the echoes that stand beside it: a note in the margin, or, where the window has none, a count
+// at the end of the date line that opens them under the page. `textRef` is the page's writing.
+function Day({ className = '', date, wordCount, trailing = null, echoes, textRef, children }) {
+  const echoed = echoes?.pageOf(date) ?? null;
+  const hasNote = echoed !== null && echoes.marginOpen;
+  const hasCount = echoed !== null && !echoes.marginOpen;
   return (
-    <article className={'journal-day' + (born ? ' journal-born' : '')} data-date={page.day}>
-      <DayMarker
-        date={page.day}
-        mood={page.mood}
-        energy={page.energy}
-        wordCount={wordCount(page.body)}
-        addressed={addressed}
-      />
-      <div className="journal-page">
-        <div className="journal-prose"><Prose text={page.body} highlight={highlight} /></div>
-        {echoes && <PageEchoes echoes={echoes} day={page.day} standing={standing} />}
-      </div>
+    <article className={`journal-day ${className}`} data-date={date}>
+      <DayMarker date={date} wordCount={wordCount} trailing={trailing}>
+        {hasCount && <EchoCount echoes={echoes} page={echoed} />}
+      </DayMarker>
+      {children}
+      {hasCount && echoes.openDay === date && <EchoInk echoes={echoes} page={echoed} />}
+      {hasNote && <EchoNote echoes={echoes} page={echoed} textRef={textRef} />}
     </article>
   );
 }
 
-const ignore = () => {};
+function WrittenDay({ page, born, highlight = null, echoes = null }) {
+  const textRef = useRef(null);
+  return (
+    <Day className={born ? 'journal-born' : ''} date={page.day} wordCount={wordCount(page.body)} echoes={echoes} textRef={textRef}>
+      <div className="journal-page">
+        <div ref={textRef} className="journal-prose"><Prose text={page.body} highlight={highlight} /></div>
+      </div>
+    </Day>
+  );
+}
 
 // The writing, with its links live and the flown-to span lit; under the composer, a take's arriving words dim and its passage lit
 // while Undo is offered. All are ranges over the same text, so one pass of runs settles them together rather than one wrapping the

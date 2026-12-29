@@ -9,7 +9,7 @@ extension Catalog {
   static let roadmapAbilities: [Ability] = [
     Ability(
       name: "get_tree",
-      description: "One roadmap. `tree` is its title, its kinds, and its steps counted by state, in all and of each kind. `guides` are the notes on the person's roadmaps above it and on itself, farthest first, `yours` where the person wrote them. `steps` come each after the steps it follows; a step on a loop, or after one, last. A roadmap too large for one answer gives `tree` and `guides` alone, and its steps from `nextCursor`.",
+      description: "One roadmap. `tree` is its title, its kinds, and its steps counted by state, in all and of each kind. `guides` are the notes on the folder it is in, on the person's roadmaps above it and on itself, farthest first, `yours` where the person wrote them; a folder's names its `folderId`. `steps` come each after the steps it follows; a step on a loop, or after one, last. A roadmap too large for one answer gives `tree` and `guides` alone, and its steps from `nextCursor`.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read the roadmap",
       input: [
@@ -49,6 +49,7 @@ extension Catalog {
             "items": [
               "additionalProperties": false,
               "properties": [
+                "folderId": ["type": "string"],
                 "part": ["type": "integer"],
                 "parts": ["type": "integer"],
                 "text": ["type": "string"],
@@ -56,7 +57,7 @@ extension Catalog {
                 "treeId": ["type": "string"],
                 "yours": ["type": "boolean"],
               ],
-              "required": ["treeId", "text"],
+              "required": ["text"],
               "type": "object",
             ],
             "type": "array",

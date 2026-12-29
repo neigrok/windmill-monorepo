@@ -1,9 +1,8 @@
 {
   "gym.units.symbol": "{unit, select, lb {фнт} other {кг}}",
   "gym.product.name": "Тренировки",
-  "gym.product.tagline": "Веди журнал тренировок",
   "gym.root.kind": "журнал тренировок",
-  "gym.root.line": "Тренер, который отвечает по твоему журналу.",
+  "gym.root.verb": "Качайся.",
   "gym.root.link": "Открыть журнал",
   "gym.root.title": "Тренер, который отвечает {break}по твоему журналу.",
   "gym.root.paragraph": "Спроси про свои тренировки — Coach заглянет в твой журнал, ответит и покажет, что посмотрел. Захочет что-то поменять в плане — предложит правки, и пока ты их не применишь, ничего не поменяется. Coach уже есть в Windmill, а можно подключить к тому же журналу свой ИИ.",
@@ -175,5 +174,9 @@
   "gym.landingHead.operatingSystem": "Браузер",
   "gym.routines.movementsHeading": "Упражнения",
   "gym.routines.addMovement": "Добавить упражнение",
-  "gym.runtime.setNoWorkout": "Этой тренировки в журнале больше нет, так что подход не добавился."
+  "gym.runtime.setNoWorkout": "Этой тренировки в журнале больше нет, так что подход не добавился.",
+  "gym.routines.start": "Начать",
+  "gym.routines.inProgress": "Идёт",
+  "gym.routines.loadFailed": "Планы не загрузились.",
+  "gym.routines.notStarted": "Тренировка не началась — {reason}."
 }

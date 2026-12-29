@@ -11,14 +11,9 @@ use crate::coach::refusal::CoachRefusal;
 pub struct CoachAnswer {
     told: Json,
     read: ReadReceipt,
-    // None where the call reads, or where what it would make stands already.
-    write: Option<CoachWrite>,
-}
-
-#[derive(Debug)]
-pub struct CoachWrite {
-    created: Created,
-    draft: Draft,
+    // None where the call reads or changes what there is, or where what it would make stands already.
+    created: Option<Created>,
+    write: Option<Draft>,
 }
 
 impl CoachAnswer {
@@ -29,6 +24,7 @@ impl CoachAnswer {
         CoachAnswer {
             told,
             read: ReadReceipt::default(),
+            created: None,
             write: None,
         }
     }
@@ -37,13 +33,21 @@ impl CoachAnswer {
         CoachAnswer { read, ..self }
     }
 
-    pub fn with_write(self, kind: CreatedKind, id: &str, draft: Draft) -> CoachAnswer {
+    pub fn with_made(self, kind: CreatedKind, id: &str, draft: Draft) -> CoachAnswer {
         let Ok(created) = Created::new(kind, id) else {
             unreachable!("a record's id is no longer than the id of what a call made");
         };
 
         CoachAnswer {
-            write: Some(CoachWrite { created, draft }),
+            created: Some(created),
+            ..self.with_change(draft)
+        }
+    }
+
+    // A change to a record there is, of which the call's own record tells nothing.
+    pub fn with_change(self, draft: Draft) -> CoachAnswer {
+        CoachAnswer {
+            write: Some(draft),
             ..self
         }
     }
@@ -53,10 +57,10 @@ impl CoachAnswer {
     }
 
     pub fn created(&self) -> Option<&Created> {
-        self.write.as_ref().map(CoachWrite::created)
+        self.created.as_ref()
     }
 
-    pub fn into_write(self) -> Option<CoachWrite> {
+    pub fn into_write(self) -> Option<Draft> {
         self.write
     }
 
@@ -83,16 +87,6 @@ impl CoachAnswer {
             true => Err(CoachRefusal::ResultTooLarge),
             false => Ok(result),
         }
-    }
-}
-
-impl CoachWrite {
-    pub fn created(&self) -> &Created {
-        &self.created
-    }
-
-    pub fn into_draft(self) -> Draft {
-        self.draft
     }
 }
 

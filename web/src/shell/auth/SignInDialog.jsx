@@ -166,7 +166,7 @@ const wordmark = {
   fontWeight: 'var(--font-weight-extrabold)',
   fontSize: 'var(--text-sm)',
   letterSpacing: 'var(--tracking-wide)',
-  color: 'var(--accent-gold-600)',
+  color: 'var(--text-primary)',
   marginBottom: 'var(--space-4)',
 };
 

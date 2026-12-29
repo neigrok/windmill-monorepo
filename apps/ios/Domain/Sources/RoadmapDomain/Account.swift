@@ -74,12 +74,23 @@ public struct Progress: Sendable {
 }
 
 public struct Guide: Sendable {
-  public let tree: String
+  // Where a guide is written: on the folder the roadmap read is in, or on a roadmap that many openings away from it, 0 for
+  // its own.
+  public enum Source: Sendable {
+    case folder(String)
+    case roadmap(String, distance: Int)
+
+    public var id: String {
+      switch self {
+      case .folder(let id), .roadmap(let id, _): id
+      }
+    }
+  }
+
+  public let source: Source
   public let title: String
   public let text: String
   public let own: Bool
-  // How many openings away from the roadmap read its guide comes from: 0 for the roadmap's own.
-  public let distance: Int
 }
 
 // One of the person's own roadmaps as their list shows it, and the hue most of its steps wear, nil while the phone has not
@@ -87,6 +98,8 @@ public struct Guide: Sendable {
 public struct ListedRoadmap: Sendable {
   public let id: String
   public let title: String?
+  // The folder it is in, nil for none.
+  public let folder: String?
   public let counts: Counts?
   public let updatedAt: Instant?
   public let hue: String?
@@ -148,6 +161,8 @@ public struct RoadmapAccount: Sendable {
 
   // Every roadmap, in id byte order.
   public let trees: [RoadmapTree]
+  // The person's folders, theirs alone: a roadmap someone else owns is in none of them.
+  public let folders: Folders
   // The groups of standing roadmaps that open one another round, each in id byte order.
   public let loops: [[String]]
   let byId: ByText<RoadmapTree>
@@ -166,7 +181,7 @@ public struct RoadmapAccount: Sendable {
 
   // `told` counts a roadmap the device holds no read copy of as it is told, complete once it has steps and every one is
   // done; one the device has read counts from its copy whatever it is told.
-  public init(_ trees: [RoadmapTree], told: [Told] = []) {
+  public init(_ trees: [RoadmapTree], told: [Told] = [], folders: Folders = Folders()) {
     let ordered = trees.sorted { $0.id.utf8.lexicographicallyPrecedes($1.id.utf8) }
     let byId = ByText<RoadmapTree>(ordered.map { (Array($0.id.utf8), $0) }) { _, last in last }
     precondition(byId.count == trees.count, "Duplicate normalized tree identity")
@@ -293,6 +308,7 @@ public struct RoadmapAccount: Sendable {
     }
 
     self.trees = ordered
+    self.folders = folders
     self.loops = loops
     self.byId = byId
     self.locations = locations
@@ -351,11 +367,11 @@ public struct RoadmapAccount: Sendable {
       guard held.id.utf8.elementsEqual(tree.utf8) else { return held }
       let holds = held.nodes.contains { $0.id.utf8.elementsEqual(step.utf8) }
       return RoadmapTree(id: held.id, present: held.present, read: held.read, own: held.own, updatedAt: held.updatedAt,
-                         stampedAt: held.stampedAt, parent: held.parent, meta: held.meta,
+                         stampedAt: held.stampedAt, parent: held.parent, folder: held.folder, meta: held.meta,
                          nodes: holds ? held.nodes : held.nodes + [Step(id: step)], edges: held.edges, kinds: held.kinds,
                          marks: held.marks, pointers: held.pointers + [RoadmapTree.Pointer(node: step, present: true, opens: target)])
     }
-    return RoadmapAccount(trees, told: told.map { Told(tree: String(decoding: $0.key, as: UTF8.self), counts: $0.value) })
+    return RoadmapAccount(trees, told: told.map { Told(tree: String(decoding: $0.key, as: UTF8.self), counts: $0.value) }, folders: folders)
   }
 
   // The graph of a standing roadmap that is read, its steps complete and dated as the account reads them.
@@ -398,18 +414,32 @@ public struct RoadmapAccount: Sendable {
     return ways
   }
 
-  // The nearest eight nonempty guides, the roadmap's own included, farthest first, equals in id byte order.
+  // The nearest eight nonempty guides, the roadmap's own included, farthest first, equals in id byte order; before them,
+  // outside the eight, the guide of the folder it is in, where that is not empty.
   public func guides(_ id: String) -> [Guide] {
-    let candidates = waysBack(id).values.compactMap { way -> Guide? in
-      guard let tree = byId[way.tree], tree.read == .loaded, let meta = tree.meta, !meta.guide.isEmpty else { return nil }
-      return Guide(tree: way.tree, title: locations[way.tree]?.title ?? "", text: meta.guide, own: !meta.guideInherited, distance: way.distance)
+    let written = waysBack(id).values.filter { way in
+      guard let tree = byId[way.tree], tree.read == .loaded, let meta = tree.meta else { return false }
+      return !meta.guide.isEmpty
     }
-    let nearest = candidates.sorted { a, b in
+    let nearest = written.sorted { a, b in
       a.distance != b.distance ? a.distance < b.distance : a.tree.utf8.lexicographicallyPrecedes(b.tree.utf8)
     }.prefix(8)
-    return nearest.sorted { a, b in
+    let farthestFirst = nearest.sorted { a, b in
       a.distance != b.distance ? a.distance > b.distance : a.tree.utf8.lexicographicallyPrecedes(b.tree.utf8)
     }
+    let roadmaps = farthestFirst.compactMap { way -> Guide? in
+      guard let meta = byId[way.tree]?.meta else { return nil }
+      return Guide(source: .roadmap(way.tree, distance: way.distance), title: locations[way.tree]?.title ?? "", text: meta.guide, own: !meta.guideInherited)
+    }
+    guard let folder = folder(of: id), !folder.guide.isEmpty else { return roadmaps }
+    return [Guide(source: .folder(folder.id), title: folder.name, text: folder.guide, own: true)] + roadmaps
+  }
+
+  // The folder a roadmap that stands is in, as folders are read: its root's, nil for none. A subtree is where its root is,
+  // so the folder its own record names is never read.
+  public func folder(of id: String) -> Folder? {
+    guard let root = location(of: id).place?.root else { return nil }
+    return folders.readAs(byId[root]?.folder)
   }
 
   // What each step of one roadmap opens comes to, read without reading every roadmap: one the device holds no read copy of
@@ -439,7 +469,7 @@ public struct RoadmapAccount: Sendable {
   // A roadmap that stands, whoever owns it, as a list shows it: what a reader's cover names a roadmap someone else shared by.
   public func listing(_ id: String) -> ListedRoadmap? {
     guard let tree = byId[id], locations[id]?.standing == .standing else { return nil }
-    return ListedRoadmap(id: tree.id, title: locations[id]?.title, counts: counts(id), updatedAt: tree.updatedAt,
+    return ListedRoadmap(id: tree.id, title: locations[id]?.title, folder: folder(of: id)?.id, counts: counts(id), updatedAt: tree.updatedAt,
                          hue: tree.read == .loaded ? tree.wornHue : nil)
   }
 

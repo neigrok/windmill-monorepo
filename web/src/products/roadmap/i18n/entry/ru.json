@@ -1,7 +1,7 @@
 {
   "roadmap.product.name": "Роадмап",
   "roadmap.root.kind": "большие цели по шагам",
-  "roadmap.root.line": "Расскажи ИИ про свою цель — получишь роадмап.",
+  "roadmap.root.verb": "Учись.",
   "roadmap.root.link": "Создать роадмап",
   "roadmap.root.title": "Расскажи ИИ про свою цель. {break}Получишь роадмап.",
   "roadmap.root.paragraph": "Опиши, чему хочешь научиться или что хочешь сделать. Твой ИИ, подключённый к аккаунту Windmill, разложит это на шаги. А поправить план и пройти его — уже за тобой.",
@@ -13,7 +13,6 @@
   "roadmap.root.shareText": "Опубликуй роадмап одной ссылкой. Любой может скопировать его себе и сделать своим.",
   "roadmap.root.request": "Запрос",
   "roadmap.root.requestText": "Составь план: хочу научиться ходить под парусом",
-  "roadmap.product.tagline": "Разложи по шагам то, чему учишься",
   "roadmap.scene.byline": "Демо Windmill",
   "roadmap.scene.capsizeDrill": "Отработка оверкиля",
   "roadmap.scene.cleatsHitches": "Крепление канатов",
@@ -34,7 +33,6 @@
   "roadmap.scene.tidesCurrents": "Приливы и течения",
   "roadmap.scene.weatherWindows": "Погодные окна",
   "roadmap.scene.whippingSplicing": "Марки и сплесни",
-  "roadmap.ago.justNow": "только что",
   "roadmap.common.untitled": "Роадмап без названия",
   "roadmap.landingHead.title": "Роадмап для больших целей, как skill tree в RPG | Windmill",
   "roadmap.landingHead.description": "Разложи цель или учёбу на шаги, как skill tree в играх: каждый откроется, когда готово всё, что нужно до него. Начни прямо в браузере, без аккаунта.",
@@ -49,5 +47,8 @@
   "roadmap.step.completedOutcomeMany": "{count, plural, one {На очереди {shown} шаг} few {На очереди {shown} шага} many {На очереди {shown} шагов} other {На очереди {shown} шага}}",
   "roadmap.step.finishToUnlock": "Сделай «{step}» — и он откроется",
   "roadmap.quests.readout": "{count, plural, one {# шаг · {estimate}} few {# шага · {estimate}} many {# шагов · {estimate}} other {# шага · {estimate}}}",
-  "roadmap.workspace.note": "Заметка"
+  "roadmap.workspace.note": "Заметка",
+  "roadmap.complete.title": "{total, plural, =1 {Готов # шаг} one {Всё, готов {totalShown} шаг} few {Всё, готовы {totalShown} шага} many {Всё, готовы {totalShown} шагов} other {Всё, готовы {totalShown} шага}}",
+  "roadmap.recovery.failed": "Твои роадмапы не загрузились.",
+  "roadmap.step.untitled": "Шаг без названия"
 }

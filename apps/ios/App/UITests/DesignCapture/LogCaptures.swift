@@ -168,8 +168,10 @@ final class LogCaptures: DesignCapture {
       let calendar = app.descendants(matching: .any)["gym-weigh-in-calendar"]
       XCTAssertTrue(calendar.waitForExistence(timeout: 5))
       XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+      XCTAssertTrue(app.frame.contains(calendar.frame), "The calendar is cut at \(calendar.frame)")
       XCTAssertGreaterThan(calendar.frame.height, 250)
-      XCTAssertGreaterThan(calendar.frame.width, app.frame.width * 0.8)
+      // The system can draw a sheet smaller than the screen, so the calendar fills its sheet, not the screen.
+      XCTAssertGreaterThan(calendar.frame.width, app.navigationBars["Date"].frame.width * 0.8)
       capture("06.3-weigh-in-calendar", look, app)
       let day = calendar.buttons["Tuesday, September 15"]
       XCTAssertTrue(day.wait(for: \.isHittable, toEqual: true, timeout: 5)); day.tap()

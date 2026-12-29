@@ -76,7 +76,7 @@ import {
   subtaskTally,
   deleteConfirm,
   completeStepAction,
-  placementPreview,
+  newStepLanding,
   prerequisiteNames,
   pickerFor,
   matchCount,
@@ -273,36 +273,17 @@ test('copy — the composer labels and validation', () => {
     descriptionPlaceholder: 'What does this step cover?',
     kind: 'Kind',
     prerequisites: 'Prerequisites',
-    none: 'None',
-    create: 'Create step',
+    add: 'Add',
+    create: 'Create',
   });
 });
 
-test('copy — placement names unmet prerequisites in chosen order', () => {
-  const prerequisites = ['Read the wind', 'Tie a bowline', 'Rig the boat', 'Leave the dock'];
-  assert.deepEqual(placementPreview({ prerequisites: [], unmet: [] }), {
-    column: 'upNext', body: 'No prerequisites: lands in Up next.',
-  });
-  assert.deepEqual(placementPreview({ prerequisites, unmet: [] }), {
-    column: 'upNext', body: 'Prerequisites done: lands in Up next.',
-  });
-  assert.deepEqual(placementPreview({ prerequisites, unmet: prerequisites.slice(0, 1) }), {
-    column: 'locked', body: 'Read the wind isn’t done',
-  });
-  assert.deepEqual(placementPreview({ prerequisites, unmet: prerequisites.slice(0, 2) }), {
-    column: 'locked', body: 'Read the wind and Tie a bowline aren’t done',
-  });
-  assert.deepEqual(placementPreview({ prerequisites, unmet: prerequisites.slice(0, 3) }), {
-    column: 'locked', body: 'Read the wind and 2 more aren’t done',
-  });
-  assert.deepEqual(placementPreview({ prerequisites, unmet: prerequisites.slice(1) }), {
-    column: 'locked', body: 'Tie a bowline and 2 more aren’t done',
-  });
-  assert.deepEqual(placementPreview({ prerequisites, unmet: prerequisites }), {
-    column: 'locked', body: 'Read the wind and 3 more aren’t done',
-  });
-  assert.deepEqual([[], ['Read the wind'], prerequisites].map(prerequisiteNames), [
-    '', 'Read the wind', 'Read the wind, Tie a bowline, Rig the boat, Leave the dock',
+test('copy — where a new step lands, and its prerequisites by name', () => {
+  assert.deepEqual([
+    { column: 'upNext', toGo: 0 }, { column: 'locked', toGo: 1 }, { column: 'locked', toGo: 10 },
+  ].map(newStepLanding), ['Lands in Up next', 'Lands in Locked · 1 to go', 'Lands in Locked · 10 to go']);
+  assert.deepEqual([[], ['Read the wind'], ['Read the wind', 'Tie a bowline']].map(prerequisiteNames), [
+    '', 'Read the wind', 'Read the wind, Tie a bowline',
   ]);
 });
 

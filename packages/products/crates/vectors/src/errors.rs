@@ -69,6 +69,12 @@ impl From<product_roadmap::errors::RoadmapError> for CaseError {
     }
 }
 
+impl From<product_roadmap::errors::FolderError> for CaseError {
+    fn from(error: product_roadmap::errors::FolderError) -> Self {
+        CaseError::Refused(error.to_string())
+    }
+}
+
 impl From<product_roadmap::errors::AccountError> for CaseError {
     fn from(error: product_roadmap::errors::AccountError) -> Self {
         CaseError::Refused(error.to_string())

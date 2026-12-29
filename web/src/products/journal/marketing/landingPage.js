@@ -21,7 +21,7 @@ export const journalLandingPage = {
     picture: {
       name: 'night',
       label: t('journal.root.composed'),
-      stages: [{ name: 'narrow', width: 356, height: 411 }, { name: 'wide', width: 916, height: 336 }],
+      stages: [{ name: 'narrow', width: 356, height: 360 }, { name: 'wide', width: 916, height: 308 }],
       Picture: picture('NightWindow'),
     },
   },
@@ -73,7 +73,6 @@ export const journalLandingPage = {
       picture: { name: 'look_back', label: t('journal.landing.back.picture'), stages: SCENE_STAGES, Picture: picture('LookBackBeat') },
       features: [
         { title: t('journal.landing.back.weekTitle'), text: t('journal.landing.back.weekText') },
-        { title: t('journal.landing.back.scalesTitle'), text: t('journal.landing.back.scalesText') },
         { title: t('journal.landing.back.praiseTitle'), text: t('journal.landing.back.praiseText') },
       ],
       line: t('journal.landing.back.line'),

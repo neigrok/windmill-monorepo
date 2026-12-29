@@ -7,6 +7,7 @@ use service_mcp::tools::Effect;
 
 use crate::account_gym::{AccountGym, ToolCall};
 use crate::refusals::Refusal;
+use crate::shapes::NoteOut;
 
 // `list_notes`: what the person keeps for Coach, the note that wins first.
 pub struct ListNotes;
@@ -14,13 +15,6 @@ pub struct ListNotes;
 #[derive(Serialize)]
 pub struct NotesOut {
     notes: Vec<NoteOut>,
-}
-
-#[derive(Serialize)]
-pub struct NoteOut {
-    position: usize,
-    title: String,
-    body: String,
 }
 
 impl ToolCall for ListNotes {
@@ -38,13 +32,9 @@ impl ToolCall for ListNotes {
     ) -> Result<NotesOut, Refusal> {
         let notes = gym.read(ListNotesAction).await?;
 
-        let notes = notes.iter().enumerate().map(|(position, note)| NoteOut {
-            position,
-            title: note.title().as_str().to_owned(),
-            body: note.body().to_owned(),
-        });
+        let notes = notes.iter().enumerate();
         Ok(NotesOut {
-            notes: notes.collect(),
+            notes: notes.map(|(position, note)| NoteOut::new(note, position)).collect(),
         })
     }
 }

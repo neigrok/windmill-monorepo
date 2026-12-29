@@ -19,7 +19,7 @@ for (const width of wide) {
       const menu = switcher.getByRole('menu');
       await menu.getByRole('menuitem', { name: /Spanish basics/ }).waitFor();
       assert.equal(await menu.getByRole('menuitem', { name: 'Browse trees planted in public', exact: true }).count(), 1);
-      await menu.getByRole('menuitem', { name: /New/ }).click();
+      await menu.getByRole('menuitem', { name: 'New roadmap' }).click();
       await page.waitForFunction(() => location.hash === '#/app/new');
       assert.deepEqual(errors, []);
     } finally { await page.close(); }

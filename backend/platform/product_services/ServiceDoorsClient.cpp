@@ -67,8 +67,6 @@ DoorAnswer ServiceDoorsClient::call(const OwedCall& owed) {
       return send("POST", "/internal/credentials/" + segment(owed.target) + "/revoke", "", owed.deadlineMs());
     case CallKind::plantSignupFork:
       return send("POST", "/internal/signup-forks", owed.body, owed.deadlineMs());
-    case CallKind::releaseFence:
-      return send("DELETE", "/internal/accounts/" + segment(owed.target) + "/fence", owed.body, owed.deadlineMs());
     case CallKind::putEchoes:
       return send("PUT", "/internal/accounts/" + segment(owed.target) + "/echoes", owed.body, owed.deadlineMs());
   }
@@ -80,55 +78,6 @@ DoorAnswer ServiceDoorsClient::describe(const std::string& source) {
   asked["source"] = source;
 
   return send("POST", "/internal/signup-forks/describe", dump(asked), kDescribeDeadlineMs);
-}
-
-bool ServiceDoorsClient::anyData(const UserId& account) {
-  const DoorAnswer footprint =
-      send("GET", "/internal/accounts/" + segment(account.str()) + "/footprint", "", kFootprintDeadlineMs);
-  return holdsIn(footprint, "footprint");
-}
-
-FenceAnswer ServiceDoorsClient::fenceUnlessHolding(const UserId& account, FenceOrder order) {
-  const auto began = std::chrono::steady_clock::now();
-  const DoorAnswer fence = send("POST", "/internal/accounts/" + segment(account.str()) + "/fence",
-                                OwedCall::fenceBody(order), kFenceDeadlineMs);
-  char took[32];
-  std::snprintf(took, sizeof took, "%.1f",
-                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
-  const std::string line = productServiceName(service_) + " call=fence-account order=" + std::to_string(order.value) +
-                           " answer=" + fence.word() + " outcome=";
-
-  if (fence.status == 409 && fence.code() == "fence-superseded") {
-    LOG_WARN << line << "superseded " << took << "ms";
-    return FenceAnswer::superseded;
-  }
-
-  try {
-    const bool holds = holdsIn(fence, "fence");
-    LOG_INFO << line << (holds ? "holds" : "fenced") << " " << took << "ms";
-    return holds ? FenceAnswer::holds : FenceAnswer::fenced;
-  } catch (const FootprintUnanswered&) {
-    LOG_WARN << line << "unanswered " << took << "ms";
-    throw;
-  } catch (const std::runtime_error&) {
-    LOG_ERROR << line << "failed " << took << "ms";
-    throw;
-  }
-}
-
-bool ServiceDoorsClient::holdsIn(const DoorAnswer& answer, const std::string& door) const {
-  const std::string service = "the " + productServiceName(service_) + " service";
-  if (!answer.status) throw FootprintUnanswered(service + " did not answer the " + door + ": " + answer.fault);
-  if (answer.status == 503) throw FootprintUnanswered(service + " is busy or stopping and did not answer the " + door);
-  if (answer.status != 200)
-    throw std::runtime_error(service + "'s " + door + " door answered " + answer.word() + ", not 200");
-
-  const std::optional<Json::Value> read = parseWhole(answer.body);
-  if (!read || !read->isObject())
-    throw std::runtime_error(service + "'s " + door + " door answered 200 with no JSON object");
-  if (!(*read)["holds"].isBool())
-    throw std::runtime_error(service + "'s " + door + " door answered 200 with no boolean holds");
-  return (*read)["holds"].asBool();
 }
 
 DoorAnswer ServiceDoorsClient::send(const char* method, const std::string& path, const std::string& body,

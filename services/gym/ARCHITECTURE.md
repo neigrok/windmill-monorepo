@@ -9,7 +9,7 @@ Gym's backend. Specification:
 
 Six crates. `binding` answers for gym's registry on the ports of the [sync library](../../packages/sync/ARCHITECTURE.md),
 and `storage` keeps gym's own tables in PostgreSQL. With them a gym write is admitted, stored and pulled. `actions` is what
-the service's own doors ask for, `mcp` is the 24 tools an agent calls, `rest` what the share routes answer, and `server`
+the service's own doors ask for, `mcp` is the 26 tools an agent calls, `rest` what the share routes answer, and `server`
 the binary `windmill-gym`, which serves them all. Beside them stands `tools/copy`, which fills the service's database once.
 
 What gym is, its records, rules, commands and reads, is
@@ -68,14 +68,15 @@ One file an action, each named for what it does. `Reads` and `Writes` are the tw
 ### `mcp`
 
 Gym's tools behind the shared protocol of [`service_mcp`](../../packages/service/ARCHITECTURE.md).
-- **Catalogue** (`catalogue.rs`): `Tool` names the 24, and `Contract` reads what each says, takes, answers and needs from
+- **Catalogue** (`catalogue.rs`): `Tool` names the 26, and `Contract` reads what each says, takes, answers and needs from
   `catalog-3.json`, which is built in. A tool the file does not declare stops the start. Names in the descriptions take the
   prefix `gym_`.
 - **A call** (`account_gym.rs`): `ToolCall` is one tool, its arguments read whole before anything is asked and its answer made
   through `AccountGym`, the caller's gym. Each tool has its file in `tools/`, and `gym_tools.rs` names them all.
 - **Arguments** (`arguments.rs`): a value is built by the domain type that keeps its bound, and a refusal names its path.
 - **Refusals** (`refusals.rs`): the one place they are worded. A load past its bound or under its movement's floor has a code
-  of its own, `load-bound` and `load-floor`, as on every device. The next step it advises is chosen from the tool and what
+  of its own, `load-bound` and `load-floor`, and so has a proposal that takes out other movements than its call named,
+  `removes-differ`, as on every device. The next step it advises is chosen from the tool and what
   the tool met. The service's own failure tells its detail to the log alone.
 - **Shapes** (`shapes.rs`): the answers, each made from its entity.
 

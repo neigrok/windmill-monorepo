@@ -47,56 +47,51 @@ function tab(name, title, count, spoken, selected) {
     + `<span class="st-board-phone-segment-surface"><span class="st-board-phone-segment-label">${title}</span><span class="st-board-phone-segment-count">${count}</span></span></button>`;
 }
 
-function card(column, kind, id, title, { reason = null, excerpt = null, selected = false, stop = false } = {}) {
-  return `<button type="button" class="st-board-card st-board-card--${column}" style="--st-board-kind:var(--kind-${kind})" data-step-id="${id}" tabindex="${stop ? 0 : -1}"${selected ? ' aria-current="true"' : ''}>`
-    + '<span class="st-board-card-dot" aria-hidden="true"></span><span class="st-board-card-content">'
-    + `<span class="st-board-card-title">${title}</span>`
-    + (reason ? `<span class="st-board-card-reason">${reason}</span>` : '')
-    + (excerpt ? `<span class="st-board-card-excerpt">${excerpt}</span>` : '')
-    + '</span></button>';
-}
-
-function pane(name, title, shown, cards) {
-  return `<div id=":R0:panel-${name}" role="tabpanel" aria-labelledby=":R0:tab-${name}" class="st-board-phone-pane ${shown ? 'is-shown' : ''} " tabindex="-1" data-column="${name}" data-board-scroller="">`
-    + `<h2 class="st-board-phone-heading">${title}</h2><div class="st-board-cards">${cards.join('')}</div></div>`;
-}
-
-function learnToSailMarkup(shown, selectedId = null) {
-  return [
-    '<div class="st-board-phone"><div class="st-board-phone-panes">',
-    pane('locked', 'Locked', shown === 'locked', [
-      card('locked', 'terracotta', 'dock', 'Leave the dock', { reason: 'Needs Read the wind · 1 to go', stop: shown === 'locked' }),
-      card('locked', 'olive', 'triangle', 'Sail a triangle', { reason: 'Needs Leave the dock · 2 to go' }),
-      card('locked', 'gold', 'solo', 'Sail solo', { reason: 'Needs Tie a bowline +1 · 4 to go' }),
-    ]),
-    pane('upNext', 'Up next', shown === 'upNext', [
-      card('upNext', 'sky', 'wind', 'Read the wind', { reason: 'Unlocks Leave the dock', stop: shown === 'upNext' }),
-      card('upNext', 'olive', 'bowline', 'Tie a bowline', { excerpt: 'Tie a secure loop.' }),
-    ]),
-    pane('done', 'Done', shown === 'done', [
-      card('done', 'terracotta', 'rig', 'Rig the boat', { stop: shown === 'done' }),
-      card('done', 'sky', 'parts', 'Name the boat parts', { selected: selectedId === 'parts' }),
-      card('done', 'terracotta', 'course', 'Choose a sailing course', { excerpt: 'Book a beginner course.' }),
-    ]),
-    '</div><div class="st-board-phone-band"><div class="st-board-phone-segments" role="tablist" aria-label="Columns">',
-    tab('locked', 'Locked', '3', 'Locked, 3 steps', shown === 'locked'),
-    tab('upNext', 'Up next', '2', 'Up next, 2 steps', shown === 'upNext'),
-    tab('done', 'Done', '3', 'Done, 3 steps', shown === 'done'),
-    '</div><div class="st-board-phone-tools"><div class="st-board-find st-board-find--phone ">',
-    glyph(Search, { className: 'st-board-find-glyph' }),
-    '<input class="st-board-find-input" type="search" placeholder="Find a step" aria-label="Find a step" aria-keyshortcuts="/" enterKeyHint="search" autoComplete="off" spellcheck="false" value=""/>',
-    '</div><button type="button" class="st-display-tool" aria-label="Display" aria-haspopup="dialog" aria-expanded="false">',
-    glyph(SlidersHorizontal),
-    '</button></div></div></div>',
-  ].join('');
+// What a phone shows of the whole Board: each tab and its pane, with the pane's heading and its steps.
+function phoneOutline(html) {
+  const landmarks = /role="tabpanel" [^>]*class="st-board-phone-pane ([^"]*)"|<h2 class="st-board-phone-heading[^"]*" aria-label="([^"]+)"|<button type="button" class="st-board-card st-board-card--(\w+)" data-step-id="\w+" tabindex="(-1|0)"( aria-current="true")?>.*?st-board-card-title">([^<]+)|(<button [^>]*role="tab".*?<\/button>)/g;
+  return [...html.matchAll(landmarks)].map(([, pane, heading, column, tabIndex, current, title, tab]) => {
+    if (pane !== undefined) return `pane${pane.includes('is-shown') ? ' shown' : ''}`;
+    if (heading) return `  heading ${heading}`;
+    if (title) return `  ${column} ${title}${tabIndex === '0' ? ' · tab stop' : ''}${current ? ' · selected' : ''}`;
+    return tab;
+  });
 }
 
 test('PhoneSegments — Up next shows first; every column has a pane labelled by its tab, and every tab its count; the first card is the pane’s one tab stop', () => {
-  assert.equal(markup(), learnToSailMarkup('upNext'));
+  assert.deepEqual(phoneOutline(markup()), [
+    'pane',
+    '  heading Locked, 3 steps',
+    '  locked Leave the dock',
+    '  locked Sail a triangle',
+    '  locked Sail solo',
+    'pane shown',
+    '  heading Up next, 2 steps',
+    '  upNext Read the wind · tab stop',
+    '  upNext Tie a bowline',
+    'pane',
+    '  heading Done, 3 steps',
+    '  done Rig the boat',
+    '  done Name the boat parts',
+    '  done Choose a sailing course',
+    tab('locked', 'Locked', '3', 'Locked, 3 steps', false),
+    tab('upNext', 'Up next', '2', 'Up next, 2 steps', true),
+    tab('done', 'Done', '3', 'Done, 3 steps', false),
+  ]);
 });
 
 test('PhoneSegments — the host’s shown column shows, newest completion first, the selected card marked', () => {
-  assert.equal(markup({ shown: 'done', selectedId: 'parts' }), learnToSailMarkup('done', 'parts'));
+  const lines = phoneOutline(markup({ shown: 'done', selectedId: 'parts' }));
+  assert.deepEqual(lines.slice(lines.indexOf('pane shown')), [
+    'pane shown',
+    '  heading Done, 3 steps',
+    '  done Rig the boat · tab stop',
+    '  done Name the boat parts · selected',
+    '  done Choose a sailing course',
+    tab('locked', 'Locked', '3', 'Locked, 3 steps', false),
+    tab('upNext', 'Up next', '2', 'Up next, 2 steps', false),
+    tab('done', 'Done', '3', 'Done, 3 steps', true),
+  ]);
 });
 
 test('PhoneSegments — an empty column’s pane takes focus, so its tab never points at nothing focusable', () => {
@@ -227,7 +222,7 @@ const shown = (page) => page.evaluate(() => {
   const visible = [...document.querySelectorAll('.st-board-phone-pane')].filter((pane) => pane.checkVisibility({ visibilityProperty: true }));
   return {
     tab: document.querySelector('[role="tab"][aria-selected="true"]').getAttribute('aria-label'),
-    panes: visible.map((pane) => `${pane.querySelector('.st-board-phone-heading').textContent} · ${pane.querySelectorAll('.st-board-card').length} cards · ${pane.scrollTop}`),
+    panes: visible.map((pane) => `${pane.querySelector('.st-board-phone-heading .st-board-columns-title').textContent} · ${pane.querySelectorAll('.st-board-card').length} cards · ${pane.scrollTop}`),
   };
 });
 const focusedName = (page) => page.evaluate(() => document.activeElement.querySelector('.st-board-card-title')?.textContent ?? document.activeElement.textContent);
@@ -239,11 +234,11 @@ test('Chromium: tapping a tab shows its column, and each column keeps its own sc
   const errors = [];
   const page = await openCoast({ width: 390, height: 844 }, errors);
   try {
-    assert.deepEqual(await shown(page), { tab: 'Up next, 30 steps', panes: ['Up next · 27 cards · 0'] });
+    assert.deepEqual(await shown(page), { tab: 'Up next, 30 steps', panes: ['Up next · 28 cards · 0'] });
     await scrollShown(page, 600);
 
     await page.getByRole('tab', { name: 'Locked, 1,770 steps' }).click();
-    assert.deepEqual(await shown(page), { tab: 'Locked, 1,770 steps', panes: ['Locked · 20 cards · 0'] });
+    assert.deepEqual(await shown(page), { tab: 'Locked, 1,770 steps', panes: ['Locked · 32 cards · 0'] });
     await scrollShown(page, 9000);
 
     await page.getByRole('tab', { name: 'Up next, 30 steps' }).click();
@@ -257,7 +252,7 @@ test('Chromium: tapping a tab shows its column, and each column keeps its own sc
     assert.deepEqual(await shown(page), { tab: 'Up next, 30 steps', panes: ['Up next · 30 cards · 600'] });
 
     await page.getByRole('tab', { name: 'Locked, 1,770 steps' }).click();
-    assert.deepEqual(await shown(page), { tab: 'Locked, 1,770 steps', panes: ['Locked · 32 cards · 9000'] });
+    assert.deepEqual(await shown(page), { tab: 'Locked, 1,770 steps', panes: ['Locked · 51 cards · 9000'] });
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
@@ -278,10 +273,10 @@ test('Chromium: arrow keys, Home and End move between tabs, choosing and focusin
     }
     assert.deepEqual(visits, [
       'ArrowRight → Done, 3,200 steps · 0 · Done · 12 cards · 0',
-      'ArrowRight → Locked, 1,770 steps · 0 · Locked · 20 cards · 0',
+      'ArrowRight → Locked, 1,770 steps · 0 · Locked · 32 cards · 0',
       'ArrowLeft → Done, 3,200 steps · 0 · Done · 12 cards · 0',
       'End → Done, 3,200 steps · 0 · Done · 12 cards · 0',
-      'Home → Locked, 1,770 steps · 0 · Locked · 20 cards · 0',
+      'Home → Locked, 1,770 steps · 0 · Locked · 32 cards · 0',
     ]);
     assert.deepEqual(errors, []);
   } finally {
@@ -299,14 +294,14 @@ test('Chromium: Done shows its twelve newest and the drawn Show all; End reaches
     assert.equal(await page.locator('.st-board-phone-pane.is-shown .st-board-card-title').first().textContent(), 'Done 3199');
     assert.deepEqual(await page.locator('.st-board-show-all').evaluate((button) => {
       const box = button.getBoundingClientRect();
-      const pane = button.parentElement.getBoundingClientRect();
+      const name = button.parentElement.querySelector('.st-board-card-title').getBoundingClientRect();
       return {
         height: button.offsetHeight,
-        centred: Math.abs((box.left + box.right) / 2 - (pane.left + pane.right) / 2) < 1,
+        onNamesLine: Math.abs(box.left + parseFloat(getComputedStyle(button).paddingLeft) - name.left) < 1,
         fill: getComputedStyle(button).backgroundColor,
         glyph: button.querySelector('svg'),
       };
-    }), { height: 44, centred: true, fill: 'rgba(0, 0, 0, 0)', glyph: null });
+    }), { height: 44, onNamesLine: true, fill: 'rgba(0, 0, 0, 0)', glyph: null });
 
     await page.locator('.st-board-phone-pane.is-shown .st-board-card[tabindex="0"]').focus();
     await page.keyboard.press('End');
@@ -317,14 +312,14 @@ test('Chromium: Done shows its twelve newest and the drawn Show all; End reaches
     assert.equal(await page.getByRole('button', { name: 'Show all 3,200' }).count(), 0);
 
     await page.keyboard.press('End');
-    await page.waitForFunction(() => document.activeElement.textContent === 'Done 0');
+    await page.waitForFunction(() => document.activeElement.querySelector('.st-board-card-title')?.textContent === 'Done 0');
     const pane = await page.locator('.st-board-phone-pane.is-shown').evaluate((element) => {
       const view = element.getBoundingClientRect();
       const last = document.activeElement.getBoundingClientRect();
       return { lastInView: last.top >= view.top && last.bottom <= view.bottom, rendered: element.querySelectorAll('.st-board-card').length };
     });
     assert.equal(pane.lastInView, true);
-    assert.ok(pane.rendered < 40, `${pane.rendered} cards rendered`);
+    assert.ok(pane.rendered < 60, `${pane.rendered} cards rendered`);
     assert.deepEqual(await events(page), ['roadmap_board_column {"column":"done"}', 'roadmap_board_done_expand {"band":"phone"}']);
     assert.deepEqual(errors, []);
   } finally {
@@ -364,7 +359,7 @@ for (const width of [390, 320]) {
     const errors = [];
     const page = await openCoast({ width, height: 844 }, errors);
     try {
-      assert.deepEqual(await tabLayout(page), { rows: [['Locked', 'Up next', 'Done']], whole: true, heading: 'block' });
+      assert.deepEqual(await tabLayout(page), { rows: [['Locked', 'Up next', 'Done']], whole: true, heading: 'flex' });
       assert.deepEqual(errors, []);
     } finally {
       await page.close();
@@ -434,7 +429,7 @@ test('Chromium: the swipe\'s Complete reads at 4.5:1 or more on its fill, by day
   } finally { await page.close(); }
 });
 
-test('Chromium: Tab reveals Complete, Escape closes it, and only pressing its button completes', async () => {
+test('Chromium: Tab goes from a card to its ring, never to the closed swipe, and pressing the ring completes', async () => {
   await start();
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const errors = [];
@@ -448,12 +443,9 @@ test('Chromium: Tab reveals Complete, Escape closes it, and only pressing its bu
     await page.locator('.st-board-card').focus();
     await page.keyboard.press('Tab');
     assert.equal(await page.getByRole('button', { name: 'Complete First step' }).evaluate((element) => element === document.activeElement), true);
-    assert.equal(await page.locator('.st-board-swipe.is-open').count(), 1);
-    await page.keyboard.press('Escape');
     assert.deepEqual([await page.locator('.st-board-swipe.is-open').count(), await page.evaluate(() => window.completions)], [0, []]);
-    await page.keyboard.press('Tab');
     await page.keyboard.press('Enter');
-    assert.deepEqual(await page.evaluate(() => window.completions), [['one', 'swipe']]);
+    assert.deepEqual(await page.evaluate(() => window.completions), [['one', 'ring']]);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });

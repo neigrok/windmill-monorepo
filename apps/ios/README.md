@@ -186,7 +186,7 @@ each; `App/Tools/ci_lanes.py` says what each lane runs:
 | Run | Lanes |
 |---|---|
 | Pull request, main and dispatch | `unit`, the App's unit tests; `smoke`, twelve UI methods across the rooms, then SyncProbe's tests |
-| iOS nightly | `gym-journal`, the unit tests, then the gym, workout and journal classes; `roadmap-shell`, the shell, offline, onboarding and roadmap classes, then SyncProbe's tests; and `nightly`: `NightlyFlowTests` and `GymNightlyFlowTests` with `WM_NIGHTLY_UI=1` |
+| iOS nightly | `gym-journal`, the unit tests, then the gym, workout and journal classes; `roadmap-shell`, the account, offline, onboarding and roadmap classes, then SyncProbe's tests; and `nightly`: `ShellFlowTests`, and `NightlyFlowTests` and `GymNightlyFlowTests` with `WM_NIGHTLY_UI=1` |
 
 One job builds the App's tests on a runner with no simulator and hands the products and their `.xctestrun` to every
 lane, which runs them with `test-without-building` once its fresh simulator's first-boot work has settled (the runner's
@@ -196,7 +196,7 @@ most three macOS runners at once; nightly's replay fuzz can overlap its three la
 newer push cancels a pull request's run; on main a running suite finishes, and the newest push waits in its place.
 Every UI class outside the smoke set runs only at night, so a regression there shows up the next morning, and whoever
 merged it fixes it forward or reverts it: a red run on main or a branch comments its failing jobs on the pull requests its
-commit belongs to, and a red nightly on the one open issue "iOS nightly is red".
+commit belongs to, and a red nightly on the one open issue "iOS nightly is red", also when a job never got a machine.
 `gh workflow run ios-nightly.yml --ref <branch>` runs the nightly suite on a branch before merging, and reports only on
 its run page. Before any lane starts, the lanes' check requires every
 standard `WindmillUITests` class in exactly one of nightly's full lanes, every smoke method in its class, and the opt-in classes behind their guards: the design capture suite in

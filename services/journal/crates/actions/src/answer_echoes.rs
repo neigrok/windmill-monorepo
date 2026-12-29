@@ -52,7 +52,6 @@ where
                 // An erased account has nothing left to answer for.
                 Ok(()) | Err(CommitFailure::Erased) => return Ok(()),
                 Err(CommitFailure::Moved(_)) => {}
-                Err(CommitFailure::Fenced) => return Err(ActionFailure::Fenced),
                 Err(CommitFailure::Store(fault)) => return Err(fault.into()),
             }
         }

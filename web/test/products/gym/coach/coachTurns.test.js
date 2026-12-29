@@ -431,7 +431,7 @@ test('Coach over an open workout proposes a change to it, the browser\'s copy ap
     async ({ request }) => {
       planRead = JSON.parse(request.messages.at(-1).results[0].content).session.plan.entries.map((entry) => entry.exerciseId);
       return ended('tool_calls', [{ toolCall: { id: 'toolu_1', name: 'propose_workout_change',
-        input: { id: 'the-model-names-this', sessionId: 'session1', entries: proposed, summary: 'Easy on the shoulder' } } }]);
+        input: { id: 'the-model-names-this', sessionId: 'session1', entries: proposed, removes: [], summary: 'Easy on the shoulder' } } }]);
     },
     async ({ request }) => {
       assert.equal(request.messages.at(-1).results[0].isError, false);
@@ -509,7 +509,7 @@ test('a change to a workout another device finished before the change reached th
   const { phone, turns } = await room(t, playedAi([
     async () => ended('tool_calls', [{ toolCall: { id: 'toolu_1', name: 'propose_workout_change', input: { id: 'the-model-names-this', sessionId: 'session1',
       entries: [{ exerciseId: 'dumbbell-bench-press', restSeconds: 120, sets: [{ reps: 8, weightKg: 14 }, { reps: 8, weightKg: 14 }] },
-        { exerciseId: 'pull-up', restSeconds: 120, sets: [{ reps: 8, weightKg: 10 }, { reps: 8, weightKg: 10 }] }], summary: '' } } }]),
+        { exerciseId: 'pull-up', restSeconds: 120, sets: [{ reps: 8, weightKg: 10 }, { reps: 8, weightKg: 10 }] }], removes: [], summary: '' } } }]),
     async () => ended('completed', [{ text: 'Lighter bench.' }]),
   ]));
   phone.server.product.seeds = Object.fromEntries(SeedExercises.all.map((seed) => [String(seed.id.record), seed.fields()]));

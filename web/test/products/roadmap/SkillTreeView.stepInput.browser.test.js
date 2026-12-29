@@ -1,23 +1,14 @@
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
-import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { hostTest, linkPosition, nodePosition, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 import { STEP_DETAIL } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost({ realScene: true, browserTypes: { chromium, webkit } });
 
-async function nodePosition(page, id) {
-  await page.waitForFunction((id) => {
-    const scene = window.scene;
-    const node = scene?.nodesById.get(id);
-    if (!node) return false;
-    const point = scene.projectToScreen(node.x, node.y);
-    return scene.pick(point.x, point.y, 'mouse') === id;
-  }, id);
-  return page.evaluate((id) => {
-    const node = window.scene.nodesById.get(id);
-    return window.scene.projectToScreen(node.x, node.y);
-  }, id);
-}
+const dimmed = (page) => page.evaluate(() => {
+  const { idToIndex, faded } = window.scene.nodeBatch;
+  return [...idToIndex.keys()].filter((id) => faded[idToIndex.get(id)] === 1);
+});
 
 for (const width of [390, 744, 1440]) {
   hostTest(`Chromium: actual canvas tap at ${width}px opens the shared step and restores its canvas`, async () => {
@@ -47,16 +38,7 @@ hostTest('Chromium: actual tablet edge tap followed by one node tap exits remova
   try {
     await nodePosition(page, 'wind');
     const canvas = page.locator('canvas[data-graph-focus]');
-    const edge = await page.evaluate(() => {
-      const scene = window.scene;
-      const from = scene.nodesById.get('wind');
-      const to = scene.nodesById.get('dock');
-      const point = scene.projectToScreen((from.x + to.x) / 2, (from.y + to.y) / 2);
-      const picked = scene.pickEdge(point.x, point.y);
-      return { point, from: picked?.from, to: picked?.to };
-    });
-    assert.deepEqual([edge.from, edge.to], ['wind', 'dock']);
-    await canvas.tap({ position: edge.point });
+    await canvas.tap({ position: await linkPosition(page, 'wind', 'dock') });
     await page.getByRole('group', { name: 'Remove this link', exact: true }).waitFor();
     await canvas.tap({ position: await nodePosition(page, 'wind') });
     await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
@@ -122,6 +104,117 @@ for (const { room, options, holds } of [
       await page.reload();
       await page.waitForFunction(() => window.held);
       assert.deepEqual(await page.evaluate(() => window.held), holds);
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+}
+
+// The canvas takes its new size with the frame after the window's: a step asked for sooner is where it was.
+async function turn(page, size) {
+  await page.setViewportSize(size);
+  await page.waitForFunction(({ width }) => window.innerWidth === width && window.scene.camera.viewportWidth === window.scene.canvas.clientWidth, size);
+}
+
+// A tablet on its side is a desktop's window and upright it is a tablet's: turned, the Graph takes the other editor whole.
+for (const browserName of ['chromium', 'webkit']) {
+  hostTest(`${browserName}: a tablet turned on its side ends Connect and edits its Graph by the pointer`, async () => {
+    const { page, errors } = await openHost({ browserName, width: 820, height: 1180, touch: true });
+    try {
+      const canvas = page.locator('canvas[data-graph-focus]');
+      await canvas.tap({ position: await nodePosition(page, 'wind') });
+      await page.getByRole('button', { name: 'More', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Connect', exact: true }).click();
+      await page.getByRole('group', { name: 'Choose a step to connect', exact: true }).waitFor();
+      assert.deepEqual(await dimmed(page), ['course', 'dock']);
+
+      await turn(page, { width: 1180, height: 820 });
+      await page.locator('.st-affordances--on').waitFor();
+      assert.deepEqual(await dimmed(page), []);
+      await canvas.click({ position: await nodePosition(page, 'dock') });
+      await page.getByRole('article', { name: 'Leave the dock', exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+
+      await page.locator('.st-affordances--on .st-plus').click();
+      await page.waitForFunction(() => window.scene.nodesById.size === 4);
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+
+  hostTest(`${browserName}: a tablet turned upright edits its Graph by the panel's tools`, async () => {
+    const { page, errors } = await openHost({ browserName, width: 1180, height: 820, touch: true });
+    try {
+      await nodePosition(page, 'dock');
+      await turn(page, { width: 820, height: 1180 });
+
+      const canvas = page.locator('canvas[data-graph-focus]');
+      const course = await nodePosition(page, 'course');
+      await canvas.tap({ position: course });
+      await page.getByRole('button', { name: 'More', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Connect', exact: true }).click();
+      await page.getByRole('group', { name: 'Choose a step to connect', exact: true }).waitFor();
+
+      const dock = await nodePosition(page, 'dock');
+      await canvas.tap({ position: dock });
+      await page.waitForFunction(() => window.scene.renderModel.edges.some((edge) => edge.from === 'course' && edge.to === 'dock'));
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+
+  hostTest(`${browserName}: a tablet turned in the middle of dragging a link leaves no step dimmed`, async () => {
+    const { page, errors } = await openHost({ browserName, width: 1180, height: 820 });
+    try {
+      await page.locator('canvas[data-graph-focus]').click({ position: await nodePosition(page, 'wind') });
+      await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('.st-affordances--on .st-port').first().hover();
+      await page.mouse.down();
+      assert.deepEqual(await dimmed(page), ['course']);
+
+      await turn(page, { width: 820, height: 1180 });
+      assert.deepEqual(await dimmed(page), []);
+      await page.mouse.up();
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+
+  hostTest(`${browserName}: several steps selected pass from one editor to the other as a tablet is turned`, async () => {
+    const { page, errors } = await openHost({ browserName, width: 1180, height: 820, touch: true, broad: true });
+    try {
+      const canvas = page.locator('canvas[data-graph-focus]');
+      await canvas.click({ position: await nodePosition(page, 'knots'), modifiers: ['Shift'] });
+      await canvas.click({ position: await nodePosition(page, 'charts'), modifiers: ['Shift'] });
+
+      await turn(page, { width: 820, height: 1180 });
+      await page.getByRole('group', { name: '2 selected', exact: true }).waitFor();
+      await canvas.tap({ position: await nodePosition(page, 'dock') });
+      await page.getByRole('group', { name: '3 selected', exact: true }).waitFor();
+
+      await turn(page, { width: 1180, height: 820 });
+      assert.deepEqual(await page.evaluate(() => [...window.scene.selectedIds]), ['knots', 'charts', 'dock']);
+      await canvas.click({ position: await nodePosition(page, 'wind') });
+      await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
+      assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+  });
+
+  hostTest(`${browserName}: a link selected on a tablet's side is not deleted with the steps its bar counts upright`, async () => {
+    const { page, errors } = await openHost({ browserName, width: 820, height: 1180, touch: true, broad: true });
+    try {
+      const canvas = page.locator('canvas[data-graph-focus]');
+      await nodePosition(page, 'knots');
+      await page.evaluate(() => window.scene.longPress('knots'));
+      await page.getByRole('group', { name: '1 selected', exact: true }).waitFor();
+      await canvas.tap({ position: await nodePosition(page, 'charts') });
+      await page.getByRole('group', { name: '2 selected', exact: true }).waitFor();
+
+      await turn(page, { width: 1180, height: 820 });
+      await canvas.click({ position: await linkPosition(page, 'wind', 'dock'), modifiers: ['Shift'] });
+      await page.waitForFunction(() => window.scene.selectedEdges.size === 1);
+
+      await turn(page, { width: 820, height: 1180 });
+      await page.getByRole('button', { name: 'Delete 2 steps', exact: true }).click();
+      await page.waitForFunction(() => window.scene.nodesById.size === 3);
+      assert.deepEqual(await page.evaluate(() => window.session.treeData().nodes.map(({ id, prerequisites }) => `${id}<${prerequisites}`)), ['course<', 'wind<course', 'dock<wind']);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });

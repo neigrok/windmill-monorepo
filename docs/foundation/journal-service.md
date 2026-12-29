@@ -503,7 +503,7 @@ The routes, their status codes and their error sentences are
   `to`.
 - `floorWaived` is true for the owner's accounts today, by email. The service never learns an email: resolution answers a new
   field, `owner` (C-3).
-- `firstEchoEver`, which both apps can read, is sent by no server today and stays unsent.
+- `firstEchoEver`, which the iPhone app can read, is sent by no server today and stays unsent.
 
 ### §8.4 Internal doors
 
@@ -515,7 +515,7 @@ The platform calls, on the journal service:
 
 | Door | Does |
 |---|---|
-| `PUT`, `DELETE /internal/accounts/{id}`, `GET …/footprint`, `POST`, `DELETE …/fence` | as roadmap's |
+| `PUT`, `DELETE /internal/accounts/{id}` | as roadmap's |
 | `POST /internal/credentials/{id}/revoke` | as roadmap's |
 | `PUT /internal/accounts/{id}/echoes` with `{"on": true, "answeredAt": 1798761600000}` | the person's answer. Owed until acknowledged. An answer not later than the one held changes nothing, so the platform MUST let `answeredAt` only rise for an account |
 

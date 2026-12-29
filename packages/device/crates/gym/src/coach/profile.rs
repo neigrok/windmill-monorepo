@@ -314,7 +314,7 @@ mod tests {
         ];
 
         let (tools, groups) = offered(&coach.profile(SeatKind::Bound).unwrap());
-        let writes = "create_routine! create_exercise! save_note!";
+        let writes = "create_routine! create_exercise! save_note! edit_note delete_note";
         assert_eq!(tools, format!("{reads} {writes} {proposals}"));
         assert_eq!(groups, once);
 

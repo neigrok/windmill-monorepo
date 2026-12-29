@@ -398,6 +398,8 @@
     <string name="save">সেভ করুন</string>
     <string name="save_to_routine">সেভ করুন: %1$s</string>
     <string name="saved_a_note">একটি নোট সেভ করেছে</string>
+    <string name="edited_a_note">একটি নোট এডিট করেছে</string>
+    <string name="deleted_a_note">একটি নোট মুছেছে</string>
     <string name="search_movements">ব্যায়াম খুঁজুন</string>
     <string name="select_text">লেখা বাছাই করুন</string>
     <string name="send">পাঠান</string>

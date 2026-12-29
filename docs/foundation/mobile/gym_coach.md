@@ -263,7 +263,8 @@ These are gym's rules in it:
   kind: one for a routine (`propose_routine_change` or `propose_routine_removal`) and one for the open
   workout (`propose_workout_change`). One answer may carry one of each; the lifter decides them
   apart.
-- **G-5 One note.** At most one `save_note` call succeeds per turn.
+- **G-5 One note.** At most one `save_note` call succeeds per turn. `edit_note` and `delete_note` are not counted: each
+  names a note that is there.
 - **G-6 Volume.** At most `MAX_ABILITY_CALLS` calls and `MAX_ADDS` `add` calls per turn. Further
   calls are refused `coach-turn-volume`.
 - **G-7 Ids.** The host mints every new record id as a seeded id (engine D-8): seed
@@ -485,7 +486,9 @@ A phone Coach requires a gym replica per [the engine](../engine.md) with:
 
 - **B-1 Agent rules for the log.** Appendix C marks these abilities `withheld` until canon sets
   them. Coach never logs, fixes or deletes a set, finishes or discards a workout, or writes a
-  bodyweight ([brand foundations](../../design/brand-foundations.md), Gym); MCP runs `start_session`, `log_set`, `log_sets`, `finish_session`,
+  bodyweight ([brand foundations](../../design/brand-foundations.md), Gym). It keeps the lifter's notes whole: it saves
+  one, changes what one says when that is no longer so, and deletes one the lifter asks it to or agrees to (owner,
+  2026-12-29); each lands at once, with no Undo window. MCP runs `start_session`, `log_set`, `log_sets`, `finish_session`,
   `discard_session` and `import_session`. Proposals exist for routines and for the open workout,
   whose review the Gym file's Coach boards draw (08.56P, 08.57); `proposes` elsewhere needs a review
   drawn in canon.
@@ -496,11 +499,11 @@ A phone Coach requires a gym replica per [the engine](../engine.md) with:
 
 ## Appendix C: The catalog
 
-`save_note` is `bound` here, and the iPhone offers it signed out: its Notes opens signed out (ledger 7g), so its Coach
-saves there too. `CatalogGen` names it (`opensSignedOut`) and writes its seats `any` into the iPhone's catalogue, and
-fails where the catalog has no such ability or already gives it `any`. The new Android app offers it signed out from its
-first version, as the iPhone does. The web follows with its Notes; the
-row then reads `any`, and the name leaves `CatalogGen`.
+`save_note`, `edit_note` and `delete_note` are `bound` here, and the iPhone offers them signed out: its Notes opens
+signed out (ledger 7g), so its Coach keeps notes there too. `CatalogGen` names them (`opensSignedOut`) and writes their
+seats `any` into the iPhone's catalogue, and fails where the catalog has no such ability or already gives it `any`. The
+new Android app offers them signed out as the iPhone does. The web follows with its Notes; the rows then read `any`, and
+the names leave `CatalogGen`.
 
 | Ability | Class | Agent | Seats | UI |
 |---|---|---|---|---|
@@ -519,12 +522,14 @@ row then reads `any`, and the name leaves `CatalogGen`.
 | `create_routine` | add | runs | any | routine editor |
 | `create_exercise` | add | runs | any | movement editor |
 | `save_note` | add | runs | bound | Notes, new note |
+| `edit_note` | change | runs | bound | Notes, editor |
 | `share_session` | add | runs | bound | Share |
 | `share_log` | add | runs | bound | Share log |
 | `propose_routine_change` | change | proposes | any | routine editor |
 | `propose_routine_removal` | remove | proposes | any | routine delete |
 | `propose_workout_change` | change | proposes | any | This workout, Edit sets |
 | `revoke_share` | remove | runs | bound | Share |
+| `delete_note` | remove | runs | bound | Notes, delete |
 | `start_session` | add | withheld (B-1) | any | Start workout |
 | `log_set` | add | withheld (B-1) | any | logger |
 | `log_sets` | add | withheld (B-1) | any | backfill |
@@ -534,10 +539,8 @@ row then reads `any`, and the name leaves `CatalogGen`.
 | `fix_set` | change | withheld (B-1) | any | set editor |
 | `correct_session` | change | withheld (B-1) | any | workout correction |
 | `update_exercise` | change | withheld (B-1) | any | movement editor |
-| `edit_note` | change | withheld (B-1) | any | Notes |
 | `reorder_notes` | change | withheld (B-1) | any | Notes |
 | `set_preferences` | change | withheld (B-1) | any | Settings |
 | `delete_set` | remove | withheld (B-1) | any | set delete |
 | `discard_session` | remove | withheld (B-1) | any | Discard |
-| `delete_note` | remove | withheld (B-1) | any | Notes |
 | `delete_bodyweight` | remove | withheld (B-1) | any | Bodyweight |

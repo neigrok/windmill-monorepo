@@ -143,6 +143,23 @@ test('a remote mark adopts the owner\'s lane and says what moved; anyone else ke
   assert.deepEqual(reader.acts.snapshot.completed, new Set());
 });
 
+test('a second mark made before the first is written stays on screen while the copy still holds only the first', async (t) => {
+  const { acts, calls } = roomFixture(t);
+  const landings = [];
+  acts.collaborators.sessionRef.current = { markProgress: () => new Promise((resolve) => landings.push(resolve)) };
+
+  acts.complete('wind', { door: 'board', at: 100 });
+  acts.complete('dock', { door: 'board', at: 200 });
+  assert.equal(acts.adoptRemote({ completed: ['wind'], completedAt: { wind: 100 } }), null);
+  assert.deepEqual(acts.snapshot, { completed: new Set(['wind', 'dock']), completedAt: { wind: 100, dock: 200 } });
+
+  landings.forEach((land) => land());
+  await new Promise(setImmediate);
+  assert.equal(acts.adoptRemote({ completed: ['wind'], completedAt: { wind: 100 } }), null);
+  assert.deepEqual(acts.snapshot, { completed: new Set(['wind']), completedAt: { wind: 100 } });
+  assert.deepEqual(calls.filter(([kind]) => kind === 'emit').map(([, verb, id]) => [verb, id]), [['completed', 'wind'], ['unlocked', 'dock'], ['completed', 'dock']]);
+});
+
 // My year: an ordinary root, a step that opens a tree behind it, and an ordinary step behind that.
 function yearFixture(t, opening) {
   const fixture = roomFixture(t);

@@ -11,7 +11,7 @@ engine tree (`t_b367a955fc55bdce`) and those around it.
 
 **Scope:** `services/gym` is a Rust service that owns everything gym keeps on a server:
 - the scope `acct:<A>/gym` and its sync, through the sync-server library ([sync-server.md](sync-server.md));
-- the 24 tools an agent calls, behind the one address of [agents-gateway.md](agents-gateway.md);
+- the 26 tools an agent calls, behind the one address of [agents-gateway.md](agents-gateway.md);
 - the share links, and the history a shared log shows;
 - the closing of a workout nobody finished.
 
@@ -89,7 +89,7 @@ services/gym/
     binding/    registry, codec, rules and commands on the library's ports, projections
     actions/    one file an action: load, decide, persist
     storage/    PostgreSQL repositories, one for each table of the schema `gym`
-    mcp/        gym's 24 tools and their catalogue
+    mcp/        gym's 26 tools and their catalogue
     rest/       what the share routes answer
     server/     composition root, configuration, the share routes, one file each
   tools/copy/   the move in (§9)
@@ -351,8 +351,7 @@ snapshot link froze. Tokens are copied, so every link sent keeps working.
 
 ### §8.4 Internal doors
 
-Roadmap's, with their wires (roadmap-service.md §8.5): put an account, erase it, its footprint, the fence, and revoke a
-credential. An account's deletion completes only when every service has acknowledged it.
+Roadmap's, with their wires (roadmap-service.md §8.5): put an account, erase it, and revoke a credential. An account's deletion completes only when every service has acknowledged it.
 
 ## §9 The copy
 

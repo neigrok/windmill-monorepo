@@ -301,7 +301,7 @@ export class CatalogueRead {
   }
 }
 
-// `list_notes`: precedence order, without the id and the instant the model has no use for.
+// `list_notes`: precedence order, without the instant the model has no use for.
 export class NotesRead {
   scope = Note.scope;
   refusals = GymRefusals;
@@ -311,8 +311,8 @@ export class NotesRead {
 
   /** @param {ReturnType<NotesRead['load']>} loaded @param {IDSource} ids */
   decide(loaded, ids) {
-    return Decision.unchanged(new AbilityAnswer({ notes: loaded.drawn.map((note) => ({
-      position: Math.max(0, loaded.stored.findIndex((each) => each.id.equals(note.id))), title: note.title, body: note.body })) }));
+    return Decision.unchanged(new AbilityAnswer({ notes: loaded.drawn.map((note) =>
+      CoachDocuments.note(note, Math.max(0, loaded.stored.findIndex((each) => each.id.equals(note.id))))) }));
   }
 }
 

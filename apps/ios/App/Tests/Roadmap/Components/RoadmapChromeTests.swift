@@ -7,9 +7,10 @@ import SyncCore
 @Suite @MainActor struct RoadmapChromeTests {
   // Roadmap · iOS F.10, F.28, F.29, 02.16b and 02.16c: what the foot's band says, and where a tap on it leads.
   @Test func theBandSaysWhatIsToldOnceWhatWasRefusedAndWhyAPasteReadNothing() {
-    let said: [RoadmapModel.Band] = [.refused(.keepsStartingStep), .refused(.full), .noText, .pasteRefused]
+    let said: [RoadmapModel.Band] = [.refused(.keepsStartingStep), .refused(.full), .noText, .pasteRefused, .folderGone]
     #expect(said.map { "\($0.words) [\($0.action ?? "")]" } == [
       "A roadmap keeps one starting step []", "This roadmap is at its limit. []", "No text to paste []", "Paste not allowed [Settings]",
+      "The folder was deleted elsewhere. []",
     ])
   }
 

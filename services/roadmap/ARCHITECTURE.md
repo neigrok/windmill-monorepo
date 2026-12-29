@@ -338,14 +338,11 @@ long fork on an engine of two workers holds the one fork place, so a second acco
 one turn, so his own pushes wait it out, while another account's pushes go on beside it, each in under a quarter of
 the fork's time; the second account asks once a push of the forker's stalls on his held turn.
 `tests/api/internal` drives each internal door's happy path against a fake C++ resolve door: a put, a rename and a
-late older put that leaves the newer name, two links' fences that refuse the account's push, a late POST refused
-`409` and a late DELETE that lifts nothing, until the last link's release lets it land,
-the footprint from an account's first roadmap to its erasure and of an account holding a request alone, an erasure
-twice that closes the account's live socket and leaves every table the catalog lists in `sync` and `roadmap`, read
-by primary key, holding the other account's rows and the erasure's mark alone, then a fork's death that leaves no
-refresh of the erased source; two erasures holding the ceiling's two places, the first held at its mark and running
-on without its caller, the second waiting its turn, so a third account's is busy while a footprint is answered;
-and a revocation that closes a live socket before its `204` and has
+late older put that leaves the newer name, an erasure twice that closes the account's live socket and leaves every
+table the catalog lists in `sync` and `roadmap`, read by primary key, holding the other account's rows and the
+erasure's mark alone, then a fork's death that leaves no refresh of the erased source; two erasures holding the
+ceiling's two places, the first held at its mark and running on without its caller, the second waiting its turn, so a
+third account's is busy while a hello is answered; and a revocation that closes a live socket before its `204` and has
 the token resolved again after it.
 
 ## What is to come

@@ -20,6 +20,7 @@ const e = React.createElement;
 function Fixture() {
   const [dialog, setDialog] = useState(false);
   const [gone, setGone] = useState(false);
+  const [place, setPlace] = useState('South');
   const field = () => document.getElementById('field');
   const items = [
     { id: 'dialog', label: 'Open a dialog', run: () => setDialog(true) },
@@ -32,6 +33,10 @@ function Fixture() {
     e('button', { id: 'before', type: 'button' }, 'Before'),
     !gone && e(Menu, { label: 'More', items }),
     e('input', { id: 'field', 'aria-label': 'Field' }),
+    e(Menu, { label: 'Where', items: [
+      { id: 'first', label: 'First', run: () => {} },
+      { id: 'place', label: 'Place', detail: place, page: ['North', 'South'].map((name) => ({ id: name, label: name, checked: name === place, run: () => setPlace(name) })) },
+    ] }),
     e(Dialog, { open: dialog, onClose: () => setDialog(false), title: 'Opened from a row' }, e('button', null, 'Inside')));
 }
 createRoot(document.getElementById('root')).render(e(Fixture));
@@ -163,3 +168,34 @@ for (const [key, lands] of [['Tab', 'Field'], ['Shift+Tab', 'Before']]) {
     });
   });
 }
+
+test('Chromium: a row with a page opens its choices in the list’s place on the one it holds, ← and Escape lead back to the row, and a choice closes the menu', async (t) => {
+  await ready;
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  t.after(() => page.close());
+  await withBrowserErrors(page, async () => {
+    await page.goto(`${origin}/menu-test`);
+    const list = () => page.getByRole('menu').evaluate((menu) => [menu.innerText.split('\n').filter(Boolean), document.activeElement.innerText.split('\n')[0]]);
+    await page.getByRole('button', { name: 'Where', exact: true }).focus();
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    const opened = await list();
+    await page.keyboard.press('ArrowLeft');
+    const back = await list();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    const escaped = await list();
+    await page.keyboard.press('Enter');
+    await page.getByRole('menuitemradio', { name: 'North' }).click();
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    const closed = await focused(page);
+    await page.keyboard.press('ArrowDown');
+    assert.deepEqual({ opened, back, escaped, closed, chosen: await list() }, {
+      opened: [['Place', 'North', 'South'], 'South'],
+      back: [['First', 'Place', 'South'], 'Place'],
+      escaped: [['First', 'Place', 'South'], 'Place'],
+      closed: 'Where',
+      chosen: [['First', 'Place', 'North'], 'First'],
+    });
+  });
+});

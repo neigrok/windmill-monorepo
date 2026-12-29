@@ -3,6 +3,7 @@
 // shows. This is the one place the room and the abilities meet.
 
 import { readStanding } from '../domain/abilities/standing.js';
+import { folderInputs } from '../domain/roadmaps.js';
 import { RoadmapStep } from '../domain/steps.js';
 import { HeldRoadmap } from '../room/ReplicaRoadmap.js';
 
@@ -27,5 +28,5 @@ export function roomStanding(reading, { held = [], heldIn = null, marks = null }
   });
   const ownerMarks = marks === null || roadmap.mine ? new Map()
     : new Map([[roadmap.treeId, { completed: marks.completed, completedAt: marks.completedAt, subtrees: reading.subtrees }]]);
-  return readStanding(copies, { listRead: roadmap.listRead, ownerMarks });
+  return readStanding(copies, { listRead: roadmap.listRead, folders: folderInputs(roadmap.folders), ownerMarks });
 }

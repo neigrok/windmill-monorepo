@@ -179,9 +179,8 @@ jobs:
           done
           test "$(docker inspect -f '{{.State.Health.Status}}' journal)" = healthy
           test "$(curl -fsS http://127.0.0.1:8091/health)" = '{"status":"ready"}'
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8091/internal/accounts/ci/footprint)" = 401
-          test "$(curl -fsS -H 'Authorization: Bearer ci-internal' \
-            http://127.0.0.1:8091/internal/accounts/ci/footprint)" = '{"holds":false}'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+            http://127.0.0.1:8091/internal/credentials/ci/revoke)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer ci-internal' \
             http://127.0.0.1:8091/internal/credentials/ci/revoke)" = 204
           test "$(curl -s -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' \

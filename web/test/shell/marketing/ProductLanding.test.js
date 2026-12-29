@@ -143,7 +143,7 @@ const PAGES = {
       ['h2', 'Your own words, echoed back'], ['h3', 'Only your words'], ['h3', 'Follow it home'], ['h3', 'Free on a free account'],
       ['h2', 'Find what you wrote, without the exact words'], ['h3', 'On your device'], ['h3', 'Words first'], ['h3', 'On the web today'],
       ['h2', 'One page a night'], ['h3', 'Saves as you type'], ['h3', 'Works offline'], ['h3', 'Yesterday stays as written'],
-      ['h2', 'Look back without a score'], ['h3', 'This week'], ['h3', 'Mood and energy, if you want'], ['h3', 'No praise for a number'],
+      ['h2', 'Look back without a score'], ['h3', 'This week'], ['h3', 'No praise for a number'],
       ['h2', 'Nothing writes back'], ['h3', 'No streaks'], ['h3', 'No prompts'], ['h3', 'No share button'],
       ['h2', 'What stays on your device, and what does not'], ['h3', 'Search stays local'], ['h3', 'Anthropic’s terms'], ['h3', 'No door for an assistant'],
       ['h2', 'Yours to keep, and where it runs'], ['h3', 'Leave whenever'], ['h3', 'Talk'], ['h3', 'The other rooms'],

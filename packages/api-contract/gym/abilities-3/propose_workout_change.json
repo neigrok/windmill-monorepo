@@ -15,7 +15,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -424,7 +424,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats."},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats."},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -800,7 +800,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats."},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats."},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1002,7 +1002,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"chin-up","restSeconds":120,"sets":[{"reps":8,"weightKg":10},{"reps":8,"weightKg":10},{"reps":8,"weightKg":10}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":null},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"chin-up","restSeconds":120,"sets":[{"reps":8,"weightKg":10},{"reps":8,"weightKg":10},{"reps":8,"weightKg":10}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":["pull-up"],"sessionId":"sesOOOOOOOOOOOO1","summary":null},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1371,6 +1371,29 @@
     }
   },
   {
+    "case": "a movement left out and not named in removes is refused",
+    "seat": "bound",
+    "now": 1790000000000,
+    "zone": "UTC",
+    "given": {
+      "records": [
+        {"born":"1789913600000:0:r_aaaaaaaaaaaa","f":{"createdEntries":[4,"1789913600000:0:r_aaaaaaaaaaaa"],"entries":[[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":10},{"reps":8,"weightKg":10},{"reps":8,"weightKg":10}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"1789913600000:0:r_aaaaaaaaaaaa"],"name":["Upper A","1789913600000:0:r_aaaaaaaaaaaa"],"position":[0,"1789913600000:0:r_aaaaaaaaaaaa"],"revision":[3,"1789913600000:0:r_aaaaaaaaaaaa"]},"id":"rtAAAAAAAAAAAAA1","life":["alive","1789913600000:0:r_aaaaaaaaaaaa"],"rc":1789913600000,"ru":1789913600000,"seq":4,"t":"routine"},
+        {"born":"1789998080000:0:srv","f":{"historyRoutineId":["rtAAAAAAAAAAAAA1","1789998080000:0:srv"],"plan":[{"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":10},{"reps":8,"weightKg":10},{"reps":8,"weightKg":10}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"routine":"Upper A"},"1789998080000:0:srv"],"routineId":["rtAAAAAAAAAAAAA1","1789998080000:0:srv"],"routineRevision":[3,"1789998080000:0:srv"],"startedAt":[1789998080000,"1789998080000:0:srv"]},"id":"sesOOOOOOOOOOOO1","life":["alive","1789998080000:0:srv"],"rc":1789998080000,"ru":1789998080000,"seq":5,"t":"session"},
+        {"born":"1789998320000:0:r_aaaaaaaaaaaa","f":{"completedAt":[1789998320000,"1789998320000:0:r_aaaaaaaaaaaa"],"exerciseId":["back-squat","1789998320000:0:r_aaaaaaaaaaaa"],"note":["","1789998320000:0:r_aaaaaaaaaaaa"],"reps":[5,"1789998320000:0:r_aaaaaaaaaaaa"],"sessionId":["sesOOOOOOOOOOOO1","1789998320000:0:r_aaaaaaaaaaaa"],"weightKg":[100,"1789998320000:0:r_aaaaaaaaaaaa"]},"id":"setO000000000001","life":["alive","1789998320000:0:r_aaaaaaaaaaaa"],"rc":1789998320000,"ru":1789998320000,"seq":6,"t":"set","v":{"setNumber":1}},
+        {"born":"1789998560000:0:r_aaaaaaaaaaaa","f":{"completedAt":[1789998560000,"1789998560000:0:r_aaaaaaaaaaaa"],"exerciseId":["back-squat","1789998560000:0:r_aaaaaaaaaaaa"],"note":["","1789998560000:0:r_aaaaaaaaaaaa"],"reps":[5,"1789998560000:0:r_aaaaaaaaaaaa"],"sessionId":["sesOOOOOOOOOOOO1","1789998560000:0:r_aaaaaaaaaaaa"],"weightKg":[100,"1789998560000:0:r_aaaaaaaaaaaa"]},"id":"setO000000000002","life":["alive","1789998560000:0:r_aaaaaaaaaaaa"],"rc":1789998560000,"ru":1789998560000,"seq":7,"t":"set","v":{"setNumber":2}},
+        {"born":"1789998800000:0:r_aaaaaaaaaaaa","f":{"completedAt":[1789998800000,"1789998800000:0:r_aaaaaaaaaaaa"],"exerciseId":["back-squat","1789998800000:0:r_aaaaaaaaaaaa"],"note":["","1789998800000:0:r_aaaaaaaaaaaa"],"reps":[5,"1789998800000:0:r_aaaaaaaaaaaa"],"sessionId":["sesOOOOOOOOOOOO1","1789998800000:0:r_aaaaaaaaaaaa"],"weightKg":[100,"1789998800000:0:r_aaaaaaaaaaaa"]},"id":"setO000000000003","life":["alive","1789998800000:0:r_aaaaaaaaaaaa"],"rc":1789998800000,"ru":1789998800000,"seq":8,"t":"set","v":{"setNumber":3}},
+        {"born":"1789999040000:0:r_aaaaaaaaaaaa","f":{"completedAt":[1789999040000,"1789999040000:0:r_aaaaaaaaaaaa"],"exerciseId":["back-squat","1789999040000:0:r_aaaaaaaaaaaa"],"note":["","1789999040000:0:r_aaaaaaaaaaaa"],"reps":[5,"1789999040000:0:r_aaaaaaaaaaaa"],"sessionId":["sesOOOOOOOOOOOO1","1789999040000:0:r_aaaaaaaaaaaa"],"weightKg":[100,"1789999040000:0:r_aaaaaaaaaaaa"]},"id":"setO000000000004","life":["alive","1789999040000:0:r_aaaaaaaaaaaa"],"rc":1789999040000,"ru":1789999040000,"seq":9,"t":"set","v":{"setNumber":4}}
+      ]
+    },
+    "call": {
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"chin-up","restSeconds":120,"sets":[{"reps":8,"weightKg":10},{"reps":8,"weightKg":10},{"reps":8,"weightKg":10}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":null},
+      "name": "propose_workout_change"
+    },
+    "expect": {
+      "refused": "removes-differ"
+    }
+  },
+  {
     "case": "the workout's own plan proposes nothing and is refused",
     "seat": "bound",
     "now": 1790000000000,
@@ -1386,7 +1409,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":10},{"reps":8,"weightKg":10},{"reps":8,"weightKg":10}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":null},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":10},{"reps":8,"weightKg":10},{"reps":8,"weightKg":10}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":null},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1409,7 +1432,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":10},{"reps":8,"weightKg":10},{"reps":8,"weightKg":10}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":null},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":10},{"reps":8,"weightKg":10},{"reps":8,"weightKg":10}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":null},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1432,7 +1455,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":10},{"reps":8,"weightKg":10},{"reps":8,"weightKg":10}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":null},
+      "input": {"entries":[{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":10},{"reps":8,"weightKg":10},{"reps":8,"weightKg":10}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":["back-squat"],"sessionId":"sesOOOOOOOOOOOO1","summary":null},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1455,7 +1478,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":null},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":null},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1478,7 +1501,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesXXXXXXXXXXXX9","summary":null},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesXXXXXXXXXXXX9","summary":null},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1501,7 +1524,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":10},{"reps":8,"weightKg":10},{"reps":8,"weightKg":10}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"no-such-movement"}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":null},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":10},{"reps":8,"weightKg":10},{"reps":8,"weightKg":10}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"no-such-movement"}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":null},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1524,7 +1547,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":10},{"reps":8,"weightKg":10},{"reps":8,"weightKg":10}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"bench-press","sets":[{"reps":3,"weightKg":-5}]}],"id":"tnW0rk0ut9Lp4Wz8R-9","sessionId":"sesOOOOOOOOOOOO1","summary":null},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":10},{"reps":8,"weightKg":10},{"reps":8,"weightKg":10}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"bench-press","sets":[{"reps":3,"weightKg":-5}]}],"id":"tnW0rk0ut9Lp4Wz8R-9","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":null},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1547,7 +1570,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]},{"exerciseId":"farmers-carry"},{"exerciseId":"overhead-carry"},{"exerciseId":"suitcase-carry"},{"exerciseId":"ab-wheel-rollout"},{"exerciseId":"cable-crunch"},{"exerciseId":"hanging-leg-raise"},{"exerciseId":"pallof-press"},{"exerciseId":"plank"},{"exerciseId":"weighted-sit-up"},{"exerciseId":"back-extension"},{"exerciseId":"deadlift"},{"exerciseId":"good-morning"},{"exerciseId":"hip-thrust"},{"exerciseId":"kettlebell-swing"},{"exerciseId":"romanian-deadlift"},{"exerciseId":"sumo-deadlift"},{"exerciseId":"trap-bar-deadlift"},{"exerciseId":"barbell-curl"},{"exerciseId":"cable-fly"},{"exerciseId":"dumbbell-curl"},{"exerciseId":"dumbbell-fly"},{"exerciseId":"hammer-curl"},{"exerciseId":"hip-abduction"},{"exerciseId":"lateral-raise"},{"exerciseId":"leg-extension"},{"exerciseId":"lying-leg-curl"},{"exerciseId":"overhead-triceps-extension"},{"exerciseId":"rear-delt-fly"},{"exerciseId":"seated-calf-raise"},{"exerciseId":"skull-crusher"},{"exerciseId":"standing-calf-raise"},{"exerciseId":"triceps-pushdown"},{"exerciseId":"wrist-curl"},{"exerciseId":"bench-press"},{"exerciseId":"close-grip-bench-press"},{"exerciseId":"dip"},{"exerciseId":"dumbbell-shoulder-press"},{"exerciseId":"incline-bench-press"},{"exerciseId":"incline-dumbbell-press"},{"exerciseId":"machine-chest-press"},{"exerciseId":"machine-shoulder-press"},{"exerciseId":"overhead-press"},{"exerciseId":"push-press"},{"exerciseId":"push-up"},{"exerciseId":"barbell-row"},{"exerciseId":"barbell-shrug"}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]},{"exerciseId":"farmers-carry"},{"exerciseId":"overhead-carry"},{"exerciseId":"suitcase-carry"},{"exerciseId":"ab-wheel-rollout"},{"exerciseId":"cable-crunch"},{"exerciseId":"hanging-leg-raise"},{"exerciseId":"pallof-press"},{"exerciseId":"plank"},{"exerciseId":"weighted-sit-up"},{"exerciseId":"back-extension"},{"exerciseId":"deadlift"},{"exerciseId":"good-morning"},{"exerciseId":"hip-thrust"},{"exerciseId":"kettlebell-swing"},{"exerciseId":"romanian-deadlift"},{"exerciseId":"sumo-deadlift"},{"exerciseId":"trap-bar-deadlift"},{"exerciseId":"barbell-curl"},{"exerciseId":"cable-fly"},{"exerciseId":"dumbbell-curl"},{"exerciseId":"dumbbell-fly"},{"exerciseId":"hammer-curl"},{"exerciseId":"hip-abduction"},{"exerciseId":"lateral-raise"},{"exerciseId":"leg-extension"},{"exerciseId":"lying-leg-curl"},{"exerciseId":"overhead-triceps-extension"},{"exerciseId":"rear-delt-fly"},{"exerciseId":"seated-calf-raise"},{"exerciseId":"skull-crusher"},{"exerciseId":"standing-calf-raise"},{"exerciseId":"triceps-pushdown"},{"exerciseId":"wrist-curl"},{"exerciseId":"bench-press"},{"exerciseId":"close-grip-bench-press"},{"exerciseId":"dip"},{"exerciseId":"dumbbell-shoulder-press"},{"exerciseId":"incline-bench-press"},{"exerciseId":"incline-dumbbell-press"},{"exerciseId":"machine-chest-press"},{"exerciseId":"machine-shoulder-press"},{"exerciseId":"overhead-press"},{"exerciseId":"push-press"},{"exerciseId":"push-up"},{"exerciseId":"barbell-row"},{"exerciseId":"barbell-shrug"}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1570,7 +1593,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":14,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":14,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1593,7 +1616,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":901,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":901,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1616,7 +1639,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1639,7 +1662,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":0,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":0,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1662,7 +1685,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":101,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":101,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1685,7 +1708,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":2000.01},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":2000.01},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1708,7 +1731,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":-2000.01},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":-2000.01},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":"Lighter pull-ups after heavy squats, and face pulls to finish. 💪"},
       "name": "propose_workout_change"
     },
     "expect": {
@@ -1731,7 +1754,7 @@
       ]
     },
     "call": {
-      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","sessionId":"sesOOOOOOOOOOOO1","summary":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
+      "input": {"entries":[{"exerciseId":"back-squat","restSeconds":180,"sets":[{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100},{"reps":5,"weightKg":100}]},{"exerciseId":"dumbbell-bench-press","restSeconds":120,"sets":[{"reps":8,"weightKg":16},{"reps":8,"weightKg":16},{"reps":8,"weightKg":16}]},{"exerciseId":"pull-up","restSeconds":120,"sets":[{"reps":8,"weightKg":5},{"reps":8,"weightKg":5},{"reps":8,"weightKg":5}]},{"exerciseId":"seated-cable-row","sets":[{"reps":10,"weightKg":50},{"reps":10,"weightKg":50},{"reps":10,"weightKg":50}]},{"exerciseId":"face-pull","sets":[{"reps":15,"weightKg":15},{"reps":15,"weightKg":15}]}],"id":"tnW0rk0ut9Lp4Wz8R-1","removes":[],"sessionId":"sesOOOOOOOOOOOO1","summary":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},
       "name": "propose_workout_change"
     },
     "expect": {

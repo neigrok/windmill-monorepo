@@ -48,7 +48,7 @@ struct HttpWriteFailure : std::runtime_error {
 };
 
 const std::set<std::string> refusalCodes{
-    "access_denied", "account-erasing", "account-mismatch", "account-not-empty", "anonymous_ai_unavailable", "bad_request",
+    "access_denied", "account-erasing", "account-mismatch", "anonymous_ai_unavailable", "bad_request",
     "client-update-required", "clock-ahead", "device_bound", "expired", "identity-taken", "installation_already_present",
     "installation_bound", "installation_rate_limited", "invalid_client", "invalid_client_address",
     "invalid_client_metadata", "invalid_email", "invalid_grant", "invalid_installation", "invalid_redirect_uri",

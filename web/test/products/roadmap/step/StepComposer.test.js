@@ -6,7 +6,7 @@ import { parse } from 'acorn';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { SkillTree } from '../../../../src/products/roadmap/model/SkillTree.js';
-import { beacon, fixtureNodes, formReturned, withBrowserErrors } from '../browserFixture.js';
+import { beacon, fixtureNodes, formReturned, openPicker, withBrowserErrors } from '../browserFixture.js';
 
 import { COMPOSER, SAVE_FAILURE } from '../../../../src/products/roadmap/copy.js';
 import { catalogImports } from '../../../../scripts/catalogs.js';
@@ -161,46 +161,43 @@ test('Composer fixture transforms its complete entry and the real action module,
 test('Chromium: the composer offers what the legend names, then the unnamed hues in palette order, wherever a worn hue was derived', async () => {
   const { page, errors } = await open(1440);
   try {
-    assert.deepEqual(await page.getByRole('radio').allTextContents(), ['Build', 'Learn', 'Milestone', 'Brick', 'Sky', 'Plum']);
+    await page.getByRole('button', { name: 'Lands in Up next', exact: true }).click();
+    assert.deepEqual(await page.getByLabel('Kind', { exact: true }).locator('option').allTextContents(), ['Build', 'Learn', 'Milestone', 'Brick', 'Sky', 'Plum']);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
 
 for (const width of [390, 1440]) {
-  test(`Chromium ${width}: required-name treatment follows the frame and Retry preserves the request`, async () => {
+  test(`Chromium ${width}: Create without a name asks for it under the name, and Retry sends the same request`, async () => {
     const { page, errors } = await open(width);
     try {
       const name = page.getByLabel('Name', { exact: true });
-      await name.focus();
-      const normalBorder = await name.evaluate((element) => getComputedStyle(element).borderColor);
-      await page.getByRole('button', { name: 'Create step', exact: true }).click();
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
       await page.locator('.st-board-draft-name-error').waitFor();
       const errorId = await name.getAttribute('aria-describedby');
       assert.equal(await page.locator(`[id="${errorId}"]`).textContent(), 'Enter a name for this step.');
       assert.deepEqual(await name.evaluate((element) => {
         const error = document.getElementById(element.getAttribute('aria-describedby'));
-        const scroll = document.querySelector('.st-board-composer-scroll');
         const probe = document.createElement('span');
-        probe.style.color = 'var(--color-brand)';
-        scroll.append(probe);
-        const brand = getComputedStyle(probe).color;
+        probe.style.color = 'var(--color-danger)';
+        error.append(probe);
+        const danger = getComputedStyle(probe).color;
         probe.remove();
         return {
           invalid: element.getAttribute('aria-invalid'),
-          errorFirst: scroll.firstElementChild === error,
-          errorColor: getComputedStyle(error).color,
-          brand,
+          focused: element === document.activeElement,
+          gap: Math.round(error.getBoundingClientRect().top - element.getBoundingClientRect().bottom),
+          dangerous: getComputedStyle(error).color === danger,
           errorSize: getComputedStyle(error).fontSize,
           errorWeight: getComputedStyle(error).fontWeight,
-          border: getComputedStyle(element).borderColor,
         };
-      }).then(({ brand, errorColor, ...rest }) => ({ ...rest, brandError: brand === errorColor })), {
-        invalid: 'true', errorFirst: true, errorSize: '13px', errorWeight: '400', border: normalBorder, brandError: true,
-      });
+      }), { invalid: 'true', focused: true, gap: 0, dangerous: true, errorSize: '14px', errorWeight: '400' });
       await name.fill('  Reefing basics  ');
       await page.getByLabel('Description · optional').fill('Reduce sail in strong wind.');
-      await page.getByRole('radio', { name: 'Learn', exact: true }).click();
-      await page.getByRole('button', { name: 'Create step', exact: true }).click();
+      assert.equal(await page.getByRole('alert').count(), 0);
+      await page.getByRole('button', { name: 'Lands in Up next', exact: true }).click();
+      await page.getByLabel('Kind', { exact: true }).selectOption({ label: 'Learn' });
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
       await page.getByRole('alert').waitFor();
       await page.waitForFunction(() => window.events?.some((event) => event.props.step === 'failed'));
       assert.equal(await page.getByRole('alert').textContent(), 'Couldn’t save. Your draft is kept.');
@@ -218,6 +215,7 @@ for (const width of [390, 1440]) {
       assert.deepEqual(await page.evaluate(() => ({ same: window.requests[0] === window.requests[1], events: window.events })), {
         same: true,
         events: [
+          { name: 'roadmap_board_create', props: { step: 'details' } },
           { name: 'roadmap_board_create', props: { step: 'failed' } },
           { name: 'roadmap_board_create', props: { step: 'retry' } },
         ],
@@ -242,7 +240,7 @@ for (const width of [390, 1440]) {
       assert.equal(await page.getByRole('dialog', { name: 'Discard draft?', exact: true }).count(), 1);
       await page.keyboard.press('Escape');
       await page.getByRole('dialog', { name: 'Discard draft?', exact: true }).waitFor({ state: 'detached' });
-      await page.waitForFunction(() => document.activeElement.textContent === 'Cancel');
+      await page.waitForFunction(() => (document.activeElement.ariaLabel ?? document.activeElement.textContent) === 'Cancel');
       await cancel.click();
       await page.getByRole('button', { name: 'Discard', exact: true }).click();
       await closed(page);
@@ -263,19 +261,19 @@ for (const width of [390, 1440]) {
     const { page, errors } = await open(width);
     try {
       await page.getByLabel('Name', { exact: true }).fill('Reefing basics');
-      await page.locator('.st-board-draft-needs').click();
+      await openPicker(page);
       await page.getByRole('checkbox', { name: 'Read the wind Up next' }).click();
       await page.getByRole('button', { name: 'Apply', exact: true }).click();
       await formReturned(page);
-      await page.getByRole('button', { name: 'Create step', exact: true }).click();
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
       await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
-      await page.waitForFunction(() => document.activeElement.matches('.st-board-draft-field input'));
-      await page.getByRole('button', { name: 'Create step', exact: true }).click();
+      await page.waitForFunction(() => document.activeElement.matches('.st-board-draft-name input'));
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
       await page.getByRole('alert').waitFor();
       await page.evaluate(() => window.remove());
-      await page.waitForFunction(() => window.nodeCount === 0 && document.querySelector('.st-board-draft-needs')?.getAttribute('aria-disabled') === 'true');
+      await page.waitForFunction(() => window.nodeCount === 0 && document.querySelector('.st-board-draft-add')?.getAttribute('aria-disabled') === 'true');
       assert.equal(await page.getByRole('alert').count(), 0);
-      await page.getByRole('button', { name: 'Create step', exact: true }).click();
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
       await page.waitForFunction(() => window.requests.length === 3);
       assert.deepEqual(await page.evaluate(() => ({
         sameId: window.requests.every((request) => request.id === window.requests[0].id),
@@ -287,18 +285,18 @@ for (const width of [390, 1440]) {
     }
   });
 
-  test(`Chromium ${width}: an empty roadmap keeps the prerequisite row non-interactive`, async () => {
+  test(`Chromium ${width}: an empty roadmap has no prerequisite to add`, async () => {
     const { page, errors } = await open(width, { empty: true });
     try {
-      const needs = page.locator('.st-board-draft-needs');
-      assert.equal(await needs.textContent(), 'PrerequisitesNone');
-      assert.equal(await needs.getAttribute('aria-disabled'), 'true');
-      await needs.click({ force: true });
-      await needs.focus();
+      await page.getByRole('button', { name: 'Lands in Up next', exact: true }).click();
+      const add = page.locator('.st-board-draft-add');
+      assert.equal(await add.getAttribute('aria-disabled'), 'true');
+      await add.click({ force: true });
+      await add.focus();
       await page.keyboard.press('Enter');
       await page.keyboard.press('Space');
       assert.equal(await page.locator('.st-board-picker').count(), 0);
-      assert.deepEqual(await page.evaluate(() => window.events ?? []), []);
+      assert.deepEqual(await page.evaluate(() => window.events), [{ name: 'roadmap_board_create', props: { step: 'details' } }]);
       assert.equal(await page.getByRole('dialog', { name: 'New step', exact: true }).count(), 1);
     } finally {
       await page.close();
@@ -308,13 +306,13 @@ for (const width of [390, 1440]) {
 }
 
 for (const width of [744, 1024, 1439, 1440]) {
-  test(`Chromium ${width}: picker fits its layout, traps focus and every exit returns to Prerequisites`, async () => {
+  test(`Chromium ${width}: picker fits its layout, traps focus and every exit returns to Add`, async () => {
     const { page, errors } = await open(width);
     try {
       await page.getByLabel('Name', { exact: true }).fill('Reefing basics');
       const exits = width < 1440 ? ['Back to New step', 'Escape', 'Cancel', 'Apply'] : ['Escape', 'Cancel', 'Apply'];
       for (const exit of exits) {
-        await page.locator('.st-board-draft-needs').click();
+        await openPicker(page);
         await page.locator(`.st-board-picker--${width < 1440 ? 'page' : 'panel'}`).waitFor();
         assert.equal(await page.locator('[aria-modal="true"]').count(), 1);
         assert.equal(await page.locator('[role="dialog"] [role="dialog"]').count(), 0);
@@ -339,12 +337,12 @@ for (const width of [744, 1024, 1439, 1440]) {
         if (exit === 'Escape') await page.keyboard.press('Escape');
         else await page.locator('.st-board-picker').getByRole('button', { name: exit, exact: true }).click();
         await formReturned(page);
-        assert.equal(await page.locator('.st-board-draft-needs').textContent(), exit === 'Apply' ? 'PrerequisitesRead the wind' : 'PrerequisitesNone');
+        assert.deepEqual(await page.locator('.st-board-draft-prerequisites > li').allTextContents(), exit === 'Apply' ? ['Read the wind · Up next'] : []);
       }
-      assert.deepEqual(await page.evaluate(() => window.events), exits.flatMap((exit) => [
+      assert.deepEqual(await page.evaluate(() => window.events), [{ name: 'roadmap_board_create', props: { step: 'details' } }, ...exits.flatMap((exit) => [
         { name: 'roadmap_board_picker', props: { step: 'open', mode: 'create' } },
         { name: 'roadmap_board_picker', props: exit === 'Apply' ? { step: 'apply', mode: 'create', count: '1' } : { step: 'cancel', mode: 'create' } },
-      ]));
+      ])]);
     } finally {
       await page.close();
       assert.deepEqual(errors, []);
@@ -355,7 +353,7 @@ for (const width of [744, 1024, 1439, 1440]) {
 test('Chromium: resizing across page and panel preserves the in-progress search and selection', async () => {
   const { page, errors } = await open(1024);
   try {
-    await page.locator('.st-board-draft-needs').click();
+    await openPicker(page);
     await page.getByLabel('Find a step', { exact: true }).fill('wind');
     await page.getByRole('checkbox', { name: 'Read the wind Up next' }).click();
     for (const width of [1440, 1439, 744, 1440]) {
@@ -365,7 +363,10 @@ test('Chromium: resizing across page and panel preserves the in-progress search 
       assert.equal(await page.getByRole('checkbox', { name: 'Read the wind Up next' }).getAttribute('aria-checked'), 'true');
       assert.deepEqual(await page.locator('.st-board-picker-chip').allTextContents(), ['Read the wind']);
     }
-    assert.deepEqual(await page.evaluate(() => window.events), [{ name: 'roadmap_board_picker', props: { step: 'open', mode: 'create' } }]);
+    assert.deepEqual(await page.evaluate(() => window.events), [
+      { name: 'roadmap_board_create', props: { step: 'details' } },
+      { name: 'roadmap_board_picker', props: { step: 'open', mode: 'create' } },
+    ]);
     await page.getByRole('button', { name: 'Apply', exact: true }).click();
     await formReturned(page);
   } finally {
@@ -374,17 +375,17 @@ test('Chromium: resizing across page and panel preserves the in-progress search 
   }
 });
 
-test('Chromium: deleting the final candidate closes its picker and leaves a named, non-interactive prerequisite row', async () => {
+test('Chromium: deleting the final candidate closes its picker and leaves nothing to add', async () => {
   const { page, errors } = await open(744);
   try {
-    await page.locator('.st-board-draft-needs').click();
+    await openPicker(page);
     await page.getByRole('checkbox', { name: 'Read the wind Up next' }).click();
     await page.evaluate(() => window.remove());
     await formReturned(page);
-    assert.equal(await page.locator('.st-board-draft-needs').getAttribute('aria-disabled'), 'true');
-    assert.equal(await page.locator('.st-board-draft-needs').textContent(), 'PrerequisitesNone');
+    assert.equal(await page.locator('.st-board-draft-add').getAttribute('aria-disabled'), 'true');
+    assert.equal(await page.locator('.st-board-draft-prerequisites').count(), 0);
     assert.deepEqual(await page.evaluate(() => ({ requests: window.requests ?? [], events: window.events })), {
-      requests: [], events: [{ name: 'roadmap_board_picker', props: { step: 'open', mode: 'create' } }],
+      requests: [], events: [{ name: 'roadmap_board_create', props: { step: 'details' } }, { name: 'roadmap_board_picker', props: { step: 'open', mode: 'create' } }],
     });
   } finally {
     await page.close();
@@ -396,7 +397,7 @@ test('Chromium 1440×600: the anchored picker and its actions stay inside the sh
   const { page, errors } = await open(1440, { total: 8 });
   try {
     await page.setViewportSize({ width: 1440, height: 600 });
-    await page.locator('.st-board-draft-needs').click();
+    await openPicker(page);
     await page.locator('.st-board-picker--panel').waitFor();
     assert.equal(await page.getByRole('checkbox').count(), 8);
     await page.waitForFunction(() => {
@@ -430,7 +431,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
       })), { top: 52, contain: 'layout paint' });
       const geometry = () => page.evaluate(() => {
         const layer = document.querySelector('.st-board-composer-layer');
-        const heading = layer.querySelector('.st-board-draft-heading');
+        const name = layer.querySelector('.st-board-draft-name');
         const action = layer.querySelector('[type="submit"]');
         const rect = layer.getBoundingClientRect();
         const inside = (element) => {
@@ -441,16 +442,72 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
         return {
           parent: layer.parentElement.tagName,
           rect: [rect.left, rect.top, rect.width, rect.height],
-          headingVisible: inside(heading),
+          nameVisible: inside(name),
           actionVisible: inside(action),
         };
       });
-      const expected = { parent: 'BODY', rect: [0, 0, viewport.width, viewport.height], headingVisible: true, actionVisible: true };
+      const expected = { parent: 'BODY', rect: [0, 0, viewport.width, viewport.height], nameVisible: true, actionVisible: true };
       assert.deepEqual(await geometry(), expected);
-      await page.getByRole('button', { name: 'Create step', exact: true }).click();
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
       await page.getByText('Enter a name for this step.', { exact: true }).waitFor();
       assert.deepEqual(await geometry(), expected);
       assert.equal(await page.getByLabel('Name', { exact: true }).evaluate((input) => input === document.activeElement), true);
+    } finally {
+      await page.close();
+      assert.deepEqual(errors, []);
+    }
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`Chromium ${width}: the closed line says where the step will land and reads its choices to a screen reader`, async () => {
+    const { page, errors } = await open(width, { total: 3 });
+    try {
+      assert.equal(await page.evaluate(() => document.activeElement.placeholder), 'Name this step');
+      const line = page.locator('.st-board-draft-landing');
+      const said = () => line.evaluate((button) => ({
+        words: button.textContent, glyph: button.firstElementChild.tagName, open: button.ariaExpanded,
+        choices: document.getElementById(button.getAttribute('aria-describedby'))?.textContent ?? null,
+      }));
+      assert.deepEqual(await said(), { words: 'Lands in Up next', glyph: 'I', open: 'false', choices: 'Sky' });
+
+      await openPicker(page);
+      await page.getByRole('checkbox', { name: 'Chart 0 Locked' }).click();
+      await page.getByRole('button', { name: 'Apply', exact: true }).click();
+      await formReturned(page);
+      await page.getByLabel('Kind', { exact: true }).selectOption({ label: 'Milestone' });
+      assert.deepEqual(await said(), { words: 'Lands in Locked · 2 to go', glyph: 'svg', open: 'true', choices: null });
+      await line.click();
+      assert.deepEqual(await said(), { words: 'Lands in Locked · 2 to go', glyph: 'svg', open: 'false', choices: 'Milestone · Chart 0' });
+
+      await line.click();
+      await page.getByRole('button', { name: 'Remove Chart 0', exact: true }).click();
+      assert.equal(await page.evaluate(() => document.activeElement.className), 'st-board-draft-add');
+      assert.deepEqual(await said(), { words: 'Lands in Up next', glyph: 'I', open: 'true', choices: null });
+    } finally {
+      await page.close();
+      assert.deepEqual(errors, []);
+    }
+  });
+
+  test(`Chromium ${width}: a long description grows the dialog to the window and then scrolls, with the buttons in place`, async () => {
+    const { page, errors } = await open(width, { height: 700 });
+    try {
+      const shape = () => page.evaluate(() => {
+        const dialog = document.querySelector('.st-board-composer').getBoundingClientRect();
+        const text = document.querySelector('.st-board-draft-description');
+        const create = document.querySelector('[type="submit"]').getBoundingClientRect();
+        return { inside: dialog.top >= 0 && dialog.bottom <= innerHeight && create.bottom <= dialog.bottom, scrolls: text.scrollHeight > text.clientHeight + 1 };
+      });
+      const words = page.getByLabel('Description · optional');
+      await words.fill('Pack for a night.\n'.repeat(6));
+      assert.deepEqual(await shape(), { inside: true, scrolls: false });
+      await words.fill('Pack for a night.\n'.repeat(60));
+      assert.deepEqual(await shape(), { inside: true, scrolls: true });
+      await page.getByLabel('Name', { exact: true }).fill('Sail to the island');
+      await page.getByLabel('Name', { exact: true }).press('Enter');
+      await page.getByRole('alert').waitFor();
+      assert.deepEqual({ ...await shape(), kept: (await words.inputValue()).length }, { inside: true, scrolls: true, kept: 1080 });
     } finally {
       await page.close();
       assert.deepEqual(errors, []);

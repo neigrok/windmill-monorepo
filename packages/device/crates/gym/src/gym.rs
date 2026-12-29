@@ -1285,9 +1285,9 @@ mod tests {
 
             let told = answer.result().unwrap().as_str().to_owned();
             let gym = GymScope::new()?;
-            let gesture = answer.into_write().map(|write| {
-                write.into_draft().gesture(desk.store().registry(), gym.scope()).unwrap()
-            });
+            let gesture = answer
+                .into_write()
+                .map(|draft| draft.gesture(desk.store().registry(), gym.scope()).unwrap());
             Ok(Drafted::new(told, gesture))
         }
     }
@@ -1307,7 +1307,7 @@ mod tests {
         let routine = phone.add_day("Big day", &["back-squat"]);
         let id = routine.id().as_str();
         let change = format!(
-            r#"{{"id":"proposal-1","routineId":"{id}","entries":[{{"exerciseId":"front-squat"}}],"summary":"Small change"}}"#
+            r#"{{"id":"proposal-1","routineId":"{id}","entries":[{{"exerciseId":"front-squat"}}],"removes":["back-squat"],"summary":"Small change"}}"#
         );
 
         let proposed = phone.ask(GymAbility::ProposeRoutineChange, &change);
@@ -1352,7 +1352,7 @@ mod tests {
 
         assert_eq!(
             phone.ask(GymAbility::ListNotes, "{}"),
-            r#"{"notes":[{"body":"First","position":0,"title":"Big note"},{"body":"Second","position":1,"title":"Small note"}]}"#
+            r#"{"notes":[{"body":"First","id":"note-0001","position":0,"title":"Big note"},{"body":"Second","id":"note-0002","position":1,"title":"Small note"}]}"#
         );
     }
 
@@ -1378,7 +1378,7 @@ mod tests {
 
         fn propose_change(&self, id: &str, routine: &Routine, movement: &str) -> ProposalName {
             let change = format!(
-                r#"{{"id":"{id}","routineId":"{}","entries":[{{"exerciseId":"{movement}"}}],"summary":"Small change"}}"#,
+                r#"{{"id":"{id}","routineId":"{}","entries":[{{"exerciseId":"{movement}"}}],"removes":["back-squat"],"summary":"Small change"}}"#,
                 routine.id().as_str()
             );
             let proposed = self.ask(GymAbility::ProposeRoutineChange, &change);
@@ -1470,10 +1470,10 @@ mod tests {
         let phone = Phone::new("workout_proposals");
         let routine = phone.add_day("Big day", &["back-squat", "bench-press"]);
         let workout = phone.start(Some(&routine));
-        let propose = |id: &str, movements: [&str; 2]| {
+        let propose = |id: &str, movements: [&str; 2], removed: &str| {
             let [first, second] = movements;
             let change = format!(
-                r#"{{"id":"{id}","sessionId":"{}","entries":[{{"exerciseId":"{first}","sets":[{{"reps":5,"weightKg":80}}]}},{{"exerciseId":"{second}","sets":[{{"reps":5,"weightKg":80}}]}}],"summary":"Small change"}}"#,
+                r#"{{"id":"{id}","sessionId":"{}","entries":[{{"exerciseId":"{first}","sets":[{{"reps":5,"weightKg":80}}]}},{{"exerciseId":"{second}","sets":[{{"reps":5,"weightKg":80}}]}}],"removes":["{removed}"],"summary":"Small change"}}"#,
                 workout.as_str()
             );
             let proposed = phone.ask(GymAbility::ProposeWorkoutChange, &change);
@@ -1481,7 +1481,7 @@ mod tests {
             ProposalName::Workout(WorkoutProposalId::new(id).unwrap())
         };
 
-        let swap = propose("proposal-1", ["back-squat", "front-squat"]);
+        let swap = propose("proposal-1", ["back-squat", "front-squat"], "bench-press");
         assert_eq!(phone.decide(&swap, Verdict::Apply), Outcome::Done(()));
         let open = phone.open_workout().unwrap();
         assert_eq!(walked(&open), [("back-squat", 0), ("front-squat", 0)]);
@@ -1490,7 +1490,7 @@ mod tests {
         assert_eq!(board.find(&swap).unwrap().change_count(), Some(2));
         assert_eq!(phone.decide(&swap, Verdict::Apply), Outcome::Done(()));
 
-        let late = propose("proposal-2", ["bench-press", "front-squat"]);
+        let late = propose("proposal-2", ["bench-press", "front-squat"], "back-squat");
         assert_eq!(
             phone.log_set(&workout, "back-squat", 80.0),
             Outcome::Done(())
@@ -1565,6 +1565,41 @@ mod tests {
         assert_eq!(phone.ask(GymAbility::ListNotes, "{}"), r#"{"notes":[]}"#);
         assert_eq!(phone.ask(GymAbility::SaveNote, first), saved);
         assert_eq!(phone.ask(GymAbility::SaveNote, same), saved);
+
+        let edit = r#"{"id":"note-0001","body":"Second"}"#;
+        assert_eq!(phone.ask(GymAbility::EditNote, edit), "refused");
+        let gone = r#"{"deleted":true,"noteId":"note-0001"}"#;
+        assert_eq!(
+            phone.ask(GymAbility::DeleteNote, r#"{"id":"note-0001"}"#),
+            gone
+        );
+    }
+
+    #[test]
+    fn a_note_is_changed_in_its_place_and_deleted_for_good_though_each_is_asked_twice() {
+        let mut phone = Phone::new("coach_changes_notes");
+        let save = |id: &str, title: &str| {
+            let note = format!(r#"{{"id":"{id}","title":"{title}","body":"Some words"}}"#);
+            phone.ask(GymAbility::SaveNote, &note)
+        };
+        save("note-0001", "Big note");
+        save("note-0002", "Small note");
+
+        let edit = r#"{"id":"note-0001","body":" Other words "}"#;
+        let edited = r#"{"body":"Other words","id":"note-0001","position":0,"title":"Big note"}"#;
+        assert_eq!(phone.ask(GymAbility::EditNote, edit), edited);
+        assert_eq!(phone.ask(GymAbility::EditNote, edit), edited);
+
+        let delete = r#"{"id":"note-0002"}"#;
+        let deleted = r#"{"deleted":true,"noteId":"note-0002"}"#;
+        assert_eq!(phone.ask(GymAbility::DeleteNote, delete), deleted);
+        assert_eq!(phone.ask(GymAbility::DeleteNote, delete), deleted);
+
+        phone.gym = Phone::open(&phone.root);
+        assert_eq!(
+            phone.ask(GymAbility::ListNotes, "{}"),
+            format!(r#"{{"notes":[{edited}]}}"#)
+        );
     }
 
     #[test]

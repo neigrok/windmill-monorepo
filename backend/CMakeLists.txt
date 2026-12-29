@@ -104,7 +104,6 @@ add_library(windmill_platform
   platform/adapters/postgres/PgPool.cpp
   platform/adapters/postgres/PgAuthRepository.cpp
   platform/adapters/postgres/PgOwedAppleRevokes.cpp
-  platform/adapters/postgres/PgAccountFootprint.cpp
   platform/adapters/postgres/PgOAuthRepository.cpp
   platform/adapters/postgres/PgMcpKeyRepository.cpp
   platform/adapters/postgres/ServiceOwing.cpp

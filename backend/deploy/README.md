@@ -79,6 +79,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | Disk report, and by choice a clean of unused images, build cache and the journal beyond 200 MB (by hand) | `/.github/workflows/ops-disk.yml` |
 | Read the AI service's operator door: a principal, the calls that carry a callId, one call, the calls since an instant, or the shared budgets (by hand; reads only, sealed) | `/.github/workflows/ops-ai-ledger.yml` |
 | Copy roadmap's, gym's and journal's data from the C++ database into their services', all three or none, or rehearse it (by hand, from `main` or `rust-services`, never beside a deploy; sealed) | `/.github/workflows/ops-roadmap-copy.yml`, `/tools/products-copy/` |
+| Drop the old products' tables behind a verified backup (by hand) | `/.github/workflows/ops-drop-old-products.yml` |
 | Pause the site or lift the pause (by hand) | `/.github/workflows/ops-maintenance.yml` |
 | What each unit's images are built from, and its fingerprint at a commit, which the deploy renders | `deploy/image_inputs.py` |
 | TLS + reverse proxy, and the test that drives it against stand-ins for all public upstreams | `deploy/Caddyfile`, `test/deploy/caddyfile_routes_test.py` |
@@ -852,18 +853,16 @@ before `db/drop_old_products.sql` ran gives back the old products' tables too, s
 
 Run once each product's service holds its data and its copy is checked
 ([RUNNING.md](../RUNNING.md#the-old-products-tables)). Take a backup first, Actions → Production backup, and see its
-`PASS backup verified` for `products-<stamp>.dump`: the tables come back from nothing else. Then, from a checkout, with
-the deploy's SSH values:
+`PASS backup verified` for `products-<stamp>.dump`: the tables come back from nothing else. Then Actions → Ops · drop old
+products, from `main`, with that `<stamp>`, while no deploy runs or waits:
 
 ```sh
-ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
-  'cd ~/windmill && docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U windmill windmill' \
-  < backend/db/drop_old_products.sql
+gh workflow run ops-drop-old-products.yml --ref main -f stamp=<stamp>
 ```
 
-It is one transaction, and `COMMIT` as the last line says that it went through. Anything else dropped nothing: an error,
-as when a table outside its list depends on one it names, or a connection cut before the end. A repeat finds nothing and
-ends with `COMMIT` too.
+It refuses a backup whose recorded sha256 no longer matches, or one that holds none of the old tables. The drop is one
+transaction: `PASS old products` says that it went through, and anything else dropped nothing, as when a table outside
+its list depends on one it names.
 
 ## The subscription service
 
