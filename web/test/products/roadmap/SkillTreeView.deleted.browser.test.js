@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
-import { hostTest, landed, linkPosition, nodePosition, openHost, pulled, startRoadmapHost, TREE } from './skillTreeViewHost.js';
+import { acts, hostTest, landed, linkPosition, nodePosition, openHost, pulled, startRoadmapHost, TREE } from './skillTreeViewHost.js';
 import { ChangePrerequisites, ChangeStep, DeleteStep } from '../../../src/products/roadmap/domain/steps.js';
 import { STEP_DETAIL } from '../../../src/products/roadmap/copy.js';
 
@@ -24,8 +24,8 @@ for (const browserName of ['chromium', 'webkit']) {
       await canvas.click({ position: await linkPosition(page, 'wind', 'dock'), modifiers: ['Shift'] });
       await landed(page, selection, { lit: ['knots', 'charts', 'dock'], bar: '4 selected' });
 
-      await device.run(new ChangePrerequisites(TREE, 'dock', { remove: ['wind'] }));
-      await device.run(new DeleteStep(TREE, 'charts'));
+      await acts(device, new ChangePrerequisites(TREE, 'dock', { remove: ['wind'] }));
+      await acts(device, new DeleteStep(TREE, 'charts'));
       await pulled(page, gone, 'charts');
       await landed(page, selection, { lit: ['knots', 'dock'], bar: '2 selected' });
       await page.getByRole('button', { name: 'Recolor selection to Learn', exact: true }).click();
@@ -33,11 +33,11 @@ for (const browserName of ['chromium', 'webkit']) {
       // A step's change that reaches the server after its delete brings the step back, so the recolour is sent first.
       await page.evaluate(() => window.sent());
 
-      await device.run(new ChangeStep(TREE, 'charts', { label: 'Read the new charts' }));
+      await acts(device, new ChangeStep(TREE, 'charts', { label: 'Read the new charts' }));
       await pulled(page, stands, 'charts');
       await landed(page, selection, { lit: ['knots', 'dock'], bar: '2 selected' });
 
-      await device.run(new DeleteStep(TREE, 'knots'));
+      await acts(device, new DeleteStep(TREE, 'knots'));
       await pulled(page, gone, 'knots');
       await landed(page, selection, { lit: ['dock'], bar: null });
       assert.deepEqual(errors, []);
@@ -54,15 +54,15 @@ for (const browserName of ['chromium', 'webkit']) {
       await canvas.tap({ position: await nodePosition(page, 'charts') });
       await landed(page, selection, { lit: ['knots', 'charts'], bar: '2 selected' });
 
-      await device.run(new DeleteStep(TREE, 'charts'));
+      await acts(device, new DeleteStep(TREE, 'charts'));
       await pulled(page, gone, 'charts');
       await landed(page, selection, { lit: ['knots'], bar: '1 selected' });
 
-      await device.run(new ChangeStep(TREE, 'charts', { label: 'Read the new charts' }));
+      await acts(device, new ChangeStep(TREE, 'charts', { label: 'Read the new charts' }));
       await pulled(page, stands, 'charts');
       await landed(page, selection, { lit: ['knots'], bar: '1 selected' });
 
-      await device.run(new DeleteStep(TREE, 'knots'));
+      await acts(device, new DeleteStep(TREE, 'knots'));
       await pulled(page, gone, 'knots');
       await landed(page, selection, { lit: [], bar: null });
       await canvas.tap({ position: await nodePosition(page, 'dock') });
@@ -79,7 +79,7 @@ for (const browserName of ['chromium', 'webkit']) {
       const question = page.getByRole('group', { name: 'Remove this link', exact: true });
       await question.waitFor();
 
-      await device.run(new ChangePrerequisites(TREE, 'dock', { remove: ['wind'] }));
+      await acts(device, new ChangePrerequisites(TREE, 'dock', { remove: ['wind'] }));
       await pulled(page, () => window.scene.renderModel.edges.length === 1);
       await question.waitFor({ state: 'detached', timeout: 5000 });
       assert.deepEqual(errors, []);
@@ -95,7 +95,7 @@ for (const browserName of ['chromium', 'webkit']) {
       await page.mouse.down();
       await page.locator('.st-connect--on').waitFor();
 
-      await device.run(new DeleteStep(TREE, 'charts'));
+      await acts(device, new DeleteStep(TREE, 'charts'));
       await pulled(page, gone, 'charts');
       const box = await page.locator('canvas[data-graph-focus]').boundingBox();
       const dock = await nodePosition(page, 'dock');
@@ -110,7 +110,7 @@ for (const browserName of ['chromium', 'webkit']) {
       await page.locator('.st-connect--on').waitFor({ state: 'detached' });
 
       await page.evaluate(() => window.sent());
-      await device.run(new ChangeStep(TREE, 'charts', { label: 'Read the new charts' }));
+      await acts(device, new ChangeStep(TREE, 'charts', { label: 'Read the new charts' }));
       await pulled(page, stands, 'charts');
       await landed(page, () => window.session.treeData().nodes.find(({ id }) => id === 'dock').prerequisites.sort(), ['charts', 'wind']);
       assert.deepEqual(errors, []);

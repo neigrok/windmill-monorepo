@@ -34,7 +34,8 @@ impl<'c> GetTree<'c> {
         let guides = GetTree::guides(roadmaps, &roadmap);
         let order = roadmap.in_order();
 
-        let named = guides.iter().filter_map(|guide| guide.get("treeId").cloned());
+        let name = |guide: &Json| guide.get("folderId").or(guide.get("treeId")).cloned();
+        let named = guides.iter().filter_map(name);
         let read = named.chain(order.iter().map(|step| Json::String(step.as_str().into())));
         let read = Json::Array(read.collect());
 
@@ -57,37 +58,31 @@ impl<'c> GetTree<'c> {
             .page(self.cursor, Some(self.tree))
     }
 
-    // On the person's own roadmap, those of the roadmaps above it and its own, the farthest first. Of somebody else's, its own alone.
+    // On the person's own roadmap, that of the folder it is in, those of the roadmaps above it and its own, the farthest first. Of somebody else's, its own alone.
     fn guides(roadmaps: &StandingRoadmaps, roadmap: &StandingRoadmap<'_>) -> Vec<Json> {
-        let guide = |tree: TreeId, title: &str, text: &str, is_theirs: bool| {
-            ObjectBuilder::new()
-                .str("treeId", &tree.text())
-                .str("title", title)
-                .str("text", text)
-                .bool("yours", is_theirs)
-                .object()
+        let guide = |source: GuideSource, title: &str, text: &str, is_theirs: bool| {
+            let named = match source {
+                GuideSource::Roadmap(tree) => ObjectBuilder::new().str("treeId", &tree.text()),
+                GuideSource::Folder(folder) => ObjectBuilder::new().str("folderId", &folder.text()),
+            };
+            named.str("title", title).str("text", text).bool("yours", is_theirs).object()
         };
         if !roadmap.copy().is_own() {
             let text = roadmap.roadmap().meta().map_or("", Meta::guide);
-            let own =
-                (!text.is_empty()).then(|| guide(roadmap.tree(), roadmap.title(), text, false));
+            let source = GuideSource::Roadmap(roadmap.tree());
+            let own = (!text.is_empty()).then(|| guide(source, roadmap.title(), text, false));
             return own.into_iter().collect();
         }
 
         let guides = Guides::new(roadmaps.account(), roadmap.tree());
-        let above = |found: &Guide<'_>| match found.source() {
-            GuideSource::Roadmap(tree) => {
-                let is_own = roadmaps.copy(tree).is_some_and(RoadmapCopy::is_own);
-                Some(guide(
-                    tree,
-                    found.title(),
-                    found.text(),
-                    found.own() && is_own,
-                ))
-            }
-            // Folders are the web's alone, and a phone holds none.
-            GuideSource::Folder(_) => None,
+        let read = |found: &Guide<'_>| {
+            let is_own = match found.source() {
+                GuideSource::Roadmap(tree) => roadmaps.copy(tree).is_some_and(RoadmapCopy::is_own),
+                GuideSource::Folder(_) => true,
+            };
+            let is_theirs = found.own() && is_own;
+            guide(found.source(), found.title(), found.text(), is_theirs)
         };
-        guides.farthest_first().iter().filter_map(above).collect()
+        guides.farthest_first().iter().map(read).collect()
     }
 }

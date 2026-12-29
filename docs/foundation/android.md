@@ -994,6 +994,17 @@ change of seat and a lost connection go to `Turn` as they happen, whichever scre
 quiet moment and lets go of the pictures nothing names. `share_session` and `revoke_share` come with step 23 or 27,
 whichever is later.
 
+### Folders of roadmaps: a step still to be placed
+
+The website and the iPhone file roadmaps in folders. The phone reads them, and only so far as an answer or a page would be
+wrong without them: the guide of a roadmap's folder stands before the roadmap's own, for Coach in `get_tree` and among the
+guides above it on its details.
+
+Everything else waits for a step of its own, and until then the list shows every roadmap without its folder: the list in
+folders, making, renaming, filing, ungrouping and deleting one, the settling of twins, and a roadmap made in a folder. Its
+cases stand in `folders-actions.json` and `folders-undo.json`, and two more in `roadmaps-actions.json`, which
+`device_roadmap` passes over by name.
+
 ### Step 35: what our pages should say of a failure report
 
 The live privacy page says more of Android than a report holds. Its sentences change with step 35, and the owner approves

@@ -5,7 +5,7 @@ import { FixedZone, Instant, Moment } from '../../../../src/platform/domain-kit/
 import { registry } from '../../../../src/products/gym/registry.js';
 import { Session } from '../../../../src/products/gym/domain/training.js';
 import { TrainingHistory } from '../../../../src/products/gym/domain/trainingHistory.js';
-import { confirmed } from '../harness.mjs';
+import { confirmed } from '../confirmed.mjs';
 
 function nextUp({ routines = [], sessions = [], firstPullComplete = true }) {
   const drawn = [...routines, ...sessions];

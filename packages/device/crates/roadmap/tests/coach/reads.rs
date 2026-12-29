@@ -141,3 +141,32 @@ fn what_each_read_costs_of_five_thousand_steps() {
         println!("{}: {} us, at most {} us", ability.name(), took[4], took[8]);
     }
 }
+
+#[test]
+fn the_guide_of_the_folder_a_roadmap_is_in_is_read_before_its_own_until_the_folder_goes() {
+    let folder = Folder::new("folder_guide");
+    let phone = Phone::new(folder.path());
+    phone.grow(Phone::TREE, "Original roadmap", 1);
+    let listed = |change: &str| phone.write(1000, "self/roadmap", &format!("[{change}]"));
+    listed(
+        r#"{"op":"create","t":"folder","id":"f_0000000000000001","f":{"name":"Work","guide":"Small steps"}}"#,
+    );
+    listed(&format!(
+        r#"{{"op":"update","t":"tree","id":"{}","f":{{"folder":"f_0000000000000001"}}}}"#,
+        Phone::TREE
+    ));
+
+    let guides = || {
+        let (get_tree, input) =
+            asked().into_iter().find(|(read, _)| read.name() == "get_tree").unwrap();
+        let answer = phone.answer(get_tree, input, Extent::Around(Phone::tree()));
+        Canonical::new(parsed(&answer).get("guides").unwrap()).as_str().to_owned()
+    };
+    let own = r#"{"text":"Its guide","title":"Original roadmap","treeId":"t_000000000000000a","yours":true}"#;
+    let filed =
+        r#"{"folderId":"f_0000000000000001","text":"Small steps","title":"Work","yours":true}"#;
+    assert_eq!(guides(), format!("[{filed},{own}]"));
+
+    listed(r#"{"op":"delete","t":"folder","id":"f_0000000000000001"}"#);
+    assert_eq!(guides(), format!("[{own}]"));
+}
