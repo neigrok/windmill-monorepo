@@ -26,8 +26,8 @@ fn step_named(open: &Held<OpenRoadmap>, name: &str) -> StepId {
     open.shown().rows().iter().find(|row| row.label() == name).unwrap().step().clone()
 }
 
-// Between "Big task" and "Small task" of the original roadmap, opening the other one.
-fn makes_a_step_between(phone: &mut WholePhone, name: &str) {
+// Between "Big task" and "Small task" of the original roadmap.
+fn makes_a_step_between(phone: &mut WholePhone, name: &str, opening: Option<&str>) {
     let open = opened(phone, "Original roadmap");
     let End::Done(id) = phone.device.mint_step_id(&open).end().clone() else {
         panic!("no id was minted");
@@ -37,7 +37,7 @@ fn makes_a_step_between(phone: &mut WholePhone, name: &str) {
         .with_hue(Hue::Plum)
         .with_requires(vec![step_named(&open, "Big task")])
         .with_opens(vec![step_named(&open, "Small task")])
-        .with_roadmap(Some(opened(phone, "Other roadmap").shown().tree()))
+        .with_roadmap(opening.map(|title| opened(phone, title).shown().tree()))
         .with_links(vec![link]);
 
     let typed = TypedStep::new(step, name.to_owned(), String::new());
@@ -79,7 +79,7 @@ fn a_second_phone_sees_a_new_step_in_all_its_places() {
     first.plants_roadmap("# Other roadmap\n\n- Other task\n");
     first.plants_roadmap("# Original roadmap\n\n- Big task\n- Small task\n");
 
-    makes_a_step_between(&mut first, "New task");
+    makes_a_step_between(&mut first, "New task", Some("Other roadmap"));
     second.comes_to_the_front();
 
     let between = (
@@ -96,7 +96,7 @@ fn a_second_phone_sees_a_new_step_in_all_its_places() {
     assert_eq!(links, ["Rope"]);
 }
 
-// Each phone makes its own step in the same place, and one of them deletes the roadmap that both steps open.
+// Each phone makes its own step in the same place, and one of them deletes the roadmap that the other's step opens.
 #[test]
 fn steps_made_in_one_place_on_both_phones_both_stand_there() {
     let services = Services::new();
@@ -111,8 +111,8 @@ fn steps_made_in_one_place_on_both_phones_both_stand_there() {
 
     first.down = Some(Lane::Roadmap);
     second.down = Some(Lane::Roadmap);
-    makes_a_step_between(&mut first, "First task");
-    makes_a_step_between(&mut second, "Second task");
+    makes_a_step_between(&mut first, "First task", Some("Other roadmap"));
+    makes_a_step_between(&mut second, "Second task", None);
 
     let list = second.device.roadmaps().0.unwrap();
     let other = opened(&second, "Other roadmap").shown().tree();
@@ -129,17 +129,17 @@ fn steps_made_in_one_place_on_both_phones_both_stand_there() {
     first.comes_to_the_front();
     second.comes_to_the_front();
 
-    // The phone that deleted it knows so, and the other one knows it no more.
-    for (phone, status) in [
-        (&first, OpeningStatus::Unknown),
-        (&second, OpeningStatus::Dangling),
-    ] {
-        let between = (names(&["Big task"]), names(&["Small task"]), Some(status));
-        assert_eq!(places(phone, "First task"), between);
-        assert_eq!(places(phone, "Second task"), between);
+    // The service ends the steps that open a deleted roadmap, but not one that reaches it later.
+    for phone in [&first, &second] {
+        let between = |opened| (names(&["Big task"]), names(&["Small task"]), opened);
+        assert_eq!(
+            places(phone, "First task"),
+            between(Some(OpeningStatus::Unknown))
+        );
+        assert_eq!(places(phone, "Second task"), between(None));
 
         let mut before = places(phone, "Small task").0;
         before.sort();
-        assert_eq!(before, ["First task", "Second task"]);
+        assert_eq!(before, ["First task", "Original roadmap", "Second task"]);
     }
 }
