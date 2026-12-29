@@ -20,8 +20,7 @@ android {
         versionName = "0.1.0"
 
         buildConfigField("String", "SENTRY_DSN", "\"${providers.gradleProperty("windmill.sentryDsn").get()}\"")
-        val doors = providers.gradleProperty("windmill.doors").get().split(',')
-        buildConfigField("boolean", "OFFERS_APPLE", "${"apple" in doors}")
+        buildConfigField("boolean", "OFFERS_APPLE", providers.gradleProperty("windmill.offersApple").get())
 
         ndk {
             abiFilters += providers.gradleProperty("windmill.abis").get().split(',')

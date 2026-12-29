@@ -50,9 +50,10 @@ import works.windmill.design.theme.Space
 enum class Leaving { Not, UnderWay, Refused }
 
 // Why a provider was not added or not removed, as its person is told.
-enum class MethodRefusal(@StringRes internal val words: Int) {
+enum class MethodRefusal(@StringRes internal val words: Int, internal val isFailure: Boolean = true) {
     GoogleFailed(R.string.google_not_finished),
     AppleFailed(R.string.apple_not_finished),
+    AppleNeedsBrowser(R.string.apple_needs_browser, isFailure = false),
     SignInToAdd(R.string.sign_in_to_add),
     SignInToRemove(R.string.sign_in_to_remove),
     NewerAppAlone(R.string.update_to_sync),
@@ -100,7 +101,7 @@ fun AccountPage(ways: SignInWays?, leaving: Leaving, onSignOut: () -> Unit, onBa
                     onTap = { if (leaving != Leaving.UnderWay) onSignOut() },
                     trail = if (leaving == Leaving.UnderWay) ({ Progress(ProgressSize.QuietLine) }) else null,
                 )
-                if (leaving == Leaving.Refused) Refused(R.string.could_not_sign_out)
+                if (leaving == Leaving.Refused) UnderRows(R.string.could_not_sign_out, isNews = true, isFailure = true)
             }
         }
     }
@@ -156,27 +157,20 @@ private fun Ways(ways: SignInWays) {
 
         val refusal = ways.refusal
         if (refusal != null) {
-            Refused(refusal.words)
+            UnderRows(refusal.words, isNews = true, refusal.isFailure)
         } else {
-            if (ways.onAddGoogle != null) Opens(R.string.google_opens_this_account)
-            if (ways.onAddApple != null) Opens(R.string.apple_opens_this_account)
+            if (ways.onAddGoogle != null) UnderRows(R.string.google_opens_this_account)
+            if (ways.onAddApple != null) UnderRows(R.string.apple_opens_this_account)
         }
     }
 }
 
+// What a row leads to, or why it did not. The second comes while the person stands here, so TalkBack says it.
 @Composable
-private fun Opens(@StringRes words: Int) = Text(
+private fun UnderRows(@StringRes words: Int, isNews: Boolean = false, isFailure: Boolean = false) = Text(
     stringResource(words),
-    Modifier.padding(horizontal = Space.side),
-    color = MaterialTheme.colorScheme.onSurfaceVariant,
-    style = MaterialTheme.typography.bodyMedium,
-)
-
-@Composable
-private fun Refused(@StringRes words: Int) = Text(
-    stringResource(words),
-    Modifier.padding(horizontal = Space.side).semantics { liveRegion = LiveRegionMode.Polite },
-    color = MaterialTheme.colorScheme.error,
+    Modifier.padding(horizontal = Space.side).semantics { if (isNews) liveRegion = LiveRegionMode.Polite },
+    color = if (isFailure) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
     style = MaterialTheme.typography.bodyMedium,
 )
 

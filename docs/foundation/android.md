@@ -537,10 +537,11 @@ One intent asks for either tab, since a browser without an Auth Tab reads it as 
 browser and asks Android for no list of them. `BrowserTab`, in `system`, sends it over the activity that stands there and
 is handed the answer, also through an activity made anew. A tab that was closed says nothing. Where the browser could
 not check the address, or found this app missing from the site's file, it keeps the link to itself: the sheet says that
-Apple could not finish, and we are told. On a phone without a browser the sheet says the same, over the door by email.
+Apple could not finish, and we are told. Where the phone has no browser nothing went wrong, so a quiet sentence under the
+doors says that this one needs a browser, and that email does not.
 
-`windmill.doors`, a property of the build, names the doors beside email that the app shows. It is empty in every build
-until the accounts service knows them.
+`windmill.offersApple`, a property of the build, says whether the app shows this door at all. It is off in every build
+until the accounts service knows the door.
 
 **The process dies while the browser is in front**, which on a small phone is the ordinary case.
 

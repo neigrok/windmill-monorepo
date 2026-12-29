@@ -154,6 +154,7 @@ class SignInTest {
     private inner class App(scope: CoroutineScope) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val server = Server()
+        var hasBrowser = true
         val told = mutableListOf<AppEvent>()
         val phone = phoneDevice(folder.root) { }
         private val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
@@ -165,7 +166,7 @@ class SignInTest {
             phone,
             doors,
             vault,
-            BrowserWalk { true },
+            BrowserWalk { hasBrowser },
             account,
             { session -> signIn.signInByApple(session) },
             update::refuseSignIn,
@@ -492,6 +493,20 @@ class SignInTest {
             walk(app)
             waitUntilSo { app.signIn.appleRefusal == SignInRefusal.NewerAppAlone }
             assertEquals(true, app.update.isNeeded)
+        }
+
+    @Test
+    fun `a phone without a browser says what Apple's door needs, and goes on by email`() =
+        played(Page.WhereToStart) { app, pages ->
+            app.hasBrowser = false
+            tap("Sign in")
+            tap("Continue with Apple")
+            waitUntilSo { count("Continuing with Apple needs a browser. Use email instead.") == 1 }
+            assertEquals(0, count(NOT_FINISHED))
+
+            tap("Continue with email")
+            assertEquals(Page.EmailAddress, pages.all.last())
+            assertEquals(null, app.signIn.appleRefusal)
         }
 
     @Test
