@@ -1,6 +1,7 @@
 package works.windmill.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,9 +89,11 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
         address = account.person?.email.orEmpty(),
     )
 
-    // It stands over whatever page is there, so a question that was cut short is asked again.
-    (account.progress as? AccountProgress.Asks)?.let { KeptJoinQuestion(signIn, it) }
-    account.stores.asked?.let { BrokenStoreQuestion(it, account.stores::setAside, account.stores::leave) }
+    // They stand over whatever page is there, so a question that was cut short is asked again.
+    if (!signIn.update.stands) {
+        (account.progress as? AccountProgress.Asks)?.let { KeptJoinQuestion(signIn, it) }
+        account.stores.asked?.let { BrokenStoreQuestion(it, account.stores::setAside, account.stores::leave) }
+    }
 
     if (account.standsBeforeItsEnd == SignInStand.NewerAppAlone) LaunchedEffect(Unit) { signIn.update.noticeAtSignIn() }
 }
@@ -277,7 +280,12 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages, methods: SignInMethodsKeeper
         }
     }
 
-    if (methods != null && !person.isPaused) LaunchedEffect(person.account) { methods.open(person.account) }
+    if (methods != null && !person.isPaused) {
+        DisposableEffect(methods, person.account) {
+            methods.open(person.account)
+            onDispose(methods::leave)
+        }
+    }
 
     AccountPage(
         SignInWays(
@@ -303,10 +311,10 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages, methods: SignInMethodsKeeper
         onBack = pages::back,
     )
 
-    if (methods != null) KeptMethodQuestions(signIn, methods, person)
+    if (methods != null && !signIn.update.stands) KeptMethodQuestions(signIn, methods, person)
 
     val asks = account.progress as? AccountProgress.AsksToLeave
-    if (!isLeaving || asks == null) return
+    if (!isLeaving || asks == null || signIn.update.stands) return
 
     SignOutQuestion(
         unsent = asks.unsent.inAll(),

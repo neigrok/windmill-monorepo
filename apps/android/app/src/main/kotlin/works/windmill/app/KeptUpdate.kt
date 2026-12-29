@@ -17,12 +17,13 @@ import works.windmill.design.over.SnackbarPlace
 import works.windmill.shell.R
 import works.windmill.shell.UpdateQuestion
 
-// The newer app that a service asks for, over whatever page is there. It waits behind every other question.
+// The newer app that a service asks for, over whatever page is there. It waits behind every other
+// question, and once it stands no other takes its place under the finger.
 @Composable
 fun BoxScope.KeptUpdate(update: UpdateKeeper, isSignedIn: Boolean, isAnotherAsked: Boolean) {
     val context = LocalContext.current
 
-    if (update.isAsked && !isAnotherAsked) {
+    if (update.stands || update.isAsked && !isAnotherAsked) {
         LaunchedEffect(Unit) { update.shown() }
         UpdateQuestion(isSignedIn, onUpdate = { update.getUpdate(context::openStore) }, onKeep = update::keepWorking)
     }

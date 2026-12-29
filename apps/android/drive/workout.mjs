@@ -9,7 +9,7 @@
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { allHolds, APP, installProbe, OPTIONS, phone } from './phone.mjs';
+import { allHolds, APP, installProbe, OPTIONS, phone, say } from './phone.mjs';
 import { openApp, Walk } from './walk.mjs';
 
 const ROUTINE = 'Big day';
@@ -19,15 +19,15 @@ const walk = new Walk('workout');
 
 async function logSet(number) {
   await walk.tap('Log set');
-  await walk.say(await walk.shows(`Set ${number}, logged`), `set ${number} is logged`);
-  await walk.say(await walk.shows(`Set ${number + 1}, current`), 'and the next one waits');
+  say(await walk.shows(`Set ${number}, logged`), `set ${number} is logged`);
+  say(await walk.shows(`Set ${number + 1}, current`), 'and the next one waits');
 }
 
 async function train() {
   console.log('\nA workout');
   await walk.tap(ROUTINE);
   await walk.tap('Start');
-  await walk.say(await walk.shows('Set 1, current'), 'a workout starts from the routine, and its first set waits');
+  say(await walk.shows('Set 1, current'), 'a workout starts from the routine, and its first set waits');
   if (Number(phone('getprop ro.build.version.sdk')) >= 33) await walk.tap('Close');
   await walk.keepPicture('started');
 
@@ -40,8 +40,8 @@ async function openAgain() {
   console.log('\nOpened again');
   phone(`am force-stop ${APP}`);
   await openApp();
-  await walk.say(await walk.shows('Set 3, current'), 'the app opens on the workout, which is still under way');
-  await walk.say((await walk.shows('Set 1, logged')) && (await walk.shows('Set 2, logged')), 'with both sets');
+  say(await walk.shows('Set 3, current'), 'the app opens on the workout, which is still under way');
+  say((await walk.shows('Set 1, logged')) && (await walk.shows('Set 2, logged')), 'with both sets');
   await walk.keepPicture('opened-again');
 
   await logSet(3);
@@ -50,21 +50,21 @@ async function openAgain() {
 async function finish() {
   console.log('\nIts end');
   await walk.tap('Finish');
-  await walk.say(await walk.shows('Ended early.'), 'the receipt says that three sets are few');
-  await walk.say((await walk.holds('3 sets')) && (await walk.shows('Back Squat')), 'and what was lifted');
+  say(await walk.shows('Ended early.'), 'the receipt says that three sets are few');
+  say((await walk.holds('3 sets')) && (await walk.shows('Back Squat')), 'and what was lifted');
   await walk.keepPicture('receipt');
 
   await walk.tap('Done');
-  await walk.say(await walk.shows('New routine'), 'and leads back to the routines');
-  await walk.say(await walk.isGone('Workout time'), 'where no workout is under way any more');
+  say(await walk.shows('New routine'), 'and leads back to the routines');
+  say(await walk.isGone('Workout time'), 'where no workout is under way any more');
 }
 
 async function weighIn() {
   console.log('\nThe log');
   await walk.tap('The log');
-  await walk.say(await walk.shows(ROUTINE), 'the workout stands in the log');
+  say(await walk.shows(ROUTINE), 'the workout stands in the log');
   await walk.tap(ROUTINE);
-  await walk.say((await walk.shows('Set 1, logged')) && (await walk.shows('Set 3, logged')), 'and opens with its sets');
+  say((await walk.shows('Set 1, logged')) && (await walk.shows('Set 3, logged')), 'and opens with its sets');
   await walk.keepPicture('in-the-log');
 
   await walk.tap('Back');
@@ -73,13 +73,13 @@ async function weighIn() {
   await sleep(2_000);
   phone('input text 82.4');
   await walk.tap('Save');
-  await walk.say(await walk.shows('82.4 kg'), 'a weigh-in is made beside it');
+  say(await walk.shows('82.4 kg'), 'a weigh-in is made beside it');
   await walk.keepPicture('weighed-in');
 
   phone(`am force-stop ${APP}`);
   await openApp();
   await walk.tap('The log');
-  await walk.say((await walk.shows('82.4 kg')) && (await walk.shows(ROUTINE)), 'and both are there after the end of the app');
+  say((await walk.shows('82.4 kg')) && (await walk.shows(ROUTINE)), 'and both are there after the end of the app');
   await walk.keepPicture('log-again');
 }
 

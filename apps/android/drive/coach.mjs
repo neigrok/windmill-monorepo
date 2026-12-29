@@ -11,7 +11,7 @@
 import { createServer } from 'node:http';
 import { parseArgs } from 'node:util';
 
-import { adb, allHolds, APP, installProbe, open, OPTIONS, phone, say, within } from './phone.mjs';
+import { adb, allHolds, APP, installProbe, open, OPTIONS, phone, say, screen, within } from './phone.mjs';
 import { Walk } from './walk.mjs';
 
 const SERVICES_PORT = 8972;
@@ -81,28 +81,29 @@ phone(`pm clear ${APP}`);
 
 try {
   await open(PAGE, "--es asks 'Big question'");
-  await walk.say(await walk.holds('Answer: Big '), 'the first words of the answer are shown as they come');
-  await walk.say(hasJob(), 'Android has a job for the turn while the app is still in front');
+  say(await walk.holds('Coach on: true, typed: true, taken: true'), `the question is taken: ${screen().map(({ said }) => said).filter(Boolean).join(', ')}`);
+  say(await walk.holds('Answer: Big '), 'the first words of the answer are shown as they come');
+  say(hasJob(), 'Android has a job for the turn while the app is still in front');
 
   phone(`input keyevent ${HOME}`);
   const killed = running();
   phone(`su 0 kill -9 ${killed}`);
-  await walk.say((await within(20_000, () => running() !== killed)) !== null, `the process ${killed} is dead while its answer comes`);
-  await walk.say(services.results.length === 0, `until its death nothing but the question was asked: ${services.sent.length} sent, ${services.results.length} read again`);
+  say((await within(20_000, () => running() !== killed)) !== null, `the process ${killed} is dead while its answer comes`);
+  say(services.results.length === 0, `until its death nothing but the question was asked: ${services.sent.length} sent, ${services.results.length} read again`);
 
   const isRead = await within(RESTART, () => services.results.length > 0);
-  await walk.say(isRead !== null, `Android starts the app again by itself, as process ${running()}, and it asks for the rest of the answer`);
+  say(isRead !== null, `Android starts the app again by itself, as process ${running()}, and it asks for the rest of the answer`);
   const starts = phone('logcat -d -b system,main -s ActivityManager:I').split('\n').filter((line) => line.includes('Start proc') && line.includes(`:${APP}/`));
   const reason = starts.at(-1)?.split(' for ').at(-1) ?? 'nothing it tells of';
-  await walk.say(reason.includes('BehindService'), `Android started it for the job, and for no page: ${reason}`);
+  say(reason.includes('BehindService'), `Android started it for the job, and for no page: ${reason}`);
   if (isRead === null) console.log(phone(`dumpsys jobscheduler ${APP}`));
 
   const isLetGo = await within(20_000, () => !hasJob());
-  await walk.say(isLetGo !== null, 'the job is over with the turn');
+  say(isLetGo !== null, 'the job is over with the turn');
 
   await open(PAGE);
-  await walk.say(await walk.holds('Answer: Big answer'), 'the whole answer is there when the app is opened');
-  await walk.say(await walk.holds('It is completed'), 'the turn is completed');
+  say(await walk.holds('Answer: Big answer'), 'the whole answer is there when the app is opened');
+  say(await walk.holds('It is completed'), 'the turn is completed');
   say(services.sent.length === 1, `the service counts one question: ${services.sent.length}`);
   const isSame = services.results.length === 1 && services.results[0] === services.sent[0];
   say(isSame, `and one reading of the same answer: ${services.results.length}`);
