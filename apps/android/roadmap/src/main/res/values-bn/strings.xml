@@ -123,6 +123,8 @@
     </plurals>
     <string name="description">বিবরণ</string>
     <string name="deselect_all">সব নির্বাচন বাতিল</string>
+    <string name="discard_draft">বাদ দিন</string>
+    <string name="discard_draft_question">খসড়া বাদ দেবেন?</string>
     <string name="discard_step">ধাপ বাদ দিন</string>
     <string name="discard_step_question">ধাপ বাদ দেবেন?</string>
     <string name="steps_done">সম্পন্ন</string>
@@ -139,6 +141,7 @@
     <string name="gold">সোনালি</string>
     <string name="graph">গ্রাফ</string>
     <string name="it_goes">এর সঙ্গে মুছে যাবে: %1$s।</string>
+    <string name="keep_writing">এডিট চালিয়ে যান</string>
     <string name="keeps_one_starting_step">রোডম্যাপে একটি শুরুর ধাপ থাকতেই হয়</string>
     <string name="lands_in_locked">‘লক করা’-তে যাবে · %1$s লাগবে</string>
     <plurals name="lands_in_locked_after">

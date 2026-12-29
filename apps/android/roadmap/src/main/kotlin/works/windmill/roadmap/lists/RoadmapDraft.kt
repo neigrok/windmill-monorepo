@@ -16,6 +16,9 @@ data class RoadmapDraft(
 ) {
     val canBeMade get() = title.isNotBlank()
 
+    // Whether closing it would lose what a person typed or chose.
+    val holdsWords get() = title.isNotBlank() || planText != null
+
     fun with(text: String, plan: Plan): RoadmapDraft {
         val named = if (title.isBlank()) plan.title else null
         return copy(title = named ?: title, planText = text, titleOfPlan = named, fault = null)

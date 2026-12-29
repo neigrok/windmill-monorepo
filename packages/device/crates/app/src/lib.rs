@@ -2,6 +2,7 @@ pub mod account;
 pub mod device;
 mod door;
 pub mod entry;
+pub mod events;
 pub mod gym;
 pub mod gym_coach;
 pub mod history;

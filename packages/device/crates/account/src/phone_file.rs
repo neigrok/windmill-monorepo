@@ -6,6 +6,7 @@ use sync_core::json::Json;
 use sync_replica::account_change::answered_sign_out::AnsweredSignOut;
 use sync_replica_sqlite::keyed_table::{Entry, EntryWrite, KeyedTable};
 
+use crate::event_queue::EventQueue;
 use crate::shell::{Appearance, Room, Shell};
 use crate::shut_door::ShutDoor;
 use crate::workout_notice::{NoticeQuestion, WorkoutNotice};
@@ -189,14 +190,19 @@ impl PhoneFile {
         Ok(self.table.write(&[EntryWrite::Delete { key }])?)
     }
 
-    // What names a person's own things goes as they leave. How the phone looks stays, and so does what was answered under a seat's handle, which is there again when they return.
+    pub fn events(&self) -> EventQueue<'_> {
+        EventQueue::new(&self.table)
+    }
+
+    // What names a person's own things goes as they leave, and the events of theirs that were not sent. How the phone looks stays, and so does what was answered under a seat's handle, which is there again when they return.
     pub fn forget_person(&self) -> Result<(), StoreError> {
         let theirs = [
             PhoneFile::LAST_ROADMAP,
             PhoneFile::NOTICE_ASKED_IN,
             PhoneFile::NOTICE_OFF_IN,
         ];
-        let forgotten = theirs.map(|key| EntryWrite::Delete { key: key.to_vec() });
+        let mut forgotten = self.events().forgotten_person()?;
+        forgotten.extend(theirs.map(|key| EntryWrite::Delete { key: key.to_vec() }));
 
         self.table.write(&forgotten)?;
         Ok(self.table.empty_log()?)

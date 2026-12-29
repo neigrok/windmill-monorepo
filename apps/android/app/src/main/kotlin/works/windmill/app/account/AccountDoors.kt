@@ -1,9 +1,14 @@
 package works.windmill.app.account
 
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONException
 import org.json.JSONObject
+import works.windmill.core.ApiFailure
+import works.windmill.core.ApiOperation
+import works.windmill.core.AppEvent
+import works.windmill.core.SignInOutcome
 import works.windmill.system.Credential
 import works.windmill.system.Network
 import works.windmill.system.ServiceAnswer
@@ -26,9 +31,12 @@ sealed interface CodeAnswer {
 }
 
 // The account's own doors at the server: a code by email, and the end of a session.
-class AccountDoors(private val network: Network) {
+class AccountDoors(private val network: Network, private val tell: (AppEvent) -> Unit) {
     suspend fun requestCode(email: String): CodeRequest {
-        val answer = post("/v1/auth/magic-link", JSONObject().put("email", email).put("door", "app").toString())
+        tell(AppEvent.AuthCodeRequested)
+        val answer = post(ApiOperation.REQUEST_CODE, "/v1/auth/magic-link", JSONObject().put("email", email).put("door", "app").toString())
+
+        tell(AppEvent.AuthCodeSent(isSent = answer?.status == 200))
 
         return when (answer?.status) {
             200 -> CodeRequest.Sent
@@ -41,28 +49,40 @@ class AccountDoors(private val network: Network) {
 
     suspend fun verifyCode(email: String, code: String): CodeAnswer {
         val typed = JSONObject().put("email", email).put("code", code).put("sessionTransport", "bearer")
-        val answer = post("/v1/auth/verify-code", typed.toString())
+        tell(AppEvent.AuthSignInStarted)
+        val answer = post(ApiOperation.VERIFY_CODE, "/v1/auth/verify-code", typed.toString())
 
-        return when (answer?.status) {
+        val told = when (answer?.status) {
             200 -> session(answer)?.let(CodeAnswer::SignedIn) ?: CodeAnswer.Refused(DoorRefusal.NoAnswer)
             400, 410 -> CodeAnswer.Refused(DoorRefusal.WrongCode)
             429 -> CodeAnswer.Refused(DoorRefusal.TooManyCodes)
             426 -> CodeAnswer.Refused(DoorRefusal.NewerAppAlone)
             else -> CodeAnswer.Refused(DoorRefusal.NoAnswer)
         }
+        if (told is CodeAnswer.Refused) tell(AppEvent.AuthSignedIn(SignInOutcome.FAILED))
+        return told
     }
 
     // Whether the server holds no such session any more.
     suspend fun end(session: Credential): Boolean {
-        val answer = post("/v1/auth/logout", body = "", credential = session)
+        val answer = post(ApiOperation.LOGOUT, "/v1/auth/logout", body = "", credential = session)
 
         return answer?.status == 204 || answer?.status == 401
     }
 
-    private suspend fun post(path: String, body: String, credential: Credential? = null): ServiceAnswer? =
-        withTimeoutOrNull(LONGEST_WAIT) {
-            network.send(ServiceRequest(path, headers = emptyMap(), credential, body, LONGEST_ANSWER))
+    private suspend fun post(operation: ApiOperation, path: String, body: String, credential: Credential? = null): ServiceAnswer? {
+        val request = ServiceRequest(path, headers = emptyMap(), credential, body, LONGEST_ANSWER)
+        val began = TimeSource.Monotonic.markNow()
+        val answer = withTimeoutOrNull(LONGEST_WAIT) { network.send(request) }
+
+        val status = answer?.status
+        if (status == null || status !in 200..299) {
+            val failure = if (status == null) ApiFailure.TRANSPORT else ApiFailure.HTTP
+            val took = began.elapsedNow().inWholeMilliseconds.toUInt()
+            tell(AppEvent.ApiRequestFailed(operation, failure, status?.toUShort(), took))
         }
+        return answer
+    }
 
     // None where a page of the network's stands in the server's place.
     private fun session(answer: ServiceAnswer): Session? = try {

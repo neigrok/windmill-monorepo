@@ -3,6 +3,7 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
 use device_account::account_desk::AccountDesk;
+use device_account::event_post::EventPost;
 use device_account::phone_file::PhoneFile;
 use device_gym::gym::Gym;
 use device_journal::journal::Journal;
@@ -57,6 +58,7 @@ pub struct Device {
     pub(crate) phone: Door<PhoneFile>,
     // Locked through each change of account, so no two of them run at once.
     pub(crate) account: Mutex<AccountDesk>,
+    pub(crate) events: Mutex<EventPost>,
     pub(crate) clock: PhoneClock,
     pub(crate) entry: Entry,
     // Whether Coach's room in the gym was read in this process.
@@ -84,6 +86,7 @@ impl Device {
             roadmap: Door::new(place, start.presence),
             phone: Door::new(place, start.presence),
             account: Mutex::new(AccountDesk::new()),
+            events: Mutex::new(EventPost::new()),
             clock: PhoneClock::new(&start.boot),
             entry,
             has_gym_coach_begun: AtomicBool::new(false),

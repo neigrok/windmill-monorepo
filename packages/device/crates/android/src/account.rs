@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use device_account::account_desk::{FirstHello, Standstill};
+use device_account::phone_stores::SignedIn;
 use device_account::questions::{CountedWork, UnsentCount};
 use device_account::welcome::Waiting;
 use device_app::account::Progress;
@@ -95,6 +96,49 @@ impl Device {
     // Nothing of the lane's product is shown outside the app any more.
     pub fn clear_showings(&self, lane: LaneIo, credentials: Vec<String>) -> AccountTurnOut {
         AccountTurnOut::from(self.0.clear_showings(lane.into(), &known(&credentials)))
+    }
+
+    // None where a store does not say.
+    pub fn signed_in(&self) -> SignedInTurnOut {
+        let (signed_in, turn) = self.0.signed_in();
+
+        SignedInTurnOut {
+            signed_in: signed_in.map(SignedInOut::from),
+            turn: TurnOut::from(&turn),
+        }
+    }
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "SignedInTurn")]
+pub struct SignedInTurnOut {
+    pub signed_in: Option<SignedInOut>,
+    pub turn: TurnOut,
+}
+
+// Who is signed in on the phone.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "SignedIn")]
+pub enum SignedInOut {
+    Nobody,
+    Account { account: String },
+    // The account signs in again before anything of it goes on.
+    Paused { account: String },
+}
+
+impl From<SignedIn> for SignedInOut {
+    fn from(signed_in: SignedIn) -> Self {
+        let name = |account: AccountId| account.as_str().to_owned();
+
+        match signed_in {
+            SignedIn::Nobody => SignedInOut::Nobody,
+            SignedIn::Account(account) => SignedInOut::Account {
+                account: name(account),
+            },
+            SignedIn::Paused(account) => SignedInOut::Paused {
+                account: name(account),
+            },
+        }
     }
 }
 
