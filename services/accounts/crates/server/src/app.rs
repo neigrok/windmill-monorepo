@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
 use actions::action::Workbench;
+use domain::account::Owners;
+use domain::membership::PaidLine;
 use domain::sign_in::Reviewer;
 use domain::tool_scope::{McpResource, ToolScope};
 use service_web::service_name::ServiceName;
@@ -11,9 +13,10 @@ use vendors::product_doors::ProductClient;
 use vendors::resend::Resend;
 
 use crate::cookies::Cookies;
-use crate::limits::SignInLimits;
+use crate::limits::DoorLimits;
 use crate::owed_calls::OwedCalls;
 use crate::page_policy::PagePolicy;
+use crate::windmill_one::WindmillOne;
 
 // What the routes share.
 pub struct App {
@@ -32,8 +35,12 @@ pub struct App {
     pub api_origin: String,
     pub mcp: Arc<McpResource>,
     pub cookies: Cookies,
-    pub limits: SignInLimits,
+    pub limits: DoorLimits,
     pub addresses: AddressSource,
+    pub owners: Arc<Owners>,
+    pub paid_line: PaidLine,
+    // None where no ledger of subscriptions is followed.
+    pub windmill_one: Option<Arc<WindmillOne>>,
 }
 
 impl App {

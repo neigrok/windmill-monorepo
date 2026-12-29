@@ -10,6 +10,7 @@ use crate::request_line::RequestLine;
 pub mod apple;
 pub mod apple_native;
 pub mod authorize;
+pub mod claim_purchase;
 pub mod close_account;
 pub mod create_apple_account;
 pub mod decide_consent;
@@ -31,6 +32,7 @@ pub mod me;
 pub mod mint_agent_key;
 pub mod oauth_metadata;
 pub mod read_client;
+pub mod read_subscription;
 pub mod register_client;
 pub mod remove_apple;
 pub mod remove_google;
@@ -99,6 +101,14 @@ pub fn router(app: Arc<App>) -> Router {
         .route(
             "/v1/oauth/grants/{client}",
             delete(end_connection::end_connection),
+        )
+        .route(
+            "/v1/subscription",
+            get(read_subscription::read_subscription),
+        )
+        .route(
+            "/v1/subscription/app-store/claims",
+            post(claim_purchase::claim_purchase),
         )
         .merge(metadata)
         .route_layer(middleware::from_fn_with_state(

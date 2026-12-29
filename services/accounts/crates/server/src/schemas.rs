@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use actions::action::ActionError;
 use actions::mint_agent_key::MintedKey;
 use axum::body::Bytes;
 use axum::extract::{FromRequest, Request};
@@ -11,11 +12,14 @@ use domain::clock::EpochMillis;
 use domain::connection::{ConnectedAgent, IssuedTokens, TokenPair};
 use domain::consent::ConsentRequest;
 use domain::door::{Door, Provider};
+use domain::membership::{Environment, PaidLine, Standing, Store};
 use domain::secrets::Token;
 use domain::session::{ReplicaId, Session, SessionId};
 use domain::tool_scope::ToolScope;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use storage::errors::StoreFault;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -488,4 +492,188 @@ impl From<&ConnectedAgent> for ConnectionOut {
 #[derive(Serialize)]
 pub struct ConnectionsOut {
     pub grants: Vec<ConnectionOut>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimIn {
+    pub signed_transaction: Option<String>,
+}
+
+// What the subscriptions' ledger said an account holds, bought with money and in the sandbox.
+#[derive(Clone, Debug, Default, Deserialize)]
+struct StatementIn {
+    production: HoldingIn,
+    sandbox: HoldingIn,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HoldingIn {
+    plan: Value,
+    access_until: Value,
+    governing: Value,
+    others: Vec<Value>,
+}
+
+impl HoldingIn {
+    // Whether a subscription of it has not ended. One in a state not known here counts, for it may still charge.
+    fn is_live(&self) -> bool {
+        let mut held = self.others.iter().chain([&self.governing]);
+        held.any(|subscription| {
+            let state = subscription["state"].as_str();
+            subscription.is_object() && !matches!(state, Some("expired" | "revoked"))
+        })
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionOut {
+    windmill_one: bool,
+    environment: &'static str,
+    // Read by the iPhone's test builds up to 59, which take no answer without it.
+    allowlisted: bool,
+    plan: Value,
+    access_until: Value,
+    governing: Value,
+    others: Vec<Value>,
+    manage: Option<ManageOut>,
+    purchasable: Vec<&'static str>,
+    offer: Option<OfferOut>,
+}
+
+#[derive(Serialize)]
+pub struct ManageOut {
+    store: &'static str,
+    url: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfferOut {
+    ai_allowance: MoneyOut,
+}
+
+#[derive(Serialize)]
+pub struct MoneyOut {
+    amount: &'static str,
+    currency: &'static str,
+}
+
+impl SubscriptionOut {
+    pub fn new(
+        standing: &Standing,
+        line: &PaidLine,
+        is_purchase_waiting: bool,
+    ) -> Result<Self, ActionError> {
+        let statement = match standing.entitlement() {
+            Some(entitlement) => serde_json::from_str(entitlement.statement()).map_err(|_| {
+                ActionError::Store(StoreFault::Unread {
+                    column: "account_entitlements.entitlement",
+                })
+            })?,
+            None => StatementIn::default(),
+        };
+
+        let environment = standing.shown(statement.production.is_live());
+        let shown = match environment {
+            Environment::Production => statement.production,
+            Environment::Sandbox => statement.sandbox,
+        };
+        let store = shown.governing["store"].as_str().and_then(Store::parse);
+        let manage = store.and_then(|store| {
+            store.manage_page().map(|url| ManageOut {
+                store: store.name(),
+                url,
+            })
+        });
+
+        let offered = line.offered(standing, shown.is_live(), is_purchase_waiting);
+        let offer = OfferOut {
+            ai_allowance: MoneyOut {
+                amount: PaidLine::AI_ALLOWANCE_USD,
+                currency: "USD",
+            },
+        };
+        Ok(Self {
+            windmill_one: standing.has_windmill_one(),
+            environment: environment.name(),
+            allowlisted: true,
+            manage,
+            purchasable: offered.iter().map(|store| store.name()).collect(),
+            offer: (!offered.is_empty()).then_some(offer),
+            plan: shown.plan,
+            access_until: shown.access_until,
+            governing: shown.governing,
+            others: shown.others,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use domain::account::AccountId;
+    use domain::membership::Entitlement;
+
+    use super::*;
+
+    // Every example of the contract, from the entitlement it is made of, at an instant its access holds.
+    #[test]
+    fn a_subscription_is_shown_as_the_contract_states_it() {
+        let examples = |file: &str| -> Vec<Value> {
+            let contract: Value = serde_json::from_str(file).unwrap();
+            contract["examples"].as_array().unwrap().clone()
+        };
+        let entitlements = examples(include_str!(
+            "../../../../../packages/api-contract/subscriptions/entitlement.json"
+        ));
+        let subscriptions = examples(include_str!(
+            "../../../../../packages/api-contract/subscriptions/subscription.json"
+        ));
+
+        for example in &subscriptions {
+            let name = example["name"].as_str().unwrap();
+            let (state, line) = match name.rsplit_once("_line_") {
+                Some((state, "open")) => (state, "app_store"),
+                Some((state, _)) => (state, ""),
+                None => (name, "app_store"),
+            };
+            let held = entitlements.iter().find(|entitlement| entitlement["name"] == state);
+            let until = |body: &Value, environment: &str| {
+                body[environment]["accessUntil"].as_i64().map(EpochMillis::new)
+            };
+            let entitlement = held.map(|held| {
+                let body = &held["body"];
+                Entitlement::new(
+                    AccountId::new(Uuid::from_u128(1)),
+                    until(body, "production"),
+                    until(body, "sandbox"),
+                    body.to_string(),
+                    1,
+                )
+            });
+            let shown_until = example["body"]["accessUntil"].as_i64();
+            let now = EpochMillis::new(shown_until.map_or(1_900_000_000_000, |until| until - 1));
+
+            let standing = Standing::new(state == "owner", entitlement, now);
+            let line = PaidLine::parse(line).unwrap();
+            let shown = SubscriptionOut::new(&standing, &line, false).unwrap();
+
+            assert_eq!(
+                serde_json::to_value(shown).unwrap(),
+                example["body"],
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_month_of_windmill_one_is_worth_what_the_ai_service_funds_for_it() {
+        let tiers = include_str!("../../../../ai/config/tiers.toml");
+        let paid = tiers.split("[[").find(|tier| tier.contains("\"one\"")).unwrap();
+        let amount = PaidLine::AI_ALLOWANCE_USD.trim_end_matches(".00");
+
+        assert!(paid.contains(&format!("amount = \"{amount}\"")), "{paid}");
+    }
 }

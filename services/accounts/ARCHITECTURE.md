@@ -8,11 +8,11 @@ its decisions and what is still to be built are in
 
 | Crate | Holds | Depends on |
 |---|---|---|
-| `domain` | what an account, a session, a sign-in mail, a door, an Apple ticket, a nonce of Google's, an agent's key and its connection are, what a service or Apple is owed, and what may be done to them; the traits of what is outside | nothing of ours |
+| `domain` | what an account, a session, a sign-in mail, a door, an Apple ticket, a nonce of Google's, an agent's key and its connection are, who holds Windmill One and what a paid month funds, what a service or Apple is owed, and what may be done to them; the traits of what is outside | nothing of ours |
 | `storage` | one repository a table, `Database::commit`, the migrations | `domain` |
-| `vendors` | Apple, Google, the seal of Apple's tokens, the mail service, the product services' own doors, the machine's clock and randomness | `domain` |
+| `vendors` | Apple, Google, the seal of Apple's tokens, the mail service, our other services' own doors, the machine's clock and randomness | `domain` |
 | `actions` | one file an action: load, decide, write | `domain`, `storage` |
-| `server` | the routes of both listeners, the three sweeps, the settings, the binary `windmill-accounts` | all of them |
+| `server` | the routes of both listeners, the sweeps, the follower of the subscriptions' ledger, the settings, the binary `windmill-accounts` | all of them |
 
 `check-dependencies.sh` holds the table, and that `vendors` is named by `server` alone.
 
@@ -98,6 +98,25 @@ sign-out. A call is claimed over its version, told, and settled over the version
 
 A sign-in that followed a roadmap tells its plant itself and waits five seconds for the copy. The sweep leaves that call
 alone for its first fifteen, and makes the copy later where the sign-in could not.
+
+## Windmill One
+
+The subscriptions service alone hears from the stores. What it writes in its ledger is copied here, so that who holds
+Windmill One is answered from our own tables while it is away (`ReadStanding`).
+
+- `LedgerFollower` reads the ledger every five seconds (`FollowLedger`). A page is judged whole (`LedgerCopy`) and saved in
+  one batch with the cursor it moves, so no event counts twice. The accounts it names are held for that transaction,
+  so an erasure comes wholly before a page or after it.
+- A word this service does not know changes nothing but the entitlement, and is logged as an error once. A page that
+  leaves unclear who has access is refused.
+- A ledger restored from a backup shows itself by another epoch or an earlier end. It is read to its newest event before
+  the copy is replaced.
+- Each production month that was paid for is a `PeriodGrant`. `OwedGrants` claims one, funds, reopens or closes it at the AI
+  service and settles it (`BringGrant`); closes go first, and an answer is asked for again each day while the month
+  runs. A refund or an erasure met on the way moves the row, so what was answered is judged on the grant as it became.
+- An erased account's row leaves an `OwedUnbind` by a trigger, and `OwedUnbinds` tells the ledger until it has heard.
+- A claimed purchase waits its turn behind the account's others (`ClaimLines`), and then up to five seconds until the copy shows
+  it. Otherwise the answer is `202`, with nothing offered for sale meanwhile.
 
 ## The end of an account
 

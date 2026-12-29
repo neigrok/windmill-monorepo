@@ -13,11 +13,15 @@ use crate::apple_tickets::AppleTicketRepository;
 use crate::connections::ConnectionRepository;
 use crate::consents::ConsentRepository;
 use crate::doors::DoorRepository;
+use crate::entitlements::EntitlementRepository;
 use crate::errors::{SaveError, StoreFault};
 use crate::events::EventRepository;
 use crate::feedback::FeedbackRepository;
 use crate::google_nonces::GoogleNonceRepository;
+use crate::ledger_cursor::LedgerCursorRepository;
 use crate::owed_calls::OwedCallRepository;
+use crate::owed_unbinds::OwedUnbindRepository;
+use crate::period_grants::PeriodGrantRepository;
 use crate::server_errors::ServerErrorRepository;
 use crate::sessions::SessionRepository;
 use crate::sign_in_mails::SignInMailRepository;
@@ -99,6 +103,22 @@ impl Database {
         OwedCallRepository::new(self.pool.clone())
     }
 
+    pub fn entitlements(&self) -> EntitlementRepository {
+        EntitlementRepository::new(self.pool.clone())
+    }
+
+    pub fn ledger_cursor(&self) -> LedgerCursorRepository {
+        LedgerCursorRepository::new(self.pool.clone())
+    }
+
+    pub fn period_grants(&self) -> PeriodGrantRepository {
+        PeriodGrantRepository::new(self.pool.clone())
+    }
+
+    pub fn owed_unbinds(&self) -> OwedUnbindRepository {
+        OwedUnbindRepository::new(self.pool.clone())
+    }
+
     pub fn events(&self) -> EventRepository {
         EventRepository::new(self.pool.clone())
     }
@@ -127,6 +147,7 @@ impl Database {
     pub async fn commit(&self, batch: &Batch, now: EpochMillis) -> Result<(), SaveError> {
         let mut transaction = self.pool.begin().await?;
 
+        AccountRepository::hold(&mut transaction, batch.held_accounts()).await?;
         for account in batch.accounts() {
             AccountRepository::save(&mut transaction, account).await?;
         }
@@ -206,6 +227,30 @@ impl Database {
         }
         for owing in batch.owings() {
             OwedCallRepository::owe(&mut transaction, owing).await?;
+        }
+        if let Some(cursor) = batch.ledger_cursor() {
+            LedgerCursorRepository::save(&mut transaction, cursor).await?;
+        }
+        if batch.replaces_entitlements() {
+            EntitlementRepository::clear(&mut transaction).await?;
+        }
+        for entitlement in batch.entitlements() {
+            EntitlementRepository::save(&mut transaction, entitlement).await?;
+        }
+        for grant in batch.grants() {
+            PeriodGrantRepository::save(&mut transaction, grant).await?;
+        }
+        for grant in batch.removed_grants() {
+            PeriodGrantRepository::remove(&mut transaction, grant).await?;
+        }
+        for unbind in batch.unbinds() {
+            OwedUnbindRepository::save(&mut transaction, unbind).await?;
+        }
+        for unbind in batch.removed_unbinds() {
+            OwedUnbindRepository::remove(&mut transaction, unbind).await?;
+        }
+        for event in batch.events() {
+            EventRepository::record(&mut transaction, event).await?;
         }
 
         transaction.commit().await?;

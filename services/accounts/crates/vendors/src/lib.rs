@@ -1,7 +1,10 @@
+pub mod ai_grants;
 pub mod apple;
 pub mod google;
 pub mod oidc;
 pub mod product_doors;
 pub mod resend;
 pub mod seal;
+pub mod service_client;
+pub mod subscriptions;
 pub mod system;

@@ -4,7 +4,7 @@ use domain::version::Version;
 use sqlx::postgres::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::errors::{SaveError, StoreFault};
+use crate::errors::{OptimisticLockingError, SaveError, StoreFault};
 
 #[derive(Clone)]
 pub struct AccountRepository {
@@ -84,6 +84,32 @@ impl AccountRepository {
         .await?;
 
         Ok(rows.into_iter().map(Account::from).collect())
+    }
+
+    // Those of them that stand here, closed ones too.
+    pub async fn find_standing(&self, ids: &[AccountId]) -> Result<Vec<AccountId>, StoreFault> {
+        let ids: Vec<Uuid> = ids.iter().map(|id| id.uuid()).collect();
+        let standing: Vec<Uuid> =
+            sqlx::query_scalar("select id from users where id = any($1) order by id")
+                .bind(ids)
+                .fetch_all(&self.pool)
+                .await?;
+
+        Ok(standing.into_iter().map(AccountId::new).collect())
+    }
+
+    // An erasure of any of them waits until this transaction is over.
+    pub async fn hold(connection: &mut PgConnection, ids: &[AccountId]) -> Result<(), SaveError> {
+        let ids: Vec<Uuid> = ids.iter().map(|id| id.uuid()).collect();
+        let held = sqlx::query("select from users where id = any($1) order by id for key share")
+            .bind(&ids)
+            .execute(connection)
+            .await?;
+
+        if held.rows_affected() == ids.len() as u64 {
+            return Ok(());
+        }
+        Err(SaveError::Moved(OptimisticLockingError::new(Self::TABLE)))
     }
 
     // Its sessions, doors, keys and connections go with the row.

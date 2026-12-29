@@ -89,4 +89,4 @@ jobs:
         run: |
           ACCOUNTS_SERVER="$GITHUB_WORKSPACE/services/accounts/target/debug/windmill-accounts" \
             python3 -m unittest -v sign_in_test account_test provider_doors_test provider_exchange_test agents_test \
-              internal_doors_test
+              internal_doors_test subscription_test windmill_one_test

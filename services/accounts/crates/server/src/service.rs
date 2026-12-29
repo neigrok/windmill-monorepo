@@ -29,12 +29,14 @@ use crate::apple_revokes::AppleRevokes;
 use crate::errors::StartError;
 use crate::internal;
 use crate::internal::routes::InternalApp;
-use crate::limits::SignInLimits;
+use crate::limits::DoorLimits;
 use crate::owed_calls::OwedCalls;
 use crate::page_policy::PagePolicy;
 use crate::routes;
 use crate::settings::Settings;
+use crate::sweep::Sweep;
 use crate::upkeep::Upkeep;
+use crate::windmill_one::WindmillOne;
 
 // The service, its database migrated and its listeners bound: one for the edge, one for the product services.
 pub struct Service {
@@ -48,6 +50,7 @@ pub struct Service {
     // None where Apple opens no door.
     apple_revokes: Option<AppleRevokes>,
     upkeep: Upkeep,
+    windmill_one: Option<Arc<WindmillOne>>,
 }
 
 impl Service {
@@ -73,10 +76,11 @@ impl Service {
             clock: Arc::new(System),
             mint: Arc::new(System),
         };
+        let owners = Arc::new(settings.owners);
         let internal_app = InternalApp {
             workbench: workbench.clone(),
             mcp: mcp.clone(),
-            owners: Arc::new(settings.owners),
+            owners: Arc::clone(&owners),
             askers: Arc::new(settings.askers),
         };
         let doors = ProductClient::new(settings.products).map_err(StartError::Client)?;
@@ -86,6 +90,17 @@ impl Service {
         let apple = apple.map(Arc::new);
         let apple_revokes = apple.clone().map(|apple| AppleRevokes::new(workbench.clone(), apple));
         let upkeep = Upkeep::new(workbench.clone(), settings.retention);
+        let windmill_one = settings
+            .windmill_one
+            .map(|addresses| WindmillOne::new(workbench.clone(), addresses))
+            .transpose()
+            .map_err(StartError::Client)?
+            .map(Arc::new);
+        if windmill_one.is_none() {
+            tracing::warn!(
+                "no ledger of subscriptions is followed, so nobody can buy Windmill One"
+            );
+        }
         let app = App {
             workbench,
             doors,
@@ -100,8 +115,11 @@ impl Service {
             mcp,
             api_origin,
             cookies: settings.cookies,
-            limits: SignInLimits::new(),
+            limits: DoorLimits::new(),
             addresses: addresses.clone(),
+            owners,
+            paid_line: settings.paid_line,
+            windmill_one: windmill_one.clone(),
         };
         let cors = Cors::new(settings.origins);
         let layer = PublicLayer::new(App::NAME, cors, RateLimit::new(), addresses);
@@ -117,6 +135,7 @@ impl Service {
             owed_calls,
             apple_revokes,
             upkeep,
+            windmill_one,
         })
     }
 
@@ -161,7 +180,12 @@ impl Service {
             self.upkeep.sweep(stop.clone()),
             async {
                 if let Some(revokes) = self.apple_revokes {
-                    revokes.sweep(stop).await;
+                    revokes.sweep(stop.clone()).await;
+                }
+            },
+            async {
+                if let Some(windmill_one) = &self.windmill_one {
+                    windmill_one.run(stop.clone()).await;
                 }
             },
         );

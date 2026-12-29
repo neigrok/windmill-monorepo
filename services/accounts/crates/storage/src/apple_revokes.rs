@@ -1,5 +1,6 @@
 use domain::apple_revoke::AppleRevoke;
 use domain::clock::EpochMillis;
+use domain::debt::Debt;
 use domain::secrets::SealedSecret;
 use domain::version::Version;
 use sqlx::postgres::{PgConnection, PgPool};
@@ -73,9 +74,9 @@ impl AppleRevokeRepository {
         )
         .bind(revoke.id())
         .bind(revoke.version().get())
-        .bind(revoke.attempts())
-        .bind(revoke.next_at().map(EpochMillis::get))
-        .bind(revoke.reported_at().map(EpochMillis::get))
+        .bind(revoke.debt().attempts())
+        .bind(revoke.debt().next_at().map(EpochMillis::get))
+        .bind(revoke.debt().reported_at().map(EpochMillis::get))
         .execute(connection)
         .await?;
 
@@ -110,16 +111,19 @@ struct AppleRevokeRow {
 
 impl From<AppleRevokeRow> for AppleRevoke {
     fn from(row: AppleRevokeRow) -> Self {
+        let debt = Debt::stored(
+            EpochMillis::new(row.owed_since_ms),
+            row.attempts,
+            row.next_attempt_ms.map(EpochMillis::new),
+            row.reported_at_ms.map(EpochMillis::new),
+        );
         AppleRevoke::stored(
             row.id,
             SealedSecret {
                 key_id: row.seal_key,
                 sealed: row.refresh_token_sealed,
             },
-            EpochMillis::new(row.owed_since_ms),
-            row.attempts,
-            row.next_attempt_ms.map(EpochMillis::new),
-            row.reported_at_ms.map(EpochMillis::new),
+            debt,
             Version::new(row.version),
         )
     }

@@ -7,8 +7,13 @@ use crate::connection::{Connection, TokenPair};
 use crate::consent::Consent;
 use crate::door::Door;
 use crate::google_nonce::GoogleNonce;
+use crate::ledger::LedgerCursor;
+use crate::membership::Entitlement;
 use crate::owed::Owing;
 use crate::owed_call::OwedCall;
+use crate::owed_unbind::OwedUnbind;
+use crate::period_grant::PeriodGrant;
+use crate::server_event::ServerEvent;
 use crate::session::Session;
 use crate::sign_in::SignInMail;
 
@@ -40,6 +45,15 @@ pub struct Batch {
     calls: Vec<OwedCall>,
     removed_calls: Vec<OwedCall>,
     dropped_credentials: Vec<String>,
+    held_accounts: Vec<AccountId>,
+    ledger_cursor: Option<LedgerCursor>,
+    replaces_entitlements: bool,
+    entitlements: Vec<Entitlement>,
+    grants: Vec<PeriodGrant>,
+    removed_grants: Vec<PeriodGrant>,
+    unbinds: Vec<OwedUnbind>,
+    removed_unbinds: Vec<OwedUnbind>,
+    events: Vec<ServerEvent>,
 }
 
 impl Batch {
@@ -225,6 +239,7 @@ impl Batch {
     pub fn owings(&self) -> &[Owing] {
         &self.owings
     }
+
     pub fn save_apple_revoke(&mut self, revoke: AppleRevoke) {
         self.apple_revokes.push(revoke);
     }
@@ -264,5 +279,78 @@ impl Batch {
 
     pub fn dropped_credentials(&self) -> &[String] {
         &self.dropped_credentials
+    }
+    // Accounts that what is written here belongs to, kept from an erasure until it is written.
+    pub fn hold_accounts(&mut self, accounts: Vec<AccountId>) {
+        self.held_accounts = accounts;
+    }
+
+    pub fn move_ledger_cursor(&mut self, cursor: LedgerCursor) {
+        self.ledger_cursor = Some(cursor);
+    }
+
+    // The entitlements saved here are all there are.
+    pub fn replace_entitlements(&mut self) {
+        self.replaces_entitlements = true;
+    }
+
+    pub fn save_entitlement(&mut self, entitlement: Entitlement) {
+        self.entitlements.push(entitlement);
+    }
+
+    pub fn save_grant(&mut self, grant: PeriodGrant) {
+        self.grants.push(grant);
+    }
+
+    pub fn remove_grant(&mut self, grant: PeriodGrant) {
+        self.removed_grants.push(grant);
+    }
+
+    pub fn save_unbind(&mut self, unbind: OwedUnbind) {
+        self.unbinds.push(unbind);
+    }
+
+    pub fn remove_unbind(&mut self, unbind: OwedUnbind) {
+        self.removed_unbinds.push(unbind);
+    }
+
+    pub fn record_event(&mut self, event: ServerEvent) {
+        self.events.push(event);
+    }
+
+    pub fn held_accounts(&self) -> &[AccountId] {
+        &self.held_accounts
+    }
+
+    pub fn ledger_cursor(&self) -> Option<&LedgerCursor> {
+        self.ledger_cursor.as_ref()
+    }
+
+    pub fn replaces_entitlements(&self) -> bool {
+        self.replaces_entitlements
+    }
+
+    pub fn entitlements(&self) -> &[Entitlement] {
+        &self.entitlements
+    }
+
+    pub fn grants(&self) -> &[PeriodGrant] {
+        &self.grants
+    }
+
+    pub fn removed_grants(&self) -> &[PeriodGrant] {
+        &self.removed_grants
+    }
+
+    pub fn unbinds(&self) -> &[OwedUnbind] {
+        &self.unbinds
+    }
+
+    pub fn removed_unbinds(&self) -> &[OwedUnbind] {
+        &self.removed_unbinds
+    }
+
+    pub fn events(&self) -> &[ServerEvent] {
+        &self.events
     }
 }

@@ -3,6 +3,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use domain::account::{Email, Owners};
+use domain::membership::PaidLine;
 use domain::owed::ProductService;
 use domain::retention::RetentionWindows;
 use domain::secrets::SignInCode;
@@ -15,19 +16,20 @@ use sqlx::postgres::PgConnectOptions;
 use url::Url;
 use vendors::apple::{AppleConfig, AppleKey};
 use vendors::google::GoogleConfig;
-use vendors::product_doors::ProductAddress;
 use vendors::resend::ResendConfig;
 use vendors::seal::Seal;
+use vendors::service_client::ServiceAddress;
 
 use crate::cookies::{CookieScopes, Cookies, DomainRefused};
 use crate::internal::askers::Askers;
+use crate::windmill_one::WindmillOneAddresses;
 
 // All the service is told by its environment, read once as it starts.
 pub struct Settings {
     pub address: ListenAddress,
     pub internal_address: ListenAddress,
     pub askers: Askers,
-    pub products: Vec<ProductAddress>,
+    pub products: Vec<(ProductService, ServiceAddress)>,
     pub owners: Owners,
     pub database: PgConnectOptions,
     pub origins: AllowedOrigins,
@@ -40,6 +42,9 @@ pub struct Settings {
     pub api_url: Url,
     pub telemetry: TelemetryConfig,
     pub retention: RetentionWindows,
+    pub paid_line: PaidLine,
+    // None where Windmill One is neither sold nor funded.
+    pub windmill_one: Option<WindmillOneAddresses>,
 }
 
 impl Settings {
@@ -100,19 +105,23 @@ impl Settings {
             api_url: variables.service_url("WINDMILL_API_URL")?,
             telemetry: TelemetryConfig::new(variables)?,
             retention: Self::retention(variables)?,
+            paid_line: Self::paid_line(variables)?,
+            windmill_one: Self::windmill_one(variables)?,
         })
     }
 
     // Where each product service is told what it is owed, and the secret it knows us by.
-    fn products(variables: &Variables) -> Result<Vec<ProductAddress>, SettingsError> {
+    fn products(
+        variables: &Variables,
+    ) -> Result<Vec<(ProductService, ServiceAddress)>, SettingsError> {
         let mut products = Vec::new();
         for service in ProductService::ALL {
             let prefix = service.name().to_ascii_uppercase();
-            products.push(ProductAddress {
-                service,
+            let address = ServiceAddress {
                 base_url: variables.service_url(&format!("{prefix}_INTERNAL_URL"))?,
                 secret: variables.required(&format!("{prefix}_INTERNAL_SECRET"))?.to_owned(),
-            });
+            };
+            products.push((service, address));
         }
         Ok(products)
     }
@@ -142,6 +151,44 @@ impl Settings {
             }
         }
         Ok(())
+    }
+
+    fn paid_line(variables: &Variables) -> Result<PaidLine, SettingsError> {
+        let listed = variables.optional("SUBSCRIPTIONS_PURCHASABLE_STORES")?;
+        PaidLine::parse(listed.unwrap_or_default()).ok_or(SettingsError::PaidLine)
+    }
+
+    // All four or none: a purchase that is heard of and never funded would be a month paid for and not given.
+    fn windmill_one(variables: &Variables) -> Result<Option<WindmillOneAddresses>, SettingsError> {
+        let names = [
+            "SUBSCRIPTIONS_INTERNAL_URL",
+            "SUBSCRIPTIONS_INTERNAL_TOKEN",
+            "AI_INTERNAL_URL",
+            "AI_FUNDING_SECRET",
+        ];
+        let mut missing = Vec::new();
+        for name in names {
+            if variables.optional(name)?.is_none() {
+                missing.push(name);
+            }
+        }
+        if missing.len() == names.len() {
+            return Ok(None);
+        }
+        if let Some(name) = missing.first() {
+            return Err(SettingsError::WindmillOne(name));
+        }
+
+        let address = |url: &str, secret: &str| {
+            Ok::<_, SettingsError>(ServiceAddress {
+                base_url: variables.service_url(url)?,
+                secret: variables.required(secret)?.to_owned(),
+            })
+        };
+        Ok(Some(WindmillOneAddresses {
+            subscriptions: address("SUBSCRIPTIONS_INTERNAL_URL", "SUBSCRIPTIONS_INTERNAL_TOKEN")?,
+            ai: address("AI_INTERNAL_URL", "AI_FUNDING_SECRET")?,
+        }))
     }
 
     fn retention(variables: &Variables) -> Result<RetentionWindows, SettingsError> {
@@ -261,6 +308,8 @@ pub enum SettingsError {
     ApplePrivateKey,
     AppleSealKey,
     RetentionDays(&'static str),
+    PaidLine,
+    WindmillOne(&'static str),
 }
 
 impl From<VariableError> for SettingsError {
@@ -307,6 +356,14 @@ impl fmt::Display for SettingsError {
             Self::RetentionDays(variable) => {
                 write!(formatter, "{variable} must be a number of days, 0 to keep for good")
             }
+            Self::PaidLine => formatter.write_str(
+                "SUBSCRIPTIONS_PURCHASABLE_STORES names a store that Windmill One is not sold in",
+            ),
+            Self::WindmillOne(variable) => write!(
+                formatter,
+                "{variable} is missing: SUBSCRIPTIONS_INTERNAL_URL, SUBSCRIPTIONS_INTERNAL_TOKEN, AI_INTERNAL_URL and \
+                 AI_FUNDING_SECRET are set together or not at all"
+            ),
             Self::AppleSealKey => formatter
                 .write_str("APPLE_TOKEN_SEAL_KEY must be 32 bytes as unpadded base64url"),
         }

@@ -60,7 +60,10 @@ needs it. `vendors` implements them, `actions` never names it, and only `server`
 | `owed`, `owed_call` | `Owing`, a change the services must hear of; `OwedCall`, one service's part in it: its lane, its waits, its verdicts. `claimed`, `settle` |
 | `retention` | how long events, feedback and errors are kept |
 | `apple_revoke` | `AppleRevoke`: the token Apple is still to forget once its door is gone |
-| `membership` | Windmill One as the platform copies it, and the grants of a paid period |
+| `membership` | what an account holds of Windmill One, by our copy, and where it can be bought |
+| `ledger`, `ledger_copy` | the subscriptions' ledger as we read it; what a page of its events comes to here |
+| `period_grant`, `owed_unbind`, `debt` | the allowance a paid period funds in the AI service; an erased account's subscriptions, still to be unbound; when an owed step is asked again and when a person hears of it |
+| `server_event` | what is recorded of a subscription's life |
 | `ai` | the answer about AI services, an installation, and the pass signed for one |
 
 Telemetry (`events`, `feedback`, `server_errors`) has no rules worth a module. Its actions write what a route has read.
@@ -114,6 +117,7 @@ Each was found reading the C++ code. None changes an answer a correct client get
 | `bindIdentity` updates the owner of a door on conflict, so in a race a Google identity can move to another account | an insert; the constraint's refusal is `identity-taken` |
 | A JSON field of the wrong type throws, and the caller reads `500` | typed bodies; `400` with the route's own `code` |
 | The limit on links for an address is read, then written, so requests sent at once pass it | each mail takes the next number of its address, which is unique, so of two at once one counts again |
+| One of the two services behind Windmill One can be set without the other, so a month paid for may fund nothing | all four settings or none; a store it is not sold in stops the start as well |
 | `main.cpp` has 969 lines and reads its variables throughout | `Settings::new(&variables)`, which refuses to start on a wrong one, naming it |
 
 ## §5 The way there
@@ -130,8 +134,10 @@ Each step lands by itself, and the server works after each.
 3. **`service_web`** (D-3). *Done.* The products keep their behaviour; their tests say so.
 4. **Build**, in this order, each with its routes: sign-in and sessions; doors; keys and OAuth; the internal doors and
    owed calls; the close and its erasure; Windmill One; AI answers, installations and passes; telemetry.
-   *Sign-in by mail, by Apple and by Google, sessions, the profile, keys, OAuth, the internal doors, the owed calls and
-   the close are done*, and the service passes every pinned test.
+   *Sign-in by mail, by Apple and by Google, sessions, the profile, keys, OAuth, the internal doors, the owed calls, the
+   close and Windmill One are done*, and the service passes the tests pinned for them. `windmill_one_test.py` plays the
+   ledger and the AI service, and holds for both servers. What a subscription's life leaves in `events` is not sent on
+   to Amplitude until telemetry is here.
    Apple in the browser, which the Android app needs (D-16 of `docs/foundation/android.md`, on the branch
    `android-app`), is written here and never in C++. So is Google on a phone, *done* (`/v1/auth/google/nonce` and
    `/native`): a nonce taken once, an identity token made out to `GOOGLE_CLIENT_ID` with that nonce as it was given, and
@@ -149,12 +155,15 @@ Each step lands by itself, and the server works after each.
 - **D-7 The first migration takes the schema as it stands.** It creates every table an empty database lacks and
   changes nothing where they exist, as `schema.sql` does on each deploy. The second adds `version`, `not null default
   1`, since 0 is an entity no row holds yet, and numbers an address's mails; the third does the same for doors and
-  Apple's tickets, the fourth for keys, grants and tokens, the fifth makes the table of Google's nonces, and the sixth
-  versions the revokes owed to Apple. All only add, so the C++ image still runs on the database after them.
+  Apple's tickets, the fourth for keys, grants and tokens, the fifth makes the table of Google's nonces, the sixth
+  versions the revokes owed to Apple, and the seventh the ledger's cursor, the grants and the unbinds. A trigger moves
+  a grant's version for a writer that knows of none, as the schema's own at an erasure does. All only add, so the C++
+  image still runs on the database after them.
 - **D-8 Going back is the old image.** Tokens, codes and seals have the same form in both, so a session made by one is
   good in the other. This holds until step 6, which therefore waits a week after the swap.
 - **What the deploy must set.** `WINDMILL_API_URL` and each product's `_INTERNAL_URL`, `_INTERNAL_SECRET` and
-  `_PLATFORM_SECRET`, the six secrets all different. The C++ server starts without them; this service refuses to.
+  `_PLATFORM_SECRET`, the six secrets all different. The C++ server starts without them; this service refuses to. The ledger's address and
+  token and the AI service's address and secret are set together or not at all.
 - **The order on the day:** a backup by hand; the pinned tests green against the Rust image; the swap; then a sign-in by
   mail, by Apple and by Google, an agent's call through `/mcp`, and a push from the phone.
 
