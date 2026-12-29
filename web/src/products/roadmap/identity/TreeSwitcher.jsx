@@ -1,16 +1,21 @@
 // Rows wear a tag: "on this device" for the roadmaps of the browser's own copy, "synced" for the account's. They stand under
-// their folders where the person has any, the open roadmap's first; a search lists them flat, each saying its folder.
+// their folders where the person has any, the open roadmap's first, and are carried from one to another; a search lists them
+// flat, each saying its folder. New folder names one where it stands.
 
 import { readNavigation, requestNavigation } from '../../../shell/navigation.js';
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronDown, Globe, Plus, Search, X } from 'lucide-react';
+import { flushSync } from 'react-dom';
+import { Check, ChevronDown, Folder, FolderPlus, Globe, Plus, Search, X } from 'lucide-react';
 import { Icon } from '../../../design-system';
 import { reportUnexpectedFailure } from '../reportFailure.js';
 import { track } from '../../../telemetry/beacon.js';
 import { hueOf } from '../theme.js';
 import { dismissOverlayOutside } from '../board/BoardControls.jsx';
 import { LABELS, ON_DEVICE, ROADMAP_SHEET, formatCount, roadmapMatches, roadmapsHeading } from '../copy.js';
+import { FolderNameField } from '../folders/FolderNameField.jsx';
 import { FolderLabel, roadmapGroups } from '../folders/RoadmapGroups.jsx';
+import { placeOf, useFolderDrag } from '../folders/useFolderDrag.js';
+import { useLanding } from '../folders/useLanding.js';
 import { t } from '../i18n/index.js';
 import { OpeningGlyph } from '../OpeningMarks.jsx';
 import { deleteCost } from '../model/deleteCost.js';
@@ -45,8 +50,9 @@ function agoFrom(updatedAt) {
 
 // `guide` is the guide's own row (`GuideEntry`'s menu door), drawn last after a hairline; choosing it closes the menu.
 // `openersOf(id)` reads what deleting a roadmap takes from the person's others (`deleteCost.js`), null where the device
-// cannot say yet.
-export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew, onRename, onPreviewTitle, onDelete, guide = null }) {
+// cannot say yet. `shelf` is the person's folders and what is done to them here (`useRoomFolders`), null where the menu only
+// lists.
+export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew, onRename, onPreviewTitle, onDelete, shelf = null, guide = null }) {
   const [open, setOpen] = useState(false);
   const [trees, setTrees] = useState(null); // null = not loaded; [] = loaded, none
   const [hoverId, setHoverId] = useState(null);
@@ -57,6 +63,7 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
   const [menuHeight, setMenuHeight] = useState(null);
   const [query, setQuery] = useState('');
   const [renamedIds, setRenamedIds] = useState([]); // rows renamed since the query last changed stay listed
+  const [namingFolder, setNamingFolder] = useState(false);
   const [fieldShown, setFieldShown] = useState(false); // once shown, the field stands until the menu next opens
   const costId = useId();
   const groupId = useId();
@@ -69,6 +76,7 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
   const treesRef = useRef(null);
   const currentRef = useRef(current);
   const deleteRequestsRef = useRef(new Set());
+  const newFolderRef = useRef(null);
   const rowRefs = useRef(new Map());
   const focusRef = useRef(null);
   const inputRef = useRef(null);
@@ -96,7 +104,9 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
   const heading = !searchable ? t('roadmap.switcher.yours')
     : typed ? roadmapMatches({ shown: listed.length, total: rows.length })
       : roadmapsHeading({ count: rows.length });
-  const groups = typed ? null : roadmapGroups(listed);
+  const { landing, land } = useLanding(shelf?.folders);
+  const drag = useFolderDrag((tree, id) => moveTo(tree, id && groups.find(({ folder }) => folder?.id === id).folder));
+  const groups = typed ? null : roadmapGroups(listed, { folders: trees === null ? [] : shelf?.folders, loose: drag.fromFolder });
   const highlighted = typed ? listed.find(({ match }) => match)?.tree : current; // what Enter in the field opens
 
   editingRef.current = editingId;
@@ -150,13 +160,14 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
     (action ?? row ?? fieldRef.current ?? menuRef.current ?? triggerRef.current)?.focus();
   });
 
-  // Load the registry each time the menu opens; degrades to the current tree alone when it can't answer.
+  // Load the registry each time the menu opens, and again as a folder comes or goes; degrades to the current tree alone when
+  // it can't answer.
   useEffect(() => {
     if (!open) return undefined;
     let cancelled = false;
     listTrees().then((rows) => { if (!cancelled) updateTrees(() => rows); });
     return () => { cancelled = true; };
-  }, [open, listTrees]);
+  }, [open, listTrees, shelf?.folders]);
 
   // The menu ends a window margin above the bottom edge, never shorter than a few rows, and its rows scroll inside it.
   const fitMenu = () => setMenuHeight(Math.max(FEWEST_PX, Math.floor(window.innerHeight - rootRef.current.getBoundingClientRect().bottom - MENU_GAP - WINDOW_MARGIN)));
@@ -197,6 +208,7 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
     setConfirmId(null);
     setHoverId(null);
     setFlashId(null);
+    setNamingFolder(false);
   }, [open]);
 
   // The field takes focus as it shows, unless the person has already moved focus into the menu.
@@ -227,6 +239,26 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
       track('roadmap_sheet', { step: 'switch', door: 'switcher' });
       tx.navigate(`#/app/${id}`);
     } });
+  };
+
+  const moveTo = async (tree, folder) => {
+    if (!await shelf.move(tree.id, folder)) return;
+    const moved = await listTrees();
+    updateTrees(() => moved);
+    land({ mark: 'arrived', roadmaps: [tree.id] });
+  };
+
+  // The new folder is brought into view over whatever was searched.
+  const createFolder = async (name) => {
+    const folder = await shelf.create(name);
+    if (folder === null) return;
+    setQuery('');
+    land({ folder });
+  };
+
+  const closeFolderField = ({ refocus }) => {
+    flushSync(() => setNamingFolder(false));
+    if (refocus) newFolderRef.current?.focus();
   };
 
   const startEdit = (tree) => {
@@ -369,11 +401,14 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
     const confirming = confirmId === tree.id;
     const hinted = typed && tree.id === highlighted?.id;
     const openers = confirming ? openersOf(tree.id) : null;
+    const carriable = groups !== null && shelf !== null && editable && !editing && !confirming;
+    const landed = landing.roadmaps.includes(tree.id) ? ` is-${landing.mark}` : '';
     const cost = deleteCost(openers, { untitled: t('roadmap.common.untitled'), order: rows.map((each) => each.id) });
     return (
       <div key={tree.id} role="menuitem" tabIndex={0} aria-label={match ? rowTitle : undefined}
         ref={(element) => { if (element) rowRefs.current.set(tree.id, element); else rowRefs.current.delete(tree.id); }}
-        className={`st-switcher-row${flashId === tree.id ? ' st-switcher-flash' : ''}`}
+        className={`st-switcher-row${flashId === tree.id ? ' st-switcher-flash' : ''}${drag.carried === tree.id ? ' is-carried' : ''}${landed}`}
+        {...(carriable ? drag.row(tree, rowTitle) : {})}
         onClick={(e) => {
           const swallow = swallowRef.current;
           if (swallow?.rowId === tree.id && Date.now() - swallow.at < 350) {
@@ -401,7 +436,7 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
           ...row,
           alignItems: cost ? 'flex-start' : 'center',
           cursor: editing || confirming ? 'default' : 'pointer',
-          background: isCurrent || hinted || (hoverId === tree.id && !confirming) ? 'var(--surface-hover)' : 'transparent',
+          background: isCurrent || hinted || (hoverId === tree.id && !confirming && drag.carried === null) ? 'var(--surface-hover)' : 'transparent',
           boxShadow: editing ? 'inset 0 0 0 1.5px var(--accent-terracotta-400)' : undefined,
         }}
       >
@@ -527,9 +562,10 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
           <div role="menu" aria-label={t('roadmap.switcher.menuLabel')} style={items}>
             <div ref={rowsRef} role="group" aria-labelledby={headingId} onKeyDown={onRowsKey} style={scrollingRows}>
               {groups === null ? listed.map(drawRow) : groups.map(({ folder, rows: grouped }) => (
-                <div key={folder?.id ?? 'none'} role="group" aria-labelledby={`${groupId}${folder?.id ?? 'none'}`} style={stack}>
+                <div key={folder?.id ?? 'none'} role="group" aria-labelledby={`${groupId}${folder?.id ?? 'none'}`} data-folder={placeOf(folder)}
+                  className={`st-switcher-group${drag.over === placeOf(folder) ? ' is-over' : ''}${folder && landing.folder === folder.id ? ' st-folder-flash' : ''}`} style={stack}>
                   <FolderLabel id={`${groupId}${folder?.id ?? 'none'}`} folder={folder} />
-                  {grouped.map(drawRow)}
+                  {grouped.length > 0 ? grouped.map(drawRow) : <p className="st-switcher-empty">{t('roadmap.folder.dropHere')}</p>}
                 </div>
               ))}
               {typed && !listed.length && <>
@@ -542,6 +578,12 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
               <div role="separator" style={divider} />
               <ActionRow glyph={Plus} label={ROADMAP_SHEET.newRoadmap}
                 onClick={() => requestNavigation({ key: 'tree:new', run: (tx) => { setOpen(false); track('roadmap_sheet', { step: 'new', door: 'switcher' }); onNew(tx); } })} />
+              {shelf && (namingFolder ? (
+                <div className="st-switcher-naming" style={{ ...row, alignItems: 'flex-start', cursor: 'default' }}>
+                  <Folder size={16} aria-hidden style={glyph} />
+                  <FolderNameField holderOf={shelf.holderOf} onSave={createFolder} onClose={closeFolderField} />
+                </div>
+              ) : <ActionRow ref={newFolderRef} glyph={FolderPlus} label={t('roadmap.folder.new')} onClick={() => setNamingFolder(true)} />)}
               <ActionRow glyph={Globe} label={ROADMAP_SHEET.plantedInPublic} aria-label={t('roadmap.switcher.browse')}
                 onClick={() => requestNavigation({ key: 'tree:browse', run: (tx) => { setOpen(false); track('roadmap_sheet', { step: 'browse', door: 'switcher' }); tx.navigate('#/browse'); } })} />
               {guide && <>
@@ -567,10 +609,10 @@ function withCurrentFirst(trees, current) {
   return [own, ...list.filter((tree) => tree.id !== current.id)];
 }
 
-// A row that acts rather than names a roadmap: New roadmap, Planted in public, Clear search.
-function ActionRow({ glyph: Glyph, label, ...button }) {
+// A row that acts rather than names a roadmap: New roadmap, New folder, Planted in public, Clear search.
+const ActionRow = React.forwardRef(function ActionRow({ glyph: Glyph, label, ...button }, ref) {
   return (
-    <button type="button" role="menuitem" {...button}
+    <button ref={ref} type="button" role="menuitem" {...button}
       onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hover)'; }}
       onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
       style={row}>
@@ -578,7 +620,7 @@ function ActionRow({ glyph: Glyph, label, ...button }) {
       {label}
     </button>
   );
-}
+});
 
 function readout(tree) {
   const ago = agoFrom(tree.updatedAt);

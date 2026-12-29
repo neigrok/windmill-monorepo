@@ -5,14 +5,14 @@ import { t } from '../i18n/index.js';
 import './folders.css';
 
 // One folder of the person's roadmaps: its head, which folds and opens the rows, with its count and its `menu`, over the
-// rows (`children`) or the words an empty one says. `field` stands in the head's place while the folder is renamed.
-export function FolderSection({ folder, folded, flashed, field, menu, onFold, onRename, children }) {
+// rows (`children`) or the words an empty one says. `over` marks it under a roadmap carried to it, and `field` stands in the head's place while the folder is renamed.
+export function FolderSection({ folder, folded, flashed, over, phone, field, menu, onFold, onRename, children }) {
   const headId = useId();
   const rowsId = useId();
   const count = folder.roadmaps.length;
   const Chevron = folded ? ChevronRight : ChevronDown;
   return (
-    <section className="st-folder" data-folder={folder.id} aria-labelledby={headId}>
+    <section className={`st-folder${over ? ' is-over' : ''}`} data-folder={folder.id} aria-labelledby={headId}>
       <div className={`st-folder-head${flashed ? ' st-folder-flash' : ''}`}>
         <h2>
           {field ? <span id={headId} className="st-folder-fold"><Chevron size={16} aria-hidden /><Folder size={16} aria-hidden />{field}</span> : (
@@ -35,7 +35,9 @@ export function FolderSection({ folder, folded, flashed, field, menu, onFold, on
       <div id={rowsId} className={`st-folder-rows${folded ? ' is-folded' : ''}`}>
         <div className="st-folder-clip">
           {count > 0 ? <ul className="st-roadmaps-list">{children}</ul> : (
-            <p className="st-folder-empty">{t('roadmap.folder.empty', { icon: <FolderInput size={16} role="img" aria-label={t('roadmap.folder.move')} /> })}</p>
+            <p className="st-folder-empty">
+              {phone ? t('roadmap.folder.empty', { icon: <FolderInput size={16} role="img" aria-label={t('roadmap.folder.move')} /> }) : t('roadmap.folder.dropHere')}
+            </p>
           )}
         </div>
       </div>

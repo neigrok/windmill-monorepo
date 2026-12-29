@@ -891,6 +891,7 @@
   "roadmap.folder.roadmapGone": "Die Roadmap gibt's nicht mehr.",
   "roadmap.folder.heading": "{folder}, {count, plural, one {{shown} Roadmap} other {{shown} Roadmaps}}",
   "roadmap.folder.empty": "Noch leer. Mit {icon} in ihrer Zeile holst du eine Roadmap hierher.",
+  "roadmap.folder.dropHere": "Zieh eine Roadmap hierher",
   "roadmap.folder.rename": "Umbenennen",
   "roadmap.folder.ungroup": "Ordner auflösen",
   "roadmap.folder.ungroupDetail": "{count, plural, one {{shown} Roadmap bleibt, ohne Ordner} other {{shown} Roadmaps bleiben, ohne Ordner}}",

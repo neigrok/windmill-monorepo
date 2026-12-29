@@ -5,7 +5,6 @@ import { track } from '../../../telemetry/beacon.js';
 import { formatCount } from '../copy.js';
 import { t } from '../i18n/index.js';
 import { DeleteFolder } from './DeleteFolder.jsx';
-import { FOLDER_REASONS } from './FolderActs.js';
 import { FolderGuide } from './FolderGuide.jsx';
 import { FolderMenu } from './FolderMenu.jsx';
 import { FolderNameField } from './FolderNameField.jsx';
@@ -14,6 +13,7 @@ import { FolderSection } from './FolderSection.jsx';
 import { FoldedFolders } from './FoldedFolders.js';
 import { RoadmapRow } from './RoadmapRow.jsx';
 import { folderInView } from './folderVisit.js';
+import { placeOf, useFolderDrag } from './useFolderDrag.js';
 import { NEW_FOLDER, headOf, moreOf, moveOf } from './useLanding.js';
 import './folders.css';
 
@@ -32,7 +32,8 @@ function useOpenedFolder(folders, acts) {
 
 // The person's roadmaps by folder, folders by name and then those in none, under a No folder label where a folder stands
 // (`groups`, as `ReplicaReading.groupedList` reads them), and what is done to one from here: folding it, which this device
-// keeps, its ⋯, its name, its guide, the question before it goes with its roadmaps, and moving a row into another. `land`
+// keeps, its ⋯, its name, its guide, the question before it goes with its roadmaps, and moving a row into another, by its
+// Move to folder or, from 744px, carried there. `land`
 // shows what an act changed (`useLanding`).
 export function RoadmapFolders({ groups, acts, phone, landing, land, onNewFolder }) {
   const { folders, loose } = groups;
@@ -68,7 +69,7 @@ export function RoadmapFolders({ groups, acts, phone, landing, land, onNewFolder
 
   const rename = async (folder, name) => {
     const reason = await acts.rename(folder.id, name);
-    if (reason !== null) acts.say(FOLDER_REASONS[reason] ?? FOLDER_REASONS.failed, { act: 'notice' });
+    if (reason !== null) acts.refuse(reason);
   };
 
   const closeField = (folder, { refocus, kept }) => {
@@ -99,9 +100,17 @@ export function RoadmapFolders({ groups, acts, phone, landing, land, onNewFolder
     }
   };
 
+  // One carried here arrives where it was let go, and a folded folder answers for the row it hides.
+  const drag = useFolderDrag(async (roadmap, id) => {
+    const to = id && folders.find((folder) => folder.id === id);
+    if (await acts.move({ roadmap: roadmap.id, to, door: 'drag' })) land({ mark: 'arrived', roadmaps: [roadmap.id], folder: folded.has(id) ? id : null });
+  });
+  const looseShown = loose.length > 0 || drag.fromFolder;
+
   const nameProps = (folder) => ({ folder, holderOf: (name, own) => acts.holderOf(name, own), onTaken: () => track('roadmap_folder', { step: 'rename_taken', door: 'page' }) });
   const rowsOf = (roadmaps, folder) => roadmaps.map((roadmap) => (
     <RoadmapRow key={roadmap.id} roadmap={roadmap} folder={folder} folders={folders} phone={phone}
+      drag={phone || folders.length === 0 ? null : drag}
       mark={landing.roadmaps.includes(roadmap.id) ? landing.mark : null}
       onMove={(to) => move(roadmap, to)} onNewFolder={() => onNewFolder(roadmap.id)} />
   ));
@@ -110,6 +119,7 @@ export function RoadmapFolders({ groups, acts, phone, landing, land, onNewFolder
     <div className="st-folders">
       {folders.map((folder) => (
         <FolderSection key={folder.id} folder={folder} folded={folded.has(folder.id)} flashed={landing.folder === folder.id}
+          over={drag.over === folder.id} phone={phone}
           onFold={() => fold(folder)} onRename={phone ? null : () => renaming.open(folder)}
           field={!phone && renaming.folder?.id === folder.id && (
             <FolderNameField {...nameProps(folder)} onSave={(name) => rename(folder, name)} onClose={(how) => closeField(folder, how)} />
@@ -119,12 +129,13 @@ export function RoadmapFolders({ groups, acts, phone, landing, land, onNewFolder
           {rowsOf(folder.roadmaps, folder.id)}
         </FolderSection>
       ))}
-      {loose.length > 0 && (
-        <section className="st-folder" aria-labelledby={folders.length > 0 ? 'st-no-folder' : undefined}>
+      {looseShown && (
+        <section className={`st-folder${drag.over === placeOf(null) ? ' is-over' : ''}`} data-folder={placeOf(null)} aria-labelledby={folders.length > 0 ? 'st-no-folder' : undefined}>
           {folders.length > 0 && (
             <h2 id="st-no-folder" className="st-folder-none">{t('roadmap.folder.none')} <span className="st-folder-count">{formatCount(loose.length)}</span></h2>
           )}
-          <ul className="st-roadmaps-list">{rowsOf(loose, null)}</ul>
+          {loose.length > 0 ? <ul className="st-roadmaps-list">{rowsOf(loose, null)}</ul>
+            : <p className="st-folder-empty">{t('roadmap.folder.dropHere')}</p>}
         </section>
       )}
 

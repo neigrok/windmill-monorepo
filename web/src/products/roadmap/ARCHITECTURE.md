@@ -817,6 +817,13 @@ as `roadmap_folder` and said in the toast, with the Undo a move, an ungroup and 
 moves it back and keeps the folder. The title menu and the Roadmap sheet list the same groups, the open roadmap's first
 (`roadmapGroups`), and a search lists them flat in the list's own order, each row saying its folder.
 
+From 744px a row is also carried to a folder by the pointer, on the page and in the title menu (`useFolderDrag`, the browser's
+own drag): a list names each folder's group `data-folder`, the one under the pointer is washed and takes the drop, a folded
+one too, and *No folder* stands for as long as a filed roadmap is carried where the list had none. A phone keeps the picker,
+which is also the way with a keyboard. The title menu's New folder becomes the name's field where it stands
+(`FolderNameField`), and the menu lists the folders with no roadmap in them; what it reads and does is the room's `shelf`
+(`useRoomFolders`).
+
 **Export** builds one Markdown file through `buildRoadmapExport` in `exportArchive.js`, in the plan grammar's second
 edition (`<!-- windmill:roadmap 2 -->`, `packages/api-contract/roadmap/plan/README.md`): its title is metadata, its guide a
 quote between `<!-- windmill:guide -->` lines that a replant reads past, and every step, including each root, is a list

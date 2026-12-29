@@ -13,7 +13,8 @@ import './folders.css';
 
 // The open roadmap's folder, for its owner, where the roadmap is a root (`movable`): `head`, Move to folder for the head's
 // ⋯ from 744px, which says where the roadmap is and opens the places in the menu's own list; `row`, the phone's `FolderEntry`,
-// which opens the same places as a sheet; and `standing`, what stands over the room meanwhile (`RoomFolders`). `filed`
+// which opens the same places as a sheet; `shelf`, the person's folders in the title menu, where one is made and a roadmap is
+// carried to another; and `standing`, what stands over the room meanwhile (`RoomFolders`). `filed`
 // is the person's folders and the one the roadmap is in (`ReplicaRoadmap.filed`), and the acts go through `replicaRef`.
 export function useRoomFolders({ treeId, title, movable, phone, filed, replicaRef, showToast }) {
   const [acts] = useState(() => new FolderActs({ reading: () => replicaRef.current, say: showToast }));
@@ -34,6 +35,18 @@ export function useRoomFolders({ treeId, title, movable, phone, filed, replicaRe
   } : null), [sections, phone, place]);
   const choose = useCallback((id) => sections?.flatMap(({ rows }) => rows).find((row) => row.id === id)?.run(), [sections]);
 
+  const listed = filed?.folders ?? null;
+  const shelf = useMemo(() => (listed === null ? null : {
+    folders: listed,
+    holderOf: (name) => acts.holderOf(name),
+    create: async (name) => {
+      const { folder, reason } = await acts.create({ name, door: 'switcher' });
+      if (reason !== null) acts.refuse(reason);
+      return folder;
+    },
+    move: (roadmap, to) => acts.move({ roadmap, to, door: 'switcher' }),
+  }), [listed, acts]);
+
   const open = useCallback(() => {
     opener.current = document.activeElement;
     setLayer('move');
@@ -44,7 +57,7 @@ export function useRoomFolders({ treeId, title, movable, phone, filed, replicaRe
   }, []);
 
   return {
-    head, choose,
+    head, choose, shelf,
     row: sections && phone ? { place, open } : null,
     standing: sections && layer ? {
       layer, title, phone, sections, close,
