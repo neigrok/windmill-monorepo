@@ -8,6 +8,7 @@ use gym_service::binding::{GymBinding, GymElsewhere};
 use gym_service::commands::dispatch::GymCommands;
 use gym_service::desk::GymDesk;
 use gym_service::errors::WireRefusals;
+use gym_service::projection::GymProjection;
 use gym_service::rules::GymRules;
 use gym_service::seeds::SeedList;
 use journal_service::binding::JournalBinding;
@@ -38,11 +39,12 @@ use sync_server::live::subscriber::Subscriber;
 use sync_server::ports::inverse::{Inverses, NoInverses};
 use sync_server::ports::principal::{Session, SessionId};
 use sync_server::ports::product::{
-    Binding, Commands, Elsewhere, NoCommands, NothingElsewhere, Rules, TypeTable,
+    Binding, Commands, Elsewhere, NoCommands, NothingElsewhere, Projection, Rules, TypeTable,
 };
 use sync_server::ports::store::Epoch;
 use sync_server::runtimes::InlineRuntime;
 
+use crate::gym_tables::{GymLog, GymTables};
 use crate::no_tables::NoTables;
 
 // One product's service as a phone meets it: its own rules over the rails, in memory. Whoever a request is made as has a session here.
@@ -93,18 +95,18 @@ struct ServedSocket {
     outbox: Outbox,
 }
 
-struct Served<R, C, I, E> {
-    engine: Engine<MemoryStore<()>, R, C, I, E, NoTables, InlineRuntime>,
+struct Served<P, R, C, I, E, T> {
+    engine: Engine<MemoryStore<P>, R, C, I, E, T, InlineRuntime>,
     wall: Arc<MemoryClock>,
     session_replicas: MemorySessionReplicas,
     hub: Arc<LiveHub>,
     sockets: RefCell<BTreeMap<u64, ServedSocket>>,
 }
 
-impl<R, C, I, E> Served<R, C, I, E> {
-    fn new(epoch: &str, binding: Binding<R, C, I, E, NoTables>) -> Served<R, C, I, E> {
+impl<P: Clone + Default + Send + Sync + 'static, R, C, I, E, T> Served<P, R, C, I, E, T> {
+    fn new(epoch: &str, binding: Binding<R, C, I, E, T>) -> Served<P, R, C, I, E, T> {
         let epoch = Epoch::new(epoch).unwrap();
-        let tables = Tables::new(epoch.clone(), AccountTable::default(), ());
+        let tables = Tables::new(epoch.clone(), AccountTable::default(), P::default());
         let store = MemoryStore::new(Arc::clone(binding.registry()), tables).unwrap();
         let wall = Arc::new(MemoryClock::new(EpochMs::ZERO));
         let hub = Arc::new(LiveHub::new(wall.clone()));
@@ -136,12 +138,14 @@ impl<R, C, I, E> Served<R, C, I, E> {
     }
 }
 
-impl<R, C, I, E> Service for Served<R, C, I, E>
+impl<P, R, C, I, E, T> Service for Served<P, R, C, I, E, T>
 where
-    R: Rules<MemoryProductStorage<()>>,
-    C: Commands<MemoryProductStorage<()>>,
-    I: Inverses<MemoryProductStorage<()>>,
-    E: Elsewhere<MemoryProductStorage<()>>,
+    P: Clone + Default + Send + Sync + 'static,
+    T: Projection<MemoryProductStorage<P>>,
+    R: Rules<MemoryProductStorage<P>>,
+    C: Commands<MemoryProductStorage<P>>,
+    I: Inverses<MemoryProductStorage<P>>,
+    E: Elsewhere<MemoryProductStorage<P>>,
 {
     fn answer(&self, request: &Request, server_now: u64) -> (u16, Vec<u8>) {
         let server_now = EpochMs::new(server_now).unwrap();
@@ -198,12 +202,14 @@ where
     }
 }
 
-impl<R, C, I, E> LiveService for Served<R, C, I, E>
+impl<P, R, C, I, E, T> LiveService for Served<P, R, C, I, E, T>
 where
-    R: Rules<MemoryProductStorage<()>>,
-    C: Commands<MemoryProductStorage<()>>,
-    I: Inverses<MemoryProductStorage<()>>,
-    E: Elsewhere<MemoryProductStorage<()>>,
+    P: Clone + Default + Send + Sync + 'static,
+    T: Projection<MemoryProductStorage<P>>,
+    R: Rules<MemoryProductStorage<P>>,
+    C: Commands<MemoryProductStorage<P>>,
+    I: Inverses<MemoryProductStorage<P>>,
+    E: Elsewhere<MemoryProductStorage<P>>,
 {
     fn open(&self, socket: &Socket, server_now: u64) -> Option<u64> {
         let server_now = EpochMs::new(server_now).unwrap();
@@ -290,7 +296,7 @@ pub fn journal_in(epoch: &str) -> Box<dyn Service> {
         NoTables,
         JournalBinding::revisions_kept(),
     );
-    Box::new(Served::new(epoch, binding.unwrap()))
+    Box::new(Served::<(), _, _, _, _, _>::new(epoch, binding.unwrap()))
 }
 
 pub fn gym() -> Box<dyn Service> {
@@ -303,8 +309,15 @@ pub fn gym() -> Box<dyn Service> {
         declarations.clone(),
         refusals.clone(),
         seeds.clone(),
-        Arc::new(NoTables),
-        Arc::new(NoTables),
+        Arc::new(GymTables),
+        Arc::new(GymTables),
+    );
+    let projection = GymProjection::new(
+        declarations.clone(),
+        Arc::new(GymTables),
+        Arc::new(GymTables),
+        Arc::new(GymTables),
+        Arc::new(GymTables),
     );
 
     let binding = Binding::new(
@@ -313,14 +326,20 @@ pub fn gym() -> Box<dyn Service> {
         GymCommands::new(desk).unwrap(),
         NoInverses::new(&registry).unwrap(),
         GymElsewhere::new(declarations, seeds),
-        NoTables,
+        projection,
         GymBinding::REVISIONS_KEPT,
     );
-    Box::new(Served::new("ep-1", binding.unwrap()))
+    Box::new(Served::<GymLog, _, _, _, _, _>::new(
+        "ep-1",
+        binding.unwrap(),
+    ))
 }
 
 pub fn roadmap() -> Box<dyn Service> {
     let roadmap = RoadmapBinding::new().unwrap();
 
-    Box::new(Served::new("ep-1", roadmap.into_binding(NoTables).unwrap()))
+    Box::new(Served::<(), _, _, _, _, _>::new(
+        "ep-1",
+        roadmap.into_binding(NoTables).unwrap(),
+    ))
 }
