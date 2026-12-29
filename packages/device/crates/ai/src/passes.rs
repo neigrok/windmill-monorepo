@@ -84,6 +84,24 @@ impl fmt::Debug for Pass {
     }
 }
 
+// A pass that is asked for: for whom, since when, and how often the desk had forgotten one by then.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AskedPass {
+    usage: PassUse,
+    asked_at: u64,
+    forgotten: u64,
+}
+
+impl AskedPass {
+    pub fn usage(&self) -> &PassUse {
+        &self.usage
+    }
+
+    pub fn request(&self) -> DoorRequest {
+        self.usage.request()
+    }
+}
+
 struct Held {
     pass: Pass,
     usage: PassUse,
@@ -95,6 +113,7 @@ struct Held {
 pub struct PassDesk {
     held: Option<Held>,
     signed: u64,
+    forgotten: u64,
 }
 
 impl PassDesk {
@@ -116,13 +135,16 @@ impl PassDesk {
         serves.then(|| held.pass.clone())
     }
 
-    // What the door answered. The pass's life is counted from when it was asked for, so it ends here no later than there.
-    pub fn signed(
-        &mut self,
-        usage: &PassUse,
-        asked_at: u64,
-        answer: DoorAnswer<'_>,
-    ) -> Result<Pass, DoorFault> {
+    pub fn ask(&self, usage: PassUse, now: u64) -> AskedPass {
+        AskedPass {
+            usage,
+            asked_at: now,
+            forgotten: self.forgotten,
+        }
+    }
+
+    // What the door answered. The pass's life is counted from when it was asked for, so it ends here no later than there. One that was on its way while the desk forgot goes to its own caller alone.
+    pub fn signed(&mut self, asked: &AskedPass, answer: DoorAnswer<'_>) -> Result<Pass, DoorFault> {
         let signed = answer.done(200)?;
         let token = signed.get("pass").and_then(|pass| pass.as_str());
         let life = signed.get("expiresIn").and_then(|life| life.as_number()?.safe_count());
@@ -138,17 +160,20 @@ impl PassDesk {
             number: PassNumber(self.signed),
             token: token.into(),
         };
-        self.held = Some(Held {
-            pass: pass.clone(),
-            usage: usage.clone(),
-            until: asked_at.saturating_add(life),
-        });
+        if asked.forgotten == self.forgotten {
+            self.held = Some(Held {
+                pass: pass.clone(),
+                usage: asked.usage.clone(),
+                until: asked.asked_at.saturating_add(life),
+            });
+        }
         Ok(pass)
     }
 
     // Somebody else asks from now on, or what the pass says of its person may have changed.
     pub fn forget(&mut self) {
         self.held = None;
+        self.forgotten += 1;
     }
 }
 
@@ -163,7 +188,8 @@ mod tests {
 
     fn signed(desk: &mut PassDesk, usage: &PassUse, asked_at: u64, token: &str) -> Pass {
         let body = format!(r#"{{"expiresIn":300000,"pass":"{token}"}}"#);
-        desk.signed(usage, asked_at, DoorAnswer::new(200, body.as_bytes())).unwrap()
+        let asked = desk.ask(usage.clone(), asked_at);
+        desk.signed(&asked, DoorAnswer::new(200, body.as_bytes())).unwrap()
     }
 
     #[test]
@@ -215,12 +241,32 @@ mod tests {
     }
 
     #[test]
+    fn a_pass_that_was_on_its_way_while_the_account_changed_serves_its_own_caller_alone() {
+        let mut desk = PassDesk::new();
+        let body = br#"{"expiresIn":300000,"pass":"first"}"#;
+        let asked = desk.ask(john(), 0);
+        desk.forget();
+
+        let pass = desk.signed(&asked, DoorAnswer::new(200, body)).unwrap();
+        assert_eq!(pass.token(), "first");
+        assert_eq!(desk.serving(&john(), None, 0), None);
+
+        let next = signed(&mut desk, &john(), 0, "second");
+        assert_ne!(next.number(), pass.number());
+        assert_eq!(desk.serving(&john(), None, 0), Some(next.clone()));
+
+        desk.signed(&asked, DoorAnswer::new(200, body)).unwrap();
+        assert_eq!(desk.serving(&john(), None, 0), Some(next));
+    }
+
+    #[test]
     fn an_answer_that_is_no_pass_takes_none_away() {
         let mut desk = PassDesk::new();
         let pass = signed(&mut desk, &john(), 0, "first");
         let mut heard = |status: u16, body: &str| {
             let answer = DoorAnswer::new(status, body.as_bytes());
-            desk.signed(&john(), 0, answer).unwrap_err()
+            let asked = desk.ask(john(), 0);
+            desk.signed(&asked, answer).unwrap_err()
         };
 
         let unreadable = [

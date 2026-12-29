@@ -4,26 +4,13 @@ use device_account::phone_file::PhoneFile;
 use device_account::shut_door::ShutDoor;
 use device_ai::doors::{DoorAnswer, DoorFault, DoorRequest};
 use device_ai::installation::{Binding, InstallationCredential};
-use device_ai::passes::{Pass, PassNumber, PassSeat, PassUse};
+use device_ai::passes::{AskedPass, Pass, PassNumber, PassSeat, PassUse};
 use device_ai::refusals::PassRefusal;
 use device_kit::day::EpochMillis;
 
 use crate::device::Device;
 use crate::report::{CallName, Cause, Report};
 use crate::turn::Turn;
-
-// A pass that is asked for, and since when.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AskedPass {
-    usage: PassUse,
-    asked_at: u64,
-}
-
-impl AskedPass {
-    pub fn request(&self) -> DoorRequest {
-        self.usage.request()
-    }
-}
 
 // What a call needs before it goes under a pass.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,19 +32,16 @@ impl Device {
         expired: Option<PassNumber>,
     ) -> (PassStep, Turn) {
         let now = self.clock.now();
-        let asked_at = now.mono();
         let passes = self.passes.lock().unwrap_or_else(PoisonError::into_inner);
-        let serving = passes.serving(&usage, expired, asked_at);
+        let serving = passes.serving(&usage, expired, now.mono());
+        let asked = passes.ask(usage, now.mono());
         drop(passes);
         if let Some(pass) = serving {
             return (PassStep::Serves(pass), Turn::default());
         }
 
-        match usage.seat() {
-            PassSeat::Account(_) => {
-                let asked = AskedPass { usage, asked_at };
-                (PassStep::NeedsPass(asked), Turn::default())
-            }
+        match asked.usage().seat() {
+            PassSeat::Account(_) => (PassStep::NeedsPass(asked), Turn::default()),
             PassSeat::Installation => {
                 let (shut, turn) = self.phone.ask(CallName::new("ai.door"), PhoneFile::shut_door);
                 let today = EpochMillis::new(i64::try_from(now.wall()).unwrap_or(i64::MAX));
@@ -69,7 +53,7 @@ impl Device {
                     (false, false) => {
                         PassStep::NeedsInstallation(InstallationCredential::request())
                     }
-                    (false, true) => PassStep::NeedsPass(AskedPass { usage, asked_at }),
+                    (false, true) => PassStep::NeedsPass(asked),
                 };
                 (step, turn)
             }
@@ -94,11 +78,9 @@ impl Device {
         answer: Option<DoorAnswer<'_>>,
     ) -> (Result<Pass, DoorFault>, Turn) {
         let mut passes = self.passes.lock().unwrap_or_else(PoisonError::into_inner);
-        let signed = answer.map_or(Err(DoorFault::Lost), |answer| {
-            passes.signed(&asked.usage, asked.asked_at, answer)
-        });
+        let signed = answer.map_or(Err(DoorFault::Lost), |answer| passes.signed(asked, answer));
         drop(passes);
-        let is_signed_out = *asked.usage.seat() == PassSeat::Installation;
+        let is_signed_out = *asked.usage().seat() == PassSeat::Installation;
         let turn = self.told(CallName::new("ai.pass"), &signed, is_signed_out);
 
         (signed, turn)

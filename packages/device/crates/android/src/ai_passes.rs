@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use device_ai::doors::{DoorAnswer, DoorFault, DoorRequest};
 use device_ai::installation::{Binding, InstallationCredential};
-use device_ai::passes::{Pass, PassNumber, PassSeat, PassUse};
+use device_ai::passes::{AskedPass, Pass, PassNumber, PassSeat, PassUse};
 use device_ai::refusals::PassRefusal;
-use device_app::ai_passes::{AskedPass, PassStep};
+use device_app::ai_passes::PassStep;
 use device_app::report::{CallName, Cause, Report};
 use device_app::turn::Turn;
 use sync_core::id::AccountId;

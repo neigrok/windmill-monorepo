@@ -279,7 +279,8 @@ with no network in it: a caller carries out an `Ask` and gives back what came of
 - **Allowance** (`wire/allowance.rs`): what an answer or a refusal says is left.
 - **PassDesk** (`passes.rs`): the one pass the phone holds, in memory alone and for one `PassUse`: who asks, for which use, at
   which version. It serves while a minute of it is left, counted from before it was asked for. A pass has a number, so two
-  calls whose pass expired name the same one and share the next.
+  calls whose pass expired name the same one and share the next. One that was on its way while the desk forgot goes to its
+  own caller and is not kept.
 - **InstallationCredential and Binding** (`installation.rs`): what stands for the phone where nobody is signed in, and
   telling the backend whose it is. The phone keeps the credential for good: one that the backend knows no more is not
   replaced.
