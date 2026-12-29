@@ -162,6 +162,15 @@ and whether it is held. A draft may be `calling` a command of the server's inste
 expects of it. It becomes the replica's gesture by the registry, so a field no registry declares
 fails the turn. A draft of changes alone can wait in a row of the phone's, for an act that writes in more than one go.
 
+**What the service refused stands in no record any more.** `Refusals` (`refusals.rs`) are what a product's account did not
+take and nobody has let go of, read in the turn of whoever asks, so a room shows them beside what it draws. A `Refusal`
+has a scope, the service's own code, and every record the change wrote with all that hung on it; what a person is told of
+it is each product's. One that came back after it was let go of tells only what is new in it, since a room that carried
+the rest on would say it twice. It is let go of in the write that carries it on (`Draft::letting_go`), so no instant holds
+it twice or not at all, or by itself (`ProductStore::let_go`), where a person gives it up. A room hands it out with the
+reading it was told by (`Refusal::as_read`), and both take that and never an id, so what came to it since is told on. A
+draft that is held, or waits in a row, cannot let go.
+
 `Held` (`acts.rs`) is what a store showed, with whose it is. An act on it ends as `Acted`, whose `Outcome` is the same four
 for every product: done, refused by a rule of the product's, not taken by the phone's own replica, or over a record that
 this build cannot read. Which rules those are, and what a record says, stay the product's. One that is done answers what

@@ -82,6 +82,11 @@ impl NoticeContent {
         }
     }
 
+    // The scope it was committed in, where it is a dependent's: what a notice holds for itself is of the notice's own.
+    pub fn scope(&self) -> Option<&ScopeRef> {
+        self.scope.as_ref()
+    }
+
     pub fn deltas(&self) -> &[RecordDelta] {
         self.deltas.as_deref().unwrap_or_default()
     }
@@ -452,6 +457,14 @@ impl Notice {
         match self.dismissed_dependents {
             None => vec![&**content],
             Some(met) => content.dependents().iter().skip(met as usize).collect(),
+        }
+    }
+
+    // Why it was refused, by the word the law has for it; none where its type does not read it.
+    pub fn code(&self) -> Option<&str> {
+        match &self.told {
+            Told::Read { code, .. } => Some(code),
+            Told::Hidden(_) => None,
         }
     }
 

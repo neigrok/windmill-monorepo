@@ -8,10 +8,12 @@ use sync_core::declarations::registry::Registry;
 use sync_core::id::{ProductName, ScopeRef};
 use sync_core::json::Json;
 use sync_replica::clock::ClockReading;
+use sync_replica::decisions::dismiss::Dismiss;
 use sync_replica::errors::FrameFault;
 use sync_replica::hooks::questions::Hook;
 use sync_replica::instance::presence::Presence;
 use sync_replica::model::device_meta::ForkGuard;
+use sync_replica::model::notice::ReadNotice;
 use sync_replica::puller::pull_answer::PullAnswer;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
 use sync_replica::replica::Replica;
@@ -348,6 +350,14 @@ impl ProductStore {
             syncing.kick();
             Ok(())
         })
+    }
+
+    // What its account refused is told no more, by itself and not as something else is written. One that is gone already is let go of as well, and what came to one since it was read is told on.
+    pub fn let_go(&self, refusals: &[ReadNotice]) -> Result<Settled, StoreError> {
+        let dismiss = Dismiss::new(refusals.to_vec())
+            .map_err(|fault| StoreError::Call(CallError::Failed(fault.into())))?;
+
+        self.call(|engine| engine.decide(AskedRequest::Dismiss(dismiss.clone())))
     }
 
     // Whether it holds anything that its service is asked to take and has not answered. One whose credential fails, or whose service refuses this app, asks nothing.
