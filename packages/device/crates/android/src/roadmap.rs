@@ -310,6 +310,12 @@ pub enum AskedRoadmapOut {
 #[derive(uniffi::Object)]
 pub struct HeldRoadmaps(Held<RoadmapList>);
 
+impl HeldRoadmaps {
+    pub fn held(&self) -> &Held<RoadmapList> {
+        &self.0
+    }
+}
+
 #[uniffi::export]
 impl HeldRoadmaps {
     pub fn count(&self) -> Result<u32, FailureOut> {

@@ -1,6 +1,9 @@
 package works.windmill.app
 
 import java.time.Instant
+import works.windmill.core.AsideDeed as StoredDeed
+import works.windmill.core.AsideGroup as StoredAside
+import works.windmill.core.AsideReason as StoredReason
 import works.windmill.core.AskedRoadmap
 import works.windmill.core.Awaits as StoredAwaits
 import works.windmill.core.BesideChange
@@ -44,6 +47,10 @@ import works.windmill.core.readPlan as readText
 import works.windmill.core.roadmapLimits
 import works.windmill.core.typedAddress as readAddress
 import works.windmill.journal.wellFormed
+import works.windmill.roadmap.kept.AsideChange
+import works.windmill.roadmap.kept.AsideDeed
+import works.windmill.roadmap.kept.AsideGroup
+import works.windmill.roadmap.kept.AsideReason
 import works.windmill.roadmap.kept.Belongings
 import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Board
@@ -119,7 +126,8 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         val first = lane.ask { it.firstRoadmap(held) }
         phone.tell(first.turn)
 
-        return ReadList(held, lane.ask { held.listed(words = "") }.map(::shownListing), first.id)
+        val listed = lane.ask { held.listed(words = "") }.map(::shownListing)
+        return ReadList(held, listed, first.id, lane.ask { held.setAside() }.map(::shownAside))
     }
 
     override suspend fun open(roadmap: String): Asked {
@@ -153,6 +161,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         private val held: HeldRoadmaps,
         override val listed: List<Listing>,
         override val first: String?,
+        override val setAside: List<AsideGroup>,
     ) : ListMoment {
         override val awaits = held.awaits()?.let(::shownAwaits)
 
@@ -176,6 +185,8 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         }
 
         override suspend fun delete(roadmap: String) = done { it.deleteRoadmap(held, roadmap) }
+
+        override suspend fun discard(changes: Set<String>) = done { it.discardSetAside(held, changes.toList()) }
     }
 
     private inner class ReadRoadmap(val held: HeldRoadmap) : RoadmapMoment {
@@ -461,6 +472,31 @@ private fun storedQuery(query: BoardQuery) = StoredQuery(
     isDoneExpanded = query.isDoneUnfolded,
     revealed = query.revealed,
 )
+
+private fun shownAside(held: StoredAside) =
+    AsideGroup(held.roadmap, shownReason(held.reason), held.changes.map { AsideChange(it.id, it.title, shownDeed(it.deed), it.words) })
+
+internal fun shownReason(reason: StoredReason) = when (reason) {
+    StoredReason.ROADMAP_DELETED -> AsideReason.RoadmapDeleted
+    StoredReason.ROADMAP_FULL -> AsideReason.RoadmapFull
+    StoredReason.ACCESS_ENDED -> AsideReason.AccessEnded
+    StoredReason.NOTE_TOO_LONG -> AsideReason.NoteTooLong
+    StoredReason.STEP_DELETED -> AsideReason.StepDeleted
+}
+
+internal fun shownDeed(deed: StoredDeed) = when (deed) {
+    StoredDeed.NEW_STEP -> AsideDeed.NewStep
+    StoredDeed.STEP_EDITED -> AsideDeed.StepEdited
+    StoredDeed.NEW_KIND -> AsideDeed.NewKind
+    StoredDeed.KIND_EDITED -> AsideDeed.KindEdited
+    StoredDeed.ROADMAP_RENAMED -> AsideDeed.RoadmapRenamed
+    StoredDeed.GUIDE_EDITED -> AsideDeed.GuideEdited
+    StoredDeed.NEW_SUBTASK -> AsideDeed.NewSubtask
+    StoredDeed.SUBTASK_EDITED -> AsideDeed.SubtaskEdited
+    StoredDeed.NEW_LINK -> AsideDeed.NewLink
+    StoredDeed.LINK_EDITED -> AsideDeed.LinkEdited
+    StoredDeed.NOTE_EDITED -> AsideDeed.NoteEdited
+}
 
 private fun shownListing(held: ListedRoadmap) =
     Listing(held.id, held.title?.ifBlank { null }, held.counts?.let(::shownCounts), held.isOnItsWay)

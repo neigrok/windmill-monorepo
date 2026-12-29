@@ -11,6 +11,7 @@ pub mod probe;
 pub mod roadmap;
 pub mod roadmap_details;
 mod roadmap_openable;
+mod roadmap_set_aside;
 mod roadmap_step;
 pub mod shell;
 pub mod sync;
