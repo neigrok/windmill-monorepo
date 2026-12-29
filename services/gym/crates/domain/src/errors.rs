@@ -417,6 +417,10 @@ pub enum Refusal {
         count: usize,
     },
     ProposalChangesNothing(RoutineId),
+    ProposalRemovesDiffer {
+        unnamed: Vec<MovementId>,
+        kept: Vec<MovementId>,
+    },
     SetRefused {
         set: SetId,
         because: Box<Refusal>,
@@ -466,6 +470,7 @@ impl Refusal {
             | Refusal::CorrectionEmpty(_)
             | Refusal::NotesFull { .. }
             | Refusal::ProposalChangesNothing(_)
+            | Refusal::ProposalRemovesDiffer { .. }
             | Refusal::ProposalSourceForeign
             | Refusal::ProposalUnguarded(_)
             | Refusal::ProposalLines { .. }
@@ -802,6 +807,26 @@ impl fmt::Display for Refusal {
                 "routine {} reads as the proposal would leave it",
                 routine.as_str()
             ),
+            Refusal::ProposalRemovesDiffer { unnamed, kept } => {
+                let listed = |movements: &[MovementId]| {
+                    let names: Vec<&str> = movements.iter().map(MovementId::as_str).collect();
+                    names.join(", ")
+                };
+                let left_out = (!unnamed.is_empty()).then(|| {
+                    format!(
+                        "leaves out {}, which it does not name as removed",
+                        listed(unnamed)
+                    )
+                });
+                let named = (!kept.is_empty()).then(|| {
+                    format!(
+                        "names as removed {}, which it does not take out",
+                        listed(kept)
+                    )
+                });
+                let differences: Vec<String> = left_out.into_iter().chain(named).collect();
+                write!(formatter, "the proposal {}", differences.join(", and "))
+            }
             Refusal::SetRefused { set, because } => {
                 write!(formatter, "set {}: {because}", set.as_str())
             }

@@ -1014,7 +1014,7 @@ public struct Plan: Sendable {
                                            from base: E? = nil, guarded: Bool = false)
   public mutating func revive<E: Writable>(_ value: Valid<E>, fields: [String],
                                            from base: E? = nil, guarded: Bool = false)
-  public mutating func remove<E: Removable>(_ id: ID<E>)
+  public mutating func remove<E: Removable>(_ id: ID<E>, held: Bool = E.heldRemoval)
   public mutating func move<E: Ordered>(_ id: ID<E>, below anchor: ID<E>?)
   public mutating func guardRead<E: Entity>(_ id: ID<E>, fields: [String])
   public mutating func device(_ key: String, _ value: JSON?, reversible: Bool = false)
@@ -1036,7 +1036,9 @@ public struct Plan: Sendable {
 - `guarded` guards every lattice field the update or revival names; `guardRead` guards registers the decision
   read without writing, as a device-minted Coach proposal guards its routine's `name` and `entries`
   (engine A.2). Text fields are never guarded (engine §7.1 step 6).
-- A plan is **held** iff it removes a type whose `heldRemoval` is true. Holds cover removals only; a
+- A removal is held as its type's `heldRemoval` says, unless its caller removes at once with `held: false`: that one
+  has no Undo window and may stand beside other writes, as a Coach executor's stands beside the call's record (§9.3).
+- A plan is **held** iff one of its removals is. Holds cover removals only; a
   held plan MAY also write device rows, which the engine writes at commit and never holds (engine §7.1
   step 10).
 - An action builds a plan from the value it loaded and names only the fields its caller set, never
@@ -1096,7 +1098,7 @@ Translation throws `PlanError`, a programming fault that fails the run and any t
 when:
 1. an operation's type lives in a scope other than the action's;
 2. two writing operations name one record; read guards may name that same record;
-3. a held plan contains any operation other than removals of held types and device writes, or runs a
+3. a held plan contains any operation other than held removals and device writes, or runs a
    command;
 4. `create` names an `Ordered` type (use `insert`), or `create(_:fields:)` a minted or derived type;
 5. a prediction's type is not in the command's registry `predicts`, or does not live in the scope the
@@ -1261,7 +1263,8 @@ public. A composer reads `decision`, whose `refuse` holds every refusal, a throw
 ability's writes (gym Coach §4.3 step 2): on `write` it adds the unguarded message update to the inner
 plan, on `refuse` it writes that update alone. A plan the engine refuses at commit records nothing, so
 an executor that can hear of such a refusal in decide does: `cap` by the growth rule (§7.3), as
-`save_note` does at the 10-note cap. It saves a note of its own with `SaveDraft(creating:)` and
+`save_note` does at the 10-note cap. An executor that deletes removes at once (§8.1): a held removal stands beside no
+other write, and the call's record is one. It saves a note of its own with `SaveDraft(creating:)` and
 returns a result of its own, never `Saved` (§10.1). Acts that must read each other's writes compose
 into one act through `runComposed` (§9.7).
 

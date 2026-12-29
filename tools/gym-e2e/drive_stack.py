@@ -38,7 +38,7 @@ def propose_change(agent):
     agent.call("gym_create_routine", {"id": routine, "name": "Push A", "position": 0, "entries": [
         {"exerciseId": "bench-press", "sets": [{"reps": 5, "weightKg": 60}] * 3}, row]})
     agent.call("gym_propose_routine_change", {"id": proposal, "routineId": routine, "entries": [
-        {"exerciseId": "bench-press", "sets": [{"reps": 5, "weightKg": proposed_load}] * 3}, row]})
+        {"exerciseId": "bench-press", "sets": [{"reps": 5, "weightKg": proposed_load}] * 3}, row], "removes": []})
     return {"routineId": routine, "proposalId": proposal, "proposedWeightKg": proposed_load}
 
 

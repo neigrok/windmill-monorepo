@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use actions::create_movement::CreateMovementAction;
 use actions::create_routine::CreateRoutineAction;
 use actions::import_workout::ImportWorkoutAction;
@@ -100,7 +102,8 @@ async fn an_agent_adds_a_day_and_proposes_what_it_may_not_change() {
             );
             let id = RoutineProposalId::new("proposal-1").unwrap();
             let routine = RoutineId::new(routine).unwrap();
-            let ask = RoutineAsk::revise(name, vec![fives("bench-press", kg)]).unwrap();
+            let removes = BTreeSet::from([movement("john-sled")]);
+            let ask = RoutineAsk::revise(name, vec![fives("bench-press", kg)], removes).unwrap();
             let propose = ProposeRoutine::new(id, routine, ask, Some(summary), source);
             ProposeRoutineAction::new(propose.unwrap())
         };

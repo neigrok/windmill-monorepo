@@ -345,7 +345,7 @@ nonisolated struct CoachFixtureConversation {
       question = "Is Push A still doing anything?"
       text = "## Your next block\n\nKeep the weekly work steady. **Three triples at 90** gives you a top set to push."
       calls = [session, ("propose_routine_change", ["id": "coach-fixture-proposal", "routineId": "coach-fixture-routine", "name": "Push A2",
-        "entries": CoachBoard.json([CoachBoard.entry("back-squat", 1, 3, 90), RoutineEntry(exerciseId: ID("bench-press"))]),
+        "entries": CoachBoard.json([CoachBoard.entry("back-squat", 1, 3, 90), RoutineEntry(exerciseId: ID("bench-press"))]), "removes": [String](),
         "summary": "Three triples at 90 keeps the weekly tonnage and gives you a top set to push."])]
     }
     if !arguments.contains("-coach-thinking") { calls = Self.reads(workout: workout?.session) + calls }
@@ -396,12 +396,13 @@ nonisolated struct CoachBoard {
     func calls(_ board: CoachBoard, workout open: (session: String, proposal: String)? = nil) -> [(String, [String: Any])] {
       var calls: [(String, [String: Any])] = []
       if let workout, let open {
-        calls.append(("propose_workout_change", ["id": open.proposal, "sessionId": open.session, "entries": CoachBoard.json(workout), "summary": ""]))
+        calls.append(("propose_workout_change", ["id": open.proposal, "sessionId": open.session, "entries": CoachBoard.json(workout), "removes": CoachBoard.removes(from: board.routines[0].entries, to: workout), "summary": ""]))
       }
       for id in proposals {
         guard let proposed = board.proposals.first(where: { $0.id == id }) else { continue }
         if proposed.removing { calls.append(("propose_routine_removal", ["id": proposed.id, "routineId": proposed.routine, "summary": "You have not done it in 8 weeks."])) }
-        else { calls.append(("propose_routine_change", ["id": proposed.id, "routineId": proposed.routine, "name": proposed.name, "entries": CoachBoard.json(proposed.entries), "summary": ""])) }
+        else { calls.append(("propose_routine_change", ["id": proposed.id, "routineId": proposed.routine, "name": proposed.name, "entries": CoachBoard.json(proposed.entries),
+                                                    "removes": CoachBoard.removes(from: board.routines.first { $0.id == proposed.routine }?.entries ?? [], to: proposed.entries), "summary": ""])) }
       }
       for (index, routine) in creates.enumerated() {
         calls.append(("create_routine", ["id": routine.id, "name": routine.name, "position": index, "entries": CoachBoard.json(routine.entries)]))
@@ -445,6 +446,11 @@ nonisolated struct CoachBoard {
       if let rest = entry.restSeconds { line["restSeconds"] = rest }
       return line
     }
+  }
+  // The movements a proposed document takes out of the one it is read against, as its call names them.
+  static func removes(from held: [RoutineEntry], to proposed: [RoutineEntry]) -> [String] {
+    let kept = Set(proposed.map(\.exerciseId))
+    return held.map(\.exerciseId).filter { !kept.contains($0) }.map(\.description)
   }
   static func one(_ question: String, _ answer: String, routine: (String, [RoutineEntry]), proposed: (String, [RoutineEntry]), removing: Bool = false) -> CoachBoard {
     CoachBoard(routines: [(id: "board-routine", name: routine.0, entries: routine.1)],

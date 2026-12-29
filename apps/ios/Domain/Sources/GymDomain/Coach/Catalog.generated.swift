@@ -981,7 +981,7 @@ extension Catalog {
       ]),
     Ability(
       name: "list_notes",
-      description: "The lifter's standing instructions to you: how to talk to them, goals, limits, the programme they run. Read them before you advise on, plan or change their training, and follow them; the top note wins where two disagree. There are at most ten, each a title of up to 60 characters and a body of up to 500 bytes. A set's `note` is about that set and is not one of these.",
+      description: "The lifter's standing instructions to you: how to talk to them, goals, limits, the programme they run. Read them before you advise on, plan or change their training, and follow them; the top note wins where two disagree. There are at most ten, each a title of up to 60 characters and a body of up to 500 bytes. A set's `note` is about that set and is not one of these. `id` is what edit_note and delete_note take.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read your notes",
       input: ["additionalProperties": false, "properties": [:], "required": [], "type": "object"],
@@ -991,8 +991,13 @@ extension Catalog {
           "notes": [
             "items": [
               "additionalProperties": false,
-              "properties": ["body": ["type": "string"], "position": ["type": "integer"], "title": ["type": "string"]],
-              "required": ["position", "title", "body"],
+              "properties": [
+                "body": ["type": "string"],
+                "id": ["type": "string"],
+                "position": ["type": "integer"],
+                "title": ["type": "string"],
+              ],
+              "required": ["id", "position", "title", "body"],
               "type": "object",
             ],
             "type": "array",
@@ -1182,7 +1187,7 @@ extension Catalog {
       ]),
     Ability(
       name: "save_note",
-      description: "Save one useful new thing the lifter told you, for later coaching. Read list_notes first and do not repeat it. It goes to the bottom and changes no other note; there can be at most ten. An exact copy answers with the note that is there. A resend answers with the note as it now stands and never brings back one the lifter deleted: report only what the receipt says.",
+      description: "Save one useful new thing the lifter told you, for later coaching. Read list_notes first and do not repeat it: a note there that is out of date is changed with edit_note. It goes to the bottom and changes no other note; there can be at most ten. An exact copy answers with the note that is there. A resend answers with the note as it now stands and never brings back one the lifter deleted: report only what the receipt says.",
       kind: .add, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "saved a note",
       input: [
@@ -1215,6 +1220,35 @@ extension Catalog {
           "saved": ["const": true, "type": "boolean"],
         ],
         "required": ["saved", "note"],
+        "type": "object",
+      ]),
+    Ability(
+      name: "edit_note",
+      description: "Change what one of the lifter's notes says, when something it holds is no longer so or when they ask. Read list_notes first. `title` and `body` each replace the whole text: send all of it, what is still true included, and OMIT the one you leave alone. The note keeps its place. It lands at once: tell the lifter what it says now.",
+      kind: .change, agent: .runs, seats: .any, declared: true, strict: false,
+      phrase: "edited a note",
+      input: [
+        "additionalProperties": false,
+        "properties": [
+          "body": [
+            "description": "The whole new body, in the lifter's own words, at most 500 UTF-8 bytes.",
+            "type": "string",
+          ],
+          "id": ["description": "From list_notes.", "type": "string"],
+          "title": ["description": "The whole new title, at most 60 characters.", "type": "string"],
+        ],
+        "required": ["id"],
+        "type": "object",
+      ],
+      result: [
+        "additionalProperties": false,
+        "properties": [
+          "body": ["type": "string"],
+          "id": ["type": "string"],
+          "position": ["type": "integer"],
+          "title": ["type": "string"],
+        ],
+        "required": ["id", "position", "title", "body"],
         "type": "object",
       ]),
     Ability(
@@ -1258,7 +1292,7 @@ extension Catalog {
       ]),
     Ability(
       name: "propose_routine_change",
-      description: "Propose a change to a day of the program that already stands. THIS CHANGES NOTHING: the lifter sees the difference, and the routine stays as it is until they tap Apply. Nothing on this connection can do that for them. Tell them so, and that a proposal is waiting. Read the routine with list_routines, change what you mean to, and send the WHOLE document, each line without its `position`: a line you leave out is a line you propose to REMOVE. To move one set of a ramp, send the ramp with that one item changed. It replaces your own proposal waiting on that routine. It cannot reach a logged set, a finished workout's plan or the day's place in the week.",
+      description: "Propose a change to a day of the program that already stands. THIS CHANGES NOTHING: the lifter sees the difference, and the routine stays as it is until they tap Apply. Nothing on this connection can do that for them. Tell them so, and that a proposal is waiting. Read the routine with list_routines, change what you mean to, and send the WHOLE day in `entries`: every line it holds now, the ones you leave alone too, each without its `position`. What you send becomes the day, so the changed line alone would drop all the others. Name in `removes` each movement you take out, and no other: a line you leave out and do not name there is refused. To move one set of a ramp, send the ramp with that one item changed. It replaces your own proposal waiting on that routine. It cannot reach a logged set, a finished workout's plan or the day's place in the week.",
       kind: .change, agent: .proposes, seats: .any, declared: true, strict: true,
       phrase: "wrote a proposal for one of your routines",
       input: [
@@ -1306,13 +1340,18 @@ extension Catalog {
             "description": "A new name for the routine, at most 240 bytes of UTF-8. Null keeps its name.",
             "type": ["string", "null"],
           ],
+          "removes": [
+            "description": "The exerciseId of each movement the day holds now and `entries` leaves out, one you swap for another included. Empty when you take none out.",
+            "items": ["type": "string"],
+            "type": "array",
+          ],
           "routineId": ["description": "From list_routines.", "type": "string"],
           "summary": [
             "description": "What changes and why, for the lifter's card: one sentence, at most 400 bytes of UTF-8. Null for none.",
             "type": ["string", "null"],
           ],
         ],
-        "required": ["id", "routineId", "entries", "name", "summary"],
+        "required": ["id", "routineId", "entries", "removes", "name", "summary"],
         "type": "object",
       ],
       result: [
@@ -1532,7 +1571,7 @@ extension Catalog {
       ]),
     Ability(
       name: "propose_workout_change",
-      description: "Propose a change to the workout the lifter is doing RIGHT NOW. THIS CHANGES NOTHING: they see the difference, and the workout keeps its plan until they tap Apply. Nothing on this connection can do that for them. Tell them so, and that a change is waiting. Read the plan with get_session, change what you mean to, and send the WHOLE plan: an entry you leave out is a movement you propose to take OUT. A movement with a logged set keeps its plan: send its entries exactly as get_session shows them, or the proposal is refused. You may change movements with nothing logged and add others. It replaces your own proposal waiting on this workout. For next time, use propose_routine_change.",
+      description: "Propose a change to the workout the lifter is doing RIGHT NOW. THIS CHANGES NOTHING: they see the difference, and the workout keeps its plan until they tap Apply. Nothing on this connection can do that for them. Tell them so, and that a change is waiting. Read the plan with get_session, change what you mean to, and send the WHOLE plan in `entries`: every entry it holds now, the ones you leave alone too. Name in `removes` each movement you take out, and no other: an entry you leave out and do not name there is refused. A movement with a logged set keeps its plan: send its entries exactly as get_session shows them, or the proposal is refused. You may change movements with nothing logged and add others. It replaces your own proposal waiting on this workout. For next time, use propose_routine_change.",
       kind: .change, agent: .proposes, seats: .any, declared: true, strict: true,
       phrase: "wrote a change to this workout",
       input: [
@@ -1576,13 +1615,18 @@ extension Catalog {
             "description": "Yours to mint, `prop_` and hex. A resend keeps it; another document needs a new one.",
             "type": "string",
           ],
+          "removes": [
+            "description": "The exerciseId of each movement the plan holds now and `entries` leaves out, one you swap for another included. Empty when you take none out.",
+            "items": ["type": "string"],
+            "type": "array",
+          ],
           "sessionId": ["description": "The open workout's id.", "type": "string"],
           "summary": [
             "description": "What changes and why, for the lifter's card: one sentence, at most 400 bytes of UTF-8. Null for none.",
             "type": ["string", "null"],
           ],
         ],
-        "required": ["id", "sessionId", "entries", "summary"],
+        "required": ["id", "sessionId", "entries", "removes", "summary"],
         "type": "object",
       ],
       result: [
@@ -1680,6 +1724,23 @@ extension Catalog {
         "additionalProperties": false,
         "properties": ["revoked": ["const": true, "type": "boolean"], "sessionId": ["type": "string"]],
         "required": ["revoked", "sessionId"],
+        "type": "object",
+      ]),
+    Ability(
+      name: "delete_note",
+      description: "Delete one of the lifter's notes, only when they ask for it or agree to it. Read list_notes first. It is gone at once and for good: tell the lifter which one went.",
+      kind: .remove, agent: .runs, seats: .any, declared: true, strict: false,
+      phrase: "deleted a note",
+      input: [
+        "additionalProperties": false,
+        "properties": ["id": ["description": "From list_notes.", "type": "string"]],
+        "required": ["id"],
+        "type": "object",
+      ],
+      result: [
+        "additionalProperties": false,
+        "properties": ["deleted": ["const": true, "type": "boolean"], "noteId": ["type": "string"]],
+        "required": ["deleted", "noteId"],
         "type": "object",
       ]),
     Ability(
@@ -2213,32 +2274,6 @@ extension Catalog {
         "type": "object",
       ]),
     Ability(
-      name: "edit_note",
-      description: "Change a note's title or body.",
-      kind: .change, agent: .withheld, seats: .any, declared: false, strict: false,
-      phrase: "edited a note",
-      input: [
-        "additionalProperties": false,
-        "properties": [
-          "body": ["type": "string"],
-          "id": ["description": "The note's id.", "type": "string"],
-          "title": ["type": "string"],
-        ],
-        "required": ["id"],
-        "type": "object",
-      ],
-      result: [
-        "additionalProperties": false,
-        "properties": [
-          "body": ["type": "string"],
-          "id": ["type": "string"],
-          "position": ["type": "integer"],
-          "title": ["type": "string"],
-        ],
-        "required": ["id", "position", "title", "body"],
-        "type": "object",
-      ]),
-    Ability(
       name: "reorder_notes",
       description: "Move one note to sit below another, or to the top.",
       kind: .change, agent: .withheld, seats: .any, declared: false, strict: false,
@@ -2334,23 +2369,6 @@ extension Catalog {
         "type": "object",
       ]),
     Ability(
-      name: "delete_note",
-      description: "Delete one note.",
-      kind: .remove, agent: .withheld, seats: .any, declared: false, strict: false,
-      phrase: "deleted a note",
-      input: [
-        "additionalProperties": false,
-        "properties": ["id": ["description": "The note's id.", "type": "string"]],
-        "required": ["id"],
-        "type": "object",
-      ],
-      result: [
-        "additionalProperties": false,
-        "properties": ["deleted": ["const": true, "type": "boolean"], "noteId": ["type": "string"]],
-        "required": ["deleted", "noteId"],
-        "type": "object",
-      ]),
-    Ability(
       name: "delete_bodyweight",
       description: "Delete one day's weigh-in.",
       kind: .remove, agent: .withheld, seats: .any, declared: false, strict: false,
@@ -2387,12 +2405,14 @@ public enum GymAbilityName: String, CaseIterable, Sendable {
   case createRoutine = "create_routine"
   case createExercise = "create_exercise"
   case saveNote = "save_note"
+  case editNote = "edit_note"
   case shareSession = "share_session"
   case shareLog = "share_log"
   case proposeRoutineChange = "propose_routine_change"
   case proposeRoutineRemoval = "propose_routine_removal"
   case proposeWorkoutChange = "propose_workout_change"
   case revokeShare = "revoke_share"
+  case deleteNote = "delete_note"
   case startSession = "start_session"
   case logSet = "log_set"
   case logSets = "log_sets"
@@ -2402,11 +2422,9 @@ public enum GymAbilityName: String, CaseIterable, Sendable {
   case fixSet = "fix_set"
   case correctSession = "correct_session"
   case updateExercise = "update_exercise"
-  case editNote = "edit_note"
   case reorderNotes = "reorder_notes"
   case setPreferences = "set_preferences"
   case deleteSet = "delete_set"
   case discardSession = "discard_session"
-  case deleteNote = "delete_note"
   case deleteBodyweight = "delete_bodyweight"
 }

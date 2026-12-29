@@ -9,7 +9,7 @@ use domain::errors::{RecordRef, Refusal};
 use domain::ids::MovementId;
 use domain::intent::Named;
 use domain::plan::PlanEntry;
-use domain::proposal::{LineChange, RoutineProposal};
+use domain::proposal::RoutineProposal;
 
 // A proposal, and how many sets were ever logged of each movement it would take out of the routine.
 #[derive(Clone, Debug, PartialEq)]
@@ -83,11 +83,8 @@ impl WriteAction for ProposeRoutineAction {
             }
         };
 
-        let lines = proposal.proposal().changes().lines().iter();
-        let removed: Vec<MovementId> = lines
-            .filter(|line| line.change() == LineChange::Removed)
-            .map(|line| line.movement().clone())
-            .collect();
+        let removed: Vec<MovementId> =
+            proposal.proposal().changes().removed().into_iter().collect();
         let logged_counts = account.count_logged(&removed).await?;
         Ok(Decided::new(
             ProposedRoutine::new(proposal, logged_counts),

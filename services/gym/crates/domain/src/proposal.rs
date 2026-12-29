@@ -264,6 +264,15 @@ impl Diff {
             .collect()
     }
 
+    // The movements the document takes out, each once however many of its lines go.
+    pub fn removed(&self) -> BTreeSet<MovementId> {
+        self.0
+            .iter()
+            .filter(|line| line.change == LineChange::Removed)
+            .map(|line| line.movement.clone())
+            .collect()
+    }
+
     // What a card, a sheet and a receipt count: every line not kept, and every kept line that moved.
     pub fn change_count(&self, base: &[PlanEntry]) -> u32 {
         let changed = self.0.iter().filter(|line| line.change != LineChange::Kept).count();

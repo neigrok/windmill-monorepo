@@ -84,7 +84,8 @@ impl Refusal {
         }
     }
 
-    // A load past its bound or under its movement's floor has a code of its own, as every client's Coach answers it.
+    // A load past its bound or under its movement's floor, and a proposal that takes out other movements than its call
+    // named, have codes of their own, as every client's Coach answers them.
     pub fn outcome(&self) -> &'static str {
         match self {
             Refusal::Argument(refusal) => refusal.outcome(),
@@ -99,10 +100,14 @@ impl Refusal {
             | Refusal::CursorIdAlone
             | Refusal::Cursor(_) => ArgumentRefusal::OUTCOME,
             Refusal::Read(refusal) | Refusal::Write(refusal) => {
-                match matches!(refusal.cause(), DomainRefusal::LoadFloor(_)) {
-                    true => "load-floor",
-                    false => "refused",
+                let cause = refusal.cause();
+                if matches!(cause, DomainRefusal::LoadFloor(_)) {
+                    return "load-floor";
                 }
+                if matches!(cause, DomainRefusal::ProposalRemovesDiffer { .. }) {
+                    return "removes-differ";
+                }
+                "refused"
             }
             Refusal::Stopped { .. } => "refused",
             Refusal::AnswerTooLong { .. } => "answer-too-long",
@@ -153,9 +158,10 @@ impl Refusal {
                         Some("Call gym_list_exercises for the ids there are.")
                     }
                     RecordRef::Workout(_) => Some("Call gym_list_sessions for the ids there are."),
-                    RecordRef::Note(_) => {
-                        Some("The person deleted it on purpose: do not save it again.")
+                    RecordRef::Note(_) if tool == Tool::SaveNote => {
+                        Some("It was deleted on purpose: do not save it again.")
                     }
+                    RecordRef::Note(_) => Some("Call gym_list_notes for the ids there are."),
                     RecordRef::Set(_) => {
                         Some("It was taken out of the log on purpose: do not log it again.")
                     }
@@ -183,12 +189,17 @@ impl Refusal {
             | DomainRefusal::EditRepeatDiffers(_) => Some(
                 "An id repeats the call it was first sent with, unchanged: anything else takes a new one.",
             ),
-            DomainRefusal::NotesFull { .. } => {
-                Some("The person makes room in the app: no tool here deletes a note.")
-            }
+            DomainRefusal::NotesFull { .. } => Some(
+                "Change a note there is with gym_edit_note, or ask the person which one goes and take it away with \
+                 gym_delete_note.",
+            ),
             DomainRefusal::ProposalChangesNothing(_) => {
                 Some("Read it with gym_list_routines, and send it back with what is to change.")
             }
+            DomainRefusal::ProposalRemovesDiffer { .. } => Some(
+                "Send every line the day holds now in `entries`, the unchanged ones too, and name in `removes` each \
+                 movement to take out and no other: gym_list_routines has the lines.",
+            ),
             DomainRefusal::SetRefused { because, .. } => Refusal::step_past(because, tool),
             DomainRefusal::ServerField(_)
             | DomainRefusal::MissingRegister { .. }

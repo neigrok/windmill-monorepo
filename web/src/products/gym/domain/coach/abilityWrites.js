@@ -10,8 +10,8 @@ import { Valid } from '../../../../platform/domain-kit/validation.js';
 import { Path, Violation } from '../../../../platform/domain-kit/values.js';
 import { Catalogue, CreateExercise, Exercise } from '../catalogue.js';
 import { GymRefusals, ProposalRules, WorkoutProposalRules } from '../gymRules.js';
-import { Note, SaveNoteCall } from '../notes.js';
-import { Proposal, RoutineCreation } from '../proposals.js';
+import { Note, NoteValue, SaveNoteCall } from '../notes.js';
+import { Proposal, RoutineChange, RoutineCreation } from '../proposals.js';
 import { Routine, SetTarget } from '../routines.js';
 import { exerciseDocument } from '../trainingHistory.js';
 import { TrainingLog } from '../trainingReads.js';
@@ -22,7 +22,6 @@ import { AbilityAnswer, CoachDocuments } from './abilityReads.js';
 /** @typedef {import('../../../../platform/domain-kit/actions.js').IDSource} IDSource */
 /** @typedef {import('../catalogue.js').ExerciseValue} ExerciseValue */
 /** @typedef {import('../routines.js').RoutineValue} RoutineValue */
-/** @typedef {import('../notes.js').NoteValue} NoteValue */
 /** @typedef {ReturnType<typeof import('../proposals.js').ProposeRoutine>} ProposeRoutineAction */
 /** @typedef {ReturnType<typeof import('../workoutProposals.js').ProposeWorkout>} ProposeWorkoutAction */
 
@@ -121,15 +120,78 @@ export class SaveNoteAbility {
   }
 }
 
+// `edit_note`: new words for a note the lifter sees, in the place it has. An edit that leaves it as it reads writes nothing.
+export class EditNoteAbility {
+  scope = Note.scope;
+  refusals = GymRefusals;
+
+  // Null leaves the text as it is.
+  /** @param {{ id: Id<NoteValue>, title: string | null, body: string | null }} edit */
+  constructor({ id, title, body }) {
+    this.id = id;
+    this.title = title;
+    this.body = body;
+  }
+
+  /** @param {Reader} read */
+  load(read) {
+    const notes = read.repository(Note);
+    return { note: notes.find(this.id, 'drawn'), stored: notes.all('stored'), moment: read.moment };
+  }
+
+  /** @param {ReturnType<EditNoteAbility['load']>} loaded @param {IDSource} ids */
+  decide(loaded, ids) {
+    const { note } = loaded;
+    const position = loaded.stored.findIndex((each) => each.id.equals(this.id));
+    if (note === null || position < 0) return Decision.refuse(predicted('unknown-record', this.id));
+    const valid = new Valid(new NoteValue(note.id, this.title ?? note.title, this.body ?? note.body, note.updatedAt), loaded.moment);
+    const answer = new AbilityAnswer(CoachDocuments.note(valid.value, position));
+    const before = /** @type {Record<string, import('../../../../platform/domain-kit/values.js').Json>} */ (note.fields());
+    const fields = Object.entries(valid.value.fields()).filter(([name, value]) => !sameJson(before[name] ?? null, value)).map(([name]) => name);
+    if (fields.length === 0) return Decision.unchanged(answer);
+    const plan = new Plan();
+    plan.update(valid, { fields, guarded: true });
+    return Decision.write(plan, answer);
+  }
+}
+
+// `delete_note`: the note goes at once, in the gesture that records the call, so no Undo window holds it. One deleted
+// already is done with, and an id no note ever had is refused, so Coach never says it deleted a note that was not there.
+export class DeleteNoteAbility {
+  scope = Note.scope;
+  refusals = GymRefusals;
+
+  /** @param {Id<NoteValue>} id */
+  constructor(id) { this.id = id; }
+
+  /** @param {Reader} read */
+  load(read) {
+    const notes = read.repository(Note);
+    return { isKnown: notes.record(this.id.record, 'stored') !== undefined, isDrawn: notes.find(this.id, 'drawn') !== null };
+  }
+
+  /** @param {ReturnType<DeleteNoteAbility['load']>} loaded @param {IDSource} ids */
+  decide(loaded, ids) {
+    if (!loaded.isKnown) return Decision.refuse(predicted('unknown-record', this.id));
+    const answer = new AbilityAnswer({ deleted: true, noteId: this.id.json });
+    if (!loaded.isDrawn) return Decision.unchanged(answer);
+    const plan = new Plan();
+    plan.remove(this.id, { held: false });
+    return Decision.write(plan, answer);
+  }
+}
+
 // `propose_routine_change` and `propose_routine_removal`: a proposal is minted under the call's id and the lifter
 // decides; a proposal already standing under that id is its replay, whatever it holds.
 export class ProposeRoutineCall {
   scope = Proposal.scope;
   refusals = GymRefusals;
 
-  /** @param {ProposeRoutineAction} proposing @param {string} appBaseUrl */
-  constructor(proposing, appBaseUrl) {
+  // `removes` names the movements the call takes out; null for the removal of the whole routine, which takes out every one.
+  /** @param {ProposeRoutineAction} proposing @param {readonly Id<ExerciseValue>[] | null} removes @param {string} appBaseUrl */
+  constructor(proposing, removes, appBaseUrl) {
     this.proposing = proposing;
+    this.removes = removes;
     this.appBaseUrl = appBaseUrl;
   }
 
@@ -150,6 +212,7 @@ export class ProposeRoutineCall {
     const proposed = this.proposing.proposed(loaded.proposing);
     if (proposed.kind === 'refuse') return Decision.refuse(proposed.refusal);
     if (proposed.kind === 'unchanged') throw new Violation(ProposalRules.change.changes.path, new Path('entries'), { kind: 'custom', custom: 'noChange' });
+    if (this.removes !== null) RoutineChange.checkRemoves(this.removes, proposed.proposal.value.changes);
     return Decision.write(proposed.plan, new AbilityAnswer(receipt(proposed.proposal.value), undefined, [this.proposing.id.ref]));
   }
 }
@@ -160,8 +223,12 @@ export class ProposeWorkoutCall {
   scope = WorkoutProposal.scope;
   refusals = GymRefusals;
 
-  /** @param {ProposeWorkoutAction} proposing */
-  constructor(proposing) { this.proposing = proposing; }
+  // `removes` names the movements the call takes out.
+  /** @param {ProposeWorkoutAction} proposing @param {readonly Id<ExerciseValue>[]} removes */
+  constructor(proposing, removes) {
+    this.proposing = proposing;
+    this.removes = removes;
+  }
 
   /** @param {Reader} read */
   load(read) { return { stored: read.repository(WorkoutProposal).find(this.proposing.id, 'stored'), workout: this.proposing.load(read) }; }
@@ -175,6 +242,7 @@ export class ProposeWorkoutCall {
     const proposed = this.proposing.proposed(loaded.workout);
     if (proposed.kind === 'refuse') return Decision.refuse(proposed.refusal);
     if (proposed.kind === 'unchanged') throw new Violation(WorkoutProposalRules.change.changes.path, new Path('entries'), { kind: 'custom', custom: 'noChange' });
+    RoutineChange.checkRemoves(this.removes, proposed.proposal.value.changes);
     return Decision.write(proposed.plan, new AbilityAnswer(receipt(proposed.proposal.value), undefined, [this.proposing.id.ref]));
   }
 }

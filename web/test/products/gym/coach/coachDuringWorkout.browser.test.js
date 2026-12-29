@@ -161,7 +161,7 @@ async function account(t) {
 // The phone's Coach asked about its open workout, answering with its change to it over a played AI service; the thread it
 // opened, once the log holds it.
 async function phoneAsks(phone) {
-  const rounds = [{ calls: [{ name: 'propose_workout_change', input: { id: 'coach-names-it', sessionId: 'phoneWorkout0001', entries: lighter, summary: '' } }] },
+  const rounds = [{ calls: [{ name: 'propose_workout_change', input: { id: 'coach-names-it', sessionId: 'phoneWorkout0001', entries: lighter, removes: [], summary: '' } }] },
     { text: answer }];
   const ended = (stop, parts) => ({ id: 9, event: 'ended', data: { stop, message: { role: 'assistant', parts, carry: 'c' }, charged: '0', allowance: null } });
   const ai = { connected: () => true, clearPass() {}, result: async () => { throw new Error('no result to play'); },
@@ -250,8 +250,8 @@ const told = (page, name, count) => page.waitForFunction(({ wanted, count }) => 
 // Coach answers the next question with a change to the open workout, `plan`, with `routine` the routine's change too (face
 // pulls added, or the entries it names), then its words.
 const proposes = (page, { plan = lighter, routine = false } = {}) => page.evaluate(({ plan, nextTime, words }) => {
-  const workout = { name: 'propose_workout_change', input: { id: 'coach-names-it', sessionId: window.openWorkout(), entries: plan, summary: '' } };
-  const upper = { name: 'propose_routine_change', input: { id: 'coach-names-it', routineId: 'routineUpperA', name: 'Upper A', entries: nextTime, summary: '' } };
+  const workout = { name: 'propose_workout_change', input: { id: 'coach-names-it', sessionId: window.openWorkout(), entries: plan, removes: [], summary: '' } };
+  const upper = { name: 'propose_routine_change', input: { id: 'coach-names-it', routineId: 'routineUpperA', name: 'Upper A', entries: nextTime, removes: [], summary: '' } };
   window.aiRounds = [{ calls: nextTime ? [workout, upper] : [workout] }, { text: words }];
 }, { plan, nextTime: routine === true ? [...entries, lighter[3]] : routine || null, words: answer });
 const ask = async (scope, words = question) => {

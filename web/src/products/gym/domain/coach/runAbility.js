@@ -17,12 +17,12 @@ import { registry } from '../../registry.js';
 import { Exercise, ExerciseValue, defaultStepKg } from '../catalogue.js';
 import { GymRefusals, RoutineRules } from '../gymRules.js';
 import { Note, NoteRules, NoteValue } from '../notes.js';
-import { ProposeRoutine, Proposal } from '../proposals.js';
+import { ProposeRoutine, Proposal, RoutineChange } from '../proposals.js';
 import { Routine, RoutineEntry, RoutineValue } from '../routines.js';
 import { Session, SessionRules } from '../training.js';
 import { ProposeWorkout, WorkoutProposal } from '../workoutProposals.js';
 import { BodyweightRead, CatalogueRead, LogRead, NotesRead, ProgramRead } from './abilityReads.js';
-import { CreateExerciseCall, CreateRoutineCall, ProposeRoutineCall, ProposeWorkoutCall, SaveNoteAbility } from './abilityWrites.js';
+import { CreateExerciseCall, CreateRoutineCall, DeleteNoteAbility, EditNoteAbility, ProposeRoutineCall, ProposeWorkoutCall, SaveNoteAbility } from './abilityWrites.js';
 import { AbilityCall, AbilityRefusals, CoachMessage, CoachRules } from './conversation.js';
 import { Mark, TurnRefusals, writersOwn } from './turn.js';
 
@@ -70,17 +70,19 @@ const ArgumentBounds = Object.freeze(/** @type {Record<string, JsonSchema>} */ (
   get_last_times: new JsonSchema({ properties: { exerciseIds: idListBounds } }),
   create_exercise: new JsonSchema({ properties: { name: { maxLength: 240 } } }),
   create_routine: new JsonSchema({ properties: { entries: lineBounds, name: { maxLength: 240 }, position: { minimum: RoutineRules.position.min, maximum: RoutineRules.position.max } } }),
-  propose_routine_change: new JsonSchema({ properties: { entries: lineBounds, name: { maxLength: 240 }, summary: { maxLength: 400 } } }),
+  propose_routine_change: new JsonSchema({ properties: { entries: lineBounds, removes: idListBounds, name: { maxLength: 240 }, summary: { maxLength: 400 } } }),
   propose_routine_removal: new JsonSchema({ properties: { summary: { maxLength: 400 } } }),
-  propose_workout_change: new JsonSchema({ properties: { entries: lineBounds, summary: { maxLength: 400 } } }),
+  propose_workout_change: new JsonSchema({ properties: { entries: lineBounds, removes: idListBounds, summary: { maxLength: 400 } } }),
 }));
 
 // Shares are server records: the host calls the Share door for them, and never sends one here (§4.3).
 export const SERVER_RUN = Object.freeze(['share_session', 'share_log', 'revoke_share']);
 
-// A target load rule's refusal in the server tool's word; any other rule's is `refused`.
+// The rules whose refusal has the server tool's own word: a target load's, and a proposal that takes out other movements
+// than its call named. Any other rule's is `refused`.
 /** @type {ReadonlyMap<string, string>} */
-const LoadRuleRefusals = new Map([[RoutineRules.loadFloor, AbilityRefusals.loadFloor], [RoutineRules.loadBound, AbilityRefusals.loadBound]]);
+const RuleRefusals = new Map([[RoutineRules.loadFloor, AbilityRefusals.loadFloor], [RoutineRules.loadBound, AbilityRefusals.loadBound],
+  [RoutineChange.removes, AbilityRefusals.removesDiffer]]);
 
 /** @param {Json} value @returns {number} */
 function depth(value) {
@@ -102,6 +104,19 @@ function idsIn(f, field, type) {
   const items = f.present(field);
   if (!Array.isArray(items) || items.some((item) => typeof item !== 'string')) throw new DecodeError(type.type, field, 'not a list of ids');
   return items.map((item) => new Id(/** @type {string} */ (item), type));
+}
+
+// The server's note bounds, its tool's `invalid-arguments`: a blank title, a title past 60 code points or a body past 500
+// UTF-8 bytes, measured after the trim. What the store refuses beyond them stays `refused`.
+/** @param {string | null} title @param {string | null} body */
+function checkNote(title, body) {
+  try {
+    if (title !== null) NoteRules.title.apply(title, new Path('title'));
+    if (body !== null) NoteRules.body.apply(body, new Path('body'));
+  } catch (error) {
+    if (error instanceof Violation) throw new DecodeError(Note.type, error.path.text, 'past the note\'s bounds');
+    throw error;
+  }
 }
 
 /** @param {AbilityRequest} request @param {string} appBaseUrl @returns {AbilityDecider} */
@@ -130,24 +145,24 @@ function deciderOf(request, appBaseUrl) {
         f.optionalDouble('stepKg') ?? defaultStepKg(equipment)));
     }
     case 'save_note': {
-      // The server's note bounds (backend Note.cpp, its tool's `invalid-arguments`): a blank title, a title past 60 code
-      // points or a body past 500 UTF-8 bytes, measured after the trim. What the store refuses beyond them stays `refused`.
       const note = new NoteValue(given(f, Note), f.string('title'), f.string('body'));
-      try {
-        NoteRules.title.apply(note.title, new Path('title'));
-        NoteRules.body.apply(note.body, new Path('body'));
-      } catch (error) {
-        if (error instanceof Violation) throw new DecodeError(Note.type, error.path.text, 'past the note\'s bounds');
-        throw error;
-      }
+      checkNote(note.title, note.body);
       return new SaveNoteAbility(note);
     }
+    case 'edit_note': {
+      const title = f.optionalString('title');
+      const body = f.optionalString('body');
+      if (title === null && body === null) throw new DecodeError(Note.type, 'title', 'an edit that names no text');
+      checkNote(title, body);
+      return new EditNoteAbility({ id: f.ref('id', Note), title, body });
+    }
+    case 'delete_note': return new DeleteNoteAbility(f.ref('id', Note));
     case 'propose_routine_change': return new ProposeRoutineCall(ProposeRoutine({ id: given(f, Proposal), routineId: f.ref('routineId', Routine),
-      name: f.optionalString('name'), entries: f.list('entries', RoutineEntry.decode), summary: f.string('summary', '') }), appBaseUrl);
+      name: f.optionalString('name'), entries: f.list('entries', RoutineEntry.decode), summary: f.string('summary', '') }), idsIn(f, 'removes', Exercise), appBaseUrl);
     case 'propose_routine_removal': return new ProposeRoutineCall(ProposeRoutine({ id: given(f, Proposal), routineId: f.ref('routineId', Routine),
-      name: null, entries: [], summary: f.string('summary', ''), removing: true }), appBaseUrl);
+      name: null, entries: [], summary: f.string('summary', ''), removing: true }), null, appBaseUrl);
     case 'propose_workout_change': return new ProposeWorkoutCall(ProposeWorkout({ id: given(f, WorkoutProposal), sessionId: f.ref('sessionId', Session),
-      entries: f.list('entries', RoutineEntry.decode), summary: f.string('summary', '') }));
+      entries: f.list('entries', RoutineEntry.decode), summary: f.string('summary', '') }), idsIn(f, 'removes', Exercise));
     default: throw new DecodeError(request.name, 'name', 'no replica ability');
   }
 }
@@ -230,7 +245,7 @@ export class RunAbility {
     const decided = decision(gate.run, loaded.deciding, ids);
     if (decided.kind === 'refuse') {
       const refusal = decided.refusal;
-      const code = refusal.kind === 'invalid' ? LoadRuleRefusals.get(refusal.violation.rule) ?? AbilityRefusals.refused : AbilityRefusals.refused;
+      const code = refusal.kind === 'invalid' ? RuleRefusals.get(refusal.violation.rule) ?? AbilityRefusals.refused : AbilityRefusals.refused;
       return this.refusing(gate.request, code, gate.request.input, coach, loaded.moment);
     }
     return this.answering(gate.request, decided.result, decided.kind === 'write' ? decided.plan : new Plan(), coach, loaded.moment);
