@@ -133,9 +133,8 @@ class OkHttpNetwork internal constructor(private val origin: String, connections
         override val status = response.code
         override val contentType = response.header("Content-Type").orEmpty()
 
-        // A read that waits for the line hears of nothing but the end of its call.
+        // Whoever stops waiting closes the stream, and that ends the read.
         override suspend fun next(): ByteArray? = suspendCancellableCoroutine { waiting ->
-            waiting.invokeOnCancellation { call.cancel() }
             aside.execute { waiting.resume(piece()) }
         }
 

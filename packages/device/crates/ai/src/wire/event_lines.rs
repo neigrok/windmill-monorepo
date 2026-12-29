@@ -36,7 +36,7 @@ impl EventLines {
     // The most that one event may hold, with the line that has not ended. The longest answer the service keeps is 528 KB.
     pub const LONGEST_EVENT: usize = 2_000_000;
 
-    // The events that ended with these bytes, and last that there are no more where the stream broke its form.
+    // What ended with these bytes. Where the stream broke its form, nothing that comes after counts.
     pub fn push(&mut self, bytes: &[u8]) -> Vec<Result<NamedEvent, NoEvents>> {
         let mut events = Vec::new();
 
@@ -51,9 +51,6 @@ impl EventLines {
             if self.line.ends_with(b"\n") {
                 let line = mem::take(&mut self.line);
                 events.extend(self.take(&line).transpose());
-                if events.last().is_some_and(Result::is_err) {
-                    return events;
-                }
             }
         }
         events

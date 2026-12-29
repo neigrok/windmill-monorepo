@@ -243,7 +243,7 @@ class OkHttpNetworkTest {
         assertEquals(Unit, over.get(10, TimeUnit.SECONDS))
     }
 
-    // The service would answer for as long as it is let.
+    // The service would answer for as long as it is let, and the phone wait for longer than this test does.
     @Test
     fun `whoever lets a stream go closes its connection, by returning, by failing or by being stopped`() = runBlocking {
         val closed = LinkedBlockingQueue<Int>()
@@ -260,11 +260,11 @@ class OkHttpNetworkTest {
         }
 
         stream(words("{}")) { it.next() }
-        assertEquals(0, closed.poll(10, TimeUnit.SECONDS))
+        assertEquals(0, closed.poll(5, TimeUnit.SECONDS))
 
         val failed = runCatching { stream(words("{}")) { error("Not taken") } }
         assertEquals("Not taken", failed.exceptionOrNull()?.message)
-        assertEquals(1, closed.poll(10, TimeUnit.SECONDS))
+        assertEquals(1, closed.poll(5, TimeUnit.SECONDS))
 
         val isWaiting = CompletableDeferred<Unit>()
         val reading = launch(Dispatchers.Default) {
@@ -277,12 +277,12 @@ class OkHttpNetworkTest {
         isWaiting.await()
         delay(200)
         reading.cancel()
-        assertEquals(2, closed.poll(10, TimeUnit.SECONDS))
+        assertEquals(2, closed.poll(5, TimeUnit.SECONDS))
 
         val asking = launch(Dispatchers.Default) { network.stream(words("{}")) { it.next() } }
         delay(500)
         asking.cancel()
-        assertEquals(3, closed.poll(10, TimeUnit.SECONDS))
+        assertEquals(3, closed.poll(5, TimeUnit.SECONDS))
     }
 
     // To these OkHttp would send a request once more by itself.
