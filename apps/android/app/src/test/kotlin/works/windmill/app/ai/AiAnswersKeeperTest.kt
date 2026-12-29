@@ -201,6 +201,45 @@ class AiAnswersKeeperTest {
     }
 
     @Test
+    fun `an answer the account will not take stands on this phone and says so, until it is given again`() = runBlocking {
+        val server = Server()
+        val app = App(folder.root, server, this).apply { signsIn("John Doe") }
+        app.ai.turn(AiFeature.COACH, isOn = true)
+        app.settles()
+        assertEquals(emptyList<AiFeature>(), app.ai.refused)
+
+        server.status = 400
+        app.ai.turn(AiFeature.COACH, isOn = false)
+        app.settles()
+        assertEquals(nothingOn, app.ai.answers)
+        assertEquals(listOf(AiFeature.COACH), app.ai.refused)
+
+        server.status = 200
+        app.ai.turn(AiFeature.COACH, isOn = true)
+        app.settles()
+        assertEquals(emptyList<AiFeature>(), app.ai.refused)
+    }
+
+    @Test
+    fun `whoever signs in while their answers cannot be read is asked again, until their yes is here`() = runBlocking {
+        val server = Server()
+        val first = App(folder.newFolder("first"), server, this).apply { signsIn("John Doe") }
+        first.ai.turn(AiFeature.COACH, isOn = true)
+        first.settles()
+
+        server.status = 503
+        val second = App(folder.newFolder("second"), server, this).apply { signsIn("John Doe") }
+        assertEquals(coach, second.ai.ask(AiUse.SEND_TO_COACH))
+        assertEquals(nothingOn, second.ai.answers)
+
+        server.status = 200
+        second.ai.readAgain()
+        second.settles()
+        assertEquals(null, second.ai.ask(AiUse.SEND_TO_COACH))
+        assertEquals(coachOn, second.ai.answers)
+    }
+
+    @Test
     fun `nothing is asked for a person whose credential is gone`() = runBlocking {
         val server = Server()
         val app = App(folder.root, server, this).apply { signsIn("John Doe") }

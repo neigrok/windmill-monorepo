@@ -1,5 +1,6 @@
 package works.windmill.design.over
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,13 +32,15 @@ import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 
 // Rises from the foot over its page, as high as what it holds. A drag down, a tap beside it and the system's Back ask
-// `mayClose` first, and close it where nothing speaks against that.
+// `mayClose` first, and close it where nothing speaks against that. One that waits for its answer cannot be put away: it
+// has no handle, and Back leaves what lies under it by `onLeave`.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BottomSheet(
     isOpen: Boolean,
     onClose: () -> Unit,
     mayClose: () -> Boolean = { true },
+    onLeave: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val open by rememberUpdatedState(isOpen)
@@ -57,9 +60,12 @@ fun BottomSheet(
         shape = MaterialTheme.shapes.large.copy(bottomStart = Square, bottomEnd = Square),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        dragHandle = { Handle() },
-        content = content,
-    )
+        dragHandle = if (onLeave == null) ({ Handle() }) else null,
+        sheetGesturesEnabled = onLeave == null,
+    ) {
+        BackHandler(enabled = onLeave != null) { onLeave?.invoke() }
+        content()
+    }
 }
 
 private val Square = CornerSize(0.dp)

@@ -21,6 +21,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import works.windmill.core.AiAnswers
+import works.windmill.core.AiFeature
 import works.windmill.core.CountedWork
 import works.windmill.core.LaneName
 import works.windmill.core.StoreOnPhone
@@ -94,6 +96,10 @@ class PicturesTest {
             emailWayIn("bn", Phone(360, 724, language = "bn")) +
             emailWayIn("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
             emailWayIn("on-its-side", Phone(712, 320)) +
+            aiServices("day", Phone(412, 839), isWhole = true) +
+            aiServices("night", Phone(412, 839, night = true)) +
+            aiServices("bn", Phone(360, 724, language = "bn")) +
+            aiServices("text-200", Phone(360, 724, language = "de", textScale = 2f), isWhole = true) +
             signingOut("day", Phone(412, 839)) +
             signingOut("night", Phone(412, 839, night = true)) +
             signingOut("text-200", Phone(360, 724, language = "de", textScale = 2f)),
@@ -161,6 +167,36 @@ class PicturesTest {
             account("account-paused", email = null, Leaving.Not),
             shown("question", sameEverywhere = false) { SignOutQuestion(unsent = 0, {}, {}, {}) },
             shown("question-unsent", sameEverywhere = false) { SignOutQuestion(unsent = 3, {}, {}, {}) },
+        )
+    }
+
+    // The row in You, the switches, and the questions. By day also what stands there after an answer that could not be kept.
+    // Coach's question is the longest, so it stands for the others where the words are long.
+    private fun aiServices(folder: String, phone: Phone, isWhole: Boolean = false): List<Picture> {
+        fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
+            Picture("ai-services-$folder", name, phone, sameEverywhere = sameEverywhere) { Shell(content) }
+        val some = AiAnswers(isCoachOn = true, isTalkOn = true, isEchoesOn = false)
+        val none = AiAnswers(isCoachOn = false, isTalkOn = false, isEchoesOn = false)
+        val john = Owner.Person("John", "john@example.com", isBackedUp = true, onAccount = {})
+
+        // Its text fades out over the answers, and a letter that is half there is a step of colour off on another machine.
+        fun question(name: String, feature: AiFeature, isUnkept: Boolean = false) = shown(name, sameEverywhere = false) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) { AiQuestion(feature, isUnkept) {} }
+        }
+
+        val everywhere = listOf(
+            shown("you") { YouPage(Appearance.System, {}, {}, {}, john, aiServices = AiServicesDoor(some) {}) },
+            shown("page") { AiServicesPage(some, refused = emptyList(), isUnkept = false, { _, _ -> }, {}) },
+            question("ask-coach", AiFeature.COACH),
+        )
+        if (!isWhole) return everywhere
+
+        return everywhere + listOf(
+            shown("page-not-kept") { AiServicesPage(none, refused = emptyList(), isUnkept = true, { _, _ -> }, {}) },
+            shown("page-refused") { AiServicesPage(none, refused = listOf(AiFeature.COACH, AiFeature.ECHOES), isUnkept = false, { _, _ -> }, {}) },
+            question("ask-talk", AiFeature.TALK),
+            question("ask-echoes", AiFeature.ECHOES),
+            question("ask-not-kept", AiFeature.COACH, isUnkept = true),
         )
     }
 
@@ -303,6 +339,18 @@ class PicturesTest {
     fun `signing in looks as in its pictures on a phone's side`() = pictures.assertUnchanged("sign-in-on-its-side")
 
     @Test
+    fun `AI services look as in their pictures by day`() = pictures.assertUnchanged("ai-services-day")
+
+    @Test
+    fun `AI services look as in their pictures by night`() = pictures.assertUnchanged("ai-services-night")
+
+    @Test
+    fun `AI services look as in their pictures in Bengali`() = pictures.assertUnchanged("ai-services-bn")
+
+    @Test
+    fun `AI services look as in their pictures in German at the largest text`() = pictures.assertUnchanged("ai-services-text-200")
+
+    @Test
     fun `signing out looks as in its pictures by day`() = pictures.assertUnchanged("sign-out-day")
 
     @Test
@@ -312,6 +360,6 @@ class PicturesTest {
     fun `signing out looks as in its pictures in German at the largest text`() = pictures.assertUnchanged("sign-out-text-200")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 3000 KB`() =
-        pictures.assertComplete(heaviest = 3_000_000)
+    fun `there is a picture of each and of nothing else, and together they weigh less than 3600 KB`() =
+        pictures.assertComplete(heaviest = 3_600_000)
 }
