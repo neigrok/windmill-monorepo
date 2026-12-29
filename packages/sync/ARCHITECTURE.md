@@ -834,7 +834,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     `queuedCommands` (`QueuedCommandsQuery`, a scope) read the queue for a product's function: the first answers
     an `UnsentWrites`, the gestures whose unsent entries write a record named, of a replica nobody signed in to;
     the second a `QueuedCommands`, each `QueuedCommand` the scope's entries carry. Each answer holds its rule
-    over a `Queue`, so the query only loads. `notices` (`NoticesQuery`, a product) is a step of the
+    over a `Queue`, so the query only loads. `pendingRecords` (`PendingRecordsQuery`, a scope) names the records the
+    queue still draws there and reads no row: `ViewPart::pending`, which `NamedRecords` takes its own from. `notices` (`NoticesQuery`, a product) is a step of the
     corpus and a product's read alike (engine.md §7.6): every body the active replica keeps as a notice, by its
     key, each through `Notice::decoded`. Its answer is a `Notices`, which holds the rule of what a product is
     told: those shown, in the order of their positions, and how many do not decode. `arguments` holds what several queries are asked of,

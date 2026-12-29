@@ -85,7 +85,7 @@ class RoadmapGraphTest {
         assertEquals("the earlier moment stands", said, first.said())
 
         val step = checkNotNull(keeper.newStepId(id))
-        keeper.create(NewStep(step, id, "Other task", "", after = start))
+        keeper.create(NewStep(step, id, "Other task", requires = listOf(start)))
         val grown = keeper.graph(id, marked)
         assertNotSame(first.seats, grown.seats)
         assertEquals(listOf(5, StepState.UpNext, Hue.Sky), grown.run { listOf(seats.count, state(place(step)!!), hue(place(step)!!)) })

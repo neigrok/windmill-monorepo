@@ -63,6 +63,15 @@ internal fun daysAgo(days: Int): String {
     return format.format(-days.toDouble(), RelativeDateTimeUnit.DAY)
 }
 
+// 100 × 5 · 8 days ago, and 8 reps · today where nothing but the body was lifted. No line's end takes the set apart.
+@Composable
+internal fun LastSet.words(equipment: Equipment, numbers: Numbers): String {
+    val isBodyAlone = equipment == Equipment.Bodyweight && loadKg == 0.0
+    val lifted = if (isBodyAlone) repsWords(reps) else "${numbers.load(loadKg)} × $reps"
+
+    return "${lifted.replace(' ', '\u00A0')} · ${daysAgo(trained.days)}"
+}
+
 @Composable
 internal fun repsWords(reps: Int?): String =
     if (reps == null) stringResource(R.string.max_reps) else counted(R.plurals.count_of_reps, reps)

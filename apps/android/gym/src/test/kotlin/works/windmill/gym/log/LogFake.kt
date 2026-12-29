@@ -17,7 +17,12 @@ import works.windmill.gym.workout.LoggedSet
 import works.windmill.gym.workout.WorkoutRefusal
 
 // A log in memory, whose last day is a Friday. The library works its records out, and here a test says what they are.
-class LogFake(private val program: ProgramFake, isEmpty: Boolean = false, private var isWhole: Boolean = true) : LogStore {
+class LogFake(
+    private val program: ProgramFake,
+    isEmpty: Boolean = false,
+    private var isWhole: Boolean = true,
+    private val unsent: Set<String> = emptySet(),
+) : LogStore {
     val today: LocalDate = LocalDate.of(2026, 10, 23)
 
     // What the next acts are answered with, where that is not what they ask for.
@@ -62,7 +67,7 @@ class LogFake(private val program: ProgramFake, isEmpty: Boolean = false, privat
     private fun workout(id: String, name: String?, day: LocalDate, minutes: Int, movements: List<FinishedMovement>): FinishedWorkout {
         val from = at(day, 17, 45)
         val sets = movements.flatMap { it.sets }
-        val past = PastWorkout(id, name, day, from, from.plusSeconds(minutes * 60L), minutes, sets.size)
+        val past = PastWorkout(id, name, day, from, from.plusSeconds(minutes * 60L), minutes, sets.size, isUnsent = id in unsent)
         return FinishedWorkout(past, sets.sumOf { it.set.lift.loadKg * it.set.lift.reps }, closedItself = false, movements)
     }
 

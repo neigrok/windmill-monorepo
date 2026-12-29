@@ -40,7 +40,6 @@ import works.windmill.roadmap.details.KindPage
 import works.windmill.roadmap.details.KindsPage
 import works.windmill.roadmap.details.RoadmapDetails
 import works.windmill.roadmap.kept.Deletion
-import works.windmill.roadmap.kept.LinkedSide
 import works.windmill.roadmap.kept.Listing
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.Opening
@@ -56,14 +55,14 @@ import works.windmill.roadmap.lists.NewRoadmapPage
 import works.windmill.roadmap.lists.RoadmapDraft
 import works.windmill.roadmap.lists.RoadmapListPage
 import works.windmill.roadmap.lists.copiedText
-import works.windmill.roadmap.steps.AttachRoadmap
-import works.windmill.roadmap.steps.LinkedSteps
+import works.windmill.roadmap.steps.DraftedStep
 import works.windmill.roadmap.steps.NewStepSheet
 import works.windmill.roadmap.steps.PasteStepsSheet
 import works.windmill.roadmap.steps.PastedText
+import works.windmill.roadmap.steps.StandingStep
 import works.windmill.roadmap.steps.StepDetails
 import works.windmill.roadmap.steps.StepHistory
-import works.windmill.roadmap.steps.StepLinks
+import works.windmill.roadmap.steps.StepListPage
 import works.windmill.roadmap.steps.StepScreen
 
 // The pages of the room, one on another. A roadmap that a step opens lies on the one it was opened from.
@@ -79,6 +78,9 @@ private sealed interface RoomPlace {
     data class History(val roadmap: String, val step: String) : RoomPlace
 
     data class Beside(val roadmap: String, val step: String, val list: StepList) : RoomPlace
+
+    // The same list of a step that is still to be made.
+    data class Placing(val list: StepList) : RoomPlace
 
     data object Details : RoomPlace
 
@@ -167,6 +169,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 if (of.isHistoryOpen) add(RoomPlace.History(id, of.trail.last()))
                 of.details?.run { list?.let { add(RoomPlace.Beside(id, step, it)) } }
             }
+            open.step?.list?.let { add(RoomPlace.Placing(it)) }
             if (open.areDetailsOpen) add(RoomPlace.Details)
             when (open.about?.page) {
                 AboutPage.Guide -> add(RoomPlace.Guide)
@@ -185,6 +188,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 open.isListOpen -> pages.closeList()
                 open.about?.kind != null -> pages.closeKind()
                 open.about != null -> pages.closeAboutPage()
+                open.step?.list != null -> pages.closePlace()
                 open.details?.list != null -> pages.closeStepList()
                 open.isHistoryOpen -> pages.closeHistory()
                 open.trail.isNotEmpty() -> pages.leaveStep()
@@ -211,12 +215,14 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             is RoomPlace.History -> whileOpen(opened(place.roadmap))?.let { StepHistory(place.step, it, roadmap.clock, pages::closeHistory) }
 
             is RoomPlace.Beside -> whileOpen(opened(place.roadmap))?.let { opened ->
-                when (place.list) {
-                    StepList.Requires -> LinkedSteps(place.step, LinkedSide.Requires, opened, work, pages::closeStepList, snackbar)
-                    StepList.Opens -> LinkedSteps(place.step, LinkedSide.Opens, opened, work, pages::closeStepList, snackbar)
-                    StepList.Links -> StepLinks(place.step, opened, work, pages::closeStepList, snackbar)
-                    StepList.Roadmap ->
-                        AttachRoadmap(place.step, opened, roadmap.roadmaps.areComing, work, pages::closeStepList, snackbar)
+                val step = StandingStep(place.step, opened.id, work)
+                StepListPage(place.list, step, opened, work, roadmap.roadmaps.areComing, pages::closeStepList, snackbar)
+            }
+
+            is RoomPlace.Placing -> whileOpen(open.step)?.let { draft ->
+                whileOpen(opened(draft.step.roadmap))?.let { opened ->
+                    val step = DraftedStep(draft, pages)
+                    StepListPage(place.list, step, opened, work, roadmap.roadmaps.areComing, pages::closePlace, snackbar)
                 }
             }
 
@@ -308,11 +314,14 @@ private fun StepSheets(opened: OpenRoadmap, work: RoadmapWork, pages: RoadmapPag
     pages.open.step?.let { draft ->
         NewStepSheet(
             draft,
+            isOpen = draft.list == null && pages.open.about == null,
             opened,
             work.store.limits,
             work.isBusy,
             onChange = pages::change,
-            onCreate = { work.create(draft.made) },
+            onCreate = { work.create(draft.step.trimmed) },
+            onList = pages::openPlace,
+            onKinds = { pages.openAbout(AboutPage.Kinds) },
             onClose = pages::closeStep,
         )
     }

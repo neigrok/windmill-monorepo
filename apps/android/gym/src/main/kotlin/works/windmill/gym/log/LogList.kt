@@ -48,6 +48,7 @@ import works.windmill.gym.R
 import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.routines.counted
+import works.windmill.gym.workout.isTablet
 
 // So many rows before the last one the older ones are asked for, so that nobody waits for them.
 private const val AHEAD = 12
@@ -189,6 +190,7 @@ private fun TrainedRow(row: LogRow.Trained, place: RowPlace, dates: LogDates, ac
             place = place,
             acts = RowActs(onTap = { acts.onWorkout(workout) }, onHold = { isHeld = true }),
             lead = { Icon(painterResource(Design.drawable.exercise), contentDescription = null) },
+            metaSymbol = if (workout.isUnsent) ({ OnThisPhone() }) else null,
             trail = if (row.isBest) ({ Medal(stringResource(R.string.new_best)) }) else null,
         )
     }
@@ -212,6 +214,12 @@ private fun TrainedRow(row: LogRow.Trained, place: RowPlace, dates: LogDates, ac
             destroys = true,
         )
     }
+}
+
+@Composable
+private fun OnThisPhone() {
+    val symbol = if (isTablet) Design.drawable.tablet_android else Design.drawable.smartphone
+    Icon(painterResource(symbol), onThisPhone, Modifier.size(16.dp))
 }
 
 internal val PastWorkout.shownName: String

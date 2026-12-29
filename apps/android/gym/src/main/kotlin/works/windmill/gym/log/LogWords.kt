@@ -22,6 +22,7 @@ import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.SetTarget
 import works.windmill.gym.routines.counted
 import works.windmill.gym.workout.Lift
+import works.windmill.gym.workout.isTablet
 import works.windmill.gym.workout.words
 
 // The days and times of the log in the order that the phone's language writes them, a year only where it is not this one,
@@ -102,6 +103,13 @@ internal fun workoutLength(minutes: Int): String {
     val hours = minutes / 60
     return pluralStringResource(R.plurals.long_workout, hours, "$hours", (minutes % 60).toString().padStart(2, '0'))
 }
+
+// What is said of a workout that no other device of its person has yet, by its symbol in the list and on its own page.
+internal val onThisPhone: String
+    @Composable get() = stringResource(if (isTablet) R.string.on_this_device else R.string.on_this_phone)
+
+internal val notOnAccountYet: String
+    @Composable get() = stringResource(if (isTablet) R.string.workout_not_on_account_on_device else R.string.workout_not_on_account)
 
 // 97.5 × 5, which no line's end takes apart.
 internal fun Lift.unbroken(numbers: Numbers): String = words(numbers).replace(' ', '\u00A0')

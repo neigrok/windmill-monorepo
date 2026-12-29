@@ -95,7 +95,7 @@ class RoadmapWorkTest {
         val work = work()
         store.held = CompletableDeferred()
 
-        repeat(2) { at -> work.create(NewStep("new $at", "big", "New step", "", after = null)) }
+        repeat(2) { at -> work.create(NewStep("new $at", "big", "New step")) }
         runCurrent()
         assertTrue(work.isBusy)
 

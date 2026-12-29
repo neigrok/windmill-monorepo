@@ -47,7 +47,7 @@ internal fun AndroidComposeUiTest<ComponentActivity>.goBack() {
 
 // A sheet is a window of its own, which hears Back itself.
 internal fun AndroidComposeUiTest<ComponentActivity>.closeSheet() {
-    runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+    runOnUiThread { (ShadowDialog.getShownDialogs().last { it.isShowing } as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
     wait(seconds = 1)
 }
 

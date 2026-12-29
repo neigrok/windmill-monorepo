@@ -23,10 +23,13 @@ import works.windmill.gym.log.Planned
 import works.windmill.gym.log.RecordRow
 import works.windmill.gym.log.WeightLimits
 import works.windmill.gym.routines.Kept
+import works.windmill.gym.routines.LastSet
+import works.windmill.gym.routines.LastTrained
 import works.windmill.gym.routines.MovementChange
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.RoutineSave
 import works.windmill.gym.routines.SetTarget
+import works.windmill.gym.routines.Training
 import works.windmill.gym.workout.Lift
 import works.windmill.gym.workout.NewSet
 import works.windmill.gym.workout.Outcome
@@ -130,6 +133,12 @@ class LogKeeperTest {
         assertEquals(deadlift, opened.history().record("deadlift", ChartWindow.All))
         assertEquals(MovementRecord.Nothing, opened.history().record("bench-press", ChartWindow.All))
         assertEquals(setOf("back-squat", "deadlift"), opened.gym.program.foremost.take(2).map { it.id }.toSet())
+
+        val program = opened.gym.program
+        val trainedToday = LastTrained.DaysAgo(0)
+        val lastSets = listOf(LastSet(80.0, 3, trainedToday), LastSet(120.0, 20, trainedToday), null)
+        assertEquals(lastSets, listOf("back-squat", "deadlift", "bench-press").map(program::lastSet))
+        assertEquals(listOf(Training(id, today, countOfSets = 3, countOfMovements = 2)), program.trainings(program.routines.single().id))
 
         val kept = checkNotNull(opened.gym.program.movement("back-squat"))
         val renamed = MovementChange(kept, kept.copy(name = "Big squat"))

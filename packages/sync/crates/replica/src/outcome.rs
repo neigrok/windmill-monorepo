@@ -1275,6 +1275,8 @@ pub enum Answer {
     Notices(Notices),
     UnsentWrites(UnsentWrites),
     QueuedCommands(QueuedCommands),
+    // The names of the records an entry of the queue still draws.
+    PendingRecords(BTreeSet<RecordName>),
     UndoOffers(UndoOffers),
     AnonCount(RecordCount),
     CleanupOwed(Option<CleanupOwed>),
@@ -1327,6 +1329,11 @@ impl Answer {
             Self::Notices(notices) => notices.canonical(),
             Self::UnsentWrites(writes) => writes.canonical(),
             Self::QueuedCommands(commands) => commands.canonical(),
+            // Each as a call says a name.
+            Self::PendingRecords(names) => {
+                let names = names.iter().map(RecordName::to_json);
+                Canonical::new(&Json::Array(names.collect()))
+            }
             Self::UndoOffers(offers) => offers.canonical(),
             Self::AnonCount(count) => Canonical::new(&count.to_json()),
             Self::CleanupOwed(Some(owed)) => Canonical::new(&owed.to_json()),

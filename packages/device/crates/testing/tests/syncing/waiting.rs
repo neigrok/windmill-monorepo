@@ -188,6 +188,58 @@ fn whoever_shows_the_store_reads_it_again_when_the_rest_waits_for_something_else
     assert_eq!(after, (Awaits::SignIn, 1));
 }
 
+// What is on its way is with nobody yet and will be soon, so only what cannot go is said to be kept here.
+#[test]
+fn what_a_person_writes_is_held_back_only_while_something_keeps_it_from_the_service() {
+    let folder = Folder::new("held_back");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let mut phone = folder.phone(&service);
+    let is_held_back = |phone: &Phone| phone.store().is_held_back("1.0.0").unwrap();
+    phone.writes_page("2026-01-01");
+    phone.hear(Heard::NetworkGone);
+    assert!(!is_held_back(&phone));
+
+    phone.signs_in("John Doe");
+    assert!(is_held_back(&phone));
+    phone.hear(Heard::NetworkBack);
+    phone.run(1_000);
+    phone.hear(Heard::NetworkGone);
+    assert!(!is_held_back(&phone));
+    phone.hear(Heard::NetworkBack);
+    phone.run(1_000);
+
+    let fates = [
+        Fate::Late(5_000),
+        Fate::Lost,
+        Fate::Refused(ErrorCode::Unavailable),
+        Fate::Answered,
+    ];
+    phone.line().lay_down(&fates);
+    phone.writes_page("2026-01-02");
+    phone.run(4_999);
+    assert!(!is_held_back(&phone));
+    phone.run(1_000);
+
+    phone.writes_page("2026-01-03");
+    let before = phone.changes();
+    while phone.is_asking() {
+        phone.run(1);
+    }
+    assert!(is_held_back(&phone));
+    assert_eq!(phone.changes() - before, 1);
+
+    // The next is answered that the service serves nobody now, and the one after it is taken.
+    while !phone.is_asking() {
+        phone.run(1);
+    }
+    while phone.is_asking() {
+        phone.run(1);
+    }
+    assert!(is_held_back(&phone));
+    phone.run(60 * 1_000);
+    assert!(!is_held_back(&phone));
+}
+
 #[test]
 fn a_network_that_is_back_and_an_app_that_is_opened_cut_the_wait_short() {
     let folder = Folder::new("network_back");

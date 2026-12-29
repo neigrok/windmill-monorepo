@@ -8,4 +8,5 @@ pub mod past;
 pub mod record;
 #[cfg(test)]
 mod samples;
+pub mod unsent;
 pub mod weigh_ins;

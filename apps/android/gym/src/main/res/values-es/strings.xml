@@ -282,6 +282,8 @@
     <string name="notification_off">Notificación desactivada</string>
     <string name="now_in_workout">ahora</string>
     <string name="of_this_workout">%1$s · este entrenamiento</string>
+    <string name="on_this_device">En este dispositivo</string>
+    <string name="on_this_phone">En este teléfono</string>
     <string name="one">Una</string>
     <string name="one_dumbbell">Una mancuerna</string>
     <string name="one_mark_only">Solo un separador decimal.</string>
@@ -373,6 +375,7 @@
     <string name="routine_gone">Esa rutina ya no está en tu programa</string>
     <string name="routine_gone_meanwhile">Esa rutina ya no está en tu programa.</string>
     <string name="routine_gone_not_started">No se encuentra esa rutina. No se empezó ningún entrenamiento.</string>
+    <string name="routine_history">Historial</string>
     <string name="routine_name">Nombre de la rutina</string>
     <string name="routine_needs_a_movement">Una rutina necesita al menos un ejercicio.</string>
     <string name="routine_not_deleted">No se pudo eliminar esta rutina. Vuelve a intentarlo.</string>
@@ -473,6 +476,8 @@
     <string name="workout_more">Más</string>
     <string name="workout_no_longer_here">Este entrenamiento ya no está aquí</string>
     <string name="workout_no_longer_open">Este entrenamiento ya no está abierto</string>
+    <string name="workout_not_on_account">En este teléfono, aún no en tu cuenta.</string>
+    <string name="workout_not_on_account_on_device">En este dispositivo, aún no en tu cuenta.</string>
     <string name="workout_not_read">No se pudo leer tu entrenamiento.</string>
     <string name="workout_overlaps">Este entrenamiento se superpone con otro.</string>
     <string name="workout_time">Tiempo de entrenamiento</string>

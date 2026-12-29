@@ -59,6 +59,7 @@ use sync_replica::queries::freshness::FreshnessQuery;
 use sync_replica::queries::head::HeadQuery;
 use sync_replica::queries::last_place::LastPlaceQuery;
 use sync_replica::queries::notices::NoticesQuery;
+use sync_replica::queries::pending_records::PendingRecordsQuery;
 use sync_replica::queries::pulled::PulledQuery;
 use sync_replica::queries::queued_commands::QueuedCommandsQuery;
 use sync_replica::queries::record_id::RecordIdQuery;
@@ -220,6 +221,13 @@ impl StepCall {
         let args = ObjectBuilder::new().str("scope", &scope.to_string());
 
         Self::new(QueuedCommandsQuery::NAME, args.object())
+    }
+
+    // The query for the names of the records of a scope that an entry of the queue still draws.
+    pub fn pending_records(scope: &ScopeRef) -> Self {
+        let args = ObjectBuilder::new().str("scope", &scope.to_string());
+
+        Self::new(PendingRecordsQuery::NAME, args.object())
     }
 
     // The query for an id of a record a function is about to create, with the ids it was given before and the random bytes drawn for it so far.

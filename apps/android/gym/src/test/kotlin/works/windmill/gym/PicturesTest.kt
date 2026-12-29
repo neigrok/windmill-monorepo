@@ -13,14 +13,17 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import java.time.LocalDate
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -32,12 +35,14 @@ import works.windmill.gym.coach.CoachPicturesTest
 import works.windmill.gym.coach.notes.NotesPicturesTest
 import works.windmill.gym.coach.proposal.ProposalPicturesTest
 import works.windmill.gym.log.LogPicturesTest
+import works.windmill.gym.routines.LastSet
 import works.windmill.gym.routines.LastTrained
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.Routine
 import works.windmill.gym.routines.SetTarget
+import works.windmill.gym.routines.Training
 import works.windmill.gym.workout.Lift
 import works.windmill.gym.workout.WorkoutPicturesTest
 import works.windmill.pictures.Phone
@@ -67,6 +72,17 @@ class PicturesTest {
         "legs" to LastTrained.DaysAgo(1),
         "arms" to LastTrained.DaysAgo(3),
         "long" to LastTrained.Never,
+    )
+
+    private val trainings = listOf(
+        Training("late", LocalDate.of(2026, 10, 15), countOfSets = 13, countOfMovements = 4),
+        Training("middle", LocalDate.of(2026, 10, 8), countOfSets = 13, countOfMovements = 4),
+        Training("early", LocalDate.of(2025, 12, 4), countOfSets = 1, countOfMovements = 1),
+    )
+    private val lastSets = mapOf(
+        "back-squat" to LastSet(100.0, 5, LastTrained.DaysAgo(8)),
+        "chin-up" to LastSet(0.0, 8, LastTrained.DaysAgo(1)),
+        "dumbbell-press" to LastSet(17.5, 10, LastTrained.DaysAgo(0)),
     )
 
     private val lostSet = RefusedChange("2", WhyRefused.WorkoutFinished, RefusedSet("Back Squat", Lift(102.5, 5)))
@@ -107,6 +123,8 @@ class PicturesTest {
         editor("day", day),
         editor("german", german),
         editor("text-200", largeText),
+        editor("history-german", german) { scrollToEnd() },
+        editor("history-text-200", largeText) { scrollToEnd() },
         editor("menu", day, sameEverywhere = false) { act(squat, SemanticsActions.OnLongClick) },
         editor("dragged", day, sameEverywhere = false) {
             onNode(squat).performTouchInput {
@@ -197,6 +215,11 @@ class PicturesTest {
         act(pencil, SemanticsActions.OnClick)
     }
 
+    private fun ComposeUiTest.scrollToEnd() {
+        onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Delete routine") or hasText("Routine löschen"))
+        waitForIdle()
+    }
+
     private fun ComposeUiTest.newRoutine() = act(hasContentDescription("New routine"), SemanticsActions.OnClick)
 
     private fun ComposeUiTest.askToDelete() {
@@ -214,7 +237,9 @@ class PicturesTest {
     @Composable
     private fun Room(routines: List<Routine>, refused: RefusedChange? = null) {
         val scope = rememberCoroutineScope()
-        val store = remember { ProgramFake(routines, foremost = listOf("back-squat", "chin-up"), lastTrained = lastTrained) }
+        val store = remember {
+            ProgramFake(routines, listOf("back-squat", "chin-up"), lastTrained = lastTrained, trainings = mapOf("legs" to trainings), lastSets = lastSets)
+        }
         val work = remember { ProgramWork(store, scope) }
 
         WindmillTheme(Palette.Gym) {
@@ -244,6 +269,6 @@ class PicturesTest {
     fun `every picture of the gym is taken and none is left over`() {
         val ofCoach = CoachPicturesTest().all + ProposalPicturesTest().all + NotesPicturesTest().all
 
-        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + ofCoach).assertComplete(heaviest = 7_000_000)
+        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + ofCoach).assertComplete(heaviest = 7_150_000)
     }
 }
