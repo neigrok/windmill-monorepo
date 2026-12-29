@@ -177,14 +177,7 @@ fun GymRoom(
     val start = workouts?.let { { routine: Routine -> it.work.start(routine.id) } }
     place?.let { WorkoutAnswers(it, snacks, onStarted = { if (pages.open.draft == null) pages.closeAll() }) }
 
-    RefusedLine(
-        gym.refused,
-        isInWorkout = place?.isInFront == true,
-        numbers(gym.work.store.limits),
-        refusedLine,
-        snacks,
-        gym.closeRefused,
-    )
+    RefusedLine(gym.refused, numbers(gym.work.store.limits), refusedLine, snacks, gym.closeRefused)
 
     LaunchedEffect(way) {
         val under = workouts?.open

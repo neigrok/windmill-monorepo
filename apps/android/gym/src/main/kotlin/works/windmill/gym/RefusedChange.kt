@@ -48,17 +48,17 @@ sealed interface WhyRefused {
     data object Other : WhyRefused
 }
 
-// Says it over the foot of every page until the person closes it, and then the one before it. In the workout a set is named.
+// Says it over the foot of every page until the person closes it, and then the one before it. A set is named on every
+// page: by the time the account answers, its workout is seldom open here any more.
 @Composable
 internal fun RefusedLine(
     refused: RefusedChange?,
-    isInWorkout: Boolean,
     numbers: Numbers,
     line: SnackbarHostState,
     snacks: SnackbarHostState,
     onClose: suspend () -> Boolean,
 ) {
-    val words = refused?.words(isInWorkout, numbers)
+    val words = refused?.words(numbers)
     val notClosed = stringResource(R.string.line_not_closed)
 
     LaunchedEffect(refused, words) {
@@ -73,9 +73,9 @@ internal fun RefusedLine(
 }
 
 @Composable
-private fun RefusedChange.words(isInWorkout: Boolean, numbers: Numbers): String {
+private fun RefusedChange.words(numbers: Numbers): String {
     val reason = why.words()
-    if (set == null || !isInWorkout) return reason
+    if (set == null) return reason
 
     val lifted = "${set.movement ?: stringResource(R.string.unknown_movement)} ${set.lift.words(numbers)}"
     if (why is WhyRefused.Full) return pluralStringResource(R.plurals.set_not_sent_no_room, why.cap, lifted, "${why.cap}")

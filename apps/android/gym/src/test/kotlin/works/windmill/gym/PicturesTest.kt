@@ -36,6 +36,7 @@ import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.Routine
 import works.windmill.gym.routines.SetTarget
+import works.windmill.gym.workout.Lift
 import works.windmill.gym.workout.WorkoutPicturesTest
 import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
@@ -66,6 +67,8 @@ class PicturesTest {
         "long" to LastTrained.Never,
     )
 
+    private val lostSet = RefusedChange("2", WhyRefused.WorkoutFinished, RefusedSet("Back Squat", Lift(102.5, 5)))
+
     private val night = Phone(412, 839, night = true)
     private val day = Phone(412, 839)
     private val german = Phone(360, 724, language = "de")
@@ -88,6 +91,8 @@ class PicturesTest {
         refused("german", german),
         refused("bengali", bengali),
         refused("text-200", largeText),
+        refused("set", day, lostSet),
+        refused("set-german-text-200", Phone(360, 724, language = "de", textScale = 2f), lostSet),
         list("menu", day, sameEverywhere = false) { act(hasText("Arms"), SemanticsActions.OnLongClick) },
         list("question", night, sameEverywhere = false) { askToDelete() },
         list("question-german", german, sameEverywhere = false) { askToDelete() },
@@ -140,8 +145,8 @@ class PicturesTest {
     private fun list(name: String, phone: Phone, sameEverywhere: Boolean = true, lead: ComposeUiTest.() -> Unit = {}) =
         Picture("list", name, phone, sameEverywhere = sameEverywhere, lead = lead) { Room(routines) }
 
-    private fun refused(name: String, phone: Phone) =
-        Picture("refused", name, phone) { Room(routines, RefusedChange("1", WhyRefused.WorkoutChanged)) }
+    private fun refused(name: String, phone: Phone, change: RefusedChange = RefusedChange("1", WhyRefused.WorkoutChanged)) =
+        Picture("refused", name, phone) { Room(routines, change) }
 
     private fun routine(name: String, phone: Phone) =
         Picture("routine", name, phone, lead = { openLegs() }) { Room(routines) }

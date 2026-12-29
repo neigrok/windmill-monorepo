@@ -138,7 +138,7 @@ class WorkoutTest {
     }
 
     @Test
-    fun `a set that the account did not take is named in the workout, and its reason alone outside it`() {
+    fun `a set that the account did not take is named in the workout and outside it`() {
         val lifted = RefusedSet("Back Squat", Lift(102.5, 5))
         refused = RefusedChange("1", WhyRefused.WorkoutFinished, lifted)
         inWorkout {
@@ -153,7 +153,7 @@ class WorkoutTest {
             onNodeWithText("Movement 60 × 8 not sent. This movement is no longer available.").assertIsDisplayed()
 
             goBack()
-            onNodeWithText("This movement is no longer available.").assertIsDisplayed()
+            onNodeWithText("Movement 60 × 8 not sent. This movement is no longer available.").assertIsDisplayed()
         }
     }
 
