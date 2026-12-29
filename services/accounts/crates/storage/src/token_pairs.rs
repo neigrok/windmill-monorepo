@@ -63,6 +63,27 @@ impl TokenPairRepository {
         Ok(rows.into_iter().map(TokenPair::from).collect())
     }
 
+    // A pair is over with its refresh token, and a spent one after a while. The oldest rows have no refresh token.
+    pub async fn drop_expired(
+        &self,
+        now: EpochMillis,
+        spent_before: EpochMillis,
+        most: i64,
+    ) -> Result<u64, StoreFault> {
+        let dropped = sqlx::query(
+            "delete from oauth_tokens where token_hash in (
+                 select token_hash from oauth_tokens
+                 where coalesce(refresh_expires_ms, expires_ms) <= $1 or rotated_ms <= $2 limit $3)",
+        )
+        .bind(now.get())
+        .bind(spent_before.get())
+        .bind(most)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(dropped.rows_affected())
+    }
+
     // The C++ server refuses a token whose account was closed since, by its generation.
     pub async fn save(connection: &mut PgConnection, pair: &TokenPair) -> Result<(), SaveError> {
         let statement = if pair.version().is_new() {

@@ -46,6 +46,18 @@ impl AppleTicketRepository {
         ))
     }
 
+    pub async fn drop_expired(&self, now: EpochMillis, most: i64) -> Result<u64, StoreFault> {
+        let dropped = sqlx::query(
+            "delete from apple_tickets where token_hash in (select token_hash from apple_tickets where expires_ms <= $1 limit $2)",
+        )
+        .bind(now.get())
+        .bind(most)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(dropped.rows_affected())
+    }
+
     pub async fn save(
         connection: &mut PgConnection,
         ticket: &AppleTicket,

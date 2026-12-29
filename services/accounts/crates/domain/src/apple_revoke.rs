@@ -46,6 +46,7 @@ pub struct AppleRevoke {
 }
 
 impl AppleRevoke {
+    pub const GIVEN_UP_AFTER: Duration = Duration::from_secs(30 * 24 * 60 * 60);
     const FIRST_WAIT: Duration = Duration::from_secs(60);
     const LONGEST_WAIT: Duration = Duration::from_secs(60 * 60);
     // A short outage at Apple's raises nothing.

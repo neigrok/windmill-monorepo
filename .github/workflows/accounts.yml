@@ -83,14 +83,8 @@ jobs:
       - name: Build the service
         run: cargo build --locked --bin windmill-accounts
 
-      # Each part of the service that is built adds its cases here, until the whole folder is run.
-      - name: Judge the service by the wire it has so far
+      - name: Judge the service by its wire
         working-directory: services/accounts/tests/wire
         run: |
-          ACCOUNTS_SERVER="$GITHUB_WORKSPACE/services/accounts/target/debug/windmill-accounts" python3 -m unittest -v \
-            sign_in_test provider_doors_test provider_exchange_test agents_test internal_doors_test \
-            account_test.AccountTest.test_a_person_reads_and_renames_their_account \
-            account_test.AccountTest.test_a_person_sees_their_devices_and_ends_one_or_all_others \
-            account_test.AccountTest.test_nobody_ends_the_session_of_another \
-            account_test.AccountTest.test_a_sign_out_ends_the_session_and_its_cookie \
-            account_test.AccountTest.test_a_name_is_told_to_every_service_in_order
+          ACCOUNTS_SERVER="$GITHUB_WORKSPACE/services/accounts/target/debug/windmill-accounts" \
+            python3 -m unittest discover -v -p '*_test.py'

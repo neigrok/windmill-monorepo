@@ -12,7 +12,7 @@ its decisions and what is still to be built are in
 | `storage` | one repository a table, `Database::commit`, the migrations | `domain` |
 | `vendors` | Apple, Google, the seal of Apple's tokens, the mail service, the product services' own doors, the machine's clock and randomness | `domain` |
 | `actions` | one file an action: load, decide, write | `domain`, `storage` |
-| `server` | the routes of both listeners, the two sweeps, the settings, the binary `windmill-accounts` | all of them |
+| `server` | the routes of both listeners, the three sweeps, the settings, the binary `windmill-accounts` | all of them |
 
 `check-dependencies.sh` holds the table, and that `vendors` is named by `server` alone.
 
@@ -99,6 +99,20 @@ sign-out. A call is claimed over its version, told, and settled over the version
 A sign-in that followed a roadmap tells its plant itself and waits five seconds for the copy. The sweep leaves that call
 alone for its first fifteen, and makes the copy later where the sign-in could not.
 
+## The end of an account
+
+`CloseAccount` closes the account and ends its sessions, keys and connections in one batch. The account is loaded first and
+saved, so a key or a sign-in made meanwhile makes the close begin again and is ended too. A sign-in within 30 days opens
+the account, and brings none of those back.
+
+After that the close is final. The next sign-in there, or the hourly `Upkeep`, owes the erasure to every product service
+(`OweErasures`); until all three have done it, a sign-in at the address is told to come back. Then `CompleteErasures` takes the
+account's row, with what cascades from it, and its events, feedback and errors, and the address is free.
+
+`Upkeep` also drops the rows whose time is over (`DropExpired`): mails, tickets, nonces, codes and tokens by their own
+expiry, a spent token after 48 hours, a program nobody let in and a revoke Apple never took after 30 days, and events,
+feedback and errors by the days the settings give, where 0 keeps them for good.
+
 A secret prints nowhere: `Token` and `SignInCode` have no text for a log, and only a digest is stored.
 
 ## Checking it
@@ -111,5 +125,4 @@ cd ../.. && ACCOUNTS_SERVER="$PWD/services/accounts/target/debug/windmill-accoun
 ```
 
 Without the variable the PostgreSQL tests are not built. `tests/wire` starts the program it is given and judges it by HTTP
-and by the rows other programs read. It judges the C++ server whole, and this service by the parts it has:
-`.github/workflows/accounts.yml` names them.
+and by the rows other programs read. It judges the C++ server and this service by the same cases.

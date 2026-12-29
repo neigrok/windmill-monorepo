@@ -6,8 +6,8 @@ reviews, code and roadmap nodes can cite them.
 ## §0 Status and scope
 
 **Status:** Being built (§5): sign-in by mail, by Apple and by Google, sessions, the profile, keys, OAuth, the
-internal doors and the owed calls are written, and nothing of it is deployed. The owner asked on 2026-12-29 for the last C++ to go. Merging one account into another
-was removed the same day, ahead of this.
+internal doors, the owed calls, the close and its erasure are written, and nothing of it is deployed. The owner asked
+on 2026-12-29 for the last C++ to go. Merging one account into another was removed the same day, ahead of this.
 
 **Scope:** `backend/` is the last C++ in the repository: one program, `windmill_server`, which keeps the accounts every
 product shares. This document settles the Rust service that takes its place, `services/accounts`: its shape, the wire it
@@ -58,6 +58,7 @@ needs it. `vendors` implements them, `actions` never names it, and only `server`
 | `tool_scope`, `agent_key`, `agent_client`, `consent`, `connection` | what an agent may open and the address its tokens are bound to; a person's own key; the OAuth client, code, grant and tokens |
 | `credential` | whose a token is, as a product service is told |
 | `owed`, `owed_call` | `Owing`, a change the services must hear of; `OwedCall`, one service's part in it: its lane, its waits, its verdicts. `claimed`, `settle` |
+| `retention` | how long events, feedback and errors are kept |
 | `apple_revoke` | `AppleRevoke`: the token Apple is still to forget once its door is gone |
 | `membership` | Windmill One as the platform copies it, and the grants of a paid period |
 | `ai` | the answer about AI services, an installation, and the pass signed for one |
@@ -70,7 +71,7 @@ Telemetry (`events`, `feedback`, `server_errors`) has no rules worth a module. I
   one transaction writes it. Entities that change carry a `version`, and the batch compares it. A lost race is
   `OptimisticLockingError`, and the whole action runs again, up to eight times,
   before the caller is told `503`. A key another write took is a lost race too. This replaces the row locks and advisory locks of
-  `PgAuthRepository`, except the sweeps' own (`PgSweepMutex`), whose names stay the same.
+  `PgAuthRepository`, and the sweeps' own (`PgSweepMutex`): two that meet do the same work twice and no harm.
 - **D-5 Uniqueness belongs to the database.** One address, one account; one identity, one door. An action inserts and
   reads the constraint's answer. It never asks first.
 
@@ -109,6 +110,7 @@ Each was found reading the C++ code. None changes an answer a correct client get
 |---|---|
 | A wrong code is compared, then counted, so tries sent at once can pass the five | the try is spent in the write that judges it |
 | A link or code is spent in one transaction and the session made in another, so a crash between them loses the sign-in | one batch does both |
+| A close does not wait for a key being made, so a closed account can keep a live key | both save the account, so the later one begins again |
 | `bindIdentity` updates the owner of a door on conflict, so in a race a Google identity can move to another account | an insert; the constraint's refusal is `identity-taken` |
 | A JSON field of the wrong type throws, and the caller reads `500` | typed bodies; `400` with the route's own `code` |
 | The limit on links for an address is read, then written, so requests sent at once pass it | each mail takes the next number of its address, which is unique, so of two at once one counts again |
@@ -128,9 +130,8 @@ Each step lands by itself, and the server works after each.
 3. **`service_web`** (D-3). *Done.* The products keep their behaviour; their tests say so.
 4. **Build**, in this order, each with its routes: sign-in and sessions; doors; keys and OAuth; the internal doors and
    owed calls; the close and its erasure; Windmill One; AI answers, installations and passes; telemetry.
-   The retention sweeps come with the close, and the nonces no phone brought back are among what they take.
-   *Sign-in by mail, by Apple and by Google, sessions, the profile, keys, OAuth, the internal doors and the owed calls are done*; `.github/workflows/accounts.yml`
-   names the pinned tests the service keeps so far, and each part adds its own.
+   *Sign-in by mail, by Apple and by Google, sessions, the profile, keys, OAuth, the internal doors, the owed calls and
+   the close are done*, and the service passes every pinned test.
    Apple in the browser, which the Android app needs (D-16 of `docs/foundation/android.md`, on the branch
    `android-app`), is written here and never in C++. So is Google on a phone, *done* (`/v1/auth/google/nonce` and
    `/native`): a nonce taken once, an identity token made out to `GOOGLE_CLIENT_ID` with that nonce as it was given, and
@@ -145,12 +146,11 @@ Each step lands by itself, and the server works after each.
 
 - **D-6 The image is replaced, and the data is not touched.** The deploy stops the server and starts the service under
   the same names, on the same database. The service is down for the seconds between.
-- **D-7 The first migration takes the schema as it stands.** It creates every table an empty database lacks and changes
-  nothing where they exist, as `schema.sql` does on each deploy. The second adds `version`, `not null default 1`,
-  since 0 is an entity no row holds yet, and numbers an address's mails; the third does the same for doors and Apple's
-  tickets, the fourth for keys, grants and tokens, the fifth makes the table of Google's nonces, and the sixth
-  versions the revokes owed to Apple. All only add, so the
-  C++ image still runs on the database after them.
+- **D-7 The first migration takes the schema as it stands.** It creates every table an empty database lacks and
+  changes nothing where they exist, as `schema.sql` does on each deploy. The second adds `version`, `not null default
+  1`, since 0 is an entity no row holds yet, and numbers an address's mails; the third does the same for doors and
+  Apple's tickets, the fourth for keys, grants and tokens, the fifth makes the table of Google's nonces, and the sixth
+  versions the revokes owed to Apple. All only add, so the C++ image still runs on the database after them.
 - **D-8 Going back is the old image.** Tokens, codes and seals have the same form in both, so a session made by one is
   good in the other. This holds until step 6, which therefore waits a week after the swap.
 - **What the deploy must set.** `WINDMILL_API_URL` and each product's `_INTERNAL_URL`, `_INTERNAL_SECRET` and

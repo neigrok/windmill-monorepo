@@ -86,7 +86,7 @@ async fn an_answer_about_echoes_waits_for_its_name_and_an_end_for_every_service(
             let mut batch = Batch::new();
             batch.save_call(acknowledged);
             database.commit(&batch, now).await.unwrap();
-            ended.push(calls.find_heard_revocations(20).await.unwrap().len());
+            ended.push(calls.find_heard(CallKind::RevokeCredential, 20).await.unwrap().len());
         }
         assert_eq!(ended, [0, 2]);
     })

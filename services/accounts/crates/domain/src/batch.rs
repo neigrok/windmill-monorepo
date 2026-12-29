@@ -16,6 +16,7 @@ use crate::sign_in::SignInMail;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Batch {
     accounts: Vec<Account>,
+    erased_accounts: Vec<Account>,
     mails: Vec<SignInMail>,
     doors: Vec<Door>,
     removed_doors: Vec<Door>,
@@ -57,6 +58,10 @@ impl Batch {
             name: account.name().clone(),
         });
         self.accounts.push(account);
+    }
+
+    pub fn erase_account(&mut self, account: Account) {
+        self.erased_accounts.push(account);
     }
 
     pub fn save_mail(&mut self, mail: SignInMail) {
@@ -139,6 +144,10 @@ impl Batch {
 
     pub fn owe(&mut self, owing: Owing) {
         self.owings.push(owing);
+    }
+
+    pub fn erased_accounts(&self) -> &[Account] {
+        &self.erased_accounts
     }
 
     pub fn accounts(&self) -> &[Account] {

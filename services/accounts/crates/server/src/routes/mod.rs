@@ -10,6 +10,7 @@ use crate::request_line::RequestLine;
 pub mod apple;
 pub mod apple_native;
 pub mod authorize;
+pub mod close_account;
 pub mod create_apple_account;
 pub mod decide_consent;
 pub mod end_agent_key;
@@ -71,7 +72,10 @@ pub fn router(app: Arc<App>) -> Router {
             delete(remove_google::remove_google),
         )
         .route("/v1/auth/logout", post(log_out::log_out))
-        .route("/v1/me", get(me::me).patch(rename::rename))
+        .route(
+            "/v1/me",
+            get(me::me).patch(rename::rename).delete(close_account::close_account),
+        )
         .route(
             "/v1/me/sign-in-methods/apple",
             delete(remove_apple::remove_apple),

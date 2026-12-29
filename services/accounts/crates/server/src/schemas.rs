@@ -1,8 +1,10 @@
+use std::time::Duration;
+
 use actions::mint_agent_key::MintedKey;
 use axum::body::Bytes;
 use axum::extract::{FromRequest, Request};
 use axum::response::{IntoResponse, Response};
-use domain::account::Account;
+use domain::account::{Account, Close};
 use domain::agent_client::AgentClient;
 use domain::agent_key::AgentKey;
 use domain::clock::EpochMillis;
@@ -14,6 +16,7 @@ use domain::session::{ReplicaId, Session, SessionId};
 use domain::tool_scope::ToolScope;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 // A body its door reads by fields that may be missing: one that is not what the door takes has none of them.
@@ -113,6 +116,33 @@ impl From<&Account> for UserOut {
             id: account.id().uuid(),
             email: account.email().as_str().to_owned(),
             name: account.name().as_str().to_owned(),
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+pub struct CloseIn {
+    pub account: Option<String>,
+}
+
+// Until when a sign-in brings the account back.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClosingOut {
+    closes_ms: i64,
+    closing_on: String,
+}
+
+impl From<Close> for ClosingOut {
+    fn from(close: Close) -> Self {
+        let final_at = close.final_at().get();
+        let instant = OffsetDateTime::UNIX_EPOCH + Duration::from_millis(final_at.unsigned_abs());
+        let (year, month, day) = instant.to_calendar_date();
+        let (hour, minute, second) = instant.to_hms();
+        let month = u8::from(month);
+        Self {
+            closes_ms: final_at,
+            closing_on: format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z"),
         }
     }
 }

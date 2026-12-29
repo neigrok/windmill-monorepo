@@ -4,6 +4,7 @@ use std::str::FromStr;
 
 use domain::account::{Email, Owners};
 use domain::owed::ProductService;
+use domain::retention::RetentionWindows;
 use domain::secrets::SignInCode;
 use domain::sign_in::Reviewer;
 use service_process::environment::{ListenAddress, VariableError, Variables};
@@ -38,6 +39,7 @@ pub struct Settings {
     pub google: Option<GoogleConfig>,
     pub api_url: Url,
     pub telemetry: TelemetryConfig,
+    pub retention: RetentionWindows,
 }
 
 impl Settings {
@@ -97,6 +99,7 @@ impl Settings {
             google: Self::google(variables)?,
             api_url: variables.service_url("WINDMILL_API_URL")?,
             telemetry: TelemetryConfig::new(variables)?,
+            retention: Self::retention(variables)?,
         })
     }
 
@@ -139,6 +142,31 @@ impl Settings {
             }
         }
         Ok(())
+    }
+
+    fn retention(variables: &Variables) -> Result<RetentionWindows, SettingsError> {
+        let window = |variable: &'static str, default: u32| {
+            let days = match variables.optional(variable)? {
+                Some(days) => days.parse().map_err(|_| SettingsError::RetentionDays(variable))?,
+                None => default,
+            };
+            Ok::<_, SettingsError>((days > 0).then(|| RetentionWindows::DAY * days))
+        };
+
+        Ok(RetentionWindows {
+            events: window(
+                "WINDMILL_EVENTS_RETENTION_DAYS",
+                RetentionWindows::EVENT_DAYS,
+            )?,
+            feedback: window(
+                "WINDMILL_FEEDBACK_RETENTION_DAYS",
+                RetentionWindows::FEEDBACK_DAYS,
+            )?,
+            server_errors: window(
+                "WINDMILL_SERVER_ERROR_RETENTION_DAYS",
+                RetentionWindows::SERVER_ERROR_DAYS,
+            )?,
+        })
     }
 
     // A code that never changes opens no account that matters, so an owner's address is refused.
@@ -232,6 +260,7 @@ pub enum SettingsError {
     AppleIdentifier(&'static str),
     ApplePrivateKey,
     AppleSealKey,
+    RetentionDays(&'static str),
 }
 
 impl From<VariableError> for SettingsError {
@@ -275,6 +304,9 @@ impl fmt::Display for SettingsError {
             }
             Self::ApplePrivateKey => formatter
                 .write_str("APPLE_PRIVATE_KEY must be the .p8 of the Sign in with Apple key"),
+            Self::RetentionDays(variable) => {
+                write!(formatter, "{variable} must be a number of days, 0 to keep for good")
+            }
             Self::AppleSealKey => formatter
                 .write_str("APPLE_TOKEN_SEAL_KEY must be 32 bytes as unpadded base64url"),
         }

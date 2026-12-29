@@ -79,8 +79,20 @@ impl OwedCallRepository {
         rows.into_iter().map(OwedCall::try_from).collect()
     }
 
-    // Every call of at most `most` revocations that no service is still to hear of.
-    pub async fn find_heard_revocations(&self, most: i64) -> Result<Vec<OwedCall>, StoreFault> {
+    // The accounts whose erasure is already owed.
+    pub async fn find_owed_erasures(&self) -> Result<Vec<AccountId>, StoreFault> {
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "select distinct target::uuid from owed_service_calls where kind = $1",
+        )
+        .bind(CallKind::EraseAccount.name())
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(ids.into_iter().map(AccountId::new).collect())
+    }
+
+    // Every call of at most `most` ends of a kind that no service is still to hear of.
+    pub async fn find_heard(&self, kind: CallKind, most: i64) -> Result<Vec<OwedCall>, StoreFault> {
         let rows: Vec<OwedCallRow> = sqlx::query_as(
             "select id, service, kind, target, body, attempts, next_at_ms, last_outcome, acknowledged, version
              from owed_service_calls
@@ -89,7 +101,7 @@ impl OwedCallRepository {
                  group by target having bool_and(acknowledged) order by target limit $2)
              order by target, id",
         )
-        .bind(CallKind::RevokeCredential.name())
+        .bind(kind.name())
         .bind(most)
         .fetch_all(&self.pool)
         .await?;

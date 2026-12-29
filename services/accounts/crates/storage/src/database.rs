@@ -14,8 +14,11 @@ use crate::connections::ConnectionRepository;
 use crate::consents::ConsentRepository;
 use crate::doors::DoorRepository;
 use crate::errors::{SaveError, StoreFault};
+use crate::events::EventRepository;
+use crate::feedback::FeedbackRepository;
 use crate::google_nonces::GoogleNonceRepository;
 use crate::owed_calls::OwedCallRepository;
+use crate::server_errors::ServerErrorRepository;
 use crate::sessions::SessionRepository;
 use crate::sign_in_mails::SignInMailRepository;
 use crate::token_pairs::TokenPairRepository;
@@ -96,6 +99,18 @@ impl Database {
         OwedCallRepository::new(self.pool.clone())
     }
 
+    pub fn events(&self) -> EventRepository {
+        EventRepository::new(self.pool.clone())
+    }
+
+    pub fn feedback(&self) -> FeedbackRepository {
+        FeedbackRepository::new(self.pool.clone())
+    }
+
+    pub fn server_errors(&self) -> ServerErrorRepository {
+        ServerErrorRepository::new(self.pool.clone())
+    }
+
     pub fn sessions(&self) -> SessionRepository {
         SessionRepository::new(self.pool.clone())
     }
@@ -114,6 +129,12 @@ impl Database {
 
         for account in batch.accounts() {
             AccountRepository::save(&mut transaction, account).await?;
+        }
+        for account in batch.erased_accounts() {
+            EventRepository::forget(&mut transaction, account).await?;
+            FeedbackRepository::forget(&mut transaction, account).await?;
+            ServerErrorRepository::forget(&mut transaction, account).await?;
+            AccountRepository::erase(&mut transaction, account).await?;
         }
         for mail in batch.mails() {
             SignInMailRepository::save(&mut transaction, mail).await?;

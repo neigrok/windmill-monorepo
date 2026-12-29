@@ -34,6 +34,7 @@ use crate::owed_calls::OwedCalls;
 use crate::page_policy::PagePolicy;
 use crate::routes;
 use crate::settings::Settings;
+use crate::upkeep::Upkeep;
 
 // The service, its database migrated and its listeners bound: one for the edge, one for the product services.
 pub struct Service {
@@ -46,6 +47,7 @@ pub struct Service {
     owed_calls: OwedCalls,
     // None where Apple opens no door.
     apple_revokes: Option<AppleRevokes>,
+    upkeep: Upkeep,
 }
 
 impl Service {
@@ -83,6 +85,7 @@ impl Service {
         let apple = settings.apple.map(Apple::new).transpose().map_err(StartError::Client)?;
         let apple = apple.map(Arc::new);
         let apple_revokes = apple.clone().map(|apple| AppleRevokes::new(workbench.clone(), apple));
+        let upkeep = Upkeep::new(workbench.clone(), settings.retention);
         let app = App {
             workbench,
             doors,
@@ -113,6 +116,7 @@ impl Service {
             engine,
             owed_calls,
             apple_revokes,
+            upkeep,
         })
     }
 
@@ -154,6 +158,7 @@ impl Service {
             public.serve(self.listener, self.routes, stop.clone()),
             internal.serve(self.internal_listener, self.internal_routes, stop.clone()),
             self.owed_calls.sweep(stop.clone()),
+            self.upkeep.sweep(stop.clone()),
             async {
                 if let Some(revokes) = self.apple_revokes {
                     revokes.sweep(stop).await;

@@ -15,6 +15,7 @@ pub mod google_nonce;
 pub mod mail;
 pub mod owed;
 pub mod owed_call;
+pub mod retention;
 pub mod secrets;
 pub mod session;
 pub mod sign_in;

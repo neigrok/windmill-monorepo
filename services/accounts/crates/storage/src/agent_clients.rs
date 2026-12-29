@@ -48,6 +48,27 @@ impl AgentClientRepository {
         Ok(count)
     }
 
+    // One that nobody ever let in.
+    pub async fn drop_unapproved(
+        &self,
+        registered_before: EpochMillis,
+        most: i64,
+    ) -> Result<u64, StoreFault> {
+        let dropped = sqlx::query(
+            "delete from oauth_clients where client_id in (
+                 select client.client_id from oauth_clients client
+                 where client.created_at < to_timestamp($1::bigint / 1000.0)
+                   and not exists (select from oauth_grants where oauth_grants.client_id = client.client_id)
+                 limit $2)",
+        )
+        .bind(registered_before.get())
+        .bind(most)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(dropped.rows_affected())
+    }
+
     pub async fn insert(
         connection: &mut PgConnection,
         client: &AgentClient,

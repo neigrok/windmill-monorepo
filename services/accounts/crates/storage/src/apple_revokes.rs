@@ -50,6 +50,19 @@ impl AppleRevokeRepository {
         Ok(rows.into_iter().map(AppleRevoke::from).collect())
     }
 
+    pub async fn drop_older(&self, than: EpochMillis, most: i64) -> Result<u64, StoreFault> {
+        let dropped = sqlx::query(
+            "delete from owed_apple_revokes where id in (
+                 select id from owed_apple_revokes where owed_since_ms <= $1 order by id limit $2)",
+        )
+        .bind(than.get())
+        .bind(most)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(dropped.rows_affected())
+    }
+
     pub async fn save(
         connection: &mut PgConnection,
         revoke: &AppleRevoke,

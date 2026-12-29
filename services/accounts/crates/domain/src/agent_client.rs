@@ -149,6 +149,7 @@ impl AgentClient {
     pub const MOST_REDIRECTS: usize = 5;
     // Registering is open to anyone, so those no person approved yet are counted over the last hour.
     pub const MOST_UNAPPROVED: i64 = 10_000;
+    pub const UNAPPROVED_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
     pub const UNAPPROVED_WINDOW: Duration = Duration::from_secs(60 * 60);
 
     // None unless it names one to five redirects, each a whole one.

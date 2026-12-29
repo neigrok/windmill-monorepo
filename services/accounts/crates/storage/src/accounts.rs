@@ -46,6 +46,58 @@ impl AccountRepository {
         Ok(row.map(Account::from))
     }
 
+    pub async fn find_all(&self, ids: &[AccountId]) -> Result<Vec<Account>, StoreFault> {
+        let ids: Vec<Uuid> = ids.iter().map(|id| id.uuid()).collect();
+        let rows: Vec<AccountRow> = sqlx::query_as(
+            "select id, email::text as email, name, version,
+                    (extract(epoch from deleted_at) * 1000)::bigint as closed_ms,
+                    (extract(epoch from closes_at) * 1000)::bigint as final_ms
+             from users where id = any($1) order by id",
+        )
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows.into_iter().map(Account::from).collect())
+    }
+
+    // Those whose close is final, the earliest first, without the ones named.
+    pub async fn find_final(
+        &self,
+        now: EpochMillis,
+        without: &[AccountId],
+        most: i64,
+    ) -> Result<Vec<Account>, StoreFault> {
+        let without: Vec<Uuid> = without.iter().map(|id| id.uuid()).collect();
+        let rows: Vec<AccountRow> = sqlx::query_as(
+            "select id, email::text as email, name, version,
+                    (extract(epoch from deleted_at) * 1000)::bigint as closed_ms,
+                    (extract(epoch from closes_at) * 1000)::bigint as final_ms
+             from users
+             where deleted_at is not null and closes_at <= to_timestamp($1::bigint / 1000.0) and id <> all($2)
+             order by closes_at, id limit $3",
+        )
+        .bind(now.get())
+        .bind(without)
+        .bind(most)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows.into_iter().map(Account::from).collect())
+    }
+
+    // Its sessions, doors, keys and connections go with the row.
+    pub async fn erase(connection: &mut PgConnection, account: &Account) -> Result<(), SaveError> {
+        let erased = sqlx::query("delete from users where id = $1 and version = $2")
+            .bind(account.id().uuid())
+            .bind(account.version().get())
+            .execute(connection)
+            .await?;
+
+        SaveError::unless_one(Self::TABLE, erased.rows_affected())
+    }
+
+    // The C++ server refuses a code or a token of before the last close, by the generation.
     pub async fn save(connection: &mut PgConnection, account: &Account) -> Result<(), SaveError> {
         let closed_at = account.close().map(|close| close.closed_at().get());
         let final_at = account.close().map(|close| close.final_at().get());
@@ -54,7 +106,9 @@ impl AccountRepository {
              values ($1, $2::text::citext, $3, to_timestamp($4::bigint / 1000.0), to_timestamp($5::bigint / 1000.0), $6 + 1)"
         } else {
             "update users set email = $2::text::citext, name = $3, deleted_at = to_timestamp($4::bigint / 1000.0),
-                    closes_at = to_timestamp($5::bigint / 1000.0), version = version + 1
+                    closes_at = to_timestamp($5::bigint / 1000.0), version = version + 1,
+                    oauth_generation = oauth_generation
+                        + case when deleted_at is null and $4::bigint is not null then 1 else 0 end
              where id = $1 and version = $6"
         };
 
