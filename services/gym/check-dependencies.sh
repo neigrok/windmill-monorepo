@@ -11,6 +11,7 @@ product_vectors
 service_mcp
 service_process
 service_shell
+service_web
 sync_core
 sync_server
 sync_postgres
@@ -44,6 +45,7 @@ server -> mcp
 server -> rest
 server -> service_process
 server -> service_shell
+server -> service_web
 server -> sync_core
 server -> sync_server
 server -> sync_postgres

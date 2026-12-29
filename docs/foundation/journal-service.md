@@ -117,14 +117,14 @@ packages/products/crates/journal/   what a page is, whoever keeps it: its day, i
 | `storage` | `product_journal`, `echoes`, `binding`, `sync_server`, `sync_postgres` |
 | `models` | `echoes` |
 | `actions` | `product_journal`, `echoes`, `binding`, `sync_server` |
-| `server` | every crate above, `service_process`, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
+| `server` | every crate above, `service_process`, `service_shell`, `service_web`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
 
 `check-dependencies.sh` enforces the table. Beside it, `echoes` may use `sha2` alone, as roadmap's domain does.
 `product_journal` stands apart from the service, because the phone's app is built from it as well
 ([android.md](android.md) D-4). It does not know Echoes exists; only the binding's projection joins the two.
 
 The credential, revocation, internal-door, rate-limit, CORS, settings and telemetry code is not written here a second time.
-It comes from `service_shell` and `service_process` in `packages/service`
+It comes from `service_shell`, `service_web` and `service_process` in `packages/service`
 ([ARCHITECTURE.md](../../packages/service/ARCHITECTURE.md) says what a product writes to be served), which serves a product
 with no MCP as journal is.
 

@@ -187,6 +187,8 @@ served web directory. See [deployment](backend/deploy/README.md) and
   is designed and not built.
   [One address for agents](docs/foundation/agents-gateway.md) serves `/mcp` in front of every product's tools; the
   gateway's [ARCHITECTURE.md](services/agents-gateway/ARCHITECTURE.md) says how it is made.
+  [The accounts service](docs/foundation/accounts-service.md), which takes the place of the C++ server under `backend/`,
+  is being built: `services/accounts/tests/wire` holds the wire it has to keep, and judges the C++ server today.
   [The Coach engine](docs/foundation/coach-engine.md) supplies product-neutral device turn libraries
   and AI clients, with shared stories under `packages/api-contract/agent`.
   [Roadmap Coach](docs/foundation/roadmap-coach.md), the roadmap's Coach whose

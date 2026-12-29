@@ -10,8 +10,8 @@ use product_roadmap::errors::{AskError, ForkError, IdError as DomainIdError, Tex
 use product_roadmap::ids::TreeId;
 use product_roadmap::records::Parent;
 use service_shell::errors::{InternalError, StartError as HostError, UnreadBody};
-use service_shell::failure::{BodyFault, Failure};
 use service_shell::public::app_admission::AppInadmissible;
+use service_web::failure::{BodyFault, Failure};
 use sync_server::errors::{CallError, StoreFault};
 
 use crate::public::pages::shell::ShellFile;
@@ -634,8 +634,8 @@ mod tests {
     use product_roadmap::ids::{AccountId as DomainAccount, RequestId, StepId};
     use serde_json::{Value, json};
     use service_process::telemetry::CapturedLines;
-    use service_shell::failure::Sender;
     use service_shell::internal::doors::InternalDoor;
+    use service_web::failure::Sender;
     use sync_server::errors::{AdapterReport, EngineRefusal, FaultCause, TransientCause};
 
     use super::*;
@@ -661,8 +661,8 @@ mod tests {
         let source = TreeId::new("Learn to sail").map_err(SignupError::Source);
 
         let told = [
-            as_body.failure().sentence(ROADMAP, Sender::App),
-            as_id.failure().sentence(ROADMAP, Sender::App),
+            as_body.failure().sentence(ROADMAP.service(), Sender::App),
+            as_id.failure().sentence(ROADMAP.service(), Sender::App),
         ];
         let told_to_the_platform = planted.to_string();
         let began = Instant::now();

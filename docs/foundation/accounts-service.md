@@ -24,10 +24,12 @@ calls keeps its path, its bodies, its statuses and its `code` words, and nobody 
 - **D-2 It is no product.** It has no sync engine, so it does not stand on `service_shell`. It uses what the
   [agents' gateway](agents-gateway.md) uses, `service_process` and the connections of `sync_http`, and one crate more
   (D-3).
-- **D-3 The browser and secret layers leave the shell.** `service_shell` keeps the origins a browser may call from, the
-  bounds of a body, the internal secret and the line each door leaves, all in the same crate as the engine's host. They
-  become `service_web`, in `packages/service`, which the shell and the accounts service both use. It names no engine and
-  no product, and `check-dependencies.sh` holds it to that.
+- **D-3 The browser layer leaves the shell.** `service_shell` kept the origins a browser may call from, the limit on an
+  address, how a failure is told and logged, and the type of a secret in the same crate as the engine's host. They are
+  `service_web` now, in `packages/service`, which the shell and the accounts service both use. It names no engine and no
+  product, and `check-dependencies.sh` holds it to that. Two things stay in the shell. A body is read there in the room
+  the engine's callers share, where this service needs a plain bound. An internal door there takes one secret and answers
+  `{code, error}`, where this service has one secret for each product and answers a bare status.
 
 ```text
 services/accounts/
@@ -112,11 +114,14 @@ Each was found reading the C++ code. None changes an answer a correct client get
 
 Each step lands by itself, and the server works after each.
 
-1. **Cut.** Merging and its fence. *Done, waiting to be merged.*
+1. **Cut.** Merging and its fence. *Done.*
 2. **Pin.** Tests in Python that start a real program and speak HTTP to it: each sign-in, sessions, keys, the OAuth
    walk, the close and its end, the internal doors. They take the program's path, so the same tests judge the C++
-   server today and the Rust service after. The vendors are played by local servers.
-3. **`service_web`** (D-3). The products keep their behaviour; their tests say so.
+   server today and the Rust service after. *Done*, in `services/accounts/tests/wire`. The mail service and the products
+   are played by a local server. Apple and Google are not, since the C++ server names their addresses itself: the tests
+   begin at the ticket Apple's door leaves, and end where Google's door sends the browser. The Rust service takes both
+   addresses as settings, so step 4 adds the exchange itself, held to what the C++ suites say of it today.
+3. **`service_web`** (D-3). *Done.* The products keep their behaviour; their tests say so.
 4. **Build**, in this order, each with its routes: sign-in and sessions; doors; keys and OAuth; the internal doors and
    owed calls; the close and its erasure; Windmill One; AI answers, installations and passes; telemetry.
    Apple in the browser, which the Android app needs (D-16 of `docs/foundation/android.md`, on the branch

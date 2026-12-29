@@ -358,7 +358,7 @@ In the order of the design: the sign-up fork doors.
 | `actions` | `product_roadmap`, `binding`, `sync_core`, `sync_server` |
 | `mcp` | `product_roadmap`, `actions`, `service_mcp` |
 | `rest` | `product_roadmap` |
-| `server` | every crate above, `product_roadmap`, `service_process`, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
+| `server` | every crate above, `product_roadmap`, `service_process`, `service_shell`, `service_web`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
 
 `check-dependencies.sh` reads `cargo metadata` and fails, naming it, at each normal or build dependency between the
 service's crates, the products' rules, the shared service package's and the sync-server library's that is not in the table.

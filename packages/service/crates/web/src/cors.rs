@@ -4,8 +4,40 @@ use axum::http::header::{
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
+use service_process::environment::{VariableError, Variables, WebOrigin};
 
-use crate::settings::AllowedOrigins;
+// The app's origin and those WINDMILL_ALLOWED_ORIGINS adds, each as a browser sends it, read as the C++ backend does.
+#[derive(Clone)]
+pub struct AllowedOrigins {
+    app: WebOrigin,
+    values: Vec<HeaderValue>,
+}
+
+impl AllowedOrigins {
+    pub fn new(variables: &Variables) -> Result<Self, VariableError> {
+        let app = WebOrigin::new("WINDMILL_APP_URL", variables.required("WINDMILL_APP_URL")?)?;
+        let added = variables.optional("WINDMILL_ALLOWED_ORIGINS")?.unwrap_or_default();
+
+        let mut values = vec![app.header().clone()];
+        for named in added.split(',') {
+            let named = named.trim_matches(' ').trim_end_matches('/');
+            if named.is_empty() {
+                continue;
+            }
+            values.push(WebOrigin::new("WINDMILL_ALLOWED_ORIGINS", named)?.header().clone());
+        }
+
+        Ok(Self { app, values })
+    }
+
+    pub fn app(&self) -> &WebOrigin {
+        &self.app
+    }
+
+    pub fn values(&self) -> &[HeaderValue] {
+        &self.values
+    }
+}
 
 // Only listed origins read the app's answers with cookies, none reflected.
 pub struct Cors {
@@ -76,7 +108,6 @@ impl Exposure {
 
 #[cfg(test)]
 mod tests {
-    use service_process::environment::Variables;
     use std::collections::BTreeMap;
 
     use super::*;

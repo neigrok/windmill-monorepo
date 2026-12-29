@@ -9,8 +9,8 @@ use axum::response::{IntoResponse, Response};
 use service_process::rate_limit::{RateLimit, RateLimited};
 use sync_http::head::{AddressSource, Peer};
 
-use crate::product::Product;
-use crate::public::cors::Cors;
+use crate::cors::Cors;
+use crate::service_name::ServiceName;
 
 // The service's own layer in front of every public route, the sync doors among them.
 pub struct PublicLayer {
@@ -22,13 +22,13 @@ pub struct PublicLayer {
 
 impl PublicLayer {
     pub fn new(
-        product: Product,
+        service: ServiceName,
         cors: Cors,
         rate_limit: RateLimit,
         addresses: AddressSource,
     ) -> Self {
         Self {
-            operation: product.operation("public.rate_limit"),
+            operation: service.operation("public.rate_limit"),
             cors,
             rate_limit,
             addresses,
@@ -88,7 +88,7 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
-    use crate::settings::AllowedOrigins;
+    use crate::cors::AllowedOrigins;
 
     #[tokio::test]
     async fn the_layers_lines_name_no_address_origin_or_credential() {
@@ -98,7 +98,7 @@ mod tests {
         let addresses = AddressSource::Edge(HeaderName::from_static("cf-connecting-ip"));
         let routes = Router::new().route("/garden/v1/sync/hello", get(async || "Hello"));
         let layer = PublicLayer::new(
-            Product::new("garden", 9000, 9001),
+            ServiceName::new("garden"),
             Cors::new(origins),
             RateLimit::new(),
             addresses,
@@ -148,7 +148,7 @@ mod tests {
         let addresses = AddressSource::Edge(HeaderName::from_static("cf-connecting-ip"));
         let routes = Router::new().route("/garden/v1/sync/hello", get(async || "Hello"));
         let layer = PublicLayer::new(
-            Product::new("garden", 9000, 9001),
+            ServiceName::new("garden"),
             Cors::new(origins),
             RateLimit::new(),
             addresses,
