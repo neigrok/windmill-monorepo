@@ -1156,10 +1156,10 @@ class DeployBackendTest(ModeledDeployTest):
                          (1, "", "FAIL running server installation network key is unavailable\n"))
         self.assertNotIn("private_key_canary", json.dumps(self.state()["commands"]))
 
-    def test_anonymous_ai_refuses_missing_key_or_wrong_proxy_without_disclosing_configuration(self):
+    def test_anonymous_ai_refuses_a_missing_key_or_an_unknown_switch_without_disclosing_configuration(self):
         for fields, failure in [
             ("AI_INSTALLATIONS_ENABLED=true\n", "anonymous AI requires an installation network key"),
-            ("AI_INSTALLATION_PROXY_MODE=direct\n", "invalid intended installation configuration")]:
+            ("AI_INSTALLATIONS_ENABLED=maybe\n", "invalid intended installation configuration")]:
             with self.subTest(fields=fields):
                 self.upload_candidate()
                 with (self.work / "rendered.env").open("a") as out:
@@ -1171,8 +1171,7 @@ class DeployBackendTest(ModeledDeployTest):
         for state, failure in [
             ({"serverImage": "PRIVATE_DEPLOY_SECRET"}, "running server image differs from intended image"),
             ({"serverImageId": "sha256:old"}, "running server image differs from intended image"),
-            ({"serverEnvironment": {"AI_INSTALLATIONS_ENABLED": "true"}}, "running server AI_INSTALLATIONS_ENABLED differs from intended configuration"),
-            ({"serverEnvironment": {"AI_INSTALLATION_PROXY_MODE": "direct"}}, "running server AI_INSTALLATION_PROXY_MODE differs from intended configuration")]:
+            ({"serverEnvironment": {"AI_INSTALLATIONS_ENABLED": "true"}}, "running server AI_INSTALLATIONS_ENABLED differs from intended configuration")]:
             with self.subTest(state=state):
                 self.upload_candidate()
                 self.state(serverImage="sha256:" + "a" * 64,
@@ -1964,7 +1963,7 @@ esac
         self.assertEqual(aliases, {GATEWAY: None, **{name: [name + "-internal"] for name in ("server", "subscriptions", *ports)}})
         self.assertEqual([name for name, service in services.items() if service.get("ports")], ["caddy"])
 
-        # The server makes its own tables, and a rollback's image names a program of its own.
+        # The server makes its own tables, and its image names its program.
         self.assertEqual({key: services["server"].get(key) for key in ("command", "entrypoint")}, {"command": None, "entrypoint": None})
         self.assertEqual({name: wait["condition"] for name, wait in services["server"]["depends_on"].items()}, {"db": "service_healthy"})
 

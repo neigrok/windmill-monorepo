@@ -14,6 +14,8 @@ on:
       - 'packages/sync/**'
       - 'packages/service/**'
       - 'services/ai/**'
+      - 'deploy/docker-compose.yml'
+      - 'deploy/test/product_compose_test.py'
       - '.github/workflows/accounts.yml'
       - '!services/accounts/**/*.md'
       - '!packages/sync/**/*.md'
@@ -25,6 +27,8 @@ on:
       - 'packages/sync/**'
       - 'packages/service/**'
       - 'services/ai/**'
+      - 'deploy/docker-compose.yml'
+      - 'deploy/test/product_compose_test.py'
       - '.github/workflows/accounts.yml'
       - '!services/accounts/**/*.md'
       - '!packages/sync/**/*.md'
@@ -107,7 +111,7 @@ jobs:
   # The image from services/accounts/Dockerfile, built for Linux in release mode with the packages as its named contexts.
   # Run beside a Postgres, it names a setting it cannot start on, makes its tables in an empty database, becomes
   # healthy, trusts the authority that vouches for Google, stops with exit code 0 and starts again on the database it
-  # left; then the wire tests judge it as they judge the binary.
+  # left. The production compose starts it, and the wire tests judge it as they judge the binary.
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -188,6 +192,9 @@ jobs:
           docker start accounts
           await_ready
           docker stop accounts
+
+      - name: As the production compose runs it, its internal listener answers on internal-doors alone
+        run: python3 deploy/test/product_compose_test.py server windmill-accounts:ci -v
 
       - name: Judge the image by its wire
         run: |

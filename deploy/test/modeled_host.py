@@ -34,8 +34,7 @@ HEALTH = "{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{
 
 # How a deploy asks the candidate whether it starts on its settings.
 SETTINGS_CHECK = ["compose", "--env-file", ".env.next", "-f", "docker-compose.next.yml", "run", "--rm", "--no-deps", "-T",
-                  "--entrypoint", "sh", "server", "-c",
-                  "! command -v windmill-accounts > /dev/null || windmill-accounts --check-settings"]
+                  "server", "windmill-accounts", "--check-settings"]
 
 
 # What a unit's variables begin with: AGENTS_GATEWAY for agents-gateway.
@@ -47,7 +46,6 @@ def server_config(environment=".env"):
     env = dict(line.split("=", 1) for line in Path(environment).read_text().splitlines() if "=" in line)
     return {"image": env.get("SERVER_IMAGE", "ghcr.io/neigrok/windmill-monorepo:" + env.get("BACKEND_TAG", "latest")), "environment": {
         "AI_INSTALLATIONS_ENABLED": env.get("AI_INSTALLATIONS_ENABLED", "false"),
-        "AI_INSTALLATION_PROXY_MODE": env.get("AI_INSTALLATION_PROXY_MODE", "cloudflare"),
         "AI_INSTALLATION_IP_HMAC_KEY": env.get("AI_INSTALLATION_IP_HMAC_KEY", ""),
         "POSTGRES_PASSWORD": env["POSTGRES_PASSWORD"]}}
 
