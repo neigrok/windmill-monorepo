@@ -41,8 +41,8 @@ import works.windmill.journal.Verdict
 
 // The journal's page over a store of its own, begun anew at each start but one opened as `stays`, and filled with a month
 // of pages but where it is opened as `first`. What the cable asks for while it is open: words from another phone, as
-// `elsewhere`, so many letters on the clipboard, as `copied`, and that no page can be deleted, as `keeps`. Tonight has
-// echoes once something is written.
+// `elsewhere`, words on the clipboard, as `copies`, or so many letters, as `copied`, and that no page can be deleted, as
+// `keeps`. Tonight has echoes once something is written.
 class JournalActivity : ComponentActivity() {
     private val held: Held by viewModels()
 
@@ -62,10 +62,9 @@ class JournalActivity : ComponentActivity() {
         held.keepsPages = intent.getBooleanExtra("keeps", false)
         intent.getStringExtra("elsewhere")?.let(held::writeElsewhere)
 
-        val copied = intent.getIntExtra("copied", 0)
-        if (copied > 0) {
-            val letters = ClipData.newPlainText("", "a".repeat(copied))
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(letters)
+        val copied = intent.getStringExtra("copies") ?: "a".repeat(intent.getIntExtra("copied", 0))
+        if (copied.isNotEmpty()) {
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", copied))
         }
     }
 

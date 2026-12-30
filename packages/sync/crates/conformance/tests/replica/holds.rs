@@ -161,7 +161,7 @@ fn a_hold_ends_by_the_clock_or_on_leaving_in_every_replica_and_by_hand_in_the_ac
     }
 }
 
-// Held, ready and sent work is owed by the replica that sends and by no other: an accepted entry waits for a pull, and what a person made signed out, left dormant or cannot send as anybody waits for a sign-in. A store that asks for nothing though somebody is signed in says why: the refused build first, since signing in again would not help it.
+// Held, ready and sent work is owed by the replica that sends and by no other: an accepted entry waits for a pull, and what a person made signed out, left dormant or cannot send as anybody waits for a sign-in. A store that asks for nothing says why: the refused build first, since signing in again would not help it. Signed out it is silent for that alone.
 #[test]
 fn a_store_owes_what_the_replica_that_may_send_has_no_answer_for_and_says_why_none_may() {
     let replica = Replica::new(load_probe_registry().unwrap());
@@ -225,12 +225,18 @@ fn a_store_owes_what_the_replica_that_may_send_has_no_answer_for_and_says_why_no
             owes(bound, false, &refused("2.0.0"), &ready),
             owes(bound, true, &refused("2.0.0"), &ready),
             owes(r#""state":"anon""#, false, "", &nobodys),
+            owes(r#""state":"anon""#, false, &refused("2.0.0"), &nobodys),
+            owes(r#""state":"anon""#, true, "", &nobodys),
+            owes(r#""state":"anon""#, true, &refused("2.0.0"), &nobodys),
         ],
         [
             (false, false, Some(Silence::CredentialFails)),
             (false, false, Some(Silence::BuildRefused)),
             (false, false, Some(Silence::BuildRefused)),
-            (false, false, None)
+            (false, false, None),
+            (false, false, Some(Silence::ReaderRefused)),
+            (false, false, None),
+            (false, false, Some(Silence::ReaderRefused))
         ]
     );
 }

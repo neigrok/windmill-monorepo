@@ -226,7 +226,7 @@ class ArrivalTest {
     fun `whoever has roadmaps alone comes into Roadmap while they are still coming, and nothing is counted`() = played(
         records = mapOf("roadmap" to 1),
         make = { phone ->
-            val keeper = RoadmapKeeper(StoredRoadmap(phone), this)
+            val keeper = RoadmapKeeper(StoredRoadmap(phone), NobodyShares, this)
             keeper.look()
             coroutineContext.job.children.forEach { it.join() }
             keeper.create(NewRoadmap(checkNotNull(keeper.newRoadmapId()), "Big roadmap", plan = null))

@@ -1,10 +1,10 @@
-use device_account::account_call::AccountAnswer;
 use device_account::plan::Plan;
 use device_ai::doors::DoorFault;
 use device_ai::live::LiveCode;
 use device_ai::refusals::PassRefusal;
 use device_ai::wire::allowance::Allowance;
 use device_ai::wire::whole_answer::AnswerFault;
+use device_kit::service_call::ServiceAnswer;
 
 use crate::talk::refusal::TalkRefusal;
 
@@ -22,7 +22,7 @@ pub enum PlanAnswer {
 }
 
 impl PlanAnswer {
-    pub fn new(answer: AccountAnswer<'_>) -> PlanAnswer {
+    pub fn new(answer: ServiceAnswer<'_>) -> PlanAnswer {
         match (Plan::heard(answer), answer.status()) {
             (Ok(plan), _) if plan.has_windmill_one() => PlanAnswer::WindmillOne,
             (Ok(_), _) => PlanAnswer::NoWindmillOne,
@@ -244,7 +244,7 @@ mod tests {
 
         let read = answers.map(|answer| {
             let answer = answer.as_ref().map(|(status, body)| (*status, body.as_bytes()));
-            PlanAnswer::new(AccountAnswer::new(answer))
+            PlanAnswer::new(ServiceAnswer::new(answer))
         });
         assert_eq!(
             read,

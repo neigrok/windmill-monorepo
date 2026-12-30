@@ -31,12 +31,14 @@ import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
 import works.windmill.roadmap.kept.RoadmapFake
 import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.SharedRoadmap
 
 @RunWith(RobolectricTestRunner::class)
 class LargestTextTest {
     private fun assertWhole(roadmap: String, seat: SharingSeat = SharingSeat(), lead: AndroidComposeUiTest<ComponentActivity>.() -> Unit) {
         val step = FakeStep("task", "Big task", addedAt = Instant.parse("2030-01-01T08:00:00Z"), doneAt = Instant.parse("2030-01-31T08:00:00Z"))
         val store = RoadmapFake(listOf(FakeRoadmap("big", roadmap, listOf(step))))
+        store.shared.known["shown"] = SharedRoadmap.Readable("Donaudampfschifffahrt lernen")
 
         val texts = unwholeTexts(lead) {
             val work = RoadmapWork(store, CoroutineScope(Dispatchers.Main + SupervisorJob()))
@@ -89,6 +91,16 @@ class LargestTextTest {
         act("Donaudampfschifffahrt lernen")
         act(R.string.roadmap_details)
         act(R.string.activity)
+    }
+
+    @Test
+    fun `somebody else's roadmap by its link is whole`() = assertWhole("Big roadmap") {
+        act("Big task")
+        act(R.string.open_menu)
+        act(R.string.edit_details)
+        act(R.string.opened_roadmap)
+        copy("https://windmill.works/t/shown")
+        act(R.string.a_copied_link)
     }
 
     @Test

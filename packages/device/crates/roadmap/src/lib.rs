@@ -28,6 +28,7 @@ pub mod removal;
 pub mod roadmap_names;
 pub mod roadmaps;
 pub mod set_aside;
+pub mod shared_roadmap;
 pub mod sharing;
 pub mod step;
 pub mod words;

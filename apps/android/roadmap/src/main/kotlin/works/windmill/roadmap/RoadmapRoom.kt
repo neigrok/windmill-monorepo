@@ -293,7 +293,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 if (place.list == StepList.Roadmap) ListInSight(roadmap)
 
                 val step = StandingStep(place.step, opened.id, work)
-                StepListPage(place.list, step, opened, work, roadmap.roadmaps, pages::closeStepList, snackbar)
+                StepListPage(place.list, step, opened, roadmap, pages::closeStepList, snackbar)
             }
 
             is RoomPlace.Placing -> whileOpen(open.step)?.let { draft ->
@@ -301,7 +301,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                     if (place.list == StepList.Roadmap) ListInSight(roadmap)
 
                     val step = DraftedStep(draft.step, pages)
-                    StepListPage(place.list, step, opened, work, roadmap.roadmaps, pages::closePlace, snackbar)
+                    StepListPage(place.list, step, opened, roadmap, pages::closePlace, snackbar)
                 }
             }
 

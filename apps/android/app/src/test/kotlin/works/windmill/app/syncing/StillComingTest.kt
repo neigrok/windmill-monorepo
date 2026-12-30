@@ -13,6 +13,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.rules.Timeout
 import works.windmill.app.GymEnd
+import works.windmill.app.NobodyShares
 import works.windmill.app.PhoneDevice
 import works.windmill.app.RoadmapKeeper
 import works.windmill.app.StoredGym
@@ -40,7 +41,7 @@ class StillComingTest {
 
     private suspend fun CoroutineScope.told(phone: PhoneDevice): Told {
         val gym = checkNotNull(StoredGym(phone).read())
-        val roadmaps = RoadmapKeeper(StoredRoadmap(phone), this)
+        val roadmaps = RoadmapKeeper(StoredRoadmap(phone), NobodyShares, this)
         roadmaps.look()
         val list = withTimeout(10_000) {
             while (roadmaps.roadmap == null) delay(10)

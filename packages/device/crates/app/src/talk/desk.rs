@@ -583,7 +583,7 @@ impl TalkDesk {
         let Some(account) = signed_in.account() else {
             return;
         };
-        if !phone.has_caught_up() {
+        if phone.awaits_pages().is_some() {
             return self.figures.wait_to_recover("scope");
         }
         if signed_in.served_account().is_none() {
@@ -902,6 +902,7 @@ mod tests {
     use device_journal::talk::pause_rule::Loudness;
     use device_journal::talk::spoken_save::{HeldPage, SpokenSave};
     use device_kit::acts::Held;
+    use device_kit::syncing::awaits::Awaits;
     use product_journal::page::Page;
     use sync_core::jcs::Canonical;
     use sync_core::json::Json;
@@ -926,7 +927,7 @@ mod tests {
         is_connected: Cell<bool>,
         is_turned_on: Cell<bool>,
         let_in: Cell<bool>,
-        has_caught_up: Cell<bool>,
+        awaits_pages: Cell<Option<Awaits>>,
         has_page: Cell<bool>,
         takes_saves: Cell<bool>,
         page: RefCell<HeldPage>,
@@ -950,7 +951,7 @@ mod tests {
                 is_connected: Cell::new(true),
                 is_turned_on: Cell::new(true),
                 let_in: Cell::new(false),
-                has_caught_up: Cell::new(true),
+                awaits_pages: Cell::new(None),
                 has_page: Cell::new(true),
                 takes_saves: Cell::new(true),
                 page: RefCell::new(HeldPage::new(page, None, false)),
@@ -1004,8 +1005,8 @@ mod tests {
             self.let_in.set(is_let_in);
         }
 
-        fn has_caught_up(&self) -> bool {
-            self.has_caught_up.get()
+        fn awaits_pages(&self) -> Option<Awaits> {
+            self.awaits_pages.get()
         }
 
         fn read_page(&self, _: EpochMillis, _: &str) -> Option<PageRead> {
@@ -1243,6 +1244,38 @@ mod tests {
     }
 
     #[test]
+    fn a_press_whose_pages_do_not_come_says_what_keeps_them() {
+        let refused_after = |awaits: Awaits, wait: u64| {
+            let mut play = Play::new("");
+            play.phone.awaits_pages.set(Some(awaits));
+            play.press();
+            assert_eq!(play.wait(wait.saturating_sub(1)), Vec::<String>::new());
+            assert_eq!(play.shown.is_checking, wait > 0);
+
+            play.wait(wait.min(1));
+            assert!(!play.shown.is_checking);
+            play.shown.answer
+        };
+
+        let refused = [
+            refused_after(Awaits::Network, 15_000),
+            refused_after(Awaits::Answers, 15_000),
+            refused_after(Awaits::Update, 0),
+            refused_after(Awaits::SignIn, 0),
+        ];
+        let expected = [
+            TalkRefusal::Offline,
+            TalkRefusal::Busy,
+            TalkRefusal::UpdateRequired,
+            TalkRefusal::SignedOut,
+        ];
+        assert_eq!(
+            refused,
+            expected.map(|why| Some(TalkAnswer::to_refusal(why)))
+        );
+    }
+
+    #[test]
     fn nothing_asks_for_the_microphone_before_every_other_check_has_passed() {
         let microphone = |play: &Play| {
             let orders = play.orders.iter();
@@ -1271,7 +1304,7 @@ mod tests {
         );
 
         let mut without_pages = Play::new("");
-        without_pages.phone.has_caught_up.set(false);
+        without_pages.phone.awaits_pages.set(Some(Awaits::Network));
         press(&mut without_pages);
         assert_eq!(without_pages.wait(14_999), Vec::<String>::new());
         assert!(without_pages.shown.is_checking);
@@ -1625,10 +1658,10 @@ mod tests {
         let mut again = Play::new("");
         again.phone = phone;
 
-        again.phone.has_caught_up.set(false);
+        again.phone.awaits_pages.set(Some(Awaits::Answers));
         assert_eq!(again.hear(TalkHeard::RoomOpened), Vec::<String>::new());
         again.hear(TalkHeard::RoomOpened);
-        again.phone.has_caught_up.set(true);
+        again.phone.awaits_pages.set(None);
         again.phone.signed_in.replace(SignedIn::Paused(PlayedPhone::john()));
         assert_eq!(again.hear(TalkHeard::RoomOpened), Vec::<String>::new());
         again.phone.signed_in.replace(SignedIn::Account(PlayedPhone::john()));

@@ -28,6 +28,8 @@ pub enum Fate {
     RefusedLate(ErrorCode, u64),
     // What stands before the service answers in its place that it is not there.
     BadGateway,
+    // Or that it is asked too often.
+    TooManyRequests,
     // A network that wants a person to sign in to it answers in the service's place.
     SignInPage,
 }
@@ -231,7 +233,7 @@ impl Line {
             let refused = match code {
                 // Of who asks it says something only once it knows them.
                 ErrorCode::ReplicaForeign | ErrorCode::ReplicaForked | ErrorCode::Gap => {
-                    Answer::error(code, Some(request.account()), &epoch, server_now)
+                    Answer::error(code, request.speaker().account(), &epoch, server_now)
                 }
                 ErrorCode::Malformed
                 | ErrorCode::Unauthenticated
@@ -261,6 +263,11 @@ impl Line {
                 after,
                 status: 502,
                 body: b"<!doctype html><title>Bad gateway</title>".to_vec(),
+            },
+            Fate::TooManyRequests => Reply::Answer {
+                after,
+                status: 429,
+                body: b"<!doctype html><title>Too many requests</title>".to_vec(),
             },
             Fate::SignInPage => Reply::Answer {
                 after,

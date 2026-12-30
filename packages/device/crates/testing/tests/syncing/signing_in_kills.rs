@@ -81,7 +81,7 @@ impl Process {
                         let lane = lanes.into_iter().find(|lane| lane.product() == product);
                         let moment = ClockReading::new(1_800_000_000_000, 0, "first boot");
                         let service = services.behind(lane.unwrap());
-                        let (status, body) = service.answer(hello.request(), moment.wall());
+                        let (status, body) = service.answer(&hello.request(), moment.wall());
                         let answer = ServerAnswer::new(status, &body, moment.clone(), moment);
                         (hello.product().clone(), Some(answer))
                     });
