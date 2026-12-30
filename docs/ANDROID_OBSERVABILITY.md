@@ -88,7 +88,7 @@ word of the library's own list or a number (`device_android/src/events.rs`), so 
 | `coach_turn` | state: completed, declined, failed, stopped, interrupted; seat: anon, bound; code, where it failed: our own word for why; rounds, ability_calls, refusals, answer_bytes, duration_ms | a turn of Coach is over |
 | `coach_ability` | name: an ability of the catalog, or `unoffered`; outcome: ok, or the code it was refused with | with the turn it was called in |
 | `journal_echo_ink` | action: open, close, back | the sheet of a page's echoes is opened or closed by the person, or they come back out of an earlier page |
-| `journal_echo_shown` | none | an echo's row is drawn in the sheet, once for each time the app comes to the front |
+| `journal_echo_shown` | none | an echo's row is drawn in the sheet, once for each time the journal comes to the front |
 | `journal_echo_reader_opened` | none | the sheet stands over the whole window, with every echo of its page by year |
 | `journal_echo_opened` | none | an echo is followed to the page it comes from |
 | `journal_echo_useful`, `journal_echo_dismissed` | none | *Useful* or *Not useful* is said of a page's echoes, once for all of them |

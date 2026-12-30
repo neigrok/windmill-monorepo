@@ -8,6 +8,7 @@ import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.journal.JournalPage
 import works.windmill.journal.JournalRoom
+import works.windmill.journal.LookingBack
 import works.windmill.shell.StoreShut
 
 // The journal's page over what is kept. Until that is read the room's bar stands alone, and where it cannot be read the
@@ -15,6 +16,7 @@ import works.windmill.shell.StoreShut
 @Composable
 fun KeptJournal(
     journal: JournalKeeper,
+    lookingBack: LookingBack,
     window: Window,
     onKeep: () -> Unit,
     asksToWrite: Boolean = false,
@@ -29,6 +31,7 @@ fun KeptJournal(
             open.writing,
             open.deletion,
             open.earlier,
+            lookingBack,
             window,
             open.refusedDays,
             onKeep.takeIf { journal.offersKeep },

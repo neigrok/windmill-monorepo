@@ -148,6 +148,12 @@
   },
   {
     "android": "Open",
+    "name": "echoes_open",
+    "iphone": "echo-day.open",
+    "why": "The sheet of a day's echoes is open. The catalog's own Open is what a button does."
+  },
+  {
+    "android": "Open",
     "name": "open_sets",
     "iphone": "planned-sets.open",
     "why": "A plan without a number of sets. The catalog’s own Open is what a button does."

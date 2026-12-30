@@ -60,8 +60,8 @@ fun SectionHead(
     }
 }
 
-// The target of a finger is taller than the head, and reaches over it above and below without making it taller.
-private fun Modifier.reachingOver(): Modifier = layout { measurable, constraints ->
+// The target of a finger is taller than the line it stands in, and reaches over it above and below without making it taller.
+fun Modifier.reachingOver(): Modifier = layout { measurable, constraints ->
     val action = measurable.measure(constraints.copy(minHeight = 0))
     layout(action.width, 0) { action.placeRelative(0, -action.height / 2) }
 }

@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ClipEntry
@@ -32,18 +33,21 @@ import kotlinx.coroutines.launch
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuItem
 
-// A day gone by, which is read and no longer written. Its date line holds what can be done with it.
+// A day gone by, which is read and no longer written. Its date line holds what can be done with it, and `count` its echoes.
 @Composable
-fun EarlierPage(page: DayPage, isBackedUp: Boolean, onDelete: () -> Unit) {
+fun EarlierPage(page: DayPage, isBackedUp: Boolean, onDelete: () -> Unit, count: @Composable () -> Unit) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
 
     DisableSelection {
-        DateMenu(
-            page,
-            onCopy = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", page.words))) } },
-            onDelete = onDelete,
-        )
+        Box(contentAlignment = Alignment.CenterEnd) {
+            DateMenu(
+                page,
+                onCopy = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", page.words))) } },
+                onDelete = onDelete,
+            )
+            count()
+        }
     }
     Text(page.words, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
     if (!isBackedUp) DisableSelection { NotKept(Writing.Trouble.NotBackedUp, comesIntoSight = false) }

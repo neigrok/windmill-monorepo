@@ -15,6 +15,10 @@ import works.windmill.gym.workout.Lift
 import works.windmill.gym.workout.LoggedSet
 import works.windmill.gym.workout.NewSet
 import works.windmill.gym.workout.Place
+import works.windmill.journal.Echo
+import works.windmill.journal.EchoStep
+import works.windmill.journal.Echoes
+import works.windmill.journal.Verdict
 
 // The library over stores in this folder, as in the app.
 fun phoneDevice(folder: File, tell: (Report) -> Unit = { throw AssertionError("${it.call} failed") }) =
@@ -25,6 +29,23 @@ fun storesIn(folder: File): DeviceStart {
     val leftOut = File(folder, "left_out").apply { mkdirs() }
 
     return DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo")
+}
+
+// For a journal whose pages alone are looked at.
+object NoEchoes : Echoes {
+    override val arrivedOn = null
+
+    override fun on(day: LocalDate) = emptyList<Echo>()
+
+    override fun arrivalSeen() = Unit
+
+    override suspend fun watch() = Unit
+
+    override suspend fun areFirst() = false
+
+    override suspend fun answer(day: LocalDate, verdict: Verdict) = false
+
+    override fun tell(step: EchoStep) = Unit
 }
 
 // For a gym whose pages alone are looked at.
