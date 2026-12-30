@@ -1,4 +1,4 @@
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::mem;
 use std::path::Path;
@@ -50,8 +50,8 @@ pub struct Accounts {
     closed: RefCell<BTreeSet<String>>,
     // The accounts whose last session has ended. A sign-in opens another, and brings a closed account back.
     ended: RefCell<BTreeSet<String>>,
-    // It knows a session that closed its account, and tells it so again.
-    pub remembers: Cell<bool>,
+    // Those whose thirty days are over. It says no more of one than of an account it never had.
+    erased: RefCell<BTreeSet<String>>,
     // What it was asked, by its doors.
     pub asked: RefCell<Vec<&'static str>>,
 }
@@ -61,12 +61,14 @@ impl Accounts {
     pub fn answer(&self, account: &AccountId, call: &AccountCall) -> (u16, Vec<u8>) {
         let account = account.as_str();
         let is_ended = self.ended.borrow().contains(account);
-        let is_closed = self.closed.borrow().contains(account);
+        let is_erased = self.erased.borrow().contains(account);
+        let is_closing = self.closed.borrow().contains(account) && !is_erased;
         let closed = br#"{"closesMs":1802592000000,"closingOn":"2027-02-14T08:00:00Z"}"#;
 
         let is_deletion = call.method() == CallMethod::Delete;
         self.asked.borrow_mut().push(if is_deletion { "delete" } else { "read" });
-        if is_ended && !(is_deletion && is_closed && self.remembers.get()) {
+        // The session that closed the account ended with it, so a closing one is answered alike to whoever asks.
+        if is_ended && !(is_deletion && is_closing) {
             return (401, br#"{"error":"unauthenticated"}"#.to_vec());
         }
         if !is_deletion {
@@ -82,6 +84,10 @@ impl Accounts {
 
     pub fn is_closed(&self, account: &str) -> bool {
         self.closed.borrow().contains(account)
+    }
+
+    pub fn erases_what_it_closed(&self) {
+        self.erased.borrow_mut().extend(self.closed.borrow().iter().cloned());
     }
 
     // The account signed out elsewhere, or everywhere.

@@ -90,19 +90,19 @@ class WorkoutPicturesTest {
         rack("on-its-side", onItsSide),
         rack("on-its-side-day", Phone(915, 412)),
         rack("wide", wide),
-        rack("menu", day, sameEverywhere = false) { act(hasText("Upper A")) },
-        rack("discard", night, sameEverywhere = false) { askToDiscard("Upper A", "Discard workout") },
-        rack("discard-german", german, sameEverywhere = false) { askToDiscard("Upper A", "Training verwerfen") },
-        rack("movement-menu", night, at = "chin-up", sameEverywhere = false) { act(hasText("Chin-up")) },
-        rack("movement-menu-logged", day, sameEverywhere = false) { act(hasText("Back Squat")) },
+        rack("menu", day, layers = 1) { act(hasText("Upper A")) },
+        rack("discard", night, layers = 1) { askToDiscard("Upper A", "Discard workout") },
+        rack("discard-german", german, layers = 1) { askToDiscard("Upper A", "Training verwerfen") },
+        rack("movement-menu", night, at = "chin-up", layers = 1) { act(hasText("Chin-up")) },
+        rack("movement-menu-logged", day, layers = 1) { act(hasText("Back Squat")) },
         rack("signed", night, at = "chin-up"),
         rack("signed-german", german, at = "chin-up"),
         rack("pair", day, at = "dumbbell-press"),
         rack("open", day, at = "leg-curl"),
-        rack("typing", night, sameEverywhere = false) { type("Load", "102.5") },
-        rack("typing-small", small, sameEverywhere = false) { type("Load", "102.5") },
-        rack("typing-reps-small", small, sameEverywhere = false) { type("Reps", "12") },
-        rack("typing-on-its-side", onItsSide, sameEverywhere = false) { type("Load", "102.5") },
+        rack("typing", night, layers = 1) { type("Load", "102.5") },
+        rack("typing-small", small, layers = 1) { type("Load", "102.5") },
+        rack("typing-reps-small", small, layers = 1) { type("Reps", "12") },
+        rack("typing-on-its-side", onItsSide, layers = 1) { type("Load", "102.5") },
         rack("rest-reached", day, rested = 130),
         rack("not-read", day, before = { it.unread += "leg-curl"; it.planned("leg-curl", SetTarget(8)) }, at = "leg-curl"),
         rack("first-time", day, before = { it.lastTime.clear(); it.planned("leg-curl", SetTarget(8)) }, at = "leg-curl"),
@@ -116,7 +116,7 @@ class WorkoutPicturesTest {
         sets("german", german),
         sets("text-200", largeText),
         sets("one-open", night) { act(startsWith("Set 1")) },
-        sets("rest", day, sameEverywhere = false) { act(hasText("Rest")) },
+        sets("rest", day, layers = 1) { act(hasText("Rest")) },
 
         rack("fix-set-night", night, folder = "sheet") { act(startsWith("Set 1, logged")) },
         rack("fix-set-day", day, folder = "sheet") { act(startsWith("Set 1, logged")) },
@@ -171,7 +171,7 @@ class WorkoutPicturesTest {
         hidden("german", german),
         hidden("text-200", largeText),
         hidden("wide", wide),
-        hidden("menu", day, sameEverywhere = false) { act(hasText("Lower B"), SemanticsActions.OnLongClick) },
+        hidden("menu", day, layers = 1) { act(hasText("Lower B"), SemanticsActions.OnLongClick) },
         hidden("start", night, before = { it.open = null }) { act(hasText("Upper A")) },
         hidden("start-german", german, before = { it.open = null }) { act(hasText("Upper A")) },
     )
@@ -215,7 +215,7 @@ class WorkoutPicturesTest {
         folder: String = "rack",
         at: String = "back-squat",
         rested: Long = 97,
-        sameEverywhere: Boolean = true,
+        layers: Int = 0,
         notice: WorkoutNotice? = null,
         before: (WorkoutFake) -> Unit = {},
         during: (WorkoutFake) -> Unit = {},
@@ -229,7 +229,7 @@ class WorkoutPicturesTest {
             folder,
             name,
             phone,
-            sameEverywhere = sameEverywhere && folder != "sheet",
+            layers = if (folder == "sheet") 1 else layers,
             lead = {
                 during(store)
                 waitForIdle()
@@ -244,8 +244,8 @@ class WorkoutPicturesTest {
         }
     }
 
-    private fun sets(name: String, phone: Phone, sameEverywhere: Boolean = true, lead: ComposeUiTest.() -> Unit = {}) =
-        rack(name, phone, folder = "sets", at = "chin-up", sameEverywhere = sameEverywhere) {
+    private fun sets(name: String, phone: Phone, layers: Int = 0, lead: ComposeUiTest.() -> Unit = {}) =
+        rack(name, phone, folder = "sets", at = "chin-up", layers = layers) {
             act(hasText("Chin-up"))
             act(hasText("Edit sets") or hasText("Sätze bearbeiten"))
             lead()
@@ -277,14 +277,14 @@ class WorkoutPicturesTest {
     private fun hidden(
         name: String,
         phone: Phone,
-        sameEverywhere: Boolean = true,
+        layers: Int = 0,
         before: (WorkoutFake) -> Unit = {},
         lead: ComposeUiTest.() -> Unit = {},
     ): Picture {
         val program = ProgramFake(routines)
         val store = WorkoutFake(program)
 
-        return Picture("under-way", name, phone, sameEverywhere = sameEverywhere, lead = lead) {
+        return Picture("under-way", name, phone, layers = layers, lead = lead) {
             remember {
                 store.begin(isHidden = true)
                 before(store)

@@ -668,28 +668,31 @@ written meanwhile would go with the rest.
 **The answer may be lost on the way.** Nothing is deleted then. The phone looks into it at its next start and, where the
 service said nothing or could not do it, also as the app comes to the front and as the network returns. `GET /v1/me` with
 the same session says `200` while the account is open, and `401` once it is closed or the session ended for another
-reason. Only after a `401` is the request sent again. A first request that is still on its way as the account is looked
-at may close it afterwards: the phone is then as if signed out elsewhere, and signing in brings the account back.
+reason. Only after a `401` is the request sent again: a close ends the session that asked for it, and an account that is
+closing is answered as the first time, whoever asks, with the same day. A first request that is still on its way as the
+account is looked at may close it afterwards: the phone is then as if signed out elsewhere, and signing in brings the
+account back.
 
 | What the service says to the request | What the phone knows | What becomes of it |
 |---|---|---|
 | `200` | the account is closed | it leaves the phone |
+| `401` | the account is not closing: it is open and its session has ended, or it has been erased | everything stays, and so does the note |
 | anything else, or nothing | not whether it is closed | everything stays, and so does the note |
 
-No refusal proves that the account is open: it may come from what stands before the service, after an answer that was
-lost. Only the `200` of `GET /v1/me` proves it, and then the note goes. A `401` proves nothing either: a close ends every
-session, and so does signing out elsewhere. The page then says that it is not confirmed, and that signing in shows it.
-Whoever signs in has the account, as always within the thirty days, and the note goes: signing in brings a closed account
-back.
+No other refusal proves anything: it may come from what stands before the service, after an answer that was lost. Only
+the `200` of `GET /v1/me` proves that the account is open, and then the note goes. After a `401` to the request nobody
+can say which of the two it is, and a phone that has no session left does not ask. The page then says that it is not
+confirmed, and that signing in shows it. Whoever signs in has the account, as always within the thirty days, and the note
+goes: signing in brings a closed account back.
 
 **Signing in to the same account while the phone still removes it** lets the removal end first, on what the phone held
 before, with no service asked meanwhile. The sign-in then goes on into empty stores, and the account fills them. Where
 the process dies between the two, the next one ends the removal, and the person signs in again.
 
-**The two states that prove that nothing closed (SH-52) do not exist here.** They belong to the recoverable request of
-`backend/AUTH.md`, which carries the time it was made: a phone whose clock is wrong is refused for it, and one that comes
-too late finds no receipt. The plain request carries no time and leaves no receipt, so no clock can refuse it and nothing
-of it runs out.
+**The two states that prove that nothing closed (SH-52) do not exist here.** They belonged to a request with a receipt,
+which carried the time it was made: a phone whose clock was wrong was refused for it, and one that came too late found no
+receipt. The accounts service takes it no more. The plain request carries no time and leaves no receipt, so no clock can
+refuse it, and it can be asked again for as long as the account is closing.
 
 **The installation that Coach asks with stays**, and stays bound to the deleted account, also once that is erased
 (`backend/AUTH.md`). Signed out, Coach then asks for a sign-in, as after every sign-out; whoever signs in asks on their
@@ -889,9 +892,9 @@ its name and its certificates, which stay.
 
 - Pictures run on Robolectric, which draws Compose on a JVM with Android 17's own code, and Roborazzi takes and compares
   them. Every machine draws the same picture to the byte, so nothing is allowed to differ and no picture is taken for a
-  machine of its own. Six sheets are the exception: the menus, the dialogs, the fade and the snackbar may come out one
-  step of 255 otherwise on another processor, on fewer than one pixel in four thousand. They are marked, and there one
-  pixel in a thousand may be a step off, counted; one that is off by two fails, as does any difference elsewhere.
+  machine of its own. Half-transparent layers are the exception: each rounds a colour once more, and another processor
+  may round it one step of 255 otherwise. So a picture says how many of them lie on each other: a sheet over a page is
+  one, a dialog over that sheet two. Each lets a pixel be one step off in every channel, and any other difference fails.
   Google's own tool for pictures is being moved into the Android build plugin, and the form that stands alone is no
   longer kept up [S27]; it is looked at again when it is stable.
 - What the shared vectors prove on Android: that this Rust and the Swift and JS answer alike. There is no Kotlin

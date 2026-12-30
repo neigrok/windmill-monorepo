@@ -37,7 +37,7 @@ class PicturesTest {
         name = sheet.name.lowercase().replace(' ', '-'),
         phone = phone,
         wholeScreen = sheet.window != null,
-        sameEverywhere = sheet.sameEverywhere,
+        layers = sheet.layers,
     ) {
         WindmillTheme(Palette.Shell) {
             val page = if (sheet.window != null) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
