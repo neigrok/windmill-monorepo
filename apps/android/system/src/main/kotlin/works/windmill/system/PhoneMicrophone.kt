@@ -27,16 +27,17 @@ class PhoneMicrophone(private val context: Context) : Microphone {
         val silence = Silence(audio)
         if (!silence.begin()) return@withContext MicrophoneEnd.Failed
 
+        val earbuds = Earbuds(audio)
         try {
             val record = open() ?: return@withContext MicrophoneEnd.Failed
             try {
-                hearEarbuds(audio)
+                earbuds.begin()
                 hear(record, audio, silence, onSound)
             } finally {
                 record.release()
             }
         } finally {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audio.clearCommunicationDevice()
+            earbuds.end()
             silence.end()
         }
     }
@@ -60,16 +61,6 @@ class PhoneMicrophone(private val context: Context) : Microphone {
         } catch (_: UnsupportedOperationException) {
             null
         }
-    }
-
-    // An older Android opens them only to an app that may change the phone's sound.
-    private fun hearEarbuds(audio: AudioManager) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-
-        val earbuds = audio.availableCommunicationDevices.find {
-            it.type == AudioDeviceInfo.TYPE_BLE_HEADSET || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-        }
-        if (earbuds != null) audio.setCommunicationDevice(earbuds)
     }
 
     // One that another app holds, or that is off for every app, opens too and hears nothing. Android says so before the first sound is here.
@@ -139,6 +130,35 @@ private class Silence(private val audio: AudioManager) {
 
     private fun heed(change: Int) {
         if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) isBroken = true
+    }
+}
+
+// The earbuds that a person wears hear in place of the phone's own microphone. An Android before 12 opens them only to an app that may change the phone's sound.
+// Android 12 throws where they are taken off as they are asked for, and a maker's own Android may throw anything. None of it is worth a take: the phone hears its person then.
+private class Earbuds(private val audio: AudioManager) {
+    private var areGiven = false
+
+    fun begin() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+
+        areGiven = try {
+            val worn = audio.availableCommunicationDevices.find {
+                it.type == AudioDeviceInfo.TYPE_BLE_HEADSET || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            }
+            worn != null && audio.setCommunicationDevice(worn)
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
+
+    fun end() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !areGiven) return
+
+        try {
+            audio.clearCommunicationDevice()
+        } catch (_: RuntimeException) {
+            // Android lets go of them by itself once the app has ended.
+        }
     }
 }
 

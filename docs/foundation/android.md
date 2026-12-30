@@ -1484,7 +1484,8 @@ tap for everybody.
 adds for calls and videos, 24,000 samples a second. While it is open other apps are silent (`AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE`)
 and none of them hears along (`setPrivacySensitive`). A call or an alarm that takes the sound ends the take, and so does an app
 that takes the microphone. Whoever puts earbuds on goes on by those; whoever loses what they spoke into is not heard by another
-microphone. Between two looks it holds no thread, so it closes as soon as nobody listens any more.
+microphone. Earbuds that Android does not give after all, as where they are taken off at the press, leave their person heard by
+the phone. Between two looks it holds no thread, so it closes as soon as nobody listens any more.
 
 **Off is told from taken at the first sound.** Android opens a microphone that is off for every app, or that a call holds, and gives
 silence. It says of each recording whether it is silenced, before a tenth of a second is over: so that is a microphone that did

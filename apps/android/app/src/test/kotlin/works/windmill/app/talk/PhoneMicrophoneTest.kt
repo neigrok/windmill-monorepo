@@ -22,7 +22,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.AudioDeviceInfoBuilder
+import org.robolectric.shadows.ShadowAudioManager
 import org.robolectric.shadows.ShadowAudioRecord
 import org.robolectric.util.ReflectionHelpers
 import works.windmill.system.MicrophoneEnd
@@ -145,5 +149,45 @@ class PhoneMicrophoneTest {
         listening.await()
         assertEquals(earbuds, worn)
         assertNull(audio.communicationDevice)
+    }
+
+    @Test
+    @Config(shadows = [ContraryAudio::class])
+    fun `earbuds that Android refuses, or does not take back, cost a take nothing`() = runBlocking {
+        val contrary = Shadow.extract<ContraryAudio>(audio)
+        val earbuds = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO).build()
+        contrary.setAvailableCommunicationDevices(listOf(earbuds))
+
+        ShadowAudioRecord.setSource(Room(lasts = 2))
+        val refused = microphone.listen(::hear)
+        assertEquals(listOf("4800 of [1]", "4800 of [2]") to MicrophoneEnd.Failed, heard to refused)
+        assertEquals(listOf("earbuds"), contrary.asked)
+
+        heard.clear()
+        contrary.gives = true
+        ShadowAudioRecord.setSource(Room(lasts = 2))
+        val kept = microphone.listen(::hear)
+        assertEquals(listOf("4800 of [1]", "4800 of [2]") to MicrophoneEnd.Failed, heard to kept)
+        assertEquals(listOf("earbuds", "earbuds", "none"), contrary.asked)
+        assertEquals(contrary.lastAudioFocusRequest.audioFocusRequest, contrary.lastAbandonedAudioFocusRequest)
+    }
+}
+
+// Android 12 where earbuds are gone between its word that they are there and the choice of them, and a maker's own that takes none back.
+@Implements(AudioManager::class)
+class ContraryAudio : ShadowAudioManager() {
+    var gives = false
+    val asked = mutableListOf<String>()
+
+    @Implementation
+    public override fun setCommunicationDevice(device: AudioDeviceInfo): Boolean {
+        asked += "earbuds"
+        return gives || throw IllegalArgumentException("invalid portID 1")
+    }
+
+    @Implementation
+    public override fun clearCommunicationDevice() {
+        asked += "none"
+        throw SecurityException("not for this app")
     }
 }
