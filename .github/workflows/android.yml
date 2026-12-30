@@ -43,6 +43,7 @@ on:
       - 'packages/api-contract/journal/domain/**'
       - 'packages/api-contract/journal/talk/**'
       - 'packages/api-contract/journal/sync/journal.registry.json'
+      - 'packages/api-contract/sync/reference/**'
       - 'packages/api-contract/domain-kit/time/day.json'
       - 'packages/api-contract/subscriptions/subscription.json'
       - '.github/workflows/android.yml'

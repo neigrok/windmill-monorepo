@@ -42,8 +42,9 @@ export class Session {
     this.#say({ type: 'started', callId: this.call, remainingSeconds: 600 });
   }
 
-  write(turn, text) {
-    this.#say({ type: 'turn', turn, text });
+  // One turn is all that a take of the drive has, and the service counts them from one.
+  write(text) {
+    this.#say({ type: 'turn', turn: 1, text });
   }
 
   end(text) {
@@ -86,20 +87,23 @@ export class Session {
 export class LiveDoor {
   sessions = [];
 
+  // False where somebody asks for another door.
   open(request, socket) {
     const [, call] = /^\/v1\/calls\/([^/]+)\/transcription\?label=talk$/.exec(request.url) ?? [];
-    if (!call || request.headers['sec-websocket-protocol'] !== PROTOCOL) {
-      socket.end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n');
-      return;
-    }
+    if (!call || request.headers['sec-websocket-protocol'] !== PROTOCOL) return false;
 
     const accepts = createHash('sha1').update(request.headers['sec-websocket-key'] + JOINS).digest('base64');
     const head = ['HTTP/1.1 101 Switching Protocols', 'Upgrade: websocket', 'Connection: Upgrade'];
     socket.write([...head, `Sec-WebSocket-Accept: ${accepts}`, `Sec-WebSocket-Protocol: ${PROTOCOL}`, '', ''].join('\r\n'));
     this.sessions.push(new Session(call, socket));
+    return true;
   }
 
+  // The words of a session that has not ended are not to be had yet. None for a call that is no session.
   result(call) {
-    return this.sessions.find((session) => session.call === call)?.last ?? null;
+    const session = this.sessions.find((each) => each.call === call);
+    if (!session) return null;
+
+    return session.last ? { status: 200, told: session.last } : { status: 409, told: { code: 'conflict', allowance: null } };
   }
 }

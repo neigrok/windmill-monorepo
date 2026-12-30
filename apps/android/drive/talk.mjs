@@ -4,14 +4,16 @@
 //
 //   node drive/talk.mjs --abi x86_64 [--built]
 //
-// This machine plays the account's service and the AI service at the other end of the cable. An emulator hears silence, which
-// is sound enough to be counted, and the service says what was said. The drive calls the phone, locks it and kills the app as
-// the system's own user, so it goes on no phone that somebody carries. It clears what the app has kept. Pictures of the whole
-// way lie in build/drive afterwards.
+// This machine plays the account's service, the journal's and the AI service at the other end of the cable. An emulator hears
+// silence, which is sound enough to be counted, and the service says what was said. The drive calls the phone, locks it and
+// kills the app as the system's own user, so it goes on no phone that somebody carries. It clears what the app has kept.
+// Pictures of the whole way lie in build/drive afterwards.
 
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
+import { Account, CODE, USER } from './account.mjs';
+import { JournalRecords } from './journal-records.mjs';
 import { adb, allHolds, APP, installProbe, isEmulator, isLocked, keyboardIsUp, OPTIONS, phone, say, screen, within } from './phone.mjs';
 import { LiveDoor } from './live-door.mjs';
 import { Services, SERVICES_PORT } from './services.mjs';
@@ -28,34 +30,27 @@ const ONLY_THIS_TIME = /^(Only this time|Ask every time)$/;
 
 const { values: asked } = parseArgs({ options: OPTIONS });
 
-const unasked = { answer: 'unasked', answeredAt: null };
-const answers = { coach: unasked, talk: unasked, echoes: unasked };
+const account = new Account();
+const records = new JournalRecords();
 const allowance = {
   tier: 'one', period: 'calendar_month_utc', limit: '7', used: '0', reserved: '0', remaining: '7', resetsAt: 1_801_440_000_000,
   budgetResetsAt: null, code: 'ok', capabilities: { text: { large: 'large', medium: 'medium', small: 'small' }, transcription: true },
 };
 
-// The products' records are with nobody, so what is written stays on the phone.
-function answer(method, address, body) {
+// Talk waits until the journal's pages are here. The other products' records are with nobody, and nothing waits for them.
+function answer(method, address, body, headers) {
   const [path] = address.split('?');
-  const request = `${method} ${path}`;
-  if (request === 'POST /v1/auth/magic-link') return { status: 200, told: { ok: true } };
-  if (request === 'POST /v1/auth/verify-code') {
-    const user = { id: 'john-doe', email: 'john@example.com', name: 'John Doe' };
-    return { status: 200, told: { session: 'session-of-john', user } };
-  }
+  const played = account.answer(method, path, body) ?? records.answer(method, path, body, headers);
+  if (played) return played;
 
+  const request = `${method} ${path}`;
   if (request === 'GET /v1/subscription') {
     return { status: 200, told: { windmillOne: true, environment: 'production', governing: null, others: [] } };
   }
   if (request === 'GET /v1/allowance') return { status: 200, told: allowance };
-  if (request === 'GET /v1/me/ai-services') return { status: 200, told: answers };
-  if (request === 'PUT /v1/me/ai-services/talk') {
-    answers.talk = JSON.parse(body);
-    return { status: 200, told: answers };
-  }
+  if (request === 'GET /journal/v1/echoes') return { status: 200, told: { floorWaived: true, pagesWritten: 1, pages: [] } };
 
-  return path.includes('/v1/sync/') ? { status: 503, told: { error: 'unavailable' } } : null;
+  return /^\/(gym|roadmap)\/v1\/sync\//.test(path) ? { status: 503, told: { error: 'unavailable' } } : null;
 }
 
 const live = new LiveDoor();
@@ -79,10 +74,10 @@ async function signIn() {
   await walk.shows('Where to start?');
   await walk.tap('Sign in');
   await walk.tap('Continue with email');
-  await type('john@example.com');
+  await type(USER.email);
   await walk.tap('Send code');
   await walk.shows('6-digit code');
-  await type('123456');
+  await type(CODE);
   await walk.shows('Where to start?');
   await walk.tap('Journal');
   await walk.leaveEchoesOff();
@@ -125,7 +120,7 @@ async function stop() {
   console.log('\nA take, and Stop');
   const session = await takeBegins(1);
   say((await walk.shows('Listening')) && (await walk.shows('Stop')), 'the foot says that Talk listens, and Stop stands beside it');
-  session.write(0, 'Small task');
+  session.write('Small task');
   say(await walk.holds('Small task'), 'what is said stands on the page while it is said');
   await walk.keepPicture('listens');
 
@@ -153,7 +148,7 @@ async function cutShort(what, cut, words, back) {
   const count = live.sessions.length + 1;
   await walk.tap(TALK);
   const session = await takeBegins(count);
-  session.write(0, words);
+  session.write(words);
   await walk.holds(words);
 
   await cut();
@@ -164,6 +159,19 @@ async function cutShort(what, cut, words, back) {
   await back();
   say(await walk.holds(words), 'what was said until then is on the page');
   await walk.keepPicture(`after-${what.replaceAll(' ', '-')}`);
+}
+
+// What was typed and all that was said is one page for the account too, and nobody else hears a word of it.
+async function reachesItsAccountAlone() {
+  console.log('\nWhat the services have');
+  const whole = ['Big task', 'Small task', 'Second task', 'Third task', 'Fourth task', 'Fifth task'];
+  const isWhole = () => Object.values(records.pages).some((page) => whole.every((words) => page.includes(words)));
+  say((await within(20_000, isWhole)) !== null, 'the journal’s service holds the page with all of it');
+
+  // It goes there every half a minute.
+  const told = () => JSON.stringify([services.events, services.reports]);
+  const isNamed = (await within(60_000, () => told().includes('journal_talk_ended'))) !== null;
+  say(isNamed && !whole.some((words) => told().includes(words)), 'what the app tells of itself names the takes, and holds no word of them');
 }
 
 const call = (does) => adb('emu', 'gsm', does, CALLER);
@@ -177,6 +185,14 @@ async function kill() {
   const process = running();
   phone(`su 0 kill -9 ${process}`);
   await within(20_000, () => running() !== process);
+}
+
+// What was allowed for this time alone Android takes back five seconds after the app's end, and it ends whatever runs of the app
+// by then. An app that Android has started again by itself keeps it.
+async function openAgain() {
+  await within(20_000, () => /RECORD_AUDIO: granted=false/.test(phone(`dumpsys package ${APP}`)));
+  await sleep(2_000);
+  await openApp();
 }
 
 await installProbe(asked);
@@ -197,7 +213,8 @@ try {
     say(await walk.shows(LEFT), 'and the foot says why it ended');
     await cutShort('the lock', () => phone('input keyevent KEYCODE_SLEEP'), 'Third task', unlock);
     await cutShort('a call', () => call('call'), 'Fourth task', () => call('cancel'));
-    await cutShort('the end of the app', kill, 'Fifth task', openApp);
+    await cutShort('the end of the app', kill, 'Fifth task', openAgain);
+    await reachesItsAccountAlone();
   });
 } finally {
   phone(`am force-stop ${APP}`);
