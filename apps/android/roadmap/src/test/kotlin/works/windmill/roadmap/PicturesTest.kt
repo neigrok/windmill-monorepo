@@ -1,7 +1,5 @@
 package works.windmill.roadmap
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -40,7 +38,6 @@ import kotlinx.coroutines.CompletableDeferred
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
@@ -820,11 +817,6 @@ class PicturesTest {
         newRoadmap()
         type("Bake bread")
         act(hasContentDescription("Close") or hasContentDescription("Schließen"), SemanticsActions.OnClick)
-    }
-
-    private fun copy(words: String) {
-        val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
-        clipboard.setPrimaryClip(ClipData.newPlainText(null, words))
     }
 
     private fun ComposeUiTest.paste() {

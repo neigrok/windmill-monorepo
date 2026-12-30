@@ -1,7 +1,5 @@
 package works.windmill.roadmap.sharing
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -14,9 +12,11 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.runAndroidComposeUiTest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +35,7 @@ import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapRoom
 import works.windmill.roadmap.SharingSeat
 import works.windmill.roadmap.SharingWish
+import works.windmill.roadmap.copy
 import works.windmill.roadmap.goBack
 import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.FakeRoadmap
@@ -95,8 +96,7 @@ class PastedLinkTest {
         }
 
     private fun AndroidComposeUiTest<ComponentActivity>.paste(words: String) {
-        val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
-        clipboard.setPrimaryClip(ClipData.newPlainText(null, words))
+        copy(words)
         tap("A copied link")
     }
 
@@ -117,6 +117,17 @@ class PastedLinkTest {
         paste("https://windmill.works/t/deep")
         assertEquals("deep", opened)
         assertEquals(emptyList<String>(), store.shared.lookedAt)
+    }
+
+    @Test
+    fun `on a small phone what is said of a link comes into sight`() {
+        RuntimeEnvironment.setQualifiers("en-w320dp-h480dp-mdpi")
+
+        inList {
+            onNode(hasScrollToNodeAction()).performScrollToNode(hasText("A copied link"))
+            paste("https://windmill.works/t/unknown")
+            stands("No roadmap you can read is at that address.")
+        }
     }
 
     @Test

@@ -1,6 +1,5 @@
 package works.windmill.roadmap
 
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
@@ -109,11 +108,6 @@ class RoadmapRoomTest {
             .sortedBy { it.boundsInRoot.top }
             .drop(1)
             .map { it.config[SemanticsProperties.Text].first().text }
-    }
-
-    private fun copy(words: String) {
-        val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
-        clipboard.setPrimaryClip(ClipData.newPlainText(null, words))
     }
 
     @Test
