@@ -13,6 +13,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 import { allHolds, APP, installProbe, keepMoment, OPTIONS, phone, picture, pictures, say, screen, within } from './phone.mjs';
+import { Walk } from './walk.mjs';
 
 const GESTURES = 'com.android.internal.systemui.navbar.gestural';
 const BACK = 4;
@@ -155,7 +156,8 @@ async function comeIn() {
   say(await shows('Where to start?'), 'Skip leads to the choice of a room');
   await keepPicture('where-to-start');
   await tap('Journal');
-  say(await shows('Journal', inBar), 'and its window into the journal');
+  await new Walk('app').leaveEchoesOff();
+  say(await shows('Journal', inBar), 'and the choice has led into the journal');
   await keepPicture('journal');
 }
 
