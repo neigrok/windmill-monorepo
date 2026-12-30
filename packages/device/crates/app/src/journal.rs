@@ -1,3 +1,4 @@
+use device_account::phone_file::PhoneFile;
 use device_journal::acts::PageAct;
 use device_journal::edit::PageEdit;
 use device_journal::journal::Journal;
@@ -114,6 +115,14 @@ impl Device {
 
         let call = CallName::new("phone.decline_keep");
         self.phone.ask(call, |phone| phone.decline_keep(seat.handle().as_str())).1
+    }
+
+    // Whether the phone shows its first echoes now. One that cannot say so introduces none.
+    pub fn introduce_echoes(&self) -> (bool, Turn) {
+        let call = CallName::new("phone.introduce_echoes");
+        let (are_first, turn) = self.phone.ask(call, PhoneFile::introduce_echoes);
+
+        (are_first.unwrap_or_default(), turn)
     }
 
     // A page is saved to the journal its room was read from, and to no other.
