@@ -41,8 +41,7 @@ pub async fn apple_native(
         return Err(ApiError::disagreeing_credentials());
     }
 
-    // The code only brings the refresh token Apple gave the same person, so one that fails stops nobody. A person waits, so Apple
-    // is asked for its keys and for that token at once.
+    // Both are asked at once, as a person waits. The code only brings a refresh token, so one that fails stops nobody.
     let now = app.workbench.clock.now();
     let code = sent.authorization_code.unwrap_or_default();
     let brings_token = apple.keeps_tokens() && (1..=LONGEST_CODE).contains(&code.len());
