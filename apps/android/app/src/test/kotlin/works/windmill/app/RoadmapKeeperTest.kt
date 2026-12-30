@@ -1,8 +1,10 @@
 package works.windmill.app
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -19,10 +21,15 @@ import works.windmill.core.AsideDeed as StoredDeed
 import works.windmill.core.AsideReason as StoredReason
 import works.windmill.core.Awaits as StoredAwaits
 import works.windmill.core.AskedRoadmap
+import works.windmill.core.Cause
+import works.windmill.core.Device
+import works.windmill.core.HeldRoadmaps
 import works.windmill.core.LeadsBack
 import works.windmill.core.NewStep as StoredNewStep
 import works.windmill.core.OpenedRoadmap as StoredOpening
 import works.windmill.core.OpenedRoadmapState
+import works.windmill.core.OutdatedRead
+import works.windmill.core.Report
 import works.windmill.core.RoadmapCounts
 import works.windmill.core.RoadmapHue
 import works.windmill.core.RoadmapPart
@@ -219,6 +226,90 @@ class RoadmapKeeperTest {
         assertEquals(setOf(Counts(0, 1), Counts(0, 2)), keeper.roadmaps.listed.map { it.counts }.toSet())
         listOf(first, second).forEach { keeper.open(it) }
         assertEquals(listOf(lists + 1, reads + 1), listOf(shelf.lists, shelf.reads))
+    }
+
+    @Test
+    fun `a list whose rest is still to come is read again after every change`() = runBlocking {
+        val shelf = phone.shelf()
+        shelf.awaits = Awaits.Network
+        val keeper = keeper(shelf)
+        assertEquals(Awaits.Network, keeper.roadmaps.awaits)
+
+        shelf.awaits = null
+        keeper.readAgain()
+        keeper.refreshList()
+        assertNull(keeper.roadmaps.awaits)
+    }
+
+    @Test
+    fun `two pages that ask for the list at once have it read once`() = runBlocking {
+        val shelf = phone.shelf()
+        val goesOn = CompletableDeferred<Unit>()
+        var lists = 0
+        var waits = false
+        val slow = object : RoadmapShelf by shelf {
+            override suspend fun list(): ListMoment? {
+                lists++
+                if (waits) goesOn.await()
+                return shelf.list()
+            }
+        }
+        val keeper = keeper(slow)
+        keeper(shelf).plant("Original roadmap", "")
+        keeper.readAgain()
+
+        // Each goes as far as it comes before the next line is reached.
+        lists = 0
+        waits = true
+        val pages = List(2) { launch(start = CoroutineStart.UNDISPATCHED) { keeper.refreshList() } }
+        goesOn.complete(Unit)
+        pages.joinAll()
+        assertEquals(1, lists)
+        assertEquals(listOf("Original roadmap"), keeper.roadmaps.listed.map { it.title })
+    }
+
+    // The first change is still asked about while the second comes, and its answer is of before the second.
+    @Test
+    fun `a change that comes while another is asked about is not lost`() = runBlocking {
+        val shelf = phone.shelf()
+        val goesOn = CompletableDeferred<Unit>()
+        val answers = ArrayDeque<suspend () -> Boolean>()
+        val slow = object : RoadmapShelf by shelf {
+            override suspend fun list(): ListMoment? = shelf.list()?.let { list ->
+                object : ListMoment by list {
+                    override suspend fun isOutdated() = answers.removeFirstOrNull()?.invoke() ?: false
+                }
+            }
+        }
+        val keeper = keeper(slow)
+        keeper(shelf).plant("Original roadmap", "")
+
+        // Each goes as far as it comes before the next line is reached.
+        answers += { goesOn.await().let { false } }
+        answers += { true }
+        val changes = List(2) { launch(start = CoroutineStart.UNDISPATCHED) { keeper.readAgain() } }
+        goesOn.complete(Unit)
+        changes.joinAll()
+        keeper.refreshList()
+        assertEquals(listOf("Original roadmap"), keeper.roadmaps.listed.map { it.title })
+    }
+
+    // What the library could not do is told by its answer, whatever was asked.
+    @Test
+    fun `what fails while it is asked whether a list still stands is reported`() = runBlocking {
+        val start = start(phone.newFolder("backed_up"), phone.newFolder("left_out"))
+        val failure = Report("roadmap.is_outdated", Cause.Panic("watch.rs", 1u))
+        val device = object : Device(start) {
+            override fun areRoadmapsOutdated(roadmaps: HeldRoadmaps): OutdatedRead {
+                val read = super.areRoadmapsOutdated(roadmaps)
+                return read.copy(turn = read.turn.copy(reports = listOf(failure)))
+            }
+        }
+        val told = mutableListOf<Report>()
+        val list = checkNotNull(StoredRoadmap(PhoneDevice({ device }, told::add)).list())
+
+        assertFalse(list.isOutdated())
+        assertEquals(listOf(failure), told)
     }
 
     // The room turns to the first of the others then, so it is not to find the one that is gone.

@@ -21,6 +21,7 @@ import works.windmill.app.PhoneDevice
 import works.windmill.app.StoredJournal
 import works.windmill.app.WindmillApplication
 import works.windmill.app.WriteEnd
+import works.windmill.core.Device
 import works.windmill.core.maxPageBytes
 import works.windmill.design.R
 import works.windmill.design.acts.IconButton
@@ -59,7 +60,7 @@ class JournalActivity : ComponentActivity() {
     class Held(application: android.app.Application) : AndroidViewModel(application) {
         private val folder = application.filesDir.resolve("probe_journal")
         private val failures = (application as WindmillApplication).failures
-        private val phone = PhoneDevice({ PhoneDevice.start(application, folder, folder) }, failures::send)
+        private val phone = PhoneDevice({ Device(PhoneDevice.start(application, folder, folder)) }, failures::send)
         private val store = Filled(StoredJournal(phone))
         private var hasBegun = false
 

@@ -27,6 +27,7 @@ import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.FrontWatch
 import works.windmill.core.AppBuild
 import works.windmill.core.Cause
+import works.windmill.core.Device
 import works.windmill.core.LaneName
 import works.windmill.core.Report
 import works.windmill.core.maxPageBytes
@@ -60,7 +61,7 @@ open class WindmillApplication(
     val failures = FailureReports()
 
     val scope = MainScope()
-    private val phone = PhoneDevice({ PhoneDevice.start(this, filesDir, noBackupFilesDir, zoneTables) }, failures::send)
+    private val phone = PhoneDevice({ Device(PhoneDevice.start(this, filesDir, noBackupFilesDir, zoneTables)) }, failures::send)
     private val phoneFile = phone.Lane()
     val remembered = Remembered(PhoneMemory(phone, phoneFile), scope)
     val journal = JournalKeeper(StoredJournal(phone), scope) { maxPageBytes().toInt() }
