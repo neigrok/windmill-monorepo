@@ -246,7 +246,7 @@ async function pasteLongTexts() {
 }
 
 mkdirSync(pictures, { recursive: true });
-installProbe(asked);
+await installProbe(asked);
 phone(`am force-stop ${APP}`);
 phone('logcat -b crash -c');
 const turns = phone('settings get system accelerometer_rotation');

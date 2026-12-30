@@ -158,7 +158,7 @@ async function coldStart() {
   throw new Error(`Android timed none of three starts:\n${answer}`);
 }
 
-installProbe(asked);
+await installProbe(asked);
 
 const collector = new Collector();
 await collector.listen();
