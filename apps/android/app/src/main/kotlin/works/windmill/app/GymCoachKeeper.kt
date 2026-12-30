@@ -50,10 +50,14 @@ class GymCoachKeeper(
     var consent by mutableStateOf<Consent?>(null)
         private set
 
-    private var refusal by mutableStateOf<TurnRefusal?>(null)
+    // Why the last question was not taken, for whoever asked it and for nobody after them. A turn may end as the account changes.
+    private class Refused(val account: String?, val refusal: TurnRefusal)
+
+    private var refused by mutableStateOf<Refused?>(null)
 
     fun calls(seat: CoachSeat): CoachCalls {
         val person = seat.person
+        val refusal = refused?.takeIf { it.account == person?.account }?.refusal
         val isPaused = person?.isPaused == true
         val stands = when {
             seat.isChanging -> CoachStands.AccountChanges
@@ -67,7 +71,7 @@ class GymCoachKeeper(
             isPaused,
             turns.running?.let { AwaitedAnswer(it.conversation, it.isStopping, it.textWrites) },
             refusal?.let(::shownRefusal),
-            onSend = { conversation -> if (isPaused) refused(CoachAccess.SIGN_IN) else send(conversation) },
+            onSend = { conversation -> if (isPaused) refuse(person?.account, CoachAccess.SIGN_IN) else send(person?.account, conversation) },
             onStop = turns::stop,
             onSignIn = seat.onSignIn.takeIf { person == null || isPaused },
             onKeepRoutines = seat.onKeepRoutines,
@@ -76,19 +80,19 @@ class GymCoachKeeper(
     }
 
     // The conversation that the question stands in now, or none where it is still in its field.
-    private suspend fun send(conversation: String?): String? {
-        refusal = null
+    private suspend fun send(account: String?, conversation: String?): String? {
+        refused = null
         if (!isTurnedOn()) return null
 
-        val question = store.question(conversation) ?: return refused(CoachAccess.DID_NOT_ANSWER)
-        val turn = turns.ask(question::begin) ?: return refused(CoachAccess.DID_NOT_ANSWER)
-        scope.launch { refusal = turn.findEnd().refusal }
+        val question = store.question(conversation) ?: return refuse(account, CoachAccess.DID_NOT_ANSWER)
+        val turn = turns.ask(question::begin) ?: return refuse(account, CoachAccess.DID_NOT_ANSWER)
+        scope.launch { refused = turn.findEnd().refusal?.let { Refused(account, it) } }
 
         return turn.findConversation()
     }
 
-    private fun refused(why: CoachAccess): String? {
-        refusal = TurnRefusal(why, returnsAtMs = null)
+    private fun refuse(account: String?, why: CoachAccess): String? {
+        refused = Refused(account, TurnRefusal(why, returnsAtMs = null))
 
         return null
     }
@@ -106,13 +110,13 @@ class GymCoachKeeper(
     }
 
     fun hearNetworkBack() {
-        if (refusal?.why == CoachAccess.OFFLINE) refusal = null
+        if (refused?.refusal?.why == CoachAccess.OFFLINE) refused = null
     }
 
     // The account has come to rest. What was said to the one before says nothing to this one.
     fun letGoOfOthers() {
         consent?.answer(AiChoice.DISMISSED)
-        refusal = null
+        refused = null
     }
 }
 

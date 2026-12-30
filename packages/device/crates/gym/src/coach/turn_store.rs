@@ -124,7 +124,7 @@ impl TurnStore {
         mem::take(&mut self.is_changed)
     }
 
-    // How often the words of the answer were written.
+    // How often the words of the answer were written, or may have been.
     pub fn text_writes(&self) -> u32 {
         self.text_writes
     }

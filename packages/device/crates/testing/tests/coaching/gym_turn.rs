@@ -167,7 +167,7 @@ fn our_figures_of_a_turn_hold_no_word_that_the_model_made_up() {
     let turn = process.ask().unwrap();
 
     let calls = r#"{"toolCall":{"id":"one","name":"read_minds","input":{}}},{"toolCall":{"id":"two","name":"save_note","input":{"id":"note_1","title":"","body":"Big words"}}}"#;
-    let calls = answer(&sent(&turn), "One ", "tool_calls", calls);
+    let calls = answer(&sent(&turn), &["One "], "tool_calls", calls);
     hear_reply(&turn, Reply::Events(calls), || {});
     sent(&turn);
     hear_reply(&turn, Reply::Refused(CallRefusal::SubjectExhausted), || {});
