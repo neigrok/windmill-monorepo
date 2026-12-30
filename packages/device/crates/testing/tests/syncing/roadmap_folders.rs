@@ -399,6 +399,9 @@ fn a_deleted_folder_takes_the_roadmaps_that_were_asked_about_and_leaves_the_othe
     let left = ["Late roadmap, Small roadmap"];
     assert_eq!(first.shown(), left);
 
+    let taken_out = first.phone.device.file_roadmap(&first.list(), big, None);
+    assert_eq!(taken_out.end(), &End::Refused(Refusal::GoneRoadmap(big)));
+
     // They wait on the phone, as a roadmap's delete does.
     second.phone.comes_to_the_front();
     let before = [
