@@ -22,6 +22,7 @@ use domain::records::{
     StepNote, Subtask, Tree, Visibility,
 };
 use domain::time::{EpochMillis, RecordStamp, Stamp as DomainStamp};
+use domain::values::AgentName;
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
@@ -40,7 +41,7 @@ use sync_core::stamp::{Actor, Stamp};
 use sync_core::versions::Slot;
 use sync_server::ports::inverse::Evidence;
 use sync_server::ports::product::{
-    CommandDelta, Effects, IntentDelta, IntentView, ProductType, ServerDelta, TypeTable,
+    CallNote, CommandDelta, Effects, IntentDelta, IntentView, ProductType, ServerDelta, TypeTable,
     WriteEntry, WriteStamp,
 };
 use sync_server::ports::store::RowAddress;
@@ -485,6 +486,15 @@ impl RecordCodec {
     // The engine's id of a domain account; none for one the engine cannot name, which holds nothing.
     pub fn engine_account(&self, account: &DomainAccount) -> Option<AccountId> {
         AccountId::new(account.as_str()).ok()
+    }
+
+    // The agent a call was made by, as the engine carries it to the projection and as the projection reads it there.
+    pub fn call_note(&self, agent: &AgentName) -> CallNote {
+        CallNote::new(agent.as_str())
+    }
+
+    pub fn agent(&self, note: &CallNote) -> AgentName {
+        AgentName::new(note.as_str())
     }
 
     pub fn account_scope(&self, account: &AccountId) -> ScopeKey {

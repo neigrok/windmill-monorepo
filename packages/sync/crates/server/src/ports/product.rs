@@ -1539,11 +1539,32 @@ impl Change {
     }
 }
 
+// What a product tells its own projection of a call, which the engine never reads: it may hold a person's words.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CallNote(Box<str>);
+
+impl CallNote {
+    pub fn new(note: &str) -> Self {
+        Self(note.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for CallNote {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("CallNote(..)")
+    }
+}
+
 // An admission as it commits: who and when, the records it changed, the scopes it made.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Committed {
     caller: AccountId,
     origin: Origin,
+    note: Option<CallNote>,
     gesture: Option<GestureId>,
     server_now: EpochMs,
     changes: Vec<Change>,
@@ -1564,12 +1585,17 @@ impl Committed {
         Self {
             caller,
             origin,
+            note: None,
             gesture,
             server_now,
             changes,
             forgotten_texts,
             created,
         }
+    }
+
+    pub fn with_note(self, note: Option<CallNote>) -> Self {
+        Self { note, ..self }
     }
 
     // The account the admission wrote as: a replica's, or the call's.
@@ -1579,6 +1605,11 @@ impl Committed {
 
     pub fn origin(&self) -> &Origin {
         &self.origin
+    }
+
+    // What the call told of itself (`CallAdmits::note`); a replica's intent tells nothing.
+    pub fn note(&self) -> Option<&CallNote> {
+        self.note.as_ref()
     }
 
     // What the admissions of one gesture share, or those of one server-origin call.

@@ -4,9 +4,13 @@ use crate::errors::ActivityError;
 use crate::ids::{AccountId, GestureId, KindId, StepId, TreeId, TreeSeq};
 use crate::records::{Edge, Hue, Kind, LifeChange, Meta, Step, Touched};
 use crate::time::EpochMillis;
+use crate::values::AgentName;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Deed {
+    RoadmapRenamed { title: String },
+    GuideChanged,
+    StepDescribed { step: StepId },
     StepAdded { step: StepId, label: String },
     StepRemoved { step: StepId },
     KindAdded { kind: KindId, hue: Hue },
@@ -21,19 +25,23 @@ pub enum Deed {
 }
 
 impl Deed {
+    // A row is told by its first deed, so a changed title, guide or description comes before what could hide it.
     pub fn feed_rank(&self) -> usize {
         match self {
-            Deed::StepAdded { .. } => 0,
-            Deed::StepRemoved { .. } => 1,
-            Deed::KindAdded { .. } => 2,
-            Deed::KindRemoved { .. } => 3,
-            Deed::KindRecolored { .. } => 4,
-            Deed::KindRenamed { .. } => 5,
-            Deed::KindDescribed { .. } => 6,
-            Deed::StepRenamed { .. } => 7,
-            Deed::StepRecolored { .. } => 8,
-            Deed::Linked { .. } => 9,
-            Deed::Unlinked { .. } => 10,
+            Deed::RoadmapRenamed { .. } => 0,
+            Deed::GuideChanged => 1,
+            Deed::StepDescribed { .. } => 2,
+            Deed::StepAdded { .. } => 3,
+            Deed::StepRemoved { .. } => 4,
+            Deed::KindAdded { .. } => 5,
+            Deed::KindRemoved { .. } => 6,
+            Deed::KindRecolored { .. } => 7,
+            Deed::KindRenamed { .. } => 8,
+            Deed::KindDescribed { .. } => 9,
+            Deed::StepRenamed { .. } => 10,
+            Deed::StepRecolored { .. } => 11,
+            Deed::Linked { .. } => 12,
+            Deed::Unlinked { .. } => 13,
         }
     }
 }
@@ -44,11 +52,15 @@ pub struct Deeds {
 }
 
 impl Deeds {
-    pub fn new(deeds: Vec<Deed>) -> Deeds {
+    // In feed order whoever tells them, a row stored in another one too; a deed told again is told once.
+    pub fn new(mut deeds: Vec<Deed>) -> Deeds {
+        deeds.sort_by_key(Deed::feed_rank);
+        deeds.dedup();
+
         Deeds { deeds }
     }
 
-    // What one commit's records tell, in feed order: a new roadmap tells no genesis kind, a new step none of its edges.
+    // What one commit's records tell, in feed order: of a new roadmap its steps alone, of a new step that it was added.
     pub fn derived(
         meta: Option<&Touched<Meta>>,
         steps: &[Touched<Step>],
@@ -57,6 +69,17 @@ impl Deeds {
     ) -> Deeds {
         let born = meta.is_some_and(|meta| meta.before().is_none() && meta.after().is_some());
         let mut deeds = Vec::new();
+
+        if let Some((before, after)) = meta.and_then(|meta| meta.before().zip(meta.after())) {
+            if before.title() != after.title() {
+                deeds.push(Deed::RoadmapRenamed {
+                    title: after.title().to_owned(),
+                });
+            }
+            if before.guide() != after.guide() {
+                deeds.push(Deed::GuideChanged);
+            }
+        }
 
         let mut recolored_hues = BTreeSet::new();
         for touched in kinds {
@@ -113,6 +136,11 @@ impl Deeds {
                             label: after.label().to_owned(),
                         });
                     }
+                    if before.description() != after.description() {
+                        deeds.push(Deed::StepDescribed {
+                            step: after.id().clone(),
+                        });
+                    }
                     let recolored_by_its_kind = recolored_hues.contains(&after.color());
                     if before.color() != after.color() && !recolored_by_its_kind {
                         deeds.push(Deed::StepRecolored {
@@ -141,15 +169,11 @@ impl Deeds {
             }
         }
 
-        deeds.sort_by_key(Deed::feed_rank);
-
-        Deeds { deeds }
+        Deeds::new(deeds)
     }
 
     pub fn merge(self, later: Deeds) -> Deeds {
-        let deeds = self.deeds.into_iter().chain(later.deeds).collect();
-
-        Deeds { deeds }
+        Deeds::new(self.deeds.into_iter().chain(later.deeds).collect())
     }
 
     pub fn deeds(&self) -> &[Deed] {
@@ -167,6 +191,7 @@ pub struct ActivityRow {
     seq: TreeSeq,
     gesture: Option<GestureId>,
     actor: AccountId,
+    agent: Option<AgentName>,
     deeds: Deeds,
     at: EpochMillis,
 }
@@ -185,8 +210,20 @@ impl ActivityRow {
             seq,
             gesture,
             actor,
+            agent: None,
             deeds,
             at,
+        }
+    }
+
+    pub fn with_agent(self, agent: Option<AgentName>) -> ActivityRow {
+        ActivityRow { agent, ..self }
+    }
+
+    pub fn without_gesture(self) -> ActivityRow {
+        ActivityRow {
+            gesture: None,
+            ..self
         }
     }
 
@@ -206,8 +243,13 @@ impl ActivityRow {
             });
         }
 
+        if later.agent != self.agent {
+            return Err(ActivityError::OtherAgent { tree: self.tree });
+        }
+
         Ok(ActivityRow {
             seq: later.seq,
+            at: later.at,
             deeds: self.deeds.merge(later.deeds),
             ..self
         })
@@ -227,6 +269,11 @@ impl ActivityRow {
 
     pub fn actor(&self) -> &AccountId {
         &self.actor
+    }
+
+    // The agent that did it in the actor's account, none where they did it themselves.
+    pub fn agent(&self) -> Option<&AgentName> {
+        self.agent.as_ref()
     }
 
     pub fn deeds(&self) -> &Deeds {
@@ -264,6 +311,10 @@ mod tests {
 
     #[test]
     fn a_commit_tells_its_deeds_in_the_feeds_order() {
+        let meta = Touched::new(
+            Some(Meta::new("Original".to_owned())),
+            Some(Meta::new("Big plan".to_owned()).with_guide("Slowly.".to_owned())),
+        );
         let steps = [
             Touched::new(None, Some(step("New task", Hue::Plum))),
             Touched::new(
@@ -272,7 +323,11 @@ mod tests {
             ),
             Touched::new(
                 Some(step("Big task", Hue::Terracotta)),
-                Some(step("Big task", Hue::Sky).with_label("Bigger task".to_owned())),
+                Some(
+                    step("Big task", Hue::Sky)
+                        .with_label("Bigger task".to_owned())
+                        .with_description("Do it slowly".to_owned()),
+                ),
             ),
             Touched::new(
                 Some(step("Small task", Hue::Olive)),
@@ -300,13 +355,20 @@ mod tests {
             Touched::new(Some(edge("Small task", "Old task")), None),
         ];
 
-        let deeds = Deeds::derived(None, &steps, &kinds, &edges);
+        let deeds = Deeds::derived(Some(&meta), &steps, &kinds, &edges);
 
         let step_id = |id: &str| StepId::new(id).unwrap();
         let kind_id = |id: &str| KindId::new(id).unwrap();
         assert_eq!(
             deeds.deeds(),
             [
+                Deed::RoadmapRenamed {
+                    title: "Big plan".to_owned(),
+                },
+                Deed::GuideChanged,
+                Deed::StepDescribed {
+                    step: step_id("Big task"),
+                },
                 Deed::StepAdded {
                     step: step_id("New task"),
                     label: "New task".to_owned(),
@@ -353,9 +415,11 @@ mod tests {
     }
 
     #[test]
-    fn a_new_roadmap_does_not_tell_its_genesis_kinds() {
-        let meta = Touched::new(None, Some(Meta::new("Original".to_owned())));
-        let steps = [Touched::new(None, Some(step("Big task", Hue::Terracotta)))];
+    fn a_new_roadmap_tells_its_steps_alone() {
+        let guided = Meta::new("Original".to_owned()).with_guide("Slowly.".to_owned());
+        let meta = Touched::new(None, Some(guided));
+        let described = step("Big task", Hue::Terracotta).with_description("Do it".to_owned());
+        let steps = [Touched::new(None, Some(described))];
         let kinds = [
             Touched::new(None, Some(kind("build", Hue::Terracotta))),
             Touched::new(None, Some(kind("learn", Hue::Olive))),
@@ -374,7 +438,8 @@ mod tests {
     }
 
     #[test]
-    fn a_later_intent_of_a_gesture_folds_into_its_row_which_moves_to_the_later_seq() {
+    fn a_later_intent_of_a_gesture_folds_into_its_row_in_feed_order_which_moves_to_the_later_seq_and_time()
+     {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let gesture = GestureId::new("drag-1");
         let added = Deeds::derived(
@@ -387,7 +452,11 @@ mod tests {
             None,
             &[Touched::new(
                 Some(step("Big task", Hue::Sky)),
-                Some(step("Big task", Hue::Sky).with_label("Bigger task".to_owned())),
+                Some(
+                    step("Big task", Hue::Sky)
+                        .with_label("Bigger task".to_owned())
+                        .with_description("Do it slowly".to_owned()),
+                ),
             )],
             &[],
             &[],
@@ -412,27 +481,41 @@ mod tests {
             renamed.clone(),
             2000,
         ));
-        let other_tree = first.fold(row(
+        let other_tree = first.clone().fold(row(
             TreeId::new("t_0000000000000002").unwrap(),
             6,
             Some(gesture.clone()),
             renamed.clone(),
             2000,
         ));
-        let ungestured =
-            row(tree, 5, None, added.clone(), 1000).fold(row(tree, 6, None, renamed.clone(), 2000));
+        let agents = row(tree, 6, Some(gesture.clone()), renamed.clone(), 2000)
+            .with_agent(Some(AgentName::new("Big laptop")));
+        let other_agent = first.fold(agents);
+        let ungestured = row(tree, 5, None, added, 1000).fold(row(tree, 6, None, renamed, 2000));
 
+        let big_task = StepId::new("Big task").unwrap();
+        let told = Deeds::new(vec![
+            Deed::StepDescribed {
+                step: big_task.clone(),
+            },
+            Deed::StepAdded {
+                step: big_task.clone(),
+                label: "Big task".to_owned(),
+            },
+            Deed::StepRenamed {
+                step: big_task,
+                label: "Bigger task".to_owned(),
+            },
+        ]);
+        assert_eq!(folded, Ok(row(tree, 6, Some(gesture), told, 2000)));
         assert_eq!(
-            folded,
-            Ok(row(tree, 6, Some(gesture), added.merge(renamed), 1000))
-        );
-        assert_eq!(
-            [other_gesture, ungestured, other_tree]
+            [other_gesture, ungestured, other_tree, other_agent]
                 .map(|refused| refused.map_err(|error| error.to_string())),
             [
                 Err(r#"an activity row folds only later intents of its own gesture, and it holds the gesture "drag-1" where the later intent holds the gesture "drag-2""#.to_owned()),
                 Err("an activity row folds only later intents of its own gesture, and it holds no gesture where the later intent holds no gesture".to_owned()),
                 Err("an activity row of t_0000000000000001 folds no intent of t_0000000000000002".to_owned()),
+                Err("an activity row of t_0000000000000001 folds only what the same agent did, or the person as they did themselves".to_owned()),
             ]
         );
     }

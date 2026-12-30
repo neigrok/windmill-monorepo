@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::fmt;
 
 use crate::errors::{AskError, LinksError, TextError};
 use crate::records::Link;
@@ -25,6 +26,33 @@ impl BoundedText {
 
     fn is_blank(&self) -> bool {
         self.0.trim_matches(&BoundedText::BLANKS[..]).is_empty()
+    }
+}
+
+// What the connection an agent works through is named, such as `Claude Code`; one with no name is still an agent's.
+#[derive(Clone, PartialEq, Eq)]
+pub struct AgentName(Box<str>);
+
+impl AgentName {
+    const UNNAMED: &str = "An agent";
+
+    pub fn new(name: &str) -> AgentName {
+        if name.trim().is_empty() {
+            return AgentName(AgentName::UNNAMED.into());
+        }
+
+        AgentName(name.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+// The owner alone is told the name, so nothing that prints a value prints it.
+impl fmt::Debug for AgentName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("AgentName(..)")
     }
 }
 

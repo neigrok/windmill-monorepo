@@ -7,7 +7,7 @@ use sync_core::seq::IntentNumber;
 
 use crate::admission::requests::CallPart;
 use crate::admission::shape::Intent;
-use crate::ports::product::Origin;
+use crate::ports::product::{CallNote, Origin};
 
 // Who sends an intent, as step 3.3 locks it and step 16 keeps its answer: a replica by `n`, or a call's part or none.
 #[derive(Clone, Copy, Debug)]
@@ -20,6 +20,7 @@ pub enum Sender<'c> {
     Call {
         gesture: &'c GestureId,
         part: Option<CallPart<'c>>,
+        note: Option<&'c CallNote>,
     },
 }
 
@@ -78,6 +79,13 @@ impl<'c> Admission<'c> {
 
     pub fn origin(&self) -> &Origin {
         &self.origin
+    }
+
+    pub fn note(&self) -> Option<&'c CallNote> {
+        match self.sender {
+            Sender::Replica { .. } => None,
+            Sender::Call { note, .. } => note,
+        }
     }
 
     pub fn server_now(&self) -> EpochMs {

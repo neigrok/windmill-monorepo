@@ -11,7 +11,8 @@ use binding::calls::planned::{CallProgress, PlannedAdmits, PlannedCall, PlannedR
 use binding::codec::RecordCodec;
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
-use domain::ids::{AccountId, RequestId, TreeId};
+use domain::ids::{RequestId, TreeId};
+use domain::plans::planned::Caller;
 use domain::time::EpochMillis;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -256,17 +257,17 @@ impl<'e, 'c> EngineCalls<'e, 'c> {
 impl ServerCalls for EngineCalls<'_, '_> {
     async fn call<C: BuiltCall + 'static>(
         &self,
-        caller: &AccountId,
+        caller: &Caller,
         request: Option<&RequestId>,
         call: Arc<C>,
         _place: Arc<CallPlace>,
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
-        let caller = EngineAccount::new(caller.as_str()).unwrap();
-        let admits = BuiltAdmits::new(&self.codec, &*call);
+        let account = EngineAccount::new(caller.account().as_str()).unwrap();
+        let admits = BuiltAdmits::new(&self.codec, &*call, caller.agent());
         let request = request.map(RequestId::as_str);
         let args = call.args();
 
-        let called = self.engine.engine().call(&caller, request, call.tool(), &args, &admits);
+        let called = self.engine.engine().call(&account, request, call.tool(), &args, &admits);
         let admitted = called.await.map_err(CallFailure::Call)?;
         Ok(admits.answer(&admitted))
     }
@@ -275,16 +276,17 @@ impl ServerCalls for EngineCalls<'_, '_> {
 impl PlannedCalls for EngineCalls<'_, '_> {
     async fn call<C: PlannedCall + 'static>(
         &self,
-        caller: &AccountId,
+        caller: &Caller,
         request: Option<&RequestId>,
         call: Arc<C>,
     ) -> Result<CallAnswer<String, PlannedRefusal>, CallFailure> {
-        let caller = EngineAccount::new(caller.as_str()).unwrap();
+        let account = EngineAccount::new(caller.account().as_str()).unwrap();
         let progress = CallProgress::new();
-        let admits = PlannedAdmits::new(&self.codec, &*call, &progress);
+        let admits = PlannedAdmits::new(&self.codec, &*call, &progress, caller.agent());
         let request = request.map(RequestId::as_str);
 
-        let called = self.engine.engine().call(&caller, request, call.tool(), call.args(), &admits);
+        let called =
+            self.engine.engine().call(&account, request, call.tool(), call.args(), &admits);
         admits.answer(called.await).map_err(CallFailure::from)
     }
 }
