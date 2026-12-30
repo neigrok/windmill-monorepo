@@ -90,6 +90,25 @@ async fn every_purchase_of_a_lineage_leads_to_the_one_in_force() {
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
+async fn a_purchase_that_was_replaced_never_comes_back_into_force() {
+    with_empty_database(async |url| {
+        let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();
+        apply(&ledger, "first", 0, None, &purchase("first", 0)).await;
+        apply(&ledger, "first", 2, None, &purchase("second", 2)).await;
+
+        // Read before the second was bought, and applied after it.
+        apply(&ledger, "first", 1, None, &purchase("first", 0)).await;
+
+        for token in ["first", "second"] {
+            let held = ledger.play_store_purchase(token).await.unwrap().unwrap();
+            assert_eq!(held.newest.as_str(), "second", "{token}");
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
 async fn a_word_to_google_is_owed_while_the_purchase_is_somebodys_and_google_waits_for_it() {
     with_empty_database(async |url| {
         let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();

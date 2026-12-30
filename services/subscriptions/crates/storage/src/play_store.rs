@@ -16,8 +16,10 @@ const SELECT_HELD: &str = "select first.token as first, first.started_at, newest
      where p.token = $1";
 const RECORD_EARLIER: &str = "insert into play_store_purchases \
      (token, lineage, environment, started_at, replaced) values ($1, $2, $3, $4, true) on conflict do nothing";
+// A purchase that was replaced never comes back into force: a reading of it applied late replaces nothing.
 const REPLACE_OTHERS: &str = "update play_store_purchases set replaced = true \
-     where lineage = $1 and token <> $2 and not replaced";
+     where lineage = $1 and token <> $2 and not replaced \
+     and not exists (select from play_store_purchases read where read.token = $2 and read.replaced)";
 // What Google says of an acknowledgement is its newest word, and one owed keeps since when it is.
 const RECORD: &str = "insert into play_store_purchases \
      (token, lineage, environment, started_at, bought_again_after, unacknowledged_since) \
@@ -158,7 +160,8 @@ impl Ledger {
     }
 }
 
-// Keeps the purchase a reading was of as the one in force of its lineage, which the caller holds.
+// Keeps the purchase a reading was of as the one in force of its lineage, which the caller holds, unless another one has
+// replaced it already.
 pub(crate) async fn record(
     connection: &mut PgConnection,
     lineage: &Lineage,

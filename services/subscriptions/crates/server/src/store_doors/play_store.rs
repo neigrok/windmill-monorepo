@@ -72,7 +72,9 @@ pub struct PlayStoreDoor {
     // What goes on after its request is answered: messages being applied, and purchases acknowledged.
     under_way: TaskTracker,
     // Google is asked about one purchase at a time, and what it says is written down before it is asked again: no reading is
-    // overtaken by a later one, nor by an acknowledgement it did not know of.
+    // overtaken by a later one, nor by an acknowledgement it did not know of. This orders one process, and one alone
+    // serves: compose stops a container before it starts the next. Were two ever to overlap, the ledger still keeps the
+    // later purchase in force.
     turn: Arc<Mutex<()>>,
     refusal_rate: Arc<RefusalRate>,
     // What something outside the service can make happen as often as it likes: a refused delivery, a Google that is down.
