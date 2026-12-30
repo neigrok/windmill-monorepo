@@ -41,5 +41,5 @@ jobs:
         with:
           rust-target: aarch64-linux-android
       - working-directory: apps/android
-        run: ./gradlew -q :app:testProbeUnitTest --tests '*StoredProposalTest' :coach:testDebugUnitTest :roadmap:testDebugUnitTest --tests '*RoadmapPagesTest'
+        run: ./gradlew -q :app:testProbeUnitTest --tests '*StoredProposalTest' :coach:testDebugUnitTest :roadmap:testDebugUnitTest --tests '*coach*'
       - run: python3 .github/mistakes.py

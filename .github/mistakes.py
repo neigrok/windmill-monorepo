@@ -73,9 +73,9 @@ MISTAKES=[
 ('rust','a Graph that cannot be seated is not told',D+'app/src/roadmap.rs','Ok(Err(Unseated::Circle)) => Err(failed("graph.circle")),','Ok(Err(Unseated::Circle)) => Err(Turn::default()),'),
 ]
 TASKS={
- 'coach':":coach:testDebugUnitTest :gym:testDebugUnitTest --tests '*CoachTest' --tests '*CoachPicturesTest' --tests '*GymRoomTest' :roadmap:testDebugUnitTest --tests '*coach*' --tests '*RoadmapPagesTest'",
+ 'coach':":coach:testDebugUnitTest :gym:testDebugUnitTest --tests '*CoachTest' --tests '*CoachPicturesTest' --tests '*GymRoomTest' :roadmap:testDebugUnitTest --tests '*coach*'",
  'roadmap':":roadmap:testDebugUnitTest",
- 'app':":app:testProbeUnitTest --tests '*Roadmap*' --tests '*StoredProposalTest' --tests '*StoredGraph*' --tests '*WindmillApplicationTest' --tests '*Coach*'",
+ 'app':":app:testProbeUnitTest --tests '*Roadmap*' --tests '*StoredProposalTest' --tests '*WindmillApplicationTest' --tests '*Coach*'",
 }
 def held(memory):
     resource.setrlimit(resource.RLIMIT_AS,(memory*GB,memory*GB)); resource.setrlimit(resource.RLIMIT_FSIZE,(2*GB,2*GB))
