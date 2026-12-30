@@ -12,21 +12,25 @@ use device_ai::wire::whole_answer::{AnswerFault, WholeAnswer};
 use device_journal::talk::clock::TakeClock;
 use device_journal::talk::pause_rule::Energy;
 use device_journal::talk::sound::HeldSound;
-use device_journal::talk::step::{SentFrame, StepMoment, TakeInput, TakeOrder, TakeStep};
+use device_journal::talk::step::{
+    SentFrame, StepMoment, TakeInput, TakeOrder, TakePhase, TakeStep, TalkPhase,
+};
 use device_journal::talk::take::EndCause;
 use device_journal::talk::takes::Takes;
 use device_kit::day::EpochMillis;
+use product_journal::day::Day;
 use sync_core::id::AccountId;
 use sync_replica::clock::ClockReading;
 
 use crate::report::CallName;
+use crate::talk::answer::{EndedTake, TalkAnswer, TalkFeel};
 use crate::talk::answers::{AllowanceAnswer, CheckRefusal};
 use crate::talk::check::{CheckTold, TalkCheck};
 use crate::talk::door::LiveDoor;
 use crate::talk::errands::Errands;
 use crate::talk::figures::{TalkFigures, Touch};
 use crate::talk::orders::{
-    LineLoss, MicrophoneStop, RequestNumber, TalkHeard, TalkOrder, TalkShown, TalkTold,
+    LineLoss, Listening, MicrophoneStop, RequestNumber, TalkHeard, TalkOrder, TalkShown, TalkTold,
 };
 use crate::talk::phone::{PageRead, TalkPhone};
 use crate::talk::refusal::TalkRefusal;
@@ -65,6 +69,13 @@ pub struct TalkDesk {
     wakes_at: Option<u64>,
     // What the service said is left, with its last message.
     allowance: Option<Allowance>,
+    // Why the last press came to no take, where the check or the door said so.
+    refusal: Option<TalkRefusal>,
+    stop: Option<MicrophoneStop>,
+    // Until it is told.
+    feel: Option<TalkFeel>,
+    // The day that the room was opened on last.
+    today: Option<Day>,
     shown: TalkShown,
     figures: TalkFigures,
     errands: Errands,
@@ -97,7 +108,10 @@ impl TalkDesk {
                 is_microphone_allowed,
             } => self.press(is_microphone_allowed, phone),
             TalkHeard::Held => self.figures.hold(Touch::Hold),
-            TalkHeard::Locked => self.figures.hold(Touch::Lock),
+            TalkHeard::Locked => {
+                self.figures.hold(Touch::Lock);
+                self.feel = Some(TalkFeel::Locked);
+            }
             TalkHeard::Ended => self.end(phone),
             TalkHeard::LeftFront => self.leave_front(phone),
             TalkHeard::MicrophoneAnswered { is_allowed } => {
@@ -133,7 +147,8 @@ impl TalkDesk {
                     self.lose_door(loss, phone);
                 }
             }
-            TalkHeard::RoomOpened => self.recover(phone),
+            TalkHeard::RoomOpened => self.open_room(phone),
+            TalkHeard::Dismissed => self.shown.answer = None,
             TalkHeard::Woke => self.wake(phone),
         }
 
@@ -155,6 +170,7 @@ impl TalkDesk {
             orders: self.errands.take(),
             wakes_after: wakes_at.map(|at| at.saturating_sub(now)),
             shown: self.shown.clone(),
+            feel: self.feel.take(),
             is_under_way: self.is_running() || self.is_recovering(),
             has_events: self.figures.has_events(),
         }
@@ -176,7 +192,9 @@ impl TalkDesk {
 
         let now = phone.now().mono();
         self.figures.press(now);
-        self.shown.refusal = None;
+        self.refusal = None;
+        self.stop = None;
+        self.shown.answer = None;
         // A pass says what its person had as it was signed, and they may have bought Windmill One since.
         phone.forget_pass();
 
@@ -191,6 +209,9 @@ impl TalkDesk {
             is_microphone_allowed && phone.is_turned_on(&account) && phone.was_let_in(&account);
         if opens_quick && !self.listen(&account, phone) {
             return;
+        }
+        if !opens_quick {
+            self.feel = Some(TalkFeel::Pressed);
         }
         self.check = Some(TalkCheck::new(account, now, is_microphone_allowed));
         self.go_on_checking(phone);
@@ -244,10 +265,16 @@ impl TalkDesk {
         }
 
         self.figures.refuse(refusal.why, refusal.code, "before");
-        self.shown.refusal = Some(refusal.why);
+        self.refusal = Some(refusal.why);
+        self.answer(TalkAnswer::to_refusal(refusal.why));
         if self.is_running() {
             self.step(TakeInput::Checked { may_begin: false }, phone);
         }
+    }
+
+    fn answer(&mut self, refused: TalkAnswer) {
+        self.shown.answer = Some(refused);
+        self.feel = (!refused.is_question()).then_some(TalkFeel::Refused);
     }
 
     fn begin(&mut self, phone: &dyn TalkPhone) {
@@ -263,12 +290,18 @@ impl TalkDesk {
     }
 
     fn end(&mut self, phone: &dyn TalkPhone) {
+        if self.shown.phase == Some(TalkPhase::Take(TakePhase::Ending)) {
+            return;
+        }
+
         if self.is_running() {
+            self.feel = Some(TalkFeel::PersonEnded);
             self.step(TakeInput::End, phone);
             return;
         }
 
         if self.check.is_some() {
+            self.feel = Some(TalkFeel::PersonEnded);
             self.drop_check();
             self.figures.cancel();
         }
@@ -291,7 +324,7 @@ impl TalkDesk {
             return;
         }
 
-        self.figures.stop_microphone(stop);
+        self.stop = Some(stop);
         let input = match stop {
             MicrophoneStop::Taken | MicrophoneStop::Gone => TakeInput::MicrophoneTaken,
             MicrophoneStop::Failed => TakeInput::CaptureFailed,
@@ -309,7 +342,11 @@ impl TalkDesk {
         let (samples, _) = sound.as_chunks::<2>();
         let samples: Vec<i16> = samples.iter().copied().map(i16::from_le_bytes).collect();
         self.sound.hold(number, sound);
-        self.step(TakeInput::Frames(vec![Energy::measured(&samples)]), phone);
+        let energy = Energy::measured(&samples);
+        if let Some(listening) = &mut self.shown.listening {
+            listening.hear(energy);
+        }
+        self.step(TakeInput::Frames(vec![energy]), phone);
     }
 
     fn awaits_allowance(&self, number: RequestNumber) -> bool {
@@ -512,16 +549,33 @@ impl TalkDesk {
         }
     }
 
+    fn read_today(&self, phone: &dyn TalkPhone) -> Option<PageRead> {
+        let at = i64::try_from(phone.now().wall()).unwrap_or(i64::MAX);
+
+        phone.read_page(EpochMillis::new(at), &self.zone)
+    }
+
+    // An answer goes with the day that the room stood on, unless it says that the day is over.
+    fn open_room(&mut self, phone: &dyn TalkPhone) {
+        let Some(page) = self.read_today(phone) else {
+            return;
+        };
+
+        let today = page.held.shown().page().day();
+        let has_changed = self.today.replace(today).is_some_and(|day| day != today);
+        if has_changed && !self.shown.answer.is_some_and(TalkAnswer::says_day_ended) {
+            self.shown.answer = None;
+        }
+
+        self.recover(&page, phone);
+    }
+
     // A take that was cut off, by an end of the app or by a connection that never came back, gets the words that its service still holds.
-    fn recover(&mut self, phone: &dyn TalkPhone) {
+    fn recover(&mut self, page: &PageRead, phone: &dyn TalkPhone) {
         if self.check.is_some() || self.is_running() || self.is_recovering() {
             return;
         }
-
-        let at = i64::try_from(phone.now().wall()).unwrap_or(i64::MAX);
-        let page = phone.read_page(EpochMillis::new(at), &self.zone);
-        let mark = page.as_ref().and_then(|page| page.held.shown().mark());
-        let Some(sessions) = mark.map(|mark| mark.sessions().len()) else {
+        let Some(mark) = page.held.shown().mark() else {
             return;
         };
 
@@ -537,7 +591,7 @@ impl TalkDesk {
         }
 
         self.account = Some(account.clone());
-        self.figures.begin_recovery(sessions);
+        self.figures.begin_recovery(mark.sessions().len());
         self.step(TakeInput::Recover, phone);
     }
 
@@ -668,9 +722,17 @@ impl TalkDesk {
     fn carry_out(&mut self, orders: &[TakeOrder], at: EpochMillis, now: u64) {
         for order in orders {
             match order {
-                TakeOrder::OpenMicrophone => self.errands.order(TalkOrder::OpenMicrophone),
+                TakeOrder::OpenMicrophone => {
+                    self.errands.order(TalkOrder::OpenMicrophone);
+                    self.feel = Some(TalkFeel::MicrophoneOpened);
+                    self.shown.listening = self.takes.take().map(|take| {
+                        let left = take.ends_by().millis() - at.millis();
+                        Listening::new(now, now + u64::try_from(left).unwrap_or_default())
+                    });
+                }
                 TakeOrder::CloseMicrophone => {
                     self.errands.order(TalkOrder::CloseMicrophone);
+                    self.shown.listening = None;
                     if let Some(take) = self.takes.take() {
                         self.figures.close_microphone(take.pressed_at(), at);
                     }
@@ -720,7 +782,9 @@ impl TalkDesk {
         if !self.is_recovering() {
             self.let_words_go();
         }
-        self.recover(phone);
+        if let Some(page) = self.read_today(phone) {
+            self.recover(&page, phone);
+        }
     }
 
     // Why it ended, where a person is told that: the code it ended with, or that nobody answered in time. A check that refused it has said so already.
@@ -734,13 +798,12 @@ impl TalkDesk {
             return;
         };
 
-        self.figures.end(end);
-        if self.shown.refusal.is_some() {
+        self.figures.end(end, self.stop);
+        if self.refusal.is_some() {
             return;
         }
 
         let told = end.code().and_then(|code| TalkRefusal::at_end(code, self.allowance));
-        self.shown.refusal = told;
         if end.cause() == EndCause::Refused {
             let unnamed = match end.code() {
                 Some(_) => TalkRefusal::Defect,
@@ -755,7 +818,18 @@ impl TalkDesk {
 
             let why = told.unwrap_or(unnamed);
             self.figures.refuse(why, end.code().map(LiveCode::code), phase);
-            self.shown.refusal = Some(why);
+            self.answer(TalkAnswer::to_refusal(why));
+        } else {
+            let ended = EndedTake {
+                cause: end.cause(),
+                code: end.code(),
+                refusal: told,
+                stop: self.stop,
+                has_started: take.has_started(),
+                has_added: self.takes.offers_undo(),
+            };
+            self.shown.answer = ended.answer();
+            self.feel = ended.feel().or(self.feel);
         }
         if let Some(account) = &self.account
             && told.is_some_and(TalkRefusal::is_unpaid)
@@ -825,15 +899,16 @@ mod tests {
     use device_account::person::Person;
     use device_account::phone_stores::SignedIn;
     use device_ai::ids::CallIds;
+    use device_journal::talk::pause_rule::Loudness;
     use device_journal::talk::spoken_save::{HeldPage, SpokenSave};
     use device_kit::acts::Held;
-    use product_journal::day::Day;
     use product_journal::page::Page;
     use sync_core::jcs::Canonical;
     use sync_core::json::Json;
     use sync_replica::model::replica_meta::Binding;
 
     use super::*;
+    use crate::talk::answer::TalkSentence;
     use crate::talk::answers::PlanAnswer;
 
     struct CountedCallIds(u128);
@@ -977,6 +1052,7 @@ mod tests {
         sounds: Vec<u8>,
         shown: TalkShown,
         wakes_after: Option<u64>,
+        feels: Vec<TalkFeel>,
         door: RequestNumber,
         call: Option<String>,
     }
@@ -992,6 +1068,7 @@ mod tests {
                 sounds: Vec::new(),
                 shown: TalkShown::default(),
                 wakes_after: None,
+                feels: Vec::new(),
                 door: RequestNumber::new(0),
                 call: None,
             }
@@ -1002,6 +1079,7 @@ mod tests {
             let told = self.desk.hear(heard, "Etc/UTC", &self.phone);
             self.shown = told.shown;
             self.wakes_after = told.wakes_after;
+            self.feels.extend(told.feel);
 
             for order in &told.orders {
                 match order {
@@ -1138,7 +1216,7 @@ mod tests {
         assert_eq!(over, ["LetGo(3)"]);
         assert_eq!(play.phone.text(), "Big task\n\nHello");
         assert!(!play.phone.has_mark());
-        assert_eq!(play.shown.refusal, None);
+        assert_eq!(play.shown.answer, Some(TalkAnswer::Added));
         assert_eq!(play.phone.reports.take(), Vec::<String>::new());
         assert_eq!(
             play.events(),
@@ -1179,12 +1257,18 @@ mod tests {
         let mut signed_out = Play::new("");
         signed_out.phone.signed_in.replace(SignedIn::Nobody);
         press(&mut signed_out);
-        assert_eq!(signed_out.shown.refusal, Some(TalkRefusal::SignedOut));
+        assert_eq!(
+            signed_out.shown.answer,
+            Some(TalkAnswer::to_refusal(TalkRefusal::SignedOut))
+        );
 
         let mut offline = Play::new("");
         offline.phone.is_connected.set(false);
         press(&mut offline);
-        assert_eq!(offline.shown.refusal, Some(TalkRefusal::Offline));
+        assert_eq!(
+            offline.shown.answer,
+            Some(TalkAnswer::to_refusal(TalkRefusal::Offline))
+        );
 
         let mut without_pages = Play::new("");
         without_pages.phone.has_caught_up.set(false);
@@ -1192,13 +1276,19 @@ mod tests {
         assert_eq!(without_pages.wait(14_999), Vec::<String>::new());
         assert!(without_pages.shown.is_checking);
         without_pages.wait(1);
-        assert_eq!(without_pages.shown.refusal, Some(TalkRefusal::Offline));
+        assert_eq!(
+            without_pages.shown.answer,
+            Some(TalkAnswer::to_refusal(TalkRefusal::Offline))
+        );
 
         let mut turned_off = Play::new("");
         turned_off.phone.is_turned_on.set(false);
         press(&mut turned_off);
         turned_off.let_in(1, 2);
-        assert_eq!(turned_off.shown.refusal, Some(TalkRefusal::NotTurnedOn));
+        assert_eq!(
+            turned_off.shown.answer,
+            Some(TalkAnswer::to_refusal(TalkRefusal::NotTurnedOn))
+        );
 
         let mut unanswered = Play::new("");
         press(&mut unanswered);
@@ -1208,7 +1298,10 @@ mod tests {
         });
         assert_eq!(unanswered.wait(9_999), Vec::<String>::new());
         assert_eq!(unanswered.wait(1), ["LetGo(2)"]);
-        assert_eq!(unanswered.shown.refusal, Some(TalkRefusal::Busy));
+        assert_eq!(
+            unanswered.shown.answer,
+            Some(TalkAnswer::to_refusal(TalkRefusal::Busy))
+        );
 
         let refused = [signed_out, offline, without_pages, turned_off, unanswered];
         let asked: Vec<String> = refused.iter().flat_map(microphone).collect();
@@ -1227,7 +1320,10 @@ mod tests {
         denied.let_in(1, 2);
         let answered = denied.hear(TalkHeard::MicrophoneAnswered { is_allowed: false });
         assert_eq!(answered, Vec::<String>::new());
-        assert_eq!(denied.shown.refusal, Some(TalkRefusal::Microphone));
+        assert_eq!(
+            denied.shown.answer,
+            Some(TalkAnswer::to_refusal(TalkRefusal::Microphone))
+        );
     }
 
     // INV-3 of journal-talk.md. Whoever leaves the app, or the phone, takes back what waits; what they said before another end still goes.
@@ -1311,6 +1407,84 @@ mod tests {
     }
 
     #[test]
+    fn a_hand_feels_what_happens_and_a_screen_shows_how_long_and_how_loud() {
+        let mut play = Play::listening("Big task");
+        assert_eq!(play.feels, [TalkFeel::Pressed, TalkFeel::MicrophoneOpened]);
+        play.speak(1);
+        play.speak(1);
+        let listening = play.shown.listening.clone().unwrap();
+        let loudness = listening.loudness().map(Loudness::hundredths);
+        assert_eq!((listening.sounds(), loudness), (2, Some(59)));
+        let shown_from = [listening.last_minute_at(), listening.ends_at()];
+        assert_eq!(
+            shown_from.map(|at| at - listening.since()),
+            [540_000, 600_000]
+        );
+
+        play.feels.clear();
+        play.hear(TalkHeard::Held);
+        play.hear(TalkHeard::Locked);
+        play.hear(TalkHeard::Ended);
+        play.hear(TalkHeard::Ended);
+        assert_eq!(play.feels, [TalkFeel::Locked, TalkFeel::PersonEnded]);
+        assert_eq!(play.shown.listening, None);
+
+        play.say(&Play::wire("liveTerminals", "completed"));
+        assert_eq!(play.shown.answer, Some(TalkAnswer::Added));
+        play.hear(TalkHeard::Dismissed);
+        assert_eq!(play.shown.answer, None);
+
+        // A press that opens a question instead is not felt, and one that says a sentence is.
+        play.feels.clear();
+        play.phone.signed_in.replace(SignedIn::Nobody);
+        play.press();
+        assert_eq!(play.shown.answer, Some(TalkAnswer::AsksToSignIn));
+        assert_eq!(play.feels, []);
+        play.phone.signed_in.replace(SignedIn::Account(PlayedPhone::john()));
+        play.phone.is_connected.set(false);
+        play.press();
+        let offline = TalkAnswer::to_refusal(TalkRefusal::Offline);
+        assert_eq!(play.shown.answer, Some(offline));
+        assert_eq!(play.feels, [TalkFeel::Refused]);
+    }
+
+    #[test]
+    fn an_answer_goes_with_its_day_unless_it_says_that_the_day_is_over() {
+        let open_tomorrow = |play: &mut Play| {
+            let page = Page::empty(Day::new("2027-01-16").unwrap());
+            play.phone.page.replace(HeldPage::new(page, None, false));
+            play.hear(TalkHeard::RoomOpened);
+        };
+
+        let mut offline = Play::new("Big task");
+        offline.phone.is_connected.set(false);
+        offline.hear(TalkHeard::RoomOpened);
+        offline.press();
+        offline.hear(TalkHeard::RoomOpened);
+        let needs_connection = TalkAnswer::to_refusal(TalkRefusal::Offline);
+        assert_eq!(offline.shown.answer, Some(needs_connection));
+        open_tomorrow(&mut offline);
+        assert_eq!(offline.shown.answer, None);
+
+        // The day has sixteen hours left as the played clock begins.
+        let mut late = Play::new("Big task");
+        late.phone.now.set(57_540_000);
+        late.hear(TalkHeard::RoomOpened);
+        late.press();
+        late.let_in(1, 2);
+        late.start();
+        late.phone.now.set(57_600_000);
+        late.hear(TalkHeard::Woke);
+        late.say(&Play::wire("liveTerminals", "completed"));
+        open_tomorrow(&mut late);
+        let day_ended = TalkAnswer::Says {
+            sentence: TalkSentence::DayEnds,
+            is_lit: false,
+        };
+        assert_eq!(late.shown.answer, Some(day_ended));
+    }
+
+    #[test]
     fn whoever_was_let_in_last_is_heard_from_the_touch_on_and_nothing_leaves_before_the_service_listens()
      {
         let mut play = Play::new("");
@@ -1344,7 +1518,10 @@ mod tests {
             answer: Some((200, body.as_bytes())),
         });
         assert_eq!(answered, ["CloseMicrophone"]);
-        assert_eq!(refused.shown.refusal, Some(TalkRefusal::NoWindmillOne));
+        assert_eq!(
+            refused.shown.answer,
+            Some(TalkAnswer::to_refusal(TalkRefusal::NoWindmillOne))
+        );
         assert_eq!(refused.sounds, Vec::<u8>::new());
         assert_eq!(refused.press(), ["ReadPlan(3)", "Read(4)"]);
         assert_eq!(
@@ -1400,7 +1577,10 @@ mod tests {
         assert_eq!(play.let_in(1, 3), ["OpenDoor(4)"]);
         assert_eq!(unopened(&mut play), ["OpenDoor(5)"]);
         assert_eq!(unopened(&mut play), Vec::<String>::new());
-        assert_eq!(play.shown.refusal, Some(TalkRefusal::Defect));
+        assert_eq!(
+            play.shown.answer,
+            Some(TalkAnswer::to_refusal(TalkRefusal::Defect))
+        );
         assert_eq!(play.phone.reports.take(), ["invalid-answer"]);
         assert!(!play.phone.has_mark());
 
@@ -1412,7 +1592,10 @@ mod tests {
             number: RequestNumber::new(1),
             answer: PlanAnswer::WindmillOne,
         });
-        assert_eq!(twice.shown.refusal, Some(TalkRefusal::Defect));
+        assert_eq!(
+            twice.shown.answer,
+            Some(TalkAnswer::to_refusal(TalkRefusal::Defect))
+        );
         assert_eq!(twice.phone.reports.take(), ["pass_expired"]);
     }
 
@@ -1482,7 +1665,8 @@ mod tests {
 
         play.phone.has_page.set(false);
         play.press();
-        assert_eq!(play.shown.refusal, Some(TalkRefusal::Busy));
+        let busy = TalkAnswer::to_refusal(TalkRefusal::Busy);
+        assert_eq!(play.shown.answer, Some(busy));
         assert_eq!(play.wakes_after, Some(5_000));
         assert_eq!(play.wait(5_000), ["Read(5)"]);
         assert_eq!(play.wakes_after, Some(594_900));
@@ -1532,7 +1716,8 @@ mod tests {
         play.phone.has_page.set(false);
         play.press();
         play.let_in(4, 5);
-        assert_eq!(play.shown.refusal, Some(TalkRefusal::Busy));
+        let busy = TalkAnswer::to_refusal(TalkRefusal::Busy);
+        assert_eq!(play.shown.answer, Some(busy));
         play.phone.has_page.set(true);
         play.wait(1_000);
 

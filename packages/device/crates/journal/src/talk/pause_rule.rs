@@ -21,11 +21,36 @@ impl Energy {
     fn is_speech_over(self, floor: u64) -> bool {
         self.0 >= Energy::SPEECH_MIN && self.0 >= 10 * floor
     }
+
+    // As a screen draws it: nothing 60 decibels under the loudest that a sample can be, and all of it 10 under.
+    pub fn loudness(self) -> Loudness {
+        let loudest = f64::from(i16::MAX).powi(2);
+        let decibels = 10.0 * (self.0.max(1) as f64 / loudest).log10();
+        let share = ((decibels + 60.0) / 50.0).clamp(0.0, 1.0);
+
+        Loudness((share * 100.0).round() as u8)
+    }
 }
 
 impl fmt::Debug for Energy {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("Energy")
+    }
+}
+
+// How loud somebody is, in hundredths of all that a screen draws. It is printed nowhere either.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Loudness(u8);
+
+impl Loudness {
+    pub fn hundredths(self) -> u8 {
+        self.0
+    }
+}
+
+impl fmt::Debug for Loudness {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Loudness")
     }
 }
 

@@ -1,13 +1,15 @@
 use device_account::account_call::AccountAnswer;
 use device_account::event_queue::EventSource;
 use device_ai::passes::PassNumber;
+use device_app::talk::answer::{TalkAnswer, TalkFeel, TalkSentence};
 use device_app::talk::answers::PlanAnswer;
 use device_app::talk::orders::{
-    LineLoss, MicrophoneStop, RequestNumber, TalkHeard, TalkOrder, TalkRequest, TalkShown, TalkTold,
+    LineLoss, Listening, MicrophoneStop, RequestNumber, TalkHeard, TalkOrder, TalkRequest,
+    TalkShown, TalkTold,
 };
-use device_app::talk::refusal::TalkRefusal;
 use device_app::turn::Turn;
 use device_journal::talk::passage::{ShownPage, Utf16Range};
+use device_journal::talk::pause_rule::Loudness;
 use device_journal::talk::step::{TakePhase, TalkPhase};
 
 use crate::ai_call::CallRequest;
@@ -109,6 +111,8 @@ pub enum TalkHeardIn {
     },
     // The journal's room is open, or its pages have changed.
     RoomOpened,
+    // The person has read the answer, or goes on without it.
+    Dismissed,
     // The time that was given last is up, or the phone's clock was set.
     Woke,
 }
@@ -184,6 +188,7 @@ impl TalkHeardIn {
                 },
             }),
             TalkHeardIn::RoomOpened => hear(TalkHeard::RoomOpened),
+            TalkHeardIn::Dismissed => hear(TalkHeard::Dismissed),
             TalkHeardIn::Woke => hear(TalkHeard::Woke),
         }
     }
@@ -311,6 +316,8 @@ impl From<Utf16Range> for SpokenRangeOut {
 #[uniffi(name = "SpokenPage")]
 pub struct SpokenPageOut {
     pub text: String,
+    // Without a word that may still change.
+    pub saved: String,
     // Words that may still change.
     pub unsettled: Vec<SpokenRangeOut>,
     // All that Talk wrote.
@@ -321,48 +328,148 @@ impl From<ShownPage> for SpokenPageOut {
     fn from(page: ShownPage) -> Self {
         SpokenPageOut {
             text: page.text().as_str().to_owned(),
+            saved: page.saved().as_str().to_owned(),
             unsettled: page.unsettled().iter().copied().map(SpokenRangeOut::from).collect(),
             passage: page.passage().map(SpokenRangeOut::from),
         }
     }
 }
 
-// Why Talk does not listen.
+// What the room says of Talk in one sentence.
 #[derive(uniffi::Enum)]
-#[uniffi(name = "TalkRefusal")]
-pub enum TalkRefusalOut {
-    SignedOut,
-    Offline,
-    UpdateRequired,
-    NoWindmillOne,
-    NotFunded,
+#[uniffi(name = "TalkSentence")]
+pub enum TalkSentenceOut {
+    NeedsConnection,
+    NeedsUpdate,
+    PartOfWindmillOne,
+    PeriodUnpaid,
     // Until then, where the service said it.
     AllowanceUsed { returns_at_ms: Option<u64> },
-    NotTurnedOn,
-    Microphone,
-    AnotherRequest,
+    MicrophoneOff,
+    OtherRequestRuns,
     Busy,
-    Off,
-    Defect,
+    NotAvailable,
+    // Both at the press.
+    PageIsFull,
+    StartsAfterMidnight,
+    LongestTake,
+    DayEnds,
+    LeftWindmill,
+    MicrophoneTaken,
+    MicrophoneGone,
+    MicrophoneLost,
+    WordsDidNotFit,
+    NoWordsHeard,
+    ConnectionLost,
+    Stopped,
 }
 
-impl From<TalkRefusal> for TalkRefusalOut {
-    fn from(refusal: TalkRefusal) -> Self {
-        match refusal {
-            TalkRefusal::SignedOut => TalkRefusalOut::SignedOut,
-            TalkRefusal::Offline => TalkRefusalOut::Offline,
-            TalkRefusal::UpdateRequired => TalkRefusalOut::UpdateRequired,
-            TalkRefusal::NoWindmillOne => TalkRefusalOut::NoWindmillOne,
-            TalkRefusal::NotFunded => TalkRefusalOut::NotFunded,
-            TalkRefusal::AllowanceUsed { returns_at } => TalkRefusalOut::AllowanceUsed {
+impl From<TalkSentence> for TalkSentenceOut {
+    fn from(sentence: TalkSentence) -> Self {
+        match sentence {
+            TalkSentence::NeedsConnection => TalkSentenceOut::NeedsConnection,
+            TalkSentence::NeedsUpdate => TalkSentenceOut::NeedsUpdate,
+            TalkSentence::PartOfWindmillOne => TalkSentenceOut::PartOfWindmillOne,
+            TalkSentence::PeriodUnpaid => TalkSentenceOut::PeriodUnpaid,
+            TalkSentence::AllowanceUsed { returns_at } => TalkSentenceOut::AllowanceUsed {
                 returns_at_ms: returns_at,
             },
-            TalkRefusal::NotTurnedOn => TalkRefusalOut::NotTurnedOn,
-            TalkRefusal::Microphone => TalkRefusalOut::Microphone,
-            TalkRefusal::AnotherRequest => TalkRefusalOut::AnotherRequest,
-            TalkRefusal::Busy => TalkRefusalOut::Busy,
-            TalkRefusal::Off => TalkRefusalOut::Off,
-            TalkRefusal::Defect => TalkRefusalOut::Defect,
+            TalkSentence::MicrophoneOff => TalkSentenceOut::MicrophoneOff,
+            TalkSentence::OtherRequestRuns => TalkSentenceOut::OtherRequestRuns,
+            TalkSentence::Busy => TalkSentenceOut::Busy,
+            TalkSentence::NotAvailable => TalkSentenceOut::NotAvailable,
+            TalkSentence::PageIsFull => TalkSentenceOut::PageIsFull,
+            TalkSentence::StartsAfterMidnight => TalkSentenceOut::StartsAfterMidnight,
+            TalkSentence::LongestTake => TalkSentenceOut::LongestTake,
+            TalkSentence::DayEnds => TalkSentenceOut::DayEnds,
+            TalkSentence::LeftWindmill => TalkSentenceOut::LeftWindmill,
+            TalkSentence::MicrophoneTaken => TalkSentenceOut::MicrophoneTaken,
+            TalkSentence::MicrophoneGone => TalkSentenceOut::MicrophoneGone,
+            TalkSentence::MicrophoneLost => TalkSentenceOut::MicrophoneLost,
+            TalkSentence::WordsDidNotFit => TalkSentenceOut::WordsDidNotFit,
+            TalkSentence::NoWordsHeard => TalkSentenceOut::NoWordsHeard,
+            TalkSentence::ConnectionLost => TalkSentenceOut::ConnectionLost,
+            TalkSentence::Stopped => TalkSentenceOut::Stopped,
+        }
+    }
+}
+
+// What a press, or the take that came of it, leaves for its person.
+#[derive(uniffi::Enum)]
+#[uniffi(name = "TalkAnswer")]
+pub enum TalkAnswerOut {
+    // The question that has to be answered first, which stands in the place of a sentence.
+    AsksToSignIn,
+    AsksToTurnOn,
+    // The words that were added are lit, and nothing is said.
+    Added,
+    Says {
+        sentence: TalkSentenceOut,
+        is_lit: bool,
+    },
+}
+
+impl From<TalkAnswer> for TalkAnswerOut {
+    fn from(answer: TalkAnswer) -> Self {
+        match answer {
+            TalkAnswer::AsksToSignIn => TalkAnswerOut::AsksToSignIn,
+            TalkAnswer::AsksToTurnOn => TalkAnswerOut::AsksToTurnOn,
+            TalkAnswer::Added => TalkAnswerOut::Added,
+            TalkAnswer::Says { sentence, is_lit } => TalkAnswerOut::Says {
+                sentence: sentence.into(),
+                is_lit,
+            },
+        }
+    }
+}
+
+// What a hand feels of Talk. Nothing is heard.
+#[derive(uniffi::Enum)]
+#[uniffi(name = "TalkFeel")]
+pub enum TalkFeelOut {
+    // A press that has to be looked into before anything listens.
+    Pressed,
+    MicrophoneOpened,
+    Locked,
+    PersonEnded,
+    EndedItself,
+    Refused,
+}
+
+impl From<TalkFeel> for TalkFeelOut {
+    fn from(feel: TalkFeel) -> Self {
+        match feel {
+            TalkFeel::Pressed => TalkFeelOut::Pressed,
+            TalkFeel::MicrophoneOpened => TalkFeelOut::MicrophoneOpened,
+            TalkFeel::Locked => TalkFeelOut::Locked,
+            TalkFeel::PersonEnded => TalkFeelOut::PersonEnded,
+            TalkFeel::EndedItself => TalkFeelOut::EndedItself,
+            TalkFeel::Refused => TalkFeelOut::Refused,
+        }
+    }
+}
+
+// An open microphone, by the clock that counts sleep.
+#[derive(uniffi::Record)]
+#[uniffi(name = "TalkListening")]
+pub struct TalkListeningOut {
+    pub since_ms: u64,
+    // From then on a person is told what is left, and no longer how long they have talked.
+    pub last_minute_at_ms: u64,
+    pub ends_at_ms: u64,
+    // Of the last sound, in hundredths of all that is drawn, and how many there were, so that two alike are told apart.
+    pub loudness: u8,
+    pub sounds: u64,
+}
+
+impl From<Listening> for TalkListeningOut {
+    fn from(listening: Listening) -> Self {
+        TalkListeningOut {
+            since_ms: listening.since(),
+            last_minute_at_ms: listening.last_minute_at(),
+            ends_at_ms: listening.ends_at(),
+            loudness: listening.loudness().map_or(0, Loudness::hundredths),
+            sounds: listening.sounds(),
         }
     }
 }
@@ -374,9 +481,11 @@ pub struct TalkShownOut {
     pub phase: Option<TalkPhaseOut>,
     // A press is being looked into.
     pub is_checking: bool,
+    // While the microphone is open.
+    pub listening: Option<TalkListeningOut>,
     pub page: Option<SpokenPageOut>,
-    // Why the last press came to no take, or the take to its end.
-    pub refusal: Option<TalkRefusalOut>,
+    // What the last press came to, until the person has read it.
+    pub answer: Option<TalkAnswerOut>,
 }
 
 impl From<TalkShown> for TalkShownOut {
@@ -384,8 +493,9 @@ impl From<TalkShown> for TalkShownOut {
         TalkShownOut {
             phase: shown.phase.map(TalkPhaseOut::from),
             is_checking: shown.is_checking,
+            listening: shown.listening.map(TalkListeningOut::from),
             page: shown.page.map(SpokenPageOut::from),
-            refusal: shown.refusal.map(TalkRefusalOut::from),
+            answer: shown.answer.map(TalkAnswerOut::from),
         }
     }
 }
@@ -397,6 +507,8 @@ pub struct TalkTurnOut {
     // In how many milliseconds Talk is woken though nothing happens. It takes the place of the one before.
     pub wakes_after_ms: Option<u64>,
     pub shown: TalkShownOut,
+    // What a hand feels of it, once.
+    pub feel: Option<TalkFeelOut>,
     // Whether words may still come, for which the phone stays at work though nobody looks.
     pub is_under_way: bool,
     // Whether there is something to record.
@@ -410,6 +522,7 @@ impl TalkTurnOut {
             orders: told.orders.into_iter().map(TalkOrderOut::from).collect(),
             wakes_after_ms: told.wakes_after,
             shown: told.shown.into(),
+            feel: told.feel.map(TalkFeelOut::from),
             is_under_way: told.is_under_way,
             has_events: told.has_events,
             turn: TurnOut::from(turn),

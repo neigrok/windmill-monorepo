@@ -79,7 +79,7 @@ impl PhoneFile {
         Ok(PhoneFile { table, is_copied })
     }
 
-    // A file whose guard is not the one that lies outside every backup was copied here from another phone, which goes on with what is of that phone alone: the ids its events go under, those it has not sent, and what was said of its notifications. The guard outside is written first, so a process that dies between the two finds a copy again. It answers whether the file was copied.
+    // A file whose guard is not the one that lies outside every backup was copied here from another phone, which goes on with what is of that phone alone: the ids its events go under, those it has not sent, what was said of its notifications, and whom Talk let in there. The guard outside is written first, so a process that dies between the two finds a copy again. It answers whether the file was copied.
     fn keep_guard(table: &KeyedTable, outside: &GuardFile) -> Result<bool, StoreError> {
         let kept = table.value(PhoneFile::GUARD)?;
         let here = outside.read()?;
@@ -96,6 +96,7 @@ impl PhoneFile {
                 PhoneFile::NOTICE_ANSWERED,
                 PhoneFile::NOTICE_OFF_IN,
                 PhoneFile::SHUT_DOOR,
+                PhoneFile::TALK_LET_IN,
             ];
             writes = EventQueue::new(table).forgotten_phone()?;
             writes.extend(of_that_phone.map(|key| EntryWrite::Delete { key: key.to_vec() }));
@@ -511,6 +512,7 @@ mod tests {
         let old = folder.opened();
         assert_eq!(keys(&old), ["guard"]);
         let person = AccountId::new("first-account").unwrap();
+        old.keep_let_in_to_talk(Some(&person)).unwrap();
         old.keep_person(&Person::new(person, "John Doe", "john.doe@example.com")).unwrap();
         old.keep_appearance(Appearance::Dark).unwrap();
         let notice = WorkoutNotice::default().asking_in("first-workout").answered();

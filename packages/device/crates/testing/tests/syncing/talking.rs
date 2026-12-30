@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use device_account::account_desk::Standstill;
 use device_account::ai_answers::AiFeature;
 use device_account::event_queue::EventSource;
@@ -6,6 +8,7 @@ use device_app::account::Progress;
 use device_app::talk::answers::PlanAnswer;
 use device_app::talk::orders::{RequestNumber, TalkHeard, TalkOrder, TalkShown};
 use product_journal::day::Day;
+use product_journal::page::Page;
 use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
@@ -178,4 +181,54 @@ fn whoever_was_let_in_is_heard_from_the_touch_on_in_the_next_process_too_until_t
     next.phone.device.answer_ai(AiFeature::Talk, true);
     assert_eq!(next.hear(TalkHeard::Woke), ["LetGoOfAll"]);
     assert_eq!(next.press(), ["ReadPlan(3)", "Read(4)"]);
+}
+
+#[test]
+#[ignore = "it measures, and only a release build tells anything"]
+fn the_time_a_tenth_of_a_second_of_sound_takes_over_the_longest_page_is_told() {
+    for longest in [2_000, Page::MAX_BODY_BYTES - 2_000] {
+        let folder = Folder::new(&format!("talk_measured_{longest}"));
+        let services = Services::new();
+        let mut talking = Talking::new(WholePhone::new(&folder, &services));
+        talking.phone.signs_in("John Doe");
+        talking.phone.comes_to_the_front();
+        talking.phone.device.answer_ai(AiFeature::Talk, true);
+        let today = talking.phone.device.today(Talking::ZONE).0.unwrap().text();
+        let written = "Original entity, and a small task.\n".repeat(longest / 35);
+        talking.phone.writes_over(&today, "", &written);
+
+        talking.hear(TalkHeard::Woke);
+        talking.press();
+        talking.lets_in();
+        talking.starts();
+        talking.says(r#"{"type":"turn","turn":1,"text":"Big task"}"#);
+        talking.says(r#"{"type":"text","turn":2,"delta":"Hello"}"#);
+        let sound = 1_000_i16.to_le_bytes().repeat(2_400);
+        let number = talking.asked.0;
+
+        let mut frames = Vec::new();
+        let mut sent = Vec::new();
+        for _ in 0..300 {
+            let started = Instant::now();
+            let (heard, _) =
+                talking.phone.device.hear_talk(TalkHeard::Frame(sound.clone()), Talking::ZONE);
+            frames.push(started.elapsed());
+
+            let started = Instant::now();
+            let (left, _) = talking.phone.device.hear_talk(TalkHeard::Sent(number), Talking::ZONE);
+            sent.push(started.elapsed());
+
+            assert!(!heard.orders.is_empty() || !left.orders.is_empty());
+        }
+
+        frames.sort();
+        sent.sort();
+        println!(
+            "over {} bytes a sound takes {:?}, the slowest of 300 {:?}, and hearing that it left {:?}",
+            written.len(),
+            frames[150],
+            frames[299],
+            sent[150]
+        );
+    }
 }

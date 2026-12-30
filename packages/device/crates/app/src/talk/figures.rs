@@ -28,7 +28,6 @@ struct TakeFigures {
     has_started: bool,
     // From its press until its microphone closed last.
     listened_ms: Option<i64>,
-    stop: Option<MicrophoneStop>,
     bridged_by: Vec<&'static str>,
     unread_pages: u32,
 }
@@ -84,10 +83,6 @@ impl TalkFigures {
         self.take.touch = touch;
     }
 
-    pub fn stop_microphone(&mut self, stop: MicrophoneStop) {
-        self.take.stop = Some(stop);
-    }
-
     pub fn close_microphone(&mut self, pressed_at: EpochMillis, at: EpochMillis) {
         self.take.listened_ms = Some(at.millis() - pressed_at.millis());
     }
@@ -137,7 +132,7 @@ impl TalkFigures {
         );
     }
 
-    pub fn end(&mut self, end: TakeEnd) {
+    pub fn end(&mut self, end: TakeEnd, stop: Option<MicrophoneStop>) {
         let cause = match end.cause() {
             EndCause::Person => "person",
             EndCause::Limit => "limit",
@@ -156,7 +151,7 @@ impl TalkFigures {
         told.push(("commits", EventValue::count(end.commits())));
         told.extend(end.code().map(|code| ("code", EventValue::Label(code.code()))));
 
-        let stop = self.take.stop.filter(|_| end.cause() == EndCause::Microphone);
+        let stop = stop.filter(|_| end.cause() == EndCause::Microphone);
         told.extend(stop.and_then(|stop| match stop {
             MicrophoneStop::Taken => Some(("microphone", EventValue::Label("taken"))),
             MicrophoneStop::Gone => Some(("microphone", EventValue::Label("gone"))),
