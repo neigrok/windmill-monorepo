@@ -72,6 +72,7 @@ import works.windmill.core.AppEvent
 import works.windmill.core.AppleWish
 import works.windmill.core.Heard
 import works.windmill.core.LeaveAnswer
+import works.windmill.core.Provider
 import works.windmill.core.SignInDoor
 import works.windmill.core.SignInOutcome
 import works.windmill.core.StoreOnPhone
@@ -971,7 +972,7 @@ class SignInTest {
 
             app.server.googles = ServiceAnswer(409, """{"code":"identity-taken"}""".toByteArray())
             tap("Continue with Google")
-            waitUntilSo { app.methods.isGoogleInUse }
+            waitUntilSo { app.methods.inUse == Provider.GOOGLE }
             waitForIdle()
             assertEquals(listOf(0, 1), listOf(count(inUse), count("Update required")))
             tap("Keep working on this phone")
