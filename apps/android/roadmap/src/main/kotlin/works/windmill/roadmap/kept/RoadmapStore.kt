@@ -48,6 +48,8 @@ interface RoadmapStore {
 
     suspend fun deletionOfRoadmap(roadmap: String): Ended<Deletion.OfRoadmap>
 
+    suspend fun deletionOfFolder(folder: String): Ended<Deletion.OfFolder>
+
     // Takes just what was asked about. What is gone already is deleted.
     suspend fun delete(deletion: Deletion): Ended<Unit>
 
@@ -65,6 +67,9 @@ interface RoadmapStore {
     suspend fun createFolder(name: String, roadmap: String?): Ended<Unit>
 
     suspend fun renameFolder(folder: String, name: String): Ended<Unit>
+
+    // An empty guide is none.
+    suspend fun writeGuide(folder: String, words: Typed): Ended<Unit>
 
     // The steps that a text holds, for a new roadmap or `into` one there is. None where it holds none.
     suspend fun readPlan(text: String, into: String?): Plan?
@@ -170,36 +175,61 @@ sealed interface Refusal {
 
 // What a person is asked about, and what goes with it.
 sealed interface Deletion {
-    val roadmap: String
-
     // Words that were typed there and never saved go too.
     val losesWords: Boolean
 
+    // Something goes of this roadmap, or all of it.
+    fun touches(roadmap: String): Boolean
+
     data class OfStep(
-        override val roadmap: String,
+        val roadmap: String,
         val step: String,
         val title: String?,
         val belongings: Belongings,
         // The steps elsewhere that open the roadmap this one owns.
         val openers: Openers?,
         override val losesWords: Boolean,
-    ) : Deletion
+    ) : Deletion {
+        override fun touches(roadmap: String) = roadmap == this.roadmap
+    }
 
     // `owned` is the title of the one roadmap that goes with them, where it is one.
     data class OfSteps(
-        override val roadmap: String,
+        val roadmap: String,
         val chosen: Chosen,
         val roadmaps: Int,
         val owned: String?,
         override val losesWords: Boolean,
-    ) : Deletion
+    ) : Deletion {
+        override fun touches(roadmap: String) = roadmap == this.roadmap
+    }
 
     data class OfRoadmap(
-        override val roadmap: String,
+        val roadmap: String,
         val title: String?,
         val openers: Openers?,
         override val losesWords: Boolean,
-    ) : Deletion
+    ) : Deletion {
+        override fun touches(roadmap: String) = roadmap == this.roadmap
+    }
+
+    // `roadmaps` are the ids of those that were in it when it was asked about, and go with it. `openers` counts the steps
+    // elsewhere that open one of them, where they can be counted.
+    data class OfFolder(
+        val folder: Folder,
+        val roadmaps: List<String>,
+        val hasGuide: Boolean,
+        val openers: Int?,
+        override val losesWords: Boolean,
+    ) : Deletion {
+        // Then nobody has to be asked.
+        val holdsNothing get() = roadmaps.isEmpty() && !hasGuide
+
+        // Its roadmaps stay, and are in none.
+        val folderOnly get() = copy(roadmaps = emptyList())
+
+        override fun touches(roadmap: String) = roadmap in roadmaps
+    }
 }
 
 // What a step has of its own.

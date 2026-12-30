@@ -83,13 +83,13 @@ impl Listing {
     }
 }
 
-// A folder of the person's as a list shows it, with how many of the listed roadmaps are in it. Twins are one.
+// A folder of the person's as a list shows it, with those of the listed roadmaps that are in it. Twins are one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListedFolder {
     id: FolderId,
     name: FolderName,
     guide: String,
-    roadmaps: usize,
+    roadmaps: Vec<TreeId>,
 }
 
 impl ListedFolder {
@@ -100,7 +100,7 @@ impl ListedFolder {
             id: folder.id(),
             name: folder.name().clone(),
             guide: folder.guide().to_owned(),
-            roadmaps: filed.count(),
+            roadmaps: filed.map(Listing::tree).collect(),
         }
     }
 
@@ -116,8 +116,8 @@ impl ListedFolder {
         &self.guide
     }
 
-    pub fn roadmaps(&self) -> usize {
-        self.roadmaps
+    pub fn roadmaps(&self) -> &[TreeId] {
+        &self.roadmaps
     }
 }
 
@@ -345,7 +345,7 @@ mod tests {
         let list = RoadmapList::new(&account, &BTreeMap::from(own));
         let folders = list.folders().iter();
         let counted: Vec<(&str, usize)> =
-            folders.map(|folder| (folder.name(), folder.roadmaps())).collect();
+            folders.map(|folder| (folder.name(), folder.roadmaps().len())).collect();
         assert_eq!(counted, [("Old", 0), ("Work", 2)]);
 
         let listings = list.listings().iter();

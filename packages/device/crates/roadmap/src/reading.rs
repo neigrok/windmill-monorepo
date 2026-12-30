@@ -100,15 +100,15 @@ impl ReadingFunction for ReadList {
     }
 }
 
-// What a roadmap's delete would take from others, which every roadmap of the person's is read for.
+// What the delete of some roadmaps would take from others. Every roadmap is read only where one goes.
 #[derive(Clone)]
 pub struct ReadRoadmapLosses {
-    tree: TreeId,
+    trees: Vec<TreeId>,
 }
 
 impl ReadRoadmapLosses {
-    pub fn new(tree: TreeId) -> ReadRoadmapLosses {
-        ReadRoadmapLosses { tree }
+    pub fn new(trees: Vec<TreeId>) -> ReadRoadmapLosses {
+        ReadRoadmapLosses { trees }
     }
 }
 
@@ -116,11 +116,15 @@ impl ReadingFunction for ReadRoadmapLosses {
     type Answer = Result<RoadmapLosses, Unreadable>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+        if self.trees.is_empty() {
+            return Ok(Ok(RoadmapLosses::nothing()));
+        }
+
         let losses = RoadmapReading::new(store).and_then(|mut reading| {
             let (account, own) = reading.whole()?;
-            let openers = Openers::new(&account, &own, &[self.tree]);
+            let openers = Openers::new(&account, &own, &self.trees);
 
-            let loses_words = reading.loses_words(&account, &[self.tree])?;
+            let loses_words = reading.loses_words(&account, &self.trees)?;
             Ok(RoadmapLosses::new(openers, loses_words))
         });
         ReadingError::answered(losses)

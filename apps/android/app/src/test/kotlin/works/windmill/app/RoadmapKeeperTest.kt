@@ -42,6 +42,7 @@ import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Ended
 import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.Excerpt
+import works.windmill.roadmap.kept.GuideAbove
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Landing
 import works.windmill.roadmap.kept.Limits
@@ -55,6 +56,7 @@ import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.PlannedStep
 import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapChange
+import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepState
 import works.windmill.roadmap.kept.StepWords
 import works.windmill.roadmap.kept.Typed
@@ -461,6 +463,65 @@ class RoadmapKeeperTest {
         assertEquals(done, keeper.file(id, work))
         assertEquals(done, keeper.change(id, RoadmapChange.File(health)))
         assertEquals(listOf("Health", "Health"), places())
+    }
+
+    @Test
+    fun `a folder's guide is joined with what was written meanwhile, and holds for each roadmap that is in it`() = runBlocking {
+        val shelf = phone.shelf()
+        val keeper = keeper(shelf)
+        val id = keeper.plant("Big roadmap", "")
+        assertEquals(done, keeper.createFolder("Work", roadmap = id))
+        val work = keeper.roadmaps.folders.single().folder
+        assertEquals("", keeper.roadmaps.guide(work))
+
+        assertEquals(done, keeper.writeGuide(work.id, Typed("Weekdays only.", over = "")))
+        assertEquals(done, keeper.writeGuide(work.id, Typed("Mornings first.", over = "")))
+        val both = "Weekdays only.\n\nMornings first."
+        assertEquals(both, keeper.roadmaps.guide(work))
+        assertEquals(listOf(GuideAbove("Work", both)), keeper.open(id).about()?.above)
+
+        shelf.isKnown = false
+        shelf.writes = false
+        assertEquals(Ended.NotWritten, keeper.writeGuide(work.id, Typed("Evenings only.", over = both)))
+        shelf.writes = true
+        assertEquals(done, keeper.writeGuide(work.id, Typed("Evenings only.", over = both)))
+        assertEquals("Evenings only.", keeper.roadmaps.guide(work))
+        shelf.isKnown = true
+        assertEquals(refused(Refusal.FolderGone), keeper.writeGuide("f_00000000000000aa", Typed("Evenings only.", over = "")))
+    }
+
+    @Test
+    fun `a folder tells what goes with it, and is deleted alone or with the roadmaps that were asked about`() = runBlocking {
+        val shelf = phone.shelf()
+        val keeper = keeper(shelf)
+        val big = keeper.plant("Big roadmap", "")
+        val other = keeper.plant("Another roadmap", "")
+        assertEquals(done, keeper.change(other, keeper.idOf(other, "Another roadmap"), StepChange.OpenRoadmap(big)))
+        val note = StepWords(note = Typed("Big note", over = ""))
+        assertEquals(done, keeper.keep(big, keeper.idOf(big, "Big roadmap"), note))
+
+        assertEquals(done, keeper.createFolder("Health", roadmap = null))
+        assertEquals(done, keeper.createFolder("Work", roadmap = big))
+        val (health, work) = keeper.roadmaps.folders.map { it.folder }
+        val ofHealth = Deletion.OfFolder(health, emptyList(), hasGuide = false, openers = 0, losesWords = false)
+        val ofWork = Deletion.OfFolder(work, listOf(big), hasGuide = false, openers = 1, losesWords = true)
+        assertEquals(Ended.Made(ofHealth), keeper.deletionOfFolder(health.id))
+        assertEquals(Ended.Made(ofWork), keeper.deletionOfFolder(work.id))
+        assertEquals(done, keeper.writeGuide(health.id, Typed("Sleep first.", over = "")))
+        assertEquals(Ended.Made(ofHealth.copy(hasGuide = true)), keeper.deletionOfFolder(health.id))
+
+        shelf.isKnown = false
+        shelf.writes = false
+        assertEquals(Ended.NotWritten, keeper.delete(ofWork.folderOnly))
+        shelf.writes = true
+        assertEquals(done, keeper.delete(ofWork.folderOnly))
+        assertEquals(mapOf<String?, String?>("Big roadmap" to null, "Another roadmap" to null), keeper.roadmaps.listed.associate { it.title to it.folder })
+        assertEquals(refused(Refusal.FolderGone), keeper.deletionOfFolder(work.id))
+
+        assertEquals(done, keeper.file(big, health.id))
+        assertEquals(done, keeper.delete(ofHealth.copy(roadmaps = listOf(big))))
+        assertEquals(listOf("Another roadmap"), keeper.roadmaps.listed.map { it.title })
+        assertEquals(emptyList<ListedFolder>(), keeper.roadmaps.folders)
     }
 
     @Test

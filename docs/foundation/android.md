@@ -1284,7 +1284,10 @@ Everything else is this step's, in four requests:
 3. *Moving* a roadmap, from the list and from its details, and a new folder made around it. Folders of one name are settled
    by the keeper of the list, once the whole list is here: a reading only says that there are twins and never writes. A try
    that fails is not repeated while the app lives, and nobody is told, since the list shows them as one either way.
-4. *Deleting* a folder, and its guide.
+4. *Deleting* a folder, and its guide. What a person was asked about is what goes: a roadmap that came into the folder since
+   then stays, and is in none. A folder that holds neither a roadmap nor a guide goes at once. A folder's guide is joined
+   with what another device wrote meanwhile, as a roadmap's own is, and words over the guide of a folder that was deleted
+   elsewhere can be copied until the person lets go of them.
 
 Its boards are the iPhone's approved ones of folders (RM-115 on, in `docs/design/android/screens.md`), carried over to
 Android's own parts, with pictures before the merge. It lands before the closed test (36): a person's folders would
