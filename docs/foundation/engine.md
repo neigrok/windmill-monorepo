@@ -891,8 +891,8 @@ every lattice field, and its text and serial values equal the server's.
   step 8). Either way they tell only whether the id is in use, which `id-taken` tells whoever creates under it.)
 - (f) A tree opens to other readers only through its `opens` field, which is `server`-written
   (§2.4, §4.4). A product MAY hide an owner from an account: to that account the owner's open trees
-  answer as his private ones do, on push, pull, live and every command, and the account's sockets close
-  when the product hides an owner from it or shows him again.
+  answer as their private ones do, on push, pull, live and every command, and the account's sockets close
+  when the product hides an owner from it or shows them again.
 
 *Proof.* Each clause is enforced at its cited step. No other path emits rows or accepts writes. For (e),
 no lock is asked for on a scope before its access is judged (§6.1 step 3), since a wait would tell what

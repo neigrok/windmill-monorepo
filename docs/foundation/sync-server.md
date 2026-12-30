@@ -982,7 +982,7 @@ pub trait Projection<T>: Send + Sync {
 - **An owner hidden from an account.** Engine.md INV-7 (f) lets a product hide an owner's open trees from an account.
   A tree is judged by the head read of it, so each place that reads heads for a principal, a pull's page, a `sub` and
   an admission's `see`, asks the product beside them (`HiddenOwners::find`) and hands the answer to the `Reader` that
-  judges. It asks about the owners of open trees of others alone: a principal who reads his own pays nothing for it,
+  judges. It asks about the owners of open trees of others alone: a principal who reads their own pays nothing for it,
   and a private tree answers as soon as an absent one (INV-7 (e)). An admission locks no tree of another it has not
   seen first, so what `see` learned stands for its locks.
 - **Discovery reads the caller's own scopes.** Step 8 declares what an intent's consequences reach before
@@ -1676,7 +1676,7 @@ frame is written.
   follower of its overlays without a frame, so one whose overlay died after it would never hear of it.
 
 - **A changed access.** Whom a `sub` hides is read with its trees and not kept: a follower stays one while its tree
-  stays open. So once a product hides an owner from an account, or shows him again, it calls
+  stays open. So once a product hides an owner from an account, or shows them again, it calls
   `LiveHub::change_access(account)`, which closes the account's sockets as `revoke` closes a session's,
   `access-changed`. Each client opens again and asks for all it follows. The product commits first: a socket that
   opens after the call reads what was committed, and one that was open before it is closed.

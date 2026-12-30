@@ -115,7 +115,7 @@ impl Caller {
         Err(PlanError::NotGranted { grant })
     }
 
-    // The caller as a reader: the account he reads as and whom it blocked, whatever grants he holds.
+    // The caller as a reader: the account they read as and whom it blocked, whatever grants they hold.
     pub fn reader(&self) -> Reader {
         Reader::new(self.account.clone(), self.blocks.clone())
     }

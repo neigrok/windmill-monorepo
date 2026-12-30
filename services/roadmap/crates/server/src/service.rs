@@ -117,7 +117,7 @@ impl Service {
         let describe = DescribeFork::new(Arc::clone(&store), Arc::clone(&codec));
         let forks = ActionForks::new(describe, fork());
 
-        // A closing or its end is one of the owner's calls, on his turns, and few run at once.
+        // A closing or its end is one of the owner's calls, on their turns, and few run at once.
         let closing_ceiling = host.ceiling();
         let closing_calls = || {
             EngineCalls::new(
@@ -160,7 +160,7 @@ impl Service {
                 PgForks::new(),
             )
         };
-        // A block or its end closes the reader's sockets, so what he follows is asked for again as he may read it now.
+        // A block or its end closes the reader's sockets, so what they follow is asked for again as they may read it now.
         let blocks = BlockActions::new(
             FindBlocks::new(Arc::clone(&store), PgBlocks::new()),
             ListBlocks::new(Arc::clone(&store), Arc::clone(&codec), PgBlocks::new()),

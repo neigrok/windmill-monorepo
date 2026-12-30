@@ -6,7 +6,7 @@ use crate::reads::heading::Heading;
 use crate::time::EpochMillis;
 use crate::values::PageAsk;
 
-// A roadmap's owner blocked by one of its readers, who named the roadmap he pressed it on and is never told whose it is.
+// A roadmap's owner blocked by one of its readers, who named the roadmap they pressed it on and is never told whose it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
     reader: AccountId,
@@ -49,7 +49,7 @@ pub struct Blocks {
 }
 
 impl Blocks {
-    // Every read of the reader's loads them all, so he holds no more; presses that race may pass it by their number.
+    // Every read of the reader's loads them all, so they hold no more; presses that race may pass it by their number.
     pub const MOST: usize = 1_000;
 
     pub fn new(blocks: Vec<Block>) -> Blocks {
