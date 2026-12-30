@@ -30,8 +30,22 @@ async function addStep(page, width) {
   });
 
   if (width < 1024) {
+    await page.evaluate(() => {
+      const now = () => { const panel = document.querySelector('.st-detail-panel--open'); return { panels: [...document.querySelectorAll('.st-detail-panel, [role=article], [role=dialog]')].map((one) => `${one.className} ${one.getAttribute('aria-label')}`), said: panel?.innerText.slice(0, 160) ?? null, field: panel?.querySelector('input,textarea')?.value ?? null, more: !!document.querySelector('[aria-label=More]'), selected: [...(window.scene.selectedIds ?? [])], steps: window.session.treeData().nodes.map(({ id, label }) => `${id}:${label}`).length, focus: document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName }; };
+      window.story ??= [];
+      window.story.push({ type: 'add', t: Math.round(performance.now()), ...now() });
+      if (!window.looking) {
+        window.looking = true;
+        let last = '';
+        const look = () => { const said = JSON.stringify(now()); if (said !== last) { last = said; window.story.push({ type: 'frame', t: Math.round(performance.now()), ...JSON.parse(said) }); } requestAnimationFrame(look); };
+        look();
+      }
+    });
     await page.evaluate(() => window.editTap(0, 0, 'course'));
-    await page.getByRole('button', { name: 'More', exact: true }).click();
+    try { await page.getByRole('button', { name: 'More', exact: true }).click(); } catch (error) {
+      for (const line of await page.evaluate(() => window.story)) console.log(`STORY ${JSON.stringify(line)}`);
+      throw error;
+    }
     await page.getByRole('menuitem', { name: 'Add step', exact: true }).click();
   } else {
     await page.evaluate(() => window.scene.options.onCreateChild('course'));

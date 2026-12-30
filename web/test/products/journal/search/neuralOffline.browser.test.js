@@ -140,7 +140,10 @@ test('Chromium: signed out, with the server out of reach and the browser online,
     await page.reload();
     await page.getByRole('textbox', { name: 'Write today' }).waitFor();
     await search(page, 'calm');
-    await foot(page).filter({ hasText: 'Search by meaning needs a connection the first time' }).waitFor();
+    try { await foot(page).filter({ hasText: 'Search by meaning needs a connection the first time' }).waitFor(); } catch (error) {
+      console.log(`STORY ${JSON.stringify({ refused, reports, said: await page.locator('body').innerText(), caches: await page.evaluate(async () => { const kept = {}; for (const name of await caches.keys()) kept[name] = (await (await caches.open(name)).keys()).length; return kept; }) })}`);
+      throw error;
+    }
     assert.deepEqual({ online: await page.evaluate(() => navigator.onLine), reached: refused > 0, reports },
       { online: true, reached: true, reports: [] });
   } finally { reachable = true; await context.close(); }

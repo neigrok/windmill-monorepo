@@ -1,0 +1,83 @@
+# Tests that went red without a mistake, over and over; the PostgreSQL action with registries that fail; the Android
+# release that signs people in with Google.
+name: Trial
+
+on:
+  push:
+    branches: ['try/**']
+
+concurrency:
+  group: trials
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    name: ${{ matrix.case }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {case: registries, needs: none}
+          - {case: google, needs: android}
+          - {case: step-input, needs: web, run: './.github/trial/web.sh 200 products/roadmap/SkillTreeView.stepInput.browser.test.js "webkit: a link selected on a tablet"'}
+          - {case: new-step, needs: web, run: './.github/trial/web.sh 200 products/roadmap/SkillTreeView.newStepPanel.browser.test.js "webkit: whichever control of the tablet"'}
+          - {case: search-offline, needs: web, run: './.github/trial/web.sh 200 products/journal/search/neuralOffline.browser.test.js "signed out, with the server out of reach"'}
+          - {case: mended-web, needs: web, run: ./.github/trial/mended-web.sh}
+          - {case: analytics, needs: rust, rust: services/analytics, run: ./.github/trial/analytics.sh}
+          - {case: journal, needs: rust, rust: services/journal, run: ./.github/trial/journal.sh}
+          - {case: ports-journal, needs: rust, rust: services/journal, run: './.github/trial/ports.sh services/journal -p models --test wire -- ai_service::a_call_that_breaks_off_is_asked_again_by_its_name_once platform::a_pass_that_is_not_signed_says_whether_the_person_the_account_or_the_platform_is_why'}
+          - {case: ports-gateway, needs: rust, rust: services/agents-gateway, run: './.github/trial/ports.sh services/agents-gateway --test api -- mcp::a_service_that_restarts_or_is_busy_is_waited_for_and_its_call_is_sent_once mcp::a_service_that_stays_down_leaves_the_other_and_a_lost_answer_is_not_asked_for_again'}
+          - {case: cache-size, needs: rust, rust: services/roadmap, run: ./.github/trial/cache-size.sh}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - if: matrix.case == 'registries'
+        run: ./.github/trial/registries.sh
+
+      - if: matrix.needs == 'web'
+        uses: actions/setup-node@v5
+        with:
+          node-version: "20"
+      - if: matrix.needs == 'web'
+        uses: ./.github/actions/browser-system-libraries
+      - if: matrix.needs == 'web'
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install chromium webkit
+          node scripts/fetch-model.mjs
+
+      - if: matrix.needs == 'rust'
+        uses: ./.github/actions/postgres
+      - if: matrix.needs == 'rust'
+        working-directory: ${{ matrix.rust }}
+        run: rustup toolchain install
+
+      - if: matrix.run
+        run: ${{ matrix.run }}
+
+      - if: matrix.case == 'google'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - if: matrix.case == 'google'
+        run: |
+          cp .github/trial/google.sh /tmp/google.sh
+          git fetch -q origin android-app
+          git show origin/android-app:packages/device/rust-toolchain.toml > /tmp/rust-toolchain.toml
+          cd /tmp
+          rustup toolchain install
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cd "$GITHUB_WORKSPACE"
+          git config user.name trial
+          git config user.email trial@example.com
+          /tmp/google.sh

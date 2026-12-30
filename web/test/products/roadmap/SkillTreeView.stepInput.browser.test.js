@@ -202,10 +202,29 @@ for (const browserName of ['chromium', 'webkit']) {
     try {
       const canvas = page.locator('canvas[data-graph-focus]');
       await nodePosition(page, 'knots');
+      await page.evaluate(() => {
+        const scene = window.scene;
+        const canvas = document.querySelector('canvas[data-graph-focus]');
+        const at = (id) => { const node = scene.nodesById.get(id); if (!node) return null; const point = scene.projectToScreen(node.x, node.y); return [Math.round(point.x), Math.round(point.y)]; };
+        const now = () => { const box = canvas.getBoundingClientRect(); return { t: Math.round(performance.now()), knots: at('knots'), charts: at('charts'), selected: [...scene.selectedIds], box: [box.left, box.top, box.width, box.height].map(Math.round), inner: [innerWidth, innerHeight] }; };
+        window.story = [];
+        for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'click']) {
+          window.addEventListener(type, (event) => window.story.push({ type, x: event.clientX, y: event.clientY, on: event.target?.className?.toString().slice(0, 60) || event.target?.tagName, ...now() }), true);
+        }
+        let last = '';
+        const look = () => { const { t, ...rest } = now(); const said = JSON.stringify(rest); if (said !== last) { last = said; window.story.push({ type: 'frame', t, ...rest }); } requestAnimationFrame(look); };
+        look();
+      });
       await page.evaluate(() => window.scene.longPress('knots'));
       await page.getByRole('group', { name: '1 selected', exact: true }).waitFor();
-      await canvas.tap({ position: await nodePosition(page, 'charts') });
-      await page.getByRole('group', { name: '2 selected', exact: true }).waitFor();
+      const aimed = await nodePosition(page, 'charts');
+      await page.evaluate((aimed) => window.story.push({ type: 'aimed', ...aimed, t: Math.round(performance.now()) }), aimed);
+      await canvas.tap({ position: aimed });
+      try { await page.getByRole('group', { name: '2 selected', exact: true }).waitFor(); } catch (error) {
+        for (const line of await page.evaluate(() => window.story)) console.log(`STORY ${JSON.stringify(line)}`);
+        console.log(`STORY body ${JSON.stringify(await page.locator('body').innerText())}`);
+        throw error;
+      }
 
       await turn(page, { width: 1180, height: 820 });
       await canvas.click({ position: await linkPosition(page, 'wind', 'dock'), modifiers: ['Shift'] });
