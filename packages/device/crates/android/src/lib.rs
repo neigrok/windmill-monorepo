@@ -6,6 +6,7 @@ pub mod ai_passes;
 pub mod apple_walk;
 pub mod coach_turn;
 pub mod device;
+pub mod echoes;
 pub mod events;
 pub mod graph;
 pub mod gym;
