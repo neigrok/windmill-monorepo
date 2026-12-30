@@ -2109,6 +2109,38 @@ esac
                                     if key != "SUBSCRIPTIONS_PURCHASABLE_STORES"})
         self.assertEqual((unset.returncode, unset.stdout + unset.stderr), (0, ""))
 
+    def test_google_plays_key_renders_on_one_line_and_only_as_a_service_accounts_key_file(self):
+        root = SCRIPT.parents[1]
+        text = (root / ".github/workflows/deploy.yml").read_text()
+        service = (root / "deploy/docker-compose.yml").read_text().split("\n  subscriptions:\n", 1)[1]
+        settings = ["SUBSCRIPTIONS_PLAY_STORE_" + name for name in
+                    ("SERVICE_ACCOUNT_KEY", "PUSH_AUDIENCE", "PUSH_SERVICE_ACCOUNT", "PUSH_SUBSCRIPTION")]
+        for name in settings:
+            self.assertIn(f"          {name}: ${{{{ secrets.{name} }}}}\n", text)
+            self.assertIn(f"      {name}: ${{{name}:-}}\n", service)
+        for name in settings[1:]:
+            self.assertIn(f" {name} ", re.search(r"for key in POSTGRES_PASSWORD[\s\S]*?; do", text).group())
+
+        start = text.index('          if [ -n "${SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY:-}"')
+        guard = textwrap.dedent(text[start:text.index("          # The server refuses to start on a reviewer's", start)])
+        guard += re.search(r"printf 'SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY=.*", text).group()
+        key = {"type": "service_account", "private_key_id": "0123", "client_email": "reader@project.example",
+               "private_key": "-----BEGIN PRIVATE KEY-----\nTEST\n-----END PRIVATE KEY-----\n"}
+        refused = (1, "Refusing to render — SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY must be the JSON key file of a"
+                      " Google service account.\n")
+        for value, code in (("", 0), (json.dumps(key), 0), (json.dumps(key, indent=2), 0),
+                            (json.dumps(key, indent=2).replace("\n", "\r\n"), 0), (key["private_key"], 1),
+                            (json.dumps({**key, "client_email": None}), 1), (json.dumps(key)[:-1], 1), ("[]", 1)):
+            with self.subTest(length=len(value)):
+                result = subprocess.run(["bash", "-euo", "pipefail", "-c", guard], capture_output=True, text=True,
+                                        env={**os.environ, settings[0]: value})
+                if code:
+                    self.assertEqual((result.returncode, result.stdout + result.stderr), refused)
+                    continue
+                self.assertEqual((result.returncode, result.stderr, result.stdout.count("\n")), (0, "", 1))
+                rendered = result.stdout.removeprefix(settings[0] + "=").strip()
+                self.assertEqual(json.loads(rendered) if value else rendered, key if value else "")
+
     def test_the_reviewers_account_renders_whole_or_not_at_all_and_is_never_an_owners(self):
         root = SCRIPT.parents[1]
         text = (root / ".github/workflows/deploy.yml").read_text()

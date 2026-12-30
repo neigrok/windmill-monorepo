@@ -1,0 +1,155 @@
+{
+  "request": {
+    "accountId": "1d83f7a6-0b4e-4c59-9f17-a26c5e8d3b70",
+    "purchaseToken": "<the purchase token Google Play Billing returns for the purchase>"
+  },
+  "examples": [
+    {
+      "name": "bound_to_caller",
+      "status": 200,
+      "body": {
+        "seq": 3,
+        "entitlement": {
+          "accountId": "1d83f7a6-0b4e-4c59-9f17-a26c5e8d3b70",
+          "production": {
+            "plan": "windmill_one",
+            "accessUntil": 1799654400000,
+            "governing": {
+              "subscriptionId": "c91e2b74-6d3f-4a8e-b015-7f2a9d4c6e38",
+              "store": "play_store",
+              "state": "active",
+              "startedAt": 1796889600000,
+              "currentPeriod": {
+                "start": 1796889600000,
+                "end": 1799568000000
+              },
+              "accessUntil": 1799654400000,
+              "autoRenew": true,
+              "nextChargeAt": 1799568000000,
+              "nextCharge": {
+                "amount": "12.00",
+                "currency": "USD"
+              },
+              "nextProductId": null,
+              "cancelRequestedAt": null,
+              "paymentFailedAt": null,
+              "graceEndsAt": null,
+              "pauseScheduledFor": null,
+              "pausedAt": null,
+              "resumesAt": null,
+              "offerKind": null,
+              "offerEndsAt": null,
+              "endedAt": null,
+              "endReason": null
+            },
+            "others": []
+          },
+          "sandbox": {
+            "plan": null,
+            "accessUntil": null,
+            "governing": null,
+            "others": []
+          }
+        }
+      }
+    },
+    {
+      "name": "already_bound_to_caller",
+      "status": 200,
+      "body": {
+        "seq": 3,
+        "entitlement": {
+          "accountId": "1d83f7a6-0b4e-4c59-9f17-a26c5e8d3b70",
+          "production": {
+            "plan": "windmill_one",
+            "accessUntil": 1799654400000,
+            "governing": {
+              "subscriptionId": "c91e2b74-6d3f-4a8e-b015-7f2a9d4c6e38",
+              "store": "play_store",
+              "state": "active",
+              "startedAt": 1796889600000,
+              "currentPeriod": {
+                "start": 1796889600000,
+                "end": 1799568000000
+              },
+              "accessUntil": 1799654400000,
+              "autoRenew": true,
+              "nextChargeAt": 1799568000000,
+              "nextCharge": {
+                "amount": "12.00",
+                "currency": "USD"
+              },
+              "nextProductId": null,
+              "cancelRequestedAt": null,
+              "paymentFailedAt": null,
+              "graceEndsAt": null,
+              "pauseScheduledFor": null,
+              "pausedAt": null,
+              "resumesAt": null,
+              "offerKind": null,
+              "offerEndsAt": null,
+              "endedAt": null,
+              "endReason": null
+            },
+            "others": []
+          },
+          "sandbox": {
+            "plan": null,
+            "accessUntil": null,
+            "governing": null,
+            "others": []
+          }
+        }
+      }
+    },
+    {
+      "name": "purchase_pending",
+      "status": 409,
+      "body": {
+        "code": "purchase_pending"
+      }
+    },
+    {
+      "name": "bound_to_another_account",
+      "status": 409,
+      "body": {
+        "code": "bound_to_another_account"
+      }
+    },
+    {
+      "name": "account_erased",
+      "status": 409,
+      "body": {
+        "code": "account_erased"
+      }
+    },
+    {
+      "name": "purchase_not_found",
+      "status": 400,
+      "body": {
+        "code": "invalid_transaction"
+      }
+    },
+    {
+      "name": "ledger_unavailable",
+      "status": 503,
+      "body": {
+        "code": "unavailable"
+      }
+    },
+    {
+      "name": "store_unavailable",
+      "status": 503,
+      "body": {
+        "code": "store_unavailable"
+      }
+    },
+    {
+      "name": "store_api_unavailable",
+      "status": 503,
+      "body": {
+        "code": "store_api_unavailable"
+      }
+    }
+  ]
+}

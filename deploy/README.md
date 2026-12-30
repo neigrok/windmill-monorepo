@@ -180,6 +180,11 @@ a lost file means a new key and its secrets set again.
 | In-App Purchase key | App Store Connect → Users and Access → Integrations → In-App Purchase | variables `SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID`, `SUBSCRIPTIONS_APP_STORE_API_KEY_ID`; secret `SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY` (the PEM) | the subscription service, through `deploy.yml` ([below](#windmill-one-the-entitlement-copy)) |
 | Sign in with Apple key | developer.apple.com → Certificates, Identifiers & Profiles → Keys, with Sign in with Apple on and the app `works.windmill.app` as its primary App ID | secrets `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (the PEM) | the server, through `deploy.yml`, with `APPLE_TEAM_ID` and the secret `APPLE_TOKEN_SEAL_KEY` (32 random bytes as unpadded base64url, sealing the refresh tokens kept). The server redeems an authorization code for Apple's refresh token and revokes it when its door goes ([AUTH.md](../services/accounts/AUTH.md), "Apple's tokens"). Keep the seal stable: a new one leaves every revoke still owed unsealable |
 
+Google Play's one key is a service account's JSON key file, the secret `SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY`,
+read by the subscription service, with three more secrets that say who brings Google's messages. The service's
+[runbook](../services/subscriptions/RUNBOOK.md#8-open-google-play) says where each is made. They are secrets
+because deploy logs are public and they name a Google Cloud project.
+
 Beside them, without a key:
 - the secret `APPLE_TEAM_ID`, which the web build writes into the association file, `ios-release.yml` signs with and
   the server names as the Sign in with Apple key's team;
@@ -829,7 +834,8 @@ from being erased. Drop them again with the file git keeps, `git show 07ded2ff8:
 `ghcr.io/neigrok/windmill-monorepo:subscriptions-<sha>`, the image Backend CI builds from
 `services/subscriptions` for the same commit as the server's. The public listener answers `GET /health`
 and the App Store notification door, `POST /v1/stores/app-store/notifications`, which trusts Apple's root
-alone, and 404s every other path; no App Store Connect setting sends notifications to it yet.
+alone, and 404s every other path; no App Store Connect setting sends notifications to it yet. With Google Play's
+four settings it answers that store's door too, `POST /v1/stores/play-store/notifications`.
 
 - **Routing**: Caddy forwards `/v1/stores/*`, on both hosts and behind the Cloudflare gate, to the public
   port, 8082, and nothing else; the server never sees such a path. Under `/v1/stores/app-store/` it
@@ -838,7 +844,8 @@ alone, and 404s every other path; no App Store Connect setting sends notificatio
   probe the service itself, `docker compose exec -T subscriptions curl` it on its own port. Past that 403, while
   `~/windmill/maintenance/app-store-door-closed` stands, Caddy answers Apple 503 there, reading the file on each request
   as it reads the site's pause: the door closed by hand for a check (Ops · subscriptions `door-close`, `door-drill`,
-  in the service's [runbook](../services/subscriptions/RUNBOOK.md)). The internal port,
+  in the service's [runbook](../services/subscriptions/RUNBOOK.md)). Google Play's door has no such list, since Google
+  names no addresses its deliveries come from: the token each one carries proves it, in the service. The internal port,
   8083, is published nowhere and no Caddy route names it. The internal listener binds `subscriptions-internal`,
   the service's alias on `internal-doors`, an `internal: true` network it shares with the server and the products' services
   alone, so Caddy and the embedder cannot reach it; its doors also ask for `SUBSCRIPTIONS_INTERNAL_TOKEN`
@@ -850,7 +857,7 @@ alone, and 404s every other path; no App Store Connect setting sends notificatio
 - **Status**: `docker compose ps subscriptions` shows `(healthy)`, and
   `docker compose exec -T subscriptions curl -s subscriptions-internal:8083/health` prints the answer.
 - **Logs**: `docker compose logs -f subscriptions`, one JSON object per line: `ledger open` with the
-  ledger's epoch at start, then one line per request, one `store.notification` line per App Store
+  ledger's epoch at start, then one line per request, one `store.notification` line per store's
   delivery with its `outcome` and `code`, and one `sweep.inbox` line for each sweep pass that met a row. Its Logs and failure reports go to the server's
   Sentry project under the same environment, with the commit the image was built from as release; the
   `operation` tag, such as `ledger.open`, names a failure.
@@ -1162,6 +1169,12 @@ admin mints: the repository variables `SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID` an
 deploy renders the PEM onto one `.env` line with its line breaks removed, which the service reads. With any of the
 three empty, a claim and a refresh answer 503 `store_api_unavailable` (the device sees `subscriptions_unavailable`)
 and the hints owed to Apple wait; the service still starts (`services/subscriptions/ARCHITECTURE.md`).
+
+Google Play's four settings are the secrets `SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY`,
+`SUBSCRIPTIONS_PLAY_STORE_PUSH_AUDIENCE`, `SUBSCRIPTIONS_PLAY_STORE_PUSH_SERVICE_ACCOUNT` and
+`SUBSCRIPTIONS_PLAY_STORE_PUSH_SUBSCRIPTION`. The deploy renders the key file onto one `.env` line and refuses one that
+is no service account's key. With any of the four empty Google Play's door does not exist and a claim of one of its
+purchases answers 503; the App Store's half is not touched.
 
 **A page the backend cannot apply stops the copy for every account, by design.** A page applies whole
 or not at all, and the follower skips no entry, since a skipped entry would leave someone's paid state

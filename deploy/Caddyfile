@@ -105,7 +105,8 @@
 # its notifications come from in both environments ("Enabling App Store Server Notifications",
 # Configure an allow list). Behind the gate the client is CF-Connecting-IP, which Cloudflare writes;
 # anyone else is refused here, before the service spends a verification on them. An IPv6 client is
-# refused too: Apple documents no IPv6 range.
+# refused too: Apple documents no IPv6 range. Google Play's door has no such list: Google names no
+# addresses its messages come from, so the service checks the token Google signs for each delivery.
 (store_doors) {
 	@app_store_outside_apple {
 		path /v1/stores/app-store/*
