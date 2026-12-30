@@ -13,8 +13,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapPages
-import works.windmill.roadmap.coach.CoachDoor
 import works.windmill.roadmap.StepList
+import works.windmill.roadmap.coach.CoachDoor
 import works.windmill.roadmap.kept.NewStep
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.OpenedRoadmap

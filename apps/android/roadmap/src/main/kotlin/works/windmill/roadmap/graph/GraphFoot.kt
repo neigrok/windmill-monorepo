@@ -54,8 +54,8 @@ import works.windmill.roadmap.board.RestingFoot
 import works.windmill.roadmap.board.RowMenuItems
 import works.windmill.roadmap.board.StateSymbol
 import works.windmill.roadmap.board.StepActs
-import works.windmill.roadmap.coach.CoachDoor
 import works.windmill.roadmap.board.rowMenu
+import works.windmill.roadmap.coach.CoachDoor
 import works.windmill.roadmap.colour
 import works.windmill.roadmap.counted
 import works.windmill.roadmap.kept.Graph

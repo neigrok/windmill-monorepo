@@ -58,8 +58,8 @@ import works.windmill.roadmap.kept.Beside
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Emphasis
-import works.windmill.roadmap.kept.FakePlan
 import works.windmill.roadmap.kept.FakeFolder
+import works.windmill.roadmap.kept.FakePlan
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
 import works.windmill.roadmap.kept.GuideAbove
@@ -955,5 +955,5 @@ class PicturesTest {
 
     @Test
     fun `every picture is taken and none is left over`() =
-        Pictures(all + CoachPicturesTest().all).assertComplete(heaviest = 9_700_000)
+        Pictures(all + CoachPicturesTest().all).assertComplete(heaviest = 9_000_000)
 }

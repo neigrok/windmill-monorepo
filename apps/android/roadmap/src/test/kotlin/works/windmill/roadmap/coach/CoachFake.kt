@@ -10,6 +10,7 @@ import works.windmill.coach.ComesTo
 import works.windmill.coach.Conversation
 import works.windmill.coach.ConversationRow
 import works.windmill.coach.Conversations
+import works.windmill.coach.FieldFake
 import works.windmill.coach.FieldKey
 import works.windmill.coach.Message
 import works.windmill.coach.ReadStep
@@ -19,7 +20,6 @@ import works.windmill.coach.TalkFake
 import works.windmill.coach.TalkStore
 import works.windmill.coach.TalkWork
 import works.windmill.coach.Worded
-import works.windmill.coach.field.FieldFake
 import works.windmill.coach.field.QuestionField
 
 // One conversation about roadmaps, with what each of its answers read.

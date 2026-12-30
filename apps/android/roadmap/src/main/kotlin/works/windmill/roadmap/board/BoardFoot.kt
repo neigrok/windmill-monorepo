@@ -48,8 +48,8 @@ import works.windmill.design.theme.widest
 import works.windmill.design.words.number
 import works.windmill.roadmap.Finding
 import works.windmill.roadmap.R
-import works.windmill.roadmap.colour
 import works.windmill.roadmap.coach.CoachDoor
+import works.windmill.roadmap.colour
 import works.windmill.roadmap.counted
 import works.windmill.roadmap.kept.Chosen
 import works.windmill.roadmap.kept.Hue

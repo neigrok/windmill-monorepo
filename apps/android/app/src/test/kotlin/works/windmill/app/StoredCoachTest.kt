@@ -9,9 +9,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import works.windmill.coach.AskedPicture
-import works.windmill.coach.FieldKey
 import works.windmill.coach.ComesTo
 import works.windmill.coach.ConversationRow
+import works.windmill.coach.FieldKey
 import works.windmill.coach.Message
 import works.windmill.coach.SentPicture
 import works.windmill.coach.Standing

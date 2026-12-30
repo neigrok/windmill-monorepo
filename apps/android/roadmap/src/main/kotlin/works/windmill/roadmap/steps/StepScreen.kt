@@ -1,7 +1,7 @@
 package works.windmill.roadmap.steps
 
-import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -48,8 +48,8 @@ import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.Foot
-import works.windmill.design.bars.WideAct
 import works.windmill.design.bars.TopBar
+import works.windmill.design.bars.WideAct
 import works.windmill.design.bars.fade
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog

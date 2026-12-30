@@ -193,7 +193,7 @@ class RoadmapCoachKeeperTest {
             turns.finish()
 
             assertEquals("Big question", coach.question(field)?.text)
-            assertEquals(CoachRefusal.Why.AllowanceUsed, coach.calls.refusal?.why)
+            assertEquals(CoachRefusal.Why.AllowanceLacksRoom, coach.calls.refusal?.why)
             assertEquals(EndedAnswer(field, conversation = null, hasAnswer = false), coach.unseen)
             coach.saw(FieldKey(), conversation = null)
             assertEquals(EndedAnswer(field, conversation = null, hasAnswer = false), coach.unseen)
@@ -267,7 +267,7 @@ class RoadmapCoachKeeperTest {
             val step = this.roadmap.idOf(roadmap, "Big roadmap")
             val fields = listOf(FieldKey(), FieldKey(roadmap), FieldKey(roadmap, step))
             for ((at, field) in fields.withIndex()) types("Question $at\uD83D", field)
-            val photo = AskedPicture.Chosen("a-photo-of-a-big-plan", "image/png", byteArrayOf(1, 2), byteArrayOf(3))
+            val photo = AskedPicture.Chosen("picture-of-the-big-task", "image/png", byteArrayOf(1, 2), byteArrayOf(3))
             assertEquals(true, checkNotNull(coach.question(FieldKey())).keep("All of it", photo))
             assertEquals(true, coach.questionBytes > 1_000)
 

@@ -8,16 +8,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runAndroidComposeUiTest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +42,6 @@ import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapRoom
-import works.windmill.roadmap.does
 import works.windmill.roadmap.goBack
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
@@ -232,21 +233,23 @@ class CoachTest {
                 "Big talk | Big roadmap | Today",
                 "Talk of a task | About Big task | Yesterday",
                 "Other conversations",
-                "Small talk | Small roadmap · 2 changes | Tuesday",
+                "Small talk | Small roadmap · 2 changes | Jan 29",
             ),
             history(),
         )
 
         tap("Every roadmap")
         tap("Small roadmap")
-        assertEquals(listOf("Small talk | Small roadmap · 2 changes | Tuesday"), history())
+        assertEquals(listOf("Small talk | Small roadmap · 2 changes | Jan 29"), history())
     }
 
     @Test
     fun `whoever deletes a conversation is told of the changes that go with it`() = inRoom {
         tap("Ask Coach")
         tapSymbol("History")
-        does("Delete conversation", "Small talk")
+        onNodeWithText("Small talk").performTouchInput { longClick() }
+        waitForIdle()
+        tap("Delete conversation")
 
         onNodeWithText("Its 2 suggested changes go with it. You can’t undo this.").assertIsDisplayed()
     }
