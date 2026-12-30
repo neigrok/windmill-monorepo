@@ -1,6 +1,9 @@
 package works.windmill.app
 
 import android.app.job.JobScheduler
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
@@ -15,6 +18,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import works.windmill.app.account.AppleStand
 import works.windmill.app.account.Whose
 import works.windmill.app.ai.ProductCoach
 import works.windmill.app.behind.BehindService
@@ -28,6 +32,8 @@ import works.windmill.core.ProbeCoach
 import works.windmill.gym.GymWay
 import works.windmill.gym.workout.Outcome
 import works.windmill.pictures.waitUntilSo
+import works.windmill.shell.SignInOffer
+import works.windmill.system.BrowserWalk
 import works.windmill.system.Credential
 import works.windmill.system.Network
 import works.windmill.system.Seal
@@ -70,6 +76,44 @@ class WindmillApplicationTest {
         phone.newIntent(Way.WriteTonight.intent(app))
         waitUntilSo { !app.gym.isWorkoutInFront }
         phone.close()
+    }
+
+    private fun link(address: String) =
+        Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(app.packageName)
+
+    @Test
+    fun `of the site's addresses the app opens Apple's way back alone`() {
+        fun opens(address: String) = app.packageManager.queryIntentActivities(link(address).addCategory(Intent.CATEGORY_DEFAULT), 0).size
+
+        val addresses = listOf("https://windmill.works/signin/apple?code=a", "https://windmill.works/", "https://windmill.works/signin/apple/other")
+        assertEquals(listOf(1, 0, 0), addresses.map(::opens))
+    }
+
+    @Test
+    fun `a link from Apple's page is heard once, whether it starts the activity or finds it there`() = runEmptyComposeUiTest {
+        val apple = checkNotNull(app.signIn.apple)
+        fun walk() {
+            app.signIn.continueWithApple(SignInOffer.PickUp)
+            waitUntilSo { apple.stand == AppleStand.Away(null) }
+        }
+        val back = link("https://windmill.works/signin/apple?code=${"a".repeat(43)}")
+        walk()
+        val phone = Robolectric.buildActivity(MainActivity::class.java, back).setup()
+        waitUntilSo { apple.stand is AppleStand.AsksWhose }
+
+        app.signIn.leaveApple()
+        walk()
+        val kept = Bundle()
+        phone.pause().stop().saveInstanceState(kept).destroy()
+        val again = Robolectric.buildActivity(MainActivity::class.java, back).setup(kept)
+        waitUntilSo { app.remembered.firstPage != null }
+        waitForIdle()
+        assertEquals(AppleStand.Away(null), apple.stand)
+
+        again.newIntent(back)
+        waitUntilSo { apple.stand is AppleStand.AsksWhose }
+        assertEquals(2, app.services.applesAsked)
+        again.close()
     }
 
     @Test
@@ -161,10 +205,15 @@ class WindmillApplicationTest {
 class PlayedApplication(val services: NewerServices = NewerServices()) : WindmillApplication(services, services, NoSeal) {
     val chat by lazy { ProbeCoach(filesDir.path) }
 
+    override fun browser() = BrowserWalk { true }
+
     override fun coaches() = listOf(ProductCoach(chat::takeUp))
 
     class NewerServices : Network, StreamingNetwork {
         @Volatile var openStreams = 0
+            private set
+
+        @Volatile var applesAsked = 0
             private set
 
         override suspend fun send(request: ServiceRequest): ServiceAnswer {
@@ -172,6 +221,10 @@ class PlayedApplication(val services: NewerServices = NewerServices()) : Windmil
 
             return when (request.path) {
                 "/v1/auth/verify-code" -> ServiceAnswer(200, opened.toByteArray())
+                "/v1/auth/apple/browser" -> {
+                    applesAsked += 1
+                    ServiceAnswer(200, """{"appleTicket":"a-ticket","expiresAt":900000}""".toByteArray())
+                }
                 "/v1/ai/passes" -> ServiceAnswer(200, """{"expiresIn":600000,"pass":"first-pass"}""".toByteArray())
                 "/v1/auth/logout" -> ServiceAnswer(204, ByteArray(0))
                 else -> ServiceAnswer(426, """{"error":"upgrade-required"}""".toByteArray())

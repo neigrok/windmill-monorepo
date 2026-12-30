@@ -1940,5 +1940,13 @@
       "pt-BR": "Entre de novo para remover.",
       "ru": "Войди снова, чтобы отвязать."
     }
+  },
+  {
+    "android": "Your Windmill email",
+    "iphone": "Your Windmill email",
+    "why": "The German title is one long word, which Android breaks in its middle at the largest text.",
+    "words": {
+      "de": "Deine E-Mail bei Windmill"
+    }
   }
 ]

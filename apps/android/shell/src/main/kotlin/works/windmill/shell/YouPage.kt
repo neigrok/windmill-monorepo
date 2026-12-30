@@ -73,7 +73,7 @@ enum class Appearance(@StringRes internal val words: Int) {
 
 // Whose rooms these are. `kept` counts what this phone alone holds, and there is a way to sign in once the app has one.
 sealed interface Owner {
-    class Phone(val kept: String? = null, val onEmail: (() -> Unit)? = null) : Owner
+    class Phone(val kept: String? = null, val doors: SignInDoors? = null) : Owner
 
     // `isBackedUp` is none until that is known.
     class Person(
@@ -255,23 +255,16 @@ private fun Portrait(name: String) {
 // whole width.
 @Composable
 private fun ThisPhone(phone: Owner.Phone, isOffline: Boolean) {
-    val onEmail = phone.onEmail
+    val doors = phone.doors
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.close)) {
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.padding(horizontal = Space.side, vertical = Space.line), Arrangement.spacedBy(Space.close)) {
                 PhoneItself(phone.kept)
-                if (onEmail != null) EmailDoor(ButtonSize.Small, isOffline, onEmail)
+                if (doors != null) Doors(doors, ButtonSize.Small, isOffline)
             }
         }
-        if (onEmail != null && isOffline) {
-            Text(
-                stringResource(R.string.sign_in_needs_connection),
-                Modifier.padding(horizontal = Space.side),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
+        if (doors != null) UnderDoors(doors, isOffline, Modifier.padding(horizontal = Space.side))
     }
 }
 

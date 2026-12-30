@@ -23,8 +23,17 @@
     <string name="ai_talk">Talk</string>
     <string name="ai_talk_shares">Ta voix, pendant que tu parles</string>
     <string name="all_stays_in_account">Tout reste dans ton compte et s’en va seulement de ce téléphone.</string>
+    <string name="already_on_windmill">Déjà sur Windmill ?</string>
+    <string name="already_on_windmill_words">Ce compte Apple n’ouvre encore aucun compte Windmill. Si tu en as un, confirme son e-mail et Apple l’ouvrira aussi.</string>
     <string name="appearance">Apparence</string>
     <string name="apple">Apple</string>
+    <string name="apple_added">Apple ajouté</string>
+    <string name="apple_in_use">Compte Apple déjà utilisé</string>
+    <string name="apple_in_use_words">Ce compte Apple ouvre un autre compte Windmill, avec ses propres données. Windmill ne fusionne pas les comptes. Retire d’abord Apple de cet autre compte.</string>
+    <string name="apple_not_finished">Impossible de continuer avec Apple. Réessaie, ou utilise plutôt l’e-mail.</string>
+    <string name="apple_now_opens">Apple ouvre désormais %1$s.</string>
+    <string name="apple_opens_this_account">Apple ouvrira ce même compte.</string>
+    <string name="apple_ran_out">La connexion avec Apple est valable 15 minutes, et celle-ci a expiré. Rien n’a été créé.</string>
     <string name="backed_up">Sauvegardé</string>
     <string name="bringing_it_back">Récupération</string>
     <string name="broken_pages">Impossible d’ouvrir les pages de ton journal</string>
@@ -43,9 +52,12 @@
     <string name="code_refused">Ce code n’a pas fonctionné. Vérifie les chiffres, ou demandes-en un nouveau.</string>
     <string name="code_sent_to">Envoyé à %1$s</string>
     <string name="codes_in_a_row">Ça fait déjà plusieurs codes d’affilée. Regarde d’abord dans tes spams, ou réessaie dans 10 minutes.</string>
+    <string name="continue_with_apple">Continuer avec Apple</string>
+    <string name="continue_with_apple_again">Continuer de nouveau avec Apple</string>
     <string name="continue_with_email">Continuer avec l’e-mail</string>
     <string name="continue_with_google">Continuer avec Google</string>
     <string name="could_not_sign_out">Impossible de se déconnecter. Réessaie.</string>
+    <string name="create_account">Créer un compte</string>
     <string name="dark">Sombre</string>
     <string name="dawn">Un athlète soulève une barre du sol à l’aube.</string>
     <string name="deep_night">Quelqu’un écrit à une table, à la lueur d’une bougie, sous la lune.</string>
@@ -145,6 +157,8 @@
     <string name="map_what_you_learn_words">Plante un objectif sous forme d’arbre d’étapes. Chaque étape terminée ouvre la suivante, et tu le vois grandir.</string>
     <string name="new_here">Première visite ? Cela crée aussi ton compte.</string>
     <string name="next">Suivant</string>
+    <string name="no_account_at_email">Aucun compte avec cet e-mail</string>
+    <string name="no_account_at_email_words">%1$s n’ouvre aucun compte Windmill. Essaie l’adresse utilisée à l’inscription, ou crée un compte avec Apple.</string>
     <string name="not_backed_up_yet">Pas encore sauvegardé</string>
     <string name="not_signed_in">Pas de compte connecté</string>
     <string name="nothing_opens_policy">Aucune app ici n’ouvre ce lien.</string>
@@ -192,6 +206,7 @@
     <string name="system">Système</string>
     <string name="three_ways">Trois façons de grandir.</string>
     <string name="three_ways_words">Un arbre de compétences, un journal et un carnet d’entraînement sous un même toit. Tu peux commencer sans compte.</string>
+    <string name="try_another_email">Essayer un autre e-mail</string>
     <string name="turn_on">Activer</string>
     <string name="turn_on_coach">Activer Coach ?</string>
     <string name="turn_on_echoes">Activer les échos ?</string>
@@ -206,7 +221,9 @@
     <string name="update_required">Mise à jour nécessaire</string>
     <string name="update_to_sign_in">Mets à jour Windmill pour te connecter. Ton travail est enregistré sur ce téléphone.</string>
     <string name="update_to_sync">Mets à jour Windmill pour continuer à synchroniser. Ton travail est enregistré sur ce téléphone.</string>
+    <string name="use_my_account">Utiliser mon compte</string>
     <string name="we_send_a_code">Nous enverrons un code à six chiffres.</string>
+    <string name="we_send_a_code_to_confirm">Nous enverrons un code pour confirmer qu’elle est bien à toi.</string>
     <string name="where_to_start">Par où commencer ?</string>
     <string name="where_to_start_words">Ton parcours, ton journal et ton entraînement, sans compte.</string>
     <plurals name="workouts_back">
@@ -216,4 +233,5 @@
     </plurals>
     <string name="works_with_ai_service">Cela fonctionne avec un service d’IA que nous utilisons. Tout le reste fonctionne sans.</string>
     <string name="you">Profil</string>
+    <string name="your_windmill_email">Ton e-mail Windmill</string>
 </resources>

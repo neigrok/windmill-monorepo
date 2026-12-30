@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -16,7 +17,15 @@ import works.windmill.app.UpdateKeeper
 import works.windmill.core.AccountProgress
 import works.windmill.core.AccountWaiting
 import works.windmill.core.AppEvent
+import works.windmill.core.AppleEnd
+import works.windmill.core.AppleWish
+import works.windmill.core.ProviderRefusal
+import works.windmill.core.QuestionRefusal
+import works.windmill.core.SignInDoor
+import works.windmill.core.WalkHint
+import works.windmill.shell.AppleQuestion
 import works.windmill.shell.CODE_DIGITS
+import works.windmill.shell.CodeUse
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInRefusal
 import works.windmill.system.Session
@@ -25,8 +34,14 @@ import works.windmill.system.Session
 sealed interface Reached {
     data class Code(val address: String) : Reached
 
+    // Apple's question stands again, or the walk is over.
+    data object Question : Reached
+
     data object End : Reached
 }
+
+// The account that Apple opens from now on, and the code that proved it.
+data class AppleReceipt(val address: String, val code: String)
 
 // Carries a person from the offer of an account to the account itself. It outlives a phone that is turned meanwhile, so
 // that no code is spent for nothing.
@@ -38,6 +53,8 @@ class SignInKeeper(
     val arrivals: ArrivalKeeper,
     val tell: (AppEvent) -> Unit,
     private val scope: CoroutineScope,
+    // None where the phone has no way to Apple's page. Then nobody is offered to continue with Apple.
+    val apple: AppleWalkKeeper? = null,
 ) {
     private var counting: Job? = null
     private var onDeclined: () -> Unit = {}
@@ -48,6 +65,13 @@ class SignInKeeper(
     private var visits = 0
     private var typed = ""
     private var asked: String? = null
+
+    // The code that proves an account to Apple's door now, and the last address that was tried there.
+    private var proving: AppleReceipt? = null
+    private var proven by mutableStateOf("")
+
+    // Why whom Apple opened an account for is not signed in by it.
+    private var unkept by mutableStateOf<SignInRefusal?>(null)
 
     // What an account is offered for. The sheet still says it while it goes down.
     var offer by mutableStateOf(SignInOffer.PickUp)
@@ -72,10 +96,42 @@ class SignInKeeper(
     var isOffline by mutableStateOf(false)
         private set
 
+    var receipt by mutableStateOf<AppleReceipt?>(null)
+        private set
+
+    // Whose account it is that Apple shall open, or that Apple's word ran out before anybody said so.
+    val appleQuestion: AppleQuestion?
+        get() {
+            val stand = apple?.stand
+            if (stand is AppleStand.AsksWhose) return if (stand.refusal == QuestionRefusal.NoAccount) AppleQuestion.NoAccount(proven) else AppleQuestion.Whose
+
+            return AppleQuestion.Again.takeIf { apple?.ended?.isRunOut == true }
+        }
+
+    // Why Apple's door has not opened, for the page that it was pressed on. Whoever adds Apple to an account hears of it on that account's page.
+    val appleRefusal: SignInRefusal?
+        get() {
+            if (unkept != null || (apple?.wish ?: apple?.ended?.wish) == AppleWish.ADD) return unkept
+
+            return when (val stand = apple?.stand) {
+                is AppleStand.Away -> stand.hint?.told
+                is AppleStand.AsksWhose -> stand.refusal?.told
+                is AppleStand.Rests -> stand.why.told
+                null -> (apple?.ended?.end as? AppleEnd.Refused)?.why?.told
+            }
+        }
+
+    // An address that is asked for by Apple's question proves an account that is there, and makes none.
+    val codeUse: CodeUse
+        get() = if (apple?.stand is AppleStand.AsksWhose) CodeUse.AppleAccount else CodeUse.SignIn
+
     // A code that had no connection is checked once there is one.
     fun hearNetwork(isThere: Boolean) {
         isOffline = !isThere
-        if (isThere && refusal == SignInRefusal.NoConnection) checkAgain()
+        if (!isThere) return
+
+        if (refusal == SignInRefusal.NoConnection) checkAgain()
+        apple?.hearNetwork()
     }
 
     fun offer(offered: SignInOffer, onDeclined: () -> Unit = {}) {
@@ -89,8 +145,27 @@ class SignInKeeper(
     }
 
     fun declineOffer() {
+        leaveApple()
         lowerOffer()
         onDeclined()
+    }
+
+    fun continueWithApple(offered: SignInOffer) {
+        unkept = null
+        apple?.press(offered.wish)
+    }
+
+    // Whoever goes another way, or none, is done with Apple's page and its question.
+    fun leaveApple() {
+        unkept = null
+        apple?.leave()
+    }
+
+    // Apple's door opened the account of the session, for whoever made it or proved it by a code.
+    suspend fun signInByApple(session: Session) {
+        receipt = proving
+        unkept = signIn(session, SignInDoor.APPLE)
+        if (unkept != null) receipt = null
     }
 
     // What went wrong on one page is over on the next. A phone that is turned shows the same page, and what went wrong on it.
@@ -102,6 +177,7 @@ class SignInKeeper(
         refusal = null
         typed = ""
         asked = null
+        if (page is Page.EmailCode) receipt = null
     }
 
     fun send(address: String) {
@@ -135,6 +211,7 @@ class SignInKeeper(
             SignInRefusal.NewerAppAlone,
             SignInRefusal.NotKept,
             SignInRefusal.AnotherAccount,
+            SignInRefusal.AppleFailed,
             null,
             -> return
         }
@@ -189,11 +266,31 @@ class SignInKeeper(
 
         asked = code
         begin {
-            when (val answer = doors.verifyCode(page.address, code)) {
-                is CodeAnswer.SignedIn -> signIn(answer.session)
-                is CodeAnswer.Refused -> refused(answer.why).takeIf { typed == code }
+            when (codeUse) {
+                CodeUse.SignIn -> when (val answer = doors.verifyCode(page.address, code)) {
+                    is CodeAnswer.SignedIn -> signIn(answer.session, SignInDoor.EMAIL)
+                    is CodeAnswer.Refused -> refused(answer.why).takeIf { typed == code }
+                }
+                CodeUse.AppleAccount -> prove(page.address, code).takeIf { typed == code }
             }
         }
+    }
+
+    // The code goes with Apple's word for the person, and the two open an account together or not at all.
+    private suspend fun prove(address: String, code: String): SignInRefusal? {
+        val visit = visits
+        proving = AppleReceipt(address, code)
+        proven = address
+        val refused = apple?.proveAccount(address, code)
+        proving = null
+
+        val isJudged = refused != null && refused != QuestionRefusal.NoAccount
+        if (isJudged) return refused.told
+
+        // The account is not there, or the walk is over. The page that was typed on has nothing more to say.
+        val isOver = refused != null || apple?.ended != null
+        if (isOver && visits == visit) reached = Reached.Question
+        return unkept.also { unkept = null }
     }
 
     private fun refused(why: DoorRefusal): SignInRefusal {
@@ -202,8 +299,8 @@ class SignInKeeper(
         return why.told
     }
 
-    private suspend fun signIn(session: Session): SignInRefusal? {
-        if (!account.signIn(session)) return SignInRefusal.NotKept
+    private suspend fun signIn(session: Session, door: SignInDoor): SignInRefusal? {
+        if (!account.signIn(session, door)) return SignInRefusal.NotKept
 
         // Whoever is paused holds the phone's work, so another account ends here again.
         if (account.lastRest is AccountProgress.Taken) {
@@ -212,6 +309,8 @@ class SignInKeeper(
         }
         if (account.lastRest == AccountProgress.Waits(AccountWaiting.UPDATE)) update.refuseSignIn()
 
+        if (receipt != null) delay(RECEIPT_STANDS)
+        lowerOffer()
         reached = Reached.End
         return null
     }
@@ -228,6 +327,7 @@ class SignInKeeper(
 
     private companion object {
         const val SECONDS_BETWEEN_CODES = 30
+        val RECEIPT_STANDS = 1200.milliseconds
     }
 }
 
@@ -239,4 +339,49 @@ private val DoorRefusal.told: SignInRefusal
         DoorRefusal.NewerAppAlone -> SignInRefusal.NewerAppAlone
         DoorRefusal.NotNow -> SignInRefusal.NotNow
         DoorRefusal.NoAnswer -> SignInRefusal.NoConnection
+    }
+
+private val ProviderRefusal.told: SignInRefusal
+    get() = when (this) {
+        ProviderRefusal.PROVIDER_FAILED, ProviderRefusal.OPENS_ANOTHER, ProviderRefusal.SIGNED_OUT -> SignInRefusal.AppleFailed
+        ProviderRefusal.NEWER_APP_ALONE -> SignInRefusal.NewerAppAlone
+        ProviderRefusal.NOT_NOW -> SignInRefusal.NotNow
+        ProviderRefusal.NO_ANSWER -> SignInRefusal.NoConnection
+    }
+
+// That there is no account at the address is a question of its own.
+private val QuestionRefusal.told: SignInRefusal?
+    get() = when (this) {
+        QuestionRefusal.WrongCode -> SignInRefusal.WrongCode
+        QuestionRefusal.TooManyCodes -> SignInRefusal.TooManyCodes
+        QuestionRefusal.NoAccount -> null
+        is QuestionRefusal.Provider -> why.told
+    }
+
+// Whoever cancelled at Apple's page knows it.
+private val WalkHint.told: SignInRefusal?
+    get() = when (this) {
+        WalkHint.CANCELLED -> null
+        WalkHint.FAILED, WalkHint.EXPIRED -> SignInRefusal.AppleFailed
+    }
+
+private val AppleWalkEnd.isRunOut: Boolean
+    get() = end == AppleEnd.Expired && wish != AppleWish.ADD
+
+val SignInOffer.wish: AppleWish
+    get() = when (this) {
+        SignInOffer.KeepPages -> AppleWish.KEEP_PAGES
+        SignInOffer.KeepLog -> AppleWish.KEEP_LOG
+        SignInOffer.PickUp -> AppleWish.PICK_UP
+        SignInOffer.Again -> AppleWish.SIGN_IN_AGAIN
+    }
+
+// None where the walk adds a door to an account that is signed in.
+val AppleWish.offer: SignInOffer?
+    get() = when (this) {
+        AppleWish.KEEP_PAGES -> SignInOffer.KeepPages
+        AppleWish.KEEP_LOG -> SignInOffer.KeepLog
+        AppleWish.PICK_UP -> SignInOffer.PickUp
+        AppleWish.SIGN_IN_AGAIN -> SignInOffer.Again
+        AppleWish.ADD -> null
     }
