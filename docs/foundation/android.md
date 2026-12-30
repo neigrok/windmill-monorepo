@@ -1235,21 +1235,21 @@ is set for what is built and for what is being built:
 | The rest of Roadmap's Coach (step 28), its room and its review with the marks on the Graph: an estimate | 20 |
 | Air, for mends | 50 |
 
-Rounded up to the next 50 KB that is 7.9 MB. Activity (step 23) took 11 KB, the read of the plan (step 31) 13 and Share (step 23)
-11, by which it is raised.
+Rounded up to the next 50 KB that is 7.9 MB. Activity (step 23) took 11 KB, the read of the plan (step 31) 13, Share (step 23) 11,
+and somebody else's roadmap with its fork (step 23) 23, by which it is raised.
 
 **A step that comes raises the limit by its own part, in the request that brings it, and says why where it takes more.** So
 growth that nobody planned still stops the work. The parts, each by what a like step took:
 
 | Still to come | KB | Like |
 |---|---|---|
-| The rest of sharing and links (step 23) | 78 | the folders, 98 |
+| The rest of sharing and links (step 23) | 55 | the folders, 98 |
 | Talk (step 30), whose call and pass are there already | 100 | the folders |
 | Workouts the account has not taken (step 24) | 30 | the end of an account below its page, 31 |
 | The rest of the plan, seen (step 31) | 17 | the same |
 | The sale (step 33) | 30 | the same |
 
-That is 255 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
+That is 232 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
 all of it in, the library is forecast at about 8.2 MB.
 
 ## §12 The build order
