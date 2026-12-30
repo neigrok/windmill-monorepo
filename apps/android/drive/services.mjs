@@ -1,4 +1,5 @@
-// Windmill's service and the AI service at the other end of the cable, as far as Coach asks either of them.
+// Windmill's service and the AI service at the other end of the cable, as far as Coach asks either of them, and as far as a
+// drive plays more of them itself.
 
 import { createServer } from 'node:http';
 
@@ -20,6 +21,7 @@ export class Services {
   results = [];
   reports = [];
   #answers;
+  #others;
   #open = null;
   #server = createServer((request, response) => {
     const chunks = [];
@@ -27,9 +29,12 @@ export class Services {
     request.on('end', () => this.#answer(request, Buffer.concat(chunks).toString(), response));
   });
 
-  // `answers` is asked with all that was said so far, and has one of the three above.
-  constructor(answers) {
+  // `answers` is asked with all that was said so far, and has one of the three above: none where nobody asks Coach. `others`
+  // is asked for whatever Coach has nothing to do with, by its method, its address and its body, and has a status and what
+  // is told: none where nothing is there.
+  constructor(answers, others = () => null) {
     this.#answers = answers;
+    this.#others = others;
   }
 
   listen() {
@@ -61,7 +66,10 @@ export class Services {
     }
 
     const [, call, kind] = /^\/v1\/calls\/([^/]+)\/(\w+)$/.exec(path) ?? [];
-    if (!call) return json(404, { error: 'not-found' });
+    if (!call) {
+      const { status, told } = this.#others(request.method, request.url, body) ?? { status: 404, told: { error: 'not-found' } };
+      return json(status, told);
+    }
 
     response.writeHead(200, { 'content-type': 'text/event-stream' });
     const began = event(1, 'started', { callId: call, served: 'small', maxTokens: 100 });

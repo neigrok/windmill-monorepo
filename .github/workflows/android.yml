@@ -217,6 +217,11 @@ jobs:
         timeout-minutes: 10
         run: node drive/roadmap-coach.mjs --built --abi x86_64
 
+      - name: Follow an echo
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node drive/echoes.mjs --built --abi x86_64
+
       - name: Drive the probe
         timeout-minutes: 10
         run: node drive/probe.mjs --built --abi x86_64 --starts 5
