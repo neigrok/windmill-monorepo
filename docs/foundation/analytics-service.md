@@ -9,7 +9,7 @@ nodes can cite them.
 **Status:** Approved by the owner on 2026-12-08 and being built. It runs in production while its database's
 password is set, holding its lock and checking in to Sentry. It reads the AI service (§3.1) and, while its reader's
 password and the owner's time zone are set, the backend's database (§3.2). It judges the rules of `config/rules.toml`,
-which ships the seven rules of §5.3, and sends their alerts to the owner while its three Telegram values are set, which
+which ships the eight rules of §5.3, and sends their alerts to the owner while its three Telegram values are set, which
 the deploy passes from the repository's secrets (§10.2). While the owner's time zone is set it makes the daily report
 (§7) and sends it the same way. The build order and its
 owner gates are the roadmap tree **Analytics service · business reports and alerts**
@@ -356,8 +356,8 @@ names each source that was stale and for how long (INV-6). No Telegram alert is 
 
 ### §5.3 The first catalog
 
-The owner chose the first five rules (R-4, R-9); the two on `feedback.kept` came with the closing of a reported roadmap
-([roadmap-service.md](roadmap-service.md) §8.5). Each rule is an entry in `config/rules.toml`:
+The owner chose the first five rules (R-4, R-9); the three on `feedback.kept` came with the closing of a reported
+roadmap ([roadmap-service.md](roadmap-service.md) §8.5). Each rule is an entry in `config/rules.toml`:
 
 | Id | Kind | Subject | Severity | Why the owner needs it |
 |---|---|---|---|---|
@@ -368,6 +368,7 @@ The owner chose the first five rules (R-4, R-9); the two on `feedback.kept` came
 | `one.refund` | `count`, 1 a day | none | warning | money was taken back |
 | `feedback.roadmap_report` | `count`, 1 a day | `roadmap-report` | warning | somebody reported a public roadmap, and a person has to look at it |
 | `feedback.coach_answer` | `count`, 1 a day | `coach-answer` | warning | somebody reported an answer of Coach's, and a person has to read it |
+| `feedback.other` | `count`, 1 a day | `other` | warning | somebody wrote to us, and a person has to read it |
 
 No rule warns that a pool will run out before it reaches a share of its limit: a runway waits until real
 traffic can tune it (R-9). The background day and the background hour refuse work by design and alert

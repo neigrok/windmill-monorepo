@@ -201,12 +201,12 @@ not configured only a resolved alert is owed, and its record is kept as spared, 
 
 ## The alerts
 
-The image's `config/rules.toml` holds the owner's catalog, seven rules
+The image's `config/rules.toml` holds the owner's catalog, eight rules
 ([spec](../../docs/foundation/analytics-service.md) §5.3; each in [What each alert means](#what-each-alert-means));
 none warns that a pool will run out before it reaches a share of its limit (spec R-9). Its AI rules are judged after
-each reading of the AI service, once a minute, and `one.refund` and the two on feedback after each reading of the backend,
-every 15 minutes;
-while a source is stale its rules answer unknown and no alert of it opens, changes or resolves. A message's first line
+each reading of the AI service, once a minute, and `one.refund` and the three on feedback after each reading of the
+backend, every 15 minutes; while a source is stale its rules answer unknown and no alert of it opens, changes or
+resolves. A message's first line
 says what happened, `Warning`, `Critical`, `Rose to critical`, `Still critical` or `Resolved`, with the rule's id, and
 its second the metric and subject; then the facts its rule fired with, `Read:` for the reading it judged, `Opened:`
 and, as they happen, `Acknowledged:` and `Resolved:` with the highest severity it reached, every instant in UTC. An open
@@ -356,6 +356,20 @@ ends: the same shares, message, rings and clearing, and the same actions on `mon
 - **Its message** shows `Counted:`, the reports of that day; its second line is `feedback.kept · coach-answer`.
 - **What to do**: step 1 of [When a report comes in](../roadmap/RUNBOOK.md#when-a-report-comes-in). Nobody else saw the
   answer, so there is nothing to close: what is wrong with it is mended in Coach.
+
+### `feedback.other`
+
+- **Fires**, **rings** and **clears** as [`feedback.roadmap_report`](#feedbackroadmap_report) does, for a day with at
+  least one feedback that is neither of the two reports.
+- **Its message** shows `Counted:`, how many came that day; its second line is `feedback.kept · other`.
+- **What to do**: read them, on the host in `~/windmill`, and answer whoever left an `email`. They are somebody's words:
+  copy no part of them into a ticket, a chat or a log.
+
+  ```sh
+  docker compose exec -T db psql -U windmill windmill -XAc "
+    select id, ts, email, message from feedback
+    where coalesce(context, '') not in ('roadmap-report', 'coach-answer') and ts > now() - interval '7 days' order by ts"
+  ```
 
 ## When the service is down or stuck
 

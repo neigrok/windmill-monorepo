@@ -63,3 +63,13 @@ subject = "coach-answer"
 window = "1d"
 reaches = 1
 severity = "warning"
+
+# Somebody wrote to us: a person has to read it, and may answer.
+[[rules]]
+id = "feedback.other"
+kind = "count"
+metric = "feedback.kept"
+subject = "other"
+window = "1d"
+reaches = 1
+severity = "warning"

@@ -355,7 +355,7 @@ lock's own session ([The lock](#the-lock)).
 
 ### The rules file
 
-`config/rules.toml` holds one `[[rules]]` table for each rule and ships the seven rules of the owner's catalog (spec
+`config/rules.toml` holds one `[[rules]]` table for each rule and ships the eight rules of the owner's catalog (spec
 §5.3), each with a line saying what it means for the owner; it holds no `runway` (spec R-9).
 `crates/service/tests/rules_file.rs` reads the shipped file itself: it loads with those rules, each judged after its
 source's readings, and readings judged through `Judgement` open each at the severity the catalog gives it and resolve it

@@ -105,7 +105,7 @@ fn drawn(
 }
 
 #[test]
-fn the_shipped_rules_file_holds_the_seven_rules_of_the_catalog_each_judged_after_its_sources_readings()
+fn the_shipped_rules_file_holds_the_eight_rules_of_the_catalog_each_judged_after_its_sources_readings()
  {
     let rule = |id, kind, subjects: Vec<Metric>| {
         Rule::new(RuleId::new(id).unwrap(), kind, subjects).unwrap()
@@ -170,6 +170,15 @@ fn the_shipped_rules_file_holds_the_seven_rules_of_the_catalog_each_judged_after
                 },
                 vec![Metric::FeedbackKept(Feedback::CoachAnswer)]
             ),
+            rule(
+                "feedback.other",
+                Kind::Count {
+                    window: Duration::from_secs(86_400),
+                    reaches: 1,
+                    severity: Severity::Warning,
+                },
+                vec![Metric::FeedbackKept(Feedback::Other)]
+            ),
         ])
         .unwrap())
     );
@@ -188,11 +197,12 @@ fn the_shipped_rules_file_holds_the_seven_rules_of_the_catalog_each_judged_after
             ("one.refund", Source::Backend),
             ("feedback.roadmap_report", Source::Backend),
             ("feedback.coach_answer", Source::Backend),
+            ("feedback.other", Source::Backend),
         ]
         .map(|(id, source)| (id.to_owned(), source))
     );
     // What one evaluation of each source loads: the AI source's last 11 minutes, the fuse's minute and the 10 before the
-    // source goes stale, and the day of a refund or a report.
+    // source goes stale, and the day of a refund or a feedback.
     let pool = |pool| {
         [
             Metric::PoolSpent(pool),
@@ -223,6 +233,7 @@ fn the_shipped_rules_file_holds_the_seven_rules_of_the_catalog_each_judged_after
                     Metric::OnePeriodsRefunded,
                     Metric::FeedbackKept(Feedback::RoadmapReport),
                     Metric::FeedbackKept(Feedback::CoachAnswer),
+                    Metric::FeedbackKept(Feedback::Other),
                 ],
                 since: minute(-24 * 60),
             },
@@ -472,8 +483,9 @@ fn a_refund_opens_a_warning_once_its_closed_day_is_read_and_resolves_once_that_d
 }
 
 #[test]
-fn a_days_reports_open_the_warning_of_what_they_report_and_other_feedback_opens_none() {
-    // A day with two reports of roadmaps closes at minute 0, and one with an answer's report and other feedback a day later.
+fn a_days_feedback_opens_the_warning_of_what_it_is_and_no_other() {
+    // A day with two reports of roadmaps closes at minute 0, one with an answer's report and other feedback a day later, and
+    // one with none a day after that.
     let settle = i64::try_from(DAY_SETTLE.as_secs() / 60).unwrap();
     let day = 1_440;
     let closed = |at: i64, counts: [i64; 3]| {
@@ -486,34 +498,27 @@ fn a_days_reports_open_the_warning_of_what_they_report_and_other_feedback_opens_
     let readings = [
         (minute(settle), closed(0, [2, 0, 0])),
         (minute(day + settle), closed(day, [0, 1, 3])),
-        (minute(2 * day + settle), closed(2 * day, [0, 0, 3])),
+        (minute(2 * day + settle), closed(2 * day, [0, 0, 0])),
     ];
 
-    let roadmap = Metric::FeedbackKept(Feedback::RoadmapReport);
-    let answer = Metric::FeedbackKept(Feedback::CoachAnswer);
+    let warned = |kept: Feedback, opened: i64, resolved: i64| {
+        let subject = Metric::FeedbackKept(kept);
+        vec![
+            (minute(opened), subject, Did::Opened(Severity::Warning)),
+            (minute(resolved), subject, Did::Resolved(Severity::Warning)),
+        ]
+    };
     assert_eq!(
-        ["feedback.roadmap_report", "feedback.coach_answer"].map(|rule| play(
-            Source::Backend,
-            &readings,
-            rule
-        )),
         [
-            vec![
-                (minute(settle), roadmap, Did::Opened(Severity::Warning)),
-                (
-                    minute(day + settle),
-                    roadmap,
-                    Did::Resolved(Severity::Warning)
-                ),
-            ],
-            vec![
-                (minute(day + settle), answer, Did::Opened(Severity::Warning)),
-                (
-                    minute(2 * day + settle),
-                    answer,
-                    Did::Resolved(Severity::Warning)
-                ),
-            ],
+            "feedback.roadmap_report",
+            "feedback.coach_answer",
+            "feedback.other",
+        ]
+        .map(|rule| play(Source::Backend, &readings, rule)),
+        [
+            warned(Feedback::RoadmapReport, settle, day + settle),
+            warned(Feedback::CoachAnswer, day + settle, 2 * day + settle),
+            warned(Feedback::Other, day + settle, 2 * day + settle),
         ]
     );
 }
