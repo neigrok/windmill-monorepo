@@ -23,6 +23,9 @@ class Dates(val language: Locale, hasWholeDay: Boolean, val today: LocalDate, va
     // Oct 23
     fun short(day: LocalDate): String = written(day, "MMMd")
 
+    // Oct 23, 2030
+    fun withYear(day: LocalDate): String = day.format(pattern("yMMMd"))
+
     // November 1
     fun wholeMonth(day: LocalDate): String = written(day, "MMMMd")
 

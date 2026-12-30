@@ -36,6 +36,11 @@ impl Device {
         }
     }
 
+    // A pass states the plan that its person had as it was signed, so whoever asks about their plan asks under a new one.
+    pub fn forget_pass(&self) {
+        self.0.forget_pass();
+    }
+
     // What came of a request for an installation, with neither status nor body where no answer came.
     pub fn hear_installation(&self, status: Option<u16>, body: Vec<u8>) -> InstallationTurnOut {
         let answer = status.map(|status| DoorAnswer::new(status, &body));

@@ -131,7 +131,14 @@ private enum class Question { LetGo, LetGoAndLeave, DeleteNote, SaveWithoutNote 
 // A step's page: what everyone reads of it, and under that one card of the person's own. A tap on a text edits it where it
 // stands. Nothing of it is written until it is saved, and what is typed is kept until then, whatever takes the person away.
 @Composable
-fun StepScreen(step: String, roadmap: OpenRoadmap, room: Roadmap, pages: RoadmapPages, snackbar: @Composable () -> Unit) {
+fun StepScreen(
+    step: String,
+    roadmap: OpenRoadmap,
+    room: Roadmap,
+    pages: RoadmapPages,
+    onCopy: (String) -> Unit,
+    snackbar: @Composable () -> Unit,
+) {
     val edit = openStep(roadmap, step, room.work, onGone = { pages.forgetStep(step) })
     val focus = LocalFocusManager.current.let { remember(it) { StepFocus(it) } }
     val acts = stepActs(roadmap, pages, room)
@@ -157,7 +164,7 @@ fun StepScreen(step: String, roadmap: OpenRoadmap, room: Roadmap, pages: Roadmap
     RoomPage(
         bar = {
             TopBar(stepTitle(name).takeIf { isNameAway && page != null }, lead = { BackButton(leave) }) {
-                if (page != null && !edit.isGone) StepMenu(page, acts, onHistory = pages::openHistory)
+                if (page != null && !edit.isGone) StepMenu(page, acts, onHistory = pages::openHistory, onCopy)
             }
         },
         foot = {

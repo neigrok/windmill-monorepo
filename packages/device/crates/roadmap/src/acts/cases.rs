@@ -5,7 +5,7 @@ use product_roadmap::coach::{CoachMessage, CoachThread};
 use product_roadmap::errors::{Capacity, LinksError, TextError};
 use product_roadmap::folders::{Folders, SentFolderName};
 use product_roadmap::ids::{FolderId, KindId, StepId, ThreadId, TreeId};
-use product_roadmap::records::{EdgeKey, Hue, Link, Meta, Step, Tree};
+use product_roadmap::records::{EdgeKey, Hue, Link, Meta, Step, Tree, Visibility};
 use product_roadmap::roadmap::Roadmap;
 use product_roadmap::values::{
     GuideText, OwnLinkTitle, OwnLinkUrl, StepNoteText, SubtaskLabel, TreeTitle,
@@ -38,6 +38,7 @@ use crate::acts::move_step::MoveStep;
 use crate::acts::point_step::PointStep;
 use crate::acts::recolor_kind::{RecolorKind, Wearers};
 use crate::acts::rename_roadmap::RenameRoadmap;
+use crate::acts::set_visibility::SetVisibility;
 use crate::acts::settle_folders::SettleFolders;
 use crate::acts::write_guide::WriteGuide;
 use crate::cases::{CaseRecord, Segment};
@@ -596,7 +597,7 @@ fn what_a_person_keeps_beside_a_step_is_changed_as_the_shared_cases_say() {
 }
 
 #[test]
-fn a_roadmap_is_made_named_and_deleted_as_the_shared_cases_say() {
+fn a_roadmap_is_made_named_shared_and_deleted_as_the_shared_cases_say() {
     let registry = CaseRecord::registry();
     let cases = include_str!("../../../../../api-contract/roadmap/domain/roadmaps-actions.json");
     let cases: Vec<Value> = serde_json::from_str(cases).unwrap();
@@ -663,8 +664,22 @@ fn a_roadmap_is_made_named_and_deleted_as_the_shared_cases_say() {
                 let decision = decision.map_err(|refusal| refused(&refusal));
                 decision.map(|decision| written(&registry, decision))
             }
-            // Who sees a roadmap is sharing's, and a subtree is made on its step's page.
-            "SetVisibility" | "CreateSubtree" => continue,
+            "SetVisibility" => {
+                let known = [Visibility::Private, Visibility::Public].into_iter();
+                let mut known = known.filter(|known| asked["visibility"] == known.name());
+                // A phone has no word for another one.
+                let Some(visibility) = known.next() else {
+                    continue;
+                };
+                let list = HeldList::new(&registry, input);
+                let scene = Scene::new(&registry, input);
+                let decision = SetVisibility::new(scene.tree, visibility)
+                    .decision(&list.trees, scene.roadmap.meta());
+                let decision = decision.map_err(|refusal| refused(&refusal));
+                decision.map(|decision| written(&registry, decision))
+            }
+            // A subtree is made on its step's page.
+            "CreateSubtree" => continue,
             other => panic!("no act is called {other}"),
         };
         answered += 1;
@@ -675,7 +690,7 @@ fn a_roadmap_is_made_named_and_deleted_as_the_shared_cases_say() {
             "{name}"
         );
     }
-    assert_eq!(answered, 24);
+    assert_eq!(answered, 29);
 }
 
 // A case tells what an act answers for its Undo too, which this phone has none of.

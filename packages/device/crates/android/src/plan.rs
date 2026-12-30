@@ -3,8 +3,10 @@ use std::sync::Arc;
 use device_account::account_call::AccountAnswer;
 use device_account::plan::{Plan, PlanCharge, Price, PurchaseEnd, Shop, Standing};
 use device_ai::wire::allowance::Allowance;
+use device_gym::coach::profile::GymCoach;
 use device_kit::day::EpochMillis;
 
+use crate::ai_passes::PassUseIo;
 use crate::events::ApiFailure;
 
 // What the account holds of Windmill One.
@@ -58,6 +60,26 @@ pub fn hear_subscription(status: Option<u16>, body: Vec<u8>) -> HeardSubscriptio
             plan: None,
             needs_newer_app: answer.needs_newer_app(),
             failure: Some(fault.into()),
+        },
+    }
+}
+
+// Where a person asks what is left of their AI, and the pass it takes. Any use of ours is told the same, so it names Coach in Gym.
+#[derive(uniffi::Record)]
+#[uniffi(name = "AllowanceRequest")]
+pub struct AllowanceRequestOut {
+    pub path: String,
+    pub usage: PassUseIo,
+}
+
+#[uniffi::export]
+pub fn allowance_request(account: String) -> AllowanceRequestOut {
+    AllowanceRequestOut {
+        path: Allowance::PATH.to_owned(),
+        usage: PassUseIo {
+            account: Some(account),
+            name: GymCoach::NAME.to_owned(),
+            version: GymCoach::VERSION,
         },
     }
 }

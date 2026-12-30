@@ -121,6 +121,14 @@ impl SignedIn {
             SignedIn::Account(person) | SignedIn::Paused(person) => Some(person.account()),
         }
     }
+
+    // The account whose services answer this phone.
+    pub fn served_account(&self) -> Option<&AccountId> {
+        match self {
+            SignedIn::Nobody | SignedIn::Paused(_) => None,
+            SignedIn::Account(person) => Some(person.account()),
+        }
+    }
 }
 
 // The stores of a phone that one account holds together, by the names of their products, the seat first: it alone remembers a sign-in under way. The phone's own file, beside them, holds an answered sign-out or a deletion until it ends.

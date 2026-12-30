@@ -36,6 +36,10 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
     var asked by mutableStateOf<Deletion?>(null)
         private set
 
+    // The roadmap that the person is sharing. A sign-in that this leads to lies over it, and it goes on afterwards.
+    var sharing by mutableStateOf<String?>(null)
+        private set
+
     // The last answer, until a screen has taken it.
     var answer by mutableStateOf<Answer?>(null)
         private set
@@ -107,6 +111,14 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
             }
             onEnd(ended is Ended.Made)
         }
+    }
+
+    fun beginSharing(roadmap: String) {
+        sharing = roadmap
+    }
+
+    fun endSharing() {
+        sharing = null
     }
 
     // The roadmap as it stands once the person has said where its file goes.

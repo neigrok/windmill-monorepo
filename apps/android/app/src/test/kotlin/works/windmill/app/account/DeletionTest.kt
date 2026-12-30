@@ -46,6 +46,8 @@ import works.windmill.app.StoredArrival
 import works.windmill.app.StoredJournal
 import works.windmill.app.UpdateKeeper
 import works.windmill.app.Windmill
+import works.windmill.app.ai.AiPasses
+import works.windmill.app.ai.AllowanceReader
 import works.windmill.app.outside.Way
 import works.windmill.app.person
 import works.windmill.app.phoneDevice
@@ -122,7 +124,8 @@ class DeletionTest {
         val update = UpdateKeeper(phone, NoTraining(), told::add, scope)
         private val doors = AccountDoors(server, told::add)
         val signIn = SignInKeeper(doors, account, update, ArrivalKeeper(StoredArrival(phone), told::add, scope), told::add, scope)
-        val deletion = DeletionKeeper(phone, account, doors, vault, told::add)
+        val deletion = DeletionKeeper(phone, account, told::add)
+        val plans = PlanKeeper(vault, doors, AllowanceReader(server, AiPasses(phone, phone.Lane(), server, vault, told::add, scope), told::add), phone::now)
 
         // The services take the credential no more, until its person has a new one.
         var isTaken = false
@@ -144,8 +147,9 @@ class DeletionTest {
     }
 
     // John Doe is signed in and stands in You.
-    private fun played(uses: ComposeUiTest.(App, Pages) -> Unit) = runEmptyComposeUiTest {
+    private fun played(plan: suspend (Credential?) -> ServiceAnswer? = { NO_PLAN }, uses: ComposeUiTest.(App, Pages) -> Unit) = runEmptyComposeUiTest {
         val app = App()
+        app.server.plan = plan
         app.scope.launch {
             app.account.resume()
             app.account.signIn(OpenedSession("John Doe", Credential("session of John Doe"), name = "John", email = "john@example.com"))
@@ -193,6 +197,7 @@ class DeletionTest {
                 app.way,
                 app.signIn,
                 deletion = app.deletion,
+                plans = app.plans,
             )
         }
         waitForIdle()
@@ -338,29 +343,31 @@ class DeletionTest {
     }
 
     @Test
-    fun `who goes on charging is read as the page opens, and again as its person comes back to it`() = played { app, _ ->
+    fun `nobody deletes their account before it said who goes on charging, and it is asked again as they come back`() {
         val answer = CompletableDeferred<ServiceAnswer>()
-        app.server.plan = { answer.await() }
-        openPage()
-        waitFor(hasText("Loading…"))
-        waitFor(hasText("Delete account") and hasClickAction() and isNotEnabled())
-        answer.complete(plan("app_store", renews = true))
-        waitFor(hasText("Apple keeps charging until you cancel. Cancel it on your iPhone."))
-        waitFor(hasText("Delete account") and hasClickAction() and isEnabled())
 
-        app.activity.pause().stop()
-        app.server.plan = { plan("app_store", renews = false) }
-        app.activity.restart().resume()
-        waitFor(hasText("Windmill One won’t renew, so Apple won’t charge again."))
+        played(plan = { answer.await() }) { app, _ ->
+            openPage()
+            waitFor(hasText("Loading…"))
+            waitFor(hasText("Delete account") and hasClickAction() and isNotEnabled())
+            answer.complete(plan("app_store", renews = true))
+            waitFor(hasText("Apple keeps charging until you cancel. Cancel it on your iPhone."))
+            waitFor(hasText("Delete account") and hasClickAction() and isEnabled())
 
-        // Where the account does not say, nobody is held up, and what it said before is no more taken for true.
-        app.activity.pause().stop()
-        app.server.plan = { null }
-        app.activity.restart().resume()
-        waitFor(hasText("Couldn’t load your plan. Any subscription keeps charging until you cancel."))
-        waitFor(hasText("Delete account") and hasClickAction() and isEnabled())
-        val failed = app.told.filterIsInstance<AppEvent.ApiRequestFailed>().map { it.operation to it.failure }
-        assertEquals(listOf(ApiOperation.READ_SUBSCRIPTION to ApiFailure.TRANSPORT), failed)
+            app.activity.pause().stop()
+            app.server.plan = { plan("app_store", renews = false) }
+            app.activity.restart().resume()
+            waitFor(hasText("Windmill One won’t renew, so Apple won’t charge again."))
+
+            // Where the account does not say, nobody is held up, and what it said before is no more taken for true.
+            app.activity.pause().stop()
+            app.server.plan = { null }
+            app.activity.restart().resume()
+            waitFor(hasText("Couldn’t load your plan. Any subscription keeps charging until you cancel."))
+            waitFor(hasText("Delete account") and hasClickAction() and isEnabled())
+            val failed = app.told.filterIsInstance<AppEvent.ApiRequestFailed>().map { it.operation to it.failure }
+            assertEquals(listOf(ApiOperation.READ_SUBSCRIPTION to ApiFailure.TRANSPORT), failed)
+        }
     }
 
     @Test

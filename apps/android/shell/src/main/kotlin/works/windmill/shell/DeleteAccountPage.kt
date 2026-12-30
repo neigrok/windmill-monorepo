@@ -56,6 +56,8 @@ import java.time.format.DateTimeFormatter
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
+import works.windmill.core.PlanCharge
+import works.windmill.core.Shop
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonState
@@ -79,27 +81,6 @@ import works.windmill.design.theme.largeText
 // What goes from this phone with the account and is nowhere else: `unsent` changes, and the file of a store that was
 // broken, where one was set aside.
 class GoesToo(val unsent: Int, val hasSetAside: Boolean)
-
-// Where a person pays for Windmill One. Each has words of its own, since some of them say where to cancel.
-enum class Shop(@StringRes internal val charges: Int, @StringRes internal val chargesNoMore: Int) {
-    GooglePlay(R.string.google_play_charges, R.string.google_play_charges_no_more),
-    Apple(R.string.apple_charges, R.string.apple_charges_no_more),
-    Web(R.string.web_charges, R.string.web_charges_no_more),
-}
-
-// What the page says of the person's plan, which the deletion does not cancel.
-sealed interface PlanCharge {
-    data object Loading : PlanCharge
-
-    data object Unknown : PlanCharge
-
-    data object Nothing : PlanCharge
-
-    data class GoesOn(val shops: List<Shop>) : PlanCharge
-
-    // It was cancelled before.
-    data class RunsOut(val shop: Shop) : PlanCharge
-}
 
 // Why the account is not deleted, as its person is told.
 enum class DeletionRefusal(@StringRes internal val words: Int) {
@@ -132,7 +113,7 @@ class DeletionActs(
 @Composable
 fun DeleteAccountPage(
     email: String,
-    plan: PlanCharge,
+    plan: KnownPlan,
     goes: GoesToo?,
     isUnderWay: Boolean,
     refusal: DeletionRefusal?,
@@ -153,7 +134,7 @@ fun DeleteAccountPage(
             )
         },
         bottomBar = {
-            val isTold = goes != null && plan != PlanCharge.Loading
+            val isTold = goes != null && plan != KnownPlan.Loading
             DeletionFoot(isConfirmed = confirms(typed.text.toString()), isTold, isUnderWay, refusal, acts)
         },
     ) { bars ->
@@ -181,7 +162,7 @@ fun DeleteAccountPage(
 }
 
 @Composable
-private fun WhatGoes(plan: PlanCharge, goes: GoesToo?, modifier: Modifier) {
+private fun WhatGoes(plan: KnownPlan, goes: GoesToo?, modifier: Modifier) {
     val unsent = goes?.unsent ?: 0
     val sentences = listOfNotNull(
         Design.drawable.delete to stringResource(R.string.deletes_everywhere),
@@ -189,7 +170,7 @@ private fun WhatGoes(plan: PlanCharge, goes: GoesToo?, modifier: Modifier) {
         (Design.drawable.cloud_off to pluralStringResource(R.plurals.unsent_at_deletion, unsent, unsent.toString())).takeIf { unsent > 0 },
         (Design.drawable.warning to stringResource(R.string.set_aside_at_deletion)).takeIf { goes?.hasSetAside == true },
     )
-    val shown = if (plan == PlanCharge.Loading && !isLate()) null else plan
+    val shown = if (plan == KnownPlan.Loading && !isLate()) null else plan
     val above = shown?.let { sentences(it).size } ?: 0
 
     Column(modifier) {
@@ -203,7 +184,7 @@ private fun WhatGoes(plan: PlanCharge, goes: GoesToo?, modifier: Modifier) {
 // Whether the plan has loaded for so long that its person is told. Nearly nobody has one, and the answer that says so mostly
 // comes before that.
 @Composable
-private fun isLate(): Boolean {
+internal fun isLate(): Boolean {
     var isLate by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(500.milliseconds)
@@ -216,7 +197,7 @@ private fun isLate(): Boolean {
 // Who goes on charging, above what goes. It comes after the page has opened, so the rows below it move aside for it and
 // back, and whoever cannot see it is told.
 @Composable
-private fun Charges(plan: PlanCharge?, below: Int) {
+private fun Charges(plan: KnownPlan?, below: Int) {
     val motion = MaterialTheme.motionScheme
 
     AnimatedContent(
@@ -228,7 +209,7 @@ private fun Charges(plan: PlanCharge?, below: Int) {
         label = "charges",
     ) { shown ->
         val charges = shown?.let { sentences(it) }.orEmpty()
-        val symbol = Design.drawable.credit_card.takeIf { shown != PlanCharge.Loading }
+        val symbol = Design.drawable.credit_card.takeIf { shown != KnownPlan.Loading }
 
         Column(Modifier.fillMaxWidth()) {
             charges.forEachIndexed { index, words ->
@@ -240,13 +221,37 @@ private fun Charges(plan: PlanCharge?, below: Int) {
 }
 
 @Composable
-private fun sentences(plan: PlanCharge): List<String> = when (plan) {
-    PlanCharge.Loading -> listOf(stringResource(R.string.loading_plan))
-    PlanCharge.Unknown -> listOf(stringResource(R.string.unknown_plan_charges))
-    PlanCharge.Nothing -> emptyList()
-    is PlanCharge.GoesOn -> plan.shops.map { stringResource(it.charges) }
-    is PlanCharge.RunsOut -> listOf(stringResource(plan.shop.chargesNoMore))
+private fun sentences(plan: KnownPlan): List<String> {
+    val charge = when (plan) {
+        KnownPlan.Loading -> return listOf(stringResource(R.string.loading_plan))
+        KnownPlan.Unread, KnownPlan.NewerAppAlone -> null
+        is KnownPlan.Read -> plan.charge
+    }
+
+    return when (charge) {
+        null -> listOf(stringResource(R.string.unknown_plan_charges))
+        PlanCharge.Nothing -> emptyList()
+        is PlanCharge.GoesOn -> charge.shops.map { stringResource(it.charges) }
+        is PlanCharge.RunsOut -> listOf(stringResource(charge.shop.chargesNoMore))
+    }
 }
+
+// Each shop has a sentence of its own, since some of them say where to cancel.
+@get:StringRes
+private val Shop.charges: Int
+    get() = when (this) {
+        Shop.GOOGLE_PLAY -> R.string.google_play_charges
+        Shop.APP_STORE -> R.string.apple_charges
+        Shop.WEB -> R.string.web_charges
+    }
+
+@get:StringRes
+private val Shop.chargesNoMore: Int
+    get() = when (this) {
+        Shop.GOOGLE_PLAY -> R.string.google_play_charges_no_more
+        Shop.APP_STORE -> R.string.apple_charges_no_more
+        Shop.WEB -> R.string.web_charges_no_more
+    }
 
 // The symbol stands beside the first line, or a ring where the words are still to come. In large text the words need its
 // room.

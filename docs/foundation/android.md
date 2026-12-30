@@ -374,11 +374,11 @@ CREATE INDEX search_by_body ON search (body);
   in which Android freezes it. That costs nothing, since an expedited job spends no quota while the app is on top.
   From Android 16 on one that goes on after the app is left does. And it is `JobScheduler`'s own job, not WorkManager's:
   that is a library with a database of its own, which would hold the same work a second time, beside the store that
-  already knows what is left to do. The job is one, by its number (`behind/WorkBehind`). It needs a network, is
-  expedited from Android 12 on, and is a common one on Android 11 or where Android has no quota left for it. It is
-  finished the moment its work is over, so that none hangs on. Where Android takes it back, the work stands where it is
-  and the job is wanted again. No permission is asked for it: it does not outlive a restart of the phone, after which
-  the next start of the app finds the work by its mark.
+  already knows what is left to do. The job is one, by its number (`behind/WorkBehind`), and stays while a turn or a take
+  needs it, each letting go of its own. It needs a network, is expedited from Android 12 on, and is a common one on
+  Android 11 or where Android has no quota left for it. It is finished the moment its work is over, so that none hangs
+  on. Where Android takes it back, the work stands where it is and the job is wanted again. No permission is asked for
+  it: it does not outlive a restart of the phone, after which the next start of the app finds the work by its mark.
 
 What Android does, and what the design makes of it:
 
@@ -788,7 +788,7 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
   tells it from the rest of the web app stands after the `#`: no manifest can name that, and the site's own file, whose
   finer rules Android 15 and later read, can close what the manifest names and open nothing beyond it [S15]. So the
   manifest names the two, narrowly and nothing more, and an address the app does not know goes back to the browser.
-  `/t/t_` waits for the owner's word.
+  The owner allowed `/t/t_` on 2026-12-30, on `windmill.works` over https alone; it comes with the reader's page.
   - The site's file names every certificate Google signs the app with, which is not ours (§10).
   - Its finer rules stand in this order: `/t/*` with `#/browse*` is excluded, then `/t/t_*` opens the app, then
     `/signin/apple` does. The last has to be among them, since where a file has rules an address that fits none of them
@@ -1036,7 +1036,7 @@ of §11.3, on the release build.
 
 | What | Aim | First measured |
 |---|---|---|
-| The library for one processor, stripped, in the release | 7.91 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
+| The library for one processor, stripped, in the release | 8.00 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
 | From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
@@ -1149,6 +1149,10 @@ sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is adde
 
 - a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the most
   of what it decides;
+- a question asked of the store (a `TypedQuery`) 0.7 KB beside what its answer is made of. Until 2026-12-30 it was 3.8 KB,
+  since the way under a question was written out for each of the twenty: what it reads through, what it lacks, and
+  asking again. Now that way is there once and knows a question only by whether it is answered (`Question` in
+  `replica_sqlite`), and the library holds 79 KB less;
 - a type that is sorted, or collected into an ordered map or set, 0.6 KB on average. Before Rust's own library was built
   with ours it was 5.3 KB;
 - a record of a product 1 to 13 KB, where it was 6 to 29 KB. Seven were counted: a step, a kind, a roadmap and a link,
@@ -1162,6 +1166,11 @@ Where the library passes its budget again, there is a reserve, at a price. On 20
 two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
 processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The
 binding is a part of it that is spent.
+
+One way was looked into on 2026-12-30 and left for a quieter time: **the end of `Acting::run`** in Roadmap and in Gym's
+Coach, which turns what an act decided into what the store writes. It is written out for each act, 50 KB in 71 copies.
+All that differs there is what the act made and hands back; parted from it, the end could stand once in each product,
+and win perhaps 20 KB.
 
 Two more ways were looked into on 2026-12-29 and left:
 
@@ -1235,22 +1244,27 @@ is set for what is built and for what is being built:
 | The rest of Roadmap's Coach (step 28), its room and its review with the marks on the Graph: an estimate | 20 |
 | Air, for mends | 50 |
 
-Rounded up to the next 50 KB that is 7.9 MB. Activity (step 23) took 11 KB and the read of the plan (step 31) 13, by which it is
-raised.
+Rounded up to the next 50 KB that is 7.9 MB. Activity (step 23) took 11 KB, Share (step 23) 11, and the plan (step 31) 13 for its
+read and 2 for its page, by which it is raised.
+
+The call of Talk (step 30) took 120 where 100 were put aside, by which it is raised again: its rules are 47 KB, the desk that
+looks into a press and gives the orders 22, the calls and types for Kotlin 12.5, and all the rest 38, most of it unwind tables
+and constants. That is a lot of small rules, each there once.
+
+The one way under a question then took 79 KB away (2026-12-30). By that day mends had eaten 39 of the 50 KB of air, so 25 go back
+to it, and the limit falls by the other 54.
 
 **A step that comes raises the limit by its own part, in the request that brings it, and says why where it takes more.** So
 growth that nobody planned still stops the work. The parts, each by what a like step took:
 
 | Still to come | KB | Like |
 |---|---|---|
-| The rest of sharing and links (step 23) | 89 | the folders, 98 |
-| Talk (step 30), whose call and pass are there already | 100 | the folders |
-| Workouts the account has not taken (step 24) | 30 | the end of an account below its page, 31 |
-| The rest of the plan, seen (step 31) | 17 | the same |
-| The sale (step 33) | 30 | the same |
+| The rest of sharing and links (step 23) | 78 | the folders, 98 |
+| The rest of Talk (step 30), its room and its microphone, which are nearly all Kotlin: a guess | 5 | nothing yet |
+| The sale (step 33) | 30 | the end of an account below its page, 31 |
 
-That is 266 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
-all of it in, the library is forecast at about 8.2 MB.
+That is 113 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
+all of it in, the library is forecast at about 8.15 MB.
 
 ## §12 The build order
 
@@ -1305,8 +1319,8 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. **Built:** what the first start on a copy does, and what Android copies, proven through its own copy (`drive/new-phone.mjs`). **Left:** the key, whose doors on the accounts service are written down in §7.2. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
 | 22 | **Deleting the account,** by the plain request (§7.3). **Built.** *Manage subscription* on the page (SH-50) comes with step 33. | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed; every state of a plan, by the examples of the contract. | 19a | SH-47 to SH-52 |
-| 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. **Built:** Activity, of a roadmap and of one step. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
-| 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
+| 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. **Built:** Activity, of a roadmap and of one step; Share. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
+| 24 | **Gym: workouts the account has not taken.** **Built.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 
 **What answers.**
 
@@ -1317,13 +1331,13 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). A withdrawn question goes back to the chat's draft in the withdrawal's own commit (coach-engine.md §5): the `localOnly` device row `chatDrafts` of gym's registry (engine.md A.2), which moves no version of it. Coach is not offered `share_session` and `revoke_share`, since only the account makes and ends a link, until this step or step 23, whichever comes later, adds the two. Signed out, You gets its row *AI services* here: until Coach can be asked there is nothing on this phone to switch. The import of a setup's drafts is not built: only the iPhone's kept answers call it, and in the service Coach makes a routine by `create_routine`, so the 23 cases of `ImportCoachRoutineBatch` in `coach-onboarding-actions.json` are of a retired route. Owed as soon as `rust-client` is joined: the signed-in side of the proposals over a synced store, by a test of that name: an Apply the account refuses leaves the routine as the account has it, and the card says why. What its screens still need from Rust is listed by board below the tables. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
 | 28 | **Coach in Roadmap**, with its review. A kind that an applied proposal recolours is written by plain writes behind one seam, which moves to `roadmap.recolourKind` once `rust-client` is joined into `android-app`. As on the iPhone, there is no Undo of what Coach wrote; what was undone on the web reads *Undone*. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
 | 29 | **Echoes.** **Built:** the question as the journal opens, the count under a page, the sheet with *Useful* and *Not useful*, and the walk to an echo's page and back. `drive/echoes.mjs` goes that way on an emulator, through a sign-in and an end of the app. **Left:** a phone on the cable. | An echo opened on its day and back. | 9, 25 | JO-15 to JO-18 |
-| 30 | **Talk.** **Built:** its rules, `device_journal::talk`, which answer every shared story. **Left:** the call, the room and the microphone. | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
+| 30 | **Talk.** **Built:** its rules, `device_journal::talk`, which answer every shared story. Its call: the check at a press, the live connection, the saves and the last words of a take that was cut off (`device_app::talk`, `app/talk/TalkKeeper`). **Left:** the room and the microphone, so nobody meets it yet. | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
 
 **Windmill One, and the public.**
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
-| 31 | **The plan, seen.** What the account holds, from whichever store. | Every state of the entitlement's fixtures, and those that no example shows: a renewal not yet confirmed, a pause, an end for want of a payment. A plan that this build cannot read is told apart from an answer that did not come. | 19a | SH-35, SH-82 to SH-86, SH-91 |
+| 31 | **The plan, seen.** What the account holds, from whichever store. **Built:** the row in You and the page behind it, read anew by whoever comes to them. Nothing of it is on the disk, and nothing that the app lets a person do goes by it. Until something can be bought here (step 33), whoever has no Windmill One reads *Plan*, with nothing beside it that names what they could have. | Every state of the entitlement's fixtures, and those that no example shows: a renewal not yet confirmed, a pause, an end for want of a payment. A plan that this build cannot read is told apart from an answer that did not come. | 19a | SH-35, SH-82 to SH-86, SH-91 |
 | 32 | **Google Play in the subscription service.** The adapter, its message door, the claim. No app needed. | Its own tests with played messages: renewed, on hold, given back, bought again, bought twice; rights taken away and given back, as at a move. | — | — |
 | 33 | **The sale,** and with it *Manage subscription*, on the plan's page and on the page that deletes the account, there also where the plan could not be read (SH-50). What tells a person where to cancel a plan that another shop bills is then read once more against Google's text of that day, all of it together: the App Store's line and the web's on the plan's page, and the two sentences about windmill.works on the page that deletes the account. | A purchase with a test card killed at every step and found again. | 4, 31, 32; **the choice of D-29: whose account sells** | SH-50, SH-72 to SH-79, SH-81, SH-87 to SH-90 |
 | 34 | **Connected tools**, once the iPhone and the server have them. | — | 19a | SH-60 to SH-69 |
@@ -1452,6 +1466,30 @@ changes are applied.
 `drive/roadmap-coach.mjs` goes that way on an emulator: a question from the foot of the Board, which says what goes on and
 that the answer is ready, a proposal on the Graph and in words, applied, on the Board after the end of the app, where the
 search finds it, and its record in German and in the largest text.
+
+### Step 30: Talk
+
+**Rust decides and Kotlin carries.** Whatever happens to Talk is one call, `hearTalk`, and its answer says what is to be done:
+open the connection, send this sound, close the microphone. `TalkKeeper` carries that out in one loop that hears what
+happened before it hears the next sound, so nothing is heard after an end that has already come.
+
+**A sound leaves when the one before it has left.** OkHttp takes in whatever it is given, so `untilTaken` waits until it holds
+nothing more, and only then is the next sound given out. What waits is in Rust, where an end takes it back. What the system's
+own buffer of the connection holds cannot be taken back.
+
+**The last words come while the app is behind.** At the lock, Home or a call the microphone closes and nothing more is sent
+but the end, and the job of D-12 keeps the process for the fifteen seconds in which the service may still answer.
+
+What is otherwise than on the iPhone, and stands:
+
+- **On Android 11 earbuds do not record,** though journal-talk.md has them record where they are worn (R-9): the phone's own
+  microphone does. Android 11 opens theirs only to an app with a second permission, `MODIFY_AUDIO_SETTINGS`, which one old
+  version is not worth.
+- **OkHttp goes on asking whether the service is there after the end was sent,** since that cannot be turned off for an open
+  connection. A service that is silent then for two seconds counts as gone, and the words are fetched by the call's id.
+- **The answers about AI are the phone's copy** (`AiPhoneCopy`). The iPhone waits for a read of them that is on its way.
+- **A read of the plan that takes more than ten seconds is let go of** and not told as `api_request_failed`. The press then
+  says that there is no connection.
 
 ### Step 27: what its screens still need from Rust
 

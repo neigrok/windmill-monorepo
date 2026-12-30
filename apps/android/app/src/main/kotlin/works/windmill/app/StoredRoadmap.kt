@@ -100,6 +100,7 @@ import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.RoadmapFile
 import works.windmill.roadmap.kept.Rows
+import works.windmill.roadmap.kept.Sharing
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepChoices
 import works.windmill.roadmap.kept.StepMoment
@@ -341,6 +342,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         private fun stored(change: RoadmapChange, device: Device): RoadmapAnswer = when (change) {
             is RoadmapChange.Rename -> device.renameRoadmap(held, wellFormed(change.title))
             is RoadmapChange.File -> device.fileOpenRoadmap(held, change.folder)
+            is RoadmapChange.Share -> device.shareRoadmap(held, change.isPublic)
             is RoadmapChange.WriteGuide -> device.writeGuide(held, storedTyped(change.words))
             is RoadmapChange.MakeKind -> device.createKind(held, storedHue(change.hue), TypedKind(name = null, description = null))
             is RoadmapChange.NameKind -> stored(change.kind, TypedKind(wellFormed(change.name), description = null), device)
@@ -412,12 +414,13 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         override val takesSteps = head.takesSteps
         override val kinds = held.kinds().map(::shownKind)
         override val kindsInUse = held.filters().map(::shownKind)
+        override val sharing = held.sharing()?.let { Sharing(it.link, it.isHeard, it.hasSubtrees) }
 
         private val kindByHue = kinds.associateBy(Kind::hue)
 
         override suspend fun board(query: BoardQuery) = lane.ask { StoredBoard(held.board(storedQuery(query)), kindByHue) }
 
-        override suspend fun page(step: String) = lane.ask { held.stepPage(step)?.let { shownPage(it, kindByHue) } }
+        override suspend fun page(step: String) = lane.ask { held.stepPage(step)?.let { shownPage(it, kindByHue).copy(link = held.stepLink(step)) } }
 
         override suspend fun page(step: NewStep): StepPage? {
             val read = lane.ask { it.newStepPage(held, storedStep(step)) }

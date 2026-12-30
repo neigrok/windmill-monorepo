@@ -62,7 +62,7 @@ pub struct GymCoach {
 impl GymCoach {
     pub const NAME: &'static str = "gym.coach";
     const LABEL: &'static str = "coach";
-    const VERSION: u64 = 1;
+    pub const VERSION: u64 = 1;
     const MODEL: &'static str = "large";
     const MODEL_CALLS: u64 = 8;
     const ABILITY_CALLS: u64 = 12;

@@ -98,6 +98,19 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 - **Coach's turns in the roadmaps** (`roadmap_turn.rs`): `RoadmapTurn` as a `CoachProduct`, and its two beginnings. What a
   question is about, and whether Coach may write there, is read of the store as it is asked: a roadmap that is not on the
   person's own list is only read.
+- **Talk** (`talk/`): a press looked into, its take, the live connection, and the last words of a take that was cut off.
+  - **TalkDesk** (`desk.rs`) takes one `TalkHeard` a call, whatever happened, and answers a `TalkTold`: `TalkOrder`s to be
+    carried out in their order, what the room shows, and when it wants to be woken. It steps the journal's `Takes` and makes
+    the saves they ask for. After a panic the next desk begins with everything let go of.
+  - **TalkCheck** (`check.rs`): the two reads a press waits for, the plan at the account's service and what is left at the AI
+    service, and after every one of them whether the microphone may be asked for.
+  - **LiveDoor** (`door.rs`): one session. A sound is given out once the one before it has left the phone, so what still waits
+    can be taken back. What a sound or a word is made of is never printed.
+  - **Errands** (`errands.rs`) numbers each request, and an answer to a number that nobody waits for is not heard.
+  - **TalkPhone** (`phone.rs`) is what the desk asks of the phone: its clocks, who is signed in, today's page, the mark of a
+    take. `PhoneAtTalk` answers it from the stores. The lock on Talk is taken before those of the stores, after the account's.
+  - `was_let_in`: whoever was let in at the last check is heard from the touch on, and nothing they say leaves the phone
+    before the service listens. It is kept in `phone.db` and goes with its person.
 - **The roadmaps' calls** (`roadmap.rs`): the list, one roadmap, what a delete takes with it, and the acts. The ids of a new
   roadmap and a new step are handed out before the act that uses them, so what is asked twice under one id is made once,
   and the second time refused as taken. The roadmap last open is kept in `phone.db`, and is no roadmap's own. Both readings
@@ -357,7 +370,8 @@ with no network in it: a caller carries out an `Ask` and gives back what came of
 - **PassDesk** (`passes.rs`): the one pass the phone holds, in memory alone and for one `PassUse`: who asks, for which use, at
   which version. It serves while a minute of it is left, counted from before it was asked for. A pass has a number, so two
   calls whose pass expired name the same one and share the next. One that was on its way while the desk forgot goes to its
-  own caller and is not kept.
+  own caller and is not kept. A pass states the plan of the moment it was signed, so what is left of a person's AI is
+  asked for under a new one (`forget_pass`).
 - **InstallationCredential and Binding** (`installation.rs`): what stands for the phone where nobody is signed in, and
   telling the backend whose it is. The phone keeps the credential for good: one that the backend knows no more is not
   replaced.
@@ -688,13 +702,16 @@ product's too (`written_plan`).
   by `activity.json`. The rows of the Board are all it reads, so a step has one time on every page. It lays them out by the
   days of the phone's zone, and gives many steps that were added within a minute one row. A step's History is the same of
   that step alone.
+- **RoadmapSharing** (`sharing.rs`): whether everybody who has its link can see a roadmap, and whether the account was heard
+  to hold that already, which its `reach` says. One that a step opens is seen by whoever sees the roadmap of that step, so
+  `SetVisibility` refuses it. A step's link is the roadmap's with the step in it (`product_roadmap`'s `AppOrigin`).
 - **StepDrafts** (`step/draft.rs`): what was typed on the pages of a roadmap's steps and not saved, in the device row
   `stepDrafts:<roadmap>`. It lies there and not with Android's saved state, which has a limit, and not in `phone.db`, which
   another transaction writes: a save lets go of the words in the same gesture that writes them, and a delete can say that
   it takes some along. Each text is kept with the one it was typed over. A long text that changed meanwhile is joined with
   what is typed; a line has no room for both, so the save is refused and says what stands now. Lines that failed while the next was typed wait in the same row. A step's texts and its card
   are two scopes, so a save is two gestures, and each lets go of the words it wrote alone.
-- **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: a roadmap made, renamed and deleted; steps made,
+- **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: a roadmap made, renamed, shown to others and deleted; steps made,
   pasted, marked, changed, moved, recolored and deleted, by `progress-actions.json`, `steps-actions.json` and
   `roadmaps-actions.json`. An act reads what it needs and decides in one turn; its `decision` is of values alone, which is
   what the cases ask. The tests name what they leave out of each file, and why. Several steps are recolored or deleted in

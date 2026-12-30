@@ -705,4 +705,20 @@
     <string name="words_before">Antes</string>
     <string name="words_now">Ahora</string>
     <string name="would_read">La hoja de ruta quedaría así: hechos, %1$s de %2$s.</string>
+    <string name="share">Compartir</string>
+    <string name="public_link">Enlace público</string>
+    <string name="share_link">Compartir enlace</string>
+    <string name="copy_link">Copiar enlace</string>
+    <string name="share_sign_in">Iniciar sesión</string>
+    <string name="sign_in_to_share">Inicia sesión para compartir una hoja de ruta.</string>
+    <string name="sharing_needs_connection">Para compartir hace falta conexión.</string>
+    <string name="only_you_can_view">Solo tú puedes ver esta hoja de ruta.</string>
+    <string name="anyone_can_view">Cualquiera con este enlace puede ver y copiar esta hoja de ruta, y puede aparecer en la galería pública.</string>
+    <string name="anyone_can_view_with_subtrees">Cualquiera con este enlace puede ver y copiar esta hoja de ruta, subárboles incluidos, y puede aparecer en la galería pública.</string>
+    <string name="link_opens_soon">Este enlace se abrirá cuando el cambio llegue a Windmill. Entonces, cualquiera que lo tenga podrá ver y copiar esta hoja de ruta, y podrá aparecer en la galería pública.</string>
+    <string name="link_opens_soon_with_subtrees">Este enlace se abrirá cuando el cambio llegue a Windmill. Entonces, cualquiera que lo tenga podrá ver y copiar esta hoja de ruta, subárboles incluidos, y podrá aparecer en la galería pública.</string>
+    <string name="link_opens_online">Este enlace se abrirá cuando el cambio llegue a Windmill, en cuanto vuelvas a tener conexión. Entonces, cualquiera que lo tenga podrá ver y copiar esta hoja de ruta, y podrá aparecer en la galería pública.</string>
+    <string name="link_opens_online_with_subtrees">Este enlace se abrirá cuando el cambio llegue a Windmill, en cuanto vuelvas a tener conexión. Entonces, cualquiera que lo tenga podrá ver y copiar esta hoja de ruta, subárboles incluidos, y podrá aparecer en la galería pública.</string>
+    <string name="link_opens_until_heard">El enlace seguirá abriéndose hasta que el cambio llegue a Windmill.</string>
+    <string name="link_opens_until_online">El enlace seguirá abriéndose hasta que el cambio llegue a Windmill, cuando vuelvas a tener conexión.</string>
 </resources>

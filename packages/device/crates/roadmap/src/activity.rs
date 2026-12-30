@@ -46,11 +46,12 @@ impl StepMoment {
         self.at
     }
 
-    // Whether its step was added within a minute of an earlier one, as the steps of one paste are.
+    // Whether its step was added within a minute after another, as the steps of one paste are.
     pub fn is_added_with(&self, first: &StepMoment) -> bool {
         match (self.kind, first.kind) {
             (MomentKind::Added, MomentKind::Added) => {
-                self.at.millis() - first.at.millis() < StepMoment::ADDED_TOGETHER_MS
+                let later_by = self.at.millis().checked_sub(first.at.millis());
+                later_by.is_some_and(|later_by| later_by < StepMoment::ADDED_TOGETHER_MS)
             }
             (MomentKind::Completed, _) | (_, MomentKind::Completed) => false,
         }

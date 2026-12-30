@@ -200,8 +200,9 @@ pub struct Take {
 impl Take {
     const LONGEST: i64 = 600_000;
     pub const FRAME: i64 = 100;
-    const OPEN_WAIT: i64 = 15_000;
-    const BRIDGE_WAIT: i64 = 10_000;
+    // From its press, and a check before it has as long.
+    pub const OPEN_WAIT: i64 = 15_000;
+    pub const BRIDGE_WAIT: i64 = 10_000;
     const MOST_BRIDGES: usize = 3;
     const BRIDGE_RETRY: i64 = 2_000;
     const END_WAIT: i64 = 15_000;
@@ -277,8 +278,17 @@ impl Take {
     }
 
     // Until then nothing of it has reached the service.
-    fn has_started(&self) -> bool {
+    pub fn has_started(&self) -> bool {
         self.sessions.first().is_some_and(Session::has_started)
+    }
+
+    pub fn is_microphone_open(&self) -> bool {
+        self.is_microphone_open
+    }
+
+    // How many frames it has heard, the last of which has this number.
+    pub fn captured(&self) -> u64 {
+        self.captured
     }
 
     pub fn ended(&self) -> Option<TakeEnd> {

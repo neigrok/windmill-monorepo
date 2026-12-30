@@ -55,6 +55,14 @@ class AiPasses(
         asking.withLock { found(usage, expired) }
     }.await()
 
+    // A pass states the plan that its person had as it was signed, so whoever asks about that needs one signed now.
+    suspend fun newPass(usage: PassUse): Passed = scope.async {
+        asking.withLock {
+            lane.ask { it.forgetPass() }
+            found(usage, expired = null)
+        }
+    }.await()
+
     // The account has come to rest, or the network is back. The backend is told whose the installation is, once.
     fun settle() {
         scope.launch {
