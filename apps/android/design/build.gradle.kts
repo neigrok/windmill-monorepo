@@ -1,5 +1,6 @@
 plugins {
     id("windmill.screens")
+    id("windmill.pictures")
 }
 
 android {

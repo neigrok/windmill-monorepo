@@ -770,6 +770,9 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
     service that does not answer is asked less and less often, down to every 4 minutes. With nothing written the phone is
     still. Where Echoes are off the list is still read, since what was found before stays, and nothing new is waited for.
     Signed out, or before the question is answered, nothing is asked.
+  - **The question about Echoes stands over the journal as it opens**, and nobody writes on the page until it is answered.
+    A person may have answered it on another device, so it waits up to 3 seconds for the account's answers; those that come
+    later take it away.
 - **D-22 It tells us what fails, and never what a person wrote.** Sentry for Kotlin and for native code, with Rust's
   symbols and the shrinker's map kept with each upload; Android's own record of why the last process ended (a crash, a
   freeze, too much memory) read at the next start and reported once. A report carries no id of the installation and
