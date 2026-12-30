@@ -64,6 +64,11 @@ export class Services {
     response.end(words(3, text) + ended(4, 'completed', [{ text: whole }]));
   }
 
+  // What the app told of itself, and what a person reported in it.
+  get told() {
+    return [...this.events, ...this.reports].map((each) => JSON.stringify(each));
+  }
+
   // What a drive forgot to play looks to the app like a service that fails, so it is said, and once however often it is asked for.
   #playedByOthers({ method, url, headers }, body) {
     const answer = this.#others(method, url, body, headers);

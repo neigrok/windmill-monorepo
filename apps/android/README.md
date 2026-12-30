@@ -19,10 +19,11 @@ module of screens takes `windmill.screens`, and one whose tests draw its screens
 
 `drive/` holds the programs that run the app on a phone from the Mac, and the one that starts an emulator for them on
 GitHub's machines. Each begins from a phone that is awake, unlocked and upright, however the one before it ended. Their
-pictures lie in `build/drive`, and at every FAIL one of that moment with the phone's log beside it. What stands on the
-screen a drive asks the `eye`, which it puts on the phone at its first look and closes at its end; a phone that somebody
-carries keeps nothing of it. When a screen is at rest is one rule, in `drive/eye.mjs`. Each drive ends with a line that
-begins with `took:` and says where its time went, and so do the build and the start of the emulator.
+pictures lie in `build/drive`, and at every FAIL one of that moment with the phone's log beside it. A walk that played
+the services and failed ends with what the app told them of itself. What stands on the screen a drive asks the `eye`,
+which it puts on the phone at its first look and closes at its end; a phone that somebody carries keeps nothing of it.
+When a screen is at rest is one rule, in `drive/eye.mjs`. Each drive ends with a line that begins with `took:` and says
+where its time went, and so do the build and the start of the emulator.
 
 ## What a build needs
 

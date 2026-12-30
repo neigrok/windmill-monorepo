@@ -253,7 +253,7 @@ try {
     await proposal();
     await readingBack();
     await otherReaders();
-  });
+  }, () => services.told);
 } finally {
   phone('settings put system font_scale 1.0');
   adb('reverse', '--remove', `tcp:${SERVICES_PORT}`);

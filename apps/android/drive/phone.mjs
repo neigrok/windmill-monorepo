@@ -45,8 +45,11 @@ export function colours() {
   return { width, height, at };
 }
 
+// A look holds this process for as long as the phone takes over it. So the services it plays have their turn before each one,
+// also where one look after the other finds what it is for.
 export async function within(waitMs, look) {
   for (const end = Date.now() + waitMs; Date.now() < end; await sleep(200)) {
+    await sleep(20);
     const found = look();
     if (found) return found;
   }

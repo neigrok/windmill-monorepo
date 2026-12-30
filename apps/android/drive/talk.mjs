@@ -9,14 +9,14 @@
 // kills the app as the system's own user, so it goes on no phone that somebody carries. It clears what the app has kept.
 // Pictures of the whole way lie in build/drive afterwards.
 
+import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import { Worker } from 'node:worker_threads';
 
-import { Account, CODE, USER } from './account.mjs';
-import { JournalRecords } from './journal-records.mjs';
+import { CODE, USER } from './account.mjs';
 import { adb, allHolds, APP, giveMoment, installProbe, isEmulator, isLocked, keyboardIsUp, OPTIONS, phone, say, screen, within } from './phone.mjs';
-import { LiveDoor } from './live-door.mjs';
-import { Services, SERVICES_PORT } from './services.mjs';
+import { SERVICES_PORT } from './services.mjs';
 import { openApp, Walk } from './walk.mjs';
 
 const HOME = 3;
@@ -30,31 +30,12 @@ const ONLY_THIS_TIME = /^(Only this time|Ask every time)$/;
 
 const { values: asked } = parseArgs({ options: OPTIONS });
 
-const account = new Account();
-const records = new JournalRecords();
-const allowance = {
-  tier: 'one', period: 'calendar_month_utc', limit: '7', used: '0', reserved: '0', remaining: '7', resetsAt: 1_801_440_000_000,
-  budgetResetsAt: null, code: 'ok', capabilities: { text: { large: 'large', medium: 'medium', small: 'small' }, transcription: true },
-};
+// What the services have heard so far, as they last told it.
+let heard;
+const services = new Worker(new URL('./talk-services.mjs', import.meta.url));
+services.on('message', (now) => { heard = now; });
+const bid = (line, does, words) => services.postMessage({ line, does, words });
 
-// Talk waits until the journal's pages are here. The other products' records are with nobody, and nothing waits for them.
-function answer(method, address, body, headers) {
-  const [path] = address.split('?');
-  const played = account.answer(method, path, body) ?? records.answer(method, path, body, headers);
-  if (played) return played;
-
-  const request = `${method} ${path}`;
-  if (request === 'GET /v1/subscription') {
-    return { status: 200, told: { windmillOne: true, environment: 'production', governing: null, others: [] } };
-  }
-  if (request === 'GET /v1/allowance') return { status: 200, told: allowance };
-  if (request === 'GET /journal/v1/echoes') return { status: 200, told: { floorWaived: true, pagesWritten: 1, pages: [] } };
-
-  return /^\/(gym|roadmap)\/v1\/sync\//.test(path) ? { status: 503, told: { error: 'unavailable' } } : null;
-}
-
-const live = new LiveDoor();
-const services = new Services(null, answer, live);
 const walk = new Walk('talk');
 
 const running = () => phone(`pidof ${APP} || true`).split(' ')[0];
@@ -97,7 +78,7 @@ async function allow() {
   await walk.tap('Turn on');
   say(await walk.isGone('Turn on Talk?'), 'the question goes once it is answered');
   await giveMoment();
-  say(live.sessions.length === 0 && !microphoneIsOpen(), 'and nobody is recorded by the answer to it');
+  say(heard.lines.length === 0 && !microphoneIsOpen(), 'and nobody is recorded by the answer to it');
 
   await walk.tap(TALK);
   const allowed = await within(20_000, () => screen().find(({ said }) => ONLY_THIS_TIME.test(said)));
@@ -108,26 +89,28 @@ async function allow() {
 
 // The microphone may be open before the service listens. Its answer lets the sounds go.
 async function takeBegins(count) {
-  const session = await within(30_000, () => live.sessions[count - 1]);
-  if (!session) throw new Error(`the service was not asked for take ${count}`);
+  const line = count - 1;
+  const isAsked = await within(30_000, () => heard.lines.length >= count);
+  if (!isAsked) throw new Error(`the service was not asked for take ${count}`);
 
-  session.start();
-  say((await within(20_000, () => session.sounds >= 10)) !== null, `take ${count} is heard: ${session.sounds} sounds`);
+  bid(line, 'start');
+  const isHeard = (await within(20_000, () => heard.lines[line].sounds >= 10)) !== null;
+  say(isHeard, `take ${count} is heard: ${heard.lines[line].sounds} sounds`);
   say(microphoneIsOpen(), 'Android says that the app uses the microphone');
-  return session;
+  return line;
 }
 
 async function stop() {
   console.log('\nA take, and Stop');
-  const session = await takeBegins(1);
+  const line = await takeBegins(1);
   say((await walk.shows('Listening')) && (await walk.shows('Stop')), 'the foot says that Talk listens, and Stop stands beside it');
-  session.write('Small task');
+  bid(line, 'write', 'Small task');
   say(await walk.holds('Small task'), 'what is said stands on the page while it is said');
   await walk.keepPicture('listens');
 
   await walk.tap('Stop');
-  await isOver(session, 'Stop');
-  session.end('Small task');
+  await isOver(line, 'Stop');
+  bid(line, 'end', 'Small task');
   say(await walk.shows(TALK), 'Talk stands at the foot again once the last words are here');
   const isWhole = () => screen().some(({ said }) => said.startsWith('Big task') && said.endsWith('Small task'));
   say((await within(20_000, isWhole)) !== null, 'with them on the page, under what was typed');
@@ -135,26 +118,27 @@ async function stop() {
 }
 
 // Whatever ends a take, nothing that is heard afterwards comes here, and the microphone is closed.
-async function isOver(session, what) {
-  const hasEnded = await within(10_000, () => session.isEnded || session.isClosed);
-  const atEnd = session.sounds;
+async function isOver(line, what) {
+  const hasEnded = await within(10_000, () => heard.lines[line].isEnded || heard.lines[line].isClosed);
+  const atEnd = heard.lines[line].sounds;
   await sleep(3_000);
 
-  say(hasEnded !== null && session.sounds === atEnd, `after ${what} the service hears nothing more: ${atEnd} sounds, then ${session.sounds}`);
+  const { sounds } = heard.lines[line];
+  say(hasEnded !== null && sounds === atEnd, `after ${what} the service hears nothing more: ${atEnd} sounds, then ${sounds}`);
   say(!microphoneIsOpen(), 'and the microphone is closed');
 }
 
 async function cutShort(what, cut, words, back) {
   console.log(`\nA take, and ${what}`);
-  const count = live.sessions.length + 1;
+  const count = heard.lines.length + 1;
   await walk.tap(TALK);
-  const session = await takeBegins(count);
-  session.write(words);
+  const line = await takeBegins(count);
+  bid(line, 'write', words);
   await walk.holds(words);
 
   await cut();
-  await isOver(session, what);
-  session.end(words);
+  await isOver(line, what);
+  bid(line, 'end', words);
 
   await sleep(2_000);
   await back();
@@ -166,13 +150,12 @@ async function cutShort(what, cut, words, back) {
 async function reachesItsAccountAlone() {
   console.log('\nWhat the services have');
   const whole = ['Big task', 'Small task', 'Second task', 'Third task', 'Fourth task', 'Fifth task'];
-  const isWhole = () => Object.values(records.pages).some((page) => whole.every((words) => page.includes(words)));
+  const isWhole = () => Object.values(heard.pages).some((page) => whole.every((words) => page.includes(words)));
   say((await within(20_000, isWhole)) !== null, 'the journal’s service holds the page with all of it');
 
   // It goes there every half a minute.
-  const told = () => JSON.stringify([services.events, services.reports]);
-  const isNamed = (await within(60_000, () => told().includes('journal_talk_ended'))) !== null;
-  say(isNamed && !whole.some((words) => told().includes(words)), 'what the app tells of itself names the takes, and holds no word of them');
+  const isNamed = (await within(60_000, () => heard.told.some((each) => each.includes('journal_talk_ended')))) !== null;
+  say(isNamed && !whole.some((words) => heard.told.join().includes(words)), 'what the app tells of itself names the takes, and holds no word of them');
 }
 
 const call = (does) => adb('emu', 'gsm', does, CALLER);
@@ -201,7 +184,7 @@ if (!isEmulator()) {
   console.error('This drive calls the phone and kills an app on it, and one that somebody carries is not touched. Start an emulator.');
   process.exit(1);
 }
-await services.listen();
+await once(services, 'message');
 adb('reverse', `tcp:${SERVICES_PORT}`, `tcp:${SERVICES_PORT}`);
 phone(`pm clear ${APP}`);
 
@@ -216,11 +199,11 @@ try {
     await cutShort('a call', () => call('call'), 'Fourth task', () => call('cancel'));
     await cutShort('the end of the app', kill, 'Fifth task', openAgain);
     await reachesItsAccountAlone();
-  });
+  }, () => heard.told);
 } finally {
   phone(`am force-stop ${APP}`);
   adb('reverse', '--remove', `tcp:${SERVICES_PORT}`);
-  services.close();
+  await services.terminate();
 }
 
 process.exit(allHolds() ? 0 : 1);
