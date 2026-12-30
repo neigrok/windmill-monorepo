@@ -16,7 +16,7 @@ use product_roadmap::typed_address::TypedAddress;
 use product_roadmap::values::{Links, StepNoteText};
 
 use crate::device::Device;
-use crate::roadmap::{BoardStepOut, HeldRoadmap, NewStepIn, RoadmapAnswerOut};
+use crate::roadmap::{BoardStepOut, HeldRoadmap, NewStepIn, RoadmapAnswerOut, TypedStepIn};
 use crate::turn::{FailureOut, TurnOut};
 
 #[uniffi::export]
@@ -48,6 +48,13 @@ impl Device {
             let step = StepId::new(&step).ok()?;
 
             Some(self.0.keep_draft(roadmap.held(), step, StepDraft::from(draft)))
+        })
+    }
+
+    // What was typed of a step whose roadmap went elsewhere before it was made. What was set aside shows it.
+    pub fn keep_new_step(&self, roadmap: Arc<HeldRoadmap>, step: TypedStepIn) -> RoadmapAnswerOut {
+        RoadmapAnswerOut::or_mistaken("roadmap.keep_new_step", || {
+            Some(self.0.keep_new_step(roadmap.held(), step.typed()?))
         })
     }
 

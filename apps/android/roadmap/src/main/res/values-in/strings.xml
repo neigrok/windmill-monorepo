@@ -400,6 +400,7 @@
     <plurals name="delete_roadmaps_too">
         <item quantity="other">Hapus juga %1$s roadmap</item>
     </plurals>
+    <string name="roadmap_gone_copy_words">Roadmap ini dihapus di tempat lain. Salin tulisanmu kalau mau menyimpannya.</string>
     <string name="folder_gone_copy_words">Folder ini dihapus di tempat lain. Salin tulisanmu kalau mau menyimpannya.</string>
     <string name="folder_guide_readers">Dibaca lebih dulu di setiap roadmap di sini. Hanya kamu dan agenmu yang bisa membacanya.</string>
     <string name="its_guide_goes">Panduannya ikut terhapus.</string>

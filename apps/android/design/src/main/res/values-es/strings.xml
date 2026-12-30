@@ -5,6 +5,7 @@
     <string name="cannot_undo_this">No se puede deshacer.</string>
     <string name="clear">Borrar</string>
     <string name="close">Cerrar</string>
+    <string name="copied">Copiado</string>
     <string name="dismiss">Cerrar</string>
     <string name="keep_it">Conservar</string>
     <string name="only_here">Solo en este teléfono</string>

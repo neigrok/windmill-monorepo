@@ -30,7 +30,6 @@
     <string name="conversation_not_deleted">Diese Unterhaltung ließ sich nicht löschen. Versuch es noch einmal.</string>
     <string name="conversations_listed_on_device">Was du Coach auf diesem Gerät fragst, steht hier.</string>
     <string name="conversations_listed_on_phone">Was du Coach auf diesem Smartphone fragst, steht hier.</string>
-    <string name="copied">Kopiert</string>
     <string name="copy_answer">Antwort kopieren</string>
     <string name="copy_question">Frage kopieren</string>
     <plurals name="count_of_changes">

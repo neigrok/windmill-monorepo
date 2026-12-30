@@ -42,7 +42,15 @@ class MainActivity : ComponentActivity() {
                 rememberSaveable(saver = Pages.Saver) { Pages(way?.let { Page.InRoom(it.room) } ?: firstPage) },
                 app.remembered,
                 journal = { menu ->
-                    KeptJournal(app.journal, window, app::keepPages, asksToWrite = way == Way.WriteTonight, onAsked = { way = null }, menu)
+                    KeptJournal(
+                        app.journal,
+                        app.lookingBack,
+                        window,
+                        app::keepPages,
+                        asksToWrite = way == Way.WriteTonight,
+                        onAsked = { way = null },
+                        menu,
+                    )
                 },
                 gym = { menu ->
                     KeptGym(app.gym, app.notice, app.outside, menu, (way as? Way.InGym)?.way, onArrived = { way = null })
@@ -56,6 +64,7 @@ class MainActivity : ComponentActivity() {
                 app.signIn,
                 app.aiAnswers,
                 app.signInMethods,
+                app.deletion,
                 app::followLeaving,
             )
         }

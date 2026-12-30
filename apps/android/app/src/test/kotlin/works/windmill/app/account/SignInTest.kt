@@ -52,6 +52,7 @@ import works.windmill.app.JournalKeeper
 import works.windmill.app.KeptJournal
 import works.windmill.app.LibraryRules
 import works.windmill.app.LibraryWorkoutRules
+import works.windmill.app.NoEchoes
 import works.windmill.app.NoTraining
 import works.windmill.app.NothingOutside
 import works.windmill.app.Page
@@ -84,6 +85,7 @@ import works.windmill.core.StoreOnPhone
 import works.windmill.core.UpdateStep
 import works.windmill.core.UpdateTrigger
 import works.windmill.gym.GymRoom
+import works.windmill.journal.LookingBack
 import works.windmill.pictures.waitUntilSo
 import works.windmill.roadmap.RoadmapRoom
 import works.windmill.shell.Room
@@ -204,7 +206,8 @@ class SignInTest {
         val signIn: SignInKeeper =
             SignInKeeper(doors, account, update, ArrivalKeeper(StoredArrival(phone), told::add, scope), told::add, scope, apple, google)
         val methods = SignInMethodsKeeper(doors, vault, sheet, apple, update::refuseSignIn, told::add, scope)
-        val journal = JournalKeeper(StoredJournal(phone), scope) { 100 }
+        val journal = JournalKeeper(StoredJournal(phone), scope, onWords = { }) { 100 }
+        val lookingBack = LookingBack(NoEchoes, scope)
         val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, NothingOutside, scope)
         val remembered = remembersNothing()
 
@@ -229,7 +232,9 @@ class SignInTest {
         scope.launch { app.account.resume() }
         app.activity.get().setContent {
             val keep = { app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep) }
-            val journal = @Composable { menu: @Composable () -> Unit -> KeptJournal(app.journal, app.activity.get().window, keep, menu = menu) }
+            val journal = @Composable { menu: @Composable () -> Unit ->
+                KeptJournal(app.journal, app.lookingBack, app.activity.get().window, keep, menu = menu)
+            }
             val gym = @Composable { menu: @Composable () -> Unit -> GymRoom(menu, app.gym.gym) }
             Windmill(pages, app.remembered, journal, gym, { RoadmapRoom(it) }, signIn = app.signIn, signInMethods = app.methods, onLeft = app.gym::forgetQuestions)
         }

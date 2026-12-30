@@ -1,7 +1,5 @@
 package works.windmill.coach
 
-import android.content.ClipData
-import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
@@ -20,8 +18,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -32,6 +28,7 @@ import works.windmill.coach.answer.AnswerNames
 import works.windmill.coach.answer.words
 import works.windmill.design.R as Design
 import works.windmill.design.over.Answer
+import works.windmill.design.over.rememberCopy
 import works.windmill.design.pages.whileOpen
 import works.windmill.design.state.LoadingPage
 import works.windmill.design.state.StatePage
@@ -167,23 +164,6 @@ private fun SaysItsEnd(answer: Message.Answer<*>, items: List<TalkItem<*>>) {
         awaited.value = null
         val written = items.filterIsInstance<TalkItem.Written>().filter { it.answer.id == answer.id }.map { it.block.words }
         view.announceForAccessibility((written + listOfNotNull(ending)).joinToString("\n"))
-    }
-}
-
-// Android says that something is copied by itself, from its version 13 on.
-@Composable
-private fun rememberCopy(snacks: SnackbarHostState): (String) -> Unit {
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-    val copied = stringResource(R.string.copied)
-
-    return remember(clipboard, snacks, copied) {
-        { words ->
-            scope.launch {
-                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", words)))
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) snacks.showSnackbar(copied)
-            }
-        }
     }
 }
 

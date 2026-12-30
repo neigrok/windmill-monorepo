@@ -30,7 +30,6 @@
     <string name="conversation_not_deleted">Impossible de supprimer cette conversation. Réessaie.</string>
     <string name="conversations_listed_on_device">Ce que tu demandes à Coach sur cet appareil apparaît ici.</string>
     <string name="conversations_listed_on_phone">Ce que tu demandes à Coach sur ce téléphone apparaît ici.</string>
-    <string name="copied">Copié</string>
     <string name="copy_answer">Copier la réponse</string>
     <string name="copy_question">Copier la question</string>
     <plurals name="count_of_changes">

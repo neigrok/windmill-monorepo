@@ -30,7 +30,6 @@
     <string name="conversation_not_deleted">Não deu para excluir esta conversa. Tente de novo.</string>
     <string name="conversations_listed_on_device">O que você pergunta ao Coach neste dispositivo aparece aqui.</string>
     <string name="conversations_listed_on_phone">O que você pergunta ao Coach neste celular aparece aqui.</string>
-    <string name="copied">Copiado</string>
     <string name="copy_answer">Copiar resposta</string>
     <string name="copy_question">Copiar pergunta</string>
     <plurals name="count_of_changes">

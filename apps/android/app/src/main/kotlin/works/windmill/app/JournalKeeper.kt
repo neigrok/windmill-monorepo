@@ -7,9 +7,11 @@ import androidx.compose.runtime.setValue
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import works.windmill.core.HeldEchoes
 import works.windmill.journal.DayPage
 import works.windmill.journal.Deletion
 import works.windmill.journal.EarlierPages
+import works.windmill.journal.Echo
 import works.windmill.journal.Pages
 import works.windmill.journal.Saved
 import works.windmill.journal.Tonight
@@ -37,6 +39,12 @@ interface JournalMoment {
 
     fun words(day: LocalDate): String
 
+    // None are known yet, and none are looked for where nobody is signed in.
+    fun noEchoes(): HeldEchoes?
+
+    // Those of a page that the pages here still say, the newest first.
+    fun echoes(day: LocalDate, known: HeldEchoes): List<Echo>
+
     suspend fun save(day: LocalDate, words: String, over: String): WriteEnd
 
     suspend fun delete(day: LocalDate): WriteEnd
@@ -47,8 +55,14 @@ interface JournalMoment {
 enum class WriteEnd { Written, StoodAlready, TooLong, NotWritten, NotKnown }
 
 // The journal while the app lives: read as a person comes to it, after each write and as the store changes by itself. It
-// outlives every screen, so what was being saved as the last one went is saved.
-class JournalKeeper(private val store: JournalStore, private val scope: CoroutineScope, maxBytes: () -> Int) {
+// outlives every screen, so what was being saved as the last one went is saved. `onWords` hears of the day on the page once
+// it says something else, whoever wrote it.
+class JournalKeeper(
+    private val store: JournalStore,
+    private val scope: CoroutineScope,
+    private val onWords: (LocalDate) -> Unit,
+    maxBytes: () -> Int,
+) {
     private var moment by mutableStateOf<JournalMoment?>(null)
 
     // None until the journal is read for the first time.
@@ -60,6 +74,12 @@ class JournalKeeper(private val store: JournalStore, private val scope: Coroutin
         private set
 
     val offersKeep get() = moment?.offersKeep == true
+
+    suspend fun today(): LocalDate = store.today()
+
+    fun noEchoes(): HeldEchoes? = moment?.noEchoes()
+
+    fun echoes(day: LocalDate, known: HeldEchoes): List<Echo> = moment?.echoes(day, known).orEmpty()
 
     inner class Open(tonight: Tonight) {
         val writing = Writing(tonight, pages, scope)
@@ -135,8 +155,12 @@ class JournalKeeper(private val store: JournalStore, private val scope: Coroutin
 
     private suspend fun read(): Boolean {
         val read = store.read() ?: return false
+        val before = moment
         moment = read
 
+        val day = open?.writing?.given?.day ?: return true
+        val words = read.words(day)
+        if (words.isNotBlank() && words != before?.words(day)) onWords(day)
         return true
     }
 }

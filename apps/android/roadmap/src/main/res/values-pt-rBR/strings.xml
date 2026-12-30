@@ -514,6 +514,7 @@
         <item quantity="many">Excluir também %1$s de roteiros</item>
         <item quantity="other">Excluir também %1$s roteiros</item>
     </plurals>
+    <string name="roadmap_gone_copy_words">O roteiro foi excluído em outro lugar. Copie seu texto para não perder.</string>
     <string name="folder_gone_copy_words">A pasta foi excluída em outro lugar. Copie seu texto para não perder.</string>
     <string name="folder_guide_readers">É lido primeiro em cada roteiro daqui. Só você e seus agentes podem ler.</string>
     <string name="its_guide_goes">O guia dela também é excluído.</string>

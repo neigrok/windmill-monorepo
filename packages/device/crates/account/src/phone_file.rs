@@ -46,6 +46,8 @@ impl PhoneFile {
     const AI_ACCOUNT: &'static [u8] = b"ai/account";
     const SHUT_DOOR: &'static [u8] = b"ai/shut_door";
 
+    const FIRST_ECHOES: &'static [u8] = b"journal/first_echoes";
+
     // One row for each seat: the handle of its replica follows.
     const COACH_SETUP: &'static str = "gym/coach_setup/";
     const KEEP_DECLINED: &'static str = "journal/keep_declined/";
@@ -215,6 +217,17 @@ impl PhoneFile {
         let declined = Entry::new(key.as_bytes(), PhoneFile::SEEN);
 
         Ok(self.table.write(&[EntryWrite::Put(declined)])?)
+    }
+
+    // Whether the phone shows its first echoes now, which is so once, whoever is signed in.
+    pub fn introduce_echoes(&self) -> Result<bool, StoreError> {
+        if self.table.value(PhoneFile::FIRST_ECHOES)?.is_some() {
+            return Ok(false);
+        }
+
+        let introduced = Entry::new(PhoneFile::FIRST_ECHOES, PhoneFile::SEEN);
+        self.table.write(&[EntryWrite::Put(introduced)])?;
+        Ok(true)
     }
 
     // The last answer that signed-out AI is switched off. One that cannot be read is none, so the door is asked.
@@ -465,6 +478,17 @@ mod tests {
             table.write(&[EntryWrite::Put(written)]).unwrap();
             assert_eq!(door(), Ok(None), "{unread}");
         }
+    }
+
+    #[test]
+    fn echoes_are_the_first_ones_once_on_a_phone_and_not_again_for_the_next_person() {
+        let folder = Folder::new("echoes");
+        let introduced = || PhoneFile::new(&folder.file()).unwrap().introduce_echoes();
+        assert_eq!(introduced(), Ok(true));
+        assert_eq!(introduced(), Ok(false));
+
+        PhoneFile::new(&folder.file()).unwrap().forget_person().unwrap();
+        assert_eq!(introduced(), Ok(false));
     }
 
     #[test]

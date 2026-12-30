@@ -1302,9 +1302,14 @@ mod tests {
         );
 
         phone.act(7000, DeleteSteps::new(tree, vec![id("big")]));
+        let late = KeepDraft::new(tree, id("big"), words("Late words"));
+        assert!(!phone.act(7000, late).has_written());
         let left = StepDrafts::default().with_draft(id("small"), words("Small words"));
         assert_eq!(phone.held_drafts(tree), left.row());
+
         phone.act(8000, DeleteRoadmap::new(tree));
+        let late = KeepDraft::new(tree, id("small"), words("Late words"));
+        assert!(!phone.act(8000, late).has_written());
         assert_eq!(phone.held_drafts(tree), None);
     }
 
