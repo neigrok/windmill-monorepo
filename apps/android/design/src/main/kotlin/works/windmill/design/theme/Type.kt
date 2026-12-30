@@ -8,6 +8,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // The system's own face on Material's scale, as figma/look.tsv has it. A style that Figma does not name is Material's.
@@ -38,6 +39,21 @@ fun widest(words: List<String>, style: TextStyle): Dp {
     val width = words.maxOf { ruler.measure(it, style, maxLines = 1).size.width }
 
     return with(LocalDensity.current) { width.toDp() }
+}
+
+// For words that at large text take more of a line than there is room in it. They grow a little less, though never under what
+// they are without it. Android grows a small size more than a large one, so the share is taken of what a person sees.
+@Composable
+fun TextStyle.fitting(room: Dp, taken: Dp): TextStyle {
+    if (taken <= room) return this
+
+    return with(LocalDensity.current) {
+        val grown = fontSize.toDp()
+        val least = minOf(fontSize.value.dp, grown)
+        val fitting = (grown * (room / taken)).coerceAtLeast(least)
+
+        scaled(fitting.toSp().value / fontSize.value)
+    }
 }
 
 // Larger or smaller as a whole, with the space between its letters.

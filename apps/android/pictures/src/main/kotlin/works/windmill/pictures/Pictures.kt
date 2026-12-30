@@ -20,6 +20,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import com.dropbox.differ.SimpleImageComparator
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -46,6 +47,10 @@ class Phone(
         val light = if (night) "night" else "notnight"
         RuntimeEnvironment.setQualifiers("$language-w${width}dp-h${height}dp-$light-$density")
         RuntimeEnvironment.setFontScale(textScale)
+
+        // A library's tests know the empty activity that a page is drawn on, and an app's have to be told of it.
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
     }
 }
 
@@ -81,6 +86,39 @@ fun ComposeUiTest.waitUntilSo(what: String? = null, isSo: () -> Boolean) = waitU
     shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
     Snapshot.sendApplyNotifications()
     isSo()
+}
+
+// The texts of a page that break inside a word where a phone is narrowest and its text is largest, in each language of the
+// app, with their lines apart. A text may break between words alone.
+@OptIn(ExperimentalTestApi::class)
+fun brokenWords(page: @Composable () -> Unit): List<String> {
+    val languages = listOf("en", "bn", "de", "es", "fr", "in", "pt-rBR", "ru")
+    val isLaidOut = SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult)
+
+    return languages.flatMap { language ->
+        val texts = mutableListOf<TextLayoutResult>()
+
+        Phone(320, 640, language = language, textScale = 2f).hold()
+        runAndroidComposeUiTest<ComponentActivity> {
+            setContent(page)
+            waitForIdle()
+
+            val nodes = onAllNodes(isLaidOut, useUnmergedTree = true).fetchSemanticsNodes()
+            runOnUiThread { nodes.forEach { it.config[SemanticsActions.GetTextLayoutResult].action?.invoke(texts) } }
+        }
+
+        texts.map { it.lines }.filter(::endInsideWord).map { "$language: ${it.joinToString("|")}" }
+    }
+}
+
+private val TextLayoutResult.lines: List<String>
+    get() = (0 until lineCount).map { layoutInput.text.substring(getLineStart(it), getLineEnd(it)) }
+
+private fun endInsideWord(lines: List<String>): Boolean {
+    val marks = setOf(CharCategory.NON_SPACING_MARK, CharCategory.COMBINING_SPACING_MARK)
+    val isInWord = { sign: Char -> sign.isLetterOrDigit() || sign.category in marks }
+
+    return lines.zipWithNext().any { (line, next) -> isInWord(line.last()) && isInWord(next.first()) }
 }
 
 // The machines keep one Android for tests, so it is told to give another number for itself while something is done.
@@ -134,10 +172,6 @@ class Pictures(private val all: List<Picture>) {
                 imageComparator = SimpleImageComparator(maxDistance = if (picture.sameEverywhere) 0f else ONE_STEP),
             ),
         )
-
-        // A library's tests know the empty activity that pictures are drawn on, and an app's have to be told of it.
-        val app = RuntimeEnvironment.getApplication()
-        shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
 
         picture.phone.hold()
         runAndroidComposeUiTest<ComponentActivity>(ComposeUiTestConfig(effectContext = MotionOff)) {
