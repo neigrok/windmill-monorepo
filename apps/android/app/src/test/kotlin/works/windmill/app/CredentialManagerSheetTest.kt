@@ -23,10 +23,15 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import java.util.Base64
 import java.util.concurrent.Executor
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -82,10 +87,13 @@ class CredentialManagerSheetTest {
         override suspend fun clearCredentialState(request: ClearCredentialStateRequest) = super<CredentialManager>.clearCredentialState(request)
     }
 
+    // Whatever waits for what never comes ends here.
+    private fun played(test: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(30.seconds) { test() } }
+
     private fun phone() = Robolectric.buildActivity(ComponentActivity::class.java).create().also { sheet.standOver(it.get()) }
 
     @Test
-    fun `Google is asked over the activity that stands, with our service's name and the nonce as it is`() = runBlocking {
+    fun `Google is asked over the activity that stands, with our service's name and the nonce as it is`() = played {
         // The library takes nothing that is not in the form of a signed statement.
         val statement = listOf("{}", """{"sub":"John Doe"}""", "signature").joinToString(".") { Base64.getUrlEncoder().withoutPadding().encodeToString(it.toByteArray()) }
         manager.answer = GoogleIdTokenCredential.Builder().setId("john@example.com").setIdToken(statement).build()
@@ -103,7 +111,7 @@ class CredentialManagerSheetTest {
     }
 
     @Test
-    fun `an activity that is gone is waited for no more, and the next one is asked over`() = runBlocking {
+    fun `an activity that is gone is waited for no more, and the next one is asked over`() = played {
         phone().destroy()
         val asking = async { sheet.ask("first-nonce") }
         yield()
@@ -115,7 +123,7 @@ class CredentialManagerSheetTest {
     }
 
     @Test
-    fun `each way the sheet can end is told as what it is, and only what nobody can help is reported`() = runBlocking {
+    fun `each way the sheet can end is told as what it is, and only what nobody can help is reported`() = played {
         phone()
         suspend fun answered(said: Any): GoogleAnswer {
             manager.answer = said
@@ -138,10 +146,13 @@ class CredentialManagerSheetTest {
     }
 
     @Test
-    fun `what the sheet remembers is cleared without an activity, and a phone that remembers nobody is no fault`() = runBlocking {
-        sheet.forget()
+    fun `what the sheet remembers is cleared without an activity, and a phone that remembers nobody is no fault`() = played {
+        suspend fun forgets() =
+            assertNotNull("what the sheet remembers waits for a page that is not there", withTimeoutOrNull(5.seconds) { sheet.forget() })
+
+        forgets()
         manager.clearing = ClearCredentialUnknownException("John Doe")
-        sheet.forget()
+        forgets()
 
         assertEquals(2, manager.timesCleared)
         assertEquals(emptyList<SheetFault>(), faults)

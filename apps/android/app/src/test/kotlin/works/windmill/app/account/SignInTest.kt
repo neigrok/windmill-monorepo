@@ -542,7 +542,7 @@ class SignInTest {
     private fun App.signIns() = told.filter { it is AppEvent.AuthSignInStarted || it is AppEvent.AuthSignedIn }
 
     @Test
-    fun `whoever chooses a Google account is signed in by it where they stand, and once they leave the sheet forgets them`() =
+    fun `whoever chooses a Google account is signed in by it where they stand, and leaves whole though the sheet never says that it forgot them`() =
         played(Page.WhereToStart) { app, pages ->
             tap("Sign in")
             tap("Continue with Google")
@@ -556,10 +556,13 @@ class SignInTest {
             assertEquals(listOf(AppEvent.AuthSignInStarted(SignInDoor.GOOGLE), AppEvent.AuthSignedIn(SignInDoor.GOOGLE, SignInOutcome.OK)), app.signIns())
             assertEquals(0, app.sheet.timesForgotten)
 
+            app.sheet.forgetsAt = Job()
             val leaving = app.scope.launch { app.account.askToLeave("John Doe") }
             waitUntilSo { app.account.progress is AccountProgress.AsksToLeave }
             app.account.answer(LeaveAnswer.DISCARD)
+            app.activity.pause().stop()
             waitUntilSo { app.account.whose == Whose.Phones && leaving.isCompleted }
+            assertEquals(AccountProgress.Rests, app.account.progress)
             assertEquals(1, app.sheet.timesForgotten)
         }
 
