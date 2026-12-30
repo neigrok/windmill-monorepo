@@ -35,6 +35,8 @@ import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.Program
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.numbers
+import works.windmill.gym.sharing.WorkoutLinkSheet
+import works.windmill.gym.sharing.WorkoutSharing
 import works.windmill.gym.workout.ClosedPage
 import works.windmill.gym.workout.DiscardQuestion
 import works.windmill.gym.workout.FixSet
@@ -45,8 +47,8 @@ import works.windmill.gym.workout.WorkoutRefusal
 import works.windmill.gym.workout.WorkoutRules
 import works.windmill.gym.workout.words
 
-// The log as it stands, and the work on it, which outlives the screen.
-class Logs(val log: Log, val work: LogWork)
+// The log as it stands, the work on it, which outlives the screen, and the links of its workouts.
+class Logs(val log: Log, val work: LogWork, val sharing: WorkoutSharing)
 
 internal sealed interface LogRead {
     data object Waiting : LogRead
@@ -76,6 +78,7 @@ internal class LogPlace(
     val programWork: ProgramWork,
     val workoutRules: WorkoutRules,
     val isTraining: Boolean,
+    val sharing: WorkoutSharing,
     val snackbar: @Composable () -> Unit,
 ) {
     val open = pages.open
@@ -121,6 +124,7 @@ internal fun LogTab(place: LogPlace, scroll: LazyListState, above: List<@Composa
                     onBest = { pages.openRecord(it.movement.id, marked = it.workout) },
                     onWeight = { pages.correct(it, weights.load(it.kg)) },
                     onBodyweight = pages::openBodyweight,
+                    onShare = { place.sharing.work.share(it.id) },
                     onDiscard = { pages.ask(LogQuestion.Discard(it.id, it.countOfSets)) },
                     onDelete = place::askToDelete,
                     onOlder = pages::showOlder,
@@ -168,6 +172,7 @@ internal fun LogWorkoutPage(place: LogPlace) {
                 onDelete = { movement, set ->
                     pages.ask(LogQuestion.DeleteSet(id, set.id, set.number, movement.name, set.lift))
                 },
+                onShare = { place.sharing.work.share(id) },
                 onDiscard = { pages.ask(LogQuestion.Discard(id, finished.workout.countOfSets)) },
                 onBack = pages::goBack,
             ),
@@ -293,7 +298,8 @@ internal fun LogFormPage(place: LogPlace) {
     )
 }
 
-// What stands over whichever page of the log is in front: the sheet of a weigh-in, and the question before a deletion.
+// What stands over whichever page of the log is in front: the sheet of a weigh-in or of a workout's link, and the question
+// before a deletion.
 @Composable
 internal fun OverTheLog(place: LogPlace) {
     val draft = whileOpen(place.open.weighIn)
@@ -319,6 +325,7 @@ internal fun OverTheLog(place: LogPlace) {
         }
     }
 
+    history?.let { WorkoutLinkSheet(place.sharing, it.today) }
     place.open.question?.let { Question(it, place) }
 }
 

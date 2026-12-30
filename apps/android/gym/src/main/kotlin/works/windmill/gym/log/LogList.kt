@@ -62,6 +62,7 @@ internal class LogActs(
     val onBest: (LogRow.Best) -> Unit,
     val onWeight: (DayWeight) -> Unit,
     val onBodyweight: () -> Unit,
+    val onShare: (PastWorkout) -> Unit,
     val onDiscard: (PastWorkout) -> Unit,
     val onDelete: (DayWeight) -> Unit,
     val onOlder: () -> Unit,
@@ -212,6 +213,14 @@ private fun TrainedRow(row: LogRow.Trained, place: RowPlace, dates: LogDates, ac
                 acts.onWorkout(workout)
             },
             symbol = Design.drawable.exercise,
+        )
+        MenuItem(
+            stringResource(R.string.share_workout),
+            onClick = {
+                isHeld = false
+                acts.onShare(workout)
+            },
+            symbol = Design.drawable.share,
         )
         MenuItem(
             stringResource(R.string.discard_workout),

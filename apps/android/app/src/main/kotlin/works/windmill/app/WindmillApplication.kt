@@ -47,6 +47,9 @@ import works.windmill.core.Report
 import works.windmill.core.TalkHeard
 import works.windmill.core.TurnOver
 import works.windmill.core.maxPageBytes
+import works.windmill.gym.sharing.LinkSeat
+import works.windmill.gym.sharing.LinkWork
+import works.windmill.gym.sharing.WorkoutSharing
 import works.windmill.journal.LookingBack
 import works.windmill.roadmap.SharingSeat
 import works.windmill.roadmap.SharingWish
@@ -124,7 +127,19 @@ open class WindmillApplication(
     }
     val account =
         AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope, google)
-    val gym = GymKeeper(StoredGym(phone), storedGymCoach, LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep, ::gymCoachCalls)
+    private val workoutLinks = LinkWork(WorkoutLinksKeeper(network, vault, events::tell), scope)
+    val gym: GymKeeper = GymKeeper(
+        StoredGym(phone),
+        storedGymCoach,
+        LibraryRules,
+        LibraryWorkoutRules(phone),
+        ::libraryWeights,
+        outside,
+        ::workoutSharing,
+        scope,
+        ::wayToKeep,
+        ::gymCoachCalls,
+    )
     private val update = UpdateKeeper(phone, gym, events::tell, scope)
 
     // Apple's page opens in it.
@@ -238,6 +253,21 @@ open class WindmillApplication(
             account.isJoining,
             onSignIn = { signIn.offer(offer) },
             onUpdate = { signIn.update.getUpdate(this::openStore) },
+        )
+    }
+
+    // Whoever signs in to share a workout goes on with it as with a roadmap.
+    private fun workoutSharing(): WorkoutSharing {
+        val person = account.person
+        val offer = if (person == null) SignInOffer.KeepLog else SignInOffer.Again
+
+        return WorkoutSharing(
+            workoutLinks,
+            LinkSeat(
+                person?.takeUnless { it.isPaused }?.account,
+                signIn.coversPage,
+                onSignIn = { signIn.offer(offer) { if (it == OfferTurn.Strayed) workoutLinks.close() } },
+            ),
         )
     }
 

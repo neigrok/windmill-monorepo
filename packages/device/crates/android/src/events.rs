@@ -319,6 +319,8 @@ pub enum ApiOperation {
     ReportAnswer,
     ForkRoadmap,
     RoadmapProgress,
+    ShareWorkout,
+    RevokeWorkoutLink,
 }
 
 #[derive(Debug, PartialEq, uniffi::Enum)]
@@ -608,6 +610,8 @@ impl ApiOperation {
             ApiOperation::ReportAnswer => ("POST", "/v1/feedback", "feedback"),
             ApiOperation::ForkRoadmap => ("POST", "/v1/trees", "roadmap_fork"),
             ApiOperation::RoadmapProgress => ("GET", "/v1/trees", "roadmap_progress"),
+            ApiOperation::ShareWorkout => ("POST", "/gym/v1", "gym_rest"),
+            ApiOperation::RevokeWorkoutLink => ("DELETE", "/gym/v1", "gym_rest"),
         }
     }
 }

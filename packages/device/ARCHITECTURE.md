@@ -506,6 +506,9 @@ A deletion is asked about before it is made and has no Undo here, so none is hel
 act too.
 
 - **StoredRecord** (`records.rs`): a stored record read into the gym's values, and a routine's lines written back.
+- **WorkoutLink** (`workout_link.rs`): what anybody reads one workout by. The gym's service makes it and ends it, so here are
+  the two calls and what the answers to them say. The phone keeps none: a workout has one at a time, and asked for again it
+  is the same one.
 
 An edit is guarded by the fields it changes. Loads mean what they say only while a movement is loaded as the form showed, so
 an edit that sets them is guarded by the loading as well. The acts answer the contract's `routines-actions.json`,

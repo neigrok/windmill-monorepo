@@ -45,6 +45,7 @@
     <string name="coach_plans">%1$s — расскажи о своих целях, и я спланирую тренировки под них.</string>
     <string name="coach_remembers">%1$s — я сохраняю важное, например старую травму.</string>
     <string name="coach_suggests">%1$s — спроси, и я предложу изменения в твоих комплексах.</string>
+    <string name="copy_workout_link">Копировать ссылку</string>
     <plurals name="count_of_characters">
         <item quantity="one">Не больше %1$s символа.</item>
         <item quantity="few">Не больше %1$s символов.</item>
@@ -160,6 +161,7 @@
     <string name="free_workout">Свободная тренировка</string>
     <string name="from_a_connected_tool">От подключённого инструмента</string>
     <string name="from_whom">От: %1$s</string>
+    <string name="get_link">Получить ссылку</string>
     <string name="gym_not_read">Не удалось загрузить тренировки на этом телефоне</string>
     <string name="gym_not_read_on_device">Не удалось загрузить тренировки на этом устройстве</string>
     <string name="gym_not_saved">Не удалось сохранить это изменение. Попробуй ещё раз.</string>
@@ -191,6 +193,10 @@
     <string name="later_weigh_in">Следующее взвешивание</string>
     <string name="later_workout">Следующая тренировка</string>
     <string name="line_not_closed">Не удалось скрыть это сообщение. Попробуй ещё раз.</string>
+    <string name="link_live_offline">Чтобы поделиться, нужна связь. Ссылка всё ещё работает.</string>
+    <string name="link_live_still">журнал не ответил — ссылка всё ещё работает</string>
+    <string name="link_not_made">журнал не ответил — ссылка не создана</string>
+    <string name="link_not_made_offline">Чтобы поделиться, нужна связь. Ссылка не создана.</string>
     <string name="linked_to">Связано с комплексом «%1$s»</string>
     <string name="load">Вес</string>
     <string name="load_not_under_zero">Вес — от 0.</string>
@@ -381,6 +387,7 @@
     <string name="rest_of">отдых %1$s</string>
     <string name="rest_target">Отдых по плану %1$s</string>
     <string name="retry">Повторить</string>
+    <string name="revoke_workout_link">Отозвать ссылку</string>
     <string name="room_for">Максимум: %1$s. Удали одно, прежде чем добавлять новое.</string>
     <string name="routine">Комплекс</string>
     <string name="routine_changed_after">После этого предложения изменилось: %1$s. Ничего не применено.</string>
@@ -446,6 +453,8 @@
         <item quantity="other">%1$s из %2$s подхода</item>
     </plurals>
     <string name="sets_out_of_range">Подходы — от 1 до %1$s.</string>
+    <string name="share_workout">Поделиться этой тренировкой</string>
+    <string name="share_workout_link">Поделиться</string>
     <plurals name="short_workout">
         <item quantity="one">%1$s мин</item>
         <item quantity="few">%1$s мин</item>
@@ -455,6 +464,7 @@
     <string name="show">Показать</string>
     <string name="show_less">Свернуть</string>
     <string name="show_on_lock_screen_question">Показать на экране блокировки?</string>
+    <string name="sign_in_to_share_workout">Войди, чтобы поделиться</string>
     <string name="since_last_set">С последнего подхода</string>
     <string name="spoken_change">%1$s, с %2$s на %3$s</string>
     <string name="start">Начать</string>
@@ -506,6 +516,11 @@
     <string name="workout_changed_since">Тренировка изменилась после этого предложения. Ничего не применено.</string>
     <string name="workout_finished">Окончание</string>
     <string name="workout_has_finished">Тренировка уже завершена. Ничего не применено.</string>
+    <string name="workout_link_dead">Ссылка отключена</string>
+    <string name="workout_link_live">Ссылка работает</string>
+    <string name="workout_link_opens">Любой, у кого есть ссылка, может посмотреть эту тренировку.\nВместе с заметками к подходам.\nСсылки действуют 30 дней. Отключить доступ можно в любой момент.</string>
+    <string name="workout_link_opens_nothing">По ней больше ничего не открыть. Новую можно создать в любой момент.</string>
+    <string name="workout_link_until">Любой, у кого есть эта ссылка, может посмотреть эту тренировку. Ссылка перестанет работать %1$s, а если её отозвать — сразу.</string>
     <string name="workout_more">Ещё</string>
     <string name="workout_no_longer_here">Этой тренировки больше нет</string>
     <string name="workout_no_longer_open">Эта тренировка больше не открыта</string>

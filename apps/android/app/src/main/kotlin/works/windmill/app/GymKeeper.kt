@@ -25,6 +25,7 @@ import works.windmill.gym.routines.ProgramStore
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.Refusal
 import works.windmill.gym.routines.RoutineSave
+import works.windmill.gym.sharing.WorkoutSharing
 import works.windmill.gym.workout.NewSet
 import works.windmill.gym.workout.WorkoutRules
 import works.windmill.gym.workout.WorkoutWork
@@ -39,6 +40,7 @@ class GymKeeper(
     workoutRules: WorkoutRules,
     weightLimits: () -> WeightLimits,
     outside: GymOutside,
+    private val sharing: () -> WorkoutSharing,
     private val scope: CoroutineScope,
     private val onKeep: () -> (() -> Unit)? = { null },
     private val coachCalls: () -> CoachCalls = { CoachCalls() },
@@ -61,7 +63,7 @@ class GymKeeper(
                 now.program,
                 work,
                 workouts,
-                Logs(newest.log, logWork),
+                Logs(newest.log, logWork, sharing()),
                 coach.talks?.let { Coach(it, talkWork, coachWork, coachCalls(), onKeep()) },
                 NotTaken(now.notTaken.workouts, now.notTaken::trouble, notTakenWork),
                 now.refused,

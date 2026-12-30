@@ -28,6 +28,7 @@ import works.windmill.gym.log.LogWork
 import works.windmill.gym.log.Logs
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
+import works.windmill.gym.sharing.sharesNothing
 import works.windmill.gym.workout.WorkoutFake
 import works.windmill.gym.workout.WorkoutWork
 import works.windmill.gym.workout.Workouts
@@ -137,7 +138,7 @@ class NotTakenPicturesTest {
             program.program,
             remember { ProgramWork(program, scope) },
             Workouts(rack.open, remember { WorkoutWork(rack, scope) }, rack.isRead),
-            Logs(log.log, remember { LogWork(log, scope) }),
+            Logs(log.log, remember { LogWork(log, scope) }, remember { sharesNothing(scope) }),
             notTaken = store.notTaken(remember { NotTakenWork(store, scope) }),
         )
 

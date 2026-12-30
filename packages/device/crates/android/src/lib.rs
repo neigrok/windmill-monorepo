@@ -42,5 +42,6 @@ pub mod talk;
 mod testing;
 pub mod turn;
 pub mod workout;
+pub mod workout_link;
 
 uniffi::setup_scaffolding!();

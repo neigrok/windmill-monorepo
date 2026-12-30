@@ -23,6 +23,7 @@ import works.windmill.design.bars.TopBar
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuDivider
 import works.windmill.design.over.MenuItem
+import works.windmill.design.over.handOn
 import works.windmill.design.state.StatePage
 import works.windmill.roadmap.BoardGroup
 import works.windmill.roadmap.Finding
@@ -50,7 +51,6 @@ import works.windmill.roadmap.graph.GraphPage
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.progress
 import works.windmill.roadmap.roadmapTitle
-import works.windmill.roadmap.sharing.handOn
 
 // Somebody else's steps as a map or as a list, under a bar that says whose they are not.
 @Composable

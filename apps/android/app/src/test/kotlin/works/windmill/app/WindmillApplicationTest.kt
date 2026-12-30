@@ -59,6 +59,8 @@ import works.windmill.core.ProbeCoach
 import works.windmill.core.StoreOnPhone
 import works.windmill.gym.GymWay
 import works.windmill.gym.coach.GymPart
+import works.windmill.gym.workout.Lift
+import works.windmill.gym.workout.NewSet
 import works.windmill.gym.workout.Outcome
 import works.windmill.pictures.waitUntilSo
 import works.windmill.shell.KnownPlan
@@ -426,8 +428,8 @@ class WindmillApplicationTest {
         waitUntilSo { shows("Sign in to share a roadmap.") }
     }
 
-    private fun ComposeUiTest.signInByEmail() {
-        tap("Sign in")
+    private fun ComposeUiTest.signInByEmail(door: String = "Sign in") {
+        tap(door)
         tap("Continue with email")
         type("john@example.com")
         tap("Send code")
@@ -500,6 +502,44 @@ class WindmillApplicationTest {
     }
 
     @Test
+    fun `whoever has no account signs in to share a workout and goes on with it, and who comes out elsewhere finds no sheet`() = withStores {
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        waitUntilSo { app.remembered.firstPage != null }
+        var isTrained = false
+        app.scope.launch {
+            app.gym.readOnce()
+            val gym = checkNotNull(app.gym.gym)
+            val rack = checkNotNull(gym.workouts).work.store
+            val workout = (rack.start(routine = null) as Outcome.Made).workout
+
+            rack.add(workout, checkNotNull(gym.program.movement("back-squat")), isNew = false)
+            rack.log(workout, NewSet("back-squat", 1, Lift(100.0, 5)), movesOn = false)
+            isTrained = rack.finish(workout) == Outcome.Made(workout)
+        }
+        waitUntilSo { isTrained }
+
+        tap("Skip")
+        tap("Gym")
+        tap("The log")
+        tap("Free workout")
+        tap("Share this workout")
+        signInByEmail("Sign in to share")
+        phone.newIntent(Way.WriteTonight.intent(app))
+        waitUntilSo { !shows("Sent to john@example.com") }
+        assertEquals(null, app.gym.gym?.logs?.sharing?.shared)
+
+        phone.newIntent(Way.InGym(GymWay.Routines).intent(app))
+        tap("The log")
+        tap("Free workout")
+        tap("Share this workout")
+        signInByEmail("Sign in to share")
+        type("123456")
+        tap("Get a link")
+        waitUntilSo { shows("The link is live") }
+        phone.close()
+    }
+
+    @Test
     fun `whoever leaves takes along the question that Coach has not answered yet`() = runEmptyComposeUiTest {
         val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
         waitUntilSo { app.remembered.firstPage != null }
@@ -523,7 +563,8 @@ class WindmillApplicationTest {
 }
 
 // Its services sign anybody in, begin an answer that they never end, and take only a newer app for the rest.
-open class PlayedApplication(val services: NewerServices = NewerServices()) : WindmillApplication(services, services, NobodyListens, NoSeal) {
+open class PlayedApplication(val services: NewerServices = NewerServices()) :
+    WindmillApplication(services, services, NobodyListens, NoSeal, zoneTables = "/usr/share/zoneinfo") {
     val chat by lazy { ProbeCoach(filesDir.path) }
 
     override fun offersApple() = true
@@ -549,6 +590,10 @@ open class PlayedApplication(val services: NewerServices = NewerServices()) : Wi
 
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
             val opened = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"session of John Doe"}"""
+
+            if (request.path.startsWith("/gym/v1/sessions/")) {
+                return ServiceAnswer(200, """{"token":"link","url":"https://windmill.works/#/gym/shared/link","expiresAt":3000}""".toByteArray())
+            }
 
             return when (request.path) {
                 "/v1/auth/verify-code" -> ServiceAnswer(200, opened.toByteArray())

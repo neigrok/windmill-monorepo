@@ -36,7 +36,6 @@ import works.windmill.system.Network
 import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
-import works.windmill.system.ServiceSocket
 import works.windmill.system.Session
 import works.windmill.system.SessionVault
 
@@ -66,18 +65,6 @@ class SharedRoadmapsKeeperTest {
             progressAsks += 1
             return progress?.let { ServiceAnswer(200, it.toByteArray()) }
         }
-    }
-
-    // Answers each call as it is told to.
-    private class PlayedForks(private vararg val answers: ServiceAnswer?) : Network {
-        val asked = mutableListOf<String>()
-
-        override suspend fun send(request: ServiceRequest): ServiceAnswer? {
-            asked += "${request.method} ${request.path} ${request.credential?.token} ${request.body}"
-            return answers[asked.size - 1]
-        }
-
-        override suspend fun open(path: String, credential: Credential): ServiceSocket? = null
     }
 
     private fun vault() = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
@@ -155,7 +142,7 @@ class SharedRoadmapsKeeperTest {
             val source = "t_0000000000000001"
             val copy = "t_0000000000000002"
             fun made(id: String) = ServiceAnswer(201, """{"data":{"id":"$id"}}""".toByteArray())
-            val network = PlayedForks(null, made(copy), made("t_0000000000000003"), ServiceAnswer(401, ByteArray(0)))
+            val network = PlayedAnswers(null, made(copy), made("t_0000000000000003"), ServiceAnswer(401, ByteArray(0)))
             val told = mutableListOf<AppEvent>()
             val vault = vault()
             vault.keep(Session("John Doe", Credential("John's session")))

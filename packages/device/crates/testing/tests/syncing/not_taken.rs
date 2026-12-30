@@ -522,20 +522,20 @@ fn a_set_at_the_rack_is_told_to_be_on_this_phone_alone_while_something_keeps_it_
         let places = unsent.map(|id| sets.iter().position(|set| set == id).unwrap());
         places.collect::<Vec<usize>>()
     };
-    assert_eq!(marked(&phone), []);
+    assert!(marked(&phone).is_empty());
 
     phone.down = Some(Lane::Gym);
     phone.logs_set();
     assert_eq!(marked(&phone), [1]);
 
     comes_back(&mut phone);
-    assert_eq!(marked(&phone), []);
+    assert!(marked(&phone).is_empty());
 
     // What is merely on its way is not kept here.
     phone.slow = Some(Lane::Gym);
     phone.logs_set();
     assert_eq!(phone.out.len(), 1);
-    assert_eq!(marked(&phone), []);
+    assert!(marked(&phone).is_empty());
 }
 
 #[test]

@@ -28,6 +28,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import works.windmill.design.R
 import works.windmill.design.theme.RESTING
 import works.windmill.design.theme.Space
 
@@ -43,7 +44,8 @@ enum class ButtonSize(internal val height: Dp, internal val padding: PaddingValu
 }
 
 // A Working button keeps its colours, turns its ring and takes no second tap. Its words say what it does: "Saving…".
-enum class ButtonState { Enabled, Disabled, Working }
+// One that is Done shows a check in the place of its words, which are still spoken, and can be tapped again.
+enum class ButtonState { Enabled, Disabled, Working, Done }
 
 @Composable
 fun Button(
@@ -65,7 +67,7 @@ fun Button(
         modifier = modifier
             .heightIn(min = size.height)
             .alpha(if (state == ButtonState.Disabled) RESTING else 1f),
-        enabled = state == ButtonState.Enabled,
+        enabled = state == ButtonState.Enabled || state == ButtonState.Done,
         colors = ButtonColors(
             containerColor = ground,
             contentColor = ink,
@@ -75,6 +77,11 @@ fun Button(
         elevation = null,
         contentPadding = size.padding,
     ) {
+        if (state == ButtonState.Done) {
+            Icon(painterResource(R.drawable.check), words)
+            return@Button
+        }
+
         if (state == ButtonState.Working) {
             Progress(size.ring, colour = ink)
             Spacer(Modifier.width(Space.close))

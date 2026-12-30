@@ -1,6 +1,7 @@
 // Trains on a phone as a person does, in the app itself, and says where it stands otherwise than it should: a routine is
 // made and started; two sets are logged; after the end of the app the workout is still under way with both; one set more
-// and its finish lead to the receipt; and the log tells of it, and of a weigh-in, after the end of the app too.
+// and its finish lead to the receipt; and the log tells of it, and of a weigh-in, after the end of the app too. To share it
+// leads to an account.
 //
 //   node drive/workout.mjs [--abi arm64-v8a] [--built]
 //
@@ -59,6 +60,20 @@ async function finish() {
   say(await walk.isGone('Workout time'), 'where no workout is under way any more');
 }
 
+// Nobody is signed in on this phone.
+async function askToShare() {
+  await walk.tap('Share this workout');
+  say(await walk.shows('Sign in to share'), 'a link to it takes an account');
+  await walk.keepPicture('share');
+
+  await walk.tap('Sign in to share');
+  say(await walk.shows('Keep your log'), 'and leads to one');
+  phone('input keyevent BACK');
+  say(await walk.shows('Sign in to share'), 'from where Back leads to the sheet again');
+  phone('input keyevent BACK');
+  say(await walk.shows('Set 1, logged'), 'and then to the workout');
+}
+
 async function weighIn() {
   console.log('\nThe log');
   await walk.tap('The log');
@@ -66,6 +81,7 @@ async function weighIn() {
   await walk.tap(ROUTINE);
   say((await walk.shows('Set 1, logged')) && (await walk.shows('Set 3, logged')), 'and opens with its sets');
   await walk.keepPicture('in-the-log');
+  await askToShare();
 
   await walk.tap('Back');
   await walk.tap('Weigh in');
