@@ -237,6 +237,7 @@ jobs:
         run: node drive/new-phone.mjs --built --abi x86_64
 
       - name: Drive the probe
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         timeout-minutes: 10
         run: node drive/probe.mjs --built --abi x86_64 --starts 5
 
@@ -249,7 +250,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Keep what the emulator said
-        if: failure()
+        if: ${{ failure() && steps.emulator.outcome != 'skipped' }}
         run: |
           tail -50 emulator.log
           timeout 30 "$ANDROID_HOME/platform-tools/adb" logcat -d > said.log
