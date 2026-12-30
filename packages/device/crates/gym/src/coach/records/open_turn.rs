@@ -41,12 +41,37 @@ impl CarriedPicture {
     }
 }
 
+// The turns of a conversation that the next question is told of, oldest first.
+#[derive(Clone)]
+pub struct EarlierTurns(Vec<CoachMessage>);
+
+impl EarlierTurns {
+    pub fn new(messages: &[CoachMessage]) -> EarlierTurns {
+        let said = messages.iter().map(CoachMessage::message).cloned().collect();
+        let recent = Conversation::new(said).recent();
+        let told = recent.iter().filter_map(|recent| {
+            messages.iter().find(|message| message.message().id() == recent.id())
+        });
+
+        EarlierTurns(told.cloned().collect())
+    }
+
+    pub fn messages(&self) -> &[CoachMessage] {
+        &self.0
+    }
+
+    // The model reads the words of the newest question again, so its pictures go along once more.
+    pub fn pictures(&self) -> &[SentPicture] {
+        let newest = self.0.iter().rfind(|message| !message.is_answer());
+        newest.map(CoachMessage::pictures).unwrap_or_default()
+    }
+}
+
 // What a turn was opened with, read as its records were written.
 #[derive(Clone)]
 pub struct OpenedRecords {
     ids: TurnIds,
-    // The turns before it that the question carries, oldest first.
-    earlier: Vec<CoachMessage>,
+    earlier: EarlierTurns,
     open_workout: Option<WorkoutId>,
     asked: ChatDraft,
     // This question's own and that of the newest one it is told of, in this order, so two at most: a question has one.
@@ -59,7 +84,7 @@ impl OpenedRecords {
     }
 
     pub fn earlier(&self) -> &[CoachMessage] {
-        &self.earlier
+        self.earlier.messages()
     }
 
     pub fn open_workout(&self) -> Option<&WorkoutId> {
@@ -170,17 +195,8 @@ impl CoachAct for OpenTurn {
             Err(refusal) => return Ok(Decision::unchanged(Err(refusal))),
         };
 
-        let said = messages.iter().map(CoachMessage::message).cloned().collect();
-        let conversation = Conversation::new(said);
-        let recent = conversation.recent();
-        let earlier = recent.iter().filter_map(|recent| {
-            messages.iter().find(|message| message.message().id() == recent.id())
-        });
-        let earlier: Vec<CoachMessage> = earlier.cloned().collect();
-
-        // The model reads the words of the newest question again, so its picture goes along once more.
-        let last = earlier.iter().rfind(|message| !message.is_answer());
-        for picture in last.map(CoachMessage::pictures).unwrap_or_default() {
+        let earlier = EarlierTurns::new(&messages);
+        for picture in earlier.pictures() {
             pictures.push(OpenTurn::carried(&mut reading, picture.id())?);
         }
 

@@ -233,7 +233,7 @@ fn a_question_goes_out_with_what_was_said_since_its_conversation_was_drawn() {
 }
 
 fn earlier(opened: &OpenedRecords) -> Vec<&str> {
-    opened.earlier().iter().map(|message| message.text()).collect()
+    opened.earlier().iter().map(|line| line.message().text()).collect()
 }
 
 fn told<T>(what: &str, mut act: impl FnMut() -> T) -> T {
