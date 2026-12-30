@@ -12,7 +12,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
@@ -33,6 +32,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowContextImpl
+import org.robolectric.shadows.ShadowDialog
 import works.windmill.app.account.AppleStand
 import works.windmill.app.account.Person
 import works.windmill.app.account.Whose
@@ -40,6 +40,8 @@ import works.windmill.app.ai.ProductCoach
 import works.windmill.app.behind.BehindService
 import works.windmill.app.behind.WorkBehind
 import works.windmill.app.outside.Way
+import works.windmill.app.syncing.PlainNetwork
+import works.windmill.app.syncing.ServicesOnLoopback
 import works.windmill.coach.AnswerReport
 import works.windmill.coach.CoachRefusal
 import works.windmill.coach.FieldKey
@@ -295,7 +297,7 @@ class WindmillApplicationTest {
             """{"context":"coach-answer","message":"What is wrong:\nIt adds up wrong.\n\nQuestion:\nBig task\n\nAnswer:\n"} by null""",
             "$wordless by null",
             "$wordless by null",
-            "$wordless by first-token",
+            "$wordless by session of John Doe",
         )
         assertEquals(reports, app.services.reports)
         phone.close()
@@ -391,15 +393,30 @@ class WindmillApplicationTest {
         waitForIdle()
     }
 
-    private fun ComposeUiTest.shareFirstRoadmap() {
+    private fun withStores(test: suspend ComposeUiTest.(Network) -> Unit) = runEmptyComposeUiTest {
+        ServicesOnLoopback(emptyList()).use { services ->
+            val stores = PlainNetwork(services.origin, lostAnswers = 0)
+            app.services.stores = stores
+            test(stores)
+        }
+    }
+
+    private fun ComposeUiTest.goToRoadmaps() {
         waitUntilSo { app.remembered.firstPage != null }
         tap("Skip")
         tap("Roadmap")
+    }
+
+    private fun ComposeUiTest.shareFirstRoadmap() {
         tap("New roadmap")
         type("Big plan")
         tap("Create")
         waitUntilSo { shows("0 of 1 done") }
-        onAllNodes(hasText("Big plan") and hasClickAction()).onFirst().performClick()
+
+        // The first step has the roadmap's name too, and stands under the title.
+        val named = onAllNodes(hasText("Big plan") and hasClickAction())
+        val title = named.fetchSemanticsNodes().withIndex().minBy { (_, node) -> node.boundsInRoot.top }
+        named[title.index].performClick()
         tap("Share")
         waitUntilSo { shows("Sign in to share a roadmap.") }
     }
@@ -414,15 +431,15 @@ class WindmillApplicationTest {
 
     @Test
     fun `whoever gives up a sign-in that sharing led to finds the sheet as it was, and who comes out elsewhere finds none`() =
-        runEmptyComposeUiTest {
-            app.services.ofStores = 503
+        withStores {
             val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+            goToRoadmaps()
             shareFirstRoadmap()
 
             tap("Sign in")
             waitUntilSo { shows("Sign in to share this roadmap.") }
             waitUntilSo { !shows("Public link") }
-            phone.get().onBackPressedDispatcher.onBackPressed()
+            runOnIdle { ShadowDialog.getLatestDialog().onBackPressed() }
             waitUntilSo { shows("Public link") }
 
             signInByEmail()
@@ -440,16 +457,17 @@ class WindmillApplicationTest {
         }
 
     @Test
-    fun `whoever signs in again to share a roadmap goes on with it where they were`() = runEmptyComposeUiTest {
-        app.services.ofStores = 503
+    fun `whoever signs in again to share a roadmap goes on with it where they were`() = withStores { stores ->
         val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
-        waitUntilSo { app.remembered.firstPage != null }
+        goToRoadmaps()
         signIn()
-        app.services.ofStores = 401
-        waitUntilSo { app.account.person?.isPaused == true }
 
-        app.services.ofStores = 503
+        app.services.ofStores = 401
+        app.services.stores = null
         shareFirstRoadmap()
+        assertEquals(true, app.account.person?.isPaused)
+
+        app.services.stores = stores
         signInByEmail()
         type("123456")
         waitUntilSo { shows("Only you can view this roadmap.") }
@@ -498,15 +516,16 @@ open class PlayedApplication(val services: NewerServices = NewerServices()) : Wi
         // Its answer to a report, or none.
         @Volatile var ofReport: Int? = 202
 
-        // Its answer to a store that would sync.
+        // Its answer to a store that would sync, or the services that take what it sends.
         @Volatile var ofStores = 426
+        @Volatile var stores: Network? = null
         val reports = CopyOnWriteArrayList<String>()
 
         @Volatile var applesAsked = 0
             private set
 
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
-            val opened = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"first-token"}"""
+            val opened = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"session of John Doe"}"""
 
             return when (request.path) {
                 "/v1/auth/verify-code" -> ServiceAnswer(200, opened.toByteArray())
@@ -524,7 +543,7 @@ open class PlayedApplication(val services: NewerServices = NewerServices()) : Wi
                     ofReport?.let { ServiceAnswer(it, """{"ok":true}""".toByteArray()) }
                 }
                 "/v1/auth/magic-link" -> ServiceAnswer(200, ByteArray(0))
-                else -> ServiceAnswer(ofStores, """{"error":"upgrade-required"}""".toByteArray())
+                else -> stores?.takeIf { "/v1/sync/" in request.path }?.send(request) ?: ServiceAnswer(ofStores, """{"error":"upgrade-required"}""".toByteArray())
             }
         }
 

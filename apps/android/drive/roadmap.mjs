@@ -199,7 +199,7 @@ async function lookBack() {
   await keepPicture('activity');
 
   await tap(STEP);
-  say(await shows('Reset'), 'and leads to its page');
+  say(await shows('New subtask'), 'and leads to its page');
   phone('input keyevent BACK');
   say(await holds('1 of 2 done'), 'from where Back leads to the Board');
 }

@@ -59,38 +59,36 @@ internal fun ShareSheet(opened: OpenRoadmap?, room: Roadmap, onCopy: (String) ->
     val title = roadmapTitle(roadmap.title)
 
     BottomSheet(isOpen = shared != null && !seat.isCovered, onClose = work::endSharing) {
-        Column(
-            Modifier
-                .animateContentSize()
-                .verticalScroll(rememberScrollState())
-                .padding(start = Space.close, end = Space.close, bottom = Space.line),
-        ) {
+        Column(Modifier.animateContentSize().verticalScroll(rememberScrollState()).padding(bottom = Space.line)) {
             SheetHead(stringResource(R.string.share))
-            PublicLink(sharing, mayTurn = seat.isSignedIn && !seat.isOffline) { isPublic ->
-                work.change(roadmap.id, RoadmapChange.Share(isPublic))
-            }
-            Text(
-                stringResource(sharing.sentence(seat)),
-                Modifier
-                    .padding(start = Space.side, end = Space.side, bottom = Space.close)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
 
-            sharing.link?.let { link ->
-                LinkRow(R.string.share_link, Design.drawable.share) { context.handOn(link, title) }
-                LinkRow(R.string.copy_link, Design.drawable.link) {
-                    work.endSharing()
-                    onCopy(link)
+            Column(Modifier.padding(horizontal = Space.close)) {
+                PublicLink(sharing, mayTurn = seat.isSignedIn && !seat.isOffline) { isPublic ->
+                    work.change(roadmap.id, RoadmapChange.Share(isPublic))
                 }
-            }
-            if (!seat.isSignedIn) {
-                Button(
-                    stringResource(R.string.share_sign_in),
-                    { seat.onSignIn(SharingWish.Share) },
-                    Modifier.fillMaxWidth().padding(Space.close),
+                Text(
+                    stringResource(sharing.sentence(seat)),
+                    Modifier
+                        .padding(start = Space.side, end = Space.side, bottom = Space.close)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
                 )
+
+                sharing.link?.let { link ->
+                    LinkRow(R.string.share_link, Design.drawable.share) { context.handOn(link, title) }
+                    LinkRow(R.string.copy_link, Design.drawable.link) {
+                        work.endSharing()
+                        onCopy(link)
+                    }
+                }
+                if (!seat.isSignedIn) {
+                    Button(
+                        stringResource(R.string.share_sign_in),
+                        { seat.onSignIn(SharingWish.Share) },
+                        Modifier.fillMaxWidth().padding(Space.close),
+                    )
+                }
             }
         }
     }
