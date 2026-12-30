@@ -8,13 +8,16 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
 import works.windmill.app.MainActivity
@@ -25,6 +28,7 @@ import works.windmill.app.syncing.PlainNetwork
 import works.windmill.app.syncing.ServicesOnLoopback
 import works.windmill.core.AccountProgress
 import works.windmill.core.LeaveAnswer
+import works.windmill.core.TalkFeel
 import works.windmill.pictures.press
 import works.windmill.pictures.waitFor
 import works.windmill.pictures.waitUntilSo
@@ -57,6 +61,22 @@ class TalkInAppTest {
         waitUntilSo { service.doors.size == takes }
         service.doors.last().starts()
         waitUntilSo { app.heard.isOpen.value }
+    }
+
+    // Whoever presses Talk on a new phone is asked to sign in first.
+    private fun ComposeUiTest.pressSignedOut(): ActivityController<MainActivity> {
+        waitUntilSo { app.remembered.firstPage != null }
+        app.remembered.entered(Room.Journal)
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        waitFor(hasText("Leave off"))
+        press(hasText("Leave off"))
+
+        val key = hasContentDescription("Talk. Writes what you say on today’s page.") and isEnabled()
+        waitFor(key)
+        onNode(key).performClick()
+        waitFor(hasText("Talk is part of Windmill One."))
+        assertEquals(0, service.doors.size)
+        return phone
     }
 
     @Test
@@ -97,17 +117,7 @@ class TalkInAppTest {
 
     @Test
     fun `a press with nobody signed in asks them in, and goes on by itself once they are`() = runEmptyComposeUiTest {
-        waitUntilSo { app.remembered.firstPage != null }
-        app.remembered.entered(Room.Journal)
-        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
-        waitFor(hasText("Leave off"))
-        press(hasText("Leave off"))
-
-        val key = hasContentDescription("Talk. Writes what you say on today’s page.") and isEnabled()
-        waitFor(key)
-        onNode(key).performClick()
-        waitFor(hasText("Talk is part of Windmill One."))
-        assertEquals(0, service.doors.size)
+        val phone = pressSignedOut()
 
         app.signIn.typeCode("john@example.com", "123456")
         waitUntilSo { service.doors.size == 1 }
@@ -119,6 +129,37 @@ class TalkInAppTest {
         waitUntilSo { !app.heard.isOpen.value && service.doors.last().given.last() == "end" }
         service.doors.last().completes("Big task")
         waitUntilSo { app.journal.open?.writing?.given?.words == "Big task" }
+        phone.close()
+    }
+
+    @Test
+    fun `a press that still waits is lost as its person leaves the app, and nothing listens by itself once they are back`() = runEmptyComposeUiTest {
+        val phone = pressSignedOut()
+        val felt = CopyOnWriteArrayList<TalkFeel>()
+        app.scope.launch { talk.feels.collect(felt::add) }
+
+        service.slows(true)
+        app.signIn.typeCode("john@example.com", "123456")
+        waitUntilSo { app.account.progress == AccountProgress.Rests && !app.signIn.isOffering && app.aiAnswers.isReading }
+
+        phone.pause().stop()
+        service.slows(false)
+        waitUntilSo { app.aiAnswers.answers?.isTalkOn == true }
+        phone.restart().start().resume()
+        waitUntilSo { app.account.progress == AccountProgress.Rests && !app.aiAnswers.isReading }
+        assertEquals(Triple(false, 0, false), Triple(talk.goesOn, service.doors.size, app.heard.isOpen.value))
+        waitForIdle()
+
+        // This one waits for what was typed to be kept.
+        app.journal.open?.writing?.typed("Small task", composing = false)
+        talk.press()
+        talk.leaveFront()
+        talk.end()
+
+        // A hand feels whatever comes of a press, so neither of the two came to anything.
+        listen(takes = 1)
+        waitUntilSo { felt.size >= 2 }
+        assertEquals(listOf(TalkFeel.PRESSED, TalkFeel.MICROPHONE_OPENED), felt)
         phone.close()
     }
 }

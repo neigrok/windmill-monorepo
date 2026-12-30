@@ -826,7 +826,7 @@ impl TalkDesk {
                 refusal: told,
                 stop: self.stop,
                 has_started: take.has_started(),
-                has_added: self.takes.offers_undo(),
+                has_added: take.has_started() && self.takes.offers_undo(),
             };
             self.shown.answer = ended.answer();
             self.feel = ended.feel().or(self.feel);
@@ -1404,6 +1404,24 @@ mod tests {
         assert_eq!(ended, ["LetGo(4)", "LetGo(5)", "Read(6)", "Read(7)"]);
         let told = format!("{:?}", play.events());
         assert!(told.contains(r#"("bridge_1", Label("backlog"))"#), "{told}");
+    }
+
+    // Its microphone opens before the check has answered, and the words of the take before still stand on the page.
+    #[test]
+    fn a_take_that_is_ended_before_it_began_does_not_answer_for_the_one_before() {
+        let mut play = Play::listening("");
+        play.say(r#"{"type":"turn","turn":1,"text":"Hello"}"#);
+        play.hear(TalkHeard::Ended);
+        play.say(&Play::wire("liveTerminals", "completed"));
+        assert_eq!(play.shown.answer, Some(TalkAnswer::Added));
+
+        let opened = play.press();
+        assert_eq!(opened, ["OpenMicrophone", "ReadPlan(4)", "Read(5)"]);
+        assert_eq!(play.shown.answer, None);
+
+        play.hear(TalkHeard::Ended);
+        assert_eq!(play.shown.answer, None);
+        assert_eq!(play.phone.text(), "Hello");
     }
 
     #[test]

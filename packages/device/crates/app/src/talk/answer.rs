@@ -130,7 +130,7 @@ pub struct EndedTake {
     pub refusal: Option<TalkRefusal>,
     pub stop: Option<MicrophoneStop>,
     pub has_started: bool,
-    // Words of a take stand on the page. Those over a take that never started are another's.
+    // Its words stand on the page. Those that a take before it left there are not its own.
     pub has_added: bool,
 }
 
@@ -159,7 +159,7 @@ impl EndedTake {
 
         Some(TalkAnswer::Says {
             sentence,
-            is_lit: self.has_added && self.has_started,
+            is_lit: self.has_added,
         })
     }
 
@@ -297,12 +297,10 @@ mod tests {
         };
         assert_eq!(with_words.answer(), Some(TalkAnswer::Added));
 
-        // The words of the take before are not lit for one that never began.
-        let is_lit = [true, false].map(|has_started| {
+        let is_lit = [true, false].map(|has_added| {
             let answer = EndedTake {
-                cause: EndCause::Capture,
-                has_started,
-                ..with_words
+                has_added,
+                ..ended(EndCause::Capture)
             };
             answer.answer()
         });

@@ -167,7 +167,7 @@ open class WindmillApplication(
                     watch.start()
                 },
                 onBehind = {
-                    talk?.hear(TalkHeard.LeftFront)
+                    journalTalk?.leaveFront()
                     watch.stop()
                     life.goBehind()
                 },

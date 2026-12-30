@@ -41,7 +41,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
@@ -54,7 +55,8 @@ import works.windmill.journal.R
 import works.windmill.design.R as Design
 
 // How a take stands, beside the thumb: while the microphone is open the level and the time, and otherwise a ring alone.
-// TalkBack is told the state, which is written nowhere.
+// TalkBack is told the state, which is written nowhere. It says a new description or state aloud, and would say each second
+// into the open microphone, so while Talk listens both are a text, which is read only to whoever touches it.
 @Composable
 internal fun TalkLine(stage: TalkStage, listening: TalkListening?, now: () -> ULong, modifier: Modifier = Modifier) {
     val colours = MaterialTheme.colorScheme
@@ -71,8 +73,7 @@ internal fun TalkLine(stage: TalkStage, listening: TalkListening?, now: () -> UL
 
     Surface(
         modifier.clearAndSetSemantics {
-            contentDescription = state
-            if (time != null) stateDescription = left ?: time.spoken(language)
+            if (time == null) contentDescription = state else text = AnnotatedString("$state, ${left ?: time.spoken(language)}")
         },
         shape = CircleShape,
         color = colours.secondaryContainer,

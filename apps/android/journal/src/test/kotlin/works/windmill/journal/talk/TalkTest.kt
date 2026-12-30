@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher.Companion.keyNotDefined
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import java.time.LocalDate
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -165,6 +168,23 @@ class TalkTest {
         waitForIdle()
         assertEquals("Big task and more tasks", edit().text.toString())
         onNodeWithContentDescription("Added to today").assertExists()
+    }
+
+    @Test
+    fun `how long Talk listens is read to whoever touches the line, and not said by itself each second`() = onPage {
+        talk.time = 65_000UL
+        talk.listens("Big task")
+        waitForIdle()
+        val isNotSaid = keyNotDefined(SemanticsProperties.ContentDescription) and keyNotDefined(SemanticsProperties.StateDescription)
+        onNodeWithText("Listening, 1 minute, 5 seconds").assert(isNotSaid)
+
+        talk.time = 541_000UL
+        mainClock.advanceTimeBy(300)
+        onNodeWithText("Listening, 59 seconds left").assert(isNotSaid)
+
+        talk.shown = PlayedTalk.shown(TalkPhase.ENDING)
+        waitForIdle()
+        onNodeWithContentDescription("Finishing…").assertExists()
     }
 
     @Test

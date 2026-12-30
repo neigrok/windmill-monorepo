@@ -1482,6 +1482,10 @@ words are in the store and the page is today's. Where they cannot be kept the pa
 button stays under it: Stop comes in its place only as it lifts, and a question waits for that too. In large text a press is a
 tap for everybody.
 
+**TalkBack does not speak into the microphone.** It says a new description or state of the element it stands on aloud, a state
+even while the app records, and the time of a take is new each second. So while Talk listens, the line has its state and its
+time as a text, which is read only to whoever touches it.
+
 **A press that had to ask goes on, but for one.** After a sign-in it goes on by itself, once the account rests and its answers
 about AI are read. The page makes that press as a finger would, and only once nothing stands over it, so the microphone is
 never open with Stop out of sight. After *Turn on* the next press takes, since nobody is to be recorded by the answer to a
@@ -1489,8 +1493,9 @@ question.
 
 What is otherwise than on the iPhone, and stands:
 
-- **A press that is owed after a sign-in is lost** where Android ends the app on the way, or where Apple asks whose account it
-  is. The next one takes.
+- **A press that is owed after a sign-in is lost** where its person leaves the app before it goes on, where Android ends the
+  app on the way, or where Apple asks whose account it is. The next one takes. So nothing listens by itself once somebody
+  comes back.
 - **On Android 11 earbuds do not record,** though journal-talk.md has them record where they are worn (R-9): the phone's own
   microphone does. Android 11 opens theirs only to an app with a second permission, `MODIFY_AUDIO_SETTINGS`, which one old
   version is not worth.
