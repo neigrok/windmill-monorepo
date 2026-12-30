@@ -85,7 +85,7 @@ fn a_phone_whose_disk_fails_as_its_socket_closes() {
     };
     let bytes = b"Dear diary".to_vec();
     phone.hear(Heard::LiveMessage { socket, bytes });
-    assert_eq!(phone.line().open_sockets(), []);
+    assert!(!phone.line().open_sockets().contains(&socket));
     assert_eq!(phone.take_failures(), []);
 }
 

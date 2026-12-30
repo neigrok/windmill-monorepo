@@ -232,8 +232,9 @@ fn a_service_that_will_not_speak_to_a_phone_is_tried_once() {
         let mut phone = listening(&folder, &service, "John Doe");
         phone.line().take_said();
 
+        // The pull is answered before the first try is, which a second may follow at once.
         phone.line().lay_down(&[Fate::Refused(code)]);
-        phone.line().lay_down_for_pulls(&[Fate::Refused(code)]);
+        phone.line().lay_down_for_pulls(&[Fate::RefusedLate(code, 50)]);
         phone.line().lay_down_for_sockets(SocketFate::Refused);
         phone.line().break_sockets();
         phone.run(3_600_000);
@@ -418,7 +419,8 @@ fn a_message_that_nobody_can_read_ends_its_socket_and_is_told_of() {
     };
     let bytes = b"Dear diary".to_vec();
     phone.hear(Heard::LiveMessage { socket, bytes });
-    assert_eq!(phone.line().open_sockets(), []);
+    // The next one may be open already: its wait is drawn at random and may be none at all.
+    assert!(!phone.line().open_sockets().contains(&socket));
     assert_eq!(phone.take_failures(), [StoreError::LiveMessage]);
     assert_eq!(
         StoreError::LiveMessage.told(),
@@ -468,7 +470,7 @@ fn more_than_a_store_may_hold_ends_the_socket_and_is_pulled() {
             phone.store().hear(Heard::LiveMessage { socket, bytes });
         }
         phone.step();
-        assert_eq!(phone.line().open_sockets(), []);
+        assert!(!phone.line().open_sockets().contains(&socket));
         assert_eq!(phone.pulls().len(), pulls + 1);
         assert_eq!(phone.take_failures(), []);
     }
