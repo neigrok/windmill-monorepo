@@ -23,6 +23,7 @@ pub mod probe;
 #[cfg(feature = "probe")]
 pub mod probe_coach;
 pub mod roadmap;
+mod roadmap_activity;
 pub mod roadmap_coach;
 pub mod roadmap_details;
 mod roadmap_folders;

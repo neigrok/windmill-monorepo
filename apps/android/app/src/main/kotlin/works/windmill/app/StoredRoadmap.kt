@@ -1,6 +1,9 @@
 package works.windmill.app
 
 import java.time.Instant
+import java.util.TimeZone
+import works.windmill.core.ActivityDay as StoredDay
+import works.windmill.core.ActivityDayName
 import works.windmill.core.AsideDeed as StoredDeed
 import works.windmill.core.AsideGroup as StoredAside
 import works.windmill.core.AsideReason as StoredReason
@@ -46,12 +49,14 @@ import works.windmill.core.RoadmapRefusal
 import works.windmill.core.StepKind
 import works.windmill.core.StepLosses
 import works.windmill.core.StepMark
+import works.windmill.core.StepMoment as StoredMoment
 import works.windmill.core.TypedKind
 import works.windmill.core.TypedStep
 import works.windmill.core.readPlan as readText
 import works.windmill.core.roadmapLimits
 import works.windmill.core.typedAddress as readAddress
 import works.windmill.journal.wellFormed
+import works.windmill.roadmap.kept.ActivityDay
 import works.windmill.roadmap.kept.AsideChange
 import works.windmill.roadmap.kept.AsideDeed
 import works.windmill.roadmap.kept.AsideGroup
@@ -64,6 +69,7 @@ import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.Chosen
 import works.windmill.roadmap.kept.Counts
+import works.windmill.roadmap.kept.DayName
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Ended
 import works.windmill.roadmap.kept.Excerpt
@@ -96,6 +102,7 @@ import works.windmill.roadmap.kept.RoadmapFile
 import works.windmill.roadmap.kept.Rows
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepChoices
+import works.windmill.roadmap.kept.StepMoment
 import works.windmill.roadmap.kept.StepPage
 import works.windmill.roadmap.kept.StepRow
 import works.windmill.roadmap.kept.StepState
@@ -419,6 +426,13 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
             return read.page?.let { shownPage(it, kindByHue) }
         }
 
+        override suspend fun activity(step: String?): List<ActivityDay>? {
+            val read = lane.ask { it.roadmapActivity(held, step, TimeZone.getDefault().id) }
+            phone.tell(read.turn)
+
+            return read.days?.map(::shownDay)
+        }
+
         override suspend fun about() = lane.ask { held.details()?.let(::shownAbout) }
 
         override suspend fun exported(shownName: String) =
@@ -579,6 +593,18 @@ internal fun shownAwaits(awaits: StoredAwaits): Awaits = when (awaits) {
 }
 
 internal fun shownCounts(held: RoadmapCounts) = Counts(held.done.toInt(), held.total.toInt())
+
+private fun shownDay(held: StoredDay) = ActivityDay(
+    name = when (held.name) {
+        ActivityDayName.TODAY -> DayName.Today
+        ActivityDayName.YESTERDAY -> DayName.Yesterday
+        ActivityDayName.EARLIER -> DayName.Earlier
+    },
+    rows = held.rows.map { it.map(::shownMoment) },
+)
+
+private fun shownMoment(held: StoredMoment) =
+    StepMoment(held.step, held.name.ifBlank { null }, shownHue(held.hue), held.isCompletion, Instant.ofEpochMilli(held.atMs.toLong()))
 
 private fun shownAbout(held: StoredDetails) = RoadmapAbout(
     isOwned = held.isOwnedByStep,

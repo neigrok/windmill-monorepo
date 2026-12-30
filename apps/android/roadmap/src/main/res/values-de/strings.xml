@@ -352,6 +352,7 @@
     </plurals>
     <string name="words_not_saved">Speichern hat nicht geklappt. Dein Text ist noch da.</string>
     <string name="add_guide">Leitfaden hinzufügen</string>
+    <string name="activity">Aktivität</string>
     <string name="add_kind">Kategorie hinzufügen</string>
     <plurals name="characters_left">
         <item quantity="one">noch %1$s</item>
@@ -380,10 +381,12 @@
     <string name="in_use_by">Belegt von %1$s</string>
     <string name="kinds">Kategorien</string>
     <string name="newest_first">Neueste zuerst</string>
+    <string name="no_activity_yet">Noch keine Aktivität</string>
     <string name="no_guide_yet">Noch kein Leitfaden</string>
     <string name="oldest_first">Älteste zuerst</string>
     <string name="order">Reihenfolge</string>
     <string name="roadmap_order">Roadmap-Reihenfolge</string>
+    <string name="steps_show_here">Schritte, die du hinzufügst und abschließt, erscheinen hier.</string>
     <string name="stop_editing">Fertig</string>
     <string name="up_to_six_kinds">Eine Roadmap hat höchstens sechs Kategorien.</string>
     <string name="what_belongs_here">Was gehört hierher?</string>

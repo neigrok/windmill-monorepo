@@ -142,6 +142,13 @@ class PicturesTest {
         ),
     )
 
+    // The same house, with what happened in it since it was planned.
+    private val lived = house.copy(
+        steps = house.steps.mapIndexed { at, step ->
+            step.copy(addedAt = Instant.parse(if (at < 6) "2030-01-31T07:40:00Z" else "2030-01-0${at / 4}T07:40:00Z"))
+        },
+    )
+
     private fun link(address: String, title: String) = StepLink(address, title, "example.com", opens = address)
 
     private val garden = FakeRoadmap("garden", "Plan the garden", List(12) { FakeStep("bed $it", "Bed $it") })
@@ -269,6 +276,7 @@ class PicturesTest {
         "Guides" to "Leitfäden",
         "Delete folder" to "Ordner löschen",
         "Kinds" to "Kategorien",
+        "Activity" to "Aktivität",
         "Discard all" to "Alle verwerfen",
         "Opens" to "Schaltet frei",
     )
@@ -278,6 +286,7 @@ class PicturesTest {
         "All roadmaps…" to "সব রোডম্যাপ…",
         "Add next step" to "পরের ধাপ যোগ করুন",
         "Opens" to "খোলে",
+        "Activity" to "কার্যকলাপ",
         "Guide" to "গাইড",
         "Delete folder" to "ফোল্ডার মুছুন",
     )
@@ -482,6 +491,9 @@ class PicturesTest {
             picture("details", "in-a-folder-german-text-200", germanAndLarge, filed) { openAboutGarden() } +
             overlaid("details", "folder", day, filed) { openAboutGarden(); tap("Folder") } +
             overlaid("details", "folder-german-text-200", germanAndLarge, filed) { openAboutGarden(); tap("Folder") } +
+            everywhere("activity", listOf(lived)) { openAbout(); tap("Activity") } +
+            picture("activity", "unfolded", day, listOf(lived)) { openAbout(); tap("Activity"); tap("6 steps") } +
+            picture("activity", "nothing-yet", day, listOf(house.copy(steps = listOf(FakeStep("plot", "Find a plot"))))) { openAbout(); tap("Activity") } +
             everywhere("kinds", listOf(furnished)) { openKinds() } +
             picture("kinds", "edited", day, listOf(furnished)) { openKinds(); tap("Edit") } +
             picture("kinds", "worn", day, listOf(furnished)) {
@@ -967,6 +979,9 @@ class PicturesTest {
     fun `a roadmap's details`() = pictures.assertUnchanged("details")
 
     @Test
+    fun `the activity of a roadmap`() = pictures.assertUnchanged("activity")
+
+    @Test
     fun `the kinds of a roadmap`() = pictures.assertUnchanged("kinds")
 
     @Test
@@ -986,5 +1001,5 @@ class PicturesTest {
 
     @Test
     fun `every picture is taken and none is left over`() =
-        Pictures(all + CoachPicturesTest().all).assertComplete(heaviest = 9_200_000)
+        Pictures(all + CoachPicturesTest().all).assertComplete(heaviest = 9_500_000)
 }

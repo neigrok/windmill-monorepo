@@ -30,6 +30,8 @@ import works.windmill.design.over.rememberCopy
 import works.windmill.design.pages.PageStack
 import works.windmill.design.pages.whileOpen
 import works.windmill.design.state.StatePage
+import works.windmill.roadmap.activity.RoadmapActivity
+import works.windmill.roadmap.activity.StepHistory
 import works.windmill.roadmap.aside.SetAsidePage
 import works.windmill.roadmap.board.BoardFrame
 import works.windmill.roadmap.board.BoardPage
@@ -79,7 +81,6 @@ import works.windmill.roadmap.steps.PasteStepsSheet
 import works.windmill.roadmap.steps.PastedText
 import works.windmill.roadmap.steps.StandingStep
 import works.windmill.roadmap.steps.StepDetails
-import works.windmill.roadmap.steps.StepHistory
 import works.windmill.roadmap.steps.StepListPage
 import works.windmill.roadmap.steps.StepScreen
 
@@ -115,6 +116,8 @@ private sealed interface RoomPlace {
     data object Kinds : RoomPlace
 
     data object Kind : RoomPlace
+
+    data object Activity : RoomPlace
 
     data object AllRoadmaps : RoomPlace
 
@@ -221,6 +224,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             if (open.about?.page == AboutPage.Guide || open.lostGuide != null) add(RoomPlace.Guide)
             if (open.about?.page == AboutPage.Kinds) add(RoomPlace.Kinds)
             if (open.about?.kind != null) add(RoomPlace.Kind)
+            if (open.about?.page == AboutPage.Activity) add(RoomPlace.Activity)
             if (open.list != null) add(RoomPlace.AllRoadmaps)
             if (open.list?.folder != null) add(RoomPlace.Folder)
             if (open.list?.guide != null) add(RoomPlace.GuideOfFolder)
@@ -315,6 +319,14 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
 
             RoomPlace.Kind -> AboutOpen(shown, about) { opened, now ->
                 whileOpen(open.about?.kind?.let(now::kind))?.let { KindPage(it, opened, now, work, pages, snackbar) }
+            }
+
+            RoomPlace.Activity -> whileOpen(shown)?.let {
+                val openStep = { step: String ->
+                    pages.closeAbout()
+                    pages.visit(step)
+                }
+                RoadmapActivity(it, roadmap.clock, openStep, pages::closeAboutPage)
             }
 
             RoomPlace.AllRoadmaps -> {

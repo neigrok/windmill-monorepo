@@ -1,8 +1,8 @@
 // Grows a roadmap on a phone as a person does, in the app itself, and says where it stands otherwise than it should: a
 // room that nobody has used yet leads to a first roadmap; a step is added to it and looked at on the Graph, which opens its
 // page; a note is written there, which the end of the app does not take, and is saved; the step is ticked off; after
-// another end of the app the roadmap opens again with all of it; and a step of a second roadmap opens it, and Back leads out
-// again after Android has ended the app inside.
+// another end of the app the roadmap opens again with all of it, and its activity tells of the step; and a step of a second
+// roadmap opens it, and Back leads out again after Android has ended the app inside.
 //
 //   node drive/roadmap.mjs [--abi arm64-v8a] [--built]
 //
@@ -154,14 +154,32 @@ async function openAgain() {
   await keepPicture('done');
 }
 
+// Its first step has the roadmap's name, and stands under the title.
+function tapTitle() {
+  const title = screen().filter((part) => part.said === ROADMAP).sort((one, other) => one.y - other.y)[0];
+  phone(`input tap ${title.x} ${title.y}`);
+}
+
+async function lookBack() {
+  console.log('\nWhat happened');
+  phone('input keyevent BACK');
+  await holds('1 of 2 done');
+  tapTitle();
+  await tap('Roadmap details');
+  await tap('Activity');
+  say((await shows('Completed')) && (await shows(STEP)), 'the activity tells that the step was done');
+  await keepPicture('activity');
+
+  await tap(STEP);
+  say(await shows('New subtask'), 'and leads to its page');
+  phone('input keyevent BACK');
+  say(await holds('1 of 2 done'), 'from where Back leads to the Board');
+}
+
 // The roadmap that is opened knows nothing of it. The step that opens it is done once it is, and says how far it has come.
 async function goInside() {
   console.log('\nA roadmap inside another');
-  phone('input keyevent BACK');
-  await holds('1 of 2 done');
-  // Its first step has the roadmap's name, and stands under the title.
-  const title = screen().filter((part) => part.said === ROADMAP).sort((one, other) => one.y - other.y)[0];
-  phone(`input tap ${title.x} ${title.y}`);
+  tapTitle();
   await tap('All roadmaps…');
   await tap('New roadmap');
   await shows('Name your roadmap');
@@ -217,6 +235,7 @@ try {
   await writeNote();
   await completeStep();
   await openAgain();
+  await lookBack();
   await goInside();
 } catch (error) {
   say(false, error.message);

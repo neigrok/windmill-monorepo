@@ -401,6 +401,7 @@
     </plurals>
     <string name="words_not_saved">Impossible d’enregistrer. Ton texte est toujours là.</string>
     <string name="add_guide">Ajouter un guide</string>
+    <string name="activity">Activité</string>
     <string name="add_kind">Ajouter un type</string>
     <plurals name="characters_left">
         <item quantity="one">encore %1$s</item>
@@ -432,10 +433,12 @@
     <string name="in_use_by">Utilisée par %1$s</string>
     <string name="kinds">Types</string>
     <string name="newest_first">Plus récentes d’abord</string>
+    <string name="no_activity_yet">Aucune activité pour l’instant</string>
     <string name="no_guide_yet">Aucun guide pour l’instant</string>
     <string name="oldest_first">Plus anciennes d’abord</string>
     <string name="order">Ordre</string>
     <string name="roadmap_order">Ordre du parcours</string>
+    <string name="steps_show_here">Les étapes que tu ajoutes et termines apparaissent ici.</string>
     <string name="stop_editing">OK</string>
     <string name="up_to_six_kinds">Un parcours compte au plus six types.</string>
     <string name="what_belongs_here">Qu’est-ce qui va ici ?</string>
