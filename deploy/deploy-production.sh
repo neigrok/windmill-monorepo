@@ -364,8 +364,9 @@ await_health() {
     sleep 1
   done
 }
-# The ledger services wait for provisioning and start after backend verification, below.
-if ! docker compose up -d --pull never "${backend[@]}"; then
+# The ledger services wait for provisioning and start after backend verification, below. A container whose service has left
+# the compose file goes.
+if ! docker compose up -d --remove-orphans --pull never "${backend[@]}"; then
   printf 'FAIL backend containers did not start on the promoted files; .env.bak holds the previous .env\n' >&2
   exit 1
 fi

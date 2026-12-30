@@ -18,7 +18,8 @@ READER_DARK = ("NOTE windmill_analytics_reader role: ANALYTICS_READER_DB_PASSWOR
 PRODUCT_IMAGES = {"roadmap": "sha256:" + "4" * 64, "gym": "sha256:" + "6" * 64, "journal": "sha256:" + "3" * 64}
 PRODUCT_PROVISIONED = {product: f"PASS windmill_{product} database: provisioned, refused to the backend role (rules unchanged)\n"
                        for product in PRODUCT_IMAGES}
-BACKEND_UP = ["compose", "up", "-d", "--pull", "never", "db", "subscriptions-db", "server", "embedder", "caddy"]
+BACKEND = ["db", "subscriptions-db", "server", "embedder", "caddy"]
+BACKEND_UP = ["compose", "up", "-d", "--remove-orphans", "--pull", "never", *BACKEND]
 SUBSCRIPTIONS_UP = ["compose", "up", "-d", "--no-deps", "--pull", "never", "subscriptions"]
 # The provisioning line and image each service that starts beside the backend has here, analytics and the products alike.
 BESIDE = {"analytics": (READER_DARK, "sha256:" + "9" * 64),

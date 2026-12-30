@@ -383,7 +383,7 @@ once an hour for each Issue, by email to the Issue's owners or, when it has none
 | Windmill One · refused rate | level `warning`, `operation:store.notification`, `code:refused_rate` | email, owners else all members |
 | Windmill One · inbox backlog | level `warning`, `operation:sweep.inbox`, `code:backlog` | email, owners else all members |
 | Windmill One · missed sweep | the Issues of the cron monitor `subscriptions-hourly-sweep` (a missed, failed or timed-out check-in), level `error` or `fatal` | email, owners else all members |
-| Windmill One · follower lag | `operation` one of `accounts.ledger`, `accounts.owed subscriptions unbind`, `accounts.owed ai grant`; and, while a rollback may run the C++ server, `subscription.follow.stalled`, `subscription.follow.restored`, `subscription.follow.unknown_word`, `subscription.follow`, `subscription.unbind`, `subscription.grant.deliver` | email, owners else all members |
+| Windmill One · follower lag | `operation` one of `accounts.ledger`, `accounts.owed subscriptions unbind`, `accounts.owed ai grant` | email, owners else all members |
 | Windmill One · drift | level `warning`, `operation:sweep.drift`, `code:drift`, either `store_environment` | email, owners else all members |
 
 Sentry's default rule, *Send a notification for high priority issues*, also emails the project's

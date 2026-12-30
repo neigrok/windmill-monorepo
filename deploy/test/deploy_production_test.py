@@ -15,7 +15,7 @@ import textwrap
 import unittest
 
 import modeled_host
-from modeled_host import (BACKEND_UP, BESIDE, GATEWAY, GATEWAY_IMAGE, HEALTH, PRODUCT_IMAGES, PRODUCT_PROVISIONED, PROVISIONED,
+from modeled_host import (BACKEND, BACKEND_UP, BESIDE, GATEWAY, GATEWAY_IMAGE, HEALTH, PRODUCT_IMAGES, PRODUCT_PROVISIONED, PROVISIONED,
                           READER_DARK, SETTINGS_CHECK, SUBSCRIPTIONS_UP, prefix)
 
 
@@ -738,7 +738,7 @@ class DeployProductsTest(ModeledDeployTest):
                 self.assertEqual(result.replaced, [f"NOTE {name}: pulls this commit's image, since this commit changes what it "
                                                    "is built from\n" for unit, name in names.items() if unit in changed])
                 self.assertEqual([command[6:] for command in commands if command[5:6] == ["pull"]],
-                                 ([BACKEND_UP[5:]] if "BACKEND" in changed else [BACKEND_UNPINNED]) +
+                                 ([BACKEND] if "BACKEND" in changed else [BACKEND_UNPINNED]) +
                                  ([["subscriptions"]] if "SUBSCRIPTIONS" in changed else []) +
                                  ([["ai"]] if "AI" in changed else []) +
                                  [[unit] for unit in LAST_IMAGES if prefix(unit) in changed])
@@ -788,7 +788,7 @@ class DeployProductsTest(ModeledDeployTest):
                                  "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "c" * 64 + "\nAI_IMAGE=sha256:" + "f" * 64 +
                                  LIVE_LAST_PINS + "\n")
                 self.assertEqual([command[6:] for command in self.state()["commands"] if command[5:6] == ["pull"]],
-                                 [BACKEND_UP[5:]])
+                                 [BACKEND])
 
     def test_a_service_kept_for_want_of_its_image_is_pulled_again_by_the_next_deploy(self):
         for unit, missing, service, running, kept, pulled in (
@@ -910,7 +910,7 @@ class DeployBackendTest(ModeledDeployTest):
             ["compose", "--env-file", ".env.next", "-f", "docker-compose.next.yml", "config", "--services"],
             ["image", "prune", "-af"],
             ["builder", "prune", "-af"],
-            ["compose", "--env-file", ".env.next", "-f", "docker-compose.next.yml", "pull"] + BACKEND_UP[5:]])
+            ["compose", "--env-file", ".env.next", "-f", "docker-compose.next.yml", "pull"] + BACKEND])
 
     def test_a_recreated_caddy_still_serving_the_old_file_fails_the_deploy(self):
         self.state(staleMount=True)
