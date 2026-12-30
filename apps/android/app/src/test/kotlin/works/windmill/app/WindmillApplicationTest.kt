@@ -109,13 +109,16 @@ class WindmillApplicationTest {
     }
 
     // The gym's room takes nothing until it opens for Coach, so this asks what its field asks.
-    private fun ComposeUiTest.ask(question: String? = null) {
+    private fun ComposeUiTest.openField() {
         app.scope.launch {
             app.gym.readOnce()
             coach.work.question(null).keepAsTyped()
         }
         waitUntilSo { app.gym.gym?.coach?.work?.begunQuestion(null)?.stands == TypedQuestion.Stands.Here }
+    }
 
+    private fun ComposeUiTest.ask(question: String? = null) {
+        openField()
         if (question != null) field?.words?.setTextAndPlaceCursorAtEnd(question)
         coach.work.send(null, checkNotNull(coach.calls.onSend))
     }
@@ -169,18 +172,21 @@ class WindmillApplicationTest {
             return sent.getCompleted()
         }
         assertEquals(null, report("It adds up wrong."))
-        app.services.takesReports = false
+        app.services.ofReport = 503
         assertEquals(ReportTrouble.NotTaken, report(""))
+        app.services.ofReport = null
+        assertEquals(ReportTrouble.NoConnection, report(""))
 
         // This service lets nobody join what the phone has kept, and by then their session lies on it.
         app.signIn.typeCode("john@example.com", "123456")
         waitUntilSo { app.account.progress is AccountProgress.Waits }
-        app.services.takesReports = true
+        app.services.ofReport = 202
         assertEquals(null, report("", Person("John Doe", "John", "john@example.com", isPaused = false)))
 
         val wordless = """{"context":"coach-answer","message":"Question:\nBig task\n\nAnswer:\n"}"""
         val reports = listOf(
             """{"context":"coach-answer","message":"What is wrong:\nIt adds up wrong.\n\nQuestion:\nBig task\n\nAnswer:\n"} by null""",
+            "$wordless by null",
             "$wordless by null",
             "$wordless by first-token",
         )
@@ -188,11 +194,12 @@ class WindmillApplicationTest {
         phone.close()
     }
 
-    // This service never sends the log of an account.
+    // This service never sends the log of an account. The field is opened signed out, as whoever comes to Coach first opens it.
     @Test
     fun `a question before the log has arrived stays in its field with the reason, and whoever comes next does not read it`() = runEmptyComposeUiTest {
         val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
-        waitUntilSo { app.remembered.firstPage != null }
+        waitUntilSo { app.remembered.firstPage != null && app.account.whose == Whose.Phones }
+        openField()
         signIn()
 
         ask("Big task")
@@ -290,10 +297,11 @@ class PlayedApplication(val services: NewerServices = NewerServices()) : Windmil
         @Volatile var openStreams = 0
             private set
 
-        @Volatile var takesReports = true
+        // Its answer to a report, or none.
+        @Volatile var ofReport: Int? = 202
         val reports = CopyOnWriteArrayList<String>()
 
-        override suspend fun send(request: ServiceRequest): ServiceAnswer {
+        override suspend fun send(request: ServiceRequest): ServiceAnswer? {
             val opened = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"first-token"}"""
 
             return when (request.path) {
@@ -304,7 +312,7 @@ class PlayedApplication(val services: NewerServices = NewerServices()) : Windmil
                 "/v1/auth/logout" -> ServiceAnswer(204, ByteArray(0))
                 "/v1/feedback" -> {
                     reports += "${request.body} by ${request.credential?.token}"
-                    ServiceAnswer(if (takesReports) 202 else 503, """{"ok":true}""".toByteArray())
+                    ofReport?.let { ServiceAnswer(it, """{"ok":true}""".toByteArray()) }
                 }
                 else -> ServiceAnswer(426, """{"error":"upgrade-required"}""".toByteArray())
             }
