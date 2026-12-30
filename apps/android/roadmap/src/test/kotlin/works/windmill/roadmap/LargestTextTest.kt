@@ -3,22 +3,27 @@
 package works.windmill.roadmap
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.remember
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.runAndroidComposeUiTest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.pictures.Phone
 import works.windmill.pictures.assertFieldInSightOverKeyboard
 import works.windmill.pictures.unwholeTexts
 import works.windmill.roadmap.kept.FakeRoadmap
@@ -49,6 +54,26 @@ class LargestTextTest {
 
     @Test
     fun `the Board of a roadmap with a long name is whole`() = assertWhole("Donaudampfschifffahrt lernen") {}
+
+    @Test
+    fun `on a phone on its side a very long name leaves a step in sight`() {
+        val name = "Segeln lernen, bis zur Überfahrt nach Helgoland und wieder zurück nach Hause, ehe der Winter die Häfen schließt"
+        val store = RoadmapFake(listOf(FakeRoadmap("big", name, listOf(FakeStep("task", "Big task")))))
+
+        Phone(640, 320, textScale = 2f).hold()
+        runAndroidComposeUiTest<ComponentActivity> {
+            setContent {
+                val work = remember { RoadmapWork(store, CoroutineScope(Dispatchers.Main + SupervisorJob())) }
+                WindmillTheme(Palette.Roadmap) { RoadmapRoom(menu = {}, Roadmap(store.moment, work)) }
+            }
+            waitForIdle()
+
+            val step = onNode(hasText("Big task"), useUnmergedTree = true).fetchSemanticsNode()
+            val foot = onNodeWithContentDescription("New step").fetchSemanticsNode()
+            val endOfStep = step.positionInRoot.y + step.size.height
+            assertTrue("The step ends at $endOfStep, and the foot begins at ${foot.boundsInRoot.top}", endOfStep <= foot.boundsInRoot.top)
+        }
+    }
 
     @Test
     fun `the kinds are whole`() = assertWhole("Big roadmap") {

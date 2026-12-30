@@ -68,8 +68,9 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
     fit stands alone as its number. The labels of the bar at the foot stay whole and break only at a space: where the
     longest word has no room for that, all of them grow a little less. The rail widens with them. Two choices side by
     side do the same, each in one line, and so does the name of a row. A page's title stands beside the acts where it is
-    whole there in at most two lines, though it may grow a little less for that, and otherwise on a line of its own under
-    them, at its full size, in two lines at most and in one on the workout.
+    whole there in at most two lines, though it may grow a little less for that, and on an upright phone otherwise on a
+    line of its own under them, at its full size, in two lines at most and in one on the workout. On a phone on its side
+    height is what lacks, so there it stays beside the acts and is cut at its end.
     What sets a value in a form goes under its name where the longest word of the name has no room beside it. With the
     keyboard up a sheet ends under the status bar and scrolls inside, its button in sight.
 12. The sample phone speaks English (United States): "Nov 3", "6:20 PM".
