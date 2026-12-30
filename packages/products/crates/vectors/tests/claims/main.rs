@@ -29,6 +29,7 @@ fn the_products_answer_every_case_they_claim_as_the_files_expect() {
             ("gym/domain/units.json", 24),
             ("gym-note-text.json", 29),
             ("journal/domain/values.json", 42),
+            ("journal/domain/echo-quotes.json", 17),
             ("roadmap/domain/account.json", 13),
             ("roadmap/domain/diagnostics.json", 7),
             ("roadmap/domain/folders.json", 27),
@@ -58,10 +59,7 @@ fn every_other_file_of_the_journal_s_corpus_waits_by_name() {
         .collect();
     waiting.sort();
 
-    assert_eq!(
-        waiting,
-        ["echo-quotes.json", "page-actions.json", "rules.json"]
-    );
+    assert_eq!(waiting, ["page-actions.json", "rules.json"]);
 }
 
 #[test]
