@@ -1116,9 +1116,9 @@ cases stand in `folders-actions.json` and `folders-undo.json`, and two more in `
 parts, with pictures before the merge. It lands before the closed test (36): a person's folders would otherwise be missing
 on this phone alone.
 
-### Step 35: what our pages should say of a failure report
+### Step 35: what our pages should say of a report
 
-The live privacy page says more of Android than a report holds. Its sentences change with step 35, and the owner approves
+The live privacy page says more of Android than a failure report holds. Its sentences change with step 35, and the owner approves
 them. By `SentReport` a report holds:
 
 - **no id of the installation.** The page says that Sentry makes one and that a report carries it;
@@ -1126,6 +1126,10 @@ them. By `SentReport` a report holds:
 
 **Open: the connection's address.** The page says that an iPhone's report asks Sentry not to take one from the
 connection. Android's asks nothing of the kind, and what Sentry then keeps is to be looked up in its documentation.
+
+**A reported answer (D-21)** is to be named by the privacy page and by Google Play's form. By `AnswerReport` it holds the
+person's question right before the answer, the answer and the words they add; the account's id where they are signed in;
+and of a photo only that there was one. It holds no address and no id of the installation.
 
 ## §13 What can go wrong
 
