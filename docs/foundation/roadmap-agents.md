@@ -5,7 +5,8 @@ invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadm
 
 ## §0 Status and scope
 
-**Status:** The runner is built and works one roadmap (§9). Of the service's part, §10 is built and nothing of §3 to §7
+**Status:** The runner is built and works one roadmap (§9). Of the service's part, §10 is built, and of §3 and §4 what
+needs no assignment: a step's standing and the workable steps in order, which nothing asks for yet. Nothing of §5 to §7
 is. §8 is put off until the owner asks for it. §12 says what was settled, when and by whom. The work is in the tree
 *Agents on the tree* (`t_ddf7bb59673e8e4c`), and each of its nodes lands as one pull request.
 
@@ -49,8 +50,9 @@ A *step* is what MCP calls a node.
 
 ## §3 What a step's state means
 
-`StepStanding::new(&Account, &Agent, tree, step)` is one pure function in the service's `domain`. It answers the first
-line that holds:
+`StepStandings::new(&Account)` in the service's `domain` reads each standing roadmap of the owner's once, and
+`standing(&ServedKinds, step)` answers what one step is to an agent that serves those kinds in that folder. It is pure,
+and answers the first line that holds:
 
 | Standing | The tree says | For the agent that holds it |
 |---|---|---|
@@ -58,12 +60,17 @@ line that holds:
 | `Complete` | it is complete | done, its hold is over |
 | `Split` | it opens a roadmap | its work is in that roadmap, its hold is over |
 | `OtherKind` | its kind is none of the agent's | handed over, its hold is over |
-| `Locked` | it, or a step above it, waits on a prerequisite | waiting, still its own |
+| `Locked` | it waits on a prerequisite, or a step above it is not available | waiting, still its own |
 | `Workable` | none of the above | to be worked now |
 
 - **A step above it** is the step that holds its roadmap, the step that holds that one, and so on up to the root.
   Today a step in a subtree reads available while the step that opens the subtree is locked. To an agent it is
   `Locked`. What `get_tree` answers does not change.
+- **A subtree hangs from the step it is seated at,** as its path and title do, even where that step's own branch does not
+  name it. The service writes both together, so only damaged data tells them apart. There `get_tree` shows the step
+  without a subtree, and an agent is told `Split`, so that no work is lost from sight.
+- **A step above has to be available, not only free of prerequisites.** So one that is complete shuts what is still open
+  below it. That too takes damaged data, since a step that opens a roadmap is complete only when the roadmap is.
 - **Only a subtree's holder counts, never a pointer.** Several steps may point at one roadmap, some locked and some not,
   and some in other folders (R-3).
 - **Opening counts in any status**, a dangling pointer included: what the step meant to open is the owner's to say.
@@ -94,9 +101,9 @@ a hold while the step's standing for that agent is `Workable` or `Locked`, and e
 - that agent's lease runs, or
 - the agent that asks has not run for `Agent::SETTLED` yet, 5 minutes (§9.1).
 
-`ReadySteps` answers them in one order:
-1. the folder's root roadmaps, the oldest first, then by id. The action hands them over in that order, since the
-   account model holds no dates (`TreeDates`);
+`StepStandings::workable` answers the workable ones in one order, and the action takes the first that nobody else holds:
+1. the folder's root roadmaps, the oldest first, then by id. The account model holds no dates, so the action hands over
+   those the store reads with the roadmaps (`TreeDates`), as `list_trees` does;
 2. inside a roadmap, its steps in authored order (`ord`, birth, id);
 3. a step that holds a subtree is replaced, at its place, by the subtree's steps.
 
