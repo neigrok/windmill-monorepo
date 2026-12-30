@@ -30,7 +30,7 @@ pub struct Due {
     asks_for: Option<Binding>,
     // The replica of a device nobody is signed in on, for which this build may ask what others show: none while somebody is, and once the server refused the build.
     reads_for: Option<Binding>,
-    // None where it asks, and where nobody is signed in and it may be asked what others show.
+    // None where it asks. Where nobody is signed in only a refused build has one.
     silence: Option<Silence>,
     // Whether that replica holds anything its server has not answered, held or ready or sent.
     owes: bool,
@@ -128,10 +128,12 @@ impl TypedQuery for DueQuery {
             .active()
             .filter(|meta| is_served && !meta.is_paused() && meta.binding().account().is_none());
         let silent = replicas.active().filter(|_| asking.is_none() && reading.is_none());
-        let silence = silent.map(|meta| match meta.binding().account() {
-            Some(_) if is_served => Silence::CredentialFails,
-            Some(_) => Silence::BuildRefused,
-            None => Silence::ReaderRefused,
+        let silence = silent.and_then(|meta| match (meta.binding().account(), is_served) {
+            (Some(_), true) => Some(Silence::CredentialFails),
+            (Some(_), false) => Some(Silence::BuildRefused),
+            (None, false) => Some(Silence::ReaderRefused),
+            // A pause of nobody's. Its requests carry no credential that could fail, and a newer build would not end it.
+            (None, true) => None,
         });
         let unanswered = [EntryState::Held, EntryState::Ready, EntryState::Sent];
         let unanswered = unanswered.into_iter().flat_map(|state| {

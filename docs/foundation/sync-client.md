@@ -904,10 +904,11 @@ in, while the credential fails, and once the server refused the build; and wheth
 held, ready, or sent without an answer (`owes`). Where it asks for nothing, a host in Rust also reads why (`silence`):
 the build is refused, or the credential fails. The refused build is said first, since signing in again would not help
 it. Where nobody is signed in that has a name of its own (`ReaderRefused`): such a device owes nothing and only cannot
-ask what others show. It takes one entry of each range of the standing keys (§6.1), so it costs the same over any
-queue. At `firstHold` its host asks `releaseDue`. The sender's next ask and `pushRetryAt` are in the `next` a kick
-answers, and whether the engine is at rest is that `next` too: nothing out and nothing to ask. A `next` carries no
-`owes`: it says what to do now, and what is owed is a fact of the store.
+ask what others show. A pause of nobody's has none: a request without a credential is anonymous (engine.md §9.1), so
+neither a sign-in nor a newer build is what it lacks. It takes one entry of each range of the standing keys (§6.1), so
+it costs the same over any queue. At `firstHold` its host asks `releaseDue`. The sender's next ask and `pushRetryAt`
+are in the `next` a kick answers, and whether the engine is at rest is that `next` too: nothing out and nothing to ask.
+A `next` carries no `owes`: it says what to do now, and what is owed is a fact of the store.
 
 **Where there is one instance.** A phone has no tabs, so its host says two of the page's words and no others.
 *Behind* is `leaving`, said at the process's stop, which engine.md §7.3 names as leaving for a phone; `hidden` and

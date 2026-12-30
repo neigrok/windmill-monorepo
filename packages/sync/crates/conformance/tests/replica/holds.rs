@@ -226,11 +226,15 @@ fn a_store_owes_what_the_replica_that_may_send_has_no_answer_for_and_says_why_no
             owes(bound, true, &refused("2.0.0"), &ready),
             owes(r#""state":"anon""#, false, "", &nobodys),
             owes(r#""state":"anon""#, false, &refused("2.0.0"), &nobodys),
+            owes(r#""state":"anon""#, true, "", &nobodys),
+            owes(r#""state":"anon""#, true, &refused("2.0.0"), &nobodys),
         ],
         [
             (false, false, Some(Silence::CredentialFails)),
             (false, false, Some(Silence::BuildRefused)),
             (false, false, Some(Silence::BuildRefused)),
+            (false, false, None),
+            (false, false, Some(Silence::ReaderRefused)),
             (false, false, None),
             (false, false, Some(Silence::ReaderRefused))
         ]
