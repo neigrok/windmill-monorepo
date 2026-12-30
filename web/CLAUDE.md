@@ -244,6 +244,11 @@ With `APPLE_TEAM_ID` in its environment the build writes `dist/.well-known/apple
 build writes no file and says so, and an identifier that is not ten capitals and digits stops the build. Web Deploy
 passes the secret and holds a release that carries no file.
 
+`public/.well-known/assetlinks.json` is the Android app's file for links; its certificates are filled in once the key of
+the app's releases is decided. `public/signin/apple/index.html` is where Apple's page sends a person back to that app
+([android.md](../docs/foundation/android.md) §7.1): one button, no event, nothing kept and nothing sent, and the service
+worker leaves the address to the browser. `test/public/appleWayBack.test.mjs` holds both.
+
 Web Deploy's `test` job runs the suite in four shards.
 
 When Roadmap events or failure boundaries change, run the existing cheap observability audit before

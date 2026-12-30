@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Windmill</title>
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#F9F5EB" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script src="/boot.js"></script>
+    <link rel="stylesheet" href="/fonts.css" />
+    <link rel="stylesheet" href="/chrome.css" />
+    <style>
+      main { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 24px; }
+      html:not([data-theme="dark"]) .by-night, html[data-theme="dark"] .by-day { display: none; }
+    </style>
+  </head>
+  <body>
+    <!-- Where Apple's page sends a person back to the Android app, for a phone whose browser has not handed this address over
+         by itself (docs/foundation/android.md §7.1). The code in the address goes on to the app and nowhere else: the page
+         keeps nothing, sends nothing and tells no event. -->
+    <main>
+      <img class="by-day" src="/brand-mark.svg" alt="" width="72" height="72">
+      <img class="by-night" src="/brand-mark-night.svg" alt="" width="72" height="72">
+      <a class="btn btn--pri btn--lg" id="open" href="/">Open Windmill</a>
+    </main>
+    <script>
+      const words = {
+        en: 'Open Windmill',
+        de: 'Windmill öffnen',
+        es: 'Abrir Windmill',
+        fr: 'Ouvrir Windmill',
+        id: 'Buka Windmill',
+        pt: 'Abrir o Windmill',
+        ru: 'Открыть Windmill',
+        bn: 'Windmill খোলো',
+      };
+      const spoken = navigator.languages.map((tag) => tag.toLowerCase().split('-')[0].replace(/^in$/, 'id'));
+      const language = spoken.find((each) => Object.hasOwn(words, each)) ?? 'en';
+      const button = document.getElementById('open');
+
+      document.documentElement.lang = language;
+      button.textContent = words[language];
+
+      // Named by its package, the app opens although the phone has not checked that this address is the app's.
+      if (/Android/.test(navigator.userAgent)) {
+        button.href = `intent://${location.host}${location.pathname}${location.search}#Intent;scheme=https;package=works.windmill.app;end`;
+      }
+    </script>
+  </body>
+</html>

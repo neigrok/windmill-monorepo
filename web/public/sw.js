@@ -151,6 +151,8 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || API_PATHS.some((path) => url.pathname.startsWith(path))) return;
+  // The way back from Apple into the Android app holds a code, and offline the shell would take it into the web app.
+  if (url.pathname === '/signin/apple') return;
   if (url.pathname.startsWith('/models/')) {
     event.respondWith(modelFile(event));
     return;

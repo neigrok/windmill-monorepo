@@ -101,6 +101,12 @@ test('installation routes the APIs, /v1/ and each product\'s service, past the w
   assert.deepEqual([routed.skipped.count, refused.skipped.count, unrouted.skipped.count], [1, 1, 1]);
 });
 
+test('the way back from Apple is left to the browser, so its code reaches no page but its own', () => {
+  const worker = boot();
+  assert.equal(worker.handle(`${ORIGIN}/signin/apple?code=big-code`, { mode: 'navigate' }), null);
+  assert.deepEqual(worker.network, []);
+});
+
 test('navigations return network responses without promoting unverified HTML', async () => {
   const worker = boot({ fetches: (url) => reply(`SERVER:${url}`), cached: oldGeneration() });
   for (const url of ['/t/tree', '/roadmap', '/app/gym', '/']) {
