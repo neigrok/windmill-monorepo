@@ -19,7 +19,6 @@ use device_roadmap::coach::records::record_refusal::RecordRefusal;
 use device_roadmap::words::StepWords;
 use product_roadmap::coach::ProposalState;
 use product_roadmap::ids::{ProposalId, StepId};
-use product_roadmap::roadmap::Roadmap;
 use product_roadmap::values::{StepNoteText, SubtaskLabel};
 
 use crate::phone::{Asked, Folder, Phone, call, call_id, parsed, words};
@@ -287,17 +286,7 @@ fn an_apply_whose_new_step_waits_for_a_held_place_is_refused_and_writes_nothing(
     let folder = Folder::new("full");
     let phone = Phone::new(folder.path());
     phone.make();
-    let steps: Vec<String> = (2..Roadmap::MAX_STEPS)
-        .map(|step| {
-            format!(
-                r#"{{"op":"create","t":"node","id":"step{step}","f":{{"label":"Task {step}"}}}}"#
-            )
-        })
-        .collect();
-    for chunk in steps.chunks(500) {
-        let chunk = format!("[{}]", chunk.join(","));
-        phone.write(1000, &format!("tree/{}", Phone::TREE), &chunk);
-    }
+    phone.fill();
 
     let changes = r#"{"treeId":"TREE","changes":[
         {"op":"remove_step","nodeId":"next"},{"op":"add_step","ref":"new:small","label":"Small task"}]}"#;

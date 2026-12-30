@@ -82,8 +82,8 @@ impl RoadmapAct for RunProposal {
             let refusal = CoachRefusal::naming(RefusalCode::RoadmapNotReady, &tree);
             return refused(RunRefusal::Call(refusal));
         }
-        let standing = StandingReading::new(Extent::Around(self.tree));
-        let standing = standing.with_stamps().with_every_step().standing(&mut reading)?;
+        let standing = StandingReading::new(Extent::Around(self.tree)).with_stamps();
+        let standing = standing.standing(&mut reading)?;
         let proposals = CoachReading::new(&mut reading).proposals_about(self.tree)?;
         let call = ProposeRoadmapChange::new(&self.input);
         let change = call
