@@ -30,6 +30,8 @@ export class Session {
     this.call = call;
     this.#socket = socket;
     socket.on('data', (piece) => this.#read(piece));
+    // An app that was killed closes its end alone, and Node leaves the other one open.
+    socket.on('end', () => socket.end());
     socket.on('close', () => {
       this.isClosed = true;
       if (this.isEnded) return;
