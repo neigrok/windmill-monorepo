@@ -9,6 +9,9 @@ import androidx.savedstate.SavedState
 import androidx.savedstate.serialization.decodeFromSavedState
 import androidx.savedstate.serialization.encodeToSavedState
 import kotlinx.serialization.Serializable
+import works.windmill.coach.FieldKey
+import works.windmill.coach.OpenTalk
+import works.windmill.roadmap.coach.OpenCoach
 import works.windmill.roadmap.folders.FolderNaming
 import works.windmill.roadmap.kept.BoardOrder
 import works.windmill.roadmap.kept.BoardQuery
@@ -105,6 +108,9 @@ data class OpenPages(
     val revealed: String? = null,
     // The pages of steps over the roadmap, each opened from the one before it.
     val trail: List<String> = emptyList(),
+    val coach: OpenCoach? = null,
+    // The conversation that was in sight last about each thing one asks about, where one goes on.
+    val chats: Map<FieldKey, String> = emptyMap(),
     val isHistoryOpen: Boolean = false,
     val details: OpenDetails? = null,
     val step: StepDraft? = null,
@@ -122,6 +128,11 @@ data class OpenPages(
     // The kinds can be opened from a step too, and then no Details of the roadmap lie beneath them.
     val areDetailsOpen get() = about != null && details == null && step == null
 
+    // The steps whose pages lie over Coach, or over the roadmap where Coach is not open.
+    val stepsOnTop: List<String> get() = trail.drop(coach?.over ?: 0)
+
+    val isChatInSight get() = coach?.talk?.isUnderPage == false && stepsOnTop.isEmpty()
+
     // A roadmap that leads here is not gone into again, since Back goes there.
     fun leadsHere(roadmap: String) = way.any { it.shown == roadmap }
 
@@ -136,10 +147,10 @@ data class OpenPages(
 
     // Another roadmap, looked at in the same way. That lasts as long as the visit.
     fun visiting(roadmap: String?, beneath: OpenPages?) =
-        OpenPages(roadmap, beneath, order = order, isGraph = isGraph, cameras = cameras)
+        OpenPages(roadmap, beneath, order = order, isGraph = isGraph, cameras = cameras, chats = chats)
 
     // The one beneath as it was left, but for what all of them share.
-    fun left(): OpenPages = beneath?.copy(order = order, cameras = cameras) ?: visiting(roadmap = null, beneath = null)
+    fun left(): OpenPages = beneath?.copy(order = order, cameras = cameras, chats = chats) ?: visiting(roadmap = null, beneath = null)
 
     // Without one that is not there any more. What stands over all of them stays, and so does what it led to.
     fun without(roadmap: String): OpenPages {
@@ -205,6 +216,7 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
             finding = null,
             choice = null,
             trail = emptyList(),
+            coach = null,
             selected = step ?: open.selected,
             sought = step,
         )
@@ -258,9 +270,10 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
         open = open.copy(choice = null)
     }
 
-    // One that lies beneath already is gone back to.
+    // One that lies beneath already is gone back to, and Coach goes with what lay over it.
     fun visit(step: String) {
-        open = open.copy(trail = open.trail.takeWhile { it != step } + step, isHistoryOpen = false, details = null)
+        val trail = open.trail.takeWhile { it != step } + step
+        open = open.copy(trail = trail, coach = open.coach?.takeIf { it.over < trail.size }, isHistoryOpen = false, details = null)
     }
 
     fun leaveStep() {
@@ -269,11 +282,72 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
     // One that is not there any more has no page.
     fun forgetStep(step: String) {
+        val isBeneathCoach = open.trail.indexOf(step) in 0..<(open.coach?.over ?: 0)
         open = open.copy(
             trail = open.trail - step,
+            coach = if (isBeneathCoach) open.coach?.run { copy(over = over - 1) } else open.coach,
             isHistoryOpen = open.isHistoryOpen && open.trail.lastOrNull() != step,
             details = open.details?.takeIf { it.step != step },
         )
+    }
+
+    // To write on in what was said last about it, or in a new chat.
+    fun askCoach(about: FieldKey) = show(OpenCoach(about, OpenTalk(open.chats[about], wantsKeyboard = true), over = open.trail.size))
+
+    // To read it. Where nobody says what it is about, that comes to light as it is read.
+    fun openChat(about: FieldKey?, conversation: String?) {
+        show(OpenCoach(about ?: known(conversation), OpenTalk(conversation), over = open.trail.size))
+    }
+
+    fun turnChat(change: OpenTalk.() -> OpenTalk) {
+        open.coach?.let { show(it.copy(talk = it.talk.change())) }
+    }
+
+    // Another one in the place of the one in sight. A new chat is about the same as that.
+    fun showChat(conversation: String?) {
+        val coach = open.coach ?: return
+        val about = when (conversation) {
+            null -> coach.about ?: FieldKey(open.shown)
+            coach.talk.conversation -> coach.about
+            else -> known(conversation)
+        }
+        show(OpenCoach(about, OpenTalk(conversation), coach.over))
+    }
+
+    fun knowAbout(conversation: String, about: FieldKey) {
+        open.coach?.takeIf { it.about == null && it.talk.conversation == conversation }?.let { show(it.copy(about = about)) }
+    }
+
+    // The question of a new chat has begun a conversation. It is found there again by whoever has gone elsewhere since.
+    fun begun(about: FieldKey, conversation: String) {
+        val coach = open.coach
+        when {
+            coach?.about == about && coach.talk.conversation == null -> show(coach.copy(talk = coach.talk.begun(conversation)))
+            about !in open.chats -> open = open.copy(chats = open.chats + (about to conversation))
+        }
+    }
+
+    fun narrowHistory(only: String?) {
+        open = open.copy(coach = open.coach?.copy(only = only))
+    }
+
+    // One page of Coach's at a time, from the top.
+    fun leaveChat() {
+        val coach = open.coach ?: return
+        if (coach.talk.isUnderPage) show(coach.copy(talk = coach.talk.back())) else open = open.copy(coach = null)
+    }
+
+    private fun known(conversation: String?) = open.chats.entries.find { it.value == conversation }?.key
+
+    private fun show(coach: OpenCoach) {
+        val about = coach.about
+        val conversation = coach.talk.conversation
+        val chats = when {
+            about == null -> open.chats
+            conversation == null -> open.chats - about
+            else -> open.chats + (about to conversation)
+        }
+        open = open.copy(coach = coach, chats = chats)
     }
 
     fun openHistory() {

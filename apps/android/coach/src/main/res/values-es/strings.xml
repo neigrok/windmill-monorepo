@@ -17,6 +17,7 @@
     <string name="ask_again_later">Puedes volver a preguntar más tarde.</string>
     <string name="choose_file">Elegir archivo</string>
     <string name="choose_supported_photo">Elige una foto compatible.</string>
+    <string name="coach">Coach</string>
     <string name="coach_answers_in_gym">Coach todavía está respondiendo en Gimnasio. Envía esto cuando termine.</string>
     <string name="coach_answers_in_roadmap">Coach todavía está respondiendo en Hoja de ruta. Envía esto cuando termine.</string>
     <string name="coach_capacity_used">El cupo de IA de Coach no está disponible ahora.</string>
@@ -31,6 +32,11 @@
     <string name="conversations_listed_on_phone">Lo que le preguntes a Coach en este teléfono aparecerá aquí.</string>
     <string name="copy_answer">Copiar respuesta</string>
     <string name="copy_question">Copiar pregunta</string>
+    <plurals name="count_of_changes">
+        <item quantity="one">%1$s cambio</item>
+        <item quantity="many">%1$s de cambios</item>
+        <item quantity="other">%1$s cambios</item>
+    </plurals>
     <string name="delete_conversation">Eliminar conversación</string>
     <string name="delete_conversation_question">¿Eliminar esta conversación?</string>
     <string name="draft">Borrador</string>
@@ -45,15 +51,19 @@
     <string name="no_coach_here">Este Windmill no tiene Coach</string>
     <string name="no_connection_question_kept">Sin conexión. Tu pregunta se guarda aquí.</string>
     <string name="no_conversations_yet">Aún no hay conversaciones</string>
+    <string name="other_conversations">Otras conversaciones</string>
+    <string name="out_of_date">Desactualizada</string>
     <string name="photo">Foto</string>
     <string name="photo_library">Fototeca</string>
     <string name="photo_unavailable">Foto no disponible</string>
     <string name="preparing_photo">Preparando la foto</string>
+    <string name="proposal_applied">Aplicado</string>
+    <string name="proposal_rejected">Rechazada</string>
+    <string name="proposal_replaced">Reemplazada</string>
     <string name="question_is_kept">Tu pregunta se guarda aquí.</string>
     <string name="question_not_kept">No se pudo guardar tu borrador. Vuelve a intentarlo.</string>
     <string name="question_not_read">No se pudo leer tu borrador.</string>
     <string name="question_too_long">Sobran %1$s caracteres. El límite es %2$s.</string>
-    <string name="read_twice_counts_once">Un entrenamiento leído dos veces cuenta una sola vez.</string>
     <string name="remove_photo">Quitar foto</string>
     <string name="report_answer">Reportar respuesta</string>
     <string name="report_needs_a_connection">Para reportar necesitas conexión.</string>
@@ -65,6 +75,11 @@
     <string name="send_to_coach">Preguntar a Coach</string>
     <string name="stop_response">Detener respuesta</string>
     <string name="stopped">Detenida</string>
+    <plurals name="suggested_changes">
+        <item quantity="one">%1$s cambio sugerido</item>
+        <item quantity="many">%1$s de cambios sugeridos</item>
+        <item quantity="other">%1$s cambios sugeridos</item>
+    </plurals>
     <string name="take_photo">Tomar foto</string>
     <string name="update_to_ask">Esta versión ya no puede preguntar a Coach. Actualiza Windmill para continuar.</string>
     <string name="used_in_order">Lo que usó Coach, en orden</string>

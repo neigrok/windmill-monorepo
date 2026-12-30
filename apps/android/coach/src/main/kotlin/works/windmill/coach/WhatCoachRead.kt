@@ -38,7 +38,7 @@ internal fun WhatCoachRead(isOpen: Boolean, steps: Read<List<ReadStep>>, place: 
                 items(steps.value) { ListRow(RowWords(it.title(), it.detail(dates)), voice = RowVoice.Body, place = RowPlace.Bare) }
                 item {
                     Text(
-                        stringResource(R.string.read_twice_counts_once),
+                        stringResource(place.words.readTwiceCountsOnce),
                         Modifier.padding(horizontal = Space.side, vertical = Space.line),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,

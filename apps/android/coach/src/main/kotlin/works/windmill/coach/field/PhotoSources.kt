@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import works.windmill.coach.FieldKey
 import works.windmill.coach.R
 import works.windmill.design.R as Design
 
@@ -27,32 +28,34 @@ enum class PhotoSource(@param:StringRes internal val words: Int, @param:Drawable
 }
 
 // The ways to a photo that this phone has, and the one that asks for it.
-class PhotoSources(val all: List<PhotoSource>, val open: (PhotoSource, conversation: String?) -> Unit)
+class PhotoSources(val all: List<PhotoSource>, val open: (PhotoSource, FieldKey) -> Unit)
 
 // The phone's own picker, camera and files, none of which needs a right. It stands with the room and not with the field:
-// Android may end the app under one of them, and what comes back then still goes to the conversation that asked for it.
+// Android may end the app under one of them, and what comes back then still goes to the field that asked for it.
 @Composable
-fun rememberPhotoSources(toQuestion: (conversation: String?, act: TypedQuestion.() -> Unit) -> Unit): PhotoSources {
+fun rememberPhotoSources(toQuestion: (FieldKey, act: TypedQuestion.() -> Unit) -> Unit): PhotoSources {
     val context = LocalContext.current
     val photos = remember(context) { TakenPhotos(context) }
-    var conversation by rememberSaveable { mutableStateOf<String?>(null) }
+    var of by rememberSaveable { mutableStateOf<String?>(null) }
+    var part by rememberSaveable { mutableStateOf<String?>(null) }
     var taken by rememberSaveable { mutableStateOf<String?>(null) }
 
     val library = rememberLauncherForActivityResult(PickVisualMedia()) { chosen ->
-        chosen?.let { toQuestion(conversation) { choose { preparedPhoto(ImageDecoder.createSource(context.contentResolver, it)) } } }
+        chosen?.let { toQuestion(FieldKey(of, part)) { choose { preparedPhoto(ImageDecoder.createSource(context.contentResolver, it)) } } }
     }
     val files = rememberLauncherForActivityResult(OpenDocument()) { chosen ->
-        chosen?.let { toQuestion(conversation) { choose { preparedPhoto(ImageDecoder.createSource(context.contentResolver, it)) } } }
+        chosen?.let { toQuestion(FieldKey(of, part)) { choose { preparedPhoto(ImageDecoder.createSource(context.contentResolver, it)) } } }
     }
     val camera = rememberLauncherForActivityResult(TakeOnePhoto()) { isTaken ->
         val photo = taken?.let(photos::file)
         taken = null
 
-        if (isTaken && photo != null) toQuestion(conversation) { choose { preparedPhoto(photo) } } else photo?.delete()
+        if (isTaken && photo != null) toQuestion(FieldKey(of, part)) { choose { preparedPhoto(photo) } } else photo?.delete()
     }
 
     return PhotoSources(PhotoSource.entries.filter { it != PhotoSource.Camera || context.hasCamera }) { source, asking ->
-        conversation = asking
+        of = asking.of
+        part = asking.part
         try {
             when (source) {
                 PhotoSource.Library -> library.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))

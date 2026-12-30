@@ -40,17 +40,12 @@
     <string name="choose_first_movement">আপনার প্রথম ব্যায়াম বেছে নিন</string>
     <string name="choose_today_or_earlier">আজকের বা আগের কোনো দিন বেছে নিন।</string>
     <string name="closed_after_four_hours">সেট ছাড়া চার ঘণ্টা পর বন্ধ হয়ে গেছে</string>
-    <string name="coach">Coach</string>
     <string name="coach_builds">%1$s — স্ক্রিনশট বা আপনার নিজের কথা থেকে একটি প্রোগ্রাম।</string>
     <string name="coach_hello">হ্যালো, আমি Coach। আমি এসব কাজে সাহায্য করতে পারি:</string>
     <string name="coach_needs_sign_in">Coach-এর আপনার ওয়ার্কআউট লগ দরকার। অনুগ্রহ করে সাইন ইন করুন।</string>
     <string name="coach_plans">%1$s — আপনার লক্ষ্য বলুন, আমি সেই অনুযায়ী পরিকল্পনা করব।</string>
     <string name="coach_remembers">%1$s — পুরোনো চোটের মতো জরুরি তথ্য আমি সেভ করে রাখি।</string>
     <string name="coach_suggests">%1$s — আমাকে জিজ্ঞেস করুন, আমি আপনার রুটিনে পরিবর্তনের প্রস্তাব দেব।</string>
-    <plurals name="count_of_changes">
-        <item quantity="one">%1$sটি পরিবর্তন</item>
-        <item quantity="other">%1$sটি পরিবর্তন</item>
-    </plurals>
     <plurals name="count_of_characters">
         <item quantity="one">%1$s বা তার কম অক্ষর ব্যবহার করুন।</item>
         <item quantity="other">%1$s বা তার কম অক্ষর ব্যবহার করুন।</item>
@@ -282,7 +277,6 @@
     <string name="open_target">খোলা লক্ষ্য</string>
     <string name="open_workout">ওয়ার্কআউট খুলুন</string>
     <string name="other_equipment">অন্যান্য</string>
-    <string name="out_of_date">পুরোনো হয়ে গেছে</string>
     <string name="out_of_date_not_applied">এই প্রস্তাবটি পুরোনো হয়ে গেছে। প্রয়োগ হয়নি।</string>
     <string name="outside_workout">ওয়ার্কআউটের বাইরে</string>
     <string name="over_most_sets">200-এর বেশি সেট — কিছু সরিয়ে আবার চেষ্টা করুন।</string>
@@ -298,11 +292,9 @@
     <string name="planned_as">পরিকল্পনা %1$s</string>
     <string name="proposal">প্রস্তাব</string>
     <string name="proposal_already_answered">এই প্রস্তাবের উত্তর আগেই দেওয়া হয়েছে।</string>
-    <string name="proposal_applied">প্রয়োগ হয়েছে</string>
     <string name="proposal_gone">প্রস্তাবটি আর নেই</string>
     <string name="proposal_is_gone">প্রস্তাবটি আর নেই।</string>
     <string name="proposal_out_of_date">এই প্রস্তাবটি পুরোনো হয়ে গেছে। কিছুই প্রয়োগ হয়নি।</string>
-    <string name="proposal_rejected">নাকচ হয়েছে</string>
     <string name="proposal_was_replaced">নতুন একটি প্রস্তাব এটির জায়গা নিয়েছে। কিছুই প্রয়োগ হয়নি।</string>
     <string name="proposed_routine_change">আপনার একটি রুটিনের জন্য প্রস্তাব লিখেছে</string>
     <string name="proposed_routine_removal">একটি রুটিন সরানোর প্রস্তাব লিখেছে</string>
@@ -422,10 +414,6 @@
     <string name="start">শুরু করুন</string>
     <string name="start_named">%1$s শুরু করুন</string>
     <string name="start_workout">ওয়ার্কআউট শুরু করুন</string>
-    <plurals name="suggested_changes">
-        <item quantity="one">%1$sটি প্রস্তাবিত পরিবর্তন</item>
-        <item quantity="other">%1$sটি প্রস্তাবিত পরিবর্তন</item>
-    </plurals>
     <string name="suggested_this">%1$s এটি প্রস্তাব করেছে। আপনার আগের %2$s ওয়ার্কআউটগুলো লগে থেকে যায়।</string>
     <string name="swap_movement">ব্যায়াম বদলান</string>
     <string name="swap_named">%1$s বদলান</string>
@@ -478,6 +466,7 @@
     <string name="workout_not_on_account">এই ফোনে আছে, এখনো আপনার অ্যাকাউন্টে যায়নি।</string>
     <string name="workout_not_on_account_on_device">এই ডিভাইসে আছে, এখনো আপনার অ্যাকাউন্টে যায়নি।</string>
     <string name="workout_not_read">আপনার ওয়ার্কআউট পড়া যায়নি।</string>
+    <string name="workout_read_twice_counts_once">একটি ওয়ার্কআউট দুবার পড়লেও একবার গোনা হয়।</string>
     <string name="workout_overlaps">এই ওয়ার্কআউটের সময় আরেকটি ওয়ার্কআউটের সঙ্গে মিলে যায়।</string>
     <string name="workout_started">শুরু</string>
     <string name="workout_time">ওয়ার্কআউটের সময়</string>

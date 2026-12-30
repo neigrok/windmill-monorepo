@@ -101,7 +101,7 @@ private fun Asked(question: Message.Question, onCopy: (String) -> Unit) {
 @Composable
 private fun Stands(standing: Standing) {
     when (standing) {
-        is Standing.Working -> Working(standing.latest)
+        is Standing.Working -> Working(standing)
         Standing.WorkingElsewhere -> Row(
             Modifier.semantics(mergeDescendants = true) {},
             Arrangement.spacedBy(Space.close),
@@ -116,11 +116,14 @@ private fun Stands(standing: Standing) {
     }
 }
 
-// The step it took last, and no list of those before it. TalkBack is told each as it comes, and that one waits before the first.
+// The step it took last, or that one waits before the first.
 @Composable
-private fun Working(latest: Worded?) {
-    val step = latest?.words()
-    val says = step ?: stringResource(R.string.coach_is_thinking)
+fun Standing.Working.words(): String = latest?.words() ?: stringResource(R.string.coach_is_thinking)
+
+// It shows no list of the steps before the last. TalkBack is told each as it comes.
+@Composable
+private fun Working(standing: Standing.Working) {
+    val says = standing.words()
 
     Row(
         Modifier.semantics(mergeDescendants = true) {
@@ -131,7 +134,7 @@ private fun Working(latest: Worded?) {
         Alignment.CenterVertically,
     ) {
         Progress(ProgressSize.QuietLine, colour = MaterialTheme.colorScheme.primary)
-        step?.let { QuietWords(it) }
+        if (standing.latest != null) QuietWords(says)
     }
 }
 

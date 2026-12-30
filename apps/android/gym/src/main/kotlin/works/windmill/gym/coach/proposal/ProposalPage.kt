@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import works.windmill.coach.R as OfCoach
 import works.windmill.coach.Read
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
@@ -124,7 +125,7 @@ private fun WholeProposal(proposal: Proposal, reader: ProposalReader, modifier: 
             is ProposalStanding.Outdated -> Card {
                 val reason = proposal.notApplied?.let { proposal.words(it) } ?: proposal.reason(standing.by, reader.program)
 
-                Head(Subject.Outdated, stringResource(R.string.out_of_date), reason)
+                Head(Subject.Outdated, stringResource(OfCoach.string.out_of_date), reason)
             }
             is ProposalStanding.Decided -> when (standing.verdict) {
                 Verdict.Apply -> Card { Head(Subject.Applied, proposal.applied(), line = null) }
@@ -147,7 +148,7 @@ private fun WholeProposal(proposal: Proposal, reader: ProposalReader, modifier: 
 
 @Composable
 private fun Proposal.heading(shown: Int): String =
-    if (isRemoval) stringResource(R.string.remove_a_routine) else counted(R.plurals.count_of_changes, countOfChanges ?: shown)
+    if (isRemoval) stringResource(R.string.remove_a_routine) else counted(OfCoach.plurals.count_of_changes, countOfChanges ?: shown)
 
 // What a person is asked before their routine goes.
 @Composable

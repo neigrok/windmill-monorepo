@@ -39,6 +39,7 @@ import works.windmill.app.behind.WorkBehind
 import works.windmill.app.outside.Way
 import works.windmill.coach.AnswerReport
 import works.windmill.coach.CoachRefusal
+import works.windmill.coach.FieldKey
 import works.windmill.coach.Message
 import works.windmill.coach.ReportTrouble
 import works.windmill.coach.field.TypedQuestion
@@ -197,7 +198,7 @@ class WindmillApplicationTest {
 
         val typed = app.scope.async {
             app.gym.readOnce()
-            checkNotNull(app.gym.gym?.coach).talk.question(null)
+            checkNotNull(app.gym.gym?.coach).talk.question(FieldKey())
         }
         waitUntilSo { typed.isCompleted }
 
@@ -206,7 +207,7 @@ class WindmillApplicationTest {
         app.account.answer(LeaveAnswer.DISCARD)
         waitUntilSo { app.account.whose == Whose.Phones && !app.account.hasLeft }
         waitUntilSo { !photo.exists() }
-        assertEquals(null, checkNotNull(app.gym.gym?.coach).talk.begunQuestion(null))
+        assertEquals(null, checkNotNull(app.gym.gym?.coach).talk.begunQuestion(FieldKey()))
         phone.close()
     }
 
@@ -214,20 +215,20 @@ class WindmillApplicationTest {
     private fun ComposeUiTest.openField() {
         app.scope.launch {
             app.gym.readOnce()
-            coach.talk.question(null).keepAsTyped()
+            coach.talk.question(FieldKey()).keepAsTyped()
         }
-        waitUntilSo { app.gym.gym?.coach?.talk?.begunQuestion(null)?.stands == TypedQuestion.Stands.Here }
+        waitUntilSo { app.gym.gym?.coach?.talk?.begunQuestion(FieldKey())?.stands == TypedQuestion.Stands.Here }
     }
 
     private fun ComposeUiTest.ask(question: String? = null) {
         openField()
         if (question != null) field?.words?.setTextAndPlaceCursorAtEnd(question)
-        coach.talk.send(null, checkNotNull(coach.calls.onSend))
+        coach.talk.send(FieldKey(), conversation = null, checkNotNull(coach.calls.onSend))
     }
 
     private val coach get() = checkNotNull(app.gym.gym?.coach)
 
-    private val field get() = coach.talk.begunQuestion(null)
+    private val field get() = coach.talk.begunQuestion(FieldKey())
 
     @Test
     fun `the first question waits for the word about the AI service, and goes on by itself once that is given`() = runEmptyComposeUiTest {
@@ -342,7 +343,7 @@ class WindmillApplicationTest {
             app.aiAnswers.turn(AiFeature.COACH, isOn = true)
             app.coachTurns.finish()
             app.chat.typeQuestion("Big task")
-            isSent = app.coachTurns.ask { device, account -> app.chat.ask(device, account) } != null
+            isSent = app.coachTurns.ask(FieldKey()) { device, account -> app.chat.ask(device, account) } != null
         }
         waitUntilSo { isSent && app.services.openStreams == 1 }
         val asked = checkNotNull(jobs.getPendingJob(WorkBehind.NUMBER))

@@ -124,10 +124,10 @@ fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, page
         return
     }
 
-    val acts = stepActs(opened, pages, room.work, room.doors)
+    val acts = stepActs(opened, pages, room)
     if (open.isGraph && opened.counts.total > 0) {
         val bar = @Composable { BoardBar(opened, open.isGraph, room, pages, frame, acts, lead) }
-        GraphPage(reading.map.drawn, open, acts, room.doors, pages, bar, onPaste = { frame.onPaste(id) }, frame.snackbar)
+        GraphPage(reading.map.drawn, open, acts, pages, bar, onPaste = { frame.onPaste(id) }, frame.snackbar)
         return
     }
 
@@ -160,7 +160,7 @@ fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, page
                 )
                 finding != null -> FindFoot(finding, opened.kindsInUse, pages::find, pages::closeFinding)
                 else -> BoardFoot(
-                    onCoach = { acts.askCoach(null) }.takeIf { room.doors.onCoach != null },
+                    acts.coach,
                     onFind = { pages.find(Finding()) }.takeIf { opened.counts.total > FIND_IS_NEEDED },
                     onNew = { acts.begin() },
                     onPaste = { frame.onPaste(id) },
@@ -477,7 +477,7 @@ fun GroupPage(group: BoardGroup, reading: BoardReading, room: Roadmap, pages: Ro
     ) { inside ->
         if (roadmap == null || drawn == null) return@RoomPage
 
-        val use = BoardUse(stepActs(roadmap, pages, room.work, room.doors), dates(room.clock), choice = null, onChoose = {})
+        val use = BoardUse(stepActs(roadmap, pages, room), dates(room.clock), choice = null, onChoose = {})
         when (group) {
             BoardGroup.Locked -> GroupList(StepState.Locked, drawn.locked, use, scroll, inside)
             // Until the query that unfolds it is read, the group is only counted.

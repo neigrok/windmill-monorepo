@@ -35,9 +35,8 @@ class TalkFake<P : AnswerPart>(
     )
 }
 
-class RowsFake(private val rows: List<ConversationRow>, override val isWhole: Boolean) : Conversations {
+class RowsFake(private val rows: List<ConversationRow>, override val isWhole: Boolean, override val current: Int = rows.size) : Conversations {
     override val count = rows.size
-    override val hasUnsent = false
 
     override fun window(first: Int, size: Int) = rows.drop(first).take(size)
 

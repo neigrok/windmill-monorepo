@@ -14,6 +14,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,6 +23,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import works.windmill.coach.R
+import works.windmill.coach.answer.AnswerLinks
+import works.windmill.coach.answer.AnswerNames
 import works.windmill.coach.answer.words
 import works.windmill.design.R as Design
 import works.windmill.design.over.Answer
@@ -32,12 +35,15 @@ import works.windmill.design.state.StatePage
 import works.windmill.design.state.UnreadPage
 import works.windmill.design.theme.Space
 
-// The conversation in sight, or Coach's first words. A `part` is drawn by the product that has it.
+// The conversation in sight, or Coach's first words. A `part` is drawn by the product that has it, and so is what one of
+// the `names` in an answer leads to.
 @Composable
 fun <P : AnswerPart> TalkPage(
     place: TalkPlace<P>,
     talk: Read<Conversation<P>>?,
-    greeting: @Composable () -> Unit,
+    greeting: @Composable () -> Unit = {},
+    names: AnswerNames? = null,
+    onName: (String) -> Unit = {},
     part: @Composable (P) -> Unit,
 ) {
     val id = place.open.conversation
@@ -52,7 +58,12 @@ fun <P : AnswerPart> TalkPage(
         null -> greeting()
         Read.Waiting -> LoadingPage()
         Read.Unread -> NotReadHere(place)
-        is Read.Told -> key(id) { Talk(talk.value, place, part) }
+        is Read.Told -> key(id) {
+            val openAddress = rememberOpenAddress(place.snacks)
+            val openName by rememberUpdatedState(onName)
+            val links = remember(names, openAddress) { AnswerLinks(names, openAddress, onName = { openName(it) }) }
+            Talk(talk.value, place, links, part)
+        }
     }
 }
 
@@ -90,13 +101,12 @@ private class Unanswered<P : AnswerPart>(private val conversation: Conversation<
 }
 
 @Composable
-private fun <P : AnswerPart> Talk(conversation: Conversation<P>, place: TalkPlace<P>, part: @Composable (P) -> Unit) {
+private fun <P : AnswerPart> Talk(conversation: Conversation<P>, place: TalkPlace<P>, links: AnswerLinks, part: @Composable (P) -> Unit) {
     val open = place.open
     val pages = place.pages
     val transcript = remember { Transcript() }
     val scroll = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val copyWords = rememberCopy(place.snacks)
-    val openLink = rememberOpenLink(place.snacks)
 
     val calls = place.calls
     val items = remember(conversation, open.messages, open.selecting, calls.onSignIn == null) {
@@ -115,7 +125,7 @@ private fun <P : AnswerPart> Talk(conversation: Conversation<P>, place: TalkPlac
             scroll,
             TranscriptActs(
                 onOlder = { if (open.messages < conversation.count) pages.turn(OpenTalk::withOlder) },
-                onLink = openLink,
+                links = links,
                 onCopy = copyWords,
                 onSelect = { answer -> pages.turn { copy(selecting = answer) } },
                 onSteps = { answer -> pages.turn { copy(steps = answer) } },
@@ -158,7 +168,7 @@ private fun SaysItsEnd(answer: Message.Answer<*>, items: List<TalkItem<*>>) {
 }
 
 @Composable
-private fun rememberOpenLink(snacks: SnackbarHostState): (String) -> Unit {
+private fun rememberOpenAddress(snacks: SnackbarHostState): (String) -> Unit {
     val browser = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val noneOpensIt = stringResource(R.string.no_app_opens_link)

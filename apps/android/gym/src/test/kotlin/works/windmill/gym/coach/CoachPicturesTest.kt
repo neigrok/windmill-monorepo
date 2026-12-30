@@ -32,6 +32,7 @@ import works.windmill.coach.CoachStands
 import works.windmill.coach.ComesTo
 import works.windmill.coach.ConversationRow
 import works.windmill.coach.FieldFake
+import works.windmill.coach.FieldKey
 import works.windmill.coach.KeptPicture
 import works.windmill.coach.Message
 import works.windmill.coach.Read
@@ -39,6 +40,7 @@ import works.windmill.coach.Standing
 import works.windmill.coach.TalkFake
 import works.windmill.coach.TalkWork
 import works.windmill.coach.field.pictureBytes
+import works.windmill.coach.moment
 import works.windmill.coach.question
 import works.windmill.coach.read
 import works.windmill.coach.told
@@ -97,24 +99,25 @@ class CoachPicturesTest {
         2. Add load in even steps, [as here](https://example.com).
     """.trimIndent()
     private val photo = hasContentDescription("Photo") or hasContentDescription("Foto") or hasContentDescription("ছবি")
+    private val said = moment("2030-06-15T10:00:10")
     private val asked = question("q1", "How do I plan my week?", "2030-06-15T10:00:00", "big-photo")
     private val planned = answer("a1", plan, "2030-06-15T10:00:10", read = ReadLine.Workouts(count = 12, weeks = 4))
     private val again = question("q2", "And after that?", "2030-06-15T10:10:00")
 
     private val steps = listOf(
         GymStep(Ability.ListRoutines, StepDetail.Routines(listOf("Legs", "Arms"))),
-        GymStep(Ability.ListWorkouts, StepDetail.Workouts(12, 4, planned.at.minusSeconds(28L * 86_400)..planned.at)),
+        GymStep(Ability.ListWorkouts, StepDetail.Workouts(12, 4, said.minusSeconds(28L * 86_400)..said)),
         GymStep(Ability.ListNotes, StepDetail.Notes(2)),
         GymStep(Ability.MakeRoutine, StepDetail.OfMade(listOf(Made.OfRoutine(legs)))),
     )
 
     private val rows = listOf(
-        ConversationRow("big", "How do I plan my week?", planned.at, ComesTo.Made(CameTo.Routines(2))),
-        ConversationRow("answering", "What should I lift today?", planned.at.minusSeconds(3600), ComesTo.Answering),
-        ConversationRow("draft", "A long question that does not fit into one line of a phone", planned.at.minusSeconds(86_400), ComesTo.Draft),
-        ConversationRow("stopped", "", planned.at.minusSeconds(5L * 86_400), ComesTo.Stopped),
-        ConversationRow("interrupted", "Is a deload due?", planned.at.minusSeconds(40L * 86_400), ComesTo.Interrupted),
-        ConversationRow("words", "Small question", planned.at.minusSeconds(300L * 86_400), ComesTo.Words),
+        ConversationRow("big", "How do I plan my week?", said, ComesTo.Made(CameTo.Routines(2))),
+        ConversationRow("answering", "What should I lift today?", said.minusSeconds(3600), ComesTo.Answering),
+        ConversationRow("draft", "A long question that does not fit into one line of a phone", said.minusSeconds(86_400), ComesTo.Draft),
+        ConversationRow("stopped", "", said.minusSeconds(5L * 86_400), ComesTo.Stopped),
+        ConversationRow("interrupted", "Is a deload due?", said.minusSeconds(40L * 86_400), ComesTo.Interrupted),
+        ConversationRow("words", "Small question", said.minusSeconds(300L * 86_400), ComesTo.Words),
     )
 
     // An act of the field that cannot be taken is drawn half faded, and machines round such a colour differently.
@@ -181,11 +184,11 @@ class CoachPicturesTest {
         field("typed", night, typed = FieldFake("My program, 3 days a week", KeptPicture("big", pictureBytes()))),
         field("typed-day", day, typed = FieldFake("My program, 3 days a week", KeptPicture("big", pictureBytes()))),
         field("typed-long-text-200", largeText, typed = FieldFake("Big goal, small steps. ".repeat(12)), sameEverywhere = false),
-        field("allowance", day, CoachCalls(onSend = { null }, refusal = CoachRefusal(CoachRefusal.Why.AllowanceUsed), onSignIn = {}), sameEverywhere = false),
-        field("offline", day, CoachCalls(onSend = { null }, refusal = CoachRefusal(CoachRefusal.Why.Offline)), typed = FieldFake("What should Tuesday look like?"), sameEverywhere = false),
-        field("update-text-200", largeText, CoachCalls(onSend = { null }, refusal = CoachRefusal(CoachRefusal.Why.Update), onUpdate = {}), typed = FieldFake("What should Tuesday look like?"), sameEverywhere = false),
-        field("sign-in-german", german, CoachCalls(onSend = { null }, refusal = CoachRefusal(CoachRefusal.Why.SignIn), onSignIn = {}), typed = FieldFake("Was mache ich am Dienstag?"), sameEverywhere = false),
-        field("account-changes", night, CoachCalls(CoachStands.AccountChanges, onSend = { null }), typed = FieldFake("What should Tuesday look like?"), sameEverywhere = false),
+        field("allowance", day, CoachCalls(onSend = { _, _ -> null }, refusal = CoachRefusal(CoachRefusal.Why.AllowanceUsed), onSignIn = {}), sameEverywhere = false),
+        field("offline", day, CoachCalls(onSend = { _, _ -> null }, refusal = CoachRefusal(CoachRefusal.Why.Offline)), typed = FieldFake("What should Tuesday look like?"), sameEverywhere = false),
+        field("update-text-200", largeText, CoachCalls(onSend = { _, _ -> null }, refusal = CoachRefusal(CoachRefusal.Why.Update), onUpdate = {}), typed = FieldFake("What should Tuesday look like?"), sameEverywhere = false),
+        field("sign-in-german", german, CoachCalls(onSend = { _, _ -> null }, refusal = CoachRefusal(CoachRefusal.Why.SignIn), onSignIn = {}), typed = FieldFake("Was mache ich am Dienstag?"), sameEverywhere = false),
+        field("account-changes", night, CoachCalls(CoachStands.AccountChanges, onSend = { _, _ -> null }), typed = FieldFake("What should Tuesday look like?"), sameEverywhere = false),
         field("absent", day, CoachCalls(CoachStands.Absent)),
 
         overWorkout("over-workout", day, loaded = photo),
@@ -244,12 +247,12 @@ class CoachPicturesTest {
     private fun field(
         name: String,
         phone: Phone,
-        calls: CoachCalls = CoachCalls(onSend = { null }),
+        calls: CoachCalls = CoachCalls(onSend = { _, _ -> null }),
         typed: FieldFake = FieldFake(),
         sameEverywhere: Boolean = true,
         lead: ComposeUiTest.() -> Unit = {},
     ): Picture {
-        val talks = TalksFake().also { it.typed[null] = typed }
+        val talks = TalksFake().also { it.typed[FieldKey()] = typed }
 
         return room("coach-field", name, phone, talks, sameEverywhere, calls = calls, loaded = photo.takeIf { typed.picture != null }) {
             act(hasText("Coach"))
@@ -269,7 +272,7 @@ class CoachPicturesTest {
         talks: TalksFake,
         sameEverywhere: Boolean = true,
         begins: Boolean = false,
-        calls: CoachCalls = CoachCalls(onSend = { null }, onStop = {}),
+        calls: CoachCalls = CoachCalls(onSend = { _, _ -> null }, onStop = {}),
         loaded: SemanticsMatcher? = null,
         lead: ComposeUiTest.() -> Unit,
     ): Picture {

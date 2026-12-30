@@ -11,9 +11,10 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import works.windmill.roadmap.RoadmapDoors
+import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.StepList
+import works.windmill.roadmap.coach.CoachDoor
 import works.windmill.roadmap.kept.NewStep
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.OpenedRoadmap
@@ -28,7 +29,7 @@ class StepActs(
     val roadmap: OpenRoadmap,
     private val pages: RoadmapPages,
     val work: RoadmapWork,
-    val doors: RoadmapDoors,
+    val coach: CoachDoor?,
     private val scope: CoroutineScope,
     private val haptics: HapticFeedback,
     private val patience: AccessibilityManager?,
@@ -80,10 +81,6 @@ class StepActs(
 
     fun chooseRoadmap(step: String) = pages.openListAlone(step, StepList.Roadmap)
 
-    fun askCoach(step: String?) {
-        doors.onCoach?.invoke(roadmap.id, step)
-    }
-
     fun edit(step: String) {
         pages.openDetails(step)
     }
@@ -108,11 +105,11 @@ class StepActs(
 }
 
 @Composable
-fun stepActs(roadmap: OpenRoadmap, pages: RoadmapPages, work: RoadmapWork, doors: RoadmapDoors) = StepActs(
+fun stepActs(roadmap: OpenRoadmap, pages: RoadmapPages, room: Roadmap) = StepActs(
     roadmap,
     pages,
-    work,
-    doors,
+    room.work,
+    room.coach?.let { CoachDoor(it, pages, roadmap.id) },
     rememberCoroutineScope(),
     LocalHapticFeedback.current,
     LocalAccessibilityManager.current,

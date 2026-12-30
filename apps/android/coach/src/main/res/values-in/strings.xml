@@ -17,6 +17,7 @@
     <string name="ask_again_later">Kamu bisa bertanya lagi nanti.</string>
     <string name="choose_file">Pilih file</string>
     <string name="choose_supported_photo">Pilih foto yang didukung.</string>
+    <string name="coach">Coach</string>
     <string name="coach_answers_in_gym">Coach masih menjawab di Gym. Kirim ini kalau sudah selesai.</string>
     <string name="coach_answers_in_roadmap">Coach masih menjawab di Roadmap. Kirim ini kalau sudah selesai.</string>
     <string name="coach_capacity_used">Jatah AI untuk Coach sedang tidak tersedia.</string>
@@ -31,6 +32,9 @@
     <string name="conversations_listed_on_phone">Yang kamu tanyakan ke Coach di ponsel ini akan tercantum di sini.</string>
     <string name="copy_answer">Salin jawaban</string>
     <string name="copy_question">Salin pertanyaan</string>
+    <plurals name="count_of_changes">
+        <item quantity="other">%1$s perubahan</item>
+    </plurals>
     <string name="delete_conversation">Hapus percakapan</string>
     <string name="delete_conversation_question">Hapus percakapan ini?</string>
     <string name="draft">Draf</string>
@@ -45,15 +49,19 @@
     <string name="no_coach_here">Windmill ini tidak memiliki Coach</string>
     <string name="no_connection_question_kept">Tidak ada koneksi. Pertanyaanmu disimpan di sini.</string>
     <string name="no_conversations_yet">Belum ada percakapan</string>
+    <string name="other_conversations">Percakapan lain</string>
+    <string name="out_of_date">Usang</string>
     <string name="photo">Foto</string>
     <string name="photo_library">Perpustakaan Foto</string>
     <string name="photo_unavailable">Foto tidak tersedia</string>
     <string name="preparing_photo">Menyiapkan foto</string>
+    <string name="proposal_applied">Diterapkan</string>
+    <string name="proposal_rejected">Ditolak</string>
+    <string name="proposal_replaced">Digantikan</string>
     <string name="question_is_kept">Pertanyaanmu disimpan di sini.</string>
     <string name="question_not_kept">Drafmu tidak bisa disimpan. Coba lagi.</string>
     <string name="question_not_read">Drafmu tidak bisa dibaca.</string>
     <string name="question_too_long">Terlalu panjang %1$s karakter. Batasnya %2$s.</string>
-    <string name="read_twice_counts_once">Latihan yang dibaca dua kali dihitung sekali.</string>
     <string name="remove_photo">Hapus foto</string>
     <string name="report_answer">Laporkan jawaban</string>
     <string name="report_needs_a_connection">Untuk melapor perlu koneksi.</string>
@@ -65,6 +73,9 @@
     <string name="send_to_coach">Tanya Coach</string>
     <string name="stop_response">Hentikan jawaban</string>
     <string name="stopped">Dihentikan</string>
+    <plurals name="suggested_changes">
+        <item quantity="other">%1$s saran perubahan</item>
+    </plurals>
     <string name="take_photo">Ambil Foto</string>
     <string name="update_to_ask">Versi ini sudah tidak bisa bertanya ke Coach. Perbarui Windmill untuk melanjutkan.</string>
     <string name="used_in_order">Yang dipakai Coach, berurutan</string>

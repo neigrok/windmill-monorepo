@@ -5,13 +5,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import works.windmill.coach.R as OfCoach
 import works.windmill.design.R as Design
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
-import works.windmill.gym.R
 import works.windmill.gym.coach.Author
 import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalStanding
@@ -51,7 +51,7 @@ internal fun ProposalRow(proposal: Proposal, dates: LogDates, place: RowPlace, o
         proposal.author == Author.Coach -> Design.drawable.forum
         else -> Design.drawable.link
     }
-    val line = if (isOutdated) stringResource(R.string.out_of_date) else proposal.origin(dates)
+    val line = if (isOutdated) stringResource(OfCoach.string.out_of_date) else proposal.origin(dates)
 
     ListRow(
         RowWords(proposal.title(), line),

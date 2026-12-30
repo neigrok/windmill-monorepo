@@ -49,6 +49,8 @@ import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
 import works.windmill.pictures.onAndroid
 import works.windmill.pictures.waitFor
+import works.windmill.roadmap.coach.CoachFake
+import works.windmill.roadmap.coach.CoachPicturesTest
 import works.windmill.roadmap.kept.AsideChange
 import works.windmill.roadmap.kept.AsideDeed
 import works.windmill.roadmap.kept.AsideGroup
@@ -58,8 +60,8 @@ import works.windmill.roadmap.kept.Beside
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Emphasis
-import works.windmill.roadmap.kept.FakePlan
 import works.windmill.roadmap.kept.FakeFolder
+import works.windmill.roadmap.kept.FakePlan
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
 import works.windmill.roadmap.kept.GuideAbove
@@ -300,7 +302,7 @@ class PicturesTest {
         "side" to onItsSide,
     )
 
-    private val pictures = Pictures(
+    private val all =
         everywhere("board") { } +
             picture("board", "bengali", bengali) { } +
             picture("board", "wide", wide) { } +
@@ -541,8 +543,8 @@ class PicturesTest {
             picture("folder-guide", "written", night, filed) { writeGuideOfFolder() } +
             picture("folder-guide", "gone", day, filed) { writeGuideOfFolder(); loseFolders() } +
             picture("folder-guide", "gone-night", night, filed) { writeGuideOfFolder(); loseFolders() } +
-            picture("folder-guide", "gone-german-text-200", germanAndLarge, filed) { writeGuideOfFolder(); loseFolders() },
-    )
+            picture("folder-guide", "gone-german-text-200", germanAndLarge, filed) { writeGuideOfFolder(); loseFolders() }
+    private val pictures = Pictures(all)
 
     private fun ComposeUiTest.goInside() {
         tap("Plan the garden")
@@ -899,18 +901,15 @@ class PicturesTest {
             RoadmapWork(store, scope)
         }
 
+        val coach = remember { CoachFake(scope) }
+
         WindmillTheme(Palette.Roadmap) {
             RoadmapRoom(
                 menu = { IconButton(Design.drawable.map, "Roadmap", {}) },
-                Roadmap(store.moment, roadmap, everyDoor, Clock.fixed(Instant.parse("2030-01-31T12:00:00Z"), ZoneOffset.UTC)),
+                Roadmap(store.moment, roadmap, coach, Clock.fixed(Instant.parse("2030-01-31T12:00:00Z"), ZoneOffset.UTC)),
             )
         }
     }
-
-    // As the room will be once every page has come.
-    private val everyDoor = RoadmapDoors(
-        onCoach = { _, _ -> },
-    )
 
     @Test
     fun `the Board`() = pictures.assertUnchanged("board")
@@ -985,5 +984,6 @@ class PicturesTest {
     fun `the questions before a deletion`() = pictures.assertUnchanged("deletion")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 8_500_000)
+    fun `every picture is taken and none is left over`() =
+        Pictures(all + CoachPicturesTest().all).assertComplete(heaviest = 9_000_000)
 }

@@ -9,6 +9,7 @@ import androidx.savedstate.SavedState
 import androidx.savedstate.serialization.decodeFromSavedState
 import androidx.savedstate.serialization.encodeToSavedState
 import kotlinx.serialization.Serializable
+import works.windmill.coach.FieldKey
 import works.windmill.coach.OpenTalk
 import works.windmill.coach.TalkPages
 
@@ -43,6 +44,11 @@ class CoachPages(kept: OpenCoach = OpenCoach()) : TalkPages {
     override fun turn(change: OpenTalk.() -> OpenTalk) {
         open = open.copy(talk = open.talk.change())
     }
+
+    override fun show(conversation: String?) = turn { OpenTalk(conversation) }
+
+    // Of all new chats there is one field.
+    override fun begun(field: FieldKey, conversation: String) = turn { begun(conversation) }
 
     fun openOverWorkout() {
         open = open.copy(isOverWorkout = true)

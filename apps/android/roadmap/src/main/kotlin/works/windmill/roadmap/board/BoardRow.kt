@@ -12,7 +12,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
@@ -194,11 +193,11 @@ internal fun openWords(opened: OpenedRoadmap) = if (opened.isOwned) R.string.ope
 
 @Composable
 private fun otherActs(row: StepRow, acts: StepActs): List<RowAct> {
-    val doors = acts.doors
+    val ask = acts.coach?.let { coach -> RowAct(stringResource(R.string.ask_coach), Design.drawable.forum) { coach.ask(row.id) } }
 
     return listOfNotNull(
         RowAct(stringResource(R.string.add_next_step), Design.drawable.add) { acts.begin(after = row.id) },
-        RowAct(stringResource(R.string.ask_coach), Design.drawable.forum) { acts.askCoach(row.id) }.takeIf { doors.onCoach != null },
+        ask,
         RowAct(stringResource(R.string.edit_step), Design.drawable.edit) { acts.edit(row.id) },
         RowAct(stringResource(R.string.open_in_graph), Design.drawable.graph_3) { acts.openInGraph(row.id) }
             .takeIf { acts.leadsToGraph },

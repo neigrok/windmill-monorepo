@@ -18,6 +18,7 @@ import works.windmill.app.ai.AiLine
 import works.windmill.app.ai.AiPasses
 import works.windmill.app.ai.CoachTurns
 import works.windmill.app.ai.ProductCoach
+import works.windmill.app.ai.RunningTurn
 import works.windmill.app.ai.Staying
 import works.windmill.app.behind.WorkBehind
 import works.windmill.app.events.EventKeeper
@@ -26,13 +27,14 @@ import works.windmill.app.outside.Outside
 import works.windmill.app.outside.OutsideActs
 import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.FrontWatch
-import works.windmill.coach.CoachCalls
 import works.windmill.coach.field.TakenPhotos
 import works.windmill.core.AppBuild
 import works.windmill.core.Cause
+import works.windmill.core.CoachTurn
 import works.windmill.core.Device
 import works.windmill.core.LaneName
 import works.windmill.core.Report
+import works.windmill.core.TurnOver
 import works.windmill.core.maxPageBytes
 import works.windmill.journal.LookingBack
 import works.windmill.shell.SignInOffer
@@ -84,10 +86,12 @@ open class WindmillApplication(
     private val aiPasses = AiPasses(phone, phoneFile, network, vault, events::tell, scope)
     val aiLine = AiLine(phone, phoneFile, streams, aiPasses, scope)
     val coachTurns =
-        CoachTurns(phone, phoneFile, streams, aiPasses, ::coaches, StaysWithTurn(), { lane -> driver.showAgain(lane) }, events::tell, scope)
+        CoachTurns(phone, phoneFile, streams, aiPasses, ::coaches, StaysWithTurn(), { lane -> driver.showAgain(lane) }, ::turnIsOver, scope)
     private val storedCoach = StoredCoach(phone)
+    private val storedRoadmapCoach = StoredRoadmapCoach(phone)
     private val doors = AccountDoors(network, events::tell)
     val gymCoach = CoachCallsKeeper(LaneName.GYM, storedCoach, coachTurns, aiAnswers, doors, vault, scope)
+    val roadmapCoach = CoachCallsKeeper(LaneName.ROADMAP, storedRoadmapCoach, coachTurns, aiAnswers, doors, vault, scope)
     val behind = WorkBehind(this, scope, ::finishBehind)
 
     // Google's own sheet, over the one activity.
@@ -96,7 +100,7 @@ open class WindmillApplication(
     }
     val account =
         AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope, google)
-    val gym = GymKeeper(StoredGym(phone), storedCoach, LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep, ::coachCalls)
+    val gym = GymKeeper(StoredGym(phone), storedCoach, LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep, ::gymCoachCalls)
     private val update = UpdateKeeper(phone, gym, events::tell, scope)
 
     // Apple's page opens in it.
@@ -118,6 +122,7 @@ open class WindmillApplication(
     val deletion = DeletionKeeper(phone, account, doors, vault, events::tell)
     val outsideActs = OutsideActs(gym, outside, notice)
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
+    private val roadmapTalks = RoadmapCoachKeeper(storedRoadmapCoach, { roadmap.roadmap?.roadmaps }, ::roadmapCoachCalls, phone::now, scope)
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
     private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, echoes, events, scope)
@@ -150,7 +155,12 @@ open class WindmillApplication(
     protected open fun googleClient(): String = BuildConfig.GOOGLE_CLIENT
 
     // The products whose Coach this phone runs.
-    protected open fun coaches(): List<ProductCoach> = listOf(ProductCoach(storedCoach::takeUp))
+    protected open fun coaches(): List<ProductCoach> = listOf(ProductCoach(storedCoach::takeUp), ProductCoach(storedRoadmapCoach::takeUp))
+
+    private suspend fun turnIsOver(turn: CoachTurn, running: RunningTurn, over: TurnOver) {
+        events.tell(turn)
+        if (running.lane == LaneName.ROADMAP) roadmapTalks.hearEnd(running, over)
+    }
 
     // What Android gives this process time for while nobody looks.
     private suspend fun finishBehind() {
@@ -161,6 +171,7 @@ open class WindmillApplication(
     // Whoever was signed in has left, and the pages have followed.
     fun followLeaving() {
         gym.forgetQuestions()
+        roadmapTalks.work.forgetQuestions()
     }
 
     // Whoever closes this offer is not made it again.
@@ -172,27 +183,37 @@ open class WindmillApplication(
         is Whose.Persons -> null
     }
 
-    private fun coachCalls(): CoachCalls {
+    private fun gymCoachCalls() = gymCoach.calls(coachSeat(SignInOffer.KeepLog))
+
+    private fun roadmapCoachCalls() = roadmapCoach.calls(coachSeat(SignInOffer.PickUp))
+
+    // Whoever has no account is offered one with what it is for in that product.
+    private fun coachSeat(first: SignInOffer): CoachSeat {
         val person = account.person
-        val offer = if (person == null) SignInOffer.KeepLog else SignInOffer.Again
-        val seat = CoachSeat(
+        val offer = if (person == null) first else SignInOffer.Again
+
+        return CoachSeat(
             person,
             account.isJoining,
             onSignIn = { signIn.offer(offer) },
             onUpdate = { signIn.update.getUpdate(this::openStore) },
         )
-
-        return gymCoach.calls(seat)
     }
 
     private fun networkIsBack() {
         life.networkIsBack()
         gymCoach.hearNetworkBack()
+        roadmapCoach.hearNetworkBack()
     }
 
     private fun accountRests() {
-        if (account.person != null) gym.followSignIn()
+        if (account.person != null) {
+            gym.followSignIn()
+            roadmapTalks.work.followSignIn()
+        }
         gymCoach.letGoOfOthers()
+        roadmapCoach.letGoOfOthers()
+        roadmapTalks.forgetEnded()
         aiAnswers.readAgain()
         scope.launch { if (echoes.letGoOfOthers()) lookingBack.letGo() }
         aiPasses.settle()
@@ -205,18 +226,22 @@ open class WindmillApplication(
         when (lane) {
             LaneName.JOURNAL -> journal.readAgain()
             LaneName.GYM -> gym.readAgain()
-            LaneName.ROADMAP -> roadmap.readAgain()
+            LaneName.ROADMAP -> {
+                roadmap.readAgain()
+                roadmapTalks.readAgain()
+            }
         }
         signIn.update.look()
     }
 
-    // The gym alone shows anything outside the app, and keeps photos that the camera wrote for its Coach.
+    // The gym alone shows anything outside the app. The photos that the camera wrote for a Coach lie in one folder.
     private suspend fun clearOutside(lane: LaneName) = when (lane) {
         LaneName.GYM -> {
             TakenPhotos(this).clear()
             outside.clear()
         }
-        LaneName.JOURNAL, LaneName.ROADMAP -> Unit
+        LaneName.ROADMAP -> TakenPhotos(this).clear()
+        LaneName.JOURNAL -> Unit
     }
 
     private fun told(fault: VaultFault) = Report(call = "sessions", cause = Cause.Failure(fault.word, code = null))

@@ -29,6 +29,7 @@ class GrowingAnswerTest {
                 MarkStyle.Struck -> "struck"
                 MarkStyle.Code -> "code"
                 is MarkStyle.Link -> style.address
+                is MarkStyle.Name -> style.leadsTo
             }
             "$style ${block.text.words.substring(mark.start, mark.end)}"
         }

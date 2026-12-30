@@ -1,5 +1,7 @@
 package works.windmill.coach.answer
 
+import java.text.Normalizer
+
 // Words of an answer without the marks they were written with, and what those marks say of them.
 data class AnswerText(val words: String, val marks: List<Mark> = emptyList())
 
@@ -16,6 +18,9 @@ sealed interface MarkStyle {
     data object Code : MarkStyle
 
     data class Link(val address: String) : MarkStyle
+
+    // A name that the product knows, with what it leads to there.
+    data class Name(val leadsTo: String) : MarkStyle
 }
 
 private const val MARKS = "*_~"
@@ -56,7 +61,7 @@ internal class MarkedWords(private val text: String, private val growing: Boolea
         var at = 0
 
         fun closePlain() {
-            if (plain.isNotEmpty()) pieces += Plain(AnswerText(plain.toString()))
+            if (plain.isNotEmpty()) pieces += Plain(AnswerText(composed(plain.toString())))
             plain.clear()
         }
 
@@ -118,7 +123,7 @@ internal class MarkedWords(private val text: String, private val growing: Boolea
 
     private fun code(inside: String) {
         val isPadded = inside.length > 2 && inside.startsWith(' ') && inside.endsWith(' ') && inside.isNotBlank()
-        val words = if (isPadded) inside.substring(1, inside.length - 1) else inside
+        val words = composed(if (isPadded) inside.substring(1, inside.length - 1) else inside)
         if (words.isNotEmpty()) pieces += Plain(AnswerText(words, listOf(Mark(MarkStyle.Code, 0, words.length))))
     }
 
@@ -224,6 +229,9 @@ internal class MarkedWords(private val text: String, private val growing: Boolea
         )
     }
 }
+
+// A letter with its accent can be written as one sign or as two, and a name is found in either.
+internal fun composed(words: String): String = Normalizer.normalize(words, Normalizer.Form.NFC)
 
 // How many of the same sign stand from there on.
 private fun String.runLength(from: Int): Int {

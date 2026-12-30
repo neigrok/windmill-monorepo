@@ -18,6 +18,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
+import works.windmill.coach.PartsInSight
+import works.windmill.coach.field.rememberPhotoSources
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
@@ -36,6 +38,12 @@ import works.windmill.roadmap.board.Following
 import works.windmill.roadmap.board.GroupPage
 import works.windmill.roadmap.board.Middle
 import works.windmill.roadmap.board.OnItsWay
+import works.windmill.roadmap.coach.ChatHistory
+import works.windmill.roadmap.coach.ChatPage
+import works.windmill.roadmap.coach.ChatPhoto
+import works.windmill.roadmap.coach.ChatPlace
+import works.windmill.roadmap.coach.OpenCoach
+import works.windmill.roadmap.coach.OverChats
 import works.windmill.roadmap.deleting.DeletionQuestion
 import works.windmill.roadmap.details.KindPage
 import works.windmill.roadmap.details.KindsPage
@@ -84,6 +92,12 @@ private sealed interface RoomPlace {
 
     data class Step(val roadmap: String, val step: String) : RoomPlace
 
+    data class Coach(val roadmap: String) : RoomPlace
+
+    data class CoachHistory(val roadmap: String) : RoomPlace
+
+    data class CoachPhoto(val roadmap: String) : RoomPlace
+
     data class History(val roadmap: String, val step: String) : RoomPlace
 
     data class Beside(val roadmap: String, val step: String, val list: StepList) : RoomPlace
@@ -125,15 +139,19 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
     val work = roadmap.work
     val open = pages.open
     val stack = open.way.mapNotNull { of -> (of.shown ?: roadmap.roadmaps.first)?.let { it to of } }.toMap()
-    val readings = readings(stack, roadmap, pages)
+
+    val snacks = remember { SnackbarHostState() }
+    val snackbar = @Composable { SnackbarPlace(snacks) }
+    val chats = roadmap.coach?.let {
+        ChatPlace(it, pages, roadmap.roadmaps, rememberPhotoSources(it.work::toQuestion), remember { PartsInSight() }, snacks, snackbar)
+    }
+    val readings = readings(stack, roadmap, pages, chats)
 
     val opened = { id: String -> (readings[id]?.opening as? Opening.Read)?.roadmap }
     val shown = stack.keys.lastOrNull()?.let(opened)
 
     val about = about(shown.takeIf { open.about != null })
 
-    val snacks = remember { SnackbarHostState() }
-    val snackbar = @Composable { SnackbarPlace(snacks) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
@@ -158,6 +176,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
     FoldersInSight(roadmap.roadmaps, work, pages, tell)
     MoveSheet(roadmap.roadmaps, work, pages)
     open.list?.naming?.let { FolderNameDialog(it, work, pages) }
+    chats?.let { OverChats(open.coach, it) }
 
     val frame = BoardFrame(
         menu,
@@ -182,7 +201,14 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             stack.entries.forEachIndexed { depth, (id, of) ->
                 add(RoomPlace.Board(id, depth))
                 of.group?.let { add(RoomPlace.Group(id, it)) }
-                for (step in of.trail) add(RoomPlace.Step(id, step))
+                val beneath = of.trail.dropLast(of.stepsOnTop.size)
+                for (step in beneath) add(RoomPlace.Step(id, step))
+                of.coach?.takeIf { chats != null }?.let { coach ->
+                    add(RoomPlace.Coach(id))
+                    if (coach.talk.isHistory) add(RoomPlace.CoachHistory(id))
+                    if (coach.talk.photo != null) add(RoomPlace.CoachPhoto(id))
+                }
+                for (step in of.stepsOnTop) add(RoomPlace.Step(id, step))
                 if (of.isHistoryOpen) add(RoomPlace.History(id, of.trail.last()))
                 of.details?.run { list?.let { add(RoomPlace.Beside(id, step, it)) } }
             }
@@ -209,7 +235,8 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 open.step?.list != null -> pages.closePlace()
                 open.details?.list != null -> pages.closeStepList()
                 open.isHistoryOpen -> pages.closeHistory()
-                open.trail.isNotEmpty() -> pages.leaveStep()
+                open.stepsOnTop.isNotEmpty() -> pages.leaveStep()
+                open.coach != null -> pages.leaveChat()
                 open.group != null -> pages.closeGroup()
                 else -> pages.goOut()
             }
@@ -232,6 +259,18 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             }
 
             is RoomPlace.Step -> whileOpen(opened(place.roadmap))?.let { StepScreen(place.step, it, roadmap, pages, snackbar) }
+
+            is RoomPlace.Coach -> InChat(place.roadmap, pages, chats) { chat, of ->
+                val reading = remember { readings.getOrPut(place.roadmap, ::BoardReading) }
+                ChatPage(place.roadmap, chat, reading.chat, of)
+            }
+
+            is RoomPlace.CoachHistory -> InChat(place.roadmap, pages, chats) { chat, of ->
+                ListInSight(roadmap)
+                ChatHistory(place.roadmap, chat, of)
+            }
+
+            is RoomPlace.CoachPhoto -> InChat(place.roadmap, pages, chats) { chat, of -> ChatPhoto(chat, of) }
 
             is RoomPlace.History -> whileOpen(opened(place.roadmap))?.let { StepHistory(place.step, it, roadmap.clock, pages::closeHistory) }
 
@@ -312,6 +351,14 @@ private fun about(asked: OpenRoadmap?): RoadmapAbout? {
 }
 
 @Composable
+private fun InChat(roadmap: String, pages: RoadmapPages, place: ChatPlace?, page: @Composable (OpenCoach, ChatPlace) -> Unit) {
+    val open = whileOpen(pages.at(roadmap)?.coach) ?: return
+    val chats = whileOpen(place) ?: return
+
+    page(open, chats)
+}
+
+@Composable
 private fun AboutOpen(shown: OpenRoadmap?, about: RoadmapAbout?, page: @Composable (OpenRoadmap, RoadmapAbout) -> Unit) {
     val opened = whileOpen(shown) ?: return
     val now = whileOpen(about) ?: return
@@ -321,7 +368,12 @@ private fun AboutOpen(shown: OpenRoadmap?, about: RoadmapAbout?, page: @Composab
 
 // Reads each roadmap on the way here, so that the one beneath is there when Back shows it, as it was left.
 @Composable
-private fun readings(stack: Map<String, OpenPages>, roadmap: Roadmap, pages: RoadmapPages): MutableMap<String, BoardReading> {
+private fun readings(
+    stack: Map<String, OpenPages>,
+    roadmap: Roadmap,
+    pages: RoadmapPages,
+    chats: ChatPlace?,
+): MutableMap<String, BoardReading> {
     val readings = remember { mutableMapOf<String, BoardReading>() }
 
     LaunchedEffect(stack.keys) {
@@ -340,6 +392,12 @@ private fun readings(stack: Map<String, OpenPages>, roadmap: Roadmap, pages: Roa
                 val last = reading.last
                 if (form != null && last != null) roadmap.work.setAside(form.withLine, last)
                 pages.forget(id)
+            }
+
+            val coach = of.coach
+            if (coach != null && chats != null) {
+                val opened = (reading.opening as? Opening.Read)?.roadmap
+                reading.chat.Following(chats, coach, opened, isInSight = of.isChatInSight && of == pages.open)
             }
         }
     }

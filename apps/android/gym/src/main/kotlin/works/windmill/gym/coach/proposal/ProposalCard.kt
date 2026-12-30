@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import works.windmill.coach.R as OfCoach
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
@@ -66,7 +67,7 @@ internal fun ProposalCard(proposal: Proposal, reader: ProposalReader, isWorkoutO
             )
         }
         is ProposalStanding.Outdated -> Card {
-            val title = "${proposal.target.name()} · ${stringResource(R.string.out_of_date)}"
+            val title = "${proposal.target.name()} · ${stringResource(OfCoach.string.out_of_date)}"
 
             val reason = proposal.notApplied?.let { proposal.words(it) } ?: proposal.reason(standing.by, reader.program)
 
@@ -75,7 +76,7 @@ internal fun ProposalCard(proposal: Proposal, reader: ProposalReader, isWorkoutO
         }
         is ProposalStanding.Decided -> when (standing.verdict) {
             Verdict.Apply -> Card {
-                Head(Subject.Applied, proposal.applied(), proposal.countOfChanges?.let { counted(R.plurals.count_of_changes, it) })
+                Head(Subject.Applied, proposal.applied(), proposal.countOfChanges?.let { counted(OfCoach.plurals.count_of_changes, it) })
                 ShortChanges(proposal, reader, isDimmed = false)
             }
             Verdict.Dismiss -> QuietProposalLine(proposal.rejected())
@@ -111,7 +112,7 @@ private fun Proposal.suggested(isWorkoutOpen: Boolean): String? {
         is ProposalTarget.OfRoutine -> if (isWorkoutOpen) stringResource(R.string.next_time) else null
         is ProposalTarget.OfWorkout -> stringResource(R.string.now_in_workout)
     }
-    val count = countOfChanges?.let { counted(R.plurals.suggested_changes, it) }
+    val count = countOfChanges?.let { counted(OfCoach.plurals.suggested_changes, it) }
     return listOfNotNull(count, whenever).joinToString(" · ").ifEmpty { null }
 }
 

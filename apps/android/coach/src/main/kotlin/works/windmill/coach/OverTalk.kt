@@ -11,29 +11,13 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import works.windmill.coach.R
 import works.windmill.coach.answer.words
-import works.windmill.design.R as Design
-import works.windmill.design.over.Answer
-import works.windmill.design.over.Dialog
 
-// The questions before a conversation is deleted and an answer reported, and what one must know of either afterwards.
+// The question before an answer is reported, and what one must know of that and of a deleted conversation afterwards.
 @Composable
 fun OverTalk(place: TalkPlace<*>) {
     val pages = place.pages
     val work = place.work
     val scope = rememberCoroutineScope()
-
-    place.open.deleting?.let { conversation ->
-        Dialog(
-            stringResource(R.string.delete_conversation_question),
-            yes = Answer(stringResource(R.string.delete_conversation), destroys = true) {
-                pages.turn { copy(deleting = null) }
-                work.delete(conversation)
-            },
-            onNo = { pages.turn { copy(deleting = null) } },
-            text = stringResource(Design.string.cannot_undo_this),
-            no = stringResource(Design.string.cancel),
-        )
-    }
 
     ReportQuestion(place)
 
@@ -46,7 +30,7 @@ fun OverTalk(place: TalkPlace<*>) {
 
     LaunchedEffect(outcome) {
         when (outcome) {
-            is TalkWork.Outcome.Begun -> pages.turn { begun(outcome.conversation) }
+            is TalkWork.Outcome.Begun -> pages.begun(outcome.field, outcome.conversation)
             is TalkWork.Outcome.Reported -> pages.turn { reported(outcome.report.answer, outcome.trouble) }
             is TalkWork.Outcome.Deleted -> Unit
             null -> return@LaunchedEffect

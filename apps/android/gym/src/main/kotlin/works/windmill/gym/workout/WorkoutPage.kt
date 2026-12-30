@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
+import works.windmill.coach.R as OfCoach
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
@@ -202,7 +203,7 @@ private fun WorkoutBar(workout: Workout, isFinishing: Boolean, acts: WorkoutActs
 
     Box {
         TopBar(workout.routine ?: stringResource(R.string.free_workout), onTitle = { isMenuOpen = true }) {
-            acts.onCoach?.let { IconButton(Design.drawable.forum, stringResource(R.string.coach), it) }
+            acts.onCoach?.let { IconButton(Design.drawable.forum, stringResource(OfCoach.string.coach), it) }
             IconButton(Design.drawable.assignment, stringResource(R.string.this_workout), acts.onList)
             Button(
                 stringResource(R.string.finish),

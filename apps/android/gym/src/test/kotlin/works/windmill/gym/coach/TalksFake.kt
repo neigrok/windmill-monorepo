@@ -11,6 +11,7 @@ import works.windmill.coach.Conversation
 import works.windmill.coach.ConversationRow
 import works.windmill.coach.Conversations
 import works.windmill.coach.FieldFake
+import works.windmill.coach.FieldKey
 import works.windmill.coach.Message
 import works.windmill.coach.RowsFake
 import works.windmill.coach.SentPicture
@@ -152,9 +153,9 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
     override fun length(note: String) = NoteLength(note.length, most = 100, fits = note.length <= 100)
 
     // The fields by their conversation, and all that was kept in them, in turn.
-    val typed = mutableMapOf<String?, FieldFake>()
+    val typed = mutableMapOf<FieldKey, FieldFake>()
 
-    override suspend fun question(conversation: String?): QuestionField? = typed.getOrPut(conversation, ::FieldFake).takeIf { reads }
+    override suspend fun question(field: FieldKey): QuestionField? = typed.getOrPut(field, ::FieldFake).takeIf { reads }
 
     override val questionBytes = 40
 

@@ -523,4 +523,92 @@
         <item quantity="many">Fique com os %1$s de roteiros que estão nela ou exclua também.</item>
         <item quantity="other">Fique com os %1$s roteiros que estão nela ou exclua também.</item>
     </plurals>
+    <string name="about_step">Sobre %1$s</string>
+    <string name="add_a_subtask">Adicionar uma subtarefa</string>
+    <string name="adding_a_step">Adicionando uma etapa…</string>
+    <string name="answer_ready">Resposta pronta</string>
+    <string name="ask_about_step">Pergunte sobre %1$s…</string>
+    <string name="ask_or_change">Pergunte ou faça uma alteração…</string>
+    <string name="changing_a_step">Alterando uma etapa…</string>
+    <string name="checking_roadmap">Verificando seu roteiro…</string>
+    <string name="coach_could_not_finish">O Coach não conseguiu terminar</string>
+    <plurals name="count_of_steps_done">
+        <item quantity="one">%1$s etapa concluída</item>
+        <item quantity="many">%1$s de etapas concluídas</item>
+        <item quantity="other">%1$s etapas concluídas</item>
+    </plurals>
+    <plurals name="count_of_steps_found">
+        <item quantity="one">%1$s etapa encontrada</item>
+        <item quantity="many">%1$s de etapas encontradas</item>
+        <item quantity="other">%1$s etapas encontradas</item>
+    </plurals>
+    <string name="description_changed">Descrição alterada · %1$s</string>
+    <string name="draft_updated">Rascunho atualizado · %1$s</string>
+    <string name="every_roadmap">Todos os roteiros</string>
+    <string name="how_do_i_start">Como começo?</string>
+    <string name="is_this_realistic">Isso é realista?</string>
+    <string name="its_guides_and_kinds">Guias e tipos dele</string>
+    <string name="its_line_on_the_board">A linha dela no Quadro</string>
+    <string name="link_added">Ligação adicionada · %1$s precisa de %2$s</string>
+    <string name="linking_two_steps">Ligando duas etapas…</string>
+    <string name="links_changed">Links alterados · %1$s</string>
+    <string name="loops_missing_links_smells">Ciclos, ligações faltando e sinais de problema</string>
+    <string name="marked_done">Concluída · %1$s</string>
+    <string name="marked_not_done">Não concluída · %1$s</string>
+    <string name="marking_a_step">Marcando uma etapa…</string>
+    <string name="new_step_of">%1$s · Nova etapa</string>
+    <string name="problems_in_roadmap">Problemas no seu roteiro</string>
+    <string name="read_photo_and_roadmap">Leu a foto · seu roteiro</string>
+    <plurals name="read_photo_and_steps">
+        <item quantity="one">Leu a foto · seu roteiro · %1$s etapa</item>
+        <item quantity="many">Leu a foto · seu roteiro · %1$s de etapas</item>
+        <item quantity="other">Leu a foto · seu roteiro · %1$s etapas</item>
+    </plurals>
+    <string name="read_roadmap">Leu seu roteiro</string>
+    <string name="read_roadmaps">Leu seus roteiros · %1$s</string>
+    <plurals name="read_steps">
+        <item quantity="one">Leu seu roteiro · %1$s etapa</item>
+        <item quantity="many">Leu seu roteiro · %1$s de etapas</item>
+        <item quantity="other">Leu seu roteiro · %1$s etapas</item>
+    </plurals>
+    <string name="reading_progress">Lendo seu progresso…</string>
+    <string name="reading_roadmap">Lendo seu roteiro…</string>
+    <string name="reading_roadmaps">Lendo seus roteiros…</string>
+    <string name="reading_some_steps">Lendo algumas etapas…</string>
+    <string name="review_links">Revisar links</string>
+    <string name="roadmap_coach_needs_sign_in">Este celular está vinculado a uma conta. Entre para perguntar ao Coach.</string>
+    <string name="roadmap_still_readable">Você ainda pode ver seu roteiro.</string>
+    <string name="search_of_roadmap">Uma busca no seu roteiro</string>
+    <string name="searching_roadmap">Buscando no seu roteiro…</string>
+    <string name="step_added">Etapa adicionada · %1$s</string>
+    <string name="step_added_needs">Etapa adicionada · %1$s · precisa de %2$s</string>
+    <string name="step_added_needs_more">Etapa adicionada · %1$s · precisa de %2$s +%3$s</string>
+    <string name="step_changed">Etapa alterada · %1$s</string>
+    <string name="step_read_twice_counts_once">Uma etapa lida duas vezes conta uma vez.</string>
+    <string name="step_renamed">Renomeada · %1$s</string>
+    <string name="steps_and_done">%1$s · %2$s</string>
+    <plurals name="steps_and_done_steps">
+        <item quantity="one">%1$s etapa</item>
+        <item quantity="many">%1$s de etapas</item>
+        <item quantity="other">%1$s etapas</item>
+    </plurals>
+    <plurals name="steps_and_done_done">
+        <item quantity="one">%1$s concluída</item>
+        <item quantity="many">%1$s concluídas</item>
+        <item quantity="other">%1$s concluídas</item>
+    </plurals>
+    <string name="subtask_added">Subtarefa adicionada · %1$s</string>
+    <string name="subtasks">Subtarefas</string>
+    <plurals name="subtasks_added">
+        <item quantity="one">%1$s subtarefa adicionada · %2$s</item>
+        <item quantity="many">%1$s de subtarefas adicionadas · %2$s</item>
+        <item quantity="other">%1$s subtarefas adicionadas · %2$s</item>
+    </plurals>
+    <string name="undone">Desfeito</string>
+    <string name="what_does_it_open">O que ela libera?</string>
+    <string name="what_it_needs">Do que ela precisa</string>
+    <string name="what_it_opens">O que ela libera</string>
+    <string name="whats_next">O que vem agora?</string>
+    <string name="writing_a_proposal">Escrevendo uma proposta…</string>
+    <string name="your_progress">Seu progresso</string>
 </resources>

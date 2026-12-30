@@ -8,14 +8,19 @@ import works.windmill.coach.R
 // What is said of one product's Coach alone.
 class CoachWords(
     // In a field where nothing is typed yet.
-    @param:StringRes val hint: Int,
+    val hint: String,
     @param:StringRes val notRead: Int,
     @param:StringRes val notAllHere: Int,
     @param:StringRes val needsSignIn: Int,
-    @param:StringRes val stillArriving: Int,
 
     // In a Windmill without Coach.
     @param:StringRes val stillReadable: Int,
+
+    // Under what an answer has read.
+    @param:StringRes val readTwiceCountsOnce: Int,
+
+    // Where a product asks nothing before all of it is here.
+    @param:StringRes val stillArriving: Int = R.string.coach_did_not_answer,
 )
 
 @Composable
