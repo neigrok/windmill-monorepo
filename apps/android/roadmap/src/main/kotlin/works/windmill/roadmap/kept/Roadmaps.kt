@@ -101,6 +101,9 @@ interface OpenRoadmap {
     // Not once it holds as many steps as a roadmap may.
     val takesSteps: Boolean
 
+    // None of one that a step owns, which is seen by whoever sees the roadmap of that step.
+    val sharing: Sharing?
+
     suspend fun board(query: BoardQuery): Board
 
     // Its steps as a map, which takes the seats of an earlier one of this roadmap where they still hold. None where no layout

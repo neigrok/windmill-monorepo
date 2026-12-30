@@ -5,6 +5,7 @@ use product_roadmap::records::{Meta, Visibility};
 // Who can see a roadmap. That is said of the one at the top, and holds for each that its steps own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadmapSharing {
+    is_at_top: bool,
     is_public: bool,
     is_heard: bool,
     has_subtrees: bool,
@@ -21,10 +22,16 @@ impl RoadmapSharing {
         let heard = meta.map_or(Visibility::Private, Meta::reach);
 
         Some(RoadmapSharing {
+            is_at_top: root == tree,
             is_public: chosen == Visibility::Public,
             is_heard: chosen == heard,
             has_subtrees: account.branch(root).len() > 1,
         })
+    }
+
+    // Whether it is said of this roadmap itself, and not of one that it stands under.
+    pub fn is_at_top(self) -> bool {
+        self.is_at_top
     }
 
     // Whether everybody who has its link is to see it, or its owner alone.
@@ -80,6 +87,7 @@ mod tests {
 
             [top, owned, alone].map(|tree| {
                 let sharing = RoadmapSharing::new(&account, tree).unwrap();
+                assert_eq!(sharing.is_at_top(), tree != owned);
                 (
                     sharing.is_public(),
                     sharing.is_heard(),

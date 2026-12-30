@@ -705,4 +705,20 @@
     <string name="words_before">Antes</string>
     <string name="words_now">Agora</string>
     <string name="would_read">O roteiro ficaria assim — concluídas: %1$s de %2$s.</string>
+    <string name="share">Compartilhar</string>
+    <string name="public_link">Link público</string>
+    <string name="share_link">Compartilhar link</string>
+    <string name="copy_link">Copiar link</string>
+    <string name="share_sign_in">Entrar</string>
+    <string name="sign_in_to_share">Entre para compartilhar um roteiro.</string>
+    <string name="sharing_needs_connection">Para compartilhar, é preciso conexão.</string>
+    <string name="only_you_can_view">Só você pode ver este roteiro.</string>
+    <string name="anyone_can_view">Quem tiver este link pode ver e fazer uma cópia deste roteiro, e ele pode aparecer na galeria pública.</string>
+    <string name="anyone_can_view_with_subtrees">Quem tiver este link pode ver e fazer uma cópia deste roteiro, com as subárvores, e ele pode aparecer na galeria pública.</string>
+    <string name="link_opens_soon">Este link abre assim que a alteração chegar ao Windmill. Depois disso, quem tiver o link pode ver e fazer uma cópia deste roteiro, e ele pode aparecer na galeria pública.</string>
+    <string name="link_opens_soon_with_subtrees">Este link abre assim que a alteração chegar ao Windmill. Depois disso, quem tiver o link pode ver e fazer uma cópia deste roteiro, com as subárvores, e ele pode aparecer na galeria pública.</string>
+    <string name="link_opens_online">Este link abre assim que a alteração chegar ao Windmill, quando você estiver on-line de novo. Depois disso, quem tiver o link pode ver e fazer uma cópia deste roteiro, e ele pode aparecer na galeria pública.</string>
+    <string name="link_opens_online_with_subtrees">Este link abre assim que a alteração chegar ao Windmill, quando você estiver on-line de novo. Depois disso, quem tiver o link pode ver e fazer uma cópia deste roteiro, com as subárvores, e ele pode aparecer na galeria pública.</string>
+    <string name="link_opens_until_heard">O link continua abrindo até a alteração chegar ao Windmill.</string>
+    <string name="link_opens_until_online">O link continua abrindo até a alteração chegar ao Windmill, quando você estiver on-line de novo.</string>
 </resources>

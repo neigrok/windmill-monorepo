@@ -79,7 +79,10 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
         signIn.follow()
     }
 
-    val offered = if (signIn.offer == SignInOffer.Again) AccountScreen.ROOM_SIGN_IN else AccountScreen.KEEP
+    val offered = when (signIn.offer) {
+        SignInOffer.ShareRoadmap, SignInOffer.Again -> AccountScreen.ROOM_SIGN_IN
+        SignInOffer.KeepPages, SignInOffer.KeepLog, SignInOffer.PickUp -> AccountScreen.KEEP
+    }
     if (signIn.isOffering) Viewed(signIn, offered)
     SignInSheet(
         signIn.offer,
@@ -88,6 +91,7 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
         signIn.isOffline,
         signIn.doors(signIn.offer) {
             signIn.choose(offered, AccountAction.EMAIL)
+            signIn.standOn(Page.EmailAddress)
             signIn.lowerOffer()
             pages.open(Page.EmailAddress)
         },
@@ -115,22 +119,8 @@ private fun KeptAppleQuestion(signIn: SignInKeeper, pages: Pages) {
     val offer = signIn.apple?.wish?.offer
     LaunchedEffect(offer) { if (offer != null && !signIn.isOffering && !pages.showsDoors(signIn)) signIn.offer(offer) }
 
-    val isProving = when (pages.all.last()) {
-        Page.EmailAddress, is Page.EmailCode -> true
-        Page.Introduction,
-        Page.WhereToStart,
-        Page.BringingBack,
-        is Page.InRoom,
-        Page.You,
-        Page.AboutWindmill,
-        Page.Account,
-        Page.AiServices,
-        Page.DeleteAccount,
-        Page.AccountDeleted,
-        -> false
-    }
     val question = signIn.appleQuestion
-    val isOpen = question != null && !isProving && !signIn.update.stands
+    val isOpen = question != null && !pages.all.last().isOfSignIn && !signIn.update.stands
     // The sheet still says it while it goes down.
     val last = remember { arrayOfNulls<AppleQuestion>(1) }
     if (isOpen) last[0] = question
@@ -159,6 +149,7 @@ private fun KeptAppleQuestion(signIn: SignInKeeper, pages: Pages) {
             onApple = { signIn.continueWithApple(signIn.apple?.ended?.wish?.offer ?: signIn.offer) },
             onEmail = {
                 signIn.choose(screen, AccountAction.EMAIL)
+                signIn.standOn(Page.EmailAddress)
                 signIn.leaveDoors()
                 signIn.lowerOffer()
                 pages.open(Page.EmailAddress)
@@ -204,6 +195,10 @@ val SignInKeeper.asks: Boolean
         null,
         -> false
     }
+
+// Whether something of the way in lies over the page that it was offered on, or is about to.
+val SignInKeeper.coversPage: Boolean
+    get() = asks || update.stands || account.isJoining || standing?.isOfSignIn == true
 
 // A discard that was not said twice is forgotten with the question.
 @Composable

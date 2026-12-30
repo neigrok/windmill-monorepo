@@ -75,6 +75,7 @@ import works.windmill.roadmap.lists.NewRoadmapPage
 import works.windmill.roadmap.lists.RoadmapDraft
 import works.windmill.roadmap.lists.RoadmapListPage
 import works.windmill.roadmap.lists.copiedText
+import works.windmill.roadmap.sharing.ShareSheet
 import works.windmill.roadmap.steps.DraftedStep
 import works.windmill.roadmap.steps.NewStepSheet
 import works.windmill.roadmap.steps.PasteStepsSheet
@@ -181,6 +182,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
     DeletionQuestion(work)
     FoldersInSight(roadmap.roadmaps, work, pages, tell)
     MoveSheet(roadmap.roadmaps, work, pages)
+    ShareSheet(shown, roadmap, copy)
     open.list?.naming?.let { FolderNameDialog(it, work, pages) }
     chats?.let { OverChats(open.coach, it) }
 
@@ -266,7 +268,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 GroupPage(place.group, reading, roadmap, pages, snackbar)
             }
 
-            is RoomPlace.Step -> whileOpen(opened(place.roadmap))?.let { StepScreen(place.step, it, roadmap, pages, snackbar) }
+            is RoomPlace.Step -> whileOpen(opened(place.roadmap))?.let { StepScreen(place.step, it, roadmap, pages, copy, snackbar) }
 
             is RoomPlace.Coach -> InChat(place.roadmap, pages, chats) { chat, of ->
                 val reading = remember { readings.getOrPut(place.roadmap, ::BoardReading) }

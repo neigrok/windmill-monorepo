@@ -633,4 +633,21 @@
     <string name="words_before">Before</string>
     <string name="words_now">Now</string>
     <string name="would_read">The roadmap would read %1$s of %2$s done.</string>
+
+    <string name="share">Share</string>
+    <string name="public_link">Public link</string>
+    <string name="share_link">Share link</string>
+    <string name="copy_link">Copy link</string>
+    <string name="share_sign_in">Sign in</string>
+    <string name="sign_in_to_share">Sign in to share a roadmap.</string>
+    <string name="sharing_needs_connection">Sharing needs a connection.</string>
+    <string name="only_you_can_view">Only you can view this roadmap.</string>
+    <string name="anyone_can_view">Anyone with this link can view and fork this roadmap, and it can appear in the public gallery.</string>
+    <string name="anyone_can_view_with_subtrees">Anyone with this link can view and fork this roadmap, subtrees included, and it can appear in the public gallery.</string>
+    <string name="link_opens_soon">This link opens once the change reaches Windmill. Then anyone with it can view and fork this roadmap, and it can appear in the public gallery.</string>
+    <string name="link_opens_soon_with_subtrees">This link opens once the change reaches Windmill. Then anyone with it can view and fork this roadmap, subtrees included, and it can appear in the public gallery.</string>
+    <string name="link_opens_online">This link opens once the change reaches Windmill, when you’re online again. Then anyone with it can view and fork this roadmap, and it can appear in the public gallery.</string>
+    <string name="link_opens_online_with_subtrees">This link opens once the change reaches Windmill, when you’re online again. Then anyone with it can view and fork this roadmap, subtrees included, and it can appear in the public gallery.</string>
+    <string name="link_opens_until_heard">The link keeps opening until the change reaches Windmill.</string>
+    <string name="link_opens_until_online">The link keeps opening until the change reaches Windmill, when you’re online again.</string>
 </resources>
