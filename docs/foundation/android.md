@@ -962,9 +962,9 @@ confirm them.
   a large part of the second above, and is to be looked at before the closed test opens (step 35).
 - **A very long conversation with the gym's Coach.** While an answer grows, its conversation is kept and drawn once a
   second. The aim is that 2,000 messages cost at most twice what 200 do, and 16 ms at 200. Signed in, 200 messages take
-  12 ms and 2,000 take 28 ms: no earlier message is read again, but all are gone through. Hardly anybody has such a
-  conversation, and none of it is on the screen's thread, so it is left. `long_conversation.rs` in
-  `packages/device/crates/testing` measures it.
+  8 ms and 2,000 take 22 ms, measured on a busy Mac on 2026-12-30 and reckoned for the phone, not measured on one. No
+  earlier message is read again, but all are gone through. Hardly anybody has such a conversation, and none of it is on
+  the screen's thread, so it is left. `long_conversation.rs` in `packages/device/crates/testing` measures it.
 
 What the linker does for its size stands in `apps/android/core`. Each figure is of one build of the library as the app
 builds it, 7,363,128 bytes before, on 2026-12-29:
