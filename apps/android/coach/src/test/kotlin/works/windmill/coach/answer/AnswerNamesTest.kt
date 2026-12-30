@@ -76,6 +76,7 @@ class AnswerNamesTest {
             "A Cafe\u0301 is no Cafe" to listOf("Cafe"),
         )
 
-        assertEquals(found.map { (answer, said) -> answer to said.map { "$it -> step" } }, found.map { (answer, _) -> answer to links(names, answer) })
+        val expected = found.map { (answer, said) -> answer to said.map { "$it -> step" } }
+        assertEquals(expected, found.map { (answer, _) -> answer to links(names, answer) })
     }
 }
