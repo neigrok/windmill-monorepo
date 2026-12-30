@@ -77,7 +77,7 @@ import works.windmill.journal.wellFormed
 
 // Coach's room in the phone's store. Its calls stand in the gym's one lane, and what is read stays in the library, which a
 // window is taken from.
-class StoredCoach(private val phone: PhoneDevice) : CoachStore {
+class StoredGymCoach(private val phone: PhoneDevice) : GymCoachStore {
     private val lane = phone.lane(LaneName.GYM)
     private val writes = GymWrites(phone, lane)
 
