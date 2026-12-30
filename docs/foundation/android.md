@@ -1003,7 +1003,7 @@ of §11.3, on the release build.
 
 | What | Aim | First measured |
 |---|---|---|
-| The library for one processor, stripped, in the release | 7.9 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
+| The library for one processor, stripped, in the release | 7.91 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
 | From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
@@ -1202,20 +1202,20 @@ is set for what is built and for what is being built:
 | The rest of Roadmap's Coach (step 28), its room and its review with the marks on the Graph: an estimate | 20 |
 | Air, for mends | 50 |
 
-Rounded up to the next 50 KB that is 7.9 MB.
+Rounded up to the next 50 KB that is 7.9 MB. Activity (step 23) took 11 KB, by which it is raised.
 
 **A step that comes raises the limit by its own part, in the request that brings it, and says why where it takes more.** So
 growth that nobody planned still stops the work. The parts, each by what a like step took:
 
 | Still to come | KB | Like |
 |---|---|---|
-| Sharing and links (step 23) | 100 | the folders, 98 |
+| The rest of sharing and links (step 23) | 89 | the folders, 98 |
 | Talk (step 30), whose call and pass are there already | 100 | the folders |
 | Workouts the account has not taken (step 24) | 30 | the end of an account below its page, 31 |
 | The plan, seen (step 31) | 30 | the same |
 | The sale (step 33) | 30 | the same |
 
-That is 290 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
+That is 279 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
 all of it in, the library is forecast at about 8.2 MB.
 
 ## §12 The build order
