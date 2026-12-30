@@ -73,7 +73,7 @@ Every door speaks `catalog/3`. An ability a version after the first added carrie
 
 **D-6 Executor.** The code that runs an ability's rule against a store.
 - The **replica executor** (Kotlin, Swift, JavaScript) runs on a device against its replica (engine D-3).
-- The **server executor** (C++) runs on the server against Postgres, for MCP.
+- The **server executor** (Rust) runs on the server against Postgres, for MCP.
 
 **D-7 Tool host.** Where a Coach turn's abilities run: the device's replica executor, which the turn's engine
 calls in the same process ([Coach engine](../coach-engine.md) §5). The shares go through the door the Share sheet
@@ -180,7 +180,7 @@ Under `packages/api-contract/gym/`:
   expect}`, where `expect` is `{result, writes}` or `{refused: code}`;
 - `rules/<rule>.json`: cases for each derived-read rule (INV-5).
 
-An executor **implements the catalog** iff it passes `abilities-3/` and `rules/` in CI: the C++ server
+An executor **implements the catalog** iff it passes `abilities-3/` and `rules/` in CI: the server
 executor, and the Kotlin, Swift and JavaScript replica executors. CI compares the SHA-256 of canonical bytes.
 The corpus MUST include ties, empty pages, a 10,000-set history, fractional loads, and text with
 emoji and combining marks.

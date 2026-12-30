@@ -9,7 +9,7 @@ on:
       - 'services/analytics/**'
       - 'packages/api-contract/ai/**'
       - 'services/ai/config/tiers.toml'
-      - 'backend/db/schema.sql'
+      - 'services/accounts/migrations/**'
       - 'backend/deploy/analytics-db/**'
       - 'backend/deploy/subscriptions-db/provision.sh'
       - 'backend/test/deploy/analytics_*'
@@ -21,7 +21,7 @@ on:
       - 'services/analytics/**'
       - 'packages/api-contract/ai/**'
       - 'services/ai/config/tiers.toml'
-      - 'backend/db/schema.sql'
+      - 'services/accounts/migrations/**'
       - 'backend/deploy/analytics-db/**'
       - 'backend/deploy/subscriptions-db/provision.sh'
       - 'backend/test/deploy/analytics_*'
@@ -88,7 +88,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - name: On a database built from schema.sql, the reader gets every function's count and no table, and a dropped or renamed column a function reads fails it
+      - name: On a database the accounts service's migrations build, the reader gets every function's count and no table, and a dropped or renamed column a function reads fails it
         run: python3 ../../backend/test/deploy/analytics_reader_test.py -v
 
   image:

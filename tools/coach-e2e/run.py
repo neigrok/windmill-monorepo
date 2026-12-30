@@ -137,7 +137,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         headers = {key: value for key, value in self.headers.items() if key.lower() not in ("host", "connection", "content-length")}
         if ai:
-            require(not any(key.lower() in ("cookie", "x-windmill-installation") for key in headers), "client sent backend credentials to AI")
+            require(not any(key.lower() in ("cookie", "x-windmill-installation") for key in headers), "client sent account credentials to AI")
             require(headers.get("Authorization", "").startswith("Bearer wm-pass."), "AI request did not carry its pass")
             fixture.passes.add(headers["Authorization"][7:])
         fixture.requests.append({"method": self.command, "path": self.path})
@@ -153,7 +153,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(data)
                 return
-        upstream = http.client.HTTPConnection("127.0.0.1", fixture.ai_port if ai else fixture.backend_port, timeout=100)
+        upstream = http.client.HTTPConnection("127.0.0.1", fixture.ai_port if ai else fixture.accounts_port, timeout=100)
         try:
             upstream.request(self.command, self.path, body or None, headers)
             response = upstream.getresponse()
@@ -209,7 +209,7 @@ class Fixture:
         self.databases = []
         self.admin = json.loads(args.database_admin_file.read_text())["DATABASE_URL"]
         self.prefix = "coach_probe_" + secrets.token_hex(6)
-        self.backend_port, self.ai_port, self.internal_port = (available_port() for _ in range(3))
+        self.accounts_port, self.accounts_internal_port, self.ai_port, self.internal_port = (available_port() for _ in range(4))
         self.passes = set()
         self.session = secrets.token_hex(24)
         self.account = str(uuid.uuid4())
@@ -257,24 +257,33 @@ class Fixture:
         return server.server_port
 
     def start(self):
-        rest = self.database("rest")
+        accounts = self.database("accounts")
         self.ai_database = self.database("ai")
-        self.sql(rest, (ROOT / "backend/db/schema.sql").read_text())
         now = int(time.time() * 1000)
-        self.sql(rest, "INSERT INTO users(id,email) VALUES ('" + self.account + "','" + self.owner + "'); INSERT INTO sessions(token_hash,user_id,expires_ms) VALUES ('" + hashlib.sha256(self.session.encode()).hexdigest() + "','" + self.account + "'," + str(now + 3600000) + ")")
+        signed_in = ("INSERT INTO users(id,email) VALUES ('" + self.account + "','" + self.owner + "'); "
+                     "INSERT INTO sessions(token_hash,user_id,expires_ms) VALUES ('" + hashlib.sha256(self.session.encode()).hexdigest()
+                     + "','" + self.account + "'," + str(now + 3600000) + ")")
         provider = self.serve(Provider)
         proxy = self.serve(Proxy)
         self.origin = "http://127.0.0.1:" + str(proxy)
         vectors = json.loads((ROOT / "packages/api-contract/ai/passes/vectors.json").read_text())
         common = {"PATH": os.environ["PATH"], "TZ": "UTC"}
-        backend_env = {**common, "DATABASE_URL": rest,
-            "PORT": str(self.backend_port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_APP_URL": self.origin,
-            "WINDMILL_ALLOWED_ORIGINS": self.origin, "WINDMILL_OWNER_EMAILS": self.owner,
+        # No product's service runs here: what an account's end would owe one goes to a port nobody listens on.
+        products = {}
+        for product in ("ROADMAP", "GYM", "JOURNAL"):
+            products[product + "_INTERNAL_URL"] = "http://127.0.0.1:9"
+            products[product + "_INTERNAL_SECRET"] = secrets.token_hex(32)
+            products[product + "_PLATFORM_SECRET"] = secrets.token_hex(32)
+        accounts_env = {**common, **products, "DATABASE_URL": accounts,
+            "PORT": str(self.accounts_port), "WINDMILL_HOST": "127.0.0.1",
+            "WINDMILL_INTERNAL_ADDRESS": "127.0.0.1:" + str(self.accounts_internal_port), "WINDMILL_APP_URL": self.origin,
+            "WINDMILL_API_URL": self.origin, "WINDMILL_ALLOWED_ORIGINS": self.origin, "WINDMILL_OWNER_EMAILS": self.owner,
             "AI_PASS_PRIVATE_SEED": vectors["privateSeed"], "AI_PASS_KID": vectors["kid"],
             "AI_PASS_ENVIRONMENT": "development", "AI_PASS_MIN_VERSIONS": '{"vector.coach":1}',
             "AI_INSTALLATIONS_ENABLED": "false"}
-        self.start_process([str(self.args.backend_binary.resolve())], backend_env, "backend", ROOT / "backend")
-        wait_for(lambda: request(self.backend_port, "/v1/me")[0] == 401)
+        self.start_process([str(self.args.accounts_binary.resolve())], accounts_env, "accounts", self.scratch)
+        wait_for(lambda: request(self.accounts_port, "/v1/me")[0] == 401)
+        self.sql(accounts, signed_in)
         ai_env = {**common, "AI_ENVIRONMENT": "development", "AI_DATABASE_URL": self.ai_database,
             "AI_PUBLIC_ADDRESS": "127.0.0.1:" + str(self.ai_port), "AI_INTERNAL_ADDRESS": "127.0.0.1:" + str(self.internal_port),
             "AI_PASS_KEYS": json.dumps({vectors["kid"]: vectors["publicKey"]}),
@@ -382,17 +391,16 @@ class Fixture:
             path.unlink()
 
     def check_logs(self):
-        for name in ("backend.log", "ai.log"):
+        for name in ("accounts.log", "ai.log"):
             log = (self.scratch / name).read_text()
             require(all(value not in log for value in (PRIVATE_TEXT, self.session, *self.passes)), "private content leaked into service logs")
-        backend = (self.scratch / "backend.log").read_text()
-        require('ai.pass.sign' in backend, "pass completion observation missing")
+        require(self.passes, "no pass reached the AI service")
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--database-admin-file", type=Path, required=True)
-    parser.add_argument("--backend-binary", type=Path, required=True)
+    parser.add_argument("--accounts-binary", type=Path, required=True)
     parser.add_argument("--ai-binary", type=Path, required=True)
     parser.add_argument("--command-file", type=Path, required=True)
     parser.add_argument("--client-cwd", type=Path, required=True)

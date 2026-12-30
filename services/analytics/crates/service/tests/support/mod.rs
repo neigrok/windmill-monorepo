@@ -61,7 +61,7 @@ impl Database {
 // The reader's role, its password and its two sessions belong to the whole server, so one test at a time holds a backend.
 static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-// The backend's database for one test, built from db/schema.sql as migrate builds it, with windmill_analytics_reader
+// The accounts service's database for one test, built by its migrations, with windmill_analytics_reader
 // provisioned on it as analytics-db's provision.sh provisions it, counting days in New York; dropped by `finish`.
 pub struct Backend {
     pub name: String,
@@ -115,7 +115,15 @@ impl Backend {
                 String::from_utf8_lossy(&output.stderr)
             );
         };
-        psql(&["-f", "backend/db/schema.sql"]);
+        let migrations = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../accounts/migrations");
+        let mut migrations: Vec<_> = std::fs::read_dir(migrations)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        migrations.sort();
+        for migration in &migrations {
+            psql(&["-f", migration.to_str().unwrap()]);
+        }
         psql(&[
             "-1",
             "-v",

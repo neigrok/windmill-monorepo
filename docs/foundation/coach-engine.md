@@ -75,7 +75,7 @@ the pass door and no turn; its move is designed apart (AI service I-5).
 packages/api-contract/
   ai/                       the AI service's wire fixtures and pass vectors
   agent/turns/              the engine's vectors (§9)
-backend/platform/ai_passes/ the pass door (§4)
+services/accounts/          the pass door (§4)
 web/src/platform/agent/     the engine, in JavaScript
 web/src/platform/ai/        the AI client, in JavaScript
 apps/android/agent/         the engine, in Kotlin: the module `:agent`
@@ -461,9 +461,8 @@ order, the mark at each step, and the end.
   on the call and result doors, treated as loss, and recovery `call_unknown` file no Issue. A refusal a person can act on is an event and never an Issue.
   Unexpected host or runtime failures report under `agent-host`; a removed record or stale seat is
   an expected interruption and files no Issue.
-- The backend logs one line for each pass it signs or refuses: operation `ai.pass.sign`, the kind
-  of principal, the plan, the client, the use and its version, the outcome or code and the
-  duration. It logs nothing else of a turn.
+- The accounts service logs one line for each pass it is asked for, as for every request: the route, the
+  outcome or code, the status and the duration. It logs nothing else of a turn.
 - Nothing logs or reports a pass, a `callId`, a prompt, a question, an answer or an ability's
   result.
 

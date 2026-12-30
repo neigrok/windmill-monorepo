@@ -2,10 +2,10 @@
 
 Backend CI publishes the server, embedder, subscription, AI, analytics, roadmap, gym and journal service images, and the agents'
 gateway's. The deploy workflow runs the stack on one VPS under `docker compose`. That second workflow runs itself, and refuses to run on
-anything but a SUCCESSFUL `push`-triggered Backend CI/CD on `main` — a red `ctest`, a branch, or a
+anything but a SUCCESSFUL `push`-triggered Backend CI/CD on `main` — a red check, a branch, or a
 pull request all stop at the image. It deploys the sha that passed, never `:latest`, so two pushes in
 a row cannot ship each other's binary. A manual dispatch runs from `main` and requires a full image
-commit SHA. The server, migration, subscription, AI, analytics, roadmap, gym and journal services and the agents' gateway are
+commit SHA. The server, subscription, AI, analytics, roadmap, gym and journal services and the agents' gateway are
 pinned to the inspected Docker content IDs before promotion, the analytics service only while it is deployed ([below](#the-analytics-service)). The
 backend and each service get a new image only from a commit that changes what it is built from; a commit that changes
 only a service replaces that service's container alone ([What a deploy replaces](#what-a-deploy-replaces)).
@@ -29,7 +29,7 @@ either, on the run of the last merge that touched the web, re-run its failed job
 newer one has deployed: nothing holds a re-run behind a newer release, and its build would land over the newer one.
 
 ```
- push to main ─▶ every service's own checks, and the C++ server's while a rollback may need it
+ push to main ─▶ every service's own checks, and the deployment's
                         └▶ build-and-push (server, embedder and every service's image ─▶ ghcr.io)
                              └▶ deploy.yml, automatically, on that run's success
 
@@ -63,7 +63,6 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | Piece | File |
 | --- | --- |
 | The server's image, the accounts service, and its own checks | `/services/accounts/Dockerfile`, `/.github/workflows/accounts.yml` |
-| The C++ server a rollback may go back to (Drogon + libpqxx, compile, `ctest`); published by no run any more | `backend/Dockerfile` |
 | Build + test + publish the images (on push to `main`) | `/.github/workflows/backend.yml` |
 | The AI service image and its own checks | `/services/ai/Dockerfile`, `/.github/workflows/ai.yml` |
 | The subscription service's image and its own checks | `/services/subscriptions/Dockerfile`, `/.github/workflows/subscriptions.yml` |
@@ -179,7 +178,7 @@ a lost file means a new key and its secrets set again.
 | --- | --- | --- | --- |
 | App Store Connect API key | App Store Connect → Users and Access → Integrations → App Store Connect API | secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64` (the file, base64) | `ios-release.yml` (signing and the TestFlight upload) and `ios-beta-status.yml` |
 | In-App Purchase key | App Store Connect → Users and Access → Integrations → In-App Purchase | variables `SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID`, `SUBSCRIPTIONS_APP_STORE_API_KEY_ID`; secret `SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY` (the PEM) | the subscription service, through `deploy.yml` ([below](#windmill-one-the-entitlement-copy)) |
-| Sign in with Apple key | developer.apple.com → Certificates, Identifiers & Profiles → Keys, with Sign in with Apple on and the app `works.windmill.app` as its primary App ID | secrets `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (the PEM) | the server, through `deploy.yml`, with `APPLE_TEAM_ID` and the secret `APPLE_TOKEN_SEAL_KEY` (32 random bytes as unpadded base64url, sealing the refresh tokens kept). The server redeems an authorization code for Apple's refresh token and revokes it when its door goes ([AUTH.md](../AUTH.md), "Apple's tokens"). Keep the seal stable: a new one leaves every revoke still owed unsealable |
+| Sign in with Apple key | developer.apple.com → Certificates, Identifiers & Profiles → Keys, with Sign in with Apple on and the app `works.windmill.app` as its primary App ID | secrets `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (the PEM) | the server, through `deploy.yml`, with `APPLE_TEAM_ID` and the secret `APPLE_TOKEN_SEAL_KEY` (32 random bytes as unpadded base64url, sealing the refresh tokens kept). The server redeems an authorization code for Apple's refresh token and revokes it when its door goes ([AUTH.md](../../services/accounts/AUTH.md), "Apple's tokens"). Keep the seal stable: a new one leaves every revoke still owed unsealable |
 
 Beside them, without a key:
 - the secret `APPLE_TEAM_ID`, which the web build writes into the association file, `ios-release.yml` signs with and
@@ -244,9 +243,10 @@ must be public.
   rolled back to, it exits at start and restarts in a loop, and `/v1/calls/*` answers 502; dispatch
   with that commit or a newer one ([services/ai/RUNBOOK.md](../../services/ai/RUNBOOK.md)). Only the images go back: the run renders `.env` and ships `docker-compose.yml`, the Caddyfile and
   `deploy-production.sh` from the branch it is dispatched on (`main` only). Nothing refuses a commit too old for those
-  files. One from before the accounts service runs the C++ server on the same database: the service's migrations only add
-  to the tables, and sessions, codes and seals have one form in both
-  ([accounts-service.md](../../docs/foundation/accounts-service.md) D-8). One whose
+  files. One from before the accounts service (`39d867761` is the last) runs the server before it on the same database, where
+  sessions, codes and seals have one form in both ([accounts-service.md](../../docs/foundation/accounts-service.md) D-8).
+  One of the accounts service itself refuses a database that a later one has migrated: it exits at start naming the
+  migration it lacks, so past a migration the way is forward. One whose
   server still held roadmap, gym and journal goes back to no product: Caddy sends the server none of their paths.
   One from before agents had one address (`accounts · one address for agents, and every scope written out by name`)
   shuts them out: its products answer no `/mcp` on their internal listeners, and its server tells them of no token bound
@@ -264,7 +264,7 @@ must be public.
   Since the step `scopes_written_out` no key, connection, code or token holds an empty scope
   ([agents-gateway.md](../../docs/foundation/agents-gateway.md) D-9).
 - **Native Apple sign-in**: the identity-token exchange defaults off (`APPLE_NATIVE_ENABLED=0`);
-  [AUTH.md](../AUTH.md) names its audience and app configuration.
+  [AUTH.md](../../services/accounts/AUTH.md) names its audience and app configuration.
 - **Backup**: the dispatch-only `gym-backup.yml` (Actions → Production backup) writes a custom-format dump of
   the backend's database, and one of each service's that is provisioned, the subscription, AI, roadmap, gym and journal
   services', to `~/windmill/backups/` on the VPS, checks that `pg_restore --list` names each one's database, and
@@ -543,7 +543,7 @@ backend reading of the analytics service then fails until `reader.sql` matches t
 step, at the definer's grant on the column that went. A column dropped and added again is a new column without the
 definer's grant: the functions that read it fail until `analytics-db` runs again, as every deploy runs it after
 the server has turned healthy, and the step passes by the catalog row a dropped column leaves behind. Analytics CI's
-`backend-reader` job builds a database from `backend/db/schema.sql` and calls every function as the reader, so the pull
+`backend-reader` job builds a database from `services/accounts/migrations` and calls every function as the reader, so the pull
 request that changes the column fails first; it changes `reader.sql` with it. Once the reader's block stands in
 `pg_hba.conf`, a `provision.sh` that does not know `windmill_analytics_reader` fails every ledger's one-shot on that
 block, so a revert keeps it known, or first removes the block from `pg_hba.conf` by hand.
@@ -1106,7 +1106,7 @@ account's entitlement ([subscriptions.md](../../docs/foundation/subscriptions.md
 `SUBSCRIPTIONS_INTERNAL_URL` and `SUBSCRIPTIONS_INTERNAL_TOKEN` are both set. With neither it logs at
 start that the follower is off; with one alone it refuses to start, naming the other. The same pages
 record the subscription lifecycle events into `events` and forward them to Amplitude
-([OBSERVABILITY.md](../OBSERVABILITY.md)); a key in `server_event_keys` is an event recorded, so a page
+([OBSERVABILITY.md](../../services/accounts/OBSERVABILITY.md)); a key in `server_event_keys` is an event recorded, so a page
 read again or a rebuild after a restore records none twice. Windmill One and `GET /v1/subscription` read the
 copy whether or not the follower runs, so an account the feed has not reached holds Windmill One only through
 `WINDMILL_OWNER_EMAILS`.
@@ -1224,11 +1224,11 @@ still authenticate, read their installation and bind to the account that signs i
 require the network secret. A device that signs in can therefore still bind its installation after anonymous access
 is turned off.
 
-Production Compose fixes `AI_INSTALLATION_PROXY_MODE=cloudflare`. Keep the server port private,
-keep the Cloudflare gate first on both Caddy hosts and maintain the Cloudflare firewall allowlist.
-The backend requires one canonical `CF-Connecting-IP`; it does not trust X-Forwarded-For or fall
-back to an unlimited bucket. IPv6 network budgets aggregate /64 prefixes. Local direct mode uses
-the socket peer and rejects forwarded identity headers.
+Keep the server port private, keep the Cloudflare gate first on both Caddy hosts and maintain the
+Cloudflare firewall allowlist. The service counts a device by one canonical `CF-Connecting-IP`; it
+does not trust X-Forwarded-For or fall back to an unlimited bucket. IPv6 network budgets aggregate
+/64 prefixes. Production Compose still sets `AI_INSTALLATION_PROXY_MODE=cloudflare`, which only a
+rollback's image from before the accounts service reads.
 
 The deploy receipt verifies the running process's installation flag and proxy mode alongside
 its image and schema readiness. Enabled mode also checks that a

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Fills the account a store's reviewer signs in to (backend/AUTH.md, The reviewer's account) with the invented person of
+// Fills the account a store's reviewer signs in to (services/accounts/AUTH.md, The reviewer's account) with the invented person of
 // sample.mjs. It signs in as the reviewer does, by the code that never changes, writes each room through the web's own engine
 // and domain, turns Echoes on and leaves Coach and Talk unasked, reads each room back in a second browser and signs out. A
 // room that holds anything already is left as it stands, so a run that broke off is run again. It prints counts and never the

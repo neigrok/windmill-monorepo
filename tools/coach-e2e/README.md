@@ -1,11 +1,11 @@
 # Coach against the local services
 
-`run.py` drives a surface's actual engine and HTTP client through the C++ pass issuer, the Rust AI
-service and a loopback provider fixture; it needs no product's service. It creates UTF-8 databases, starts isolated listeners and
+`run.py` drives a surface's actual engine and HTTP client through the accounts service, which signs its
+passes, the AI service and a loopback provider fixture; it needs no product's service. It creates UTF-8 databases, starts isolated listeners and
 removes its databases and processes when it finishes. It never reads provider credentials from the
 environment or calls a paid provider.
 
-Build the backend and AI binaries first. Build the native probe before running it with `--skip-build`.
+Build `windmill-accounts` and `windmill-ai` first. Build the native probe before running it with `--skip-build`.
 The web command is `node web/test/platform/agent/service-probe.mjs`. The iOS command is
 `swift test --package-path apps/ios/WindmillKit --skip-build --filter CoachLocalProbeTests`;
 use the same scratch and cache paths as the build. Each command runs from its checkout root.
@@ -16,8 +16,8 @@ Store the command as a JSON argv array in a file. A private database configurati
 ```sh
 python3 tools/coach-e2e/run.py \
   --database-admin-file /private/tmp/coach/database.json \
-  --backend-binary /private/tmp/coach/backend/windmill_server \
-  --ai-binary /private/tmp/coach/ai/windmill-ai \
+  --accounts-binary services/accounts/target/debug/windmill-accounts \
+  --ai-binary services/ai/target/debug/windmill-ai \
   --command-file /private/tmp/coach/web-command.json \
   --client-cwd "$PWD" --surface web --scratch /private/tmp/coach/web-proof
 ```

@@ -123,7 +123,7 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           # Windmill One's owners. Addresses are secrets, so this public log masks them. Unset ⇒ none.
           WINDMILL_OWNER_EMAILS: ${{ secrets.WINDMILL_OWNER_EMAILS }}
-          # The account a store's reviewer signs in to and the code that never changes for it (backend/AUTH.md, The
+          # The account a store's reviewer signs in to and the code that never changes for it (services/accounts/AUTH.md, The
           # reviewer's account), checked below. Both unset ⇒ there is none.
           WINDMILL_REVIEWER_EMAIL: ${{ secrets.WINDMILL_REVIEWER_EMAIL }}
           WINDMILL_REVIEWER_CODE: ${{ secrets.WINDMILL_REVIEWER_CODE }}
@@ -134,7 +134,7 @@ jobs:
           SUBSCRIPTIONS_APP_STORE_API_KEY_ID: ${{ vars.SUBSCRIPTIONS_APP_STORE_API_KEY_ID }}
           RESEND_FROM: ${{ vars.RESEND_FROM }}
           AMPLITUDE_HOST: ${{ vars.AMPLITUDE_HOST }}
-          # Every Domain the session cookie was set in before DOMAIN_APP, comma-separated (backend/AUTH.md). Empty ⇒ none.
+          # Every Domain the session cookie was set in before DOMAIN_APP, comma-separated (services/accounts/AUTH.md). Empty ⇒ none.
           WINDMILL_COOKIE_RETIRED_DOMAINS: ${{ vars.WINDMILL_COOKIE_RETIRED_DOMAINS }}
           # Retention windows for the telemetry tables (days; <=0 keeps a table forever and skips it).
           WINDMILL_EVENTS_RETENTION_DAYS: ${{ vars.WINDMILL_EVENTS_RETENTION_DAYS }}
@@ -148,7 +148,7 @@ jobs:
           APPLE_CLIENT_ID: ${{ vars.APPLE_CLIENT_ID || '' }}
           # The Services ID that Apple's page in a browser goes by (services/accounts). Empty ⇒ that door answers 404.
           APPLE_BROWSER_CLIENT_ID: ${{ vars.APPLE_BROWSER_CLIENT_ID || '' }}
-          # The Sign in with Apple key and the seal over the refresh tokens it lets the server keep (backend/AUTH.md,
+          # The Sign in with Apple key and the seal over the refresh tokens it lets the server keep (services/accounts/AUTH.md,
           # "Apple's tokens"). All four set: Apple's tokens are kept sealed and revoked when their door goes. Any unset:
           # none are kept. Malformed, or the key's three set in part: the render refuses, as the server would.
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}

@@ -25,8 +25,7 @@ hosted call. The rework of Echoes the owner plans (R-5).
 **Depends on:** the AI service's text door, with the background work §3 asks of it; the backend's
 pass signer.
 
-**Now.** The C++ server derives no echo any more: journal left it, and [the journal service](journal-service.md) §7 derives them
-as this document says, through a pass the backend signs for it. Where a line below says the backend calls, read the service.
+**Now.** [The journal service](journal-service.md) §7 derives them as this document says, through a pass the backend signs for it. Where a line below says the backend calls, read the service.
 
 ## §1 Principles
 
@@ -138,7 +137,7 @@ that version names the model and effort. The service answers with a class, not a
 
 - Echoes runs only for an account whose answer to the Echoes ask is on
   ([ai-consent.md](../design/ios/ai-consent.md), "The answers"; `GET`/`PUT /v1/me/ai-services`,
-  [AUTH.md](../../backend/AUTH.md)). For an account whose Echoes is unasked or off, Echoes does no
+  [AUTH.md](../../services/accounts/AUTH.md#ai-services)). For an account whose Echoes is unasked or off, Echoes does no
   work: the save, the repair pass and the operator's sweep and rejudge give it none, and its pages stay
   due. `AiServiceClient`, the one way the backend reaches the service's text door, asks nothing for it
   either, on any path, the explain door included. An account that never answered is unasked, so Echoes
@@ -189,7 +188,7 @@ that version names the model and effort. The service answers with a class, not a
   `withheld`, and the pass's report counts them as `accountsWithheld`. A question the client never let
   leave (`feature_unasked`, `feature_off`) makes no `ai_text_call` line. Turning Echoes on writes the
   answer's `ai.consent.answer` line and runs the account's own pass under `journal.echo.catch_up`, a
-  request of its own ([OBSERVABILITY.md](../../backend/OBSERVABILITY.md)).
+  request of its own.
 - Calls the service has given no answer to for 15 minutes, with none answered between, are reported
   as `ai_service.unreachable`, at most once in five minutes: the service is down or its address is
   wrong. One unanswered call, or a deploy restarting the service, is a log line.

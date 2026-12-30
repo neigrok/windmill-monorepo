@@ -315,7 +315,7 @@ source-review findings; native sign-in behavior has not been exercised in the we
 
 ### Sign-in doors
 
-Canon: `backend/AUTH.md` "Identities" and the Figma section
+Canon: `services/accounts/AUTH.md` "Identities" and the Figma section
 [4b · Apple sign-in · one account](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2878).
 Apple sign-in is off in every build, so no surface draws it yet.
 
@@ -2289,7 +2289,7 @@ question; the rest are below. iOS paths are under `apps/ios/App/Sources/Gym/`, A
   close) says 27e's *Check your connection* sentence, and a 401 after the confirm closes the page onto
   You signed out, as 27d needs the day the server names; designer to rule. The server keeps the
   copy's promise: `DELETE /v1/me` closes with `closingOn` = now + 30 days, a sign-in before then
-  brings the account back, and from then on it is erased with all its data (`backend/AUTH.md`).
+  brings the account back, and from then on it is erased with all its data (`services/accounts/AUTH.md`).
 - **12f · Sign-in is suggested once.** After the first finished workout, signed out, the receipt
   carries one line, *Only on this phone · Keep it*, and never again (03.15: iOS `1283:39725`, Android
   `1283:42292`). iOS builds it; Android's receipt line remains task 14. Routines has no standing
@@ -2347,8 +2347,9 @@ question; the rest are below. iOS paths are under `apps/ios/App/Sources/Gym/`, A
   iOS counts its changes, also beside another room (*3 changes and 3 journal pages*), so the answer
   never reaches a room the question did not name; designer to rule.
 - **12o · Delete account: two proven no-close states on Android (owner approved 2026-11-01).**
-  Android's recoverable close (`backend/AUTH.md`, Recoverable deletion) can be refused for a wrong
-  phone clock, or never reach the server while the account stays live. Android draws both
+  Android's close carries an operation of its own, which could be refused for a wrong phone clock, or
+  never reach the server while the account stays live. The accounts service knows no such operation: it
+  answers a close sent again as the first time (`services/accounts/AUTH.md`, `DELETE /v1/me`). Android draws both
   (`platform/you/DeleteAccount.kt`, `AccountDeletion.kt`, task 65). Two boards, Shell Android:
   - **27h Couldn’t delete — date and time** (Dark `139:2733`, Daylight `139:2786`, beside 27g in
     `33:1568`): error line *Your account wasn’t deleted. This phone’s date and time look wrong. Fix

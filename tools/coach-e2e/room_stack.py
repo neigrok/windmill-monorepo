@@ -172,7 +172,7 @@ class RoomStack(LocalStack):
     def evidence(self):
         names = [event["name"] for event in self.events]
         coach = sorted(name for name in set(names) if name.startswith(("roadmap_coach_", "roadmap_proposal_")))
-        return {**self.exposed(), "errors": self.errors(), "passesSigned": (self.scratch / "server.log").read_text(errors="replace").count("ai.pass.sign"),
+        return {**self.exposed(), "errors": self.errors(), "passesSigned": len(self.passes),
                 "calls": sum(1 for request in self.requests if request.startswith("PUT /v1/calls/")),
                 "requests": len(self.requests), "coachEvents": {name: names.count(name) for name in coach}}
 

@@ -4,15 +4,9 @@ Windmill has three products—roadmap, journal and gym—with one account. Each 
 the accounts they share are the server's, `services/accounts`. The repository groups code by surface, then product.
 
 ```text
-backend/                    the deployment, the schema, and the C++20 server that services/accounts took the place
-                            of, kept until no rollback needs it
-  platform/                 auth, OAuth, agents' keys, subscriptions, email, telemetry and AI access
-    product_services/       what the platform owes the product services (roadmap, gym, journal) and calls on them
-    infra/                  the server's composition root
-    ai_passes/              optional Ed25519 pass issuer for the AI service
-  db/                       idempotent schema
-  deploy/                   Docker Compose, Caddy and production configuration
-  test/                     platform/ and deploy/
+backend/                    how production runs
+  deploy/                   Docker Compose, Caddy, the deploy script and each database's provisioning
+  test/deploy/              their tests, on a modeled host and on the production compose file
 web/                        Vite/React superapp for all three products
   src/
     main.jsx                entry point
@@ -72,7 +66,7 @@ services/
   gym/                      Rust workspace of gym's backend: the
                             crates domain, the records, rules, commands and reads of training, binding,
                             gym on the sync library's ports, storage, its PostgreSQL tables, actions, what its
-                            doors ask for, mcp, an agent's 24 tools, rest, what a link opens, and server, the
+                            doors ask for, mcp, an agent's 26 tools, rest, what a link opens, and server, the
                             binary windmill-gym on packages/service; its tests claim the server's share of the
                             training reads and gym's sync corpus, and tests/api drives the service whole
 tools/                     standalone operational tools
@@ -115,7 +109,7 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 
 | Workflow | Responsibility |
 |---|---|
-| `backend.yml` | build and run C++ tests in Docker and their Postgres cases; require each Rust service's checks before publishing server, embedder, subscriptions, AI, analytics, roadmap, gym and journal images; provision every product's database beside the other ledgers |
+| `backend.yml` | test the deploy scripts, the production edge and every product's database beside the other ledgers; require each Rust service's checks before publishing the images production runs |
 | `web.yml` | install, test and build web; rsync trusted builds to the VPS |
 | `ios.yml` | parallel packages/builds and the App's test lanes (`ios-app-tests.yml`: unit tests and UI smoke on a pull request and on main; every UI class in `ios-nightly.yml`); Sync, Domain, Agent, WindmillKit, SyncTestingSurface and SyncProbe tests, engine/SyncProbe simulator builds, and App Debug/Release builds with Xcode 27.3 |
 | `ios-release.yml` | archive the app and upload it to App Store Connect, dispatched by hand |
@@ -125,7 +119,7 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 | `sync.yml` | check the sync server library's crate dependency rule, formatting, Clippy with warnings denied and tests, which run the golden corpus files it claims and give every other one a standing |
 | `service.yml` | on a change to what the products' services share or the sync-server library it builds against: check the package's crate dependency rule, formatting, Clippy with warnings denied and tests, which serve two made-up products whole over PostgreSQL |
 | `subscriptions.yml` | check the subscription service's crate dependency rule, formatting, Clippy with warnings denied and tests; build its image and run it; check its wire fixtures are what `generate.py` writes and pass `check.py` |
-| `analytics.yml` | on a change to the analytics service, its database's provisioning or what it reads (`packages/api-contract/ai`, `backend/db/schema.sql`): check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which read the AI door's shared example with the service's own adapter and check the AI's shared pools keep one name for each kind; analytics database isolation; the backend reader, which on a database built from `schema.sql` gets every function's count and no table, and fails on a dropped or renamed column a function reads; build its image and run it hardened until it holds its lock, turns healthy and stops on SIGTERM |
+| `analytics.yml` | on a change to the analytics service, its database's provisioning or what it reads (`packages/api-contract/ai`, `services/accounts/migrations`): check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which read the AI door's shared example with the service's own adapter and check the AI's shared pools keep one name for each kind; analytics database isolation; the backend reader, which on a database the accounts service's migrations build gets every function's count and no table, and fails on a dropped or renamed column a function reads; build its image and run it hardened until it holds its lock, turns healthy and stops on SIGTERM |
 | `roadmap.yml` | on a change to the roadmap service, the sync-server library and the shared service package it builds against, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which claim the server's read vectors in `packages/api-contract/roadmap/domain` and the sync corpus's credentials vectors; build its image and run it until it creates and claims its store, turns healthy, answers an address past its rate `429` and stops on SIGTERM; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
 | `journal.yml` | on a change to the journal service, the sync-server library and the shared service package it builds against, the vectors it claims, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which need PostgreSQL and Node: they claim journal's corpus in `packages/api-contract/journal/sync`, replay random histories against the JS reference and drive the service beside played ones; build its image and run it until it creates and claims its store, turns healthy and stops on SIGTERM; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
 | `gym.yml` | on a change to the gym service, the sync-server library and the shared service package it builds against, the vectors it claims, its database's provisioning or the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which need PostgreSQL and Node: they claim the server's share of `packages/api-contract/gym/domain/training-reads.json`, gym's corpus in `packages/api-contract/gym/sync`, and replay random histories against the JS reference; build its image and run it as `roadmap.yml` runs roadmap's |
@@ -136,12 +130,10 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 | `deploy.yml` | deploy a successful backend main-push SHA or a main-reachable commit SHA |
 
 Build workflows skip Markdown-only changes within their surface. Shared API contracts still trigger
-their consumers; web also checks its email README and the verify skill because tests read them.
+their consumers; web also checks its email README because a test reads it.
 
-Backend Postgres integration cases require `WM_PG_TEST` and an isolated database (`DATABASE_URL`,
-initialized as [RUNNING.md §7](backend/RUNNING.md#7-tests) describes).
-The Docker build skips them; backend CI runs them in that image against a Postgres service. Tests never call a real
-model: they use deterministic fakes and fixtures ([RUNNING.md](backend/RUNNING.md#model-calls-in-tests)).
+A Rust service's PostgreSQL tests make databases of their own in the disposable PostgreSQL its `RUNBOOK.md` names. Tests
+never call a real model: they use deterministic fakes and fixtures.
 
 The web deploy must land first on a fresh host because the embedder mounts its weights from the
 served web directory. See [deployment](backend/deploy/README.md) and
@@ -154,8 +146,8 @@ contents. Native acceptance and a same-key update check precede publication. See
 
 ## Documentation map
 
-- [Backend rules](backend/CLAUDE.md), [local setup](backend/RUNNING.md),
-  [authentication](backend/AUTH.md) and [authorization](backend/AUTHZ.md).
+- [Authentication](services/accounts/AUTH.md) and [authorization](services/accounts/AUTHZ.md), as every client meets them,
+  and the accounts service's [runbook](services/accounts/RUNBOOK.md).
 - `docs/foundation/` holds specifications that apply to more than one product or platform:
   [the sync engine](docs/foundation/engine.md) for every product and surface, built in the server library
   (`packages/sync`) each product's service stands on and the JS (`packages/api-contract/sync/reference/core` and `client`,
@@ -184,8 +176,8 @@ contents. Native acceptance and a same-key update check precede publication. See
   is designed and not built.
   [One address for agents](docs/foundation/agents-gateway.md) serves `/mcp` in front of every product's tools; the
   gateway's [ARCHITECTURE.md](services/agents-gateway/ARCHITECTURE.md) says how it is made.
-  [The accounts service](docs/foundation/accounts-service.md), which took the place of the C++ server under `backend/`,
-  is being built; its [ARCHITECTURE.md](services/accounts/ARCHITECTURE.md) says how, and `services/accounts/tests/wire`
+  [The accounts service](docs/foundation/accounts-service.md) keeps the accounts every product shares; its
+  [ARCHITECTURE.md](services/accounts/ARCHITECTURE.md) says how it is made, and `services/accounts/tests/wire`
   holds the wire it has to keep.
   [The Coach engine](docs/foundation/coach-engine.md) supplies product-neutral device turn libraries
   and AI clients, with shared stories under `packages/api-contract/agent`.

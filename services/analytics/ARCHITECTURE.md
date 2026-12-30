@@ -332,7 +332,7 @@ port, from the working directory `/srv/analytics`, which holds the image's copy 
 `.github/workflows/analytics.yml` runs on a change to what the service reads too, and runs the dependency rule,
 formatting, Clippy with warnings denied and the tests against a Postgres 16 service, among them
 `crates/sources/tests/backend.rs` and the backend tests of `crates/service/tests/poll.rs`, which build the backend's
-database from `backend/db/schema.sql` with `psql` and provision the reader on it with
+database from `services/accounts/migrations` with `psql` and provision the reader on it with
 `backend/deploy/analytics-db/reader.sql` as `provision.sh` does, one test at a time since the reader's role belongs to
 the whole server, and `crates/sources/tests/ai.rs`, which reads the AI door's `shared` example in
 `packages/api-contract/ai/wire/fixtures.json`, past-period row included, with the service's own adapter, and checks that

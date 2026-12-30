@@ -10,8 +10,8 @@ its public listener (§5.1), and no App Store Connect setting sends notification
 claim and refresh doors (§5.2) pull state from the App Store Server API with an in-app purchase key that no
 deployment holds yet, so they answer 503 there. What exists
 is in
-[`services/subscriptions/ARCHITECTURE.md`](../../services/subscriptions/ARCHITECTURE.md). Windmill One cannot be bought on any surface. The C++
-backend's `Entitlements::hasWindmillOne` reads its own copy of each account's entitlement (§6.1). The build
+[`services/subscriptions/ARCHITECTURE.md`](../../services/subscriptions/ARCHITECTURE.md). Windmill One cannot be bought on any surface. The
+accounts service reads its own copy of each account's entitlement (§6.1). The build
 order and its owner gates live in the Windmill One roadmap tree, which the dogfood tree
 (`t_9362d9bc883e0a1e`) opens from the node `windmill-one-subscription-service`.
 
@@ -385,8 +385,7 @@ Devices never call this service. The backend authenticates the caller and serves
   reached or answers 503, and when the claim waited too long to be taken or the server is stopping. A
   caller not signed in, and one whose account the service has recorded as erased (§6.4), is answered
   401, as every door answers a session whose account is gone. An address past 20 claims a minute is
-  answered 429 `rate_limited`. Every claim is answered within the 50 s a reply has
-  (`backend/platform/adapters/http/ReplyWait.h`).
+  answered 429 `rate_limited`. Every claim is answered within the 50 s a reply has.
 - A device finishes the transaction on 200, 202 and 409. On 202 it shows the purchase as being
   finished and reads `GET /v1/subscription` again until `windmillOne` is true. On 400, 429 and 503 it
   keeps the transaction unfinished and claims it again at its next launch, and on 401 once an account
@@ -514,11 +513,8 @@ period's `id`, so no store id reaches the backend. (R-4, R-5)
   erasure. A `conflict` is reported as a warning once, and a repeat of it is a line.
 - A grant the AI service stored before its `0004_grant_requested_start_and_legs.sql` may start later
   than the period it was funded for, until a replayed Fund of it reaches a service that carries that
-  migration, which records the start. The first apply of `db/schema.sql` that meets its step
-  `period_grants_owed_for_ai_grant_starts` owes every running period's grant once more, so the sweep's
-  next passes bring each one to the service; those may reach a service the deploy has not replaced yet,
-  which records nothing. The daily re-check, which brings each open grant again within 24 h, is what
-  records every start.
+  migration, which records the start. The daily re-check, which brings each open grant again within 24 h,
+  is what records every start.
 - A subscription ledger restored from a backup older than a refund leaves the grant closed: the period's
   last statement there is its recording, which reopens nothing.
 - An account that holds Windmill One through a subscription and has no grant in force, as in `grace`,
@@ -529,7 +525,7 @@ period's `id`, so no store id reaches the backend. (R-4, R-5)
 `DELETE /v1/me` closes an account with a 30-day grace in which a sign-in brings it back, all but the
 connected tools and API keys the close revoked; from
 `closesMs` the close is final, and the account is erased by the first sign-in that meets it or by
-`ClosedAccountSweep` ([accounts](../../backend/AUTH.md)). Until then its subscriptions stay bound, so
+the hourly upkeep ([accounts](../../services/accounts/AUTH.md#delete-v1me)). Until then its subscriptions stay bound, so
 an account that comes back finds them as it left them. Every account the backend deletes owes the service
 `DELETE /internal/v1/accounts/{accountId}`: the erasure of a finally closed account. A
 trigger on the delete of a `users` row records it in `owed_subscription_unbinds` in the deleting

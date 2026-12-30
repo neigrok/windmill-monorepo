@@ -48,9 +48,9 @@ docker build --build-context sync=packages/sync --build-context service=packages
 | `JOURNAL_DOORS_HELD_MIB` | `256` | the MiB requests may hold, all of it the doors', since journal serves no agents. `68` or more, the longest answer. Production sets `128` ([Memory](#memory)) |
 | `WINDMILL_APP_URL` | required | the app's origin, the first the CORS layer lists |
 | `WINDMILL_ALLOWED_ORIGINS` | none | more origins, comma-separated, each as a browser sends it |
-| `JOURNAL_PLATFORM_URL` | required | the C++ backend's internal listener, such as `http://server:8081`: sessions, and a pass for each paid call |
+| `JOURNAL_PLATFORM_URL` | required | the accounts service's internal listener, such as `http://server:8081`: sessions, and a pass for each paid call |
 | `JOURNAL_PLATFORM_SECRET` | required | the shared secret those doors take, sent as `Authorization: Bearer` |
-| `JOURNAL_INTERNAL_SECRET` | required | the shared secret this service's internal doors take from the C++ backend |
+| `JOURNAL_INTERNAL_SECRET` | required | the shared secret this service's internal doors take from the accounts service |
 | `JOURNAL_AI_SERVICE_URL` | required | the AI service's public listener, such as `http://ai:8084`, which cuts pages and judges them |
 | `JOURNAL_EMBEDDER_URL` | required | Windmill's embedder, such as `http://embedder:8081`, which places passages |
 | `JOURNAL_ADMIN_TOKEN` | none | what the owner sends beside their session to have a page explained. Without it the door is closed to everyone. The deploy takes 64 lowercase hex characters alone |
@@ -169,7 +169,7 @@ from journal.echo_accounts where account = '<account>';
 
 ### The person's answer
 
-The C++ backend tells whether a person has Echoes on, and owes the call until it is acknowledged:
+The accounts service tells whether a person has Echoes on, and owes the call until it is acknowledged:
 
 ```sh
 curl -fsS -X PUT -H "Authorization: Bearer $JOURNAL_INTERNAL_SECRET" -H 'Content-Type: application/json' \

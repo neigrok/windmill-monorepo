@@ -432,7 +432,7 @@ every proposal door.
   `gym_ask_started` and `gym_ask_outcome`.
 - Failures report to Sentry under each surface's own turn operation and under `ai-call` and
   `ai-pass` ([Coach engine](coach-engine.md) §10).
-- The backend's one line for Coach is the pass it signs (`ai.pass.sign`).
+- The accounts service's one line for Coach is the request for its pass.
 - They are listed in each surface's observability notes.
 
 ## §12 What must be built beneath

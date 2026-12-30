@@ -15,7 +15,7 @@ static_assertions::assert_not_impl_any!(TimeZone: Debug, Display);
 // The reader's role, its password and its two sessions belong to the whole server, so one test at a time holds a backend.
 static TURN: Mutex<()> = Mutex::const_new(());
 
-// The backend's database for one test, built from db/schema.sql as migrate builds it, with windmill_analytics_reader
+// The accounts service's database for one test, built by its migrations, with windmill_analytics_reader
 // provisioned on it as analytics-db's provision.sh provisions it, counting days in New York; dropped by `finish`.
 struct Backend {
     name: String,
@@ -62,12 +62,21 @@ impl Backend {
             source,
             _turn: turn,
         };
-        let schema = psql(&backend.url, &["-f", "backend/db/schema.sql"]);
-        assert!(
-            schema.status.success(),
-            "schema.sql failed: {}",
-            String::from_utf8_lossy(&schema.stderr)
-        );
+        let migrations = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../accounts/migrations");
+        let mut migrations: Vec<_> = std::fs::read_dir(migrations)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        migrations.sort();
+        for migration in &migrations {
+            let migrated = psql(&backend.url, &["-f", migration.to_str().unwrap()]);
+            assert!(
+                migrated.status.success(),
+                "{} failed: {}",
+                migration.display(),
+                String::from_utf8_lossy(&migrated.stderr)
+            );
+        }
         let provisioned = provision(&backend.url);
         assert!(
             provisioned.status.success(),

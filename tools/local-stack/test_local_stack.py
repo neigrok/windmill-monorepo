@@ -56,10 +56,9 @@ class LocalStackTest(unittest.TestCase):
         _, _, keys = self.ask("GET", "/v1/mcp-keys", headers=session)
         self.assertEqual(self.ask("DELETE", "/v1/mcp-keys/" + json.loads(keys)["keys"][0]["id"], headers=session)[0], 204)
         deadline = time.monotonic() + 10
-        acknowledged = "outcome=acknowledged", "outcome=done"
         while time.monotonic() < deadline:
             log = (self.stack.scratch / "server.log").read_text()
-            ended = [line for line in log.splitlines() if "call=revoke" in line and any(outcome in line for outcome in acknowledged)]
+            ended = [line for line in log.splitlines() if " revoke-credential" in line and '"is_settled":true' in line]
             if len(ended) == len(PRODUCTS):
                 break
             time.sleep(0.2)

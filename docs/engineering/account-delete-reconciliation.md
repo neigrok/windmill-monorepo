@@ -1,7 +1,7 @@
 # Account deletion reconciliation
 
 The backend prerequisite for [Android task 48](../../androidgym_tasks/48-delete-account.md) is the
-recoverable deletion contract in [AUTH](../../backend/AUTH.md#recoverable-deletion).
+recoverable deletion contract in AUTH (`git show 1adff34d1c:backend/AUTH.md`).
 `DELETE /v1/me` accepts the confirmed account, operation UUID, private proof and original request
 instant. `POST /v1/account-deletion/result` reads that operation after session revocation. Legacy
 account-only deletion retains its response shape and 30-day grace.

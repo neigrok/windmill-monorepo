@@ -26,14 +26,14 @@ test('Web CI runs on a change to every file outside web/ and packages/ that a we
   const read = new Set();
   for (const file of testFiles(join(web, 'test'))) {
     for (const match of readFileSync(file, 'utf8').matchAll(/new URL\('((?:\.\.\/)+[^']*[^'/])', import\.meta\.url\)/g)) {
-      const path = relative(root, resolve(dirname(file), match[1]));
-      if (!path.startsWith('web/') && !path.startsWith('packages/') && !path.startsWith('..')) read.add(path);
+      read.add(relative(root, resolve(dirname(file), match[1])));
     }
   }
+  const outside = [...read].filter((path) => !path.startsWith('web/') && !path.startsWith('packages/') && !path.startsWith('..'));
   const workflow = readFileSync(join(root, '.github/workflows/web.yml'), 'utf8');
   const uncovered = Object.fromEntries(['push', 'pull_request'].map((event) => {
     const patterns = triggers(workflow, event);
-    return [event, [...read].filter((path) => !patterns.some((pattern) => covers(pattern, path))).sort()];
+    return [event, outside.filter((path) => !patterns.some((pattern) => covers(pattern, path))).sort()];
   }));
   assert.ok(read.size > 0);
   assert.deepEqual(uncovered, { push: [], pull_request: [] });

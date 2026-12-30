@@ -501,7 +501,7 @@ return is.
 
 ### A subtree
 
-A subtree is a tree one step of another tree owns (`backend/SPEC.md`, Model, Subtrees). Where a tree sits is a `TreePlace`
+A subtree is a tree one step of another tree owns. Where a tree sits is a `TreePlace`
 (`model/Opening.js`), from where the account locates it (Shapes, above): its root, its parent and the step there that owns
 it, the path of steps from its root down, each with its tree's name, and its depth. `useRoomLoad` hands it on as
 `treePlace`.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # The analytics service's reader of the backend's database, windmill_analytics_reader, as the analytics-db one-shot
 # provisions it (deploy/analytics-db/reader.pg_hba.conf and reader.sql, run by deploy/subscriptions-db/provision.sh), on
-# the production compose's Postgres 16 and a database db/schema.sql builds as migrate does: the reader calls every
+# the production compose's Postgres 16 and a database the accounts service's migrations build: the reader calls every
 # function for exact counts by the owner's day and reaches nothing else; a migration that drops or renames a column a
 # function reads still applies and fails that function and the provisioning until the column is back; an empty secret
 # keeps the reader from signing in; and each failure of the reader's step exits 3 with its own line. Each test runs on a
@@ -17,7 +17,7 @@ import unittest
 
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
-SCHEMA = Path(__file__).resolve().parents[2] / "db/schema.sql"
+MIGRATIONS = Path(__file__).resolve().parents[3] / "services/accounts/migrations"
 HBA = "/var/lib/postgresql/data/pg_hba.conf"
 LEDGER_PASSED = "PASS windmill_analytics database: provisioned, refused to the backend role (rules unchanged)\n"
 
@@ -66,9 +66,10 @@ class AnalyticsReaderTest(unittest.TestCase):
                               env={**os.environ, "PGPASSWORD": self.password(role)}, capture_output=True, text=True,
                               timeout=120)
 
-    # db/schema.sql applied as migrate applies it, with `migration` after it.
-    def migrate(self, migration=""):
-        return self.psql("windmill", "windmill", SCHEMA.read_text() + migration, "-v", "ON_ERROR_STOP=1")
+    # The accounts service's migrations in their order.
+    def migrate(self):
+        migrations = "\n".join(path.read_text() for path in sorted(MIGRATIONS.glob("*.sql")))
+        return self.psql("windmill", "windmill", migrations, "-v", "ON_ERROR_STOP=1")
 
     # What the backend's role reads over the db container's socket.
     def backend(self, script):
@@ -121,7 +122,6 @@ class AnalyticsReaderTest(unittest.TestCase):
         before = self.written()
         again = [self.provision(one_shot) for one_shot in reversed(one_shots)]
         after = self.written()
-        migrated = self.migrate()
         account = lambda n: f"'00000000-0000-0000-0000-00000000000{n}'"
         ms = lambda moment: f"(extract(epoch from timestamptz '{moment}') * 1000)::bigint"
         # In America/New_York, 2026-12-01 runs from 05:00 UTC to 05:00 UTC the next day, and 2026-03-09 from 04:00 UTC,
@@ -231,9 +231,9 @@ class AnalyticsReaderTest(unittest.TestCase):
                   "analytics-db": "PASS windmill_analytics database: provisioned, refused to the backend role (rules {})\n"
                                   "PASS windmill_analytics_reader role: provisioned, admitted to the database windmill "
                                   "alone (rules {})\n"}
-        self.assertEqual([(result.returncode, result.stdout) for result in first + again + [migrated]], [
+        self.assertEqual([(result.returncode, result.stdout) for result in first + again], [
             *[(0, passed[one_shot].format("installed", "installed")) for one_shot in one_shots],
-            *[(0, passed[one_shot].format("unchanged", "unchanged")) for one_shot in reversed(one_shots)], (0, "")])
+            *[(0, passed[one_shot].format("unchanged", "unchanged")) for one_shot in reversed(one_shots)]])
         self.assertEqual(self.hba(), written)
         self.assertEqual(after, before)
         reader_block = ("# BEGIN windmill_analytics_reader: written by analytics-db on every deploy\n" +
@@ -302,12 +302,12 @@ class AnalyticsReaderTest(unittest.TestCase):
             with self.subTest(column=f"{table}.{column}"):
                 # Dropped by a migration, in a transaction that ends unwritten, so the next column meets the database
                 # whole: the migration applies, and each function that reads the column fails as the reader.
-                dropped = self.psql("windmill", "windmill", "begin;\n" + SCHEMA.read_text() +
+                dropped = self.psql("windmill", "windmill", "begin;\n"
                                     f"alter table public.{table} drop column {column};\n\\echo dropped :SQLSTATE\n"
                                     "set local role windmill_analytics_reader;\n" +
                                     "".join(f"savepoint call;\nselect {calls[name]};\n\\echo {name} :SQLSTATE\n"
                                             "rollback to savepoint call;\n" for name in calls) + "rollback;\n")
-                renamed = self.migrate(f"alter table public.{table} rename column {column} to {column}_renamed;\n")
+                renamed = self.psql("windmill", "windmill", f"alter table public.{table} rename column {column} to {column}_renamed")
                 failing = answers(self.psql("windmill_analytics_reader", "windmill", call_all))
                 refused = self.provision("analytics-db")
                 self.backend(f"alter table public.{table} rename column {column}_renamed to {column}")

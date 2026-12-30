@@ -7,7 +7,7 @@ and roadmap nodes can cite them.
 ## §0 Status and scope
 
 **Status:** Implemented in [services/ai](../../services/ai/ARCHITECTURE.md). It is Windmill's only AI
-ledger and the only process that calls a model provider: the C++ backend keeps no allowance and holds
+ledger and the only process that calls a model provider: the accounts service keeps no allowance and holds
 no provider key (I-8). The service's default deployment has no pinned pass key and admits nobody. Production acceptance
 and provider-billing evidence are tracked in the AI service roadmap tree, which the dogfood tree
 (`t_9362d9bc883e0a1e`) opens from the node `windmill-ai-service`.

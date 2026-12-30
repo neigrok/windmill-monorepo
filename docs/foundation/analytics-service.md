@@ -167,7 +167,7 @@ The first columns the definer may read:
 `events.user_id` is read only inside a function that counts distinct accounts, so no id ever leaves
 the database.
 
-The functions are the analytics service's, kept with its deployment, never in `backend/db/schema.sql`.
+The functions are the analytics service's, kept with its deployment, never in the accounts service's migrations.
 PostgreSQL tracks no dependency from a PL/pgSQL body to a column, so no backend migration fails because
 of them; a view would make a migration that drops its column fail. A migration that drops or renames a
 column a function reads breaks that function: CI fails first (§10.3), and in production every backend
@@ -653,10 +653,10 @@ changes committed; the sender, retention, the report clock and the Telegram poll
 ### §10.3 What keeps the coupling honest
 
 The analytics workflow runs on a change to the service and on a change to anything it reads:
-`packages/api-contract/ai/**` and `backend/db/schema.sql`. It:
+`packages/api-contract/ai/**` and `services/accounts/migrations/**`. It:
 
 - parses the AI door's `shared` example, a past period's row among them, with the service's own adapter;
-- creates a database from `backend/db/schema.sql`, runs the reader's provisioning on it and calls every
+- creates a database from the accounts service's migrations, runs the reader's provisioning on it and calls every
   function as `windmill_analytics_reader` on seeded rows, so a dropped or renamed column fails the pull
   request that caused it; and checks the reader is refused a direct `SELECT` on each table;
 - runs the rule vectors and the Telegram suite against the fake Bot API.

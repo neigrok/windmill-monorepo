@@ -30,7 +30,7 @@ agent ── Caddy ── agents-gateway ──┬── roadmap   (internal lis
   |---|---|
   | Caddy | It cannot join two lists. Newer clients name the tool in a header (`Mcp-Name`, MCP 2026-07-28), so it could send a call on, but never a `tools/list` |
   | Roadmap's service, or gym's | One product would stand in front of the other, and its restart would take both |
-  | The account server | The closest one: it runs already, and it issues the tokens. But the protocol that `service_mcp` holds would be written again in C++, which has just let it go, and answers of 16 MiB would pass through the process that signs people in |
+  | The account server | The closest one: it runs already, and it issues the tokens. But answers of 16 MiB would pass through the process that signs people in |
   | The client's settings, with two servers | That is today: two sign-ins |
 
 - **D-3 The services go on speaking MCP, behind the gateway.** The wire between them is MCP itself, one message a
@@ -90,8 +90,8 @@ agent ── Caddy ── agents-gateway ──┬── roadmap   (internal lis
   - **A token opens what both it and its grant name.** A tool signed in again for gym alone has gym alone in every token
     it holds, as Settings says, and one signed in again for more widens none. A renewal carries the narrowed scope on.
   - **The rows that stand** with an empty scope or one of blanks alone, of keys, grants, codes and tokens, are given
-    roadmap and gym by name, all three levels, which is what they opened. `db/schema.sql` does it once
-    (`scopes_written_out`), says how many rows of each kind it wrote, and touches no other. A test adds a third product and finds it closed to what was written.
+    roadmap and gym by name, all three levels, which is what they opened. The step
+    `scopes_written_out` did it once, said how many rows of each kind it wrote, and touched no other. A test adds a third product and finds it closed to what was written.
   - **The order holds by the deploy and by the tables.** Compose stops the old server, applies the schema and only then
     starts the new one. The same step has the four tables refuse an empty scope, so an old server that still ran could
     not store one either.
@@ -192,7 +192,7 @@ languages, name one address. Settings no longer tells two connections apart by p
 switches, which no board draws, so [consistency.md](../design/consistency.md) records them.
 
 **Documents that name the old addresses:** roadmap-service.md §7.1, §8, §11 and R-7; gym-service.md §0, §3 and §7;
-[roadmap-agents.md](roadmap-agents.md) §7 (below); `backend/` AUTH, AUTHZ, RUNNING and `deploy/README.md`; the
+[roadmap-agents.md](roadmap-agents.md) §7 (below); the accounts service's AUTH, AUTHZ and RUNBOOK, and `backend/deploy/README.md`; the
 ARCHITECTURE and RUNBOOK of both services and of `packages/service`; consistency.md; marketing report 12; the `verify`
 skill. The local stack, the roadmap rig and the iPhone's gym flow connect at `/mcp` too.
 
@@ -204,8 +204,8 @@ again for their keys alone ([roadmap-agents.md](roadmap-agents.md) §7). Until t
 
 - **One more thing to fail** in front of both products. It keeps nothing, so a restart costs a wait, as long as Caddy
   waits for it (D-13), but a fault in it stops all agents, where each product stood alone.
-- **43 tools in one connection.** Some clients give a model only the first 40 (Cursor's users report it). C++'s `/mcp`
-  had as many, and D-10 is the way to fewer.
+- **45 tools in one connection.** Some clients give a model only the first 40 (Cursor's users report it). D-10 is the way
+  to fewer.
 - **The boundary of §3:** scope alone keeps the products apart, no longer the audience.
 
 None outweighs signing in once.

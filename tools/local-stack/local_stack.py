@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # The whole of Windmill on this machine, which a phone's, a browser's or an agent's suite runs against (tools/web-e2e,
-# tools/gym-e2e, tools/roadmap-e2e, tools/coach-e2e, tools/talk-e2e, tools/agents-e2e): the C++ server signing passes with
+# tools/gym-e2e, tools/roadmap-e2e, tools/coach-e2e, tools/talk-e2e, tools/agents-e2e): the accounts service signing passes with
 # the published development key, the roadmap, gym and journal services, the AI service with its provider on loopback, each on
 # a throwaway database of its own on the Postgres socket in /tmp, on the port PGPORT names or 5432; the agents' gateway, on
 # none; the web app where one is asked for; and in front of all of them the one origin (origin.py). A stack starts only on
@@ -43,15 +43,15 @@ PRODUCTS = ("roadmap", "gym", "journal")
 LISTENERS = ("origin", "server", "server-internal", "roadmap", "roadmap-internal", "gym", "gym-internal", "journal", "journal-internal",
              "agents-gateway", "ai", "ai-internal", "web", "mail", "provider", "control", "phone", "subscriptions")
 # Each program where this checkout builds it.
-PROGRAMS = {"server": "backend/build/windmill_server", **{program: "services/" + program + "/target/debug/windmill-" + program
-                                                          for program in ("ai", *PRODUCTS, "agents-gateway")}}
+PROGRAMS = {"server": "services/accounts/target/debug/windmill-accounts",
+            **{program: "services/" + program + "/target/debug/windmill-" + program for program in ("ai", *PRODUCTS, "agents-gateway")}}
 # The shells roadmap's pages are served from where the stack serves no web app.
 SHELLS = ROOT / "services/roadmap/tests/api/web"
-# A line a program logged at ERROR. Drogon says one of its own for each of its type names macOS cannot spell out, at start.
-ERROR_LINE = re.compile(r"\b(ERROR|FATAL|panicked)\b(?!.*DrClassMap\.h)")
+# A line a program logged at ERROR.
+ERROR_LINE = re.compile(r"\b(ERROR|FATAL|panicked)\b")
 # The code every suite types to sign in, in place of the one the server mailed.
 SIGN_IN_CODE = "482913"
-# The address the server mails nothing and lets in by that code every time (backend/AUTH.md, The reviewer's account).
+# The address the server mails nothing and lets in by that code every time (services/accounts/AUTH.md, The reviewer's account).
 REVIEWER = "reviewer@example.com"
 
 
@@ -133,7 +133,7 @@ class LocalStack:
     @staticmethod
     def arguments(database_prefix, suite_seconds, web=None):
         parser = argparse.ArgumentParser()
-        parser.add_argument("--programs", type=Path, help="a folder holding windmill_server, windmill-ai, windmill-roadmap, "
+        parser.add_argument("--programs", type=Path, help="a folder holding windmill-accounts, windmill-ai, windmill-roadmap, "
                             "windmill-gym, windmill-journal and windmill-agents-gateway; without it each is taken where this "
                             "checkout builds it")
         parser.add_argument("--scratch", type=Path, required=True, help="where the stack keeps its logs and what a suite leaves")
@@ -259,14 +259,13 @@ class LocalStack:
     # internal doors for an account's footprint and its erasure (docs/foundation/roadmap-service.md §8.5).
     def start_server(self, owners, platform, internal):
         database = self.database("server")
-        self.sql(self.databases["server"], (ROOT / "backend/db/schema.sql").read_text())
         products = {}
         for product in PRODUCTS:
             products[product.upper() + "_INTERNAL_URL"] = "http://" + self.address(product + "-internal")
             products[product.upper() + "_INTERNAL_SECRET"] = internal[product]
             products[product.upper() + "_PLATFORM_SECRET"] = platform[product]
         passes = {
-            "AI_INSTALLATIONS_ENABLED": "true", "AI_INSTALLATION_PROXY_MODE": "cloudflare", "AI_INSTALLATION_IP_HMAC_KEY": "k" * 40,
+            "AI_INSTALLATIONS_ENABLED": "true", "AI_INSTALLATION_IP_HMAC_KEY": "k" * 40,
             "AI_PASS_PRIVATE_SEED": self.vectors["privateSeed"], "AI_PASS_KID": self.vectors["kid"],
             "AI_PASS_ENVIRONMENT": "development", "AI_PASS_MIN_VERSIONS": json.dumps({use: 1 for use in self.USES})} if self.USES else {}
         server = self.start_process([str(self.programs["server"])], {
@@ -276,7 +275,7 @@ class LocalStack:
             "WINDMILL_REVIEWER_EMAIL": REVIEWER, "WINDMILL_REVIEWER_CODE": SIGN_IN_CODE,
             "RESEND_BASE_URL": "http://" + self.address("mail"), "RESEND_API_KEY": "local-fixture",
             "RESEND_FROM": "Windmill <local@example.test>", **passes, **products},
-            "server", ROOT / "backend")
+            "server", self.scratch)
         self.wait_for(server, lambda: status(self.ports["server-internal"], "/health") == 200, 90, "the server")
 
     # A product's service over its own database, with the secret it asks the server's internal doors with and the one its

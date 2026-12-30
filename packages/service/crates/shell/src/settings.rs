@@ -265,7 +265,7 @@ impl DatabaseConfig {
     }
 }
 
-// The C++ backend's internal listener, which owns sessions, and the secret its internal doors take.
+// The accounts service's internal listener, which owns sessions, and the secret its internal doors take.
 pub struct PlatformConfig {
     url: Url,
     secret: Secret,
