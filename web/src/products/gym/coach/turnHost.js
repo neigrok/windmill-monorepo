@@ -115,7 +115,7 @@ export class GymTurnHost {
     const { openWorkout, history, rows } = runner.read(CoachMessage.scope, (read) => {
       const conversation = new Conversation(read.repository(CoachMessage).children(lease.turn.thread, 'threadId', 'drawn'));
       return { openWorkout: new TrainingLog(read).open, history: conversation.history(lease.turn.coach),
-        rows: conversation.contextPictures(lease.turn.lifter).map((picture) => CoachPictureRow.decode(picture.id, read.device(CoachPictureRow.key(picture.id)))) };
+        rows: conversation.contextPictures(lease.turn).map((picture) => CoachPictureRow.decode(picture.id, read.device(CoachPictureRow.key(picture.id)))) };
     });
     // The AI service holds a picture for the turn under an id this turn mints, so each turn uploads its pictures once.
     const pictures = rows.filter((row) => row !== null).map((row) => ({ pictureId: this.newPictureId(), mediaType: row.model.mediaType,

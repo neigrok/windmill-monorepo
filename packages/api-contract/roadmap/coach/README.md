@@ -19,7 +19,8 @@ One user message, in this order, and nothing else: what a roadmap holds, the mod
 
 1. When the conversation has history, one text block: `earlierConversation.marker`, `"\n"`, and its messages in canonical
    form, an array oldest first of `{"speaker": "person" | "coach", "text": <the message's text>}`, so no text a message
-   holds reads as a line of its own; at most the last 24 turns, fewer from the oldest while the whole block passes 24,000
+   holds reads as a line of its own. An answer that stopped before Coach was done (cut short, failed, stopped or
+   interrupted) carries `"unfinished": true` as well. A turn that was declined, or is still running, is left out; at most the last 24 turns, fewer from the oldest while the whole block passes 24,000
    bytes.
 2. The setting (§5), one text block of one line: `setting.roadmap`, `" "`, and the setting in canonical form, `{"roadmap":
    {"id", "title", "yours"}, "step"?: {"id", "label"}}`; or `setting.allRoadmaps` alone. A turn asked from the New step form

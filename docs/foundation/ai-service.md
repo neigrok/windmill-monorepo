@@ -589,7 +589,7 @@ the service sends a comment line after every `HEARTBEAT` without one.
   no event for that call or after it and ends `failed` with `provider_failed`, settled from its
   usage (§7).
 - `message` is the assistant message to append, with its `carry`. It holds whole parts only: a tool
-  call the output cap cut short is left out.
+  call the output cap or a refusal cut short is left out.
 - `charged` is what the call cost its principal, and null when the settlement could not be written
   before the answer was due (§5.4).
 - `failed` carries `provider_rejected` when the provider refused the request as malformed,
@@ -1018,7 +1018,12 @@ principal.
   rate is not one fraction of the input rate across models, and some models charge a long prompt at
   a higher rate, so the book states each.
 - `stop_reason` maps to `stop`: `end_turn` to `completed`, `tool_use` to `tool_calls`, `max_tokens`
-  to `truncated`, `refusal` to `declined`. A declined call is settled like any other. The adapter
+  to `truncated`, `refusal` to `declined`. A declined call is settled like any other. An answer that
+  stopped early, `truncated` or `declined`, may leave its last tool call unfinished: its input cut
+  short, or its block never closed, which Anthropic's documentation states of strict tools on models
+  later than Claude 5.5 (*Strict tool use*, read 2026-12-30) and the adapter allows of any. The
+  adapter leaves that call out. Any other answer with an unfinished call ends `provider_failed`,
+  settled from its usage. The adapter
   asks the provider for no fallback model, since a fallback changes the price.
 - An error status read before any stream event ends the call `unconsumed`: 400, 413 and 422 as
   `provider_rejected`, every other as `provider_unavailable`. A 401, 402 or 403 from the provider is
@@ -1157,7 +1162,11 @@ Configuration, with the values the service ships with:
   `schema_unsupported`, `prompt_too_long`, `max_tokens`, `invalid_request_other`,
   `request_too_large`, `unparsed`). The provider's error text is never kept. A text call that held a
   tool call the service does not deliver (§6.2) adds `tool_fault`: `tool_depth`, `tool_id_length`
-  or `tool_name`; never the name the model wrote or its input. A text call's line, and the line of
+  or `tool_name`; never the name the model wrote or its input. One whose stream the provider broke
+  adds `stream_fault`, where it stopped reading: `frame`, one of the provider's events
+  (`message_start`, `content_block_start`, `content_block_delta`, `content_block_stop`,
+  `message_delta`, `message_stop`), `stop_reason` for one §8.1 does not map, `unfinished_call`, or
+  `cut_off` for a stream that ended before its `message_stop`. A text call's line, and the line of
   a refusal that follows its count, add `count_door` when the input count did not
   come from the provider's first answer (§8.1). A `busy` or `rate_limited` refusal after the count
   and before admission has no line of its own, so its `count_door` is not recorded; it is counted
