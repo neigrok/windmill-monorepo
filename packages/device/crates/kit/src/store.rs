@@ -14,7 +14,9 @@ use sync_replica::hooks::questions::Hook;
 use sync_replica::instance::presence::Presence;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::model::notice::ReadNotice;
+use sync_replica::model::replica_meta::Binding;
 use sync_replica::puller::pull_answer::PullAnswer;
+use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
 use sync_replica::replica::Replica;
 use sync_replica::sender::server_answer::ServerAnswer;
@@ -96,6 +98,22 @@ impl DataPlace {
         moved().map_err(|error| StoreError::Folder(error.kind()))
     }
 
+    // Deletes every store that was set aside, whoever's work it holds: a file that does not open names nobody. It says whether there was any.
+    pub fn delete_set_aside(&self) -> Result<bool, StoreError> {
+        let deleted = || -> io::Result<bool> {
+            match fs::remove_dir_all(self.left_out.join("set_aside")) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+                Err(error) => return Err(error),
+            }
+
+            File::open(&self.left_out)?.sync_all()?;
+            Ok(true)
+        };
+
+        deleted().map_err(|error| StoreError::Folder(error.kind()))
+    }
+
     // A store that was restored finds no copy of its guard here, or another's, and so knows itself for a copy.
     pub fn guard(&self, product: &str) -> PathBuf {
         self.left_out.join(format!("{product}.guard"))
@@ -168,6 +186,17 @@ impl Opening {
             .with_products(Box::new(hooks))
             .map_err(|fault| StoreError::Start(CallError::Failed(fault.into())))?;
         Ok(LoggedEngine::new(engine))
+    }
+}
+
+#[derive(Clone)]
+struct ReadBinding;
+
+impl ReadingFunction for ReadBinding {
+    type Answer = Option<Binding>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Option<Binding>, TurnError> {
+        store.read(&BindingQuery)
     }
 }
 
@@ -327,6 +356,11 @@ impl ProductStore {
         let observed = self.read_through(&mut repeatable)?;
 
         Ok(observed.with_answer(repeatable.into_answer()))
+    }
+
+    // Whose it is at this moment.
+    pub fn binding(&self) -> Result<Option<Binding>, StoreError> {
+        Ok(self.read(ReadBinding)?.into_parts().0)
     }
 
     // Whether what was read may be another by now. Any doubt says that it may, so what it calls current is.
@@ -541,9 +575,7 @@ mod tests {
     use std::{env, process};
 
     use sync_replica::gestures::gesture::Gesture;
-    use sync_replica::model::replica_meta::Binding;
     use sync_replica::queries::arguments::{ScopePart, ScopeType};
-    use sync_replica::queries::binding::BindingQuery;
     use sync_replica::queries::view::ViewQuery;
     use sync_replica::views::view::ViewKind;
     use sync_replica_sqlite::errors::FileFault;

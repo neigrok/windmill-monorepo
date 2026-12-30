@@ -64,12 +64,18 @@ class AppLifeTest {
         // Until when the products' services say nothing.
         var saysNothing: Job? = null
 
+        var isAccountThere = true
+
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
             asked += request.path
             // The products' services are not there for a sign-in, and it is whole without them on a phone that holds nothing.
             if ("/v1/sync/" in request.path) {
                 saysNothing?.join()
                 return null
+            }
+            if (request.path == "/v1/me") {
+                val me = """{"signInMethods":[{"kind":"email","email":"john@example.com"}]}"""
+                return if (isAccountThere) ServiceAnswer(200, me.toByteArray()) else null
             }
             if (request.path == "/v1/auth/apple/browser") return ServiceAnswer(200, """{"attached":true}""".toByteArray())
 
@@ -196,6 +202,14 @@ class AppLifeTest {
     }
 
     @Test
+    fun `a walk that an earlier process left is taken up as the app starts, though no link comes`() = afterWalk { app ->
+        app.seal.isThere.countDown()
+        app.life.start()
+        until { app.apple.wish == AppleWish.ADD }
+        assertEquals(emptyList<String>(), app.server.asked)
+    }
+
+    @Test
     fun `a link that finds the credentials closed waits for the next time the app comes to the front`() = afterWalk { app ->
         app.seal.isBroken = true
         app.seal.isThere.countDown()
@@ -223,6 +237,10 @@ class AppLifeTest {
         app.life.comeToFront()
         app.account.untilSettled()
         assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
+
+        // Nothing is read again now, so nobody is uncertain for a moment.
+        app.life.comeToFront()
+        assertEquals(AccountProgress.Rests, app.account.progress)
     }
 
     @Test
@@ -336,10 +354,30 @@ class AppLifeTest {
         app.life.comeToFront()
         until { posts() == 1 }
 
+        // The round that posted it looks for more before it ends, and would take along what is told until then.
+        app.events.post()
         app.events.tell(AppEvent.AuthCodeRequested)
         delay(500)
         assertEquals(1, posts())
         app.life.goBehind()
         until { posts() == 2 }
+    }
+
+    @Test
+    fun `an account whose deletion no answer came to is looked for as the network comes back`() = played { app ->
+        app.seal.isThere.countDown()
+        app.life.start()
+        app.life.untilKnown()
+        app.account.signIn(Session("John Doe", Credential("first-token"), name = "John", email = "john@example.com"))
+        until { app.account.whose is Whose.Persons && app.account.progress == AccountProgress.Rests }
+
+        app.server.isAccountThere = false
+        app.account.delete("John Doe")
+        until { app.account.progress is AccountProgress.NotClosed }
+        app.server.isAccountThere = true
+        app.life.networkIsBack()
+        until { app.account.progress == AccountProgress.Rests }
+        assertEquals(2, app.server.asked.count { it == "/v1/me" })
+        assertEquals(true, app.account.whose is Whose.Persons)
     }
 }

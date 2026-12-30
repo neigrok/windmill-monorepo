@@ -59,13 +59,13 @@ class LogPicturesTest {
         log("empty", day, LogFake(ProgramFake(emptyList()), isEmpty = true)),
         log("unread", night, before = LogFake::lose),
         log("workout-menu", night, sameEverywhere = false) { act(hasText("Lower B"), SemanticsActions.OnLongClick) },
-        log("weigh-in-menu", day, sameEverywhere = false) { act(hasText("82.4 kg"), SemanticsActions.OnLongClick) },
+        log("weigh-in-menu", day, sameEverywhere = false) { act(hasText("82.4\u00A0kg"), SemanticsActions.OnLongClick) },
         log("discard", night, sameEverywhere = false) {
             act(hasText("Lower B"), SemanticsActions.OnLongClick)
             act(hasText("Discard workout"))
         },
         log("delete-weigh-in", day, sameEverywhere = false) {
-            act(hasText("82.4 kg"), SemanticsActions.OnLongClick)
+            act(hasText("82.4\u00A0kg"), SemanticsActions.OnLongClick)
             act(hasText("Delete weigh-in"))
         },
 
@@ -101,7 +101,7 @@ class LogPicturesTest {
 
         bodyweight("night", night),
         bodyweight("day", day),
-        bodyweight("german", german, menu = "Körpergewicht", weight = "82,4 kg"),
+        bodyweight("german", german, menu = "Körpergewicht", weight = "82,4\u00A0kg"),
         bodyweight("text-200", largeText),
         bodyweight("on-its-side", onItsSide),
 
@@ -115,7 +115,7 @@ class LogPicturesTest {
             weigh("8")
             onNode(hasSetTextAction()).performImeAction()
         },
-        log("correction", day, folder = "weigh-in", sameEverywhere = false) { act(hasText("82.4 kg")) },
+        log("correction", day, folder = "weigh-in", sameEverywhere = false) { act(hasText("82.4\u00A0kg")) },
         log("day-night", night, folder = "weigh-in", sameEverywhere = false) { pickDay() },
         log("day-german", german, folder = "weigh-in", sameEverywhere = false) { pickDay("Wiegen", "Datum") },
         // Two shades lie over one another, and by day another processor may round both.
@@ -186,7 +186,7 @@ class LogPicturesTest {
         lead()
     }
 
-    private fun bodyweight(name: String, phone: Phone, menu: String = "Bodyweight", weight: String = "82.4 kg") =
+    private fun bodyweight(name: String, phone: Phone, menu: String = "Bodyweight", weight: String = "82.4\u00A0kg") =
         log(name, phone, folder = "bodyweight") {
             act(hasText(weight), SemanticsActions.OnLongClick)
             act(hasText(menu))

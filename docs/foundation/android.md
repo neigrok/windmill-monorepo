@@ -262,7 +262,7 @@ readers, and says what changed.
 - **D-10 One SQLite file for each product**, `roadmap.db`, `journal.db` and `gym.db`, as engine.md §2.4 has one registry
   and one store for each. A fourth, `phone.db`, holds what belongs to the phone and to no product: whether the
   introduction was seen, the appearance, the last room, the signed-out answers about AI, a sign-out that was answered
-  and has not ended, events not yet sent, a purchase not yet handed over. It is a plain keyed table that
+  and has not ended, a deletion likewise, events not yet sent, a purchase not yet handed over. It is a plain keyed table that
   `sync_replica_sqlite` opens and `account` owns.
 - **Each lies in a folder of its own**, `stores/<name>`, with all that SQLite keeps beside it. A file that is *broken* is
   set aside by its person's word: only where another try has said so, and never for a full disk, a busy file or a newer
@@ -271,7 +271,7 @@ readers, and says what changed.
   store stands in its place, and the account fills it. Nothing is deleted, and the sheet says the cost: work that was never
   sent stays in the old file. Where the *seat* was the broken one the phone is signed out, and the others leave with Keep.
   `phone.db` goes the same way without that sentence, and an answered sign-out may go with it: where the seat has left,
-  the others leave with Keep, never with Discard.
+  the others leave with Keep, never with Discard. What was set aside goes when an account is deleted here (§7.3).
   Builds before this one laid the files beside `stores/`. One that lies there is not read, not moved and not deleted: the
   app starts with an empty store, which the account fills. Nobody but us had such a build, so nothing moves them.
 - **The library brings its own SQLite** (`rusqlite` with SQLite compiled in). The system's differs from one Android to
@@ -487,8 +487,26 @@ What Android does, and what the design makes of it:
     in again first. `409 identity-taken` is SH-39.
   - `DELETE /v1/me/sign-in-methods/google`: `204`, and a `404` is gone too, as was asked.
   - Only `attached: true` has added Google. A session in its place is an answer that cannot be read: its token is not
-    kept and nobody changes accounts by it. A phone without a Google account or without Google's services says the same
-    as a sheet that failed (SH-17), with the email beside it.
+    kept and nobody changes accounts by it.
+  - `CredentialManagerSheet`, in `system`, shows the sheet over the activity that stands there and hands its answer on
+    unread. Closed says nothing. Where the phone has no Google account or none of Google's services nothing went wrong,
+    so a quiet sentence under the doors says what this one needs, and that email does not. Whatever else ends the sheet
+    is SH-17, and we are told.
+  - Google ends some of its own refusals as if the person had closed the sheet, among them that of an app whose
+    certificate its console does not know [S48]. Only the text tells them apart. *Account reauth failed* is such a
+    refusal: SH-17, and `google.sheet_refused` for us. *[16] Cancelled by user* is reported of both, so it counts as
+    closed, and step 36 looks at it on a real phone.
+  - Whoever leaves while the statement is on its way is signed in by nothing that comes after, and the session that it
+    opened is ended. Once the account is open and the phone writes its session down there is nothing left to leave:
+    that person is signed in, and is not counted as one who left. Apple's walk ends the same way. Google's stays in the
+    app, so a process that dies on it leaves nothing to take up.
+  - As an account leaves the phone, by a sign-out or by a sign-in turned away, the sheet forgets whom it knew
+    (`clearCredentialState`), so that the next person is not taken for them.
+  - `windmill.googleClient`, a property of the build, is the name that Google knows the accounts service by. It is no
+    secret, but it is set only with the switch to the Rust accounts service, together with a client in Google's console
+    for each certificate that signs the app: Google answers no app that it does not know by both. Empty, as in every
+    build until then, offers nobody this door, and keeps Google's half of the sheet, with its activities, out of the
+    app.
 - *Email.* `POST /v1/auth/magic-link` with `door: "app"` and `POST /v1/auth/verify-code` with a bearer session, as the
   iPhone has it. No change on the server.
 - *Apple* has no sheet on Android, only its page in a browser. This door is a walk out of the app and back, told whole
@@ -534,6 +552,18 @@ the server did not take the walk ends and says so. The codes that wait go with t
 stranger's code on its way presses once more. And a link that reaches a phone with no attempt of its own is
 dropped, so nobody is led into an account that is not theirs.
 
+One intent asks for either tab, since a browser without an Auth Tab reads it as a Custom Tab. So the app looks for no
+browser and asks Android for no list of them. `BrowserTab`, in `system`, sends it over the activity that stands there and
+is handed the answer, also through an activity made anew. A tab that was closed says nothing. Where the browser could
+not check the address, or found this app missing from the site's file, it keeps the link to itself: the sheet says that
+Apple could not finish, and we are told. Where the phone has no browser nothing went wrong, so a quiet sentence under the
+doors says that this one needs a browser, and that email does not.
+
+`windmill.offersApple`, a property of the build, says whether the app shows this door at all. It is off in every build
+until the accounts service knows the door. The shrinker takes a door that is not shown out of the app. CI builds the
+release as `gradle.properties` says and runs `check-app.sh` on it, so the request that turns the door on is the one that
+has its code checked.
+
 **The process dies while the browser is in front**, which on a small phone is the ordinary case.
 
 | When it dies | What happens |
@@ -542,6 +572,10 @@ dropped, so nobody is led into an account that is not theirs.
 | After the link was heard, before the answer | The return code was written into the attempt when it was heard, and the next start sends it again. If the server had spent it and only the answer was lost, it refuses, and the sheet says that Apple could not finish, over its doors; a door that was being added is found by asking the account. Nothing is made twice: Apple names the same person the second time. |
 | While it is asked whose account it is | The ticket is in the attempt, and the question is asked again. |
 | After the answer | The write that keeps the token forgets the attempt. The sign-in is the engine's (engine.md §7.10), and a cut-short one stands on You (SH-24). |
+
+Where the token cannot be written nobody is signed in, the session is ended, and the attempt is forgotten too, since what
+it holds is spent. Where the disk does not take that either, the next start asks with it once more and says that its time
+ran out.
 
 A link that starts the app is heard before anybody knows who is signed in. So it waits until the stores and the file of
 the credentials have been read. The offer the walk began on rises again with it.
@@ -590,15 +624,48 @@ is the server's to say.
 Signing out, and deleting the account with its thirty days of grace, are the iPhone's flows (SH-40 to SH-42, SH-47 to
 SH-52). Google Play asks for a way to delete in the app and one on the web [S13]; the web has it.
 
-Deleting goes by the recoverable request of `backend/AUTH.md`, and two states prove that it closed nothing (SH-52). In
-the first, the phone's clock is wrong: the server answers `409 clock-ahead`, or `404 unavailable` to a request that the
-phone's own counter of time puts well inside the five minutes it is good for, while the session is still accepted. The
-screen says so and leads to the date settings. In the second, the request came too late: the result door knows no
-receipt, and the same request sent again with a session the server still accepts answers `404 unavailable`. The screen
-says that it did not reach Windmill in time and nothing changed. The accepted session is the proof, since a close ends
-every session. After a restart that counter is gone, so a slow clock then shows as the second state, and trying again
-shows the first. Whatever else happens stays unconfirmed, a `401` and a request 35 days old among it, and the phone
-starts no second deletion.
+**One plain request deletes the account**, `DELETE /v1/me` with the account named, as the iPhone and the web send it. No
+store is touched before the service has said `200` and `phone.db` holds that it did:
+
+1. `phone.db` keeps that the deletion was asked for, and only then does the request go out. From its first step nothing
+   else goes out or comes in for the account, so an answer to a write cannot cross the deletion.
+2. `200` means closed, to the first request as to a repeated one. `phone.db` keeps it, with the day until which the
+   account can be brought back. Everything after this line needs no service and is done by whatever process comes next.
+3. The credential goes, and then the account leaves the three stores whole, its unsent work, its drafts and its rows in
+   `phone.db` with it. What the phone shows of a product outside the app is taken down, and the photos taken for Coach go.
+4. The files that were set aside (§5.1) go last, all of them. One may hold work that somebody else here has not sent, and
+   nobody can tell them apart, so the page says so before the person chooses, and only where such a file lies there.
+5. The logs of the files are emptied, and the note goes. What another account keeps in the same stores is not changed.
+
+**The answer may be lost on the way.** Nothing is deleted then. The phone looks into it at its next start and, where the
+service said nothing or could not do it, also as the app comes to the front and as the network returns. `GET /v1/me` with
+the same session says `200` while the account is open, and `401` once it is closed or the session ended for another
+reason. Only after a `401` is the request sent again. A first request that is still on its way as the account is looked
+at may close it afterwards: the phone is then as if signed out elsewhere, and signing in brings the account back.
+
+| What the service says to the request | What the phone knows | What becomes of it |
+|---|---|---|
+| `200` | the account is closed | it leaves the phone |
+| anything else, or nothing | not whether it is closed | everything stays, and so does the note |
+
+No refusal proves that the account is open: it may come from what stands before the service, after an answer that was
+lost. Only the `200` of `GET /v1/me` proves it, and then the note goes. A `401` proves nothing either: a close ends every
+session, and so does signing out elsewhere. The page then says that it is not confirmed, and that signing in shows it.
+Whoever signs in has the account, as always within the thirty days, and the note goes: signing in brings a closed account
+back.
+
+**Signing in to the same account while the phone still removes it** lets the removal end first, on what the phone held
+before, with no service asked meanwhile. The sign-in then goes on into empty stores, and the account fills them. Where
+the process dies between the two, the next one ends the removal, and the person signs in again.
+
+**The two states that prove that nothing closed (SH-52) do not exist here.** They belong to the recoverable request of
+`backend/AUTH.md`, which carries the time it was made: a phone whose clock is wrong is refused for it, and one that comes
+too late finds no receipt. The plain request carries no time and leaves no receipt, so no clock can refuse it and nothing
+of it runs out.
+
+**The installation that Coach asks with stays**, and stays bound to the deleted account, also once that is erased
+(`backend/AUTH.md`). Signed out, Coach then asks for a sign-in, as after every sign-out; whoever signs in asks on their
+own allowance. Letting it go would give a free allowance to whoever deletes an account.
 
 ## §8 Around the app
 
@@ -662,8 +729,11 @@ starts no second deletion.
     costs one question at each change and never a wait. An account's phone does not read the note.
   - **An answer can be reported in the app** (RM-114, GY-89). Google Play requires it of every app that makes content
     with AI, without leaving the app, and expects the reports to be used [S19]. The report goes to `POST /v1/feedback`
-    and carries the question, the whole answer and what the person adds, which is what the dialog says it sends. That
-    door keeps 2,000 bytes today, so step 27 gives a report a larger bound of its own; signed out it works the same.
+    and carries the question, the answer and what the person adds, which is what the dialog says it sends. The Rust
+    accounts service takes 32,768 bytes of a report (`context: coach-answer`) and 2,000 of anything else. Of a longer one
+    the phone cuts the answer alone, between two letters, and the text says so; a photo is named and not sent. It goes
+    with the session where there is one, and signed out as well. `Account doors CI` sends the longest one to the real
+    service both ways.
 - **D-22 It tells us what fails, and never what a person wrote.** Sentry for Kotlin and for native code, with Rust's
   symbols and the shrinker's map kept with each upload; Android's own record of why the last process ended (a crash, a
   freeze, too much memory) read at the next start and reported once. A report carries no id of the installation and
@@ -846,13 +916,26 @@ of §11.3, on the release build.
 |---|---|---|
 | The library for one processor, stripped, in the release | 7.4 MB; passing it stops the work for a look. 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
-| From a tap on the icon to the last room drawn | 1 s | step 9 |
+| From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
 | The Board of 5,000 steps: first drawn, and after a mark | 300 ms, 50 ms | step 14 |
 | The Graph of 5,000 steps: first seated, once each time it is opened | none yet; 73 ms on an M-series Mac, and 78 to 83 ms since the library is built small | step 20 |
 | A call of Coach's over 5,000 steps: its list of roadmaps, and 100 changes proposed, reviewed or applied | 1 s each; 0.15 s and 0.2 s on an M-series Mac | step 28 |
 | Frames late while scrolling the Board, the log or an answer that arrives | 1 in 100 | steps 13, 14, 27 |
 | Memory after an hour of use | no growth between the second and the tenth pass through the rooms | step 20 |
+
+Two open points, both *estimated* from an M-series Mac at eight times its time. That is what a cheap phone of the
+Snapdragon 680 takes by published single-core figures (Geekbench 6: 416, against 3,125 for an M3 Pro). A phone has to
+confirm them.
+
+- **The first reading of the gym as the app starts.** Beside 300 workouts of 20 sets a process reads the gym for the
+  first time in 0.3 to 0.5 s, and in 0.9 to 1.7 s for somebody signed out, of whose year nothing was ever sent. That is
+  a large part of the second above, and is to be looked at before the closed test opens (step 35).
+- **A very long conversation with the gym's Coach.** While an answer grows, its conversation is kept and drawn once a
+  second. The aim is that 2,000 messages cost at most twice what 200 do, and 16 ms at 200. Signed in, 200 messages take
+  12 ms and 2,000 take 28 ms: no earlier message is read again, but all are gone through. Hardly anybody has such a
+  conversation, and none of it is on the screen's thread, so it is left. `long_conversation.rs` in
+  `packages/device/crates/testing` measures it.
 
 What the linker does for its size stands in `apps/android/core`. Each figure is of one build of the library as the app
 builds it, 7,363,128 bytes before, on 2026-12-29:
@@ -880,22 +963,85 @@ the programs that measure the Board, the Graph and the calls over 5,000 steps ta
 took; the Board asked for again takes 0.02 ms more on an M-series Mac. The slow phone has to confirm two figures first:
 the Board after a mark, and the Graph as it is first seated.
 
-With all three, and with the pages of what was not taken, the library is 7,120,824 bytes. Before them, on 2026-12-29, it
-was 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants. Of the code SQLite is 0.7
-MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so much:
+**Rust's own library is built with ours,** since 2026-12-30: 831,616 bytes less, and 0.40 MB less of a download. As
+Rust hands it out, it holds a large sort that is written out for each type that is sorted. Built with its own switch for
+size, `optimize_for_size`, it holds a small one, and sorting falls from 0.73 MB to 0.07. For that it has to be built
+here, out of the sources that come with the pinned compiler (`rust-src` in `packages/device/rust-toolchain.toml`).
+rustup brings them with the first build; one that does not find them says how to. Only the phone's library is built so,
+by `apps/android/core`. The tests, the services, the website and the iPhone keep what Rust hands out.
 
-- a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the
-  most of what it decides;
-- a type that is sorted, or collected into an ordered map or set, 4.4 KB, and mostly between 3.5 and 7: the standard
-  library writes its sort out for each type, and for a map once more for each kind of iterator it is collected from;
-- a record of a product 6 to 31 KB in the seven that were counted, most of it the sorts it is put through.
+- **Two flags of it are promised by nobody,** `-Zbuild-std` and `-Zbuild-std-features`. A released compiler takes them
+  only with `RUSTC_BOOTSTRAP=1`. That variable reaches the build scripts of all crates too, and two of them look for it:
+  `anyhow`, which then lets an error carry the way it came, and `proc-macro2`, which tells macros more of where a word
+  stands. Nothing of ours reads either.
+- **The day the pin moves,** build the library once with these flags and once without, on the new compiler, compare the
+  sizes and the table below, and only then raise the pin. If the flags are gone by then, the library is larger by as
+  much as they save, and passes its budget.
+- **Its `core` and `alloc` are built fast,** as Rust hands them out, since every loop runs through them. All of it built
+  small takes 40 KB less, and a roadmap of 5,000 steps is read in 1.04 to 1.05 of the cycles.
+- **Its `backtrace` is left out,** 104 KB. The report of a panic loses nothing by it: it names the call, the file and
+  the line, which our own hook is told. A crash outside of Rust's care is unwound by Android from the library's tables,
+  as before.
+- **A long list that is nearly in order is walked, not sorted.** The large sort sees that a list is nearly in order, and
+  does next to nothing; the small one begins from the front. Three places were changed for that: a roadmap's steps and
+  links with those that were just written (`product_roadmap`), and the view that the store keeps of a roadmap
+  (`View::with_read`). Whoever puts a few new ones into a long list does the same.
+
+What it may cost: a part that is measured takes at most 1.05 of the processor's cycles it took. A part under 5 ms on an
+M-series Mac, and not on the screen's thread, may take 1.25; below 0.1 ms for a whole act no line holds. Measured there
+on 2026-12-30, one program at a time, against the same code with the library as Rust hands it out. The first figure is
+by the fewest cycles of 4 to 16 runs, the second by the middle one, and all of it is over a roadmap of 5,000 steps:
+
+| What | Takes | Cycles, before = 1 |
+|---|---|---|
+| **On the screen's thread, as a finger moves** | | |
+| Fifty rows of the Board, handed over | 0.007 ms | 1.00, 1.00 |
+| Fifty steps, handed to a screen reader on the map | 0.006 ms | 1.04, 1.05 |
+| **On the store's lane, as a finger moves** | | |
+| The names on the map placed anew, all of it in sight | 0.13 ms | 1.03, 1.06 |
+| The same, zoomed in | 0.19 ms | 1.03, 1.02 |
+| **Over the 1.05, and taken** | | |
+| A roadmap opened, by the call the app makes | 12 ms | 1.06, 1.06 |
+| A roadmap and its Board read, without that call around it | 9 ms | 1.06, 1.06 |
+| What goes with a step that is to be deleted | 8 ms | 1.09, 1.11 |
+| **Under 5 ms, on the lane** | | |
+| The Graph again, in the same seats | 4 ms | 1.09, 1.08 |
+| The page of a step | 3 ms | 1.10, 1.09 |
+| The steps it may follow | 2 ms | 1.17, 1.18 |
+| The Board after a mark | 0.4 ms | 1.07, 1.06 |
+
+- **What is over the line** is taken for what the library saves. Each is one call for one thing a person does, on the
+  lane and not on the screen's thread, in the largest roadmap there may be. The instructions rise by 1 to 2 %, and no
+  single place was found that costs the rest.
+- **Below 0.1 ms** the Board that is asked for from a roadmap already read takes twice its 0.07 ms, a routine's last
+  workouts 1.8 of 0.007 ms, a page of the log 1.14 of 0.009 ms, and the list of routines 1.07 of 0.006 ms. Each is asked
+  for once, as its page is drawn or has changed, and never for a row or a frame.
+- **All else that was measured stays within 1.05:** a step made or saved, a list of fifty roadmaps, a year of the gym, a
+  proposal of 100 changes, a push, a pull and sixty workouts, between 0.97 and 1.04. Coach's reads of one roadmap took
+  1.08 to 1.12, until they no longer wrote when each record was written as text only to compare it. Now they take 0.87
+  to 0.92.
+
+With all of this the library is 6,361,592 bytes, and 6,688,432 with Coach in the gym (step 27). On 2026-12-29 it was 7.0
+MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants. Of the code SQLite was 0.7 MB,
+sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so much:
+
+- a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the most
+  of what it decides;
+- a type that is sorted, or collected into an ordered map or set, 0.6 KB on average. Before Rust's own library was built
+  with ours it was 5.3 KB;
+- a record of a product 1 to 13 KB, where it was 6 to 29 KB. Seven were counted: a step, a kind, a roadmap and a link,
+  and in the gym a routine, a movement of a person's own and one they changed.
+
+Both are counted in the library's list of functions, before it is stripped (`llvm-nm -S --demangle`), each address once:
+for a type all sorts written out for it, and for a record all code whose name carries the record's type. So a function
+that handles two records counts for both.
 
 Where the library passes its budget again, there is a reserve, at a price. On 2026-12-28 all of it at `z`, but for the
 two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
 processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The
 binding is a part of it that is spent.
 
-Three more ways were looked into on 2026-12-29 and left:
+Two more ways were looked into on 2026-12-29 and left:
 
 - **Pieces of code that stand in many functions, kept once.** The compiler can lift them out
   (`-enable-machine-outliner=always`), and each such piece costs a call. By how much a piece has to save before it is
@@ -905,10 +1051,11 @@ Three more ways were looked into on 2026-12-29 and left:
   that, the nearest being sixty workouts pushed at 1.050 (in time), Coach's reads at 1.049 and the Board at 1.041. That
   is no margin, since an M-series Mac foresees jumps better than a cheap phone does. So it is a reserve that is measured,
   and a phone has to confirm it.
-- **One sort for all types,** over their places in place of the values, takes up to 400 KB less by an estimate. It would
-  stand in the products' rules in place of the standard library's own, and is the next reserve.
-- **A standard library built with the app,** in place of the one that comes with Rust, would take 500 to 800 KB less by
-  an estimate. It needs a Rust that is not released, so it is refused.
+- **One sort for all types,** over their places in place of the values, was written and took 0.18 MB less. The small sort
+  of Rust's own library does nearly all of that by itself, so the products' rules keep the sort that comes with Rust.
+
+Nor is there anything in Coach's own crates: `device_coach` and `device_ai` at `z` take 6,656 bytes less, with Gym's
+Coach in the library (2026-12-29).
 
 SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
 push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
@@ -916,14 +1063,16 @@ worst by the fewest cycles of a run.
 
 Since 2026-12-29 it is also built without what no store asks for: its JSON (45 KB), its dates (15 KB), a cache shared
 between connections (10 KB), databases handed over as bytes (6 KB) and its outdated calls (2 KB), as SQLite compiled
-alone for a phone tells it. Two more reserves lie there:
+alone for a phone tells it. One more reserve lies there, and one that was measured and refused:
 
 - **Its virtual tables, 71 KB** by the same measure. A store reads its settings through them (`pragma_…`) as it opens,
   which plain `PRAGMA` calls can do, and a test finds a photo's pages by `dbstat`, which it would have to find in the
   file itself. SQLite warns that not every part can be left out of the source it hands out ready-made, since its parser
   is made beforehand. So this is trusted once the whole corpus and the tests of the killed process and the failing disk
   have run over it.
-- **SQLite at `z`, about 106 KB** of the whole library. What it costs in speed is not measured.
+- **SQLite at `z` is refused.** It takes about 106 KB less of the whole library, and more than 1.05 of the processor's
+  cycles in four of six programs: 1.10 for the Board of 5,000 steps, 1.07 for fifty roadmaps in one and for a proposal
+  of 100 changes, 1.06 for Coach's reads. A year of the gym takes 1.02. A push and a pull were not measured.
 
 The budget was 7 MB until step 18, whose driver brings the whole of the sync client into the app:
 
@@ -983,11 +1132,11 @@ until a store holds a replica every gesture is answered `not-writable`.
 |---|---|---|---|---|
 | 18 | **The driver and the network.** Push, pull, the live connection, leaving, the job behind, against the local stack with a session given by the test. `android` joins the surfaces of roadmap's and journal's registries. The driver relies on the live cookie coming first in an answer, or that rule and its test go (Appendix A). | Two phones in one test; a kill between every order and its answer; no network, bad network, a frozen process. | client 8; one room of 9, 11, 14 | JO-10, RM-017, RM-018, RM-030 |
 | 19a | **Signing in and out, by email.** The two questions, You and Account signed in, syncing paused, the update asked for. The probe and the debug builds, and so the emulators of CI, already have an address of their own for the services, and `check-address.sh` holds every built app to it. | The lineage rules over three stores, and every cut-short sign-in taken up again. That no build but the release names production. | 18 | SH-13 to SH-15, SH-18 to SH-25, SH-28 to SH-30, SH-32 to SH-37, SH-40 to SH-42, SH-44, SH-45, GY-14 |
-| 19b | **The door with Google**, with its two doors on the backend. **Built:** the calls, the account's page with its providers (SH-38, SH-39) and the words. **Left:** Google's own sheet, whose libraries wait for the owner's yes, and with it the button in the sign-in sheet (SH-16, SH-17); until then the app offers Google nowhere. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
-| 19c | **The door with Apple**, with what the server lacks for it (§7.1). | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
+| 19b | **The door with Google**, with its two doors on the backend. **Built:** the calls, the account's page with its providers (SH-38, SH-39), the words, Google's own sheet, the button in the sign-in sheet (SH-16, SH-17), and what a sign-out clears of it. **Left:** the client's name at Google and the switch of the accounts service; until then the app offers Google nowhere. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
+| 19c | **The door with Apple**, with what the server lacks for it (§7.1). **Built:** the walk, its questions, the browser's tabs over the app and the way back. **Left:** the server's half in production and our identifier at Apple, the site's page and its file for links; until then no build shows the door. | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
-| 22 | **Deleting the account,** by the recoverable request of `backend/AUTH.md`, which waits for this step (§7.3, Appendix A). | The answer lost on the way, and the phone that asks again; both states that prove nothing closed, and what stays unconfirmed. **Open:** what becomes of the files that were set aside (§5.1). They go with the account, but one may hold another person's unsent work too, and nobody can tell them apart: this step's words have to say so. The Account page has no *Delete account* before this step can carry it out, and the public release at Google Play waits for it. | 19a | SH-47 to SH-52 |
+| 22 | **Deleting the account,** by the plain request (§7.3), in three: the walk below the screens; the page with its words; what it says of a plan that somebody still pays for (SH-50). | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed. The Account page has no *Delete account* before the second of the three, and the public release at Google Play waits for the third. | 19a | SH-47 to SH-52 |
 | 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 
@@ -1011,7 +1160,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 33 | **The sale.** | A purchase with a test card killed at every step and found again. | 4, 31, 32; **the choice of D-29: whose account sells** | SH-72 to SH-79, SH-81, SH-87 to SH-90 |
 | 34 | **Connected tools**, once the iPhone and the server have them. | — | 19a | SH-60 to SH-69 |
 | 35 | **Google Play's papers and the listing.** The declarations first, the health one before all, since the closed test opens only with them; at the end the pictures from the final build and the texts of our own pages that speak of Android. | Every declaration of §10 filed; the reviewer's account tried by somebody else; the round by ear (§11.3) made before the closed test opens. | 24 for the declarations; all that ships for the rest | — |
-| 36 | **The closed test, then the public version.** Before the first build goes to the store, Gradle's dependency verification is switched on, with SHA-256: until then nothing checks what Maven Central, its mirror or Google send. More than twelve people for fourteen days in a row, what they found mended, Google's questions answered; then a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people; the round by ear made again before the public version. | 17b and the declarations of 35 to open it, its rest to go public; the people of D-29 | — |
+| 36 | **The closed test, then the public version.** Before the first build goes to the store, Gradle's dependency verification is switched on, with SHA-256: until then nothing checks what Maven Central, its mirror or Google send. That build also needs Google's door whole (§7.1): the accounts service in production, its client's name in `windmill.googleClient`, and a client in Google's console for our own certificate and for each that Google Play signs with. The request that sets that name is the first in which CI builds Google's half, so `check-app.sh` passes on its release before anything else is asked of it. The first thing tried on a real phone is that door, in a build that the console knows and in one that it does not, and closed by hand in both: how the sheet ends each time, and what *[16] Cancelled by user* stands for (§7.1). More than twelve people for fourteen days in a row, what they found mended, Google's questions answered; then a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people; the round by ear made again before the public version. | 17b and the declarations of 35 to open it, its rest to go public; the people of D-29 | — |
 
 - **What can begin before the Rust client is done:** steps 1 to 6, step 16's layout, step 26's turn, step 32, the
   products' new reads and Coach's abilities as pure functions over given records, and every screen, drawn from scenes.
@@ -1029,17 +1178,41 @@ They come in three pull requests: a conversation read, with its photos, what it 
 the notes; and the field, with its photo and the first chat. They stand in `gym/coach`, and Coach's words are read into
 blocks in `gym/coach/answer`, by the app's own reader of Markdown, which the iPhone's cases hold.
 
-**Nothing in the app leads to them until step 27.** One value in `GymRoom.kt`, `COACH_IS_OPEN`, is off, and with it Coach's
-tab, its button on the rack and its pages are absent. Whoever turns it gives the screens the acts they have as values
-already: to send, to stop, to sign in and to report. One that is none has no button.
+**The acts are values.** To send, to stop, to sign in and to report come to the screens from outside, and one that is none has
+no button.
 
 **Apply stands in one place.** A card offers Review and Reject, also where the boards draw Apply on it (GY-72, GY-85), and the
 review has Apply under all the changes. A removal is asked about there too.
 
+**A decision is said once.** Where its card is in sight the card says it, and TalkBack is told; where it is not, a line at the
+foot does (`CardsInSight`).
+
+**A load stays with its unit.** No line's end comes between them: `Numbers.load(kg, unit)` joins the two, and `words.mjs`
+does in every sentence that holds a load. Where a changed value does not fit on one line, what it becomes stands under
+what it was.
+
 **The field keeps each letter.** `TypedQuestion` holds what is typed and chosen in one conversation for as long as the
 app lives, and writes it down as it changes, so what was on its way as a screen closed still comes to its own
-conversation. Whoever signs out takes it along (`GymKeeper.forgetQuestions`); what was kept stays in that person's store.
-What the network and an account give stands in `CoachCalls`, all of it none until step 27.
+conversation. Whoever signs in goes on typing where they were (`GymKeeper.followSignIn`): a field that was opened signed out
+is read again as theirs, for the gym's file takes nothing more under the phone's name. Whoever signs out takes it along
+(`GymKeeper.forgetQuestions`); what was kept stays in that person's store. What the network and an account give stands in
+`CoachCalls`.
+
+**From the tap to the end of the answer.** `GymCoachKeeper` holds a question's way in the app, and outlives the screen. It
+asks for the word about the AI service first, where the library wants one, and goes on by itself once that is given; it
+hands the question to `CoachTurns`, which carries one turn at a time and says where its question stands once the turn
+waits for something; and it keeps why the last one was not taken. `TypedQuestion` empties its field once the question
+stands in a conversation, so one that could not go was never away, and reads its field again where the library has put a
+question back. How an answer ended is said in the conversation, and over the field stands only what keeps the next
+question back too. An answer of an account that is paused does not go on until its person has signed in again, so it is
+shown as interrupted.
+
+**TalkBack is given an answer once.** Its words come by pieces, and a live region would read each of them. So the room
+says the whole answer, with how it ended, as it ends in sight.
+
+`drive/coach.mjs` goes that way on an emulator: the first question and the word about the AI service, a process killed
+under an answer, that answer reported, a change reviewed and applied, a reader who is not moved, what TalkBack is given,
+German and the largest text.
 
 **A photo leaves its file behind.** It is drawn anew, upright, in the two sizes of the iPhone, from the phone's own picker,
 camera or files, so neither the place it was taken at nor anything else its file said goes on. The camera writes to one
@@ -1062,21 +1235,21 @@ reach the model only through a change on all three sides.
 |---|---|---|
 | GY-01, the greeting | `KeepChatDraft` for what is typed or chosen; `Chat::New` for a conversation not begun; `Gym::setup`, whose `offers_setup` is the iPhone's `CoachSetupEligibility`; `PhoneFile::{is_coach_setup_answered, keep_coach_setup_answered}`, one row of `phone.db` for each seat, by the handle of its replica | Nothing. The shell adds that nothing else is open |
 | GY-02, a photo | `KeepChatDraft` takes the picture as `ChosenPicture`, under an id of 22 to 64 letters that Kotlin makes (a random UUID), and lets go of the one it replaces; one picture a question; `Gym::typed` gives it back with its bytes, and `Gym::sent_picture` that of a message | Nothing. The ways to a photo, the two sizes and the id stand in `gym/coach/field` |
-| A question while the log is still arriving | `OpenTurn` refuses it with `log-arriving`, before anything is written or sent, and it stays in its field; `is_whole` of a conversation, of the list, of the proposals and of the notes, without which no screen says that there is none | The sentence, from the turn's end, with step 25 |
+| A question while the log is still arriving | `OpenTurn` refuses it with `log-arriving`, before anything is written or sent, and it stays in its field; `is_whole` of a conversation, of the list, of the proposals and of the notes, without which no screen says that there is none | Nothing: the turn's end says `LogArriving`, and the field has its sentence |
 | GY-03, GY-70, GY-71, GY-75, a conversation | `Gym::conversation` (`RoomConversation`): the messages in order and in windows, each answer with its `AnswerStanding`, what its calls made that still stands, its line, and whether a call needs an account | Nothing. The step's name is a code that Kotlin words |
-| A conversation of somebody who is paused | A turn that a process left running is taken up only once its person has signed in again, so until then its answer still says *running* (`CoachTurns`) | A word there for that state, if a room can show it while the account is paused |
+| A conversation of somebody who is paused | A turn that a process left running is taken up only once its person has signed in again, so until then its answer still says *running* (`CoachTurns`) | Nothing. The room shows it as interrupted while the account is paused |
 | GY-05, GY-06, routines saved | `RoomAnswer::made`; `GymAct::StartWorkout` | Nothing. GY-04 is not built (its row says why) |
-| GY-07, GY-08, GY-76, GY-78, refused or used up | `EndCode` and `Access` of `device_coach`; `CallRefusal` of `device_ai`; a refused question is back in its field (`WithdrawTurn`) | The last refusal as a typed value for the notice, with the time it ends. All but the drawing waits for steps 19a and 25 |
-| GY-09, GY-22, GY-72 to GY-74, proposals | `Gym::proposals` (`ProposalBoard`, `ProposalCard`, `ChangeBlock`, `ProposalStanding`), `waiting_on` for a routine's row, `GymAct::DecideProposal` | With an account: a decision that waits for its answer, one that no connection holds up, and one the account refused, with why. It comes with the test the row of step 27 owes |
+| GY-07, GY-08, GY-76, GY-78, refused or used up | `EndCode` and `Access` of `device_coach`; `CallRefusal` of `device_ai`; a refused question is back in its field (`WithdrawTurn`) | Nothing below the screens: a turn's end says why in a `TurnRefusal`, with the time what is used up is there again |
+| GY-09, GY-22, GY-72 to GY-74, proposals | `Gym::proposals` (`ProposalBoard`, `ProposalCard`, `ChangeBlock`, `ProposalStanding`), `waiting_on` for a routine's row, `GymAct::DecideProposal` | Nothing below the screens. A card's `SentDecision` says that the account has yet to answer, or why it did not apply it, and the card and the review say so |
 | GY-05, a movement made (board 2510:82039) | `Made::OfMovement` with its name, its equipment and whether it is one of a pair | The step of its load. A movement on the phone holds none, so the card leaves out the board's third line |
 | GY-38, Coach over the workout | The turn tells the model which workout is open; `StandingWorkoutProposal` | Nothing of its own: the same reads |
 | GY-69, a new chat | `Chat::New`, `Chat::In`, `Gym::typed` | Nothing |
-| GY-77, ended early | `MessageState`, `RecoverTurn` for the turn a process left, `InterruptStaleTurn` for another device's | No act and no read: an answer that broke goes on from where it broke, which is `Turn`'s and step 25's client's. The first reading of a process runs `RecoverTurn` by itself |
+| GY-77, ended early | `MessageState`, `RecoverTurn` for the turn a process left, `InterruptStaleTurn` for another device's | No act and no read: an answer that broke goes on from where it broke, which is `Turn`'s and step 25's client's. `take_up_gym_coach` runs it |
 | GY-79, history | `DeleteConversation`; `Gym::conversations` (`ConversationList`): the newest first, in windows, each with the time it was last asked and what it came to (`ComesTo`), and what is typed for one not begun | Nothing |
 | GY-80, what Coach read | `RoomConversation::steps`: for each call that ran its ability, and how many workouts over which weeks and days, or the names the records hold now | Nothing |
 | GY-81, copying | `Message::text` | Nothing |
 | GY-83, notes | `Gym::notes` (`Notes::has_room`), `Gym::mint_note_id`, `GymAct::{SaveNote, MoveNote, DeleteNote}`, with a delete taken back as every other; `NoteText` takes the one text apart as the iPhone does, `Note::text` gives it back, and `note_length` measures what is typed as a save will | Nothing |
-| GY-89, a report | The question and the answer, both in `CoachMessage` | The call to `POST /v1/feedback` with the larger bound of D-21, which the server lacks; step 19a brings the network |
+| GY-89, a report | The question and the answer, both in `CoachMessage` | Nothing. `HeldGymConversation::report` makes the call (`AnswerReport`, `AccountCall::ReportAnswer`), and `AccountDoors` carries it |
 
 **A note Coach changed or deleted.** `edit_note` and `delete_note` are written in `device_gym`, by the cases the iPhone
 runs. As on the iPhone, both land at once with the call's own record: no Undo holds a deletion, and neither has a card
@@ -1118,9 +1291,9 @@ Its boards are the iPhone's approved ones of folders (RM-115 on, in `docs/design
 Android's own parts, with pictures before the merge. It lands before the closed test (36): a person's folders would
 otherwise be missing on this phone alone.
 
-### Step 35: what our pages should say of a failure report
+### Step 35: what our pages should say of a report
 
-The live privacy page says more of Android than a report holds. Its sentences change with step 35, and the owner approves
+The live privacy page says more of Android than a failure report holds. Its sentences change with step 35, and the owner approves
 them. By `SentReport` a report holds:
 
 - **no id of the installation.** The page says that Sentry makes one and that a report carries it;
@@ -1128,6 +1301,13 @@ them. By `SentReport` a report holds:
 
 **Open: the connection's address.** The page says that an iPhone's report asks Sentry not to take one from the
 connection. Android's asks nothing of the kind, and what Sentry then keeps is to be looked up in its documentation.
+
+**A reported answer (D-21)** is to be named by the privacy page and by Google Play's form. By `AnswerReport` it holds the
+person's question right before the answer, the answer and the words they add; the account's id where they are signed in;
+and of a photo only that there was one. It holds no address and no id of the installation.
+The accounts service keeps it for 365 days (`RetentionWindows::FEEDBACK_DAYS`), and an account's deletion deletes that
+account's reports with it (`FeedbackRepository::forget`). One that was sent signed out names no account and no address, so
+nobody's deletion can find it: it goes after the year.
 
 ## §13 What can go wrong
 
@@ -1275,7 +1455,8 @@ that makes a new line true.
 
 - *Step 18.* The live cookie written first in an answer (engine.md §9.1): only the first app read an answer so. A test
   of the backend pins the order.
-- *Step 22.* Recoverable deletion of an account (`backend/AUTH.md`): the web and the iPhone send the plain request.
+- *Recoverable deletion of an account* (`backend/AUTH.md`). Step 22 was to use it and does not: like the web and the
+  iPhone it sends the plain request (§7.3), so no app of ours calls it.
 
 **Still to go.** Gym's page (`gym.landing.runs.paragraph` and `gym.landing.runs.androidText`) and the front page
 (`shell.brandLanding.runs`) speak in eight languages of phone apps in beta, Android's among them. The change that says
@@ -1349,3 +1530,4 @@ Read on 2026-12-24, S41 to S47 on 2026-12-26. A date in brackets is the page's o
 | S45 | `EXTRA_PREFER_SMALL_ICON`, from API 37: the card shows the small icon instead of the app's own | developer.android.com/reference/android/app/Notification |
 | S46 | A time is formatted by the language and by the person's own 12- or 24-hour choice | developer.android.com/reference/android/text/format/DateFormat |
 | S47 | A keyboard for decimals has a point or a comma by the language, and no keyboard is bound to honour the kind asked for | developer.android.com/reference/kotlin/androidx/compose/ui/text/input/KeyboardType |
+| S48 | How Credential Manager ends Google's sheet: a cancellation that may be a wrong configuration; *[16] Account reauth failed* where the console knows another certificate | developer.android.com/identity/sign-in/credential-manager-troubleshooting-guide; github.com/android/identity-samples/issues/90 |

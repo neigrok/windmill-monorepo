@@ -12,7 +12,7 @@ use sync_replica_sqlite::errors::{CallError, TurnError};
 use sync_replica_sqlite::function::{ReadingFunction, WritePlan};
 
 use crate::coach::profile::CoachWordsFault;
-use crate::coach::records::act::CoachAct;
+use crate::coach::records::act::{Changes, CoachAct};
 use crate::coach::records::record_refusal::RecordRefusal;
 use crate::errors::Unreadable;
 use crate::gym::Gym;
@@ -91,6 +91,8 @@ pub struct TurnStore {
     clock: Box<dyn Clock>,
     binding: Option<Binding>,
     faults: Vec<TurnFault>,
+    is_changed: bool,
+    text_writes: u32,
 }
 
 impl TurnStore {
@@ -100,6 +102,8 @@ impl TurnStore {
             clock,
             binding,
             faults: Vec::new(),
+            is_changed: false,
+            text_writes: 0,
         }
     }
 
@@ -113,6 +117,16 @@ impl TurnStore {
 
     pub fn take_faults(&mut self) -> Vec<TurnFault> {
         mem::take(&mut self.faults)
+    }
+
+    // Whether anything but the words of an answer was written, or may have been, since this was asked last.
+    pub fn take_change(&mut self) -> bool {
+        mem::take(&mut self.is_changed)
+    }
+
+    // How often the words of the answer were written, or may have been.
+    pub fn text_writes(&self) -> u32 {
+        self.text_writes
     }
 
     // Keeps what went wrong, and answers what the turn is to make of it.
@@ -136,13 +150,17 @@ impl TurnStore {
         }
     }
 
-    pub fn act<A>(&self, act: A) -> Result<A::Made, TurnFault>
+    pub fn act<A>(&mut self, act: A) -> Result<A::Made, TurnFault>
     where
         A: CoachAct,
         A::Made: Clone,
     {
         let plan = WritePlan::new(self.binding.clone(), self.clock.now());
 
+        match A::CHANGES {
+            Changes::AnswerText => self.text_writes += 1,
+            Changes::Gym => self.is_changed = true,
+        }
         let acted = self.gym.coach_act(plan, act).map_err(TurnFault::Store)?;
         match acted.outcome() {
             Outcome::Done(made) => Ok(made),
@@ -153,7 +171,7 @@ impl TurnStore {
     }
 
     // The same of an act that finds its own work done: it is made once more where the store does not know whether it was.
-    pub fn settle<A>(&self, act: A) -> Result<A::Made, TurnFault>
+    pub fn settle<A>(&mut self, act: A) -> Result<A::Made, TurnFault>
     where
         A: CoachAct,
         A::Made: Clone,

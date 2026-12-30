@@ -19,6 +19,7 @@ import works.windmill.core.AccountWaiting
 import works.windmill.core.AppEvent
 import works.windmill.core.AppleEnd
 import works.windmill.core.AppleWish
+import works.windmill.core.Provider
 import works.windmill.core.ProviderRefusal
 import works.windmill.core.QuestionRefusal
 import works.windmill.core.SignInDoor
@@ -55,6 +56,8 @@ class SignInKeeper(
     private val scope: CoroutineScope,
     // None where the phone has no way to Apple's page. Then nobody is offered to continue with Apple.
     val apple: AppleWalkKeeper? = null,
+    // None where the phone has no way to Google's sheet.
+    val google: GoogleSignInKeeper? = null,
 ) {
     private var counting: Job? = null
     private var onDeclined: () -> Unit = {}
@@ -70,7 +73,7 @@ class SignInKeeper(
     private var proving: AppleReceipt? = null
     private var proven by mutableStateOf("")
 
-    // Why whom Apple opened an account for is not signed in by it.
+    // Why whom Apple or Google opened an account for is not signed in by it.
     private var unkept by mutableStateOf<SignInRefusal?>(null)
 
     // What an account is offered for. The sheet still says it while it goes down.
@@ -108,16 +111,20 @@ class SignInKeeper(
             return AppleQuestion.Again.takeIf { apple?.ended?.isRunOut == true }
         }
 
-    // Why Apple's door has not opened, for the page that it was pressed on. Whoever adds Apple to an account hears of it on that account's page.
-    val appleRefusal: SignInRefusal?
+    // Whether something is done now, at Apple's or Google's door, that the person waits for.
+    val isFinishing: Boolean get() = apple?.isUnderWay == true || google?.isUnderWay == true
+
+    // Why the door that was pressed last has not opened, for the page that it was pressed on. Whoever adds Apple to an account hears of it on that account's page.
+    val doorRefusal: SignInRefusal?
         get() {
+            google?.refusal?.let { return it.told(Provider.GOOGLE) }
             if (unkept != null || (apple?.wish ?: apple?.ended?.wish) == AppleWish.ADD) return unkept
 
             return when (val stand = apple?.stand) {
                 is AppleStand.Away -> stand.hint?.told
                 is AppleStand.AsksWhose -> stand.refusal?.told
-                is AppleStand.Rests -> stand.why.told
-                null -> (apple?.ended?.end as? AppleEnd.Refused)?.why?.told
+                is AppleStand.Rests -> stand.why.told(Provider.APPLE)
+                null -> (apple?.ended?.end as? AppleEnd.Refused)?.why?.told(Provider.APPLE)
             }
         }
 
@@ -145,20 +152,33 @@ class SignInKeeper(
     }
 
     fun declineOffer() {
-        leaveApple()
+        leaveDoors()
         lowerOffer()
         onDeclined()
     }
 
     fun continueWithApple(offered: SignInOffer) {
         unkept = null
+        google?.leave()
         apple?.press(offered.wish)
     }
 
-    // Whoever goes another way, or none, is done with Apple's page and its question.
-    fun leaveApple() {
+    fun continueWithGoogle() {
         unkept = null
         apple?.leave()
+        google?.press()
+    }
+
+    // Whoever goes another way, or none, is done with Apple's page and its question, and with Google's sheet.
+    fun leaveDoors() {
+        unkept = null
+        apple?.leave()
+        google?.leave()
+    }
+
+    // Google's door opened the account of the session.
+    suspend fun signInByGoogle(session: Session) {
+        unkept = signIn(session, SignInDoor.GOOGLE)
     }
 
     // Apple's door opened the account of the session, for whoever made it or proved it by a code.
@@ -212,6 +232,9 @@ class SignInKeeper(
             SignInRefusal.NotKept,
             SignInRefusal.AnotherAccount,
             SignInRefusal.AppleFailed,
+            SignInRefusal.AppleNeedsBrowser,
+            SignInRefusal.GoogleFailed,
+            SignInRefusal.GoogleNeedsAccount,
             null,
             -> return
         }
@@ -341,13 +364,19 @@ private val DoorRefusal.told: SignInRefusal
         DoorRefusal.NoAnswer -> SignInRefusal.NoConnection
     }
 
-private val ProviderRefusal.told: SignInRefusal
-    get() = when (this) {
-        ProviderRefusal.PROVIDER_FAILED, ProviderRefusal.OPENS_ANOTHER, ProviderRefusal.SIGNED_OUT -> SignInRefusal.AppleFailed
-        ProviderRefusal.NEWER_APP_ALONE -> SignInRefusal.NewerAppAlone
-        ProviderRefusal.NOT_NOW -> SignInRefusal.NotNow
-        ProviderRefusal.NO_ANSWER -> SignInRefusal.NoConnection
+private fun ProviderRefusal.told(provider: Provider): SignInRefusal = when (this) {
+    ProviderRefusal.PROVIDER_FAILED, ProviderRefusal.OPENS_ANOTHER, ProviderRefusal.SIGNED_OUT -> when (provider) {
+        Provider.GOOGLE -> SignInRefusal.GoogleFailed
+        Provider.APPLE -> SignInRefusal.AppleFailed
     }
+    ProviderRefusal.NOT_ON_PHONE -> when (provider) {
+        Provider.GOOGLE -> SignInRefusal.GoogleNeedsAccount
+        Provider.APPLE -> SignInRefusal.AppleNeedsBrowser
+    }
+    ProviderRefusal.NEWER_APP_ALONE -> SignInRefusal.NewerAppAlone
+    ProviderRefusal.NOT_NOW -> SignInRefusal.NotNow
+    ProviderRefusal.NO_ANSWER -> SignInRefusal.NoConnection
+}
 
 // That there is no account at the address is a question of its own.
 private val QuestionRefusal.told: SignInRefusal?
@@ -355,7 +384,7 @@ private val QuestionRefusal.told: SignInRefusal?
         QuestionRefusal.WrongCode -> SignInRefusal.WrongCode
         QuestionRefusal.TooManyCodes -> SignInRefusal.TooManyCodes
         QuestionRefusal.NoAccount -> null
-        is QuestionRefusal.Provider -> why.told
+        is QuestionRefusal.Provider -> why.told(Provider.APPLE)
     }
 
 // Whoever cancelled at Apple's page knows it.

@@ -26,7 +26,8 @@ pictures lie in `build/drive`, and at every FAIL one of that moment with the pho
 - **The Android SDK**, named by `ANDROID_HOME` or by `sdk.dir` in `local.properties`: `platforms;android-37.2`,
   `build-tools;37.0.0`, `platform-tools` and `ndk;30.0.16248370`. Gradle fetches none of them: it stops at a missing one.
   A platform unpacked by hand is a missing one until it holds the `package.xml` that Google's `sdkmanager` writes.
-- **Rust**, by rustup, with the target of the phone: `rustup target add aarch64-linux-android`, inside `packages/device`.
+- **Rust**, by rustup, with the target of the phone: `rustup toolchain install`, which brings the sources of Rust's own
+  library too, and `rustup target add aarch64-linux-android`, both inside `packages/device`.
 
 The Android that pictures are drawn on is a library like the others, and Gradle fetches it. The versions of everything
 else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
@@ -35,7 +36,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 |---|---|
 | `./gradlew :core:testProbeUnitTest` | the binding on the Mac: every shared case through it. It builds nothing for a phone |
 | `./gradlew :design:testDebugUnitTest` | the theme against what Figma says, and what may stand on each colour |
-| `./gradlew :gallery:testDebugUnitTest` | every part against its picture |
+| `./gradlew :gallery:testDebugUnitTest` | every part against its picture, and how the sheet beside a page goes up and down |
 | `./gradlew :journal:testDebugUnitTest` | the journal's page against its pictures, where a tap writes, when what is typed is saved, and how a page is deleted |
 | `./gradlew :roadmap:testDebugUnitTest` | the Board and a step's page against their pictures, how steps are ticked off, found, chosen, made and deleted, what is typed on a page and kept, how a roadmap is named, guided, ordered and exported and its kinds changed, how a step opens another roadmap and Back leads out of it, and how much of 5,000 steps is read; the Graph, its gestures and what TalkBack finds on it |
 | `./gradlew :shell:testDebugUnitTest` | the way in against its pictures, and how large its own may be |
@@ -57,6 +58,11 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 `-Pwindmill.abis=x86_64` builds for an emulator instead of a phone. Cargo builds in `packages/device/target`, or where
 `CARGO_TARGET_DIR` says.
 
+`-Pwindmill.offersApple=true` builds an app that shows Apple's door beside the one by email, and
+`-Pwindmill.googleClient=` with the name that Google knows our service by shows Google's. Only that build holds Google's
+half of the sheet. No build that goes to anybody shows either door before the accounts service knows it
+([android.md](../../docs/foundation/android.md), §7.1).
+
 ## The look
 
 It is decided in Figma. `design/figma/read-look.js` reads the colours, the type and the corners out of the Design System
@@ -64,8 +70,9 @@ file into `design/figma/look.tsv`, and `LookTest` holds the theme to that file, 
 Figma to the file by the script, never by hand, and from the file to `design/src/main/kotlin/…/theme` where the test
 says so.
 
-`gallery/pictures` holds each part by day, by night and at the largest text, and those that take another form at large
-text also as they start to. `app/pictures` holds the frame around the rooms and You, at half that scale: by day, by
+`gallery/pictures` holds each part by day, by night and at the largest text, those that take another form at large text
+also as they start to, and the sheet beside a page also on a phone on its side and on one that is unfolded.
+`app/pictures` holds the frame around the rooms and You, at half that scale: by day, by
 night, at the largest text, in German and in Bengali on a phone 360 dp wide, and in a wide window; and the roadmap's Graph, drawn from the library's own seats and names, which
 in `roadmap/pictures` a test makes up. `shell/pictures`
 holds the way in likewise, with French in the place of German, since its name for the gym is the longest; the same pages

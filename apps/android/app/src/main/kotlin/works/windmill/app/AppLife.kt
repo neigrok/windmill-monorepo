@@ -61,6 +61,7 @@ class AppLife(
     fun networkIsBack() {
         hear(Heard.NetworkBack)
         signIn.hearNetwork(isThere = true)
+        account.lookAgain()
         account.endSessions()
         scope.launch {
             isKnown.await()

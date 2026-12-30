@@ -1,3 +1,4 @@
+use device_coach::answer_report::AnswerReport;
 use device_kit::acts::Held;
 use product_gym::coach::{CallOutcome, CreatedKind, MessageState, Role, Thread};
 use product_gym::coach_calls::TurnCalls;
@@ -171,6 +172,20 @@ impl RoomConversation {
         };
 
         AnswerReading::new(&calls).steps(&self.records).map(Some)
+    }
+
+    // What a person reports of an answer, with the question that it was given to. None where there is no such answer.
+    pub fn report(&self, answer: &MessageId, words: &str) -> Option<AnswerReport> {
+        let (before, from_it) = self.messages.split_at(self.place(answer)?);
+        let answer = from_it.first().filter(|held| held.is_answer())?;
+        let question = before.iter().rfind(|held| !held.is_answer());
+
+        Some(AnswerReport::new(
+            words,
+            question.map_or("", |question| question.message().text()),
+            question.is_some_and(|question| !question.pictures().is_empty()),
+            answer.message().text(),
+        ))
     }
 
     fn shown<'c>(&'c self, message: &'c CoachMessage) -> Result<RoomMessage<'c>, Unreadable> {

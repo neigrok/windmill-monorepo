@@ -1,4 +1,3 @@
-use device_app::gym::TypedRoutine;
 use device_app::turn::{End, Lane};
 use device_gym::refused_change::{RefusedChange, WhyRefused};
 use device_gym::workout::rack_set::RackSet;
@@ -57,10 +56,7 @@ fn a_change_the_account_refused_is_told_in_a_line_until_a_person_closes_it() {
     let [mut first, mut second] = in_one_workout(&services, &folders);
     let gym = second.gym();
     let routine = gym.shown().program().routines().all()[0].clone();
-    let lines = routine.entries().to_vec();
-    let typed = TypedRoutine::new(routine.id().clone(), "Small day".to_owned(), lines);
-    let renamed = second.device.save_routine(&gym, typed.edited());
-    assert_eq!(renamed.end(), &End::Done(()));
+    second.renames_routine("Small day");
     logs_squat(&mut second);
 
     let deleted = first.device.delete_routine(&first.gym(), routine.id().clone());

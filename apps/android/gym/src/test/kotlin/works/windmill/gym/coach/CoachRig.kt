@@ -61,7 +61,6 @@ class CoachRig(
             GymRoom(
                 menu = { IconButton(Design.drawable.exercise, "Gym", {}) },
                 Gym(program.program, work, workouts, coach = coach, refused = refused),
-                hasCoach = true,
             )
         }
     }

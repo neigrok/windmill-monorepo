@@ -25,9 +25,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import works.windmill.app.BrokenStores
 import works.windmill.app.PhoneDevice
 import works.windmill.app.syncing.Shown
+import works.windmill.core.AccountDoorCall
 import works.windmill.core.AccountProgress
 import works.windmill.core.AccountTurn
 import works.windmill.core.AccountWaiting
+import works.windmill.core.ApiFailure
 import works.windmill.core.AppEvent
 import works.windmill.core.ClientOperation
 import works.windmill.core.Device
@@ -42,6 +44,7 @@ import works.windmill.core.SignInOutcome
 import works.windmill.core.SignedIn
 import works.windmill.core.TimedAnswer
 import works.windmill.system.Credential
+import works.windmill.system.GoogleSheet
 import works.windmill.system.Holding
 import works.windmill.system.Network
 import works.windmill.system.ServiceRequest
@@ -84,6 +87,8 @@ class AccountKeeper(
     // It is known whose the phone is, and nothing of the account is under way.
     private val rested: () -> Unit,
     private val scope: CoroutineScope,
+    // None where the phone has no way to show it.
+    private val google: GoogleSheet? = null,
 ) : Seat {
     private val lane = phone.Lane()
     private val doors = AccountDoors(network, tell)
@@ -118,6 +123,10 @@ class AccountKeeper(
 
     // The last sign-out came to nothing, and its person is still signed in.
     var couldNotLeave by mutableStateOf(false)
+        private set
+
+    // Until when the account that was deleted here can be brought back, in milliseconds since 1970. None once somebody signs in, or where the stores do not say.
+    var closedUntil by mutableStateOf<Long?>(null)
         private set
 
     // Somebody was signed in, and nobody is now. It stands until the pages have followed.
@@ -195,6 +204,11 @@ class AccountKeeper(
         carry { device, kept -> device.answerSignOut(answer, kept) }
     }
 
+    // Its person deletes the account. What follows goes on though nobody looks, and nothing here is touched before the server said that the account is closed.
+    fun delete(account: String) {
+        carry { device, kept -> device.beginClosing(account, kept) }
+    }
+
     // Whatever is shut is tried first, and may be broken for good. A sign-in that a shut store held up is one that no store heard of, so whoever is on their way in begins again.
     fun tryAgain() = stores.tryAgain((lastRest as? AccountProgress.Shut)?.stores.orEmpty()) {
         if (!isJoining) return@tryAgain goOnAsBefore()
@@ -224,9 +238,14 @@ class AccountKeeper(
         carry { device, kept -> device.resumeAccount(kept) }
     }
 
-    // What the phone could not read the last time may be readable now. A sign-in that this holds up waits for its person's own word.
+    // What the phone could not read the last time may be readable now, a deletion that brought no answer may bring one, and a closed account that could not leave may leave. A sign-in that is held up waits for its person's own word.
     fun lookAgain() {
-        if (progress != null && !isSettled.value && !isJoining) goOnAsBefore()
+        val rest = progress ?: return
+
+        val isUnread = !isSettled.value && !isJoining
+        val isUnanswered = (rest as? AccountProgress.NotClosed)?.isUnanswered == true
+        val isStillHere = closedUntil != null && rest != AccountProgress.Rests
+        if (isUnread || isUnanswered || isStillHere) goOnAsBefore()
     }
 
     // Of all the sessions that the server is still to end. Asked as one ends, and as the network or the person comes back.
@@ -260,9 +279,15 @@ class AccountKeeper(
                     ensureActive()
                     reached = onward(reached, waiting) ?: break
                 }
+                val until = closedUntil()
+                val found = whose()
+
+                // Nothing is waited for between these, so no page sees that nobody is here before it is told that somebody left.
                 val before = whose
-                whose = whose()
-                if (before is Whose.Persons && whose == Whose.Phones) hasLeft = true
+                whose = found
+                closedUntil = until
+                if (before is Whose.Persons && found == Whose.Phones) hasLeft = true
+
                 val sessions = vault.sessions()
                 if (whose != null) isJoining = whose == Whose.Phones && sessions.orEmpty().isNotEmpty()
                 isSettled.value = whose != null && sessions != null
@@ -289,6 +314,13 @@ class AccountKeeper(
         val session = vault.sessions()?.find { it.account == account }
 
         return Whose.Persons(Person(account, session?.name.orEmpty(), session?.email.orEmpty(), isPaused))
+    }
+
+    private suspend fun closedUntil(): Long? {
+        val found = lane.ask { it.closedUntil() }
+        phone.tell(found.turn)
+
+        return found.epochMillis
     }
 
     private suspend fun signedIn(): SignedIn? {
@@ -323,6 +355,8 @@ class AccountKeeper(
         is AccountProgress.Forgets,
         is AccountProgress.Sends,
         is AccountProgress.Clears,
+        is AccountProgress.Calls,
+        is AccountProgress.NotClosed,
         -> Unit
     }
 
@@ -342,11 +376,13 @@ class AccountKeeper(
             outside.clear(reached.lane)
             say { device, kept -> device.clearShowings(reached.lane, kept) }
         }
+        is AccountProgress.Calls -> reached.call.use { call -> close(call, reached.account) }
         is AccountProgress.Rests,
         is AccountProgress.Asks,
         is AccountProgress.AsksToLeave,
         is AccountProgress.Waits,
         is AccountProgress.Taken,
+        is AccountProgress.NotClosed,
         is AccountProgress.Shut,
         is AccountProgress.Failed,
         -> null
@@ -355,6 +391,11 @@ class AccountKeeper(
     // One word to the library, with what comes of it done for the stores: a call that began is told whole, whoever stops waiting.
     private suspend fun say(word: (Device, List<String>) -> AccountTurn): AccountProgress = withContext(NonCancellable) {
         val kept = vault.sessions() ?: return@withContext AccountProgress.Failed
+
+        say(kept, word)
+    }
+
+    private suspend fun say(kept: List<Session>, word: (Device, List<String>) -> AccountTurn): AccountProgress = withContext(NonCancellable) {
         val said = lane.ask { device -> word(device, kept.map(Session::account)).also { phone.tell(it.turn) } }
         said.turn.changed.forEach { lane -> scope.launch { shown.readAgain(lane) } }
 
@@ -390,10 +431,24 @@ class AccountKeeper(
         return TimedAnswer(answer.status.toUShort(), answer.body, sentAt, phone.moment())
     }
 
+    // One call of a deletion. Nothing takes it back once it is sent, and the server may say only once that the account is closed. So the answer is heard whoever stops waiting, though the phone cannot read just then what it keeps.
+    private suspend fun close(call: AccountDoorCall, account: String): AccountProgress = withContext(NonCancellable) {
+        val credential = (vault.holding(account) as? Holding.Kept)?.credential ?: return@withContext AccountProgress.Failed
+
+        doors.carry(call, credential) { status, body ->
+            var failure: ApiFailure? = null
+            val reached = say(vault.sessions().orEmpty()) { device, kept ->
+                device.hearClosing(status, body, kept).also { failure = it.failure }.accountTurn
+            }
+            reached to failure
+        }
+    }
+
     private suspend fun forget(account: String): AccountProgress {
         if (!vault.end(account)) return AccountProgress.Failed
 
         endSessions()
+        google?.let { scope.launch { it.forget() } }
         return say { device, kept -> device.goOnWithAccount(kept) }
     }
 

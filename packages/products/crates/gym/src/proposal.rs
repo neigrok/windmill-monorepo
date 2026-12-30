@@ -123,6 +123,21 @@ pub enum Outdated {
 }
 
 impl Outdated {
+    pub fn all() -> [Outdated; 6] {
+        [
+            Outdated::Replaced,
+            Outdated::RoutineChanged,
+            Outdated::Superseded,
+            Outdated::WorkoutFinished,
+            Outdated::WorkoutChanged,
+            Outdated::WorkoutMoved,
+        ]
+    }
+
+    pub fn named(name: &str) -> Option<Outdated> {
+        Outdated::all().into_iter().find(|outdated| outdated.name() == name)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Outdated::Replaced => "replaced",

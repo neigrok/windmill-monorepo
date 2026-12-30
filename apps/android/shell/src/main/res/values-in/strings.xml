@@ -30,6 +30,7 @@
     <string name="apple_added">Apple ditambahkan</string>
     <string name="apple_in_use">ID Apple sudah dipakai</string>
     <string name="apple_in_use_words">Apple sudah dipakai untuk masuk ke akun Windmill lain yang punya datanya sendiri. Windmill tidak menggabungkan akun. Hapus Apple dari akun itu dulu.</string>
+    <string name="apple_needs_browser">Melanjutkan dengan Apple memerlukan browser. Pakai email saja.</string>
     <string name="apple_not_finished">Tidak bisa melanjutkan dengan Apple. Coba lagi, atau pakai email saja.</string>
     <string name="apple_now_opens">Sekarang kamu bisa masuk ke %1$s dengan Apple.</string>
     <string name="apple_opens_this_account">Masuk dengan Apple akan membawamu ke akun yang sama ini.</string>
@@ -78,6 +79,7 @@
     <string name="golden_hour">Seorang pengembara menyusuri jalan setapak berkelok menuju kincir angin saat matahari terbenam.</string>
     <string name="google_in_use">Akun Google sudah dipakai</string>
     <string name="google_in_use_words">Google sudah dipakai untuk masuk ke akun Windmill lain yang punya datanya sendiri. Windmill tidak menggabungkan akun. Hapus Google dari akun itu dulu.</string>
+    <string name="google_needs_account">Melanjutkan dengan Google memerlukan akun Google di ponsel ini. Pakai email saja.</string>
     <string name="google_not_finished">Tidak bisa melanjutkan dengan Google. Coba lagi, atau pakai email saja.</string>
     <string name="google_opens_this_account">Masuk dengan Google akan membawamu ke akun yang sama ini.</string>
     <string name="gym">Gym</string>

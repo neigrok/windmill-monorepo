@@ -51,7 +51,7 @@ impl Process {
         let gym = Gym::new(&place, presence).unwrap();
         let phone = PhoneFile::new(&place.made_store("phone").unwrap()).unwrap();
         let beside = vec![journal.store(), gym.store()];
-        let stores = PhoneStores::new("1.0.0", &phone, roadmap.store(), beside);
+        let stores = PhoneStores::new("1.0.0", &place, &phone, roadmap.store(), beside);
 
         let account = AccountId::new("John Doe").unwrap();
         let mut credentials = vec![account.clone()];
@@ -97,7 +97,9 @@ impl Process {
                     other @ (Standstill::Greets(_)
                     | Standstill::Asks(_)
                     | Standstill::Waits(_)
-                    | Standstill::Taken(_)),
+                    | Standstill::Taken(_)
+                    | Standstill::Calls { .. }
+                    | Standstill::NotClosed(_)),
                 ) => panic!("nobody signs in: {other:?}"),
             }
 
@@ -299,7 +301,7 @@ fn nothing_is_held_any_more_once_somebody_asks_to_leave() {
     let gym = Gym::new(&place, presence).unwrap();
     let phone = PhoneFile::new(&place.made_store("phone").unwrap()).unwrap();
     let beside = vec![journal.store(), gym.store()];
-    let stores = PhoneStores::new("1.0.0", &phone, roadmap.store(), beside);
+    let stores = PhoneStores::new("1.0.0", &place, &phone, roadmap.store(), beside);
 
     let whose = journal.store().read(WhoseItIs).unwrap().into_parts().0;
     let moment = ClockReading::new(1_800_000_000_000, 0, "first boot");

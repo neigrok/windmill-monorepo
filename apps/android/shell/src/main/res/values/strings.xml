@@ -30,6 +30,7 @@
     <string name="apple_added">Apple added</string>
     <string name="apple_in_use">Apple ID already in use</string>
     <string name="apple_in_use_words">It opens another Windmill account with its own data. Windmill doesn’t merge accounts. Remove Apple there first.</string>
+    <string name="apple_needs_browser">Continuing with Apple needs a browser. Use email instead.</string>
     <string name="apple_not_finished">Couldn’t continue with Apple. Try again, or use email instead.</string>
     <string name="apple_now_opens">Apple now opens %1$s.</string>
     <string name="apple_opens_this_account">Apple will open this same account.</string>
@@ -79,6 +80,7 @@
     <string name="google" translatable="false">Google</string>
     <string name="google_in_use">Google account already in use</string>
     <string name="google_in_use_words">It opens another Windmill account with its own data. Windmill doesn’t merge accounts. Remove Google there first.</string>
+    <string name="google_needs_account">Continuing with Google needs a Google account on this phone. Use email instead.</string>
     <string name="google_not_finished">Couldn’t continue with Google. Try again, or use email instead.</string>
     <string name="google_opens_this_account">Google will open this same account.</string>
     <string name="gym">Gym</string>

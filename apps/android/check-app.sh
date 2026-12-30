@@ -16,6 +16,11 @@ android.permission.POST_NOTIFICATIONS
 android.permission.POST_PROMOTED_NOTIFICATIONS
 works.windmill.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
 
+# What other apps can start, exactly: the app itself, its tile, which the system alone may bind, and what a library brings for the system.
+EXPORTED='androidx.profileinstaller.ProfileInstallReceiver
+works.windmill.app.MainActivity
+works.windmill.app.outside.WorkoutTile'
+
 # English and the seven others, as Android names its folders for them, and as the app names them to Android's own page,
 # where Indonesian goes by its older code too.
 LANGUAGES='()
@@ -92,6 +97,8 @@ while IFS= read -r library; do
   done < <("$llvm/llvm-readelf" --program-headers --wide "$library" | awk '$1 == "LOAD" {print $NF}')
 done < <(find "$opened/app/lib" -name '*.so')
 
+described="$(jq -r '.abilities[] | [.agent, .name, .description[:40]] | join("\t")' "$cases/gym/catalog-3.json")"
+
 while IFS= read -r processor; do
   library="$opened/app/lib/$processor/libdevice_android.so"
   if [[ ! -f "$library" ]]; then
@@ -124,6 +131,15 @@ while IFS= read -r processor; do
     first_case="${first_case%%$'\n'*}"
     expect_probe "the library for $processor holds the cases of $file" grep -aqF -- "$first_case" "$library"
   done <<<"$case_files"
+
+  # The build cuts what the catalog withholds from Coach. The abilities it offers are looked for too, so that the search is known to see one.
+  while IFS=$'\t' read -r agent ability words; do
+    if grep -aqF -- "$words" "$library"; then
+      [[ "$agent" != withheld ]] || fail "the library for $processor describes $ability, which the catalog withholds from Coach"
+    else
+      [[ "$agent" == withheld ]] || fail "the library for $processor does not describe $ability to Coach in the catalog's words"
+    fi
+  done <<<"$described"
 done < <(tr ',' '\n' <<<"$processors")
 
 expect_probe "the app holds the probe's page" grep -aq 'works/windmill/app/probe/ProbeActivity' "$opened"/app/*.dex
@@ -166,6 +182,13 @@ expect_probe "the manifest names network rules of its own" grep -q 'android:netw
 if grep -q 'android:usesCleartextTraffic' "$opened/manifest"; then
   fail "the manifest rules on traffic without encryption itself, where Android's own answer is no"
 fi
+
+# Each part of the app stands with its attributes under it, and its name comes before what it is exported by.
+exported="$(awk '$1 == "E:" {part = $2; name = ""}
+  part ~ /^(activity|activity-alias|service|receiver|provider)$/ && /android:name\(/ {split($0, said, "\""); name = said[2]}
+  part ~ /^(activity|activity-alias|service|receiver|provider)$/ && /android:exported\(.*=true/ {print name}' "$opened/manifest" | sort)"
+[[ "$BUILD" == probe || "$exported" == "$(sort <<<"$EXPORTED")" ]] ||
+  fail "other apps can start ${exported//$'\n'/, }, and EXPORTED names what they may"
 
 ./check-address.sh "$BUILD" || broken=1
 

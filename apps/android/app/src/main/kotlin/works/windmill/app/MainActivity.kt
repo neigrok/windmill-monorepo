@@ -26,6 +26,8 @@ class MainActivity : ComponentActivity() {
         // An activity made anew is given its old intent, which was followed before.
         way = if (savedInstanceState == null) Way.asked(intent) else Way.kept(savedInstanceState)
 
+        app.tab?.standOver(this) { link -> app.signIn.apple?.hear(link) }
+        app.google?.standOver(this)
         if (savedInstanceState == null) hearLink(intent)
 
         // The activity's own call of this name would lay a veil under the phone's three buttons, and set the clock anew
@@ -42,7 +44,10 @@ class MainActivity : ComponentActivity() {
                 journal = { menu ->
                     KeptJournal(app.journal, window, app::keepPages, asksToWrite = way == Way.WriteTonight, onAsked = { way = null }, menu)
                 },
-                gym = { menu -> KeptGym(app.gym, app.notice, app.outside, menu, (way as? Way.InGym)?.way, onArrived = { way = null }) },
+                gym = { menu ->
+                    KeptGym(app.gym, app.notice, app.outside, menu, (way as? Way.InGym)?.way, onArrived = { way = null })
+                    KeptCoachAsk(app.gymCoach, app.aiAnswers)
+                },
                 roadmap = { menu -> KeptRoadmap(app.roadmap, menu) },
                 way,
                 app.signIn,

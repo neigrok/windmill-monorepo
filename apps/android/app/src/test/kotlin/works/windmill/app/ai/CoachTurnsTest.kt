@@ -29,6 +29,7 @@ import works.windmill.app.phoneDevice
 import works.windmill.core.AccountProgress
 import works.windmill.core.AiFeature
 import works.windmill.core.Cause
+import works.windmill.core.LaneName
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.ProbeCoach
 import works.windmill.core.Report
@@ -63,9 +64,16 @@ class CoachTurnsTest {
         private val vault = SessionVault({ File(root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
         private val answers = AiAnswersKeeper(phone, lane, server, vault, { }, own)
         private val passes = AiPasses(phone, lane, server, vault, { }, own)
-        val turns = CoachTurns(phone, lane, server, passes, { listOf(ProductCoach { device, whose -> coach(whose).takeUp(device, whose) }) }, this, own)
+        private val coaches = listOf(ProductCoach { device, whose -> coach(whose).takeUp(device, whose) })
+        val turns = CoachTurns(phone, lane, server, passes, { coaches }, this, { changes += 1 }, { overs += 1 }, own)
         private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, own), { }, turns::letGoOfOthers, own)
         val stays = mutableListOf<String>()
+
+        // The turns that came to an end of their own.
+        var overs = 0
+
+        // How often the whole product was to be shown again.
+        var changes = 0
 
         override fun begin() {
             stays += "begins"
@@ -83,11 +91,19 @@ class CoachTurnsTest {
 
         fun types(question: String, whose: String? = null) = assertTrue(coach(whose).typeQuestion(question))
 
-        suspend fun sends() = turns.ask { device, account -> coach(account).ask(device, account) }
+        suspend fun sends() = turns.ask { device, account -> coach(account).ask(device, account) } != null
 
         suspend fun asks(question: String, whose: String? = null): Boolean {
             types(question, whose)
             return sends()
+        }
+
+        suspend fun asksGym(question: String): RunningTurn? {
+            val gym = phone.lane(LaneName.GYM)
+            val field = checkNotNull(gym.ask { it.gymQuestion(null) }.question)
+            gym.ask { it.keepGymQuestion(field, question, null) }
+
+            return turns.ask { device, account -> device.askGymCoach(field, account).coach }
         }
 
         // As a disk that is full: the chat is written under this name first, and here a folder has it.
@@ -119,7 +135,7 @@ class CoachTurnsTest {
     fun `a question goes on without the page that asked it, and a second one waits for its turn`() = runBlocking {
         val rest = CompletableDeferred<String>()
         val server = PlayedAiService()
-        server.says += events(later = rest) { started(it) + text(2, "Big ") }
+        server.says += events(later = listOf(rest)) { started(it) + text(2, "Big ") }
         val app = Process(folder.root, server, this)
         app.turnsCoachOn()
 
@@ -131,12 +147,43 @@ class CoachTurnsTest {
         page.cancelAndJoin()
         assertEquals(listOf(false, listOf("begins")), listOf(app.asks("Small task"), app.stays))
 
+        // The account came to rest, and it is the same person's.
+        app.turns.letGoOfOthers()
+        delay(200)
+        assertEquals(1, server.openStreams)
+
         rest.complete(text(3, "answer") + ended(4))
         app.turns.finish()
         assertEquals("completed", app.chat().last())
         assertEquals(null, app.turns.running)
-        assertEquals(listOf("begins", "ends"), app.stays)
+        assertEquals(listOf("begins", "ends") to 1, app.stays to app.overs)
         assertEquals(1, server.bodies.size)
+        app.dies()
+    }
+
+    // Its words are written once a second at most, so each piece waits for that.
+    @Test
+    fun `while an answer in the gym grows its words alone are shown again, and the gym once it has ended`() = runBlocking {
+        val pieces = List(3) { CompletableDeferred<String>() }
+        val server = PlayedAiService()
+        server.says += events(later = pieces) { started(it) }
+        val app = Process(folder.root, server, this)
+        app.turnsCoachOn()
+        val running = checkNotNull(app.asksGym("Big task"))
+        until { server.openStreams == 1 }
+        val changesBefore = app.changes
+        val writesBefore = running.textWrites
+
+        for (place in 0..1) {
+            delay(1_100)
+            pieces[place].complete(text(place + 2, "Big "))
+            until { running.textWrites == writesBefore + place + 1 }
+        }
+        assertEquals(changesBefore, app.changes)
+
+        pieces.last().complete(text(4, "plan") + ended(5))
+        app.turns.finish()
+        assertTrue(app.changes > changesBefore)
         app.dies()
     }
 
@@ -144,7 +191,7 @@ class CoachTurnsTest {
     fun `Stop is shown at once, and what the service has begun is read to its end`() = runBlocking {
         val rest = CompletableDeferred<String>()
         val server = PlayedAiService()
-        server.says += events(later = rest) { started(it) + text(2, "Big ") }
+        server.says += events(later = listOf(rest)) { started(it) + text(2, "Big ") }
         val app = Process(folder.root, server, this)
         app.turnsCoachOn()
         app.turns.finish()
@@ -196,7 +243,7 @@ class CoachTurnsTest {
         app.signsOut("John Doe")
         until { app.turns.running == null }
         assertEquals(0, server.openStreams)
-        assertEquals("interrupted", app.chat("John Doe").last())
+        assertEquals("interrupted" to 0, app.chat("John Doe").last() to app.overs)
 
         app.turnsCoachOn()
         app.turns.finish()
@@ -240,7 +287,7 @@ class CoachTurnsTest {
         killed.dies()
 
         val rest = CompletableDeferred<String>()
-        server.says += events(later = rest) { started(it) + text(2, "Big ") }
+        server.says += events(later = listOf(rest)) { started(it) + text(2, "Big ") }
         server.says += whole()
         val next = Process(folder.root, server, this)
         val sent = async { next.asks("Small task") }
@@ -295,7 +342,7 @@ class CoachTurnsTest {
     fun `while the store refuses the end of an answer, we are told and the next question stays in its field`() = runBlocking {
         val rest = CompletableDeferred<String>()
         val server = PlayedAiService()
-        server.says += events(later = rest) { started(it) + text(2, "Big ") }
+        server.says += events(later = listOf(rest)) { started(it) + text(2, "Big ") }
         val reports = mutableListOf<Report>()
         val app = Process(folder.root, server, this, phoneDevice(folder.root, reports::add))
         app.turnsCoachOn()

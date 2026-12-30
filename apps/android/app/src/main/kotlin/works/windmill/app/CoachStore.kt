@@ -1,5 +1,9 @@
 package works.windmill.app
 
+import works.windmill.core.AccountDoorCall
+import works.windmill.core.CoachTurn
+import works.windmill.core.Device
+import works.windmill.gym.coach.AnswerReport
 import works.windmill.gym.coach.AskedPicture
 import works.windmill.gym.coach.Conversation
 import works.windmill.gym.coach.Conversations
@@ -13,13 +17,16 @@ import works.windmill.gym.coach.Proposals
 import works.windmill.gym.coach.SentPicture
 import works.windmill.gym.coach.Verdict
 
-// Where Coach's room in the gym is kept, but for a turn: nothing here sends a question. Each reading is none where it could
+// Where Coach's room in the gym is kept. Each reading is none where it could
 // not be read, and what is done over one goes to the person it was read as, and to nobody else.
 interface CoachStore {
     // One that is gone is read, and has no title.
     suspend fun conversation(id: String): Conversation?
 
     suspend fun conversations(): ConversationsMoment?
+
+    // The call that reports an answer with its question and what the person adds. None where it is not here.
+    suspend fun report(report: AnswerReport): AccountDoorCall?
 
     // The field of a conversation, or of the one that its question will begin, where none is named.
     suspend fun question(conversation: String?): QuestionMoment?
@@ -52,6 +59,9 @@ interface QuestionMoment {
 
     // In the place of all that was kept before. Nothing typed and no picture empties it.
     suspend fun keep(text: String, picture: AskedPicture?): GymEnd<Nothing>
+
+    // Sends what is kept in it. None where nothing was begun, and the question is in its field still.
+    fun begin(device: Device, account: String?): CoachTurn?
 }
 
 interface CoachSetup {

@@ -361,7 +361,7 @@ fn a_turn_that_was_ended_elsewhere_stays_as_it_ended_and_is_let_go_of() {
     asked.phone.write(12_000, &stopped);
 
     let clock = Box::new(asked.clock.clone());
-    let mut left = asked.phone.turn(clock, TurnSubject::Left(message));
+    let mut left = asked.phone.turn(clock, TurnSubject::Left);
     let ended = asked.end(EndState::Completed, "One");
     assert_eq!(ended.state(), EndState::Stopped);
     assert_eq!(asked.phone.held().told(), r#"stopped """#);
@@ -385,7 +385,7 @@ fn a_turn_that_is_over_when_the_app_starts_again_is_let_go_of() {
     asked.phone.write(12_000, &stopped);
 
     let clock = Box::new(asked.clock.clone());
-    let mut left = asked.phone.turn(clock, TurnSubject::Left(message));
+    let mut left = asked.phone.turn(clock, TurnSubject::Left);
 
     assert_eq!(left.recover(), Ok(None));
     assert_eq!(asked.phone.held().marks, 0);
@@ -486,11 +486,6 @@ fn a_question_ends_the_turn_an_earlier_process_left() {
     turn.open().unwrap();
     assert_eq!(asked.phone.row("runningRound"), None);
 
-    // The turn that was left finds the mark of another, and leaves it.
-    let clock = Box::new(asked.clock.clone());
-    let subject = TurnSubject::Left(asked.turn.message().unwrap().clone());
-    assert_eq!(asked.phone.turn(clock, subject).recover(), Ok(None));
-
     let held = asked.phone.held();
     let answers = held.messages.iter().filter(|message| message.is_answer());
     let answers = answers.map(|answer| answer.message());
@@ -507,13 +502,12 @@ fn a_row_of_a_round_of_another_turn_strands_no_answer() {
     let mut asked = Asked::new("damaged");
     asked.clock.wind(1000);
     asked.turn.show(&words("One")).unwrap();
-    let message = asked.turn.message().unwrap().clone();
     let round = "A".repeat(22);
     let other = format!(r#"{{"message":"somebody-else","callId":"{round}","bytesBefore":0}}"#);
     asked.phone.write_row(12_000, "runningRound", &other);
 
     let clock = Box::new(asked.clock.clone());
-    let mut left = asked.phone.turn(clock, TurnSubject::Left(message));
+    let mut left = asked.phone.turn(clock, TurnSubject::Left);
     let marked = left.recover();
 
     assert_eq!(marked, Ok(Some(MarkedTurn::new(words("One"), None))));

@@ -2,11 +2,15 @@ package works.windmill.app.ai
 
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -23,6 +27,7 @@ import works.windmill.app.account.AccountKeeper
 import works.windmill.app.phoneDevice
 import works.windmill.core.AccountProgress
 import works.windmill.core.AiFeature
+import works.windmill.core.CallNext
 import works.windmill.core.CallOver
 import works.windmill.core.CallStop
 import works.windmill.core.LeaveAnswer
@@ -45,7 +50,7 @@ class AiLineTest {
         override fun open(closed: ByteArray) = closed
     }
 
-    private inner class App(private val root: File, server: PlayedAiService, private val scope: CoroutineScope) {
+    private inner class App(private val root: File, private val server: PlayedAiService, private val scope: CoroutineScope) {
         private val phone = phoneDevice(root)
         private val lane = phone.Lane()
         private val vault = SessionVault({ File(root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
@@ -65,6 +70,19 @@ class AiLineTest {
             val call = line.begin(usage, AiFeature.COACH, "gym-coach", """{"question":"Big task"}""")
 
             return line.carry(checkNotNull(call), words::add)
+        }
+
+        // Whether an answer is over within so long.
+        suspend fun isAnswered(longest: Duration): Boolean {
+            val usage = PassUse(account = null, "gym-coach", 1uL)
+            val call = checkNotNull(line.begin(usage, AiFeature.COACH, "gym-coach", """{"question":"Big task"}"""))
+            val way = AiWay(server, passes)
+
+            val pass = way.findPass(usage, expired = null, longest = 30.seconds) as Passed.Ready
+            lane.ask { call.next() }
+            lane.ask { call.hearPass(pass.pass.number(), refusal = null) }
+            val sends = lane.ask { call.next() }.next as CallNext.Sends
+            return way.isAnswered(sends.request, longest, Unread)
         }
 
         suspend fun signsIn(name: String) {
@@ -87,6 +105,12 @@ class AiLineTest {
             own.forEach { it.join() }
             if (own.isNotEmpty()) settles()
         }
+    }
+
+    private object Unread : AnswerReader {
+        override suspend fun begin(status: UShort, contentType: String) = Unit
+
+        override suspend fun hear(bytes: ByteArray) = false
     }
 
     private fun isAnswered(over: CallOver?) = over is CallOver.Answered && over.stop == CallStop.COMPLETED
@@ -113,7 +137,8 @@ class AiLineTest {
     @Test
     fun `a phone whose answers are lost asks no door`() = runBlocking {
         val server = PlayedAiService()
-        App(folder.root, server, this).answers.turn(AiFeature.COACH, isOn = true)
+        // Whatever it still does beside that is over before its file goes.
+        coroutineScope { App(folder.root, server, this).answers.turn(AiFeature.COACH, isOn = true) }
         folder.root.walk().filter { it.name.startsWith("phone") && it.isFile }.forEach { it.writeText("no database") }
 
         assertEquals(CallOver.TurnedOff, App(folder.root, server, this).asks())
@@ -153,6 +178,17 @@ class AiLineTest {
         app.answers.turn(AiFeature.COACH, isOn = true)
 
         assertTrue(isAnswered(withTimeout(30_000) { app.asks() }))
+        assertEquals(0, server.openStreams)
+    }
+
+    @Test
+    fun `an answer that takes longer than it may is told from one that broke off, and its connection is closed`() = runBlocking {
+        val server = PlayedAiService()
+        server.says += List(2) { events(isLeftOpen = it == 1) { call -> started(call) + text(2, "Big") } }
+        val app = App(folder.root, server, this)
+        app.answers.turn(AiFeature.COACH, isOn = true)
+
+        assertEquals(listOf(true, false), listOf(app.isAnswered(30.seconds), app.isAnswered(200.milliseconds)))
         assertEquals(0, server.openStreams)
     }
 

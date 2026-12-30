@@ -24,7 +24,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import works.windmill.design.R as Design
@@ -54,6 +56,7 @@ internal fun ProposalCard(proposal: Proposal, reader: ProposalReader, isWorkoutO
         ProposalStanding.Waiting -> Card {
             Head(proposal.subject(isWorkoutOpen), proposal.target.name(), proposal.suggested(isWorkoutOpen))
             ShortChanges(proposal, reader, isDimmed = false)
+            proposal.notApplied?.let { NotAppliedLine(proposal.words(it)) }
 
             val state = if (acts.isBusy) ButtonState.Disabled else ButtonState.Enabled
             TwoAnswers(
@@ -65,7 +68,9 @@ internal fun ProposalCard(proposal: Proposal, reader: ProposalReader, isWorkoutO
         is ProposalStanding.Outdated -> Card {
             val title = "${proposal.target.name()} · ${stringResource(R.string.out_of_date)}"
 
-            Head(Subject.Outdated, title, proposal.reason(standing.by, reader.program), isDimmed = true)
+            val reason = proposal.notApplied?.let { proposal.words(it) } ?: proposal.reason(standing.by, reader.program)
+
+            Head(Subject.Outdated, title, reason, isDimmed = true)
             ShortChanges(proposal, reader, isDimmed = true)
         }
         is ProposalStanding.Decided -> when (standing.verdict) {
@@ -194,6 +199,16 @@ private fun MoreLine(count: Int, isOpen: Boolean, onTap: () -> Unit) {
         Icon(painterResource(if (isOpen) Design.drawable.keyboard_arrow_down else Design.drawable.chevron_right), contentDescription = null)
     }
 }
+
+// The account did not follow an Apply, and the person can answer it once more.
+@Composable
+internal fun NotAppliedLine(words: String) =
+    Text(
+        words,
+        Modifier.padding(vertical = Space.line).semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodyMedium,
+    )
 
 // One line where a card stood: it was rejected, or is gone.
 @Composable

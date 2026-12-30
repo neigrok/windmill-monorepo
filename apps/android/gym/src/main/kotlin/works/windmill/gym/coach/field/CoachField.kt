@@ -59,6 +59,7 @@ private const val MOST_LARGE_LINES = 3
 // What stands at the end of the field. One that is none has no button.
 internal class FieldActs(
     val isAnsweringHere: Boolean,
+    val isStopping: Boolean,
     val maySend: Boolean,
     val onPhoto: ((PhotoSource) -> Unit)?,
     val onSend: (() -> Unit)?,
@@ -90,7 +91,7 @@ internal fun CoachField(
                 Words(question, isOpen, interactions, Modifier.weight(1f))
 
                 if (acts.isAnsweringHere) {
-                    acts.onStop?.let { IconButton(Design.drawable.stop_filled, stringResource(R.string.stop_response), it) }
+                    acts.onStop?.let { IconButton(Design.drawable.stop_filled, stringResource(R.string.stop_response), it, enabled = !acts.isStopping) }
                 } else {
                     acts.onSend?.let {
                         val says = stringResource(R.string.send_to_coach)

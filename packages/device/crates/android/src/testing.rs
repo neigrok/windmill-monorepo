@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::{env, fs, process};
 
-use device_gym::coach::records::act::{CoachAct, Decision};
+use device_gym::coach::records::act::{Changes, CoachAct, Decision};
 use device_gym::errors::ReadError;
 use device_gym::gym::Gym;
 use device_kit::acts::Outcome;
@@ -95,6 +95,8 @@ struct Planted(Draft);
 
 impl CoachAct for Planted {
     type Made = ();
+
+    const CHANGES: Changes = Changes::Gym;
 
     fn decide(self, _: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ReadError> {
         Ok(Decision::new((), self.0))

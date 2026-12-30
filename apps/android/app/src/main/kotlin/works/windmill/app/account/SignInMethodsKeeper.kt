@@ -101,7 +101,7 @@ class SignInMethodsKeeper(
 
         change { session ->
             tell(AppEvent.AuthSignInStarted(SignInDoor.GOOGLE))
-            val end = doors.google(sheet, session)
+            val end = doors.google(session, sheet::ask)
             tell(AppEvent.AuthSignedIn(SignInDoor.GOOGLE, end.outcome))
 
             when (end) {
@@ -182,6 +182,10 @@ class SignInMethodsKeeper(
         ProviderRefusal.PROVIDER_FAILED -> when (provider) {
             Provider.GOOGLE -> MethodRefusal.GoogleFailed
             Provider.APPLE -> MethodRefusal.AppleFailed
+        }
+        ProviderRefusal.NOT_ON_PHONE -> when (provider) {
+            Provider.GOOGLE -> MethodRefusal.GoogleNeedsAccount
+            Provider.APPLE -> MethodRefusal.AppleNeedsBrowser
         }
         ProviderRefusal.SIGNED_OUT -> whenSignedOut
         ProviderRefusal.NEWER_APP_ALONE -> MethodRefusal.NewerAppAlone.also { onNewerAppAlone() }

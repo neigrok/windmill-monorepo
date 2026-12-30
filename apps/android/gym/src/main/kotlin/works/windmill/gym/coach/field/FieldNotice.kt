@@ -25,13 +25,27 @@ import works.windmill.gym.log.LogDates
 import works.windmill.gym.routines.Numbers
 
 // What stands in the way of a question, and the one thing that helps, where something does.
-internal class FieldNotice(val words: String, val help: String? = null, val onHelp: (() -> Unit)? = null)
+internal class FieldNotice(val words: String, val help: Help? = null) {
+    class Help(val words: String, val act: () -> Unit)
+}
+
+// What the field may lead to: the conversation of an answer that is on its way, and the same question once more.
+internal class NoticeActs(val onChat: (() -> Unit)?, val onSend: (() -> Unit)?)
 
 // What a person can mend in the field comes first, and then why the last question was not taken.
 @Composable
-internal fun fieldNotice(question: TypedQuestion, tooLongBy: Int, mostBytes: Int, calls: CoachCalls, dates: LogDates, numbers: Numbers): FieldNotice? {
+internal fun fieldNotice(
+    question: TypedQuestion,
+    tooLongBy: Int,
+    mostBytes: Int,
+    calls: CoachCalls,
+    acts: NoticeActs,
+    dates: LogDates,
+    numbers: Numbers,
+): FieldNotice? {
     if (question.stands == TypedQuestion.Stands.Unread) {
-        return FieldNotice(stringResource(R.string.question_not_read), stringResource(Design.string.try_again), question::readAgain)
+        val again = FieldNotice.Help(stringResource(Design.string.try_again), question::readAgain)
+        return FieldNotice(stringResource(R.string.question_not_read), again)
     }
 
     if (tooLongBy > 0) {
@@ -46,20 +60,39 @@ internal fun fieldNotice(question: TypedQuestion, tooLongBy: Int, mostBytes: Int
     }
     if (fault != null) return FieldNotice(stringResource(fault))
 
-    return calls.refusal?.notice(calls, dates)
+    if (acts.onChat != null) {
+        return FieldNotice(stringResource(R.string.answer_in_progress), FieldNotice.Help(stringResource(R.string.view_chat), acts.onChat))
+    }
+    return calls.refusal?.notice(calls, acts.onSend, dates)
 }
 
 @Composable
-private fun CoachRefusal.notice(calls: CoachCalls, dates: LogDates): FieldNotice = when (this) {
-    is CoachRefusal.AllowanceUsed -> {
-        val words = until?.let { stringResource(R.string.allowance_used_until, dates.wholeMonth(it)) } ?: stringResource(R.string.allowance_used)
+private fun CoachRefusal.notice(calls: CoachCalls, onSend: (() -> Unit)?, dates: LogDates): FieldNotice {
+    val signIn = calls.onSignIn?.let { FieldNotice.Help(stringResource(R.string.coach_sign_in), it) }
+    val more = signIn ?: calls.onWindmillOne?.let { FieldNotice.Help(stringResource(R.string.get_windmill_one), it) }
 
-        when {
-            calls.onSignIn != null ->
-                FieldNotice(stringResource(R.string.allowance_used_sign_in), stringResource(R.string.coach_sign_in), calls.onSignIn)
-            calls.onWindmillOne != null -> FieldNotice(words, stringResource(R.string.get_windmill_one), calls.onWindmillOne)
-            else -> FieldNotice(words)
+    return when (why) {
+        CoachRefusal.Why.AllowanceUsed -> FieldNotice(
+            when {
+                signIn != null -> stringResource(R.string.allowance_used_sign_in)
+                until != null -> stringResource(R.string.allowance_used_until, dates.wholeMonth(until))
+                else -> stringResource(R.string.allowance_used)
+            },
+            more,
+        )
+        CoachRefusal.Why.AllowanceLacksRoom -> FieldNotice(stringResource(R.string.allowance_lacks_room), more)
+        CoachRefusal.Why.CapacityUsed -> {
+            val words = stringResource(R.string.coach_capacity_used)
+            FieldNotice(until?.let { stringResource(R.string.coach_comes_back_on, words, dates.wholeMonth(it)) } ?: words)
         }
+        CoachRefusal.Why.Busy -> FieldNotice(stringResource(R.string.ask_again_later))
+        CoachRefusal.Why.SignIn -> FieldNotice(stringResource(R.string.coach_needs_sign_in), signIn)
+        CoachRefusal.Why.Update ->
+            FieldNotice(stringResource(R.string.update_to_ask), calls.onUpdate?.let { FieldNotice.Help(stringResource(R.string.get_coach_update), it) })
+        CoachRefusal.Why.Offline ->
+            FieldNotice(stringResource(R.string.no_connection_question_kept), onSend?.let { FieldNotice.Help(stringResource(Design.string.try_again), it) })
+        CoachRefusal.Why.LogArriving -> FieldNotice(stringResource(R.string.log_still_arriving))
+        CoachRefusal.Why.DidNotAnswer -> FieldNotice(stringResource(R.string.coach_did_not_answer))
     }
 }
 
@@ -76,7 +109,7 @@ internal fun NoticeCard(notice: FieldNotice) {
         Column(Modifier.padding(Space.side), Arrangement.spacedBy(Space.close), Alignment.End) {
             Text(notice.words, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium)
 
-            if (notice.help != null && notice.onHelp != null) Button(notice.help, notice.onHelp, size = ButtonSize.Small)
+            notice.help?.let { Button(it.words, it.act, size = ButtonSize.Small) }
         }
     }
 }

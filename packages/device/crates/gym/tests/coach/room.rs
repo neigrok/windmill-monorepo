@@ -1,5 +1,4 @@
-use std::time::Instant;
-
+use device_coach::answer_report::AnswerReport;
 use device_coach::asked::ChatDraft;
 use device_coach::end::{EndState, TurnEnd};
 use device_coach::product::{Abilities, RoundMark, TurnRecords};
@@ -257,6 +256,43 @@ fn a_conversation_is_read_in_windows_in_the_order_it_was_said() {
     let gone = phone.conversation("gone-talk");
     assert_eq!((gone.thread(), gone.count()), (None, 0));
     assert_eq!(conversation.thread().unwrap().title(), "big-talk");
+}
+
+#[test]
+fn an_answer_is_reported_with_the_question_right_before_it_and_a_question_is_not_reported() {
+    let folder = Folder::new("room_report");
+    let phone = Phone::new(folder.path());
+    phone.thread("big-talk");
+    let photo =
+        r#""pictures":[{"id":"photo-of-the-rack","mediaType":"image/jpeg","localOnly":true}]"#;
+    let said = [
+        (
+            "question-1",
+            r#""role":"lifter","text":"First question""#.to_owned(),
+        ),
+        (
+            "question-2",
+            format!(r#""role":"lifter","text":"Next question",{photo}"#),
+        ),
+        (
+            "answer-1",
+            r#""role":"coach","state":"completed","text":"First answer""#.to_owned(),
+        ),
+        (
+            "question-3",
+            r#""role":"lifter","text":"Last question""#.to_owned(),
+        ),
+    ];
+    for (at, (id, fields)) in said.iter().enumerate() {
+        phone.said("big-talk", id, 1000 * (at as u64 + 1), fields);
+    }
+
+    let conversation = phone.conversation("big-talk");
+    let report = |id: &str| conversation.report(&MessageId::new(id).unwrap(), "It is wrong.");
+
+    let reported = AnswerReport::new("It is wrong.", "Next question", true, "First answer");
+    assert_eq!(report("answer-1"), Some(reported));
+    assert_eq!([report("question-2"), report("answer-gone")], [None, None]);
 }
 
 #[test]
@@ -589,50 +625,5 @@ fn coach_speaks_first_only_in_a_gym_nobody_has_used() {
         phone.write(1000, &format!("[{{{record}}}]"));
 
         assert!(!phone.offers_setup(), "{record}");
-    }
-}
-
-#[test]
-#[ignore = "it measures, and only a release build tells anything"]
-fn the_time_a_long_conversation_and_a_long_history_take_is_told() {
-    let folder = Folder::new("room_measured");
-    let phone = Phone::new(folder.path());
-    phone.make();
-    let words = "Big words. ".repeat(100);
-    for thread in 0..200 {
-        let id = format!("big-talk-{thread}");
-        phone.thread(&id);
-        let turns = if thread == 0 { 200 } else { 5 };
-        for turn in 0..turns {
-            let at = 1000 + thread * 1000 + turn;
-            let question = format!(r#""role":"lifter","text":"{words}""#);
-            phone.said(&id, &format!("question-{thread}-{turn}"), at, &question);
-            let calls = r#"[{"callId":"1","name":"list_notes","outcome":"ok","created":[],"read":{"sessions":[],"sets":[],"weeks":[]}}]"#;
-            let answer = format!(
-                r#""role":"coach","state":"completed","text":"{words}{words}","calls":{calls}"#
-            );
-            phone.said(&id, &format!("answer-{thread}-{turn}"), at, &answer);
-        }
-    }
-
-    let phone = Phone::new(folder.path());
-    for opened in ["first", "again", "after a write"] {
-        if opened == "after a write" {
-            phone.said("big-talk-0", "late-question", 999_999, r#""role":"lifter""#);
-        }
-
-        let started = Instant::now();
-        let conversation = phone.conversation("big-talk-0");
-        let read = started.elapsed();
-        assert_eq!(conversation.window(380, 20).unwrap().len(), 20);
-        let window = started.elapsed() - read;
-        println!("{opened}: 400 messages {read:?}, a window {window:?}");
-
-        let started = Instant::now();
-        let list = phone.conversations();
-        let read = started.elapsed();
-        assert_eq!(list.window(0, 20).unwrap().len(), 20);
-        let window = started.elapsed() - read;
-        println!("{opened}: 200 conversations {read:?}, a window {window:?}");
     }
 }

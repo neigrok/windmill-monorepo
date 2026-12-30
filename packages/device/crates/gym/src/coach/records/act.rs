@@ -29,9 +29,19 @@ impl<M> Decision<M> {
     }
 }
 
+// What is to be read again once an act was done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Changes {
+    // The words of an answer, which its conversation alone shows.
+    AnswerText,
+    Gym,
+}
+
 // Something done to Coach's own records: it reads what it needs of the store, and decides in the same turn. A rule that refuses it is a part of what it makes known.
 pub trait CoachAct: Clone {
     type Made;
+
+    const CHANGES: Changes;
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<Self::Made>, ReadError>;
 }

@@ -13,7 +13,7 @@ use device_coach::told::SeatKind;
 use device_kit::picture_row::PictureRow;
 use product_gym::addresses::AppOrigin;
 use product_gym::coach::MessageState;
-use product_gym::ids::MessageId;
+use product_gym::ids::{MessageId, ThreadId};
 
 use crate::coach::ability::GymAbility;
 use crate::coach::profile::GymCoach;
@@ -30,20 +30,24 @@ use crate::coach::records::record_refusal::RecordRefusal;
 use crate::coach::records::recover_turn::RecoverTurn;
 use crate::coach::records::run_call::{AskedCall, RanCall, RunCall};
 use crate::coach::records::show_text::ShowText;
+use crate::coach::records::sweep_pictures::SweepPictures;
 use crate::coach::records::withdraw_turn::WithdrawTurn;
 use crate::coach::refusal::CoachRefusal;
 use crate::coach::turn_store::{TurnFault, TurnStore};
+use crate::gym::Gym;
 
-// Which turn it is: one about to ask what stands in a chat's draft, or one that an earlier process left.
+// Which turn it is: one about to ask what stands in a chat's draft, or the one that an earlier process left, which the phone marks.
 #[derive(Clone)]
 pub enum TurnSubject {
     Draft(Chat),
-    Left(MessageId),
+    Left,
 }
 
 enum TurnStage {
     Unopened(TurnSubject),
     Opened(Box<OpenedRecords>),
+    // Coach's message of the one that was left.
+    Found(MessageId),
 }
 
 // One turn of Gym's Coach over the phone's store: its records, and what the model may do. It has no way to apply what Coach proposes, for that is the person's own act.
@@ -82,9 +86,38 @@ impl GymTurn {
     pub fn message(&self) -> Option<&MessageId> {
         match &self.stage {
             TurnStage::Opened(opened) => Some(opened.ids().answer()),
-            TurnStage::Unopened(TurnSubject::Left(message)) => Some(message),
-            TurnStage::Unopened(TurnSubject::Draft(_)) => None,
+            TurnStage::Found(message) => Some(message),
+            TurnStage::Unopened(TurnSubject::Draft(_) | TurnSubject::Left) => None,
         }
+    }
+
+    // The conversation of a question that this process sent, once it stands there.
+    pub fn thread(&self) -> Option<&ThreadId> {
+        match &self.stage {
+            TurnStage::Opened(opened) => Some(opened.ids().thread()),
+            TurnStage::Found(_)
+            | TurnStage::Unopened(TurnSubject::Draft(_) | TurnSubject::Left) => None,
+        }
+    }
+
+    pub fn gym(&self) -> &Gym {
+        self.store.gym()
+    }
+
+    // Lets go of the pictures that nothing names any more.
+    pub fn sweep_pictures(&mut self) {
+        if let Err(fault) = self.store.settle(SweepPictures) {
+            self.store.report(fault);
+        }
+    }
+
+    // Whether anything but the words of the answer was written since this was asked last.
+    pub fn take_store_change(&mut self) -> bool {
+        self.store.take_change()
+    }
+
+    pub fn text_writes(&self) -> u32 {
+        self.store.text_writes()
     }
 
     // What went wrong since this was asked last, for the app to report.
@@ -209,14 +242,15 @@ impl TurnRecords for GymTurn {
     }
 
     fn recover(&mut self) -> Result<Option<MarkedTurn>, ProductFailure> {
-        let message = self.running()?;
         let left = match self.store.settle(RecoverTurn) {
             Ok(left) => left,
             Err(fault) => return Err(self.store.report(fault)),
         };
-        if !left.mark().names(&message) {
+        let Some(message) = left.mark().message() else {
             return Ok(None);
-        }
+        };
+
+        self.stage = TurnStage::Found(message.clone());
         let Some(text) = left.text() else {
             self.forget()?;
             return Ok(None);

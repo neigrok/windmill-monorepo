@@ -122,10 +122,7 @@ internal class Transcript {
     }
 
     private fun answered(answer: Message.Answer, isSelected: Boolean, offersAccount: Boolean): List<TalkItem> {
-        val isUnderWay = when (answer.standing) {
-            is Standing.Working, Standing.WorkingElsewhere -> true
-            Standing.Whole, Standing.CutShort, Standing.Declined, Standing.Failed, Standing.Stopped, Standing.Interrupted -> false
-        }
+        val isUnderWay = answer.standing.isUnderWay
         val read = read(answer, isUnderWay)
 
         val words = if (isSelected && !isUnderWay && read.blocks.isNotEmpty()) {

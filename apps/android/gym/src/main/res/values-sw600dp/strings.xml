@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="log_still_arriving">Your log is still arriving on this device. Ask again in a moment.</string>
     <string name="routine_not_on_phone">Routine not on this device yet</string>
 </resources>

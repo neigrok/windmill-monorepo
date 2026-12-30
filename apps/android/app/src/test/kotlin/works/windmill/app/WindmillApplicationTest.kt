@@ -1,13 +1,21 @@
 package works.windmill.app
 
+import android.app.Activity
 import android.app.job.JobScheduler
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
@@ -17,8 +25,13 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowContextImpl
 import works.windmill.app.account.AppleStand
+import works.windmill.app.account.Person
 import works.windmill.app.account.Whose
 import works.windmill.app.ai.ProductCoach
 import works.windmill.app.behind.BehindService
@@ -29,11 +42,17 @@ import works.windmill.core.AiFeature
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.PassUse
 import works.windmill.core.ProbeCoach
+import works.windmill.core.StoreOnPhone
 import works.windmill.gym.GymWay
+import works.windmill.gym.coach.AnswerReport
+import works.windmill.gym.coach.CoachRefusal
+import works.windmill.gym.coach.Message
+import works.windmill.gym.coach.ReportTrouble
+import works.windmill.gym.coach.field.TypedQuestion
 import works.windmill.gym.workout.Outcome
 import works.windmill.pictures.waitUntilSo
 import works.windmill.shell.SignInOffer
-import works.windmill.system.BrowserWalk
+import works.windmill.shell.SignInRefusal
 import works.windmill.system.Credential
 import works.windmill.system.Network
 import works.windmill.system.Seal
@@ -47,7 +66,7 @@ import works.windmill.system.StreamingNetwork
 // The application as Android starts it, and what it ties together itself.
 @RunWith(RobolectricTestRunner::class)
 @Config(application = PlayedApplication::class)
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
 class WindmillApplicationTest {
     private val app = RuntimeEnvironment.getApplication() as PlayedApplication
 
@@ -89,23 +108,35 @@ class WindmillApplicationTest {
         assertEquals(listOf(1, 0, 0), addresses.map(::opens))
     }
 
+    // Apple's page over the activity, and what Android calls it by.
+    private fun ComposeUiTest.walk(phone: ActivityController<MainActivity>): Int {
+        app.signIn.continueWithApple(SignInOffer.PickUp)
+        waitUntilSo { app.signIn.apple?.stand == AppleStand.Away(null) }
+
+        return checkNotNull(shadowOf(phone.get()).nextStartedActivityForResult).requestCode
+    }
+
+    // The activity as Android makes it anew, after it took the last one away.
+    private fun ActivityController<MainActivity>.madeAnew(intent: Intent): ActivityController<MainActivity> {
+        val kept = Bundle()
+        pause().stop().saveInstanceState(kept).destroy()
+        return Robolectric.buildActivity(MainActivity::class.java, intent).setup(kept)
+    }
+
     @Test
     fun `a link from Apple's page is heard once, whether it starts the activity or finds it there`() = runEmptyComposeUiTest {
         val apple = checkNotNull(app.signIn.apple)
-        fun walk() {
-            app.signIn.continueWithApple(SignInOffer.PickUp)
-            waitUntilSo { apple.stand == AppleStand.Away(null) }
-        }
         val back = link("https://windmill.works/signin/apple?code=${"a".repeat(43)}")
-        walk()
+        val dying = Robolectric.buildActivity(MainActivity::class.java).setup()
+        walk(dying)
+        dying.pause().stop().destroy()
+
         val phone = Robolectric.buildActivity(MainActivity::class.java, back).setup()
         waitUntilSo { apple.stand is AppleStand.AsksWhose }
+        app.signIn.leaveDoors()
+        walk(phone)
 
-        app.signIn.leaveApple()
-        walk()
-        val kept = Bundle()
-        phone.pause().stop().saveInstanceState(kept).destroy()
-        val again = Robolectric.buildActivity(MainActivity::class.java, back).setup(kept)
+        val again = phone.madeAnew(back)
         waitUntilSo { app.remembered.firstPage != null }
         waitForIdle()
         assertEquals(AppleStand.Away(null), apple.stand)
@@ -115,6 +146,44 @@ class WindmillApplicationTest {
         assertEquals(2, app.services.applesAsked)
         again.close()
     }
+
+    @Test
+    fun `an activity made anew is handed the link that a browser's tab brought to the one before it`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val request = walk(phone)
+        val again = phone.madeAnew(Intent(Intent.ACTION_MAIN))
+
+        val answer = Intent().setData(Uri.parse("https://windmill.works/signin/apple?code=${"a".repeat(43)}"))
+        again.get().activityResultRegistry.dispatchResult(request, Activity.RESULT_OK, answer)
+        waitUntilSo { app.signIn.apple?.stand is AppleStand.AsksWhose }
+        assertEquals(1, app.services.applesAsked)
+        again.close()
+    }
+
+    @Test
+    @Config(application = BrokenGymApplication::class)
+    fun `a sign-in that a shut store held up stands until its person's word, though the app comes back to a store that opens`() =
+        runEmptyComposeUiTest {
+            val unread = "Couldn’t read the account. Your work stays on this phone. Try again."
+            fun isAsked() = onAllNodes(hasText(unread)).fetchSemanticsNodes().isNotEmpty()
+
+            val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+            waitUntilSo { app.remembered.firstPage != null }
+            app.signIn.typeCode("john@example.com", "123456")
+            waitUntilSo { isAsked() }
+
+            phone.pause().stop()
+            checkNotNull(app as? BrokenGymApplication).gymFile.delete()
+            phone.restart().resume()
+            waitForIdle()
+            assertEquals(AccountProgress.Shut(listOf(StoreOnPhone.GYM)), app.account.progress)
+            assertEquals(true, isAsked())
+
+            onNode(hasText("Try again") and hasClickAction()).performClick()
+            waitUntilSo { app.account.whose is Whose.Persons && app.account.progress == AccountProgress.Rests }
+            waitUntilSo { !isAsked() }
+            phone.close()
+        }
 
     @Test
     fun `whoever leaves takes along what they typed for Coach and the photo they took for it`() = runEmptyComposeUiTest {
@@ -140,6 +209,124 @@ class WindmillApplicationTest {
         phone.close()
     }
 
+    // The gym's room takes nothing until it opens for Coach, so this asks what its field asks.
+    private fun ComposeUiTest.openField() {
+        app.scope.launch {
+            app.gym.readOnce()
+            coach.work.question(null).keepAsTyped()
+        }
+        waitUntilSo { app.gym.gym?.coach?.work?.begunQuestion(null)?.stands == TypedQuestion.Stands.Here }
+    }
+
+    private fun ComposeUiTest.ask(question: String? = null) {
+        openField()
+        if (question != null) field?.words?.setTextAndPlaceCursorAtEnd(question)
+        coach.work.send(null, checkNotNull(coach.calls.onSend))
+    }
+
+    private val coach get() = checkNotNull(app.gym.gym?.coach)
+
+    private val field get() = coach.work.begunQuestion(null)
+
+    @Test
+    fun `the first question waits for the word about the AI service, and goes on by itself once that is given`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
+        waitUntilSo { app.remembered.firstPage != null && app.account.whose == Whose.Phones }
+
+        ask("Big task")
+        tap("Not now")
+        waitUntilSo { app.gymCoach.consent == null }
+        waitUntilSo { field?.stands == TypedQuestion.Stands.Here }
+        assertEquals("Big task" to null, field?.words?.text?.toString() to coach.calls.refusal)
+
+        ask()
+        tap("Turn on")
+        waitUntilSo { app.services.openStreams == 1 }
+        waitUntilSo { coach.calls.awaited?.conversation != null }
+        val begun = checkNotNull(coach.calls.awaited?.conversation)
+        waitUntilSo { field?.words?.text?.isEmpty() == true }
+
+        var shown: Message? = null
+        app.scope.launch { shown = coach.talks.conversation(begun)?.window(0, 1)?.single() }
+        waitUntilSo { shown != null }
+        assertEquals("Big task", (shown as Message.Question).text)
+        phone.close()
+    }
+
+    @Test
+    fun `an answer is reported by whoever reads it, with their session where they have one`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
+        waitUntilSo { app.remembered.firstPage != null && app.account.whose == Whose.Phones }
+        ask("Big task")
+        tap("Turn on")
+        waitUntilSo { coach.calls.awaited?.conversation != null }
+        val begun = checkNotNull(coach.calls.awaited?.conversation)
+
+        var answer: String? = null
+        app.scope.launch { answer = coach.talks.conversation(begun)?.window(0, 2)?.last()?.id }
+        waitUntilSo { answer != null }
+
+        fun report(words: String, person: Person? = null): ReportTrouble? {
+            val seat = CoachSeat(person, isChanging = false, onSignIn = {}, onKeepRoutines = null, onUpdate = {})
+            val sent = app.scope.async { checkNotNull(app.gymCoach.calls(seat).onReport)(AnswerReport(begun, checkNotNull(answer), words)) }
+            waitUntilSo { sent.isCompleted }
+            return sent.getCompleted()
+        }
+        assertEquals(null, report("It adds up wrong."))
+        app.services.ofReport = 503
+        assertEquals(ReportTrouble.NotTaken, report(""))
+        app.services.ofReport = null
+        assertEquals(ReportTrouble.NoConnection, report(""))
+
+        // This service lets nobody join what the phone has kept, and by then their session lies on it.
+        app.signIn.typeCode("john@example.com", "123456")
+        waitUntilSo { app.account.progress is AccountProgress.Waits }
+        app.services.ofReport = 202
+        assertEquals(null, report("", Person("John Doe", "John", "john@example.com", isPaused = false)))
+
+        val wordless = """{"context":"coach-answer","message":"Question:\nBig task\n\nAnswer:\n"}"""
+        val reports = listOf(
+            """{"context":"coach-answer","message":"What is wrong:\nIt adds up wrong.\n\nQuestion:\nBig task\n\nAnswer:\n"} by null""",
+            "$wordless by null",
+            "$wordless by null",
+            "$wordless by first-token",
+        )
+        assertEquals(reports, app.services.reports)
+        phone.close()
+    }
+
+    // This service never sends the log of an account. The field is opened signed out, as whoever comes to Coach first opens it.
+    @Test
+    fun `a question before the log has arrived stays in its field with the reason, and whoever comes next does not read it`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
+        waitUntilSo { app.remembered.firstPage != null && app.account.whose == Whose.Phones }
+        openField()
+        signIn()
+
+        ask("Big task")
+        tap("Turn on")
+        waitUntilSo { coach.calls.refusal != null }
+        assertEquals(CoachRefusal(CoachRefusal.Why.LogArriving), coach.calls.refusal)
+        assertEquals("Big task", field?.words?.text?.toString())
+
+        // As where the account has changed before the turn has said how it ended.
+        val nextSeat = CoachSeat(person = null, isChanging = false, onSignIn = {}, onKeepRoutines = null, onUpdate = {})
+        assertEquals(null, app.gymCoach.calls(nextSeat).refusal)
+
+        val leaving = app.scope.async { app.account.askToLeave("John Doe") }
+        waitUntilSo { leaving.isCompleted || app.account.progress is AccountProgress.AsksToLeave }
+        app.account.answer(LeaveAnswer.DISCARD)
+        waitUntilSo { app.account.whose == Whose.Phones && coach.calls.refusal == null }
+        phone.close()
+    }
+
+    private fun ComposeUiTest.tap(words: String) {
+        val button = hasText(words) and hasClickAction()
+        waitUntilSo { onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
+        onNode(button).performClick()
+        waitForIdle()
+    }
+
     @Test
     fun `a question asks Android for a job, which holds on through a stop of its own and ends with the turn`() = runEmptyComposeUiTest {
         val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
@@ -153,7 +340,7 @@ class WindmillApplicationTest {
             app.aiAnswers.turn(AiFeature.COACH, isOn = true)
             app.coachTurns.finish()
             app.chat.typeQuestion("Big task")
-            isSent = app.coachTurns.ask { device, account -> app.chat.ask(device, account) }
+            isSent = app.coachTurns.ask { device, account -> app.chat.ask(device, account) } != null
         }
         waitUntilSo { isSent && app.services.openStreams == 1 }
         val asked = checkNotNull(jobs.getPendingJob(WorkBehind.NUMBER))
@@ -175,6 +362,18 @@ class WindmillApplicationTest {
         app.account.answer(LeaveAnswer.DISCARD)
         waitUntilSo { finished == 1 && app.coachTurns.running == null }
         assertEquals(0, app.services.openStreams)
+        phone.close()
+    }
+
+    @Test
+    fun `a phone without Google's services is told what Google's door needs, by Android's own word for it`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        // Android has a service of its own for such sheets where Google's are.
+        Shadow.extract<ShadowContextImpl>(phone.get().baseContext).removeSystemService(Context.CREDENTIAL_SERVICE)
+        app.signIn.continueWithGoogle()
+
+        waitUntilSo { !app.signIn.isFinishing }
+        assertEquals(SignInRefusal.GoogleNeedsAccount, app.signIn.doorRefusal)
         phone.close()
     }
 
@@ -202,21 +401,27 @@ class WindmillApplicationTest {
 }
 
 // Its services sign anybody in, begin an answer that they never end, and take only a newer app for the rest.
-class PlayedApplication(val services: NewerServices = NewerServices()) : WindmillApplication(services, services, NoSeal) {
+open class PlayedApplication(val services: NewerServices = NewerServices()) : WindmillApplication(services, services, NoSeal) {
     val chat by lazy { ProbeCoach(filesDir.path) }
 
-    override fun browser() = BrowserWalk { true }
+    override fun offersApple() = true
 
-    override fun coaches() = listOf(ProductCoach(chat::takeUp))
+    override fun googleClient() = "our-service"
+
+    override fun coaches() = super.coaches() + ProductCoach(chat::takeUp)
 
     class NewerServices : Network, StreamingNetwork {
         @Volatile var openStreams = 0
             private set
 
+        // Its answer to a report, or none.
+        @Volatile var ofReport: Int? = 202
+        val reports = CopyOnWriteArrayList<String>()
+
         @Volatile var applesAsked = 0
             private set
 
-        override suspend fun send(request: ServiceRequest): ServiceAnswer {
+        override suspend fun send(request: ServiceRequest): ServiceAnswer? {
             val opened = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"first-token"}"""
 
             return when (request.path) {
@@ -225,8 +430,15 @@ class PlayedApplication(val services: NewerServices = NewerServices()) : Windmil
                     applesAsked += 1
                     ServiceAnswer(200, """{"appleTicket":"a-ticket","expiresAt":900000}""".toByteArray())
                 }
+                "/v1/auth/google/nonce" -> ServiceAnswer(201, """{"nonce":"first-nonce"}""".toByteArray())
+                "/v1/ai/installations" ->
+                    ServiceAnswer(201, """{"allowance":null,"bound":false,"credential":"${"i".repeat(43)}"}""".toByteArray())
                 "/v1/ai/passes" -> ServiceAnswer(200, """{"expiresIn":600000,"pass":"first-pass"}""".toByteArray())
                 "/v1/auth/logout" -> ServiceAnswer(204, ByteArray(0))
+                "/v1/feedback" -> {
+                    reports += "${request.body} by ${request.credential?.token}"
+                    ofReport?.let { ServiceAnswer(it, """{"ok":true}""".toByteArray()) }
+                }
                 else -> ServiceAnswer(426, """{"error":"upgrade-required"}""".toByteArray())
             }
         }
@@ -254,5 +466,16 @@ class PlayedApplication(val services: NewerServices = NewerServices()) : Windmil
         override fun close(bytes: ByteArray) = bytes
 
         override fun open(closed: ByteArray) = closed
+    }
+}
+
+// Its gym does not open from the start, for as long as the file is there.
+class BrokenGymApplication : PlayedApplication() {
+    val gymFile get() = File(filesDir, "stores/gym/gym.db")
+
+    override fun onCreate() {
+        gymFile.parentFile?.mkdirs()
+        gymFile.writeText("Original entity ".repeat(100))
+        super.onCreate()
     }
 }

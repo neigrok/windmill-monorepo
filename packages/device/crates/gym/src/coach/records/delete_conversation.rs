@@ -3,10 +3,9 @@ use device_kit::draft::{Draft, RecordWrite};
 use device_kit::picture_row::PictureRow;
 use product_gym::ids::ThreadId;
 use sync_core::id::RecordId;
-use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::function::WritingDesk;
 
-use crate::coach::records::act::{CoachAct, Decision};
+use crate::coach::records::act::{Changes, CoachAct, Decision};
 use crate::coach::records::chat::Chat;
 use crate::coach::records::coach_message::CoachMessage;
 use crate::coach::records::coach_reading::CoachReading;
@@ -66,10 +65,12 @@ impl DeleteConversation {
 impl CoachAct for DeleteConversation {
     type Made = ();
 
+    const CHANGES: Changes = Changes::Gym;
+
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ReadError> {
         let mut reading = CoachReading::new(desk.store())?;
         let is_drawn = reading.thread(&self.thread)?.is_some();
-        let messages = reading.messages(&self.thread, ViewKind::Stored)?;
+        let messages = reading.stored_messages(&self.thread)?;
         let mark = reading.mark()?;
         let typed = reading.chat_row(&Chat::In(self.thread.clone()))?;
 

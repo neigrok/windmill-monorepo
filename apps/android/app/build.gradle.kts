@@ -20,6 +20,8 @@ android {
         versionName = "0.1.0"
 
         buildConfigField("String", "SENTRY_DSN", "\"${providers.gradleProperty("windmill.sentryDsn").get()}\"")
+        buildConfigField("boolean", "OFFERS_APPLE", providers.gradleProperty("windmill.offersApple").get())
+        buildConfigField("String", "GOOGLE_CLIENT", "\"${providers.gradleProperty("windmill.googleClient").get()}\"")
 
         ndk {
             abiFilters += providers.gradleProperty("windmill.abis").get().split(',')
@@ -90,6 +92,8 @@ dependencies {
 
     // The app opens its stores in a test as on a phone, through the library for this machine.
     hostLibrary(project(":core", "hostLibrary"))
+    testImplementation(libs.androidx.credentials)
+    testImplementation(libs.googleid)
     testImplementation(libs.jna)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

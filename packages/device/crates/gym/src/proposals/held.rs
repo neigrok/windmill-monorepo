@@ -22,6 +22,7 @@ use crate::catalogue::{Catalogue, FormerNames};
 use crate::errors::{DraftError, ReadError, Refused, Unreadable};
 use crate::proposals::decision::{Decision, ProposalName};
 use crate::proposals::routine::StandingRoutineProposal;
+use crate::proposals::sent::SentDecisions;
 use crate::proposals::workout::StandingWorkoutProposal;
 use crate::records::{GymScope, GymView, HeldGym, StoredRecord};
 use crate::workout::log::HeldLog;
@@ -34,6 +35,7 @@ pub struct HeldProposals {
     confirmed: BTreeMap<RoutineId, Routine>,
     // When the account took each proposal, by its own clock.
     taken: BTreeMap<RecordName, EpochMillis>,
+    sent: SentDecisions,
     is_signed_out: bool,
     now: EpochMillis,
 }
@@ -51,20 +53,42 @@ impl HeldProposals {
         let gym = HeldGym::read(store)?;
         let former_names = FormerNames::read(store)?;
 
-        let types = [
-            GymScope::ROUTINE,
-            GymScope::ROUTINE_PROPOSAL,
-            GymScope::WORKOUT_PROPOSAL,
-        ];
-        let names = types.into_iter().flat_map(|name| gym.stored().names(name));
-        let names: BTreeSet<RecordName> = names.collect();
-        let named = ScopeNames::new(GymScope::new()?.scope().clone(), names.clone());
-        let records = store.read(&RecordsQuery::new(ScopePart::Named(named)))?;
-        let rows = names.iter().filter_map(|name| records.row(name));
+        // Going through what was confirmed takes the whole queue, so nothing is asked where nobody proposes.
+        let names = HeldProposals::confirmed_names(gym.stored())?;
+        let records = match names.is_empty() {
+            true => None,
+            false => {
+                let named = ScopeNames::new(GymScope::new()?.scope().clone(), names.clone());
+                Some(store.read(&RecordsQuery::new(ScopePart::Named(named)))?)
+            }
+        };
+        let rows =
+            records.iter().flat_map(|records| names.iter().filter_map(|name| records.row(name)));
         let confirmed: Vec<&Row> = rows.collect();
 
         let held = HeldProposals::new(gym, seeds, &former_names, is_signed_out, now)?;
-        Ok(held.with_confirmed(&confirmed)?)
+        let held = held.with_confirmed(&confirmed)?;
+        if is_signed_out {
+            return Ok(held);
+        }
+
+        Ok(held.with_sent(SentDecisions::read(store)?))
+    }
+
+    // What the account is asked for: each proposal, and the routine that it would change.
+    fn confirmed_names(stored: &GymView) -> Result<BTreeSet<RecordName>, Unreadable> {
+        let proposals =
+            stored.records(GymScope::ROUTINE_PROPOSAL, StoredRecord::routine_proposal)?;
+        let routines = proposals.iter().map(|proposed| {
+            RecordName::new(
+                GymScope::ROUTINE,
+                RecordId::named(proposed.routine().as_str()),
+            )
+        });
+
+        let types = [GymScope::ROUTINE_PROPOSAL, GymScope::WORKOUT_PROPOSAL];
+        let proposed = types.into_iter().flat_map(|name| stored.names(name));
+        Ok(proposed.chain(routines).collect())
     }
 
     pub fn new(
@@ -81,6 +105,7 @@ impl HeldProposals {
             catalogue,
             confirmed: BTreeMap::new(),
             taken: BTreeMap::new(),
+            sent: SentDecisions::default(),
             is_signed_out,
             now,
         })
@@ -113,6 +138,14 @@ impl HeldProposals {
             taken,
             ..self
         })
+    }
+
+    pub fn with_sent(self, sent: SentDecisions) -> HeldProposals {
+        HeldProposals { sent, ..self }
+    }
+
+    pub fn sent(&self) -> &SentDecisions {
+        &self.sent
     }
 
     pub fn draft(&self, decision: &Decision) -> Result<Option<Draft>, DraftError> {
@@ -311,12 +344,14 @@ impl HeldProposals {
 mod tests {
     use std::sync::Arc;
 
+    use device_kit::refusals::Refusals;
     use product_gym::ids::{RoutineProposalId, WorkoutProposalId};
     use product_gym::proposal::Verdict;
     use sync_core::declarations::registry::Registry;
     use sync_core::id::ReplicaId;
     use sync_core::json::Json;
     use sync_replica::model::confirmed_row::{ConfirmedRow, Kept};
+    use sync_replica::model::notice::Notice;
     use sync_replica::queue::value::Queue;
     use sync_replica::store::key::{Handle, RowSet};
     use sync_replica::views::view::{View, ViewKind, ViewPart, ViewSource};
@@ -325,6 +360,7 @@ mod tests {
     use crate::errors::TargetPlace;
     use crate::proposals::board::{ProposalBoard, ProposalCard};
     use crate::proposals::decision::ProposalStanding;
+    use crate::proposals::sent::{NotApplied, SentDecision};
     use crate::seeds::SeedList;
 
     // The records of an account or of a phone without one, each field said at a second of its own.
@@ -471,6 +507,37 @@ mod tests {
             Err(DraftError::Refused(refused)) => Err(refused),
             Err(DraftError::Read(error)) => panic!("{error:?}"),
         }
+    }
+
+    #[test]
+    fn the_account_is_asked_for_what_is_proposed_and_its_routine_and_for_nothing_without_a_proposal()
+     {
+        let records = Records::new();
+        let routines = [
+            records.routine("Big day", 1, &[]),
+            records.row(
+                ("routine", "routine2"),
+                "alive",
+                &[("name", r#""Small day""#, 1)],
+            ),
+        ];
+        let proposals = [
+            records.proposal("proposal1", "routine1", &[]),
+            records.workout_proposal("proposal2", "workout1", &[]),
+        ];
+        let asked =
+            |rows: &[ConfirmedRow]| HeldProposals::confirmed_names(&records.view(rows)).unwrap();
+        let name = |type_name, id| RecordName::new(type_name, RecordId::named(id));
+
+        assert_eq!(asked(&routines), BTreeSet::new());
+        assert_eq!(
+            asked(&[&routines[..], &proposals[..]].concat()),
+            BTreeSet::from([
+                name("proposal", "proposal1"),
+                name("routine", "routine1"),
+                name("workoutProposal", "proposal2"),
+            ])
+        );
     }
 
     #[test]
@@ -662,6 +729,33 @@ mod tests {
         let gone = workout_proposal("proposal4");
         assert_eq!(decided(&held, &gone, Verdict::Apply), Ok(false));
     }
+
+    #[test]
+    fn a_proposal_says_why_it_was_not_applied_until_it_is_decided_some_other_way() {
+        let records = Records::new();
+        let dismissed = [("state", r#""dismissed""#, 1)];
+        let rows = [
+            records.proposal("proposal1", "routine1", &dismissed),
+            records.proposal("proposal2", "routine1", &[]),
+        ];
+        let refusals = Refusals::new(&["proposal1", "proposal2"].map(|proposal| {
+            let notice = format!(
+                r#"{{"id":"notice:{proposal}/0","scope":"self/gym","content":{{"cmd":{{"name":"gym.applyProposal","args":{{"proposalId":"{proposal}"}}}},"d":[]}},"at":1000,"code":"proposal-settled"}}"#
+            );
+            let handle = Handle::new(&ReplicaId::new(&format!("rp_{}", "0".repeat(32))).unwrap());
+            let notice = Json::parse(notice.as_bytes()).unwrap();
+            Notice::new(handle, 1, &records.0, &notice).unwrap()
+        }));
+
+        let sent = SentDecisions::new(&[], &refusals);
+        let held = records.held(&rows, false).with_sent(sent);
+        let board = ProposalBoard::shown(&held, true).unwrap();
+        let sent = ["proposal1", "proposal2"]
+            .map(|proposal| board.find(&routine_proposal(proposal)).unwrap().sent());
+        let settled = SentDecision::NotApplied(NotApplied::Settled);
+        assert_eq!(sent, [None, Some(settled)]);
+    }
+
     #[test]
     fn a_proposal_says_when_the_account_took_it_and_a_removal_when_its_routine_was_last_done() {
         let records = Records::new();

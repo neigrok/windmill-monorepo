@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use device_account::account_call::{
     AccountAnswer, AccountCall, CallFault, CallMethod, OpenedSession, ProviderRefusal, Secret,
+    hear_report,
 };
 use device_account::google_door::{self, GoogleEnd, GoogleStep, GoogleWish, SheetAnswer};
 use device_account::sign_in_methods::{Provider, SignInMethods, hear_removal};
@@ -9,7 +10,7 @@ use device_account::sign_in_methods::{Provider, SignInMethods, hear_removal};
 use crate::events::{ApiFailure, ApiOperation};
 
 // One call to the account's own doors. The phone adds the credential of whoever is signed in.
-#[derive(uniffi::Object)]
+#[derive(Debug, PartialEq, uniffi::Object)]
 pub struct AccountDoorCall(AccountCall);
 
 #[uniffi::export]
@@ -47,11 +48,13 @@ impl AccountDoorCall {
             AccountCall::ReadMethods => ApiOperation::ReadSignInMethods,
             AccountCall::RemoveMethod(Provider::Google) => ApiOperation::RemoveGoogle,
             AccountCall::RemoveMethod(Provider::Apple) => ApiOperation::RemoveApple,
+            AccountCall::CloseAccount(_) => ApiOperation::CloseAccount,
             AccountCall::MintGoogleNonce => ApiOperation::RequestGoogleNonce,
             AccountCall::SendGoogleStatement(_) => ApiOperation::SendGoogleStatement,
             AccountCall::SendAppleReturn { .. } => ApiOperation::SendAppleReturn,
             AccountCall::CreateAppleAccount(_) => ApiOperation::CreateAppleAccount,
             AccountCall::ProveAppleAccount { .. } => ApiOperation::VerifyCode,
+            AccountCall::ReportAnswer(_) => ApiOperation::ReportAnswer,
         }
     }
 }
@@ -165,11 +168,21 @@ pub fn hear_method_removal(status: Option<u16>) -> HeardRemovalOut {
     }
 }
 
+// Why a report of an answer was not taken, by its answer's status or by no status where none came. None where it was.
+#[uniffi::export]
+pub fn hear_answer_report(status: Option<u16>) -> Option<ApiFailure> {
+    let answer = AccountAnswer::new(status.map(|status| (status, [].as_slice())));
+
+    hear_report(answer).err().map(ApiFailure::from)
+}
+
 #[derive(uniffi::Enum)]
 #[uniffi(name = "ProviderRefusal")]
 pub enum ProviderRefusalOut {
-    // The provider said nothing that the account could use, or the phone does not know anybody there.
+    // The provider said nothing that the account could use.
     ProviderFailed,
+    // The phone has no way to the provider. Nothing went wrong.
+    NotOnPhone,
     // What the provider knows a person by opens another account.
     OpensAnother,
     SignedOut,
@@ -182,6 +195,7 @@ impl From<ProviderRefusal> for ProviderRefusalOut {
     fn from(refusal: ProviderRefusal) -> Self {
         match refusal {
             ProviderRefusal::ProviderFailed => ProviderRefusalOut::ProviderFailed,
+            ProviderRefusal::NotOnPhone => ProviderRefusalOut::NotOnPhone,
             ProviderRefusal::OpensAnother => ProviderRefusalOut::OpensAnother,
             ProviderRefusal::SignedOut => ProviderRefusalOut::SignedOut,
             ProviderRefusal::NewerAppAlone => ProviderRefusalOut::NewerAppAlone,
@@ -242,6 +256,7 @@ impl GoogleDoor {
     pub fn hear_no_statement(&self, why: NoStatementIn) {
         self.hear_sheet(match why {
             NoStatementIn::Closed => SheetAnswer::Closed,
+            NoStatementIn::NotOnPhone => SheetAnswer::NotOnPhone,
             NoStatementIn::Failed => SheetAnswer::Failed,
         });
     }
@@ -276,7 +291,8 @@ impl From<GoogleWishIn> for GoogleWish {
 pub enum NoStatementIn {
     // The person closed it.
     Closed,
-    // The phone has no Google account or no Google services, or the sheet failed.
+    // The phone has no Google account or no Google services.
+    NotOnPhone,
     Failed,
 }
 

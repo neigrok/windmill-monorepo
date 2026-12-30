@@ -48,6 +48,11 @@ pub struct Decision {
 }
 
 impl Decision {
+    const APPLY_ROUTINE: &'static str = "gym.applyProposal";
+    const DISMISS_ROUTINE: &'static str = "gym.dismissProposal";
+    const APPLY_WORKOUT: &'static str = "gym.applyWorkoutProposal";
+    const DISMISS_WORKOUT: &'static str = "gym.dismissWorkoutProposal";
+
     pub fn new(proposal: ProposalName, verdict: Verdict, at: EpochMillis) -> Decision {
         Decision {
             proposal,
@@ -64,13 +69,28 @@ impl Decision {
         self.verdict
     }
 
+    // What a command that was sent said, and to which proposal. None of any other command of the gym's.
+    pub fn called(command: &str, args: &Json) -> Option<(ProposalName, Verdict)> {
+        let id = args.get("proposalId")?.as_str()?;
+        let of_routine = || RoutineProposalId::new(id).ok().map(ProposalName::Routine);
+        let of_workout = || WorkoutProposalId::new(id).ok().map(ProposalName::Workout);
+
+        match command {
+            Decision::APPLY_ROUTINE => Some((of_routine()?, Verdict::Apply)),
+            Decision::DISMISS_ROUTINE => Some((of_routine()?, Verdict::Dismiss)),
+            Decision::APPLY_WORKOUT => Some((of_workout()?, Verdict::Apply)),
+            Decision::DISMISS_WORKOUT => Some((of_workout()?, Verdict::Dismiss)),
+            _ => None,
+        }
+    }
+
     // The account settles it by its own rules, and what it leaves of the records is predicted beside.
     pub fn call(&self) -> Draft {
         let command = match (&self.proposal, self.verdict) {
-            (ProposalName::Routine(_), Verdict::Apply) => "gym.applyProposal",
-            (ProposalName::Routine(_), Verdict::Dismiss) => "gym.dismissProposal",
-            (ProposalName::Workout(_), Verdict::Apply) => "gym.applyWorkoutProposal",
-            (ProposalName::Workout(_), Verdict::Dismiss) => "gym.dismissWorkoutProposal",
+            (ProposalName::Routine(_), Verdict::Apply) => Decision::APPLY_ROUTINE,
+            (ProposalName::Routine(_), Verdict::Dismiss) => Decision::DISMISS_ROUTINE,
+            (ProposalName::Workout(_), Verdict::Apply) => Decision::APPLY_WORKOUT,
+            (ProposalName::Workout(_), Verdict::Dismiss) => Decision::DISMISS_WORKOUT,
         };
         let args = ObjectBuilder::new().str("proposalId", self.proposal.text());
 

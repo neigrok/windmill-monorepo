@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.AppleWalkKeeper
+import works.windmill.app.account.GoogleSignInKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
 import works.windmill.app.account.Whose
@@ -29,16 +30,20 @@ import works.windmill.core.Cause
 import works.windmill.core.LaneName
 import works.windmill.core.Report
 import works.windmill.core.maxPageBytes
+import works.windmill.gym.coach.CoachCalls
 import works.windmill.gym.coach.field.TakenPhotos
 import works.windmill.shell.SignInOffer
-import works.windmill.system.BrowserWalk
+import works.windmill.system.BrowserTab
+import works.windmill.system.CredentialManagerSheet
 import works.windmill.system.KeystoreSeal
 import works.windmill.system.Network
 import works.windmill.system.NetworkWatch
 import works.windmill.system.OkHttpNetwork
 import works.windmill.system.Seal
 import works.windmill.system.SessionVault
+import works.windmill.system.SheetFault
 import works.windmill.system.StreamingNetwork
+import works.windmill.system.TabFault
 import works.windmill.system.VaultFault
 
 // Android makes it without a word. A test gives it a network and a seal of its own, and the zone tables of its machine.
@@ -73,25 +78,44 @@ open class WindmillApplication(
     val aiAnswers = AiAnswersKeeper(phone, phoneFile, network, vault, events::tell, scope)
     private val aiPasses = AiPasses(phone, phoneFile, network, vault, events::tell, scope)
     val aiLine = AiLine(phone, phoneFile, streams, aiPasses, scope)
-    val coachTurns = CoachTurns(phone, phoneFile, streams, aiPasses, ::coaches, StaysWithTurn(), scope)
-    val behind = WorkBehind(this, scope, ::finishBehind)
-    val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope)
-    val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
+    val coachTurns =
+        CoachTurns(phone, phoneFile, streams, aiPasses, ::coaches, StaysWithTurn(), { lane -> driver.showAgain(lane) }, events::tell, scope)
+    private val storedCoach = StoredCoach(phone)
     private val doors = AccountDoors(network, events::tell)
+    val gymCoach = GymCoachKeeper(storedCoach, coachTurns, aiAnswers, doors, vault, scope)
+    val behind = WorkBehind(this, scope, ::finishBehind)
+
+    // Google's own sheet, over the one activity.
+    val google: CredentialManagerSheet? = googleClient().ifEmpty { null }?.let { client ->
+        CredentialManagerSheet(this, client) { fault -> failures.send(told(fault)) }
+    }
+    val account =
+        AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope, google)
+    val gym = GymKeeper(StoredGym(phone), storedCoach, LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep, ::coachCalls)
     private val update = UpdateKeeper(phone, gym, events::tell, scope)
-    private val apple: AppleWalkKeeper? = browser()?.let {
+
+    // Apple's page opens in it.
+    val tab: BrowserTab? = if (offersApple()) BrowserTab(BuildConfig.SERVICES) { fault -> failures.send(told(fault)) } else null
+    private val apple: AppleWalkKeeper? = tab?.let {
         AppleWalkKeeper(phone, doors, vault, it, account, { session -> signIn.signInByApple(session) }, update::refuseSignIn, events::tell, scope)
     }
-    val signIn: SignInKeeper =
-        SignInKeeper(doors, account, update, ArrivalKeeper(StoredArrival(phone), events::tell, scope), events::tell, scope, apple)
-    // Google's sheet comes with the libraries that show it.
-    val signInMethods = SignInMethodsKeeper(doors, vault, google = null, apple, update::refuseSignIn, events::tell, scope)
+    val signIn: SignInKeeper = SignInKeeper(
+        doors,
+        account,
+        update,
+        ArrivalKeeper(StoredArrival(phone), events::tell, scope),
+        events::tell,
+        scope,
+        apple,
+        google?.let { GoogleSignInKeeper(doors, it, { session -> signIn.signInByGoogle(session) }, update::refuseSignIn, events::tell, scope) },
+    )
+    val signInMethods = SignInMethodsKeeper(doors, vault, google, apple, update::refuseSignIn, events::tell, scope)
     val outsideActs = OutsideActs(gym, outside, notice)
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
     private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, events, scope)
-    private val watch by lazy { NetworkWatch(this, onBack = life::networkIsBack, onGone = life::networkIsGone) }
+    private val watch by lazy { NetworkWatch(this, ::networkIsBack, life::networkIsGone) }
 
     override fun onCreate() {
         super.onCreate()
@@ -113,11 +137,14 @@ open class WindmillApplication(
         )
     }
 
-    // What opens Apple's page. It comes with the library that does, and is asked for while the app is still being made.
-    protected open fun browser(): BrowserWalk? = null
+    // Asked while the app is still being made.
+    protected open fun offersApple(): Boolean = BuildConfig.OFFERS_APPLE
+
+    // Empty where nobody is offered to continue with Google.
+    protected open fun googleClient(): String = BuildConfig.GOOGLE_CLIENT
 
     // The products whose Coach this phone runs.
-    protected open fun coaches(): List<ProductCoach> = emptyList()
+    protected open fun coaches(): List<ProductCoach> = listOf(ProductCoach(storedCoach::takeUp))
 
     // What Android gives this process time for while nobody looks.
     private suspend fun finishBehind() {
@@ -125,10 +152,9 @@ open class WindmillApplication(
         coachTurns.finish()
     }
 
-    // Whoever was signed in has left. The page that asked for a photo goes with them, and here goes all that it left behind.
+    // Whoever was signed in has left, and the pages have followed.
     fun followLeaving() {
         gym.forgetQuestions()
-        TakenPhotos(this).clear()
     }
 
     // Whoever closes this offer is not made it again.
@@ -140,7 +166,28 @@ open class WindmillApplication(
         is Whose.Persons -> null
     }
 
+    private fun coachCalls(): CoachCalls {
+        val person = account.person
+        val offer = if (person == null) SignInOffer.KeepLog else SignInOffer.Again
+        val seat = CoachSeat(
+            person,
+            account.isJoining,
+            onSignIn = { signIn.offer(offer) },
+            onKeepRoutines = wayToKeep(),
+            onUpdate = { signIn.update.getUpdate(this::openStore) },
+        )
+
+        return gymCoach.calls(seat)
+    }
+
+    private fun networkIsBack() {
+        life.networkIsBack()
+        gymCoach.hearNetworkBack()
+    }
+
     private fun accountRests() {
+        if (account.person != null) gym.followSignIn()
+        gymCoach.letGoOfOthers()
         aiAnswers.readAgain()
         aiPasses.settle()
         aiLine.letGoOfOthers()
@@ -157,13 +204,20 @@ open class WindmillApplication(
         signIn.update.look()
     }
 
-    // The gym alone shows anything outside the app.
+    // The gym alone shows anything outside the app, and keeps photos that the camera wrote for its Coach.
     private suspend fun clearOutside(lane: LaneName) = when (lane) {
-        LaneName.GYM -> outside.clear()
+        LaneName.GYM -> {
+            TakenPhotos(this).clear()
+            outside.clear()
+        }
         LaneName.JOURNAL, LaneName.ROADMAP -> Unit
     }
 
     private fun told(fault: VaultFault) = Report(call = "sessions", cause = Cause.Failure(fault.word, code = null))
+
+    private fun told(fault: TabFault) = Report(call = "auth.apple", cause = Cause.Failure(fault.word, code = null))
+
+    private fun told(fault: SheetFault) = Report(call = "auth.google", cause = Cause.Failure(fault.word, code = null))
 
     // A turn keeps the process at work, and needs to know of the network, whether or not the app is in front.
     private inner class StaysWithTurn : Staying {

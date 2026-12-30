@@ -4,6 +4,7 @@ use device_account::event_post::PostFault;
 use device_account::event_queue::{Event, EventBatch, EventSource};
 use sync_replica_sqlite::entropy::SystemEntropy;
 
+use crate::coach_turn::CoachTurn;
 use crate::device::Device;
 use crate::report::{CallName, Cause, Report};
 use crate::turn::Turn;
@@ -24,6 +25,16 @@ impl Device {
         turn
     }
 
+    // Keeps what a turn of a Coach told of itself since it was asked last.
+    pub fn record_turn(&self, turn: &CoachTurn, source: &EventSource) -> Turn {
+        let events = turn.take_events();
+
+        events
+            .iter()
+            .map(|event| self.record(event, source))
+            .fold(Turn::default(), Turn::followed_by)
+    }
+
     // The batch to send now, or none until more happens or time goes by.
     pub fn next_events(&self) -> (Option<EventBatch>, Turn) {
         let now = self.clock.now();
@@ -38,9 +49,11 @@ impl Device {
     // What the service answered to a batch, or none where no answer came.
     pub fn hear_events(&self, batch: &EventBatch, answer: Option<(u16, &[u8])>) -> Turn {
         let call = CallName::new("events.hear");
+        let now = self.clock.now();
         let mut post = self.events.lock().unwrap_or_else(PoisonError::into_inner);
-        let (fault, turn) =
-            self.phone.ask(call, |phone| post.heard(&phone.events(), batch, answer));
+        let (fault, turn) = self.phone.ask(call, |phone| {
+            post.heard(&phone.events(), batch, answer, &now)
+        });
 
         let word = match fault.flatten() {
             None => return turn,

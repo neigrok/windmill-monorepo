@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import works.windmill.design.R as Design
@@ -36,10 +39,12 @@ import works.windmill.design.state.LoadingPage
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
+import works.windmill.gym.coach.answer.words
 import works.windmill.gym.coach.field.Greeting
 import works.windmill.gym.coach.field.PhotoSources
 import works.windmill.gym.coach.notes.DeleteNoteQuestion
 import works.windmill.gym.coach.notes.told
+import works.windmill.gym.coach.proposal.CardsInSight
 import works.windmill.gym.coach.proposal.ProposalActs
 import works.windmill.gym.coach.proposal.ProposalPage
 import works.windmill.gym.coach.proposal.ProposalReader
@@ -72,6 +77,7 @@ internal class CoachPlace(
     val snacks: SnackbarHostState,
     val snackbar: @Composable () -> Unit,
     val reader: ProposalReader,
+    val cards: CardsInSight,
     val isWorkoutOpen: Boolean,
     val numbers: Numbers,
     val sources: PhotoSources,
@@ -127,11 +133,24 @@ private fun AlonePage(@DrawableRes symbol: Int, @StringRes title: Int, @StringRe
 @Composable
 internal fun openTalk(place: CoachPlace, isInSight: Boolean): Read<Conversation>? {
     val id = place.open.conversation ?: return null
-    val read = read(place.talks, id, isInSight) { conversation(id) }
+    // Where nobody knows which conversation grows it may be this one.
+    val growing = place.coach.calls.awaited?.takeIf { it.conversation == null || it.conversation == id }
+    val read = read(place.talks, id, isInSight, growing?.textWrites) { conversation(id) }
+    val isPaused = place.coach.calls.isPaused
+    val shown: Read<Conversation> = remember(read, isPaused) { if (read is Read.Told && isPaused) Read.Told(Unanswered(read.value)) else read }
     val isGone = read.told?.let { it.isWhole && it.title == null } == true
 
     LaunchedEffect(isGone) { if (isGone) place.pages.dropConversation() }
-    return read
+    return shown
+}
+
+// A conversation in which nothing goes on until its person has signed in again: what arrived of an answer is all there is.
+private class Unanswered(private val conversation: Conversation) : Conversation by conversation {
+    override fun window(first: Int, size: Int) = conversation.window(first, size)?.map { message ->
+        val isUnderWay = message is Message.Answer && message.standing is Standing.Working
+
+        if (isUnderWay) message.copy(standing = Standing.Interrupted) else message
+    }
 }
 
 @Composable
@@ -161,7 +180,6 @@ private fun Talk(conversation: Conversation, place: CoachPlace) {
             place.talks,
             place.dates,
             scroll,
-            // Whoever answers a report comes with the account.
             TranscriptActs(
                 onOlder = { if (open.messages < conversation.count) pages.showOlder() },
                 onLink = openLink,
@@ -180,15 +198,41 @@ private fun Talk(conversation: Conversation, place: CoachPlace) {
                 ),
                 onRoutine = place.onRoutine,
                 onNote = { pages.write(NoteDraft.over(it)) },
+                onReport = calls.onReport?.let { { answer -> pages.openReport(answer.id) } },
                 onSignIn = calls.onSignIn,
                 onKeep = calls.onKeepRoutines,
             ),
         )
     }
 
+    place.cards.Follow(items.orEmpty(), scroll)
+    remember(conversation) { conversation.newestAnswer }?.let { SaysItsEnd(it, items.orEmpty()) }
+
     val answer = whileOpen(open.steps) ?: return
     val steps = read(place.talks, answer, open.steps != null) { conversation.steps(answer) }
     WhatCoachRead(open.steps != null, steps, place.dates, place.coach.work::readAgain, pages::closeSteps)
+}
+
+// TalkBack reads an answer once it has ended, and whole, for its words come by pieces.
+@Composable
+@Suppress("DEPRECATION")
+private fun SaysItsEnd(answer: Message.Answer, items: List<TalkItem>) {
+    val view = LocalView.current
+    val awaited = remember { mutableStateOf<String?>(null) }
+    val isUnderWay = answer.standing.isUnderWay
+    val ending = answer.standing.ending()
+
+    LaunchedEffect(answer.id, isUnderWay) {
+        if (isUnderWay) {
+            awaited.value = answer.id
+            return@LaunchedEffect
+        }
+        if (awaited.value != answer.id) return@LaunchedEffect
+
+        awaited.value = null
+        val written = items.filterIsInstance<TalkItem.Written>().filter { it.answer.id == answer.id }.map { it.block.words }
+        view.announceForAccessibility((written + listOfNotNull(ending)).joinToString("\n"))
+    }
 }
 
 // Android says that something is copied by itself, from its version 13 on.
@@ -317,7 +361,9 @@ internal fun CoachReviewPage(place: CoachPlace) {
 
 // The question before a conversation is deleted, and what one must know of it afterwards.
 @Composable
+@Suppress("DEPRECATION")
 internal fun OverCoach(place: CoachPlace) {
+    val view = LocalView.current
     val pages = place.pages
     val work = place.coach.work
     val scope = rememberCoroutineScope()
@@ -337,14 +383,16 @@ internal fun OverCoach(place: CoachPlace) {
     }
 
     DeleteNoteQuestion(place)
+    ReportQuestion(place)
 
     val answer = work.answer
     val told = when (answer) {
         is CoachWork.Answer.Deleted -> notDeleted.takeIf { !answer.isGone }
-        is CoachWork.Answer.Decided -> answer.told(isReviewed = place.open.review == answer.act.proposal.id)
+        is CoachWork.Answer.Decided -> answer.told()
         is CoachWork.Answer.OfNote -> answer.told()
         CoachWork.Answer.NoNoteBegun -> stringResource(R.string.gym_not_saved)
-        null -> null
+        is CoachWork.Answer.Reported -> answer.told(isOpen = place.open.report?.answer == answer.report.answer)
+        is CoachWork.Answer.Begun, null -> null
     }
 
     LaunchedEffect(answer) {
@@ -355,23 +403,60 @@ internal fun OverCoach(place: CoachPlace) {
             is CoachWork.Answer.Decided ->
                 if (answer.outcome == Ended.Done && place.open.review == answer.act.proposal.id) pages.closeReview()
             is CoachWork.Answer.OfNote -> if (answer.outcome == Ended.Done && place.open.note?.id == answer.act.id) pages.closeNote()
+            is CoachWork.Answer.Begun -> pages.beginConversation(answer.conversation)
+            is CoachWork.Answer.Reported -> pages.endReport(answer.report.answer, answer.trouble)
             is CoachWork.Answer.Deleted, CoachWork.Answer.NoNoteBegun -> Unit
         }
 
         // What was said of an earlier try is no longer so, except of another conversation.
         val isSilent = answer is CoachWork.Answer.Deleted && answer.isGone
         if (!isSilent) place.snacks.currentSnackbarData?.dismiss()
-        told?.let { words -> scope.launch { place.snacks.showSnackbar(words, duration = SnackbarDuration.Long) } }
+
+        // What a card in sight says itself is told to TalkBack alone. A live region on the card would speak for every decided card in sight, as the conversation opens and as a page over it goes.
+        val isOnItsCard = answer is CoachWork.Answer.Decided && answer.outcome == Ended.Done && place.cards.has(answer.act.proposal.id)
+        when {
+            told == null -> Unit
+            isOnItsCard -> view.announceForAccessibility(told)
+            else -> scope.launch { place.snacks.showSnackbar(told, duration = SnackbarDuration.Long) }
+        }
         work.take(answer)
     }
 }
 
-// What a person must be told of a decision. In a conversation the card says itself that it is done.
+// What a person adds to a report stays with it for as long as it is open, through a turn of the phone too.
 @Composable
-private fun CoachWork.Answer.Decided.told(isReviewed: Boolean): String? = when (outcome) {
+private fun ReportQuestion(place: CoachPlace) {
+    val report = place.open.report ?: return
+    val conversation = place.open.conversation ?: return
+    val onReport = place.coach.calls.onReport ?: return
+
+    key(report.answer) {
+        val words = rememberTextFieldState()
+
+        ReportDialog(
+            words,
+            report.trouble,
+            place.coach.work.isReporting,
+            place.numbers,
+            onSend = { place.coach.work.report(AnswerReport(conversation, report.answer, words.text.toString()), onReport) },
+            onNo = place.pages::closeReport,
+        )
+    }
+}
+
+// Where its question still stands, that says itself what went wrong.
+@Composable
+private fun CoachWork.Answer.Reported.told(isOpen: Boolean): String? = when (trouble) {
+    null -> stringResource(R.string.report_taken)
+    ReportTrouble.NoConnection, ReportTrouble.NotTaken -> stringResource(trouble.words).takeIf { !isOpen }
+}
+
+// What a person must be told of a decision.
+@Composable
+private fun CoachWork.Answer.Decided.told(): String = when (outcome) {
     Ended.Done -> when (act.verdict) {
         Verdict.Apply -> act.proposal.applied()
-        Verdict.Dismiss -> act.proposal.rejected().takeIf { isReviewed }
+        Verdict.Dismiss -> act.proposal.rejected()
     }
     Ended.NotWritten -> stringResource(R.string.gym_not_saved)
     is Ended.Refused -> act.proposal.words(outcome.why)

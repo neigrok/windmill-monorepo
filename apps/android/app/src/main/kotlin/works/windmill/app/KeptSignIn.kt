@@ -144,7 +144,7 @@ private fun KeptAppleQuestion(signIn: SignInKeeper, pages: Pages) {
         said,
         isOpen,
         isCreating = signIn.apple?.isUnderWay == true,
-        signIn.appleRefusal,
+        signIn.doorRefusal,
         AppleAnswers(
             onOwnAccount = {
                 signIn.choose(screen, if (said == AppleQuestion.Whose) AccountAction.USE_ACCOUNT else AccountAction.CHANGE_EMAIL)
@@ -157,14 +157,14 @@ private fun KeptAppleQuestion(signIn: SignInKeeper, pages: Pages) {
             onApple = { signIn.continueWithApple(signIn.apple?.ended?.wish?.offer ?: signIn.offer) },
             onEmail = {
                 signIn.choose(screen, AccountAction.EMAIL)
-                signIn.leaveApple()
+                signIn.leaveDoors()
                 signIn.lowerOffer()
                 pages.open(Page.EmailAddress)
             },
         ),
         onClose = {
             signIn.choose(screen, AccountAction.CLOSE)
-            signIn.leaveApple()
+            signIn.leaveDoors()
         },
     )
 }
@@ -172,15 +172,16 @@ private fun KeptAppleQuestion(signIn: SignInKeeper, pages: Pages) {
 // The doors stand on You itself while nobody is signed in, and need no sheet there.
 private fun Pages.showsDoors(signIn: SignInKeeper): Boolean = all.last() == Page.You && signIn.account.whose !is Whose.Persons
 
-// Whoever goes by email is done with Apple's page.
+// Whoever goes by email is done with the other doors.
 private fun SignInKeeper.doors(offered: SignInOffer, onEmail: () -> Unit) = SignInDoors(
     onEmail = {
-        leaveApple()
+        leaveDoors()
         onEmail()
     },
     onApple = apple?.let { { continueWithApple(offered) } },
-    isFinishing = apple?.isUnderWay == true,
-    refusal = appleRefusal,
+    onGoogle = google?.let { ::continueWithGoogle },
+    isFinishing,
+    doorRefusal,
 )
 
 // Whether a question or a sheet of the way in waits for its person already.
@@ -196,6 +197,8 @@ val SignInKeeper.asks: Boolean
         is AccountProgress.Forgets,
         is AccountProgress.Sends,
         is AccountProgress.Clears,
+        is AccountProgress.Calls,
+        is AccountProgress.NotClosed,
         null,
         -> false
     }
@@ -352,8 +355,7 @@ fun KeptYou(
                 },
             )
         },
-        // Signed out nothing here works with an AI service yet.
-        aiServices = aiAnswers?.let { AiServicesDoor(it.answers) { pages.open(Page.AiServices) } }.takeIf { account.person != null },
+        aiServices = aiAnswers?.let { AiServicesDoor(it.answers) { pages.open(Page.AiServices) } },
     )
 }
 
@@ -483,6 +485,8 @@ private val AccountKeeper.standsBeforeItsEnd: SignInStand?
         is AccountProgress.Forgets,
         is AccountProgress.Sends,
         is AccountProgress.Clears,
+        is AccountProgress.Calls,
+        is AccountProgress.NotClosed,
         null,
         -> null
     }

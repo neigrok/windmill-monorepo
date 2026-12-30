@@ -6,7 +6,7 @@ use sync_core::json::{Json, ObjectBuilder};
 
 use crate::sign_in_methods::Provider;
 
-// What a phone holds for a person and tells nobody: the credential of a session, or what Google says of who somebody is.
+// What a phone holds for a person and prints nowhere: the credential of a session, what Google says of who somebody is, or what they wrote to us.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Secret(Box<str>);
 
@@ -56,6 +56,8 @@ impl OpenedSession {
 pub enum AccountCall {
     ReadMethods,
     RemoveMethod(Provider),
+    // The account is named, so no session closes another than its own.
+    CloseAccount(AccountId),
     MintGoogleNonce,
     SendGoogleStatement(Secret),
     // The code that Apple's walk brought back, with the verifier that never left the phone.
@@ -71,6 +73,8 @@ pub enum AccountCall {
         code: Secret,
         ticket: Secret,
     },
+    // What a person tells us of an answer of Coach's. They may be signed out.
+    ReportAnswer(Secret),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,18 +88,19 @@ impl AccountCall {
     pub fn method(&self) -> CallMethod {
         match self {
             AccountCall::ReadMethods => CallMethod::Get,
-            AccountCall::RemoveMethod(_) => CallMethod::Delete,
+            AccountCall::RemoveMethod(_) | AccountCall::CloseAccount(_) => CallMethod::Delete,
             AccountCall::MintGoogleNonce
             | AccountCall::SendGoogleStatement(_)
             | AccountCall::SendAppleReturn { .. }
             | AccountCall::CreateAppleAccount(_)
-            | AccountCall::ProveAppleAccount { .. } => CallMethod::Post,
+            | AccountCall::ProveAppleAccount { .. }
+            | AccountCall::ReportAnswer(_) => CallMethod::Post,
         }
     }
 
     pub fn path(&self) -> &'static str {
         match self {
-            AccountCall::ReadMethods => "/v1/me",
+            AccountCall::ReadMethods | AccountCall::CloseAccount(_) => "/v1/me",
             AccountCall::RemoveMethod(Provider::Google) => "/v1/me/sign-in-methods/google",
             AccountCall::RemoveMethod(Provider::Apple) => "/v1/me/sign-in-methods/apple",
             AccountCall::MintGoogleNonce => "/v1/auth/google/nonce",
@@ -103,6 +108,7 @@ impl AccountCall {
             AccountCall::SendAppleReturn { .. } => "/v1/auth/apple/browser",
             AccountCall::CreateAppleAccount(_) => "/v1/auth/apple/create",
             AccountCall::ProveAppleAccount { .. } => "/v1/auth/verify-code",
+            AccountCall::ReportAnswer(_) => "/v1/feedback",
         }
     }
 
@@ -110,6 +116,7 @@ impl AccountCall {
         let fields = ObjectBuilder::new();
         let sent = match self {
             AccountCall::ReadMethods | AccountCall::RemoveMethod(_) => return None,
+            AccountCall::CloseAccount(account) => fields.str("account", account.as_str()),
             AccountCall::MintGoogleNonce => return Some(String::new()),
             AccountCall::SendGoogleStatement(statement) => {
                 fields.str("identityToken", statement.as_str())
@@ -127,6 +134,10 @@ impl AccountCall {
                 .str("code", code.as_str())
                 .str("appleTicket", ticket.as_str())
                 .str("sessionTransport", "bearer"),
+            // What a report of an answer is called there, which lets it be long.
+            AccountCall::ReportAnswer(report) => {
+                fields.str("context", "coach-answer").str("message", report.as_str())
+            }
         };
 
         Some(Canonical::new(&sent.object()).into_string())
@@ -146,6 +157,8 @@ pub enum CallFault {
 pub enum ProviderRefusal {
     // The provider said nothing that the account could use.
     ProviderFailed,
+    // The phone has no way to the provider, as where no browser is on it, or nobody that Google knows. Nothing went wrong.
+    NotOnPhone,
     // What the provider knows a person by opens another account.
     OpensAnother,
     // The session has ended, so the account is asked for first.
@@ -184,7 +197,7 @@ impl<'a> AccountAnswer<'a> {
     }
 
     // Why it did not do what was asked, for an answer that did not.
-    pub(crate) fn fault(self) -> CallFault {
+    pub fn fault(self) -> CallFault {
         match self.status() {
             None => CallFault::NoAnswer,
             Some(200..=299) => CallFault::Unreadable,
@@ -200,5 +213,48 @@ impl<'a> AccountAnswer<'a> {
             Some(429 | 500..) => Some(ProviderRefusal::NotNow),
             Some(_) => None,
         }
+    }
+}
+
+// Whether a report of an answer was taken.
+pub fn hear_report(answer: AccountAnswer<'_>) -> Result<(), CallFault> {
+    match answer.status() {
+        Some(202) => Ok(()),
+        Some(_) | None => Err(answer.fault()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_report_of_an_answer_goes_as_one_and_counts_as_taken_only_where_our_service_says_so() {
+        let call = AccountCall::ReportAnswer(Secret::new("Question:\nBig question"));
+        let body = r#"{"context":"coach-answer","message":"Question:\nBig question"}"#;
+        assert_eq!(
+            (call.method(), call.path()),
+            (CallMethod::Post, "/v1/feedback")
+        );
+        assert_eq!(call.body().as_deref(), Some(body));
+        assert_eq!(format!("{call:?}"), "ReportAnswer(Secret)");
+
+        let heard =
+            [Some(202), Some(200), Some(400), Some(503), None].map(|status: Option<u16>| {
+                hear_report(AccountAnswer::new(
+                    status.map(|status| (status, b"{}".as_slice())),
+                ))
+            });
+        let refused = Err(CallFault::Refused);
+        assert_eq!(
+            heard,
+            [
+                Ok(()),
+                Err(CallFault::Unreadable),
+                refused,
+                refused,
+                Err(CallFault::NoAnswer)
+            ]
+        );
     }
 }

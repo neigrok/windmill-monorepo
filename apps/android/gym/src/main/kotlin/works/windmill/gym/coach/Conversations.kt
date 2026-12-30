@@ -53,6 +53,12 @@ sealed interface Message {
 
 // Where an answer stands with the person who waits for it.
 sealed interface Standing {
+    val isUnderWay: Boolean
+        get() = when (this) {
+            is Working, WorkingElsewhere -> true
+            Whole, CutShort, Declined, Failed, Stopped, Interrupted -> false
+        }
+
     // This phone's turn is not over. What it did last is none until it did something.
     data class Working(val latest: Ability?) : Standing
 

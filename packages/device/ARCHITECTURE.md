@@ -14,7 +14,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_ai` | one call to the AI service: what is asked, when again and when no more, and the wire: the request, and its answer read as it comes; and the passes it goes under |
 | `device_coach` | a Coach turn, for any product |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
-| `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
+| `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones and their echoes, the first open |
 | `device_gym` | the gym's routines, movements, the workout under way, the log and the weigh-ins as a phone keeps them, and what its Coach may read and write of them |
 | `device_roadmap` | the roadmaps as a phone draws them: the person's list, one roadmap's Board, and what is done to them there |
 | `device_testing` | for tests alone: the three services in memory, by their own rules, and a phone whose clock, network and death a test decides |
@@ -47,7 +47,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 - **CoachTurn** (`coach_turn.rs`): a turn of a Coach as a phone carries it, in the same way, over the same line. `device_coach`
   decides, and `step` makes one call of the product, on the lane of its store. The words an answer brings are shown as they are heard,
   so `hear_bytes` may write too. Stop closes no connection: what was sent may have been taken, and its answer is read to
-  its end. `CoachProduct` is what a room brings beside its records and abilities: its lane, its reports and its figures.
+  its end. `CoachProduct` is what a room brings beside its records and abilities: its lane, its reports, its figures, the conversation its question stands in, whether its store was written since it was last asked, and how often the words of its answer were. Words that grow are read again by their conversation alone: each act of Coach's says by `CHANGES` whether it changes them or the gym.
 - **CoachDesk** (`coach_turn.rs`): the one turn this phone runs. What an earlier process left is taken up once for each person, by
   whichever comes first, and before a new question; the pictures that nothing names are let go of right after. A turn whose end the store did not take is left in the same way. **A change of
   account ends the turn** inside its own step, before a store is asked anything (`AccountDesk::changes_hands`), so nobody
@@ -81,10 +81,12 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   deleted. It is made of what the picture already holds, so it stands on the same moment as the rack and asks the store
   nothing, and only when somebody opens the log. A set of a finished workout is fixed and deleted by the workout's own acts.
 - **Coach's calls in the gym** (`gym_coach.rs`): the readings of its room, what is typed there, a conversation deleted, its
-  first words answered and a proposal decided. None of them starts a turn. The first reading in a process that shows a
-  conversation, the list or a field also runs `RecoverTurn`, so no screen can forget it: it lets go of the round that an
-  earlier process left, tells only what went wrong, and is tried again by the next reading until it is done. What is typed is
-  kept over the `ChatField` it was typed in, so it goes to nobody but the person whose field that was.
+  first words answered and a proposal decided. What is typed is kept over the `ChatField` it was typed in, so it goes to
+  nobody but the person whose field that was.
+- **Coach's turns in the gym** (`gym_turn.rs`): `GymTurn` as a `CoachProduct`, and its two beginnings. `ask_gym_coach` sends
+  what stands in a field, for the person the field was opened as, and `take_up_gym_coach` ends what an earlier process left.
+  What a turn tells of itself becomes `coach_turn` and `coach_ability` here: a name or a code outside our own lists goes by
+  one word for all of them, so nothing a model wrote is in a figure. `CoachTurn` keeps the events until `record_turn`.
 - **The notes' calls** (`notes.rs`): the notes, and one saved, moved or deleted. A `TypedNote` is one text, which the
   products' `NoteText` takes apart, and says whether it is new, as a `TypedRoutine` does.
 - **The roadmaps' calls** (`roadmap.rs`): the list, one roadmap, what a delete takes with it, and the acts. The ids of a new
@@ -254,7 +256,8 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   `Device` holds it in a lock through each change, and seats it in the
   same turn as the events, where a change of account comes to rest: whose the answers are is written with the answers.
 - **AccountCall** (`account_call.rs`): one call to the account's own doors, and what any of their answers may refuse alike.
-  The phone adds the credential. What must reach no log is a `Secret`, whose text form is that word alone.
+  The phone adds the credential. What must reach no log is a `Secret`, whose text form is that word alone. The report of
+  an answer of Coach's goes through the same doors, with a session or without one.
 - **SignInMethods** (`sign_in_methods.rs`): how the account is opened, read from its own answer, and what came of taking a
   provider away. One that is not there is gone, as was asked.
 - **GoogleDoor** (`google_door.rs`): the way through Google's door, a step at a time: a nonce of the account service's,
@@ -288,6 +291,12 @@ turn of Coach's asks anew at each of its writes, and a test winds.
     decides before every step whether the services may be asked. Whoever stays has all three stores go on by themselves.
   - A store that was left owes a clean-up. The phone takes down what it shows of that product outside the app, says so, and
     only then is the store's log emptied and the debt struck off. So a process that dies between them does it again.
+  - A deletion goes before anything else likewise, and is told apart by what `phone.db` holds of it. *Asked*: its service may
+    have closed the account and may not, so nothing of it is touched, nothing is asked for it but this, and `Resume` looks
+    into it. *Closed*: the service said so, and the account leaves every store whole, whoever goes on with it and whatever
+    else is wished. The files that were set aside go once every store is done, then the logs, and the note last.
+- **Closing** (`closing.rs`): a deletion until its service answered, a call at a time, and what each answer proves. It
+  closes the account by a `200` alone, and says what the person can do where there is none (`NotClosed`).
 - **PhoneStores** (`phone_stores.rs`): the three stores by the names of their products, the seat first, and what the desk
   asks of one. All three open before anything is changed; the app names the one that does not.
 - **SigningOut** (`signing_out.rs`): a sign-out until its answer is kept: what was counted in each store, and whether that
@@ -342,6 +351,8 @@ The Coach engine of [coach-engine.md](../../docs/foundation/coach-engine.md) §5
   gate's rules that only a product can, and runs a call: at once, or `Elsewhere`, with the result heard later.
 - **ChatDraft and SentPicture** (`asked.rs`): what a person typed and has not sent, as a phone's row keeps it, and a picture as
   a message names it. Both rooms keep them.
+- **AnswerReport** (`answer_report.rs`): what a person tells us of an answer that they report. It holds as much as our
+  service takes, and of a longer one only the answer is cut, which it says.
 - **AbilityRefusal** (`call.rs`): why a call has no result: a code of the profile's, and where the product's rule names them
   the id it is about and the place of the change at fault. The model reads all three, beside the profile's sentence.
 - **InputSchema** (`schema.rs`): what an ability takes, read from its schema in a catalog. The engine never asks it: a room
@@ -380,6 +391,14 @@ of those it is given.
   the placeholder and the first open's note belong beside it. `Reach` says whether all that the account has is on this
   phone: until it is, nothing is said of a first time.
 - **EarlierPages** (`earlier.rs`): the written pages before that day, oldest first, frozen and read in windows (D-8).
+- **Echoes** (`echoes.rs`): what the journal service found in one account's journal, in memory alone: which passage of which
+  earlier page each page echoes. They are made for the account of the room they are asked of, so signed out there are none
+  and no call is made, and no room of another account shows them. `shown` answers those of one page. An echo is among them
+  only while the room's own copy of the earlier page says its words, so one whose page is still on its way waits for it,
+  and one whose words are gone goes with them. `after` makes the echoes anew from the service's answer to a call. An answer
+  that did not do what was asked makes none, and what was known stands.
+- **EchoCall** (`echo_call.rs`): the calls to that service: every page read or one, an echo followed or found useful, a page's
+  echoes dismissed.
 
 ## `device_gym`
 
@@ -520,7 +539,11 @@ What Coach or a connected agent asked to change, and what a person said to it. A
   date is refused with its reason, and nothing is written.
 - **Decision** (`decision.rs`): the server's command with the settled proposal; an Apply predicts the routine or the plan too.
 - **ProposedLines** (`lines.rs`): the lines of a change, the loads they may ask for, and the blocks a card lists, as typed
-  values that the app words. **ProposalBoard** (`board.rs`): the cards, the newest first. One that removes a routine
+  values that the app words.
+- **SentDecisions** (`sent.rs`): with an account, what became of each decision this phone sent. It waits for its answer
+  (`Unanswered`), or came back `NotApplied` with why: out of the commands that wait and the refusals nobody has let go of.
+- **ProposalBoard** (`board.rs`): the cards, the newest first, each with its standing, which is the records' own, and beside
+  that what became of the decision that was sent. One that removes a routine
   says when that was last done, only where the whole log is here.
 
 ### `coach/`
@@ -555,13 +578,13 @@ What the model may read and write of the gym, and the turn that keeps it.
 - **The room's reads** (`room/`): each is one reading of the store, a pure function over plain values, and answers codes that
   a screen words. `RoomRecords` is the gym beside a conversation, in which what a call read or made is looked up as it stands
   now. `RoomConversation` is one conversation in windows: an `AnswerStanding` for each answer, what it made that is still
-  there, and by `AnswerReading` its line and its steps. `ConversationList` is all of them, the last one spoken in first, each
+  there, by `AnswerReading` its line and its steps, and `report` for whoever reports it. `ConversationList` is all of them, the last one spoken in first, each
   with what it `ComesTo`. `ChatField` is a chat's field and the `TypedQuestion` in it, with its picture. A `ChatRow`
   (`device_coach`) holds what stands in the field and, behind it, what was typed on the phone's other seat. That comes into
   the field as it is opened free (`BringForward`), and never into an open one, where the next letter would take its place.
   `SetupPicture` tells a gym nobody has
   used; that the person answered Coach's first words there is a row of `PhoneFile`. A turn that an earlier process left still
-  bears the phone's mark: the readings pass over what it left, and `device_app` runs `RecoverTurn` with the first of them.
+  bears the phone's mark: the readings show its answer as one that is worked on, until `take_up_gym_coach` ends it.
   A conversation, the list of them, the proposals and the notes each say whether all is here (`is_whole`); until it is, no
   screen may say that there is none or that one is gone. The setup waits for more, that no later write is known to be missing.
 

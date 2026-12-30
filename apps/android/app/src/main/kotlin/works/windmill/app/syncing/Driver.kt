@@ -58,6 +58,11 @@ class Driver(
         changes.forEach { (lane, changes) -> scope.launch { readAgain(lane, changes) } }
     }
 
+    // Whoever wrote a store beside this driver, and does not read it again, says so.
+    fun showAgain(lane: LaneName) {
+        changes.getValue(lane).trySend(Unit)
+    }
+
     // What concerns every store is said to each.
     override fun hear(heard: Heard) = LaneName.entries.forEach { lane -> scope.launch { say(lane, heard) } }
 
@@ -83,7 +88,7 @@ class Driver(
     private suspend fun tell(lane: LaneName, call: (Device) -> Turn) {
         val turn = phone.lane(lane).ask { device -> call(device).also(phone::tell) }
 
-        if (lane in turn.changed) changes.getValue(lane).trySend(Unit)
+        if (lane in turn.changed) showAgain(lane)
     }
 
     private suspend fun say(lane: LaneName, heard: Heard) = tell(lane) { it.hear(lane, heard) }

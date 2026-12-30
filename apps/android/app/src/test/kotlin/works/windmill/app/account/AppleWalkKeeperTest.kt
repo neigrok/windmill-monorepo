@@ -1,6 +1,7 @@
 package works.windmill.app.account
 
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -12,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -109,6 +111,9 @@ class AppleWalkKeeperTest {
         var askedForNewerApp = 0
         var stopsInBrowser = false
         var stopsInSignIn = false
+        var isWriting = false
+        var isWrittenAt: Job? = null
+        var keepsSessions = true
         var isFull = false
         val faults = mutableListOf<String>()
         val settles = Job()
@@ -127,7 +132,9 @@ class AppleWalkKeeperTest {
             seat = this,
             signIn = {
                 if (stopsInSignIn) awaitCancellation()
-                vault.keep(it)
+                isWriting = true
+                isWrittenAt?.join()
+                if (keepsSessions) vault.keep(it)
                 signedIn += "${it.account} ${it.name} ${it.email}"
             },
             onNewerAppAlone = { askedForNewerApp += 1 },
@@ -306,6 +313,34 @@ class AppleWalkKeeperTest {
     }
 
     @Test
+    fun `where the session cannot be written down, the attempt that is spent goes all the same`() = played {
+        val phone = app()
+        phone.keepsSessions = false
+        phone.keeper.press(AppleWish.PICK_UP)
+        phone.stands(AppleStand.Away(null))
+        phone.keeper.hear(link(server.code))
+        phone.stands(AppleStand.AsksWhose(null))
+        assertTrue("verifier" in onDisk().orEmpty())
+
+        phone.keeper.createAccount()
+        phone.until { phone.signedIn.isNotEmpty() && !phone.keeper.isUnderWay }
+        assertFalse("verifier" in onDisk().orEmpty())
+    }
+
+    @Test
+    fun `two presses in one moment are one walk, whose attempt is the one on the disk`() = played {
+        val phone = app()
+        phone.keeper.press(AppleWish.PICK_UP)
+        phone.keeper.press(AppleWish.PICK_UP)
+        phone.stands(AppleStand.Away(null))
+
+        val verifier = JSONObject(checkNotNull(phone.vault.attempt()).text).getString("verifier")
+        val challenge = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()).joinToString("") { "%02x".format(it) }
+        assertEquals(listOf("/v1/auth/apple/browser/start?challenge=$challenge"), phone.opened)
+        assertEquals(listOf<AppEvent>(AppEvent.AuthSignInStarted(SignInDoor.APPLE)), phone.signIns())
+    }
+
+    @Test
     fun `no browser opens where the attempt cannot be written down`() = played {
         File(folder.root, "sessions.next").mkdirs()
         val phone = app()
@@ -385,6 +420,30 @@ class AppleWalkKeeperTest {
     }
 
     @Test
+    fun `whoever wants something else goes to Apple's page anew, and not on with the walk that rests`() = played {
+        val phone = app()
+        server.isThere = false
+        phone.keeper.press(AppleWish.PICK_UP)
+        phone.stands(AppleStand.Away(null))
+        phone.keeper.hear(link(server.code))
+        phone.stands(AppleStand.Rests(ProviderRefusal.NO_ANSWER))
+
+        // Signed in by email meanwhile.
+        server.isThere = true
+        phone.vault.keep(Session("John Doe", Credential("johns-token"), "John", "john@example.com"))
+        phone.account = "John Doe"
+        phone.keeper.press(AppleWish.ADD)
+        phone.stands(AppleStand.Away(null))
+        assertEquals(AppleWish.ADD, phone.keeper.wish)
+        assertEquals(2, phone.opened.distinct().size)
+
+        phone.keeper.hear(link(server.code))
+        phone.until { phone.keeper.ended == AppleWalkEnd(AppleWish.ADD, AppleEnd.Added) }
+        assertEquals(listOf("/v1/auth/apple/browser by null", "/v1/auth/apple/browser by johns-token"), server.asked)
+        assertEquals(emptyList<String>(), phone.signedIn)
+    }
+
+    @Test
     fun `whoever leaves while an account is made is not signed in by it, and its session is ended`() = played {
         val phone = app()
         phone.keeper.press(AppleWish.PICK_UP)
@@ -404,5 +463,27 @@ class AppleWalkKeeperTest {
         assertNull(phone.vault.attempt())
         assertNull(phone.keeper.stand)
         assertEquals(AppEvent.AuthSignedIn(SignInDoor.APPLE, SignInOutcome.CANCELLED), phone.signIns().last())
+    }
+
+    @Test
+    fun `whoever leaves while the session is written down is signed in by it, and is not counted as one who left`() = played {
+        val phone = app()
+        phone.keeper.press(AppleWish.PICK_UP)
+        phone.stands(AppleStand.Away(null))
+        phone.keeper.hear(link(server.code))
+        phone.stands(AppleStand.AsksWhose(null))
+
+        val written = Job()
+        phone.isWrittenAt = written
+        phone.keeper.createAccount()
+        phone.until { phone.isWriting }
+        phone.keeper.leave()
+        assertTrue(phone.keeper.isUnderWay)
+        written.complete()
+        phone.until { !phone.keeper.isUnderWay }
+
+        assertEquals(listOf("Jane Doe Jane jane@example.com"), phone.signedIn)
+        assertNull(phone.vault.attempt())
+        assertEquals(listOf<AppEvent>(AppEvent.AuthSignInStarted(SignInDoor.APPLE)), phone.signIns())
     }
 }

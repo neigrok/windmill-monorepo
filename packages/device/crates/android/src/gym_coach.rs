@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use device_account::account_call::{AccountCall, Secret};
 use device_app::gym_coach::TypedPicture;
 use device_app::turn::Turn;
 use device_gym::coach::ability::GymAbility;
@@ -17,6 +18,8 @@ use device_kit::picture_row::PictureBytes;
 use product_gym::coach::Message;
 use product_gym::ids::{MessageId, ThreadId};
 
+use crate::account_doors::AccountDoorCall;
+use crate::coach_turn::BegunCoachOut;
 use crate::device::Device;
 use crate::gym::{GymAnswerOut, MovementOut, RoutineOut};
 use crate::gym_proposals::ProposalOut;
@@ -30,7 +33,7 @@ pub fn max_question_bytes() -> u32 {
     Message::MAX_QUESTION_BYTES as u32
 }
 
-// Coach's room in the gym, but for a turn: nothing here sends a question. The first reading of a process also lets go of what an earlier one left of a turn, so no screen has to ask for it.
+// Coach's room in the gym.
 #[uniffi::export]
 impl Device {
     // None for what is no conversation's id.
@@ -101,6 +104,20 @@ impl Device {
 
             Some(self.0.keep_gym_question(&question.0, text, picture))
         })
+    }
+
+    // Sends what stands in a field, for an account or for whoever uses the phone without one. Nothing is begun while another turn runs, or before what an earlier process left was taken up.
+    pub fn ask_gym_coach(
+        &self,
+        question: Arc<HeldGymQuestion>,
+        account: Option<String>,
+    ) -> BegunCoachOut {
+        BegunCoachOut::seated(account, |seat| self.0.ask_gym_coach(&question.0, seat))
+    }
+
+    // Goes on with what an earlier process left running, and asks for it once for each person.
+    pub fn take_up_gym_coach(&self, account: Option<String>) -> BegunCoachOut {
+        BegunCoachOut::seated(account, |seat| self.0.take_up_gym_coach(seat))
     }
 
     pub fn gym_sent_picture(&self, picture: String) -> SentPictureReadOut {
@@ -189,6 +206,21 @@ impl HeldGymConversation {
             let steps = self.0.shown().steps(&answer).ok()??;
 
             Some(steps.iter().map(GymReadStepOut::from).collect())
+        })
+    }
+
+    // The call that reports an answer, with its question and what the person adds. None where there is no such answer.
+    pub fn report(
+        &self,
+        answer: String,
+        words: String,
+    ) -> Result<Option<Arc<AccountDoorCall>>, FailureOut> {
+        FailureOut::or_read("gym.report_answer", || {
+            let answer = MessageId::new(&answer).ok()?;
+            let report = self.0.shown().report(&answer, &words)?;
+            let call = AccountCall::ReportAnswer(Secret::new(&report.text()));
+
+            Some(Arc::new(AccountDoorCall::new(call)))
         })
     }
 }

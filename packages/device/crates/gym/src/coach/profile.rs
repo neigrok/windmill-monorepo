@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
+use device_coach::gate::Gate;
 use device_coach::profile::{Profile, ProfileFault};
 use device_coach::schema::InputSchema;
 use device_coach::told::SeatKind;
@@ -228,6 +229,21 @@ impl GymCoach {
     // What the model would not know to look for: that a workout is open, and which.
     pub fn setting(&self, open: &WorkoutId) -> Result<String, CoachWordsFault> {
         Ok(self.said("openWorkout")?.replace("{sessionId}", open.as_str()))
+    }
+
+    // The word of ours that a refused call, or a refused question, goes by in our figures.
+    pub fn refusal_label(code: &str) -> &'static str {
+        let outcomes = CallOutcome::all().into_iter().map(CallOutcome::name);
+        let spent = GymCoach::ONCE_A_TURN.iter().map(|once| once.code);
+        let of_a_turn = [
+            Gate::STOPPED,
+            Gate::TOO_MANY,
+            Gate::NOT_OFFERED,
+            RecordRefusal::LogArriving.name(),
+        ];
+        let mut labels = outcomes.chain(spent).chain(of_a_turn);
+
+        labels.find(|label| *label == code).unwrap_or(Profile::PRODUCT_REFUSED)
     }
 
     // The sentence beside each code the model may read. A code without one is read alone.

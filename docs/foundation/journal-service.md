@@ -111,7 +111,7 @@ packages/products/crates/journal/   what a page is, whoever keeps it: its day, i
 
 | Crate | May depend on |
 |---|---|
-| `product_journal` | nothing |
+| `product_journal` | `unicode-normalization` |
 | `echoes` | `product_journal` |
 | `binding` | `product_journal`, `echoes`, `sync_core`, `sync_server` |
 | `storage` | `product_journal`, `echoes`, `binding`, `sync_server`, `sync_postgres` |

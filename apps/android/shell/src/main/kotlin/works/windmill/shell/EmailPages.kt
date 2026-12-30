@@ -59,7 +59,7 @@ import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 
 // Why the last try did not sign anybody in, as its person is told.
-enum class SignInRefusal(@StringRes internal val words: Int) {
+enum class SignInRefusal(@StringRes internal val words: Int, internal val isFailure: Boolean = true) {
     UnfinishedAddress(R.string.address_unfinished),
     WrongCode(R.string.code_refused),
     TooManyCodes(R.string.codes_in_a_row),
@@ -71,6 +71,9 @@ enum class SignInRefusal(@StringRes internal val words: Int) {
     // The phone could not write down who signed in.
     NotKept(R.string.account_unread),
     AppleFailed(R.string.apple_not_finished),
+    AppleNeedsBrowser(R.string.apple_needs_browser, isFailure = false),
+    GoogleFailed(R.string.google_not_finished),
+    GoogleNeedsAccount(R.string.google_needs_account, isFailure = false),
 }
 
 const val CODE_DIGITS = 6

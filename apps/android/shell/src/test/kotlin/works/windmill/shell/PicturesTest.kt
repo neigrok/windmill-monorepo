@@ -108,9 +108,9 @@ class PicturesTest {
             appleQuestions("day", Phone(412, 839)) +
             appleQuestions("night", Phone(412, 839, night = true)) +
             appleQuestions("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
-            appleDoor("day", Phone(412, 839), isWhole = true) +
-            appleDoor("night", Phone(412, 839, night = true)) +
-            appleDoor("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
+            allDoors("day", Phone(412, 839), isWhole = true) +
+            allDoors("night", Phone(412, 839, night = true)) +
+            allDoors("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
             aiServices("day", Phone(412, 839), isWhole = true) +
             aiServices("night", Phone(412, 839, night = true)) +
             aiServices("bn", Phone(360, 724, language = "bn")) +
@@ -269,20 +269,22 @@ class PicturesTest {
         )
     }
 
-    // The offer and the pages with Apple's door on them, as they stand before the walk to its page, while it is brought to its end, and after it came to nothing.
-    private fun appleDoor(folder: String, phone: Phone, isWhole: Boolean = false): List<Picture> {
+    // The offer and the pages with every door on them, as they stand before one is pressed, while something is done there, and after it came to nothing.
+    private fun allDoors(folder: String, phone: Phone, isWhole: Boolean = false): List<Picture> {
         fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
             Picture("apple-$folder", name, phone, sameEverywhere = sameEverywhere) { Shell(content) }
+        fun doors(isFinishing: Boolean = false, refusal: SignInRefusal? = null) = SignInDoors({}, onApple = {}, onGoogle = {}, isFinishing, refusal)
         fun offer(name: String, doors: SignInDoors) = shown(name, sameEverywhere = false) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) { Offer(SignInOffer.PickUp, isOffline = false, doors) }
         }
 
-        val everywhere = listOf(offer("not-finished", SignInDoors({}, onApple = {}, refusal = SignInRefusal.AppleFailed)))
+        val everywhere = listOf(offer("not-finished", doors(refusal = SignInRefusal.AppleFailed)))
         if (!isWhole) return everywhere
 
         return everywhere + listOf(
-            offer("finishing", SignInDoors({}, onApple = {}, isFinishing = true)),
-            shown("you") { YouPage(Appearance.System, {}, {}, {}, Owner.Phone(doors = SignInDoors({}, onApple = {}))) },
+            offer("finishing", doors(isFinishing = true)),
+            offer("needs-account", doors(refusal = SignInRefusal.GoogleNeedsAccount)),
+            shown("you") { YouPage(Appearance.System, {}, {}, {}, Owner.Phone(doors = doors())) },
             shown("account") { AccountPage(SignInWays("john@example.com", onAddApple = {}), Leaving.Not, {}, {}) },
         )
     }
