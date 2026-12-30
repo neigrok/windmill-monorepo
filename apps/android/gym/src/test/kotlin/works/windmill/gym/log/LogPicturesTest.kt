@@ -58,13 +58,13 @@ class LogPicturesTest {
         log("wide", wide, unsent("upper")),
         log("empty", day, LogFake(ProgramFake(emptyList()), isEmpty = true)),
         log("unread", night, before = LogFake::lose),
-        log("workout-menu", night, sameEverywhere = false) { act(hasText("Lower B"), SemanticsActions.OnLongClick) },
-        log("weigh-in-menu", day, sameEverywhere = false) { act(hasText("82.4\u00A0kg"), SemanticsActions.OnLongClick) },
-        log("discard", night, sameEverywhere = false) {
+        log("workout-menu", night, layers = 1) { act(hasText("Lower B"), SemanticsActions.OnLongClick) },
+        log("weigh-in-menu", day, layers = 1) { act(hasText("82.4\u00A0kg"), SemanticsActions.OnLongClick) },
+        log("discard", night, layers = 1) {
             act(hasText("Lower B"), SemanticsActions.OnLongClick)
             act(hasText("Discard workout"))
         },
-        log("delete-weigh-in", day, sameEverywhere = false) {
+        log("delete-weigh-in", day, layers = 1) {
             act(hasText("82.4\u00A0kg"), SemanticsActions.OnLongClick)
             act(hasText("Delete weigh-in"))
         },
@@ -75,10 +75,10 @@ class LogPicturesTest {
         workout("text-200", largeText, unsent("legs")),
         workout("small", small),
         workout("on-its-side", onItsSide),
-        workout("menu", day, sameEverywhere = false) { act(says("More")) },
+        workout("menu", day, layers = 1) { act(says("More")) },
         workout("closed-itself", day, of = "Free workout"),
-        workout("fix-set", night, sameEverywhere = false) { act(says("Set 2, logged, 105 kilograms, 5 reps, +5 over plan")) },
-        workout("delete-set", night, sameEverywhere = false) {
+        workout("fix-set", night, layers = 1) { act(says("Set 2, logged, 105 kilograms, 5 reps, +5 over plan")) },
+        workout("delete-set", night, layers = 1) {
             act(says("Set 2, logged, 105 kilograms, 5 reps, +5 over plan"), SemanticsActions.OnLongClick)
             act(hasText("Delete set"))
         },
@@ -90,7 +90,7 @@ class LogPicturesTest {
         record("small", small),
         record("on-its-side", onItsSide),
         record("read", night) { chart("Earlier workout") },
-        record("window", day, sameEverywhere = false) { act(says("Window")) },
+        record("window", day, layers = 1) { act(says("Window")) },
         record("all", day) {
             act(says("Window"))
             act(hasText("All"))
@@ -105,23 +105,23 @@ class LogPicturesTest {
         bodyweight("text-200", largeText),
         bodyweight("on-its-side", onItsSide),
 
-        log("weigh-in-night", night, folder = "weigh-in", sameEverywhere = false) { weigh() },
-        log("weigh-in-day", day, folder = "weigh-in", sameEverywhere = false) { weigh("82.4") },
-        log("weigh-in-german", german, folder = "weigh-in", sameEverywhere = false) { weigh("82,4", "Wiegen") },
-        log("weigh-in-text-200", largeText, folder = "weigh-in", sameEverywhere = false) { weigh("82.4") },
-        log("weigh-in-small", small, folder = "weigh-in", sameEverywhere = false) { weigh("82.4") },
-        log("weigh-in-on-its-side", onItsSide, folder = "weigh-in", sameEverywhere = false) { weigh("82.4") },
-        log("fault", night, folder = "weigh-in", sameEverywhere = false) {
+        log("weigh-in-night", night, folder = "weigh-in", layers = 1) { weigh() },
+        log("weigh-in-day", day, folder = "weigh-in", layers = 1) { weigh("82.4") },
+        log("weigh-in-german", german, folder = "weigh-in", layers = 1) { weigh("82,4", "Wiegen") },
+        log("weigh-in-text-200", largeText, folder = "weigh-in", layers = 1) { weigh("82.4") },
+        log("weigh-in-small", small, folder = "weigh-in", layers = 1) { weigh("82.4") },
+        log("weigh-in-on-its-side", onItsSide, folder = "weigh-in", layers = 1) { weigh("82.4") },
+        log("fault", night, folder = "weigh-in", layers = 1) {
             weigh("8")
             onNode(hasSetTextAction()).performImeAction()
         },
-        log("correction", day, folder = "weigh-in", sameEverywhere = false) { act(hasText("82.4\u00A0kg")) },
-        log("day-night", night, folder = "weigh-in", sameEverywhere = false) { pickDay() },
-        log("day-german", german, folder = "weigh-in", sameEverywhere = false) { pickDay("Wiegen", "Datum") },
+        log("correction", day, folder = "weigh-in", layers = 1) { act(hasText("82.4\u00A0kg")) },
+        log("day-night", night, folder = "weigh-in", layers = 2) { pickDay() },
+        log("day-german", german, folder = "weigh-in", layers = 2) { pickDay("Wiegen", "Datum") },
         // Two shades lie over one another, and by day another processor may round both.
-        log("day-text-200", Phone(412, 915, night = true, textScale = 2f), folder = "weigh-in", sameEverywhere = false) { pickDay() },
-        log("day-small", small, folder = "weigh-in", sameEverywhere = false) { pickDay() },
-        log("day-on-its-side", onItsSide, folder = "weigh-in", sameEverywhere = false) { pickDay() },
+        log("day-text-200", Phone(412, 915, night = true, textScale = 2f), folder = "weigh-in", layers = 2) { pickDay() },
+        log("day-small", small, folder = "weigh-in", layers = 2) { pickDay() },
+        log("day-on-its-side", onItsSide, folder = "weigh-in", layers = 2) { pickDay() },
     )
     private val pictures = Pictures(all)
 
@@ -132,7 +132,7 @@ class LogPicturesTest {
         phone: Phone,
         store: LogFake = LogFake(ProgramFake(emptyList())),
         folder: String = "log",
-        sameEverywhere: Boolean = true,
+        layers: Int = 0,
         before: (LogFake) -> Unit = {},
         lead: ComposeUiTest.() -> Unit = {},
     ): Picture {
@@ -143,7 +143,7 @@ class LogPicturesTest {
             folder,
             name,
             phone,
-            sameEverywhere = sameEverywhere,
+            layers = layers,
             lead = {
                 act(hasText("The log") or hasText("Protokoll") or hasText("লগ"))
                 lead()
@@ -166,9 +166,9 @@ class LogPicturesTest {
         phone: Phone,
         store: LogFake = LogFake(ProgramFake(emptyList())),
         of: String = "Lower B",
-        sameEverywhere: Boolean = true,
+        layers: Int = 0,
         lead: ComposeUiTest.() -> Unit = {},
-    ) = log(name, phone, store, folder = "workout", sameEverywhere = sameEverywhere) {
+    ) = log(name, phone, store, folder = "workout", layers = layers) {
         act(hasText(of))
         lead()
     }
@@ -178,9 +178,9 @@ class LogPicturesTest {
         phone: Phone,
         movement: String = "Back Squat",
         of: String = "Lower B",
-        sameEverywhere: Boolean = true,
+        layers: Int = 0,
         lead: ComposeUiTest.() -> Unit = {},
-    ) = log(name, phone, folder = "record", sameEverywhere = sameEverywhere) {
+    ) = log(name, phone, folder = "record", layers = layers) {
         act(hasText(of))
         act(hasText(movement))
         lead()

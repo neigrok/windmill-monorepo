@@ -260,7 +260,7 @@ class CoachPicturesTest {
         shown: List<FakeChat> = chats,
         proposals: List<FakeProposal> = emptyList(),
         lead: ComposeUiTest.() -> Unit,
-    ) = Picture(folder, name, phone, sameEverywhere = false, lead = lead) {
+    ) = Picture(folder, name, phone, layers = 1, lead = lead) {
         val scope = rememberCoroutineScope()
         val store = remember { RoadmapFake(listOf(sail, bread)) }
         val work = remember { RoadmapWork(store, scope) }

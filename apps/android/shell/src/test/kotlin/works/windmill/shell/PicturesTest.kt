@@ -179,7 +179,7 @@ class PicturesTest {
     }
 
     private fun update(name: String, phone: Phone, isSignedIn: Boolean) =
-        Picture("update", name, phone, sameEverywhere = false) { Shell { UpdateQuestion(isSignedIn, onUpdate = {}, onKeep = {}) } }
+        Picture("update", name, phone, layers = 1) { Shell { UpdateQuestion(isSignedIn, onUpdate = {}, onKeep = {}) } }
 
     private fun bringingBack(name: String, phone: Phone) = Picture("bringing-back", name, phone) {
         val rooms = listOf(RoomBack(Room.Journal, landed = 142, total = 142, isWhole = true), RoomBack(Room.Gym, landed = 31, total = 38, isWhole = false))
@@ -188,8 +188,8 @@ class PicturesTest {
 
     // The account's page as it rests, counts and was refused, and both halves of its question.
     private fun signingOut(folder: String, phone: Phone): List<Picture> {
-        fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
-            Picture("sign-out-$folder", name, phone, sameEverywhere = sameEverywhere) { Shell(content) }
+        fun shown(name: String, layers: Int = 0, content: @Composable () -> Unit) =
+            Picture("sign-out-$folder", name, phone, layers = layers) { Shell(content) }
         fun account(name: String, ways: SignInWays?, leaving: Leaving = Leaving.Not) =
             shown(name) { AccountPage(ways, leaving, {}, onDelete = if (ways == null) null else ({}), onBack = {}) }
         val john = SignInWays("john@example.com")
@@ -203,10 +203,10 @@ class PicturesTest {
             account("account-every-way", everyWay),
             account("account-without-google", SignInWays("john@example.com", onAddGoogle = {})),
             account("account-google-failed", withoutGoogle),
-            shown("remove-google", sameEverywhere = false) { RemoveQuestion(Provider.GOOGLE, "john@example.com", {}, {}) },
-            shown("google-in-use", sameEverywhere = false) { ProviderInUse(Provider.GOOGLE) {} },
-            shown("question", sameEverywhere = false) { SignOutQuestion(unsent = 0, {}, {}, {}) },
-            shown("question-unsent", sameEverywhere = false) { SignOutQuestion(unsent = 3, {}, {}, {}) },
+            shown("remove-google", layers = 1) { RemoveQuestion(Provider.GOOGLE, "john@example.com", {}, {}) },
+            shown("google-in-use", layers = 1) { ProviderInUse(Provider.GOOGLE) {} },
+            shown("question", layers = 1) { SignOutQuestion(unsent = 0, {}, {}, {}) },
+            shown("question-unsent", layers = 1) { SignOutQuestion(unsent = 3, {}, {}, {}) },
         )
     }
 
@@ -214,14 +214,14 @@ class PicturesTest {
     private fun deleting(folder: String, phone: Phone, isWhole: Boolean = false): List<Picture> {
         fun page(name: String, goes: GoesToo?, refusal: DeletionRefusal? = null, isUnderWay: Boolean = false) =
             deletion("delete-account-$folder", name, phone, goes, refusal, isUnderWay)
-        fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
-            Picture("delete-account-$folder", name, phone, sameEverywhere = sameEverywhere) { Shell(content) }
+        fun shown(name: String, layers: Int = 0, content: @Composable () -> Unit) =
+            Picture("delete-account-$folder", name, phone, layers = layers) { Shell(content) }
         val nothing = GoesToo(unsent = 0, hasSetAside = false)
 
         val everywhere = listOf(
             page("unsent", GoesToo(unsent = 3, hasSetAside = false)),
             page("unconfirmed", nothing, DeletionRefusal.Unconfirmed),
-            shown("question", sameEverywhere = false) { DeletionQuestion({}, {}) },
+            shown("question", layers = 1) { DeletionQuestion({}, {}) },
             shown("deleted") { Deleted(isStillHere = false) },
             shown("deleted-still-here") { Deleted(isStillHere = true) },
         )
@@ -278,14 +278,14 @@ class PicturesTest {
     // The row in You, the switches, and the questions. By day also what stands there after an answer that could not be kept.
     // Coach's question is the longest, so it stands for the others where the words are long.
     private fun aiServices(folder: String, phone: Phone, isWhole: Boolean = false): List<Picture> {
-        fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
-            Picture("ai-services-$folder", name, phone, sameEverywhere = sameEverywhere) { Shell(content) }
+        fun shown(name: String, layers: Int = 0, content: @Composable () -> Unit) =
+            Picture("ai-services-$folder", name, phone, layers = layers) { Shell(content) }
         val some = AiAnswers(isCoachOn = true, isTalkOn = true, isEchoesOn = false)
         val none = AiAnswers(isCoachOn = false, isTalkOn = false, isEchoesOn = false)
         val john = Owner.Person("John", "john@example.com", isBackedUp = true, onAccount = {})
 
         // Its text fades out over the answers, and a letter that is half there is a step of colour off on another machine.
-        fun question(name: String, feature: AiFeature, isUnkept: Boolean = false) = shown(name, sameEverywhere = false) {
+        fun question(name: String, feature: AiFeature, isUnkept: Boolean = false) = shown(name, layers = 1) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) { AiQuestion(feature, isUnkept) {} }
         }
 
@@ -319,14 +319,14 @@ class PicturesTest {
         val address = "john@example.com"
         val asked = listOf(CountedWork(LaneName.GYM, mapOf("session" to 2uL, "routine" to 1uL), drafts = 0uL))
         val joining = listOf(CountedWork(LaneName.JOURNAL, mapOf("page" to 3uL), drafts = 0uL))
-        fun shown(name: String, sameEverywhere: Boolean = true, lead: ComposeUiTest.() -> Unit = {}, content: @Composable () -> Unit) =
-            Picture("sign-in-$folder", name, phone, sameEverywhere = sameEverywhere, lead = lead) { Shell(content) }
+        fun shown(name: String, layers: Int = 0, lead: ComposeUiTest.() -> Unit = {}, content: @Composable () -> Unit) =
+            Picture("sign-in-$folder", name, phone, layers = layers, lead = lead) { Shell(content) }
         fun code(name: String, resendsIn: Int, isChecking: Boolean, refusal: SignInRefusal?) =
             shown(name, lead = { onNode(hasSetTextAction()).performTextReplacement("123456") }) {
                 CodePage(address, resendsIn, isChecking, refusal, {}, {}, {}, {}, {})
             }
         // The corners of a dialog lie over a scrim.
-        fun question(name: String, isDiscarding: Boolean) = shown(name, sameEverywhere = false) {
+        fun question(name: String, isDiscarding: Boolean) = shown(name, layers = 1) {
             JoinQuestion(asked, joining, isDiscarding, {}, {}, {}, {})
         }
 
@@ -348,10 +348,10 @@ class PicturesTest {
 
     // The offer and the pages with every door on them, as they stand before one is pressed, while something is done there, and after it came to nothing.
     private fun allDoors(folder: String, phone: Phone, isWhole: Boolean = false): List<Picture> {
-        fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
-            Picture("apple-$folder", name, phone, sameEverywhere = sameEverywhere) { Shell(content) }
+        fun shown(name: String, layers: Int = 0, content: @Composable () -> Unit) =
+            Picture("apple-$folder", name, phone, layers = layers) { Shell(content) }
         fun doors(isFinishing: Boolean = false, refusal: SignInRefusal? = null) = SignInDoors({}, onApple = {}, onGoogle = {}, isFinishing, refusal)
-        fun offer(name: String, doors: SignInDoors) = shown(name, sameEverywhere = false) {
+        fun offer(name: String, doors: SignInDoors) = shown(name, layers = 1) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) { Offer(SignInOffer.PickUp, isOffline = false, doors) }
         }
 
@@ -368,9 +368,9 @@ class PicturesTest {
 
     private fun appleQuestions(folder: String, phone: Phone): List<Picture> {
         val address = "john@example.com"
-        fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
-            Picture("apple-$folder", name, phone, sameEverywhere = sameEverywhere) { Shell(content) }
-        fun asked(name: String, question: AppleQuestion, isCreating: Boolean = false, refusal: SignInRefusal? = null) = shown(name, sameEverywhere = false) {
+        fun shown(name: String, layers: Int = 0, content: @Composable () -> Unit) =
+            Picture("apple-$folder", name, phone, layers = layers) { Shell(content) }
+        fun asked(name: String, question: AppleQuestion, isCreating: Boolean = false, refusal: SignInRefusal? = null) = shown(name, layers = 1) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Asked(question, isCreating, refusal, AppleAnswers({}, {}, {}, {}))
             }
@@ -390,7 +390,7 @@ class PicturesTest {
         Picture("store-shut", name, phone) { Shell { StoreShut(onTryAgain = {}, menu) } }
 
     private fun broken(name: String, phone: Phone, store: StoreOnPhone) =
-        Picture("store-shut", name, phone, sameEverywhere = false) { Shell { BrokenStoreQuestion(store, onSetAside = {}, onLeave = {}) } }
+        Picture("store-shut", name, phone, layers = 1) { Shell { BrokenStoreQuestion(store, onSetAside = {}, onLeave = {}) } }
 
     @Composable
     private fun Menu() = IconButton(works.windmill.design.R.drawable.book_2, "Journal", {})
@@ -402,7 +402,7 @@ class PicturesTest {
         phone: Phone,
         lead: ComposeUiTest.() -> Unit = {},
         content: @Composable () -> Unit,
-    ) = Picture(folder, name, phone, sameEverywhere = false, lead = lead, content = content)
+    ) = Picture(folder, name, phone, layers = 1, lead = lead, content = content)
 
     @Composable
     private fun Shell(content: @Composable () -> Unit) = WindmillTheme(Palette.Shell, content = content)
