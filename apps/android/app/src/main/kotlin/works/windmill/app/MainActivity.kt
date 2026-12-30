@@ -26,6 +26,7 @@ class MainActivity : ComponentActivity() {
         // An activity made anew is given its old intent, which was followed before.
         way = if (savedInstanceState == null) Way.asked(intent) else Way.kept(savedInstanceState)
 
+        app.tab?.standOver(this) { link -> app.signIn.apple?.hear(link) }
         if (savedInstanceState == null) hearLink(intent)
 
         // The activity's own call of this name would lay a veil under the phone's three buttons, and set the clock anew

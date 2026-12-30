@@ -1,14 +1,23 @@
 package works.windmill.shell
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -76,6 +85,21 @@ class AppleQuestionsTest {
         onNodeWithText("Continue with Apple").performClick()
         onNodeWithText("Continue with email").performClick()
         assertEquals(listOf("Apple", "email"), gone)
+    }
+
+    @Test
+    fun `at the largest text on a small phone the offer scrolls to what went wrong`() = runComposeUiTest {
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(density = 1f, fontScale = 2f)) {
+                Box(Modifier.size(width = 360.dp, height = 480.dp)) {
+                    WindmillTheme(Palette.Shell) { Offer(SignInOffer.PickUp, isOffline = false, SignInDoors({}, onApple = {}, refusal = SignInRefusal.AppleFailed)) }
+                }
+            }
+        }
+        val failure = onNodeWithText("Couldn’t continue with Apple. Try again, or use email instead.")
+
+        failure.assertIsNotDisplayed()
+        failure.performScrollTo().assertIsDisplayed()
     }
 
     @Test

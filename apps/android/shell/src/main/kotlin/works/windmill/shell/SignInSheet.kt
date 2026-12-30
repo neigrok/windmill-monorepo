@@ -114,13 +114,14 @@ internal fun Doors(doors: SignInDoors, size: ButtonSize, isOffline: Boolean) = C
 // Why the doors rest, or why the last one that was tried has not opened.
 @Composable
 internal fun UnderDoors(doors: SignInDoors, isOffline: Boolean, modifier: Modifier) {
-    val refusal = doors.refusal?.words
-    val words = if (isOffline) R.string.sign_in_needs_connection else refusal ?: return
+    val refusal = doors.refusal
+    val words = if (isOffline) R.string.sign_in_needs_connection else refusal?.words ?: return
+    val isFailure = !isOffline && refusal?.isFailure == true
 
     Text(
         stringResource(words),
         modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        color = if (isOffline) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+        color = if (isFailure) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodyMedium,
     )
 }

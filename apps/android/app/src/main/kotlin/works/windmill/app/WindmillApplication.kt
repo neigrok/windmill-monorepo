@@ -31,7 +31,7 @@ import works.windmill.core.Report
 import works.windmill.core.maxPageBytes
 import works.windmill.gym.coach.field.TakenPhotos
 import works.windmill.shell.SignInOffer
-import works.windmill.system.BrowserWalk
+import works.windmill.system.BrowserTab
 import works.windmill.system.KeystoreSeal
 import works.windmill.system.Network
 import works.windmill.system.NetworkWatch
@@ -39,6 +39,7 @@ import works.windmill.system.OkHttpNetwork
 import works.windmill.system.Seal
 import works.windmill.system.SessionVault
 import works.windmill.system.StreamingNetwork
+import works.windmill.system.TabFault
 import works.windmill.system.VaultFault
 
 // Android makes it without a word. A test gives it a network and a seal of its own, and the zone tables of its machine.
@@ -79,7 +80,10 @@ open class WindmillApplication(
     val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
     private val doors = AccountDoors(network, events::tell)
     private val update = UpdateKeeper(phone, gym, events::tell, scope)
-    private val apple: AppleWalkKeeper? = browser()?.let {
+
+    // Apple's page opens in it.
+    val tab: BrowserTab? = if (offersApple()) BrowserTab(BuildConfig.SERVICES) { fault -> failures.send(told(fault)) } else null
+    private val apple: AppleWalkKeeper? = tab?.let {
         AppleWalkKeeper(phone, doors, vault, it, account, { session -> signIn.signInByApple(session) }, update::refuseSignIn, events::tell, scope)
     }
     val signIn: SignInKeeper =
@@ -113,8 +117,8 @@ open class WindmillApplication(
         )
     }
 
-    // What opens Apple's page. It comes with the library that does, and is asked for while the app is still being made.
-    protected open fun browser(): BrowserWalk? = null
+    // Asked while the app is still being made.
+    protected open fun offersApple(): Boolean = BuildConfig.OFFERS_APPLE
 
     // The products whose Coach this phone runs.
     protected open fun coaches(): List<ProductCoach> = emptyList()
@@ -164,6 +168,8 @@ open class WindmillApplication(
     }
 
     private fun told(fault: VaultFault) = Report(call = "sessions", cause = Cause.Failure(fault.word, code = null))
+
+    private fun told(fault: TabFault) = Report(call = "auth.apple", cause = Cause.Failure(fault.word, code = null))
 
     // A turn keeps the process at work, and needs to know of the network, whether or not the app is in front.
     private inner class StaysWithTurn : Staying {

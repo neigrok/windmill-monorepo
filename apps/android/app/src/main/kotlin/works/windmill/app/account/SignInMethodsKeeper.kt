@@ -183,6 +183,10 @@ class SignInMethodsKeeper(
             Provider.GOOGLE -> MethodRefusal.GoogleFailed
             Provider.APPLE -> MethodRefusal.AppleFailed
         }
+        ProviderRefusal.NOT_ON_PHONE -> when (provider) {
+            Provider.GOOGLE -> MethodRefusal.GoogleFailed
+            Provider.APPLE -> MethodRefusal.AppleNeedsBrowser
+        }
         ProviderRefusal.SIGNED_OUT -> whenSignedOut
         ProviderRefusal.NEWER_APP_ALONE -> MethodRefusal.NewerAppAlone.also { onNewerAppAlone() }
         ProviderRefusal.NOT_NOW -> MethodRefusal.NotNow

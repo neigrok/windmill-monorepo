@@ -19,6 +19,7 @@ itself; the manifest forbids it.
 | A call into the Rust library that failed | at once, from the call's answer | a word of ours, as `store.damaged`, with SQLite's code where it gave one |
 | A torn body in a store, which the service gives again | with the store's next step, once for each table; nobody lost anything | `sync.undecodable.` and the table: `confirmed_row`, `staging`, `spent_id`, `cursor_rec` or `known_scope` |
 | The file with the credentials of this phone | at once | `sessions`, and `vault.lost` where its key is gone and everybody signs in again, `vault.shut` where it cannot be opened now, `vault.not_written` |
+| The way back from Apple's page | at once, and the sheet says that Apple could not finish | `auth.apple`, and `tab.app_not_named` where the site's file does not name this app, `tab.not_checked` where the browser could not read that file in time |
 | A message of the live connection that nobody can read | once for a store and a process, however often it comes again; its socket is closed and the store pulls. A socket that breaks is no failure and is not told | `sync.live_unreadable` |
 | A panic outside those calls, as in a constructor | as any exception of Kotlin | `InternalException`, UniFFI's, without the panic's words |
 | The library, by a signal | at the next start | the signal's, as `SIGABRT` |

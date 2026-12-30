@@ -282,6 +282,7 @@ class PicturesTest {
 
         return everywhere + listOf(
             offer("finishing", SignInDoors({}, onApple = {}, isFinishing = true)),
+            offer("needs-browser", SignInDoors({}, onApple = {}, refusal = SignInRefusal.AppleNeedsBrowser)),
             shown("you") { YouPage(Appearance.System, {}, {}, {}, Owner.Phone(doors = SignInDoors({}, onApple = {}))) },
             shown("account") { AccountPage(SignInWays("john@example.com", onAddApple = {}), Leaving.Not, {}, {}) },
         )
