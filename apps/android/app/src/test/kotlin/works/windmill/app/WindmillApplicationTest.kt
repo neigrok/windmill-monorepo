@@ -429,6 +429,14 @@ class WindmillApplicationTest {
         waitUntilSo { shows("Sent to john@example.com") }
     }
 
+    // What they leave stays with the account.
+    private fun ComposeUiTest.leave() {
+        val leaving = app.scope.async { app.account.askToLeave("John Doe") }
+        waitUntilSo { leaving.isCompleted || app.account.progress is AccountProgress.AsksToLeave }
+        if (!leaving.isCompleted) app.account.answer(LeaveAnswer.KEEP)
+        waitUntilSo { leaving.isCompleted && shows("Where to start?") }
+    }
+
     @Test
     fun `whoever gives up a sign-in that sharing led to finds the sheet as it was, and who comes out elsewhere finds none`() =
         withStores {
@@ -441,6 +449,14 @@ class WindmillApplicationTest {
             waitUntilSo { !shows("Public link") }
             runOnIdle { ShadowDialog.getLatestDialog().onBackPressed() }
             waitUntilSo { shows("Public link") }
+
+            // An account that holds no roadmap takes this one without a question. The next one is asked about.
+            signInByEmail()
+            type("123456")
+            waitUntilSo { shows("Only you can view this roadmap.") }
+            leave()
+            tap("Roadmap")
+            shareFirstRoadmap()
 
             signInByEmail()
             type("123456")
@@ -460,19 +476,21 @@ class WindmillApplicationTest {
     fun `whoever signs in again to share a roadmap goes on with it where they were`() = withStores { stores ->
         val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
         goToRoadmaps()
-        signIn()
+        shareFirstRoadmap()
+        signInByEmail()
+        type("123456")
+        waitUntilSo { shows("Only you can view this roadmap.") }
 
         app.services.ofStores = 401
         app.services.stores = null
-        shareFirstRoadmap()
+        tap("Public link")
+        waitUntilSo { shows("Sign in to share a roadmap.") }
         assertEquals(true, app.account.person?.isPaused)
 
         app.services.stores = stores
         signInByEmail()
         type("123456")
-        waitUntilSo { shows("Only you can view this roadmap.") }
-        tap("Public link")
-        waitUntilSo { shows("Share link") }
+        waitUntilSo { shows("Anyone with this link can view and fork this roadmap, and it can appear in the public gallery.") }
         phone.close()
     }
 
