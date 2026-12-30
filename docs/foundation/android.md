@@ -904,7 +904,8 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
   declaration, which every app must file and in which Gym is *Activity and Fitness* [S26]; a plain word of what the
   microphone and the camera are for, before the system asks, since a health app owes it [S37], which *Turn on Talk?*
   (SH-54) and the privacy policy give; the web address for deleting an account; pictures and texts for the listing in
-  eight languages.
+  eight languages. The answers are drafted, form by form and each with the file it rests on, in
+  [declarations.md](../marketing/play-store/declarations.md), which also says what is missing before they can be filed.
 - **Thresholds that cost visibility:** 1.09 % of people meeting a crash in a day, 0.47 % meeting a freeze [S11]. Both
   are read with every upload.
 
@@ -1570,8 +1571,10 @@ them. By `SentReport` a report holds:
 - **no id of the installation.** The page says that Sentry makes one and that a report carries it;
 - **no language, no start time and no memory.** The page names all three for Android and iOS together.
 
-**Open: the connection's address.** The page says that an iPhone's report asks Sentry not to take one from the
-connection. Android's asks nothing of the kind, and what Sentry then keeps is to be looked up in its documentation.
+**The connection's address.** The page says that an iPhone's report asks Sentry not to take one from the connection.
+Android's asks nothing of the kind, and need not by Sentry's documentation (read on 2026-12-30): the address is read off
+the connection only where the library is told to send what it knows of the user, and ours is not. The switch *Prevent
+Storing of IP Addresses* in Sentry's project makes it certain, and whether it is on is the owner's to look up.
 
 **A reported answer (D-21)** is to be named by the privacy page and by Google Play's form. By `AnswerReport` it holds the
 person's question right before the answer, the answer and the words they add; the account's id where they are signed in;

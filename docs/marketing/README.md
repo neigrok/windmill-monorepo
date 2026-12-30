@@ -24,6 +24,7 @@ The positioning, the voice, the scale and spending rule, and the stance on maste
 | Admit native testers | [01 · Check beta access](reports/01-store-readiness.md) | Verify the TestFlight route before inviting lifters |
 | Launch on the App Store | [01 · Release checks](reports/01-store-readiness.md), [05 · Listing and launch assets](reports/05-aso-and-featuring.md) | Prepare against launch readiness. Switch to the store link after a verified public install. |
 | Prepare Windmill One and test paid demand | [03 · Fund demonstrations](reports/03-free-pool.md), [04 · Coach and the App Store offer](reports/04-gym-demo-and-checkout.md), [the subscription's review screenshot and promotional image](app-store/windmill-one/) | Prepare the App Store offer against the launch contract now. Record sales once a purchase in the iOS app works. Recruit the paid pilot separately. |
+| Publish on Google Play | [The declarations, drafted](play-store/declarations.md) | The owner settles what is not known; the closed test opens only with them |
 | Expand a working channel | [07 · Sharing](reports/07-sharing-surfaces.md), [09 · Masters](reports/09-creator-campaign.md), [14 · Apple Ads](reports/14-apple-ads-test.md) | A working destination; paid expansion also needs cohort evidence and owner approval |
 | Test another reason to return | [10 · Recap](reports/10-weekly-recap.md), [13 · Journal](reports/13-journal-voice-cohort.md), [16 · Cross-product invitation](reports/16-cross-product-invitation.md) | A free experiment slot and enough eligible users |
 
