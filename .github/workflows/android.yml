@@ -89,12 +89,12 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install
 
-      # A pull request reads the caches of the branch it goes into and keeps none: all of them share 10 GB, and each copy
-      # of a pull request's pushes another branch's out.
+      # Every other branch reads the caches of these two and keeps none: all of them share 10 GB, and each copy pushes
+      # another branch's out.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: packages/device
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android-app' }}
 
       # Reads cargo metadata only, so a broken rule fails here before anything compiles.
       - name: The dependency rule
@@ -114,7 +114,8 @@ jobs:
   app:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # It takes 15 to 25 minutes, by the runner, and one may be slower still.
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: apps/android
@@ -193,11 +194,6 @@ jobs:
         timeout-minutes: 10
         run: node drive/app.mjs --built --abi x86_64
 
-      - name: Write on the journal's page
-        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
-        timeout-minutes: 10
-        run: node drive/journal.mjs --built --abi x86_64
-
       - name: Grow a roadmap
         if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         timeout-minutes: 10
@@ -242,6 +238,12 @@ jobs:
         if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         timeout-minutes: 10
         run: node drive/probe.mjs --built --abi x86_64 --starts 5
+
+      # The last walk: whatever copies after its long text hangs Android 11 on an emulator.
+      - name: Write on the journal's page
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node drive/journal.mjs --built --abi x86_64
 
       - name: Keep what it saw
         if: always()

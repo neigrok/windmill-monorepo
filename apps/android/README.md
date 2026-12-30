@@ -73,6 +73,13 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 half of the sheet. No build that goes to anybody shows either door before the accounts service knows it
 ([android.md](../../docs/foundation/android.md), §7.1).
 
+## The oldest Android
+
+The app serves Android 11 and is built against the newest, so the compiler takes a call that an older phone does not
+have, and the tests here run on a Java that has it: `list.removeLast()` is Java's own since Android 15, and ends the app
+on any before it. Lint knows since when each call is there (`NewApi`), and no release is built with one that Android 11
+lacks. The probe is, and lint looks at our own code alone.
+
 ## Every file by its sum
 
 `gradle/verification-metadata.xml` holds the SHA-256 of every library, plugin and tool that Gradle fetches, and of the

@@ -205,8 +205,9 @@ async function meetAnotherPhone() {
   await keepPicture('joined');
 }
 
-// The long one last, for Android 11 on an emulator takes nothing onto the clipboard after it, and on a page begun anew,
-// for one of 20,000 letters takes longer to read out than the sentence stays.
+// The long one last: Android 11 on an emulator hands each copied text on to its host, that one breaks the way there, and the
+// next to copy hangs for good. So no walk follows this one on the same emulator. It comes on a page begun anew, for one of
+// 20,000 letters takes longer to read out than the sentence stays.
 async function pasteLongTexts() {
   console.log('\nPastes');
   if (!keyboardIsUp()) await write();

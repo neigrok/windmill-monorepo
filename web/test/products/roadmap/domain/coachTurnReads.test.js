@@ -26,7 +26,7 @@ const phone = () => Harness.open({ registry: roadmapRegistry, product: new Roadm
 /** @param {{ thread: string, person: string, coach: string }} opened */
 const turnOf = (opened) => ({ thread: new Id(opened.thread, CoachThread), person: new Id(opened.person, CoachMessage), coach: new Id(opened.coach, CoachMessage) });
 
-test('the earlier conversation is what was said before the turn\'s own two messages, its last 24 turns, oldest first, whatever each turn came to', async () => {
+test('the earlier conversation is the last 24 turns before the turn\'s own, oldest first', async () => {
   const a = await phone();
   try {
     /** @type {Id<any> | null} */
@@ -45,6 +45,28 @@ test('the earlier conversation is what was said before the turn\'s own two messa
     const earlier = a.runner.read(RoadmapScopes.account, (read) => Conversation.read(read, asking.thread)?.earlier(asking).map((message) => message.text));
     assert.deepEqual(earlier, said.slice(-CoachTurnBounds.historyTurns * 2));
     assert.deepEqual({ turns: CoachTurnBounds.historyTurns, bytes: CoachTurnBounds.historyBytes }, { turns: 24, bytes: 24_000 });
+  } finally {
+    a.close();
+  }
+});
+
+test('the earlier conversation holds every turn that ended, but one the provider declined', async () => {
+  const a = await phone();
+  try {
+    const first = turnOf(committed(await a.runner.runAct(new OpenTurn({ about: { treeId: null }, question: 'Big task?' }))));
+    const { thread } = first;
+    committed(await a.runner.runAct(new EndTurn(first.coach, { state: 'completed', text: 'Do it.' })));
+    for (const [question, state, text] of /** @type {const} */ ([['Failed task?', 'failed', 'Half'], ['Stopped task?', 'stopped', ''], ['Declined task?', 'declined', 'No.']])) {
+      await a.advance(1);
+      const turn = turnOf(committed(await a.runner.runAct(new OpenTurn({ thread, question }))));
+      committed(await a.runner.runAct(new EndTurn(turn.coach, { state, text })));
+    }
+    await a.advance(1);
+    const asking = turnOf(committed(await a.runner.runAct(new OpenTurn({ thread, question: 'Next task?' }))));
+
+    const earlier = a.runner.read(RoadmapScopes.account, (read) => Conversation.read(read, thread)?.earlier(asking).map((message) => [message.text, message.isUnfinished]));
+
+    assert.deepEqual(earlier, [['Big task?', false], ['Do it.', false], ['Failed task?', false], ['Half', true], ['Stopped task?', false], ['', true]]);
   } finally {
     a.close();
   }
