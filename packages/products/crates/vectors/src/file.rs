@@ -1,6 +1,6 @@
 use crate::errors::CaseError;
 use crate::gym::{note_text, training_reads, units};
-use crate::journal::values;
+use crate::journal::{quotes, values};
 use crate::roadmap::{addresses, link_urls, reads, slugs};
 use crate::verdict::Verdict;
 
@@ -11,6 +11,7 @@ pub enum VectorFile {
     GymUnits,
     GymNoteText,
     JournalValues,
+    JournalEchoQuotes,
     RoadmapAccount,
     RoadmapDiagnostics,
     RoadmapFolders,
@@ -26,12 +27,13 @@ pub enum VectorFile {
 }
 
 impl VectorFile {
-    pub fn all() -> [VectorFile; 16] {
+    pub fn all() -> [VectorFile; 17] {
         [
             VectorFile::GymTrainingReads,
             VectorFile::GymUnits,
             VectorFile::GymNoteText,
             VectorFile::JournalValues,
+            VectorFile::JournalEchoQuotes,
             VectorFile::RoadmapAccount,
             VectorFile::RoadmapDiagnostics,
             VectorFile::RoadmapFolders,
@@ -54,6 +56,7 @@ impl VectorFile {
             VectorFile::GymUnits => "gym/domain/units.json",
             VectorFile::GymNoteText => "gym-note-text.json",
             VectorFile::JournalValues => "journal/domain/values.json",
+            VectorFile::JournalEchoQuotes => "journal/domain/echo-quotes.json",
             VectorFile::RoadmapAccount => "roadmap/domain/account.json",
             VectorFile::RoadmapDiagnostics => "roadmap/domain/diagnostics.json",
             VectorFile::RoadmapFolders => "roadmap/domain/folders.json",
@@ -78,6 +81,9 @@ impl VectorFile {
             VectorFile::GymNoteText => include_str!("../../../../api-contract/gym-note-text.json"),
             VectorFile::JournalValues => {
                 include_str!("../../../../api-contract/journal/domain/values.json")
+            }
+            VectorFile::JournalEchoQuotes => {
+                include_str!("../../../../api-contract/journal/domain/echo-quotes.json")
             }
             VectorFile::RoadmapAccount => {
                 include_str!("../../../../api-contract/roadmap/domain/account.json")
@@ -125,6 +131,7 @@ impl VectorFile {
             VectorFile::GymUnits => units::answer_cases(self.text()),
             VectorFile::GymNoteText => note_text::answer_cases(self.text()),
             VectorFile::JournalValues => values::answer_cases(self.text()),
+            VectorFile::JournalEchoQuotes => quotes::answer_cases(self.text()),
             VectorFile::RoadmapAccount
             | VectorFile::RoadmapDiagnostics
             | VectorFile::RoadmapFolders

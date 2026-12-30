@@ -716,6 +716,9 @@ dependencies = [
 [[package]]
 name = "product_journal"
 version = "0.0.0"
+dependencies = [
+ "unicode-normalization",
+]
 
 [[package]]
 name = "product_roadmap"
