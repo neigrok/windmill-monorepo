@@ -223,35 +223,26 @@ fn what_a_person_writes_is_held_back_only_while_something_keeps_it_from_the_serv
     phone.hear(Heard::NetworkBack);
     phone.run(1_000);
 
-    let fates = [
-        Fate::Late(5_000),
-        Fate::Lost,
-        Fate::Refused(ErrorCode::Unavailable),
-        Fate::Answered,
-    ];
-    phone.line().lay_down(&fates);
+    phone.line().lay_down(&[Fate::Late(5_000)]);
     phone.writes_page("2026-01-02");
     phone.run(4_999);
     assert!(!is_held_back(&phone));
     phone.run(1_000);
 
+    // However often it is tried, it is told once.
+    phone.line().lay_down(&[Fate::Lost]);
     phone.writes_page("2026-01-03");
     let before = phone.changes();
-    while phone.is_asking() {
-        phone.run(1);
-    }
+    phone.run(60_000);
     assert!(is_held_back(&phone));
     assert_eq!(phone.changes() - before, 1);
 
-    // The next is answered that the service serves nobody now, and the one after it is taken.
-    while !phone.is_asking() {
-        phone.run(1);
-    }
-    while phone.is_asking() {
-        phone.run(1);
-    }
+    phone.line().lay_down(&[Fate::Refused(ErrorCode::Unavailable)]);
+    phone.run(60_000);
     assert!(is_held_back(&phone));
-    phone.run(60 * 1_000);
+
+    phone.line().lay_down(&[Fate::Answered]);
+    phone.run(60_000);
     assert!(!is_held_back(&phone));
 }
 
