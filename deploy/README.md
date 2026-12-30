@@ -770,6 +770,7 @@ either would log the bound values too.
 `.github/workflows/postgres-release.yml` fails once a week while production pins an older 16.x than the newest, and
 prints the digest to pin. It passes while the same 16.x is only rebuilt, as a Debian update does, so a pin moved for
 those fixes is moved by hand. Another major version does not read this volume.
+The services' own checks run on the pinned image too: `.github/actions/postgres` reads the digest here.
 
 ## Restore a database backup
 
