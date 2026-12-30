@@ -32,6 +32,7 @@ import works.windmill.core.NewLink
 import works.windmill.core.NewStep as StoredNewStep
 import works.windmill.core.OpenedRoadmap as StoredOpening
 import works.windmill.core.OpenedRoadmapState
+import works.windmill.core.OutdatedRead
 import works.windmill.core.PlanCounts
 import works.windmill.core.RoadmapAnswer
 import works.windmill.core.RoadmapCounts
@@ -162,6 +163,13 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
     override suspend fun address(typed: String): TypedAddress? =
         lane.ask { readAddress(wellFormed(typed))?.let { TypedAddress(it.address, it.isWhole) } }
 
+    private suspend fun isOutdated(ask: (Device) -> OutdatedRead): Boolean {
+        val read = lane.ask(ask)
+        phone.tell(read.turn)
+
+        return read.isOutdated
+    }
+
     private inner class ReadList(
         private val held: HeldRoadmaps,
         override val listed: List<Listing>,
@@ -171,6 +179,8 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         override val awaits = held.awaits()?.let(::shownAwaits)
 
         override fun find(words: String) = held.listed(wellFormed(words)).map(::shownListing)
+
+        override suspend fun isOutdated() = isOutdated { it.areRoadmapsOutdated(held) }
 
         override suspend fun newRoadmapId() = minted { it.mintRoadmapId(held) }
 
@@ -196,6 +206,8 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
 
     private inner class ReadRoadmap(val held: HeldRoadmap) : RoadmapMoment {
         override val roadmap = Opened(held)
+
+        override suspend fun isOutdated() = isOutdated { it.isRoadmapOutdated(held) }
 
         override suspend fun newStepId() = minted { it.mintStepId(held) }
 

@@ -804,7 +804,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     `basis` holds `Basis`, what an answer was made from, in the parts a `StoreChange` names (`BasisPart`): a scope, a
     type or records there, a product's rows, the queue, the notices, whose the active replica is (`Binding`), whether all
     of a scope is here (`Arrival`), or the whole store with what the instance holds.
-    Every query answers its own, and `Basis::is_touched_by` says of a `Decided` whether the answer may differ after it.
+    Every query answers its own, and `Basis::is_touched_by` says whether the answer may differ after what a decision
+    `Moved`: that is a `Decided` by its names alone, which a host may keep for longer than the turn.
     `kept_view` holds `KeptView`, what is drawn of a scope's part, kept by a host between the turns of its store. `after`
     takes in the records a decision's change names, `unread` is the question of those alone, and `with_read` puts
     their answer in place (`View::with_read`). It ends with the replica it was read of, and where so much has moved
@@ -1118,7 +1119,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   - `keyed_table`: `KeyedTable`, the entries of a phone that belong to no product, through a lane of their own. An
     `Entry` is a value under a key, both bytes. An `EntryWrite` puts one, adds one whose key must be free, or deletes.
   - `watch`: `Observed`, an answer with the `Watch` over it, a `Basis` and the `Revision` of the last turn it surely
-    saw; and `Settled`, what a turn decided with the turn's own `Revision`, which says whether it outdates a `Watch`.
+    saw; and `Settled`, what a turn decided with the turn's own `Revision`. A host that keeps what each turn `Moved` tells
+    from the two whether an answer is old, and `Engine::revision` how many turns there were.
   - `asked`: `AskedRequest` and `AskedQuery`, the requests and the queries a product makes, and `SaidWord`, what
     the host of the network says to `Engine::hear`, all without the instance, which is the engine's to give. `hear`
     reads no store and takes its turn in the lane like any other, since it changes the instance.

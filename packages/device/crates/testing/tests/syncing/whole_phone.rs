@@ -38,6 +38,7 @@ use sync_replica::instance::presence::Presence;
 use sync_replica::sender::server_answer::ServerAnswer;
 use sync_replica_sqlite::asked::AskedRequest;
 
+use crate::kept_readings::KeptReadings;
 use crate::pages::Folder;
 
 // The three services one account's phones speak with.
@@ -107,6 +108,8 @@ pub struct WholePhone<'s> {
     pub seen: Vec<String>,
     // A look may write, and its turn is followed like any other: only a test about what is seen asks for it.
     is_watched: bool,
+    // What it goes on showing of the roadmaps, to be compared after every turn with what stands.
+    pub kept: Option<KeptReadings>,
     reports: Vec<Report>,
 }
 
@@ -150,6 +153,7 @@ impl<'s> WholePhone<'s> {
             outgrown_by: None,
             seen: vec![],
             is_watched: false,
+            kept: None,
             reports: vec![],
         }
     }
@@ -295,6 +299,12 @@ impl<'s> WholePhone<'s> {
                 "it never comes to rest"
             );
             self.reports.extend_from_slice(turn.reports());
+            if let Some(kept) = &mut self.kept {
+                let read = kept.compare(&self.device);
+                if read != Turn::default() {
+                    turns.push_back(read);
+                }
+            }
             for ordered in turn.orders() {
                 let lane = ordered.lane();
                 self.waiting.retain(|waiting| *waiting != lane);
@@ -349,7 +359,7 @@ impl<'s> WholePhone<'s> {
 
     fn look(&mut self) -> Turn {
         let (roadmaps, turn) = self.device.roadmaps();
-        let roadmaps = roadmaps.unwrap();
+        let roadmaps = roadmaps.unwrap().into_parts().0;
         let listings = roadmaps.shown().listings().iter();
         let listed: Vec<String> = listings
             .map(|listed| match listed.counts() {
@@ -371,7 +381,7 @@ impl<'s> WholePhone<'s> {
 
     // What the rest of the list of roadmaps waits for, and whether the gym and its log are all here.
     pub fn still_missing(&self) -> (Option<Awaits>, bool, bool) {
-        let roadmaps = self.device.roadmaps().0.unwrap();
+        let roadmaps = self.device.roadmaps().0.unwrap().into_parts().0;
         let gym = self.device.gym_picture().0.unwrap();
         let history = self.device.history(&gym, "Europe/Berlin").0.unwrap();
 
@@ -390,7 +400,7 @@ impl<'s> WholePhone<'s> {
     pub fn shown(&self) -> [Vec<String>; 3] {
         let journal = self.device.journal_room().0.unwrap();
         let gym = self.device.gym_picture().0.unwrap();
-        let roadmaps = self.device.roadmaps().0.unwrap();
+        let roadmaps = self.device.roadmaps().0.unwrap().into_parts().0;
 
         let pages = journal.shown().earlier(Day::new("2026-02-01").unwrap());
         let days = pages.window(0, pages.count()).iter().map(|page| page.day().text());
@@ -522,7 +532,7 @@ impl<'s> WholePhone<'s> {
     }
 
     pub fn plants_roadmap(&mut self, plan: &str) {
-        let list = self.device.roadmaps().0.unwrap();
+        let list = self.device.roadmaps().0.unwrap().into_parts().0;
         let End::Done(id) = self.device.mint_roadmap_id(&list).end().clone() else {
             panic!("no id was minted");
         };
@@ -537,8 +547,9 @@ impl<'s> WholePhone<'s> {
 
     // The first of the list, as a person opens it.
     pub fn first_roadmap(&self) -> Held<OpenRoadmap> {
-        let tree = self.device.roadmaps().0.unwrap().shown().listings()[0].tree();
-        let Some(Asked::Open(open)) = self.device.open_roadmap(tree).0 else {
+        let tree = self.device.roadmaps().0.unwrap().into_parts().0.shown().listings()[0].tree();
+        let asked = self.device.open_roadmap(tree).0.unwrap();
+        let Asked::Open(open) = asked.into_parts().0 else {
             panic!("the roadmap is not read");
         };
         *open

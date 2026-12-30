@@ -48,7 +48,6 @@ import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.RoadmapStore
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.Roadmaps
-import works.windmill.roadmap.kept.areComing
 import works.windmill.roadmap.kept.asideCount
 import works.windmill.roadmap.lists.ListActs
 import works.windmill.roadmap.lists.NewRoadmapPage
@@ -198,7 +197,10 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
         },
     ) { place ->
         when (place) {
-            RoomPlace.NoRoadmap -> NoRoadmap(menu, roadmap.roadmaps, onNew = nameRoadmap, onSetAside = pages::openSetAside, snackbar)
+            RoomPlace.NoRoadmap -> {
+                ListInSight(roadmap)
+                NoRoadmap(menu, roadmap.roadmaps, onNew = nameRoadmap, onSetAside = pages::openSetAside, snackbar)
+            }
 
             is RoomPlace.Board -> {
                 val reading = remember { readings.getOrPut(place.roadmap, ::BoardReading) }
@@ -215,14 +217,18 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             is RoomPlace.History -> whileOpen(opened(place.roadmap))?.let { StepHistory(place.step, it, roadmap.clock, pages::closeHistory) }
 
             is RoomPlace.Beside -> whileOpen(opened(place.roadmap))?.let { opened ->
+                if (place.list == StepList.Roadmap) ListInSight(roadmap)
+
                 val step = StandingStep(place.step, opened.id, work)
-                StepListPage(place.list, step, opened, work, roadmap.roadmaps.areComing, pages::closeStepList, snackbar)
+                StepListPage(place.list, step, opened, work, roadmap.roadmaps, pages::closeStepList, snackbar)
             }
 
             is RoomPlace.Placing -> whileOpen(open.step)?.let { draft ->
                 whileOpen(opened(draft.step.roadmap))?.let { opened ->
+                    if (place.list == StepList.Roadmap) ListInSight(roadmap)
+
                     val step = DraftedStep(draft, pages)
-                    StepListPage(place.list, step, opened, work, roadmap.roadmaps.areComing, pages::closePlace, snackbar)
+                    StepListPage(place.list, step, opened, work, roadmap.roadmaps, pages::closePlace, snackbar)
                 }
             }
 
@@ -239,8 +245,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             }
 
             RoomPlace.AllRoadmaps -> {
-                LaunchedEffect(Unit) { work.store.refreshList() }
-
+                ListInSight(roadmap)
                 RoadmapListPage(
                     roadmap.roadmaps,
                     open = stack.keys.firstOrNull(),
@@ -259,7 +264,10 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 )
             }
 
-            RoomPlace.SetAside -> SetAsidePage(roadmap.roadmaps, work, pages::closeSetAside, snackbar)
+            RoomPlace.SetAside -> {
+                ListInSight(roadmap)
+                SetAsidePage(roadmap.roadmaps, work, pages::closeSetAside, snackbar)
+            }
 
             RoomPlace.NewRoadmap -> whileOpen(open.roadmap)?.let { draft ->
                 NewRoadmapPage(draft, work, onChange = pages::change, onClose = pages::closeRoadmap, onNoText = { tell(noText) }, snackbar)
