@@ -1130,6 +1130,9 @@ connection. Android's asks nothing of the kind, and what Sentry then keeps is to
 **A reported answer (D-21)** is to be named by the privacy page and by Google Play's form. By `AnswerReport` it holds the
 person's question right before the answer, the answer and the words they add; the account's id where they are signed in;
 and of a photo only that there was one. It holds no address and no id of the installation.
+The accounts service keeps it for 365 days (`RetentionWindows::FEEDBACK_DAYS`), and an account's deletion deletes that
+account's reports with it (`FeedbackRepository::forget`). One that was sent signed out names no account and no address, so
+nobody's deletion can find it: it goes after the year.
 
 ## §13 What can go wrong
 
