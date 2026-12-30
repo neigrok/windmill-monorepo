@@ -20,8 +20,9 @@ enum class TabFault(val word: String) {
 }
 
 // The phone's browser over the app. One with an Auth Tab checks that the way back is this app's and hands the link over itself. Any other makes a
-// Custom Tab of the same words, and Android opens the link in the app.
+// Custom Tab of the same words, and Android opens the link in the app. The way back is a page of the site whose services Apple's page was asked of.
 class BrowserTab(private val services: String, private val tell: (TabFault) -> Unit) : BrowserWalk {
+    private val site = checkNotNull(Uri.parse(services).host)
     private val opener = MutableStateFlow<ActivityResultLauncher<Intent>?>(null)
 
     // Said by each activity as it is made: Android gives an answer to whoever stands there by then, also to one that was made anew meanwhile.
@@ -42,7 +43,7 @@ class BrowserTab(private val services: String, private val tell: (TabFault) -> U
         val opening = opener.filterNotNull().first()
 
         return try {
-            AuthTabIntent.Builder().build().launch(opening, Uri.parse(services + path), HOST, WAY_BACK)
+            AuthTabIntent.Builder().build().launch(opening, Uri.parse(services + path), site, WAY_BACK)
             true
         } catch (_: ActivityNotFoundException) {
             false
@@ -61,11 +62,10 @@ class BrowserTab(private val services: String, private val tell: (TabFault) -> U
     // The person came back without the link, which is what the site's own word for a failure says too.
     private fun fail(fault: TabFault, hear: (String) -> Unit) {
         tell(fault)
-        hear("https://$HOST$WAY_BACK?error=failed")
+        hear("$services$WAY_BACK?error=failed")
     }
 
     private companion object {
-        const val HOST = "windmill.works"
         const val WAY_BACK = "/signin/apple"
     }
 }

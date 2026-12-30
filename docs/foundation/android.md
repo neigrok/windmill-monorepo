@@ -541,7 +541,9 @@ Apple could not finish, and we are told. Where the phone has no browser nothing 
 doors says that this one needs a browser, and that email does not.
 
 `windmill.offersApple`, a property of the build, says whether the app shows this door at all. It is off in every build
-until the accounts service knows the door.
+until the accounts service knows the door. The shrinker takes a door that is not shown out of the app. CI builds the
+release as `gradle.properties` says and runs `check-app.sh` on it, so the request that turns the door on is the one that
+has its code checked.
 
 **The process dies while the browser is in front**, which on a small phone is the ordinary case.
 
