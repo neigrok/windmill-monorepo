@@ -22,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import okhttp3.ConnectionSpec
 import org.junit.After
@@ -221,6 +222,68 @@ class OkHttpNetworkTest {
         socket.close()
     }
 
+    // More than the connection itself holds, so all of it has left only once the service has read some.
+    @Test
+    fun `a live call says what is spoken over it, and its sound waits here until the network takes it`() = runBlocking {
+        val heard = CompletableFuture<List<String>>()
+        val mayRead = CompletableFuture<Unit>()
+        thread {
+            server.accept().use { phone ->
+                heard.complete(upgrade(phone))
+                mayRead.get(10, TimeUnit.SECONDS)
+                runCatching { phone.getInputStream().readAllBytes() }
+            }
+        }
+
+        val socket = (withTimeout(10_000) { network.open(live()) } as Opening.Open).socket
+        val lines = heard.get(10, TimeUnit.SECONDS)
+        val expected = listOf("Authorization: Bearer John-Doe", "Sec-WebSocket-Protocol: big-task.v1")
+        assertEquals(expected, lines.filter { it.startsWith("Authorization") || it.startsWith("Sec-WebSocket-Protocol") })
+
+        withTimeout(1_000) { socket.untilTaken() }
+        socket.send(ByteArray(15 * 1024 * 1024))
+        assertNull(withTimeoutOrNull(1_000) { socket.untilTaken() })
+        mayRead.complete(Unit)
+        withTimeout(10_000) { socket.untilTaken() }
+        socket.close()
+    }
+
+    @Test
+    fun `a live call that ends says how`() = runBlocking {
+        val over = CompletableFuture<Unit>()
+        suspend fun end(serve: (Socket) -> Unit): SocketEnd {
+            thread {
+                server.accept().use { phone ->
+                    upgrade(phone)
+                    serve(phone)
+                }
+            }
+            val socket = (withTimeout(10_000) { network.open(live(longestSilence = 300.milliseconds)) } as Opening.Open).socket
+            return withTimeout(10_000) {
+                socket.said.toList()
+                socket.end()
+            }
+        }
+
+        val closed = end { it.getOutputStream().write(byteArrayOf(0x88.toByte(), 0)) }
+        val broken = end { }
+        val unanswered = end { over.get(10, TimeUnit.SECONDS) }
+        over.complete(Unit)
+
+        assertEquals(listOf(SocketEnd.Closed, SocketEnd.Broken, SocketEnd.Unanswered), listOf(closed, broken, unanswered))
+    }
+
+    @Test
+    fun `a live call that does not open says what it was refused with, where anybody refused it`() = runBlocking {
+        thread { server.accept().close() }
+        val lost = withTimeout(10_000) { network.open(live()) } as Opening.Refused
+        assertEquals(null, lost.status)
+
+        serveOne("HTTP/1.1 402 Payment Required\r\nContent-Length: 0\r\n\r\n")
+        val refused = withTimeout(10_000) { network.open(live()) } as Opening.Refused
+        assertEquals(402, refused.status)
+    }
+
     @Test
     fun `a stream says whose it is and what it brings, and its answer is read as it comes`() = runBlocking {
         val isRead = CompletableFuture<Unit>()
@@ -352,6 +415,9 @@ class OkHttpNetworkTest {
         body,
         longest,
     )
+
+    private fun live(longestSilence: Duration = 10.seconds) =
+        LiveRequest("/v1/calls/a-call/transcription?label=talk", Credential("John-Doe"), "big-task.v1", longestSilence)
 
     private suspend fun <Made> stream(request: StreamedRequest, read: suspend (ServiceStream) -> Made) =
         withTimeout(20_000) { network.stream(request, read) }

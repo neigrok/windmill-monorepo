@@ -1,14 +1,19 @@
 package works.windmill.system
 
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.toJavaDuration
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.trySendBlocking
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -23,10 +28,11 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.BufferedSink
+import okio.ByteString.Companion.toByteString
 
 // Our services over OkHttp, at one origin. It logs nothing and keeps nothing: no cookie, no cache.
 class OkHttpNetwork internal constructor(private val origin: String, connections: List<ConnectionSpec>) :
-    Network, StreamingNetwork {
+    Network, StreamingNetwork, LiveNetwork {
     // Speaks TLS alone, whatever the origin says.
     constructor(origin: String) : this(origin, listOf(ConnectionSpec.MODERN_TLS))
 
@@ -51,9 +57,22 @@ class OkHttpNetwork internal constructor(private val origin: String, connections
         })
     }
 
+    override suspend fun open(path: String, credential: Credential): ServiceSocket? =
+        when (val opening = opened(client, addressed(path, credential).build())) {
+            is Opening.Open -> opening.socket
+            is Opening.Refused -> null
+        }
+
+    override suspend fun open(request: LiveRequest): Opening {
+        val pinging = client.newBuilder().pingInterval(request.longestSilence.toJavaDuration()).build()
+        val addressed = addressed(request.path, request.credential).header("Sec-WebSocket-Protocol", request.protocol)
+
+        return opened(pinging, addressed.build())
+    }
+
     // Whoever stops waiting for it to open ends it.
-    override suspend fun open(path: String, credential: Credential): ServiceSocket? = suspendCancellableCoroutine { waiting ->
-        val opening = client.newWebSocket(addressed(path, credential).build(), Listening(waiting))
+    private suspend fun opened(client: OkHttpClient, request: Request): Opening = suspendCancellableCoroutine { waiting ->
+        val opening = client.newWebSocket(request, Listening(waiting))
         waiting.invokeOnCancellation { opening.cancel() }
     }
 
@@ -161,37 +180,65 @@ class OkHttpNetwork internal constructor(private val origin: String, connections
         }
     }
 
-    private class OpenSocket(private val socket: WebSocket, override val said: Channel<String>) : ServiceSocket {
+    private class OpenSocket(
+        private val socket: WebSocket,
+        override val said: Channel<String>,
+        private val end: Deferred<SocketEnd>,
+    ) : LiveSocket {
         override fun send(text: String) {
             socket.send(text)
         }
+
+        override fun send(sound: ByteArray) {
+            socket.send(sound.toByteString())
+        }
+
+        // OkHttp tells nobody when it has written, so it is looked at again and again.
+        override suspend fun untilTaken() {
+            while (socket.queueSize() > 0) delay(BETWEEN_LOOKS)
+        }
+
+        override suspend fun end() = end.await()
 
         override fun close() {
             said.cancel()
             socket.cancel()
         }
+
+        private companion object {
+            val BETWEEN_LOOKS = 10.milliseconds
+        }
     }
 
     // A text waits here until those before it are taken, and so does the service that says it: nobody holds more than a few.
-    private class Listening(private val waiting: CancellableContinuation<ServiceSocket?>) : WebSocketListener() {
+    private class Listening(private val waiting: CancellableContinuation<Opening>) : WebSocketListener() {
         private val said = Channel<String>(capacity = 16)
+        private val end = CompletableDeferred<SocketEnd>()
 
-        override fun onOpen(webSocket: WebSocket, response: Response) =
-            waiting.resume(OpenSocket(webSocket, said)) { _, socket, _ -> socket?.close() }
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            val socket = OpenSocket(webSocket, said, end)
+            waiting.resume(Opening.Open(socket)) { _, _, _ -> socket.close() }
+        }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
             said.trySendBlocking(text)
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-            said.close()
+            endAs(SocketEnd.Closed)
             webSocket.cancel()
         }
 
         // It did not open, or it broke. What came before is still said.
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            endAs(if (t is SocketTimeoutException) SocketEnd.Unanswered else SocketEnd.Broken)
+            if (waiting.isActive) waiting.resume(Opening.Refused(response?.code))
+        }
+
+        // Only the first word of it counts: a socket that the service closed is broken off here after that.
+        private fun endAs(how: SocketEnd) {
+            end.complete(how)
             said.close()
-            if (waiting.isActive) waiting.resume(null)
         }
     }
 

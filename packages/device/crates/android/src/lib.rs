@@ -34,6 +34,7 @@ mod roadmap_step;
 pub mod shell;
 pub mod store_on_phone;
 pub mod sync;
+pub mod talk;
 #[cfg(test)]
 mod testing;
 pub mod turn;

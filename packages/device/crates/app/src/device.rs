@@ -22,6 +22,7 @@ use crate::coach_turn::{CoachDesk, PhoneConnection};
 use crate::door::Door;
 use crate::entry::Entry;
 use crate::report::{CallName, Cause, Report};
+use crate::talk::desk::TalkDesk;
 use crate::turn::{Lane, Turn};
 
 // What only the phone knows as its app starts.
@@ -68,6 +69,8 @@ pub struct Device {
     pub(crate) passes: Arc<Mutex<PassDesk>>,
     // Locked after the account, and before any store.
     pub(crate) coach: Mutex<CoachDesk>,
+    // As Coach is.
+    pub(crate) talk: Mutex<TalkDesk>,
     pub(crate) connection: Arc<PhoneConnection>,
     pub(crate) clock: PhoneClock,
     pub(crate) entry: Entry,
@@ -99,6 +102,7 @@ impl Device {
             ai: Mutex::new(AiExchange::new()),
             passes: Arc::new(Mutex::new(PassDesk::new())),
             coach: Mutex::new(CoachDesk::default()),
+            talk: Mutex::new(TalkDesk::default()),
             connection: Arc::new(PhoneConnection::new()),
             clock: PhoneClock::new(&start.boot),
             entry,

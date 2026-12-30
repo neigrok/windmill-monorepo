@@ -70,3 +70,47 @@ interface StreamingNetwork {
     // What was made of the answer, or none where none began. The connection is closed as `read` returns, fails or is cancelled.
     suspend fun <Made> stream(request: StreamedRequest, read: suspend (ServiceStream) -> Made): Made?
 }
+
+// One call over a socket that carries sound out and words back.
+class LiveRequest(
+    val path: String,
+    val credential: Credential,
+    // What is spoken over it, which the service has to know.
+    val protocol: String,
+    // A service that answers no ping for so long is not there any more.
+    val longestSilence: Duration,
+)
+
+// How a socket went.
+enum class SocketEnd {
+    // The service closed it.
+    Closed,
+
+    // The service answered no ping.
+    Unanswered,
+
+    Broken,
+}
+
+// A socket that sound goes out over as well. What is sent waits in the app until the network takes it.
+interface LiveSocket : ServiceSocket {
+    fun send(sound: ByteArray)
+
+    // Returns once nothing waits in the app any more. A socket that is gone takes nothing, and `end` says so.
+    suspend fun untilTaken()
+
+    suspend fun end(): SocketEnd
+}
+
+// What came of asking for a socket.
+sealed interface Opening {
+    class Open(val socket: LiveSocket) : Opening
+
+    // By the status that the service answered with, or by none where no answer came.
+    class Refused(val status: Int?) : Opening
+}
+
+// Carries a call that lasts as long as a person speaks.
+interface LiveNetwork {
+    suspend fun open(request: LiveRequest): Opening
+}
