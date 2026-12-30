@@ -76,7 +76,6 @@ struct RenameMovementSheet: View {
       .sheetCommit("Save", identifier: "gym-rename-movement-commit",
                    disabled: gym.accountTransition || NameField.movement.problem(name) != nil || MovementEdit(exercise, name: name, equipment: equipment, loadCount: loadCount).isEmpty, busy: saving,
                    dismiss: { dismiss() }, commit: rename)
-      .interactiveDismissDisabled(saving)
       .onAppear { gym.telemetry.event("gym_screen_viewed", properties: ["screen": "movement"]) }
       .onChange(of: name) { _, value in name = NameField.movement.capped(value); refusal = nil }
       .onChange(of: gym.account) { _, _ in dismiss() }

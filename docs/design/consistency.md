@@ -731,6 +731,9 @@ and Android disagree.
   unit at the numeral's baseline right beside it. The build leaves about 75 pt between a two-digit load (16, 18) and
   *kg each* on 402 × 874 pt, at rest and with the pad up (iOS 26.5 and 27.0 captures, 2026-11-10), while *12.5*
   stands beside *kg added*. Why the field keeps that width is unchecked.
+- **A set's note on the ledger (undrawn; owner, 2026-12-30).** No board draws a logged set with a note, and the build
+  showed one only in Fix set. A note belongs to its one set, so the build draws it under that set's numbers in
+  `gym/ink-dim`, two lines at most (`WorkoutLedgerRow`). The boards wait for the row.
 - **Planned rows read the plan, never today's set (owner ruling 2026-11-06; 03.34a–c 🚀 In production 2026-11-07).**
   The build before this drew the rows still to lift carrying the load the rack will offer, which after a logged
   set is that set's load; the Android 03.34 rack-height board (`1742:40960`, `1742:41112`, still canon for

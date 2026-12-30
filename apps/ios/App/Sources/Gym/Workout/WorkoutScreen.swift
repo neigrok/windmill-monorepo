@@ -362,10 +362,11 @@ struct LedgerCard<Details: View>: View {
   @ViewBuilder let details: () -> Details
   @Environment(\.dynamicTypeSize) var typeSize
   @Environment(\.accessibilityReduceMotion) var reduceMotion
-  // The height the list lays its rows out at, at the text size in use; nothing until it has laid them out.
-  @State private var laidOutHeight: CGFloat = 0
-  // The rows' height: as laid out, never under the row height each row is held to.
-  var rowsHeight: CGFloat { max(laidOutHeight, CGFloat(ledger.rows.count) * RoomSpace.minimumTarget) }
+  // The height each row stands at once it is laid out, by its place. The list's own content height guesses at the rows it has
+  // yet to lay out, and tells nothing as the guess is put right.
+  @State private var rowHeights: [MovementLedger.Row.ID: CGFloat] = [:]
+  // The rows' height, one not laid out yet at the least it can be: the card grows onto it, and it is measured.
+  var rowsHeight: CGFloat { ledger.rows.reduce(0) { $0 + (rowHeights[$1.id] ?? RoomSpace.minimumTarget) } }
   // The height the card shows its rows in; a scroll asked for while it changes is dropped, so it follows the change.
   @State private var shownHeight: CGFloat = 0
 
@@ -381,6 +382,7 @@ struct LedgerCard<Details: View>: View {
           ForEach(ledger.rows) { row in
             WorkoutLedgerRow(row: row, unsent: row.set.map { unsent.contains($0.id) } ?? false)
               .frame(minHeight: RoomSpace.minimumTarget).contentShape(Rectangle())
+              .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeights[row.id] = $0 }
               .listRowInsets(EdgeInsets(top: 0, leading: RoomSpace.inset, bottom: 0, trailing: RoomSpace.inset))
               .onTapGesture { open(row) }
               .accessibilityRemoveTraits(row.set == nil && !editable ? [.isButton, .isSelected] : .isSelected)
@@ -394,11 +396,11 @@ struct LedgerCard<Details: View>: View {
         .environment(\.defaultMinListRowHeight, RoomSpace.minimumTarget)
         .contentMargins(.vertical, 0, for: .scrollContent).modifier(GymPage())
         .scrollIndicatorsFlash(onAppear: true)
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { laidOutHeight = $1 }
         .accessibilityIdentifier("workout-ledger")
-        // The current row stands whole at the card's foot as it appears, as each set lands and as the card's room changes.
+        // The current row stands whole at the card's foot as it appears, as a set lands or its note changes, and as the card's
+        // room changes.
         .onAppear { scroll.scrollTo(ledger.performed, anchor: .bottom) }
-        .onChange(of: ledger.sets.count) { _, _ in showCurrent() }
+        .onChange(of: ledger.sets.map(\.note)) { _, _ in showCurrent() }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shownHeight = $0 }
         .onChange(of: shownHeight) { _, _ in showCurrent() }
     }
@@ -439,7 +441,8 @@ struct WorkoutPageControl: UIViewRepresentable {
   }
 }
 
-// One line of the ledger, read aloud as one element: the set's place, its numbers and its mark at the trailing edge (03.34).
+// One line of the ledger, read aloud as one element: the set's place, its numbers and its mark at the trailing edge (03.34),
+// and under a logged set's numbers its note, two lines of it, the whole of it in Fix set.
 // A logged row reads what was lifted, an open row what the plan expects, the current one in ink and the planned ones
 // dimmed; a load still waiting on last time is a placeholder bar that resolves in place. The current row's dot turns into
 // the logged set's check on the system spring; under Reduce Motion each change is a 200 ms fade.
@@ -453,22 +456,33 @@ struct WorkoutLedgerRow: View {
     case .logged: unsent ? ("iphone", GymPalette.inkDim) : ("checkmark", GymPalette.done)
     case .current, .planned: ("circle.fill", GymPalette.accent)
     }
-    HStack(spacing: RoomSpace.related) {
-      Text(row.marker).foregroundStyle(row.place == .current ? GymPalette.accent : GymPalette.inkDim)
-        .frame(minWidth: 20, alignment: .leading)
-      reading.foregroundStyle(row.place == .planned ? GymPalette.inkDim : GymPalette.ink)
-        .fixedSize(horizontal: false, vertical: true)
-      Spacer(minLength: RoomSpace.related)
-      Image(systemName: mark.symbol).font(row.set == nil ? .system(size: RoomSpace.related) : .body)
-        .foregroundStyle(mark.colour).opacity(row.place == .planned ? 0 : 1)
-        .contentTransition(RoomMotion.symbol(reduceMotion: reduceMotion))
-        .accessibilityHidden(true).accessibilityRemoveTraits(.isSelected)
+    VStack(alignment: .leading, spacing: RoomSpace.small) {
+      HStack(spacing: RoomSpace.related) {
+        marker.foregroundStyle(row.place == .current ? GymPalette.accent : GymPalette.inkDim)
+        reading.foregroundStyle(row.place == .planned ? GymPalette.inkDim : GymPalette.ink)
+          .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: RoomSpace.related)
+        Image(systemName: mark.symbol).font(row.set == nil ? .system(size: RoomSpace.related) : .body)
+          .foregroundStyle(mark.colour).opacity(row.place == .planned ? 0 : 1)
+          .contentTransition(RoomMotion.symbol(reduceMotion: reduceMotion))
+          .accessibilityHidden(true).accessibilityRemoveTraits(.isSelected)
+      }
+      if let note = row.note {
+        HStack(alignment: .firstTextBaseline, spacing: RoomSpace.related) {
+          marker.hidden()
+          Text(note).font(.subheadline).foregroundStyle(GymPalette.inkDim).lineLimit(2)
+        }
+      }
     }.font(.body)
+      .padding(.vertical, row.note == nil ? 0 : RoomSpace.related)
       .roomMotion(row).roomMotion(unsent)
       .accessibilityElement(children: row.place == .planned ? .ignore : .combine)
       .accessibilityLabel(spoken)
       .accessibilityIdentifier(row.set.map { "workout-set-\($0.id.record)" } ?? (row.place == .current ? "workout-current-set" : ""))
   }
+
+  // The set's place, in the column the note under the numbers keeps clear.
+  var marker: some View { Text(row.marker).frame(minWidth: 20, alignment: .leading) }
 
   // The row's numbers as its reading spells them, the load a placeholder bar two digits wide while it is nil.
   @ViewBuilder var reading: some View {
@@ -487,8 +501,9 @@ struct WorkoutLedgerRow: View {
     switch row.place {
     case .logged(let set):
       let load = GymReadout.weight(set.weightKg)
-      if unsent { return String(localized: "Set \(row.marker), logged, \(load) kilograms, \(set.reps) reps, on this phone", locale: .app) }
-      return String(localized: "Set \(row.marker), logged, \(load) kilograms, \(set.reps) reps", locale: .app)
+      let lifted = unsent ? String(localized: "Set \(row.marker), logged, \(load) kilograms, \(set.reps) reps, on this phone", locale: .app)
+        : String(localized: "Set \(row.marker), logged, \(load) kilograms, \(set.reps) reps", locale: .app)
+      return [lifted, row.note].compactMap { $0 }.joined(separator: ", ")
     case .current: return String(localized: "Set \(row.marker), current, \(row.target.map { Self.expected(row.load, by: $0) } ?? String(localized: "open target"))")
     case .planned: return String(localized: "Set \(row.marker), planned, \(row.target.map { Self.expected(row.load, by: $0) } ?? String(localized: "open target"))",
                                  locale: .app)

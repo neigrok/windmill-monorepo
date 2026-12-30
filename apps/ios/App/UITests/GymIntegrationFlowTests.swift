@@ -219,6 +219,16 @@ import XCTest
     app.buttons["workout-log"].tap()
     XCTAssertTrue(app.loggedSet(1).waitForLabel("Set 1, logged, 65 kilograms, 8 reps"))
     if server != nil { waitForOpenWorkoutSet(weightKg: 65, kind: "signed") }
+
+    // A note written on that set while the workout runs stands on its row, and the server holds it on that set.
+    app.loggedSet(1).tap()
+    let setNote = app.descendants(matching: .any)["workout-fix-note"]
+    XCTAssertTrue(setNote.waitForExistence(timeout: 5)); setNote.tap(); setNote.typeText("Smooth last rep")
+    XCTAssertTrue(setNote.waitForValue("Smooth last rep"))
+    app.buttons["workout-fix-save"].tap()
+    XCTAssertTrue(app.loggedSet(1).waitForLabel("Set 1, logged, 65 kilograms, 8 reps, Smooth last rep"))
+    if server != nil { waitForOpenWorkoutSet(weightKg: 65, note: "Smooth last rep", kind: "signed") }
+
     logAndFinish(app, count: 3, logged: 1)
     app.buttons["gym-session-movement"].firstMatch.tap()
     XCTAssertTrue(app.descendants(matching: .any)["gym-movement-record"].waitForExistence(timeout: 5))
@@ -229,7 +239,7 @@ import XCTest
     XCTAssertTrue(first.waitForExistence(timeout: 10)); first.tap()
     XCTAssertTrue(app.buttons["gym-fix-save"].waitForExistence(timeout: 5))
     app.typeLoad("70", into: "gym-fix-load"); app.buttons["gym-fix-save"].tap()
-    XCTAssertTrue(first.waitForLabel("1 · 70 × 8, +10 over plan"), first.label)
+    XCTAssertTrue(first.waitForLabel("1 · 70 × 8, +10 over plan, Smooth last rep"), first.label)
     back(app)
     XCTAssertTrue(session.waitForExistence(timeout: 10))
     app.buttons["gym-weigh-in"].tap()
@@ -565,26 +575,26 @@ import XCTest
   }
 
   // The server's open workout holds a set at this load once the phone's push lands.
-  func waitForOpenWorkoutSet(weightKg: Double, kind: String) {
-    let landed = expectation(description: "The server's open workout holds a set at \(weightKg) kg")
+  func waitForOpenWorkoutSet(weightKg: Double, note: String = "", kind: String) {
+    let landed = expectation(description: "The server's open workout holds a set at \(weightKg) kg, noted '\(note)'")
     Task {
-      do { try await openWorkoutHoldsSet(weightKg: weightKg, kind: kind) }
+      do { try await openWorkoutHoldsSet(weightKg: weightKg, note: note, kind: kind) }
       catch { XCTFail("Backend read failed: \(error)") }
       landed.fulfill()
     }
     wait(for: [landed], timeout: 30)
   }
-  func openWorkoutHoldsSet(weightKg: Double, kind: String) async throws {
+  func openWorkoutHoldsSet(weightKg: Double, note: String, kind: String) async throws {
     let identity = try XCTUnwrap(identities[kind])
     for _ in 0..<100 {
       let sessions = try await read("gym_list_sessions", as: identity)["sessions"] as? [[String: Any]] ?? []
       if let open = sessions.first(where: { !($0["finishedAt"] is NSNumber) }), let id = open["id"] as? String {
         let sets = try await read("gym_get_session", ["sessionId": id], as: identity)["sets"] as? [[String: Any]] ?? []
-        if sets.contains(where: { ($0["weightKg"] as? Double) == weightKg }) { return }
+        if sets.contains(where: { ($0["weightKg"] as? Double) == weightKg && ($0["note"] as? String) == note }) { return }
       }
       try await Task.sleep(for: .milliseconds(200))
     }
-    XCTFail("The server never held a set at \(weightKg) kg")
+    XCTFail("The server never held a set at \(weightKg) kg, noted '\(note)'")
   }
   func verifyServer(_ kind: String, edited: Bool) {
     let confirmed = expectation(description: "All UI changes confirmed by what the server holds")
