@@ -61,7 +61,14 @@ private fun Gallery() {
                 }
             },
         ) { edges ->
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(edges)) {
+            val takesWindow = shown?.window != null
+            val page = if (takesWindow) {
+                Modifier.padding(top = edges.calculateTopPadding())
+            } else {
+                Modifier.verticalScroll(rememberScrollState()).padding(edges)
+            }
+
+            Column(page) {
                 shown?.content() ?: InColumn { Contents { shown = it } }
             }
         }
