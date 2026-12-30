@@ -3,6 +3,7 @@ mod arriving;
 mod bringing_back;
 mod forgetting;
 mod hours_without_a_service;
+mod kept_readings;
 mod kills;
 mod not_taken;
 mod pages;

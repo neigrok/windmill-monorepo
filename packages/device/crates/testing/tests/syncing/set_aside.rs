@@ -33,7 +33,7 @@ fn note(words: &str) -> StepDraft {
 }
 
 fn list(phone: &WholePhone<'_>) -> Held<RoadmapList> {
-    phone.device.roadmaps().0.unwrap()
+    phone.device.roadmaps().0.unwrap().into_parts().0
 }
 
 // Each change under its roadmap and why it stands there, with its title and its words.

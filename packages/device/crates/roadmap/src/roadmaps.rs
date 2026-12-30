@@ -98,9 +98,8 @@ impl Roadmaps {
             let binding = read.binding().cloned();
             let read = read.into_shown();
 
-            let mut names = self.names.lock().unwrap_or_else(PoisonError::into_inner);
-            *names = mem::take(&mut *names).followed_by(read.names().clone());
-            Ok(Held::new(binding, read.into_list(&names)))
+            self.remember(read.names().clone());
+            Ok(Held::new(binding, read.into_list(&self.names())))
         }))
     }
 
@@ -118,8 +117,13 @@ impl Roadmaps {
         app_version: &str,
     ) -> Result<Observed<Result<Asked, Unreadable>>, StoreError> {
         let awaits = self.store.awaits(app_version)?;
+        let asked = self.store.read(ReadRoadmap::new(tree, awaits))?;
 
-        self.store.read(ReadRoadmap::new(tree, awaits))
+        // The list is read far less often, and what was made since is named by this.
+        if let Ok(Asked::Open(open)) = asked.answer() {
+            self.remember(open.shown().known_names(open.binding().cloned()));
+        }
+        Ok(asked)
     }
 
     // The same with the roadmap that a step still to be made is to open, which no step of it opens yet.
@@ -260,6 +264,16 @@ impl Roadmaps {
                 Outcome::Refused(_) => unreachable!("the rules were asked before it was left"),
             }
         }
+    }
+
+    fn remember(&self, later: KnownNames) {
+        let mut names = self.names();
+
+        *names = mem::take(&mut *names).followed_by(later);
+    }
+
+    fn names(&self) -> MutexGuard<'_, KnownNames> {
+        self.names.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     // A thread that panicked with the lock leaves a map that is whole.

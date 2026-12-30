@@ -1,0 +1,281 @@
+use std::collections::BTreeMap;
+
+use device_account::account_desk::Standstill;
+use device_app::account::Progress;
+use device_app::device::Device;
+use device_app::turn::{Lane, Turn};
+use device_kit::acts::Held;
+use device_kit::syncing::orders::Heard;
+use device_kit::watch::{Observed, Watch};
+use device_roadmap::acts::mark_step::StepMark;
+use device_roadmap::details::RoadmapDetails;
+use device_roadmap::list::RoadmapList;
+use device_roadmap::open::Asked;
+use device_roadmap::step::draft::{Saving, StepDraft, Typed};
+use device_roadmap::step::page::StepPage;
+use product_roadmap::ids::TreeId;
+use sync_replica::account_change::change::SignOutAnswer;
+use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
+
+use crate::pages::Folder;
+use crate::whole_phone::{Services, WholePhone};
+
+struct Chance(u64);
+
+impl Chance {
+    fn below(&mut self, end: usize) -> usize {
+        self.0 =
+            self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) as usize % end
+    }
+}
+
+// What a phone has read of its roadmaps and holds on to, as its screens do.
+pub struct KeptReadings {
+    list: Option<Observed<Held<RoadmapList>>>,
+    roadmaps: BTreeMap<TreeId, Observed<Asked>>,
+    chance: Chance,
+    // How often one that was held was called current, and how often outdated.
+    current: usize,
+    outdated: usize,
+}
+
+impl KeptReadings {
+    fn new(seed: u64) -> KeptReadings {
+        KeptReadings {
+            list: None,
+            roadmaps: BTreeMap::new(),
+            chance: Chance(seed),
+            current: 0,
+            outdated: 0,
+        }
+    }
+
+    // Reads all of it once more: what is called current is what a person would read now. What is outdated is held on to for a while.
+    pub fn compare(&mut self, device: &Device) -> Turn {
+        let (list, mut turn) = device.roadmaps();
+        let list = list.unwrap();
+        let listed = list.answer().shown().listings().iter().map(|listing| listing.tree());
+        let mut trees: Vec<TreeId> = self.roadmaps.keys().copied().chain(listed).collect();
+        trees.sort();
+        trees.dedup();
+
+        if let Some(held) = &self.list
+            && !device.is_roadmap_outdated(held.watch()).0
+        {
+            assert_eq!(shown_list(held), shown_list(&list));
+            self.current += 1;
+        } else if self.takes_another() {
+            self.list = Some(list);
+        }
+
+        for tree in trees {
+            let (asked, read) = device.open_roadmap(tree);
+            let asked = asked.unwrap();
+            turn = turn.followed_by(read);
+
+            if let Some(held) = self.roadmaps.get(&tree)
+                && !device.is_roadmap_outdated(held.watch()).0
+            {
+                assert_eq!(shown_roadmap(held), shown_roadmap(&asked));
+                self.current += 1;
+            } else if self.takes_another() {
+                self.roadmaps.insert(tree, asked);
+            }
+        }
+        turn
+    }
+
+    fn takes_another(&mut self) -> bool {
+        self.outdated += 1;
+
+        self.chance.below(3) > 0
+    }
+}
+
+// What the rest of it waits for changes with the network, and no reading knows of that.
+fn shown_list(list: &Observed<Held<RoadmapList>>) -> (RoadmapList, bool) {
+    let list = list.answer().shown();
+
+    (list.clone().with_awaits(None), list.awaits().is_some())
+}
+
+// None of one that is not here, or not all of it.
+fn shown_roadmap(
+    asked: &Observed<Asked>,
+) -> Option<(String, Vec<StepPage>, Option<RoadmapDetails>)> {
+    let Asked::Open(open) = asked.answer() else {
+        return None;
+    };
+
+    let open = open.shown();
+    let pages = open.rows().iter().map(|row| open.page(row.step()).unwrap());
+    Some((open.title().to_owned(), pages.collect(), open.details()))
+}
+
+// Something that a person does with a roadmap of theirs, or that comes over the phone.
+fn go_on(phone: &mut WholePhone<'_>, chance: &mut Chance) {
+    match chance.below(24) {
+        0 => {
+            let number = chance.below(1_000);
+            phone.plants_roadmap(&format!("# Roadmap {number}\n\n- Big task\n- Small task\n"));
+        }
+        1 => phone.down = Some(Lane::Roadmap),
+        2 => phone.slow = Some(Lane::Roadmap),
+        3 | 4 => {
+            phone.slow = None;
+            phone.late_answers_come();
+        }
+        5..=8 => {
+            phone.down = None;
+            phone.comes_to_the_front();
+        }
+        9 => match phone.credentials.is_empty() {
+            true => {
+                let progress = phone.signs_in("John Doe");
+                if let Progress::Stands(Standstill::Asks(_)) = progress {
+                    phone.answers(SignInChoice::Add);
+                }
+            }
+            false => {
+                let progress = phone.leaves("John Doe");
+                if let Progress::Stands(Standstill::AsksToLeave(_)) = progress {
+                    phone.answers_to_leave(SignOutAnswer::Keep);
+                }
+            }
+        },
+        _ => change_roadmap(phone, chance),
+    }
+}
+
+fn change_roadmap(phone: &mut WholePhone<'_>, chance: &mut Chance) {
+    let list = phone.device.roadmaps().0.unwrap().into_parts().0;
+    let trees: Vec<TreeId> = list.shown().listings().iter().map(|listing| listing.tree()).collect();
+    if trees.is_empty() {
+        return;
+    }
+
+    let tree = trees[chance.below(trees.len())];
+    let asked = phone.device.open_roadmap(tree).0.unwrap().into_parts().0;
+    let Asked::Open(open) = asked else {
+        return;
+    };
+
+    let rows = open.shown().rows();
+    let step = rows[chance.below(rows.len())].step().clone();
+    let words = format!("Words {}", chance.below(1_000));
+    let typed = Typed::new(words.clone(), String::new());
+    let device = &phone.device;
+    let answer = match chance.below(12) {
+        0 => device.rename_roadmap(&open, &words),
+        1 => device.rename_step(&open, step, &words),
+        2 => device.keep_draft(&open, step, StepDraft::default().with_note(Some(typed))),
+        3 => {
+            let saved = StepDraft::default().with_note(Some(typed));
+            device.save_step(&open, step, Saving::new(saved, StepDraft::default()))
+        }
+        4 => device.write_guide(&open, typed),
+        5 => {
+            let opened = trees[chance.below(trees.len())];
+            device.point_step(&open, step, Some(opened))
+        }
+        6 => device.delete_steps(&open, vec![step]),
+        7 if trees.len() > 3 => device.delete_roadmap(&list, tree),
+        8 => device.mark_step(&open, step, StepMark::Reset),
+        _ => {
+            let complete = StepMark::Complete { out_of_order: true };
+            device.mark_step(&open, step, complete)
+        }
+    };
+    phone.follow(answer.turn().clone());
+
+    // A delete waits on the phone until its app is left.
+    if chance.below(2) == 0 {
+        let left = phone.device.hear(Lane::Roadmap, Heard::Behind);
+        phone.follow(left);
+    }
+}
+
+// John goes on with his roadmaps on two phones, whose network comes and goes. He leaves his account and comes back to it, and each app is ended now and then, though what it had read is held on to here. After every turn, whatever is called current is just what would be read then.
+#[test]
+fn a_reading_that_is_called_current_is_what_would_be_read_now() {
+    let mut current = 0;
+    let mut outdated = 0;
+
+    for seed in 1..=3 {
+        let services = Services::new();
+        let mut chance = Chance(seed);
+        let folders = [0, 1].map(|phone| Folder::new(&format!("kept_{seed}_{phone}")));
+        let mut phones = folders.each_ref().map(|folder| {
+            let mut phone = WholePhone::new(folder, &services);
+            phone.kept = Some(KeptReadings::new(seed));
+            phone.signs_in("John Doe");
+            phone
+        });
+
+        for _ in 0..70 {
+            let held = chance.below(2);
+            go_on(&mut phones[held], &mut chance);
+
+            if chance.below(30) == 0 {
+                let ended = &mut phones[held];
+                let mut opened = WholePhone::new(&folders[held], &services);
+                opened.credentials = ended.credentials.clone();
+                opened.kept = ended.kept.take();
+                *ended = opened;
+            }
+        }
+
+        for phone in phones {
+            let kept = phone.kept.as_ref().unwrap();
+            current += kept.current;
+            outdated += kept.outdated;
+        }
+    }
+    assert!(
+        current > 1_000 && outdated > 200,
+        "{current} current, {outdated} outdated"
+    );
+}
+
+// What a mark brings back is told in three turns: that it is sent, that it was taken, and when the service had it. Only the last is read by anybody, since it dates the step and its roadmap.
+#[test]
+fn a_mark_that_comes_back_outdates_what_was_read_after_it_once() {
+    let services = Services::new();
+    let folder = Folder::new("kept_after_a_mark");
+    let mut phone = WholePhone::signed_in(&folder, &services);
+    phone.comes_to_the_front();
+    phone.plants_roadmap("# Original roadmap\n\n- Big task\n");
+    let open = phone.first_roadmap();
+    let step = open.shown().rows()[1].step().clone();
+
+    let watches = |phone: &WholePhone<'_>| {
+        let list = phone.device.roadmaps().0.unwrap();
+        let roadmap = phone.device.open_roadmap(open.shown().tree()).0.unwrap();
+        [list.into_parts().1, roadmap.into_parts().1]
+    };
+    let outdated = |phone: &WholePhone<'_>, watches: &[Watch; 2]| {
+        watches.each_ref().map(|watch| phone.device.is_roadmap_outdated(watch).0)
+    };
+    let before = watches(&phone);
+    let complete = StepMark::Complete { out_of_order: true };
+    let marked = phone.device.mark_step(&open, step, complete);
+    let after = watches(&phone);
+    assert_eq!(
+        [&before, &after].map(|read| outdated(&phone, read)),
+        [[true; 2], [false; 2]]
+    );
+
+    phone.slow = Some(Lane::Roadmap);
+    phone.follow(marked.turn().clone());
+    assert_eq!(outdated(&phone, &after), [false; 2]);
+    phone.late_answers_come();
+    assert_eq!(outdated(&phone, &after), [false; 2]);
+    phone.late_answers_come();
+    assert_eq!(outdated(&phone, &after), [true; 2]);
+
+    let last = watches(&phone);
+    let opened = WholePhone::new(&folder, &services);
+    assert_eq!(outdated(&phone, &last), [false; 2]);
+    assert_eq!(outdated(&opened, &last), [true; 2]);
+}

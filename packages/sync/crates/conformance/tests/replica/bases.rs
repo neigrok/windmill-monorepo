@@ -20,7 +20,7 @@ use sync_replica::call::Query;
 use sync_replica::given::Given;
 use sync_replica::hooks::questions::ProductHooks;
 use sync_replica::model::references::RecordName;
-use sync_replica::outcome::{Decided, DecidedAnswer};
+use sync_replica::outcome::{Decided, DecidedAnswer, Moved};
 use sync_replica::queries::arguments::{ScopeNames, ScopePart};
 use sync_replica::queries::basis::{Basis, BasisPart};
 use sync_replica::queries::binding::BindingQuery;
@@ -242,13 +242,14 @@ impl AskingHost<'_> {
         }
 
         let asked = self.questions(&before).into_iter().chain(self.questions(&self.host));
+        let moved_here = Moved::new(&decided);
         let mut seen = BTreeSet::new();
         for question in asked {
             if !seen.insert((question.name(), question.asked())) {
                 continue;
             }
 
-            let touched = question.basis(self.replica.registry()).is_touched_by(&decided);
+            let touched = question.basis(self.replica.registry()).is_touched_by(&moved_here);
             let moved = question.answer(&before) != question.answer(&self.host);
             assert!(
                 touched || !moved,
