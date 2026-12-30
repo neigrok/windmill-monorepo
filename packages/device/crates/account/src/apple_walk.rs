@@ -196,7 +196,7 @@ impl AppleWalk {
         self.has_opened = true;
         self.step = match is_open {
             true => AppleStep::AwaitsLink { hint: None },
-            false => AppleStep::Over(AppleEnd::Refused(ProviderRefusal::ProviderFailed)),
+            false => AppleStep::Over(AppleEnd::Refused(ProviderRefusal::NotOnPhone)),
         };
     }
 
@@ -1066,8 +1066,8 @@ mod tests {
         walk.hear_kept(true);
         walk.hear_browser(false);
         assert!(!phone.link(&mut walk, &format!("code={}", "a".repeat(43))));
-        let failed = AppleEnd::Refused(ProviderRefusal::ProviderFailed);
-        assert_eq!(walk.step(), &AppleStep::Over(failed));
+        let missing = AppleEnd::Refused(ProviderRefusal::NotOnPhone);
+        assert_eq!(walk.step(), &AppleStep::Over(missing));
     }
 
     #[test]

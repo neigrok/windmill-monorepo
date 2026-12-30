@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -157,6 +158,7 @@ class SignInTest {
     private inner class App(scope: CoroutineScope) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val server = Server()
+        var hasBrowser = true
         val told = mutableListOf<AppEvent>()
         val phone = phoneDevice(folder.root) { }
         private val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
@@ -168,7 +170,7 @@ class SignInTest {
             phone,
             doors,
             vault,
-            BrowserWalk { true },
+            BrowserWalk { hasBrowser },
             account,
             { session -> signIn.signInByApple(session) },
             update::refuseSignIn,
@@ -440,7 +442,10 @@ class SignInTest {
             waitUntilSo { onAllNodes(hasText(WRONG)).fetchSemanticsNodes().isNotEmpty() }
             typeCode("123456")
             waitUntilSo { onAllNodes(hasText("Apple now opens john@example.com.")).fetchSemanticsNodes().isNotEmpty() }
+            waitUntilSo { app.account.whose is Whose.Persons }
+            val signedInAt = SystemClock.uptimeMillis()
             waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+            assertEquals(true, SystemClock.uptimeMillis() - signedInAt > 1000)
             assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
             assertEquals(false, app.signIn.isOffering)
 
@@ -499,7 +504,21 @@ class SignInTest {
         }
 
     @Test
-    fun `whoever closes Apple's question finds the doors again, and whoever goes by email makes an account by it`() =
+    fun `a phone without a browser says what Apple's door needs, and goes on by email`() =
+        played(Page.WhereToStart) { app, pages ->
+            app.hasBrowser = false
+            tap("Sign in")
+            tap("Continue with Apple")
+            waitUntilSo { count("Continuing with Apple needs a browser. Use email instead.") == 1 }
+            assertEquals(0, count(NOT_FINISHED))
+
+            tap("Continue with email")
+            assertEquals(Page.EmailAddress, pages.all.last())
+            assertEquals(null, app.signIn.appleRefusal)
+        }
+
+    @Test
+    fun `whoever closes Apple's question finds the doors again, and whoever goes by email is done with Apple's page`() =
         played(Page.WhereToStart) { app, _ ->
             tap("Sign in")
             walk(app)
@@ -507,6 +526,8 @@ class SignInTest {
             runOnIdle { app.signIn.leaveApple() }
             waitUntilSo { count("Already on Windmill?") == 0 }
 
+            tap("Continue with Apple")
+            waitUntilSo { app.apple.stand == AppleStand.Away(null) }
             tap("Continue with email")
             waitUntilSo { count("New here? This also creates your account.") == 1 }
             assertEquals(null, app.apple.wish)
@@ -551,6 +572,8 @@ class SignInTest {
             waitUntilSo { stand() == listOf("Update required") }
             app.apple.press(AppleWish.PICK_UP)
             waitUntilSo { app.signIn.isOffering }
+            waitForIdle()
+            assertEquals(listOf("Update required"), stand())
             app.apple.hear("https://windmill.works/signin/apple?code=${"a".repeat(43)}")
             waitUntilSo { app.signIn.appleQuestion != null }
             waitForIdle()

@@ -30,6 +30,7 @@
     <string name="apple_added">Se añadió Apple</string>
     <string name="apple_in_use">El Apple ID ya está en uso</string>
     <string name="apple_in_use_words">Abre otra cuenta de Windmill con sus propios datos. Windmill no fusiona cuentas. Primero quita Apple de esa cuenta.</string>
+    <string name="apple_needs_browser">Para continuar con Apple hace falta un navegador. Usa el correo.</string>
     <string name="apple_not_finished">No se pudo continuar con Apple. Vuelve a intentarlo o usa el correo.</string>
     <string name="apple_now_opens">Ahora Apple abre %1$s.</string>
     <string name="apple_opens_this_account">Apple abrirá esta misma cuenta.</string>

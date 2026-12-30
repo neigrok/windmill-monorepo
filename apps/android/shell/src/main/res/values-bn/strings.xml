@@ -30,6 +30,7 @@
     <string name="apple_added">Apple যোগ হয়েছে</string>
     <string name="apple_in_use">Apple ID আগে থেকেই ব্যবহৃত</string>
     <string name="apple_in_use_words">এটি অন্য একটি Windmill অ্যাকাউন্ট খোলে, যার নিজস্ব ডেটা আছে। Windmill অ্যাকাউন্ট একসঙ্গে মেশায় না। আগে সেখান থেকে Apple সরান।</string>
+    <string name="apple_needs_browser">Apple দিয়ে চালিয়ে যেতে ব্রাউজার লাগে। ইমেইল ব্যবহার করুন।</string>
     <string name="apple_not_finished">Apple দিয়ে চালিয়ে যাওয়া যায়নি। আবার চেষ্টা করুন, অথবা ইমেইল ব্যবহার করুন।</string>
     <string name="apple_now_opens">এখন Apple দিয়ে %1$s খোলে।</string>
     <string name="apple_opens_this_account">Apple এই একই অ্যাকাউন্ট খুলবে।</string>

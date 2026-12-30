@@ -16,6 +16,11 @@ android.permission.POST_NOTIFICATIONS
 android.permission.POST_PROMOTED_NOTIFICATIONS
 works.windmill.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
 
+# What other apps can start, exactly: the app itself, its tile, which the system alone may bind, and what a library brings for the system.
+EXPORTED='androidx.profileinstaller.ProfileInstallReceiver
+works.windmill.app.MainActivity
+works.windmill.app.outside.WorkoutTile'
+
 # English and the seven others, as Android names its folders for them, and as the app names them to Android's own page,
 # where Indonesian goes by its older code too.
 LANGUAGES='()
@@ -166,6 +171,13 @@ expect_probe "the manifest names network rules of its own" grep -q 'android:netw
 if grep -q 'android:usesCleartextTraffic' "$opened/manifest"; then
   fail "the manifest rules on traffic without encryption itself, where Android's own answer is no"
 fi
+
+# Each part of the app stands with its attributes under it, and its name comes before what it is exported by.
+exported="$(awk '$1 == "E:" {part = $2; name = ""}
+  part ~ /^(activity|activity-alias|service|receiver|provider)$/ && /android:name\(/ {split($0, said, "\""); name = said[2]}
+  part ~ /^(activity|activity-alias|service|receiver|provider)$/ && /android:exported\(.*=true/ {print name}' "$opened/manifest" | sort)"
+[[ "$BUILD" == probe || "$exported" == "$(sort <<<"$EXPORTED")" ]] ||
+  fail "other apps can start ${exported//$'\n'/, }, and EXPORTED names what they may"
 
 ./check-address.sh "$BUILD" || broken=1
 

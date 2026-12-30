@@ -212,6 +212,7 @@ class SignInKeeper(
             SignInRefusal.NotKept,
             SignInRefusal.AnotherAccount,
             SignInRefusal.AppleFailed,
+            SignInRefusal.AppleNeedsBrowser,
             null,
             -> return
         }
@@ -344,6 +345,7 @@ private val DoorRefusal.told: SignInRefusal
 private val ProviderRefusal.told: SignInRefusal
     get() = when (this) {
         ProviderRefusal.PROVIDER_FAILED, ProviderRefusal.OPENS_ANOTHER, ProviderRefusal.SIGNED_OUT -> SignInRefusal.AppleFailed
+        ProviderRefusal.NOT_ON_PHONE -> SignInRefusal.AppleNeedsBrowser
         ProviderRefusal.NEWER_APP_ALONE -> SignInRefusal.NewerAppAlone
         ProviderRefusal.NOT_NOW -> SignInRefusal.NotNow
         ProviderRefusal.NO_ANSWER -> SignInRefusal.NoConnection

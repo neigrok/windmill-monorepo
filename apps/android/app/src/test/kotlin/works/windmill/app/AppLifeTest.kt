@@ -196,6 +196,14 @@ class AppLifeTest {
     }
 
     @Test
+    fun `a walk that an earlier process left is taken up as the app starts, though no link comes`() = afterWalk { app ->
+        app.seal.isThere.countDown()
+        app.life.start()
+        until { app.apple.wish == AppleWish.ADD }
+        assertEquals(emptyList<String>(), app.server.asked)
+    }
+
+    @Test
     fun `a link that finds the credentials closed waits for the next time the app comes to the front`() = afterWalk { app ->
         app.seal.isBroken = true
         app.seal.isThere.countDown()
@@ -223,6 +231,10 @@ class AppLifeTest {
         app.life.comeToFront()
         app.account.untilSettled()
         assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
+
+        // Nothing is read again now, so nobody is uncertain for a moment.
+        app.life.comeToFront()
+        assertEquals(AccountProgress.Rests, app.account.progress)
     }
 
     @Test
