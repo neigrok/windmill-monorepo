@@ -155,7 +155,7 @@ class AccountKeeper(
         isKnown.await()
         scope.launch {
             carrying?.join()
-            tell(AppEvent.AuthRestore(restored()))
+            tell(AppEvent.AuthRestore(restored(), isNewPhone = lane.ask { it.shell() }.isCopied))
         }
     }
 
@@ -386,11 +386,15 @@ class AccountKeeper(
         if (isDeleting) tell(AppEvent.AccountDelete(DeletionStep.FAILED))
     }
 
-    private suspend fun restored(): RestoreOutcome = when (signedIn()) {
+    // Whoever's session is not on this phone is paused from the first request on, which may not have been made yet.
+    private suspend fun restored(): RestoreOutcome = when (val found = signedIn()) {
         null -> RestoreOutcome.FAILED
         SignedIn.Nobody -> RestoreOutcome.ANONYMOUS
-        is SignedIn.Account -> RestoreOutcome.SIGNED_IN
         is SignedIn.Paused -> RestoreOutcome.PAUSED
+        is SignedIn.Account -> when (vault.holding(found.account)) {
+            is Holding.Kept, Holding.Unknown -> RestoreOutcome.SIGNED_IN
+            Holding.Nothing -> RestoreOutcome.PAUSED
+        }
     }
 
     // What the phone does at a standstill, and how far the change came then. None where it is the person's turn, or nobody's.
