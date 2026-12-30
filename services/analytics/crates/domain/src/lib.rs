@@ -26,6 +26,7 @@ pub use rules::{
     Rule, RuleId, Rules, SHORTEST_RUNWAY_WINDOW, Severity, Shares, Unfit, Verdict,
 };
 pub use samples::{
-    Answer, Cause, CivilDate, DAILY_SETTLE, Daily, Event, Metric, Pool, Product, Provider,
-    ReadState, Reading, Retention, SAMPLE_RETENTION, Sample, Source, Sqlstate, Unit, UnixMillis,
+    Answer, Cause, CivilDate, DAILY_SETTLE, Daily, Event, Feedback, Metric, Pool, Product,
+    Provider, ReadState, Reading, Retention, SAMPLE_RETENTION, Sample, Source, Sqlstate, Unit,
+    UnixMillis,
 };

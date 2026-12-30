@@ -1,6 +1,7 @@
 use analytics_domain::{
-    Alert, AlertId, BACKEND_READ_EVERY, Change, DAY_SETTLE, Judgement, Kind, Metric, Pool,
-    Provider, ReadState, Reads, Rule, RuleId, Rules, Sample, Severity, Shares, Source, UnixMillis,
+    Alert, AlertId, BACKEND_READ_EVERY, Change, DAY_SETTLE, Feedback, Judgement, Kind, Metric,
+    Pool, Provider, ReadState, Reads, Rule, RuleId, Rules, Sample, Severity, Shares, Source,
+    UnixMillis,
 };
 use analytics_service::rules_file::{self, Place, Problem, RulesFileError};
 use std::path::Path;
@@ -104,7 +105,7 @@ fn drawn(
 }
 
 #[test]
-fn the_shipped_rules_file_holds_the_five_rules_of_the_catalog_each_judged_after_its_sources_readings()
+fn the_shipped_rules_file_holds_the_eight_rules_of_the_catalog_each_judged_after_its_sources_readings()
  {
     let rule = |id, kind, subjects: Vec<Metric>| {
         Rule::new(RuleId::new(id).unwrap(), kind, subjects).unwrap()
@@ -151,6 +152,33 @@ fn the_shipped_rules_file_holds_the_five_rules_of_the_catalog_each_judged_after_
                 },
                 vec![Metric::OnePeriodsRefunded]
             ),
+            rule(
+                "feedback.roadmap_report",
+                Kind::Count {
+                    window: Duration::from_secs(86_400),
+                    reaches: 1,
+                    severity: Severity::Warning,
+                },
+                vec![Metric::FeedbackKept(Feedback::RoadmapReport)]
+            ),
+            rule(
+                "feedback.coach_answer",
+                Kind::Count {
+                    window: Duration::from_secs(86_400),
+                    reaches: 1,
+                    severity: Severity::Warning,
+                },
+                vec![Metric::FeedbackKept(Feedback::CoachAnswer)]
+            ),
+            rule(
+                "feedback.other",
+                Kind::Count {
+                    window: Duration::from_secs(86_400),
+                    reaches: 1,
+                    severity: Severity::Warning,
+                },
+                vec![Metric::FeedbackKept(Feedback::Other)]
+            ),
         ])
         .unwrap())
     );
@@ -167,11 +195,14 @@ fn the_shipped_rules_file_holds_the_five_rules_of_the_catalog_each_judged_after_
             ("ai.background_month.level", Source::Ai),
             ("ai.fuse.open", Source::Ai),
             ("one.refund", Source::Backend),
+            ("feedback.roadmap_report", Source::Backend),
+            ("feedback.coach_answer", Source::Backend),
+            ("feedback.other", Source::Backend),
         ]
         .map(|(id, source)| (id.to_owned(), source))
     );
     // What one evaluation of each source loads: the AI source's last 11 minutes, the fuse's minute and the 10 before the
-    // source goes stale, and the refund's day.
+    // source goes stale, and the day of a refund or a feedback.
     let pool = |pool| {
         [
             Metric::PoolSpent(pool),
@@ -198,7 +229,12 @@ fn the_shipped_rules_file_holds_the_five_rules_of_the_catalog_each_judged_after_
                 since: minute(-11),
             },
             Reads {
-                metrics: vec![Metric::OnePeriodsRefunded],
+                metrics: vec![
+                    Metric::OnePeriodsRefunded,
+                    Metric::FeedbackKept(Feedback::RoadmapReport),
+                    Metric::FeedbackKept(Feedback::CoachAnswer),
+                    Metric::FeedbackKept(Feedback::Other),
+                ],
                 since: minute(-24 * 60),
             },
         ]
@@ -442,6 +478,47 @@ fn a_refund_opens_a_warning_once_its_closed_day_is_read_and_resolves_once_that_d
                 Metric::OnePeriodsRefunded,
                 Did::Resolved(Severity::Warning)
             ),
+        ]
+    );
+}
+
+#[test]
+fn a_days_feedback_opens_the_warning_of_what_it_is_and_no_other() {
+    // A day with two reports of roadmaps closes at minute 0, one with an answer's report and other feedback a day later, and
+    // one with none a day after that.
+    let settle = i64::try_from(DAY_SETTLE.as_secs() / 60).unwrap();
+    let day = 1_440;
+    let closed = |at: i64, counts: [i64; 3]| {
+        Feedback::ALL
+            .into_iter()
+            .zip(counts)
+            .map(|(kept, count)| (minute(at), Sample::count(Metric::FeedbackKept(kept), count)))
+            .collect::<Vec<_>>()
+    };
+    let readings = [
+        (minute(settle), closed(0, [2, 0, 0])),
+        (minute(day + settle), closed(day, [0, 1, 3])),
+        (minute(2 * day + settle), closed(2 * day, [0, 0, 0])),
+    ];
+
+    let warned = |kept: Feedback, opened: i64, resolved: i64| {
+        let subject = Metric::FeedbackKept(kept);
+        vec![
+            (minute(opened), subject, Did::Opened(Severity::Warning)),
+            (minute(resolved), subject, Did::Resolved(Severity::Warning)),
+        ]
+    };
+    assert_eq!(
+        [
+            "feedback.roadmap_report",
+            "feedback.coach_answer",
+            "feedback.other",
+        ]
+        .map(|rule| play(Source::Backend, &readings, rule)),
+        [
+            warned(Feedback::RoadmapReport, settle, day + settle),
+            warned(Feedback::CoachAnswer, day + settle, 2 * day + settle),
+            warned(Feedback::Other, day + settle, 2 * day + settle),
         ]
     );
 }

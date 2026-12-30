@@ -33,7 +33,8 @@ with wanted (relation, column_name) as (
          ('public.events'::regclass, 'server_key'::name),
          ('public.account_entitlements'::regclass, 'production_access_until'::name),
          ('public.period_grants'::regclass, 'period_start_ms'::name),
-         ('public.period_grants'::regclass, 'refunded_at_ms'::name)
+         ('public.period_grants'::regclass, 'refunded_at_ms'::name),
+         ('public.feedback'::regclass, 'ts'::name), ('public.feedback'::regclass, 'context'::name)
 ), held as (
   select attribute.attrelid::regclass as relation, attribute.attname as column_name, grant_.grantee,
          grant_.privilege_type,
@@ -110,7 +111,7 @@ where pronamespace = 'analytics_reader'::regnamespace
   and format('%s(%s)', proname, oidvectortypes(proargtypes)) not in (
     'accounts_created(date)', 'accounts_active(date, text[])', 'events_cursor(timestamp with time zone)',
     'events_counted(bigint, bigint, text[])', 'one_paying()', 'one_periods_started(date)',
-    'one_periods_refunded(date)') \gexec
+    'one_periods_refunded(date)', 'feedback_kept(date)') \gexec
 select format('alter function %s owner to windmill_analytics_definer', oid::regprocedure) from pg_proc
 where pronamespace = 'analytics_reader'::regnamespace and proowner <> 'windmill_analytics_definer'::regrole \gexec
 set local role windmill_analytics_definer;
@@ -183,6 +184,19 @@ begin
   return (select count(*) from public.period_grants
           where refunded_at_ms >= extract(epoch from day::timestamptz) * 1000
             and refunded_at_ms < extract(epoch from (day + 1)::timestamptz) * 1000);
+end $$;
+
+-- Feedback kept on day, by what it is: a report on a public roadmap, one on an answer of Coach's, and every other. These
+-- are the labels the accounts service logs, and no other context leaves this function, since one may name a person's page.
+create or replace function analytics_reader.feedback_kept(day date) returns table (label text, counted bigint)
+language plpgsql stable security definer
+set search_path = pg_catalog, pg_temp set lock_timeout = '1s' set timezone = :'zone' as $$
+begin
+  return query select case when feedback.context in ('roadmap-report', 'coach-answer') then feedback.context
+                           else 'other' end, count(*)
+               from public.feedback feedback
+               where feedback.ts >= day::timestamptz and feedback.ts < (day + 1)::timestamptz
+               group by 1;
 end $$;
 
 revoke all on all functions in schema analytics_reader from public;

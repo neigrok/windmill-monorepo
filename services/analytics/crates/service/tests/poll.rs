@@ -890,7 +890,7 @@ async fn the_backend_is_read_as_the_lock_is_taken_and_no_event_or_day_is_counted
     assert_eq!(ended, [Ok(()), Ok(()), Ok(())]);
     assert_eq!(
         reads(&lines, "backend"),
-        [read(1 + 6 * days_back, days_back), read(13, 0), read(13, 0)]
+        [read(1 + 9 * days_back, days_back), read(13, 0), read(13, 0)]
     );
     assert_eq!(
         counted,
@@ -901,7 +901,7 @@ async fn the_backend_is_read_as_the_lock_is_taken_and_no_event_or_day_is_counted
         ]
     );
     assert_eq!(cursor, 9);
-    let rows = 6 * days_back as i64;
+    let rows = 9 * days_back as i64;
     assert_eq!(days, (rows, days_back as i64, 1, rows));
     assert_eq!(
         two_days_back,
@@ -1449,6 +1449,12 @@ async fn a_day_is_counted_once_it_has_settled_with_what_committed_or_arrived_for
               (extract(epoch FROM timestamptz '2026-12-01T21:00:00Z') * 1000)::bigint, 'e', 1)",
         )
         .await;
+    backend
+        .run(
+            "INSERT INTO feedback (ts, message, context) \
+             VALUES ('2026-12-02T04:59:59.900Z', 'A test of a report', 'roadmap-report')",
+        )
+        .await;
     recorded.push(keep(&store, &source, millis("2026-12-02T10:59:59.999Z").await).await);
     recorded.push(keep(&store, &source, millis("2026-12-02T11:00:00Z").await).await);
     let mut kept = sqlx::PgConnection::connect(&database.url).await.unwrap();
@@ -1481,6 +1487,9 @@ async fn a_day_is_counted_once_it_has_settled_with_what_committed_or_arrived_for
             row("accounts.active", Some("journal"), 0),
             row("accounts.active", Some("roadmap"), 0),
             row("accounts.created", None, 1),
+            row("feedback.kept", Some("coach-answer"), 0),
+            row("feedback.kept", Some("other"), 0),
+            row("feedback.kept", Some("roadmap-report"), 1),
             row("one.periods_refunded", None, 1),
             row("one.periods_started", None, 1),
         ]
@@ -1534,7 +1543,7 @@ async fn days_counted_after_a_long_gap_and_a_clock_moved_back_are_kept_once_and_
             Recorded::Kept { days, .. } => said.push(days),
             Recorded::Dropped => panic!("a reading under a held lock is kept"),
         }
-        added.push(u64::try_from((day_rows().await - before) / 6).unwrap());
+        added.push(u64::try_from((day_rows().await - before) / 9).unwrap());
     }
     let mut kept = sqlx::PgConnection::connect(&database.url).await.unwrap();
     let (rows, days, first, last): (i64, i64, String, String) = sqlx::query_as(
@@ -1551,7 +1560,7 @@ async fn days_counted_after_a_long_gap_and_a_clock_moved_back_are_kept_once_and_
     assert_eq!(said, added);
     assert_eq!(
         (rows, days, first.as_str(), last.as_str()),
-        (85 * 6, 85, "2026-04-27", "2026-07-20")
+        (85 * 9, 85, "2026-04-27", "2026-07-20")
     );
 }
 
@@ -1591,7 +1600,8 @@ async fn a_reading_logs_the_samples_and_days_it_kept_not_those_it_read() {
         "INSERT INTO day_counts (day, metric, subject, value, closes_at_ms, read_at_ms) \
          SELECT date '1970-01-01' + $1, metric, subject, 0, 0, 0 FROM (VALUES ('accounts.created', NULL), \
          ('accounts.active', 'roadmap'), ('accounts.active', 'journal'), ('accounts.active', 'gym'), \
-         ('one.periods_started', NULL), ('one.periods_refunded', NULL)) AS held (metric, subject)",
+         ('one.periods_started', NULL), ('one.periods_refunded', NULL), ('feedback.kept', 'roadmap-report'), \
+         ('feedback.kept', 'coach-answer'), ('feedback.kept', 'other')) AS held (metric, subject)",
     )
     .bind(today - 2)
     .execute(&mut kept)
@@ -1639,7 +1649,7 @@ async fn a_reading_logs_the_samples_and_days_it_kept_not_those_it_read() {
         reads(&lines, "backend"),
         [
             json!({"level": "INFO", "message": "read", "operation": "source.read", "product": "analytics",
-                "door": "poll", "source": "backend", "outcome": "ok", "samples": 1 + 6 * days, "days": days})
+                "door": "poll", "source": "backend", "outcome": "ok", "samples": 1 + 9 * days, "days": days})
         ]
     );
 }

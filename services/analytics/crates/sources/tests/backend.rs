@@ -1,6 +1,6 @@
 use analytics_domain::{
     Answer, Cause, ClosedDay, Counted, CountedDay, CursorMove, Day, EVENT_STEP_MAX, Event, EventId,
-    EventStep, Metric, Product, Sample, Sqlstate, TimeZone, UnixMillis,
+    EventStep, Feedback, Metric, Product, Sample, Sqlstate, TimeZone, UnixMillis,
 };
 use analytics_sources::{BackendSource, SetupFailure};
 use sqlx::{Connection, PgConnection};
@@ -166,8 +166,16 @@ fn provision(url: &str) -> std::process::Output {
     )
 }
 
-// A closed day's counts: accounts created, accounts active in roadmap, journal and gym, periods started and refunded.
-fn closed(day: i32, created: i64, active: [i64; 3], started: i64, refunded: i64) -> CountedDay {
+// A closed day's counts: accounts created, accounts active in roadmap, journal and gym, periods started and refunded, and
+// reports of roadmaps, of Coach's answers and other feedback.
+fn closed(
+    day: i32,
+    created: i64,
+    active: [i64; 3],
+    started: i64,
+    refunded: i64,
+    feedback: [i64; 3],
+) -> CountedDay {
     CountedDay::new(
         closed_in_new_york(day),
         created,
@@ -178,6 +186,11 @@ fn closed(day: i32, created: i64, active: [i64; 3], started: i64, refunded: i64)
         },
         started,
         refunded,
+        |kept| match kept {
+            Feedback::RoadmapReport => feedback[0],
+            Feedback::CoachAnswer => feedback[1],
+            Feedback::Other => feedback[2],
+        },
     )
 }
 
@@ -254,6 +267,19 @@ async fn each_metric_is_counted_exactly_by_the_owners_day_and_events_only_past_t
               (11, '2026-12-03T06:00:00Z', '00000000-0000-0000-0000-000000000001', 'gym_set_logged')",
         )
         .await;
+    backend
+        .run(
+            "INSERT INTO feedback (ts, message, context) VALUES
+              ('2026-12-01T04:59:59.999Z', 'A test of a report', 'roadmap-report'),
+              ('2026-12-01T05:00:00Z', 'A test of a report', 'roadmap-report'),
+              ('2026-12-01T20:00:00Z', 'A test of a report', 'roadmap-report'),
+              ('2026-12-01T21:00:00Z', 'A test of an answer', 'coach-answer'),
+              ('2026-12-01T22:00:00Z', 'A test message', null),
+              ('2026-12-01T23:00:00Z', 'A test message', '/t/t_0000000000000001'),
+              ('2026-12-02T04:59:59.999Z', 'A test message', 'Roadmap-Report'),
+              ('2026-12-02T05:00:00Z', 'A test of an answer', 'coach-answer')",
+        )
+        .await;
     let source = backend.source();
     let noon = backend.at("2026-12-03T12:00:00Z").await;
     let window: Vec<Day> = (20_755..20_790).map(Day).collect();
@@ -295,15 +321,15 @@ async fn each_metric_is_counted_exactly_by_the_owners_day_and_events_only_past_t
         .await;
     backend.finish().await;
 
-    let november_30 = closed(20_787, 1, [0, 1, 0], 1, 1);
-    let december_1 = closed(20_788, 2, [1, 1, 2], 2, 2);
+    let november_30 = closed(20_787, 1, [0, 1, 0], 1, 1, [1, 0, 0]);
+    let december_1 = closed(20_788, 2, [1, 1, 2], 2, 2, [2, 1, 3]);
     let mut days: Vec<CountedDay> = (20_755..20_790)
-        .map(|day| closed(day, 0, [0, 0, 0], 0, 0))
+        .map(|day| closed(day, 0, [0, 0, 0], 0, 0, [0, 0, 0]))
         .collect();
-    days[0] = closed(20_755, 1, [0, 0, 0], 0, 0);
+    days[0] = closed(20_755, 1, [0, 0, 0], 0, 0, [0, 0, 0]);
     days[32] = november_30.clone();
     days[33] = december_1.clone();
-    days[34] = closed(20_789, 1, [0, 0, 1], 1, 0);
+    days[34] = closed(20_789, 1, [0, 0, 1], 1, 0, [0, 1, 0]);
     assert_eq!(
         first,
         Ok(Answer {
@@ -453,7 +479,7 @@ async fn a_person_active_at_several_readings_of_a_day_is_counted_once_and_only_o
             answer(3, vec![]),
             answer(3, vec![]),
             answer(3, vec![]),
-            answer(3, vec![closed(20_788, 0, [0, 0, 1], 0, 0)]),
+            answer(3, vec![closed(20_788, 0, [0, 0, 1], 0, 0, [0, 0, 0])]),
         ]
     );
 }

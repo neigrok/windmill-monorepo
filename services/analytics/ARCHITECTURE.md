@@ -182,8 +182,8 @@ events and the latest `DAYS_BACK` closed days it has counted, on a session of it
 4. `events_counted` once, with every allowlisted name, over the step `CursorMove` decides (below), when it spans any
    id: one scan of at most `EVENT_STEP_MAX`, 100,000, ids.
 5. For each of those days it has not counted and that closed at least `DAY_SETTLE`, 6 h, before the reading, oldest
-   first: `accounts_created`, `accounts_active` once for each product with that product's names, `one_periods_started`
-   and `one_periods_refunded`. A day missed while the service was down, or while the backend could not be read, is
+   first: `accounts_created`, `accounts_active` once for each product with that product's names, `one_periods_started`,
+   `one_periods_refunded` and `feedback_kept`. A day missed while the service was down, or while the backend could not be read, is
    counted as it returns, back to 35 days, the month a report compares against; the backend keeps its events 180 days.
    The settle lets a sign-up still committing at midnight, and a paid period the subscription feed brings late, into
    the day's count; `DAY_SETTLE` and `BACKEND_READ_EVERY` together stay inside the eight hours from midnight to the
@@ -218,7 +218,7 @@ A reading the backend answered keeps, in one transaction, only while the lock is
 | What | Where | Kept |
 |---|---|---|
 | `one.paying` | `samples`, at the reading's instant | every reading |
-| each closed day's `accounts.created`, `accounts.active` by product, `one.periods_started`, `one.periods_refunded` | `day_counts`, under the day it counts, at the instant the day closed in the owner's zone (`closes_at_ms`), with the instant of the reading that counted it (`read_at_ms`) | once: a day already counted keeps its first count |
+| each closed day's `accounts.created`, `accounts.active` by product, `one.periods_started`, `one.periods_refunded`, `feedback.kept` by what it is | `day_counts`, under the day it counts, at the instant the day closed in the owner's zone (`closes_at_ms`), with the instant of the reading that counted it (`read_at_ms`) | once: a day already counted keeps its first count |
 | `events.counted` for each allowlisted name, the events past the service's cursor and through where the step ends | `samples`, at the reading's instant | only while `events_cursor` still holds the id the step began from, which moves to where it ended in the same transaction, and never to a lower id but after a restore |
 
 So the count for day D is the one row of `day_counts` with that day, metric and subject, or none while D is not counted
@@ -355,7 +355,7 @@ lock's own session ([The lock](#the-lock)).
 
 ### The rules file
 
-`config/rules.toml` holds one `[[rules]]` table for each rule and ships the five rules of the owner's catalog (spec
+`config/rules.toml` holds one `[[rules]]` table for each rule and ships the eight rules of the owner's catalog (spec
 §5.3), each with a line saying what it means for the owner; it holds no `runway` (spec R-9).
 `crates/service/tests/rules_file.rs` reads the shipped file itself: it loads with those rules, each judged after its
 source's readings, and readings judged through `Judgement` open each at the severity the catalog gives it and resolve it

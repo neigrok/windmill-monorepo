@@ -201,11 +201,12 @@ not configured only a resolved alert is owed, and its record is kept as spared, 
 
 ## The alerts
 
-The image's `config/rules.toml` holds the owner's catalog, five rules
+The image's `config/rules.toml` holds the owner's catalog, eight rules
 ([spec](../../docs/foundation/analytics-service.md) §5.3; each in [What each alert means](#what-each-alert-means));
 none warns that a pool will run out before it reaches a share of its limit (spec R-9). Its AI rules are judged after
-each reading of the AI service, once a minute, and `one.refund` after each reading of the backend, every 15 minutes;
-while a source is stale its rules answer unknown and no alert of it opens, changes or resolves. A message's first line
+each reading of the AI service, once a minute, and `one.refund` and the three on feedback after each reading of the
+backend, every 15 minutes; while a source is stale its rules answer unknown and no alert of it opens, changes or
+resolves. A message's first line
 says what happened, `Warning`, `Critical`, `Rose to critical`, `Still critical` or `Resolved`, with the rule's id, and
 its second the metric and subject; then the facts its rule fired with, `Read:` for the reading it judged, `Opened:`
 and, as they happen, `Acknowledged:` and `Resolved:` with the highest severity it reached, every instant in UTC. An open
@@ -228,7 +229,7 @@ docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
 ```
 
 What its rule read: a pool's latest reading in nano-USD and milliseconds (`free_day`, `free_month` or
-`background_month`), the fuses' latest reading, and the refunds of the latest closed days:
+`background_month`), the fuses' latest reading, and the refunds and the feedback of the latest closed days:
 
 ```sh
 docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
@@ -244,6 +245,9 @@ docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
 docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
   select day, value, to_timestamp(closes_at_ms / 1000.0) as closed, to_timestamp(read_at_ms / 1000.0) as read
   from day_counts where metric = 'one.periods_refunded' order by day desc limit 3"
+docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
+  select day, subject, value, to_timestamp(closes_at_ms / 1000.0) as closed, to_timestamp(read_at_ms / 1000.0) as read
+  from day_counts where metric = 'feedback.kept' order by day desc, subject limit 9"
 ```
 
 ## What each alert means
@@ -330,6 +334,42 @@ ends: the same shares, message, rings and clearing, and the same actions on `mon
   which account was refunded: the alert and this service hold only each day's count, and the subscription
   service's lookup starts from an account id
   ([subscription runbook](../subscriptions/RUNBOOK.md#1-look-up-an-accounts-subscription)).
+
+### `feedback.roadmap_report`
+
+- **Fires** as `Warning` once a closed day in the owner's time zone counted at least one report of a public roadmap. It
+  opens at the first backend reading 6 hours after that day closed, so in the morning after the report. A day first read
+  more than a day after it closed, as after the backend could not be read that long, raises nothing: read the reports of
+  those days yourself.
+- **Its message** shows `Counted:`, the reports of that day; its second line is `feedback.kept · roadmap-report`. It
+  holds no word of a report, no roadmap and no person, since this service reads none.
+- **Rings**: never. It is sent once.
+- **Clears** at the first backend reading a day after the day closed, whether or not anybody acted on the report. A report
+  of the next day opens an alert of its own.
+- **What to do**: [When a report comes in](../roadmap/RUNBOOK.md#when-a-report-comes-in), all of it: read the report, look
+  at the roadmap, decide by the terms, close it and its copies, write to its owner.
+
+### `feedback.coach_answer`
+
+- **Fires**, **rings** and **clears** as [`feedback.roadmap_report`](#feedbackroadmap_report) does, for a day with at
+  least one report of an answer of Coach's.
+- **Its message** shows `Counted:`, the reports of that day; its second line is `feedback.kept · coach-answer`.
+- **What to do**: step 1 of [When a report comes in](../roadmap/RUNBOOK.md#when-a-report-comes-in). Nobody else saw the
+  answer, so there is nothing to close: what is wrong with it is mended in Coach.
+
+### `feedback.other`
+
+- **Fires**, **rings** and **clears** as [`feedback.roadmap_report`](#feedbackroadmap_report) does, for a day with at
+  least one feedback that is neither of the two reports.
+- **Its message** shows `Counted:`, how many came that day; its second line is `feedback.kept · other`.
+- **What to do**: read them, on the host in `~/windmill`, and answer whoever left an `email`. They are somebody's words:
+  copy no part of them into a ticket, a chat or a log.
+
+  ```sh
+  docker compose exec -T db psql -U windmill windmill -XAc "
+    select id, ts, email, message from feedback
+    where coalesce(context, '') not in ('roadmap-report', 'coach-answer') and ts > now() - interval '7 days' order by ts"
+  ```
 
 ## When the service is down or stuck
 

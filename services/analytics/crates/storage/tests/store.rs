@@ -439,7 +439,9 @@ async fn a_closed_day_is_kept_once_and_a_step_only_from_where_the_cursor_stands_
         day: Day(day),
         closes_at: UnixMillis((i64::from(day) + 1) * 86_400_000 + 5 * 3_600_000),
     };
-    let day = |day: i32, created: i64| CountedDay::new(closed(day), created, |_| created + 1, 1, 0);
+    let day = |day: i32, created: i64| {
+        CountedDay::new(closed(day), created, |_| created + 1, 1, 0, |_| 2)
+    };
     let count = |from: i64, through: i64, count: i64| {
         EventStep::new(
             CursorMove::Count {
@@ -565,6 +567,9 @@ async fn a_closed_day_is_kept_once_and_a_step_only_from_where_the_cursor_stands_
             row("accounts.active", Some("journal"), created + 1),
             row("accounts.active", Some("roadmap"), created + 1),
             row("accounts.created", None, created),
+            row("feedback.kept", Some("coach-answer"), 2),
+            row("feedback.kept", Some("other"), 2),
+            row("feedback.kept", Some("roadmap-report"), 2),
             row("one.periods_refunded", None, 0),
             row("one.periods_started", None, 1),
         ]
@@ -600,8 +605,8 @@ async fn a_closed_day_is_kept_once_and_a_step_only_from_where_the_cursor_stands_
     assert_eq!(
         recorded,
         [
-            kept(1_000, 13, 2),
-            kept(2_000, 19, 1),
+            kept(1_000, 19, 2),
+            kept(2_000, 22, 1),
             kept(3_000, 1, 0),
             kept(4_000, 1, 0),
             kept(5_000, 1, 0),
@@ -648,7 +653,7 @@ async fn the_counted_days_loaded_are_the_latest_days_back_however_many_are_kept(
                 day: Day(day),
                 closes_at: UnixMillis(i64::from(day + 1) * 86_400_000),
             };
-            CountedDay::new(closed, 1, |_| 1, 0, 0)
+            CountedDay::new(closed, 1, |_| 1, 0, 0, |_| 0)
         })
         .collect();
     session
@@ -691,9 +696,9 @@ async fn day_counts_are_loaded_at_the_instant_their_day_closed_when_it_falls_aft
     };
     // One reading counts three missed days; the third runs 23 hours, as a day whose clocks go forward does.
     let days = vec![
-        CountedDay::new(closed(20_400, 10 * hour), 1, |_| 2, 3, 4),
-        CountedDay::new(closed(20_401, 34 * hour), 5, |_| 6, 7, 8),
-        CountedDay::new(closed(20_402, 57 * hour), 9, |_| 10, 11, 12),
+        CountedDay::new(closed(20_400, 10 * hour), 1, |_| 2, 3, 4, |_| 0),
+        CountedDay::new(closed(20_401, 34 * hour), 5, |_| 6, 7, 8, |_| 0),
+        CountedDay::new(closed(20_402, 57 * hour), 9, |_| 10, 11, 12, |_| 0),
     ];
     session
         .record(
@@ -824,8 +829,8 @@ async fn a_history_holds_samples_at_their_reading_and_day_counts_at_their_close_
                 at: UnixMillis(40 * minute),
                 outcome: Ok(Answer {
                     days: vec![
-                        CountedDay::new(closed(20_400, 10 * minute), 1, |_| 2, 3, 4),
-                        CountedDay::new(closed(20_401, 25 * minute), 5, |_| 6, 7, 8),
+                        CountedDay::new(closed(20_400, 10 * minute), 1, |_| 2, 3, 4, |_| 0),
+                        CountedDay::new(closed(20_401, 25 * minute), 5, |_| 6, 7, 8, |_| 0),
                     ],
                     ..Answer::default()
                 }),
