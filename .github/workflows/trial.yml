@@ -1,0 +1,83 @@
+# The start of every trial or probe on GitHub: copy it to .github/workflows/trial.yml on the throwaway branch, `try/…`.
+#
+# GitHub runs about twenty jobs of ours at once, and pull requests wait behind whatever trials take. So all trials of
+# all sessions stand in one line, `trials`: one run at a time, of four jobs at most. `queue: max` lets a hundred wait,
+# where GitHub would otherwise cancel the one that waits for the one that came after it. Cancel a run of your own that
+# a later push has made useless (`gh run cancel <id>`): nothing does it for you.
+#
+# A trial that needs a Mac (`runs-on: macos-…`) stands in a line of its own: name its group `trials-mac` and set
+# `max-parallel: 1`. Macs are few and slow to come, and a trial that waits for one would hold up all that need none. A
+# trial with jobs of both kinds is two workflows, one in each line.
+name: Trial
+
+on:
+  push:
+    branches: ['try/**']
+
+concurrency:
+  group: trials
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        part: [old, mended, others]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/android-tools
+        with:
+          rust-target: x86_64-linux-android
+
+      - name: The line as it was
+        if: matrix.part == 'old'
+        run: |
+          perl -pi -e 's/cells\.removeAt\(cells\.lastIndex\)/cells.removeLast()/' coach/src/main/kotlin/works/windmill/coach/answer/AnswerBlocks.kt
+          git diff --stat --exit-code && exit 1 || git diff
+
+      # Each is a call that Java's list got with Android 15, and Kotlin has a function of the same name.
+      - name: Others of its kind, one in each of four modules, stop the release
+        if: matrix.part == 'others'
+        run: |
+          plant() { printf 'package %s\n\ninternal fun planted(words: MutableList<String>) = %s\n' "$2" "$3" > "$1/src/main/kotlin/Planted.kt"; }
+          plant gym works.windmill.gym 'words.removeFirst()'
+          plant journal works.windmill.journal '(words as java.util.List<String>).getLast()'
+          plant roadmap works.windmill.roadmap '(words as java.util.List<String>).reversed()'
+          plant app works.windmill.app 'words.removeLast()'
+          (ulimit -v 60000000; timeout 1500 ./gradlew :app:lintVitalRelease --continue > lint.log 2>&1) && { echo "the release was let through"; exit 1; }
+          grep -E 'Planted.kt:[0-9]+: Error' lint.log | sed 's#.*/apps/android/##' | cut -c1-200 | sort -u
+          grep -E '^e: |What went wrong' -A3 lint.log | head -20
+          for module in gym journal roadmap app; do grep -q "apps/android/$module/src/main/kotlin/Planted.kt:.*Error" lint.log || { echo "$module's went through"; missed=1; }; done
+          exit "${missed:-0}"
+
+      - name: The probe, for the emulator's processor
+        if: matrix.part != 'others'
+        run: (ulimit -v 60000000; timeout 1800 ./gradlew :app:assembleProbe -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=http://probe@127.0.0.1:8971/1)
+
+      - name: Android 11
+        if: matrix.part != 'others'
+        timeout-minutes: 10
+        run: ./drive/start-emulator.sh 'system-images;android-30;google_apis;x86_64' 180
+
+      - name: Ask Coach
+        if: matrix.part != 'others'
+        timeout-minutes: 12
+        run: |
+          set +e
+          node drive/coach.mjs --built --abi x86_64 | tee coach.log
+          ended=${PIPESTATUS[0]}
+          echo "the drive ended with $ended"
+          if [ "${{ matrix.part }}" = mended ]; then exit "$ended"; fi
+          [ "$ended" != 0 ] && grep -q 'NoSuchMethodError.*removeLast' coach.log
