@@ -14,17 +14,20 @@ fn read(captured: &CapturedLines) -> Vec<Value> {
     captured.lines().lines().map(|line| serde_json::from_str(line).unwrap()).collect()
 }
 
-// What the first line on a derivation after so many lines calls its end.
-async fn derived(captured: &CapturedLines, after: usize) -> String {
+// The first line on a derivation after so many lines calls its end `awaited`.
+async fn derivation_ends(captured: &CapturedLines, after: usize, awaited: &str) {
     for _ in 0..200 {
         let lines = read(captured);
         let derived = lines[after..].iter().find(|line| line["operation"] == "journal.echo.derive");
         if let Some(line) = derived {
-            return line["code"].as_str().unwrap_or("derived").to_owned();
+            assert_eq!(line["code"].as_str().unwrap_or("derived"), awaited);
+            return;
         }
         sleep(Duration::from_millis(100)).await;
     }
-    panic!("no derivation was told in 20 s");
+
+    let told = &read(captured)[after..];
+    panic!("{awaited} was awaited, and in 20 s no derivation was told, only {told:?}");
 }
 
 #[tokio::test]
@@ -133,7 +136,10 @@ async fn no_line_holds_a_word_a_rating_a_pass_or_the_name_of_a_call_whatever_doo
             services.sign_nothing(unsigned);
             let told_before = read(&captured).len();
             served = Served::new(database_url, &played, &clock).await;
-            assert_eq!(derived(&captured, told_before).await, told);
+            derivation_ends(&captured, told_before, told).await;
+
+            // Its answer stands no longer than this end: a pass that comes after the person's next yes would hear it.
+            services.sign_nothing(None);
         }
 
         // The embedder is lost while it has the page, and then it is not there at all.
@@ -145,13 +151,13 @@ async fn no_line_holds_a_word_a_rating_a_pass_or_the_name_of_a_call_whatever_doo
         timeout(Duration::from_secs(20), services.reached()).await.unwrap();
         services.embed_by(None);
         services.let_go();
-        assert_eq!(derived(&captured, told_before).await, "embedder_failed");
+        derivation_ends(&captured, told_before, "embedder_failed").await;
         served.stop().await;
         let told_before = read(&captured).len();
         now += 8 * 3_600 * 1_000;
         clock.set(EpochMs::new(now).unwrap());
         served = Served::new(database_url, &played, &clock).await;
-        assert_eq!(derived(&captured, told_before).await, "no_embedder");
+        derivation_ends(&captured, told_before, "no_embedder").await;
         served.stop().await;
 
         let mut kept_out = vec!["marta", "quokka", "pass-", "session-of-", "Big "];
