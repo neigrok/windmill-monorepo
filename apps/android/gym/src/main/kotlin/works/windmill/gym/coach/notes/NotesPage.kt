@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import works.windmill.coach.Read
 import works.windmill.design.R as Design
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.TopBar
@@ -43,7 +44,6 @@ import works.windmill.gym.R
 import works.windmill.gym.coach.Note
 import works.windmill.gym.coach.NoteHint
 import works.windmill.gym.coach.Notes
-import works.windmill.gym.coach.Read
 import works.windmill.gym.routines.ActRow
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.routines.ScrollWhileDragging

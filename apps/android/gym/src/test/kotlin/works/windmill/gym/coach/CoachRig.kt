@@ -7,6 +7,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.runBlocking
+import works.windmill.coach.CoachCalls
+import works.windmill.coach.ComesTo
+import works.windmill.coach.ConversationRow
+import works.windmill.coach.TalkFake
+import works.windmill.coach.TalkWork
+import works.windmill.coach.question
 import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette

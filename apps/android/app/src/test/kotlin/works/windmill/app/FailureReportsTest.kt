@@ -28,8 +28,8 @@ import java.util.Date
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import works.windmill.core.InternalException
 import works.windmill.core.Cause
+import works.windmill.core.InternalException
 import works.windmill.core.Report
 
 class FailureReportsTest {

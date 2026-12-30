@@ -7,7 +7,20 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import works.windmill.gym.coach.field.QuestionField
+import works.windmill.coach.Conversation
+import works.windmill.coach.ConversationRow
+import works.windmill.coach.Conversations
+import works.windmill.coach.FieldFake
+import works.windmill.coach.Message
+import works.windmill.coach.RowsFake
+import works.windmill.coach.SentPicture
+import works.windmill.coach.Standing
+import works.windmill.coach.TalkFake
+import works.windmill.coach.TalkStore
+import works.windmill.coach.answered
+import works.windmill.coach.field.QuestionField
+import works.windmill.coach.question
+import works.windmill.coach.read
 
 // Conversations in memory, the one last spoken in first.
 class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, TalkFake<GymPart>> = emptyMap(), isWhole: Boolean = true) :

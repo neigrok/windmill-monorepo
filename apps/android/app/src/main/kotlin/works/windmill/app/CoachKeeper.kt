@@ -5,7 +5,9 @@ import androidx.compose.runtime.getValue
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import works.windmill.gym.coach.AskedPicture
+import works.windmill.coach.AskedPicture
+import works.windmill.coach.TalkStore
+import works.windmill.coach.field.QuestionField
 import works.windmill.gym.coach.CoachRecords
 import works.windmill.gym.coach.DecisionRefusal
 import works.windmill.gym.coach.Ended
@@ -16,9 +18,7 @@ import works.windmill.gym.coach.NoteLength
 import works.windmill.gym.coach.NoteRefusal
 import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ProposalStanding
-import works.windmill.gym.coach.TalkStore
 import works.windmill.gym.coach.Verdict
-import works.windmill.gym.coach.field.QuestionField
 
 // What was said with Coach, beside the newest moment of the gym: whatever changes one is read again with it.
 class CoachKeeper(private val store: CoachStore, private val newest: NewestGym, private val now: () -> Instant) :

@@ -25,13 +25,13 @@ import works.windmill.app.outside.Outside
 import works.windmill.app.outside.OutsideActs
 import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.FrontWatch
+import works.windmill.coach.CoachCalls
+import works.windmill.coach.field.TakenPhotos
 import works.windmill.core.AppBuild
 import works.windmill.core.Cause
 import works.windmill.core.LaneName
 import works.windmill.core.Report
 import works.windmill.core.maxPageBytes
-import works.windmill.gym.coach.CoachCalls
-import works.windmill.gym.coach.field.TakenPhotos
 import works.windmill.shell.SignInOffer
 import works.windmill.system.BrowserTab
 import works.windmill.system.CredentialManagerSheet

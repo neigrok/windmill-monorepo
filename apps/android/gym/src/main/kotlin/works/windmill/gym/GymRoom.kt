@@ -39,6 +39,12 @@ import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
+import works.windmill.coach.HistoryPage
+import works.windmill.coach.PartsInSight
+import works.windmill.coach.PhotoPage
+import works.windmill.coach.TalkPlace
+import works.windmill.coach.field.rememberPhotoSources
+import works.windmill.coach.openTalk
 import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.bars.Tab
@@ -60,16 +66,10 @@ import works.windmill.gym.coach.CoachPlace
 import works.windmill.gym.coach.CoachReviewPage
 import works.windmill.gym.coach.CoachTab
 import works.windmill.gym.coach.CoachTabFoot
-import works.windmill.gym.coach.HistoryPage
 import works.windmill.gym.coach.OverCoach
-import works.windmill.gym.coach.PartsInSight
-import works.windmill.gym.coach.PhotoPage
-import works.windmill.gym.coach.TalkPlace
-import works.windmill.gym.coach.field.rememberPhotoSources
 import works.windmill.gym.coach.gymCoachWords
 import works.windmill.gym.coach.notes.CoachNotePage
 import works.windmill.gym.coach.notes.CoachNotesPage
-import works.windmill.gym.coach.openTalk
 import works.windmill.gym.coach.proposal.ProposalReader
 import works.windmill.gym.coach.proposalRows
 import works.windmill.gym.log.LogAnswers

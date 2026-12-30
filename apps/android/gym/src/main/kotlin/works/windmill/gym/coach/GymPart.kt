@@ -1,5 +1,8 @@
 package works.windmill.gym.coach
 
+import works.windmill.coach.AnswerPart
+import works.windmill.coach.Conversation
+import works.windmill.coach.Message
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.Routine
 

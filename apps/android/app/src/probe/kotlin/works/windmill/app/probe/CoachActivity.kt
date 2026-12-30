@@ -18,6 +18,18 @@ import java.time.LocalDate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import works.windmill.app.WindmillApplication
+import works.windmill.coach.AskedPicture
+import works.windmill.coach.ComesTo
+import works.windmill.coach.Conversation
+import works.windmill.coach.ConversationRow
+import works.windmill.coach.Conversations
+import works.windmill.coach.Message
+import works.windmill.coach.ReadStep
+import works.windmill.coach.SentPicture
+import works.windmill.coach.Standing
+import works.windmill.coach.TalkStore
+import works.windmill.coach.TalkWork
+import works.windmill.coach.field.QuestionField
 import works.windmill.design.R
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
@@ -25,29 +37,17 @@ import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
 import works.windmill.gym.coach.Ability
-import works.windmill.gym.coach.AskedPicture
 import works.windmill.gym.coach.Coach
 import works.windmill.gym.coach.CoachRecords
 import works.windmill.gym.coach.CoachWork
-import works.windmill.gym.coach.ComesTo
-import works.windmill.gym.coach.Conversation
-import works.windmill.gym.coach.ConversationRow
-import works.windmill.gym.coach.Conversations
 import works.windmill.gym.coach.Ended
 import works.windmill.gym.coach.GymPart
 import works.windmill.gym.coach.GymTalks
-import works.windmill.gym.coach.Message
 import works.windmill.gym.coach.NoteDraft
 import works.windmill.gym.coach.NoteLength
 import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ReadLine
-import works.windmill.gym.coach.ReadStep
-import works.windmill.gym.coach.SentPicture
-import works.windmill.gym.coach.Standing
-import works.windmill.gym.coach.TalkStore
-import works.windmill.gym.coach.TalkWork
 import works.windmill.gym.coach.Verdict
-import works.windmill.gym.coach.field.QuestionField
 
 // The gym with Coach in it, and there one conversation of two hundred messages, which its History opens. What the cable
 // asks for while it is open: one more answer that arrives word by word, as `arrives`.

@@ -2,6 +2,7 @@ package works.windmill.gym.coach
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import works.windmill.coach.AskedActs
 
 // What a person asks of Coach's proposals and notes, from the tap to its answer. It outlives the screen, and lives on the
 // main thread.

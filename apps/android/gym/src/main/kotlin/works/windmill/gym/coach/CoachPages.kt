@@ -9,6 +9,8 @@ import androidx.savedstate.SavedState
 import androidx.savedstate.serialization.decodeFromSavedState
 import androidx.savedstate.serialization.encodeToSavedState
 import kotlinx.serialization.Serializable
+import works.windmill.coach.OpenTalk
+import works.windmill.coach.TalkPages
 
 // The conversation in sight and what lies over it. Android keeps it for an app it has ended, by these names.
 @Serializable

@@ -36,15 +36,17 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
-import works.windmill.gym.coach.AwaitedAnswer
-import works.windmill.gym.coach.CoachCalls
-import works.windmill.gym.coach.CoachRefusal
+import works.windmill.coach.AwaitedAnswer
+import works.windmill.coach.CoachCalls
+import works.windmill.coach.CoachRefusal
+import works.windmill.coach.CoachStands
+import works.windmill.coach.Standing
+import works.windmill.coach.field.attachTakenPhotos
+import works.windmill.coach.field.pictureBytes
+import works.windmill.coach.question
 import works.windmill.gym.coach.CoachRig
-import works.windmill.gym.coach.CoachStands
 import works.windmill.gym.coach.Made
-import works.windmill.gym.coach.Standing
 import works.windmill.gym.coach.answer
-import works.windmill.gym.coach.question
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.Routine
 

@@ -32,7 +32,6 @@ import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.coach.CoachPicturesTest
-import works.windmill.gym.coach.TalkPicturesTest
 import works.windmill.gym.coach.notes.NotesPicturesTest
 import works.windmill.gym.coach.proposal.ProposalPicturesTest
 import works.windmill.gym.log.LogPicturesTest
@@ -278,7 +277,7 @@ class PicturesTest {
 
     @Test
     fun `every picture of the gym is taken and none is left over`() {
-        val ofCoach = CoachPicturesTest().all + TalkPicturesTest().all + ProposalPicturesTest().all + NotesPicturesTest().all
+        val ofCoach = CoachPicturesTest().all + ProposalPicturesTest().all + NotesPicturesTest().all
 
         Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + NotTakenPicturesTest().all + ofCoach).assertComplete(heaviest = 8_300_000)
     }

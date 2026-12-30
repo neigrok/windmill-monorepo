@@ -66,6 +66,9 @@ import works.windmill.app.libraryWeights
 import works.windmill.app.phoneDevice
 import works.windmill.app.remembersNothing
 import works.windmill.app.syncing.Driver
+import works.windmill.coach.field.TakenPhotoProvider
+import works.windmill.coach.field.TypedPhoto
+import works.windmill.coach.field.TypedQuestion
 import works.windmill.core.AccountAction
 import works.windmill.core.AccountProgress
 import works.windmill.core.AccountScreen
@@ -80,9 +83,6 @@ import works.windmill.core.StoreOnPhone
 import works.windmill.core.UpdateStep
 import works.windmill.core.UpdateTrigger
 import works.windmill.gym.GymRoom
-import works.windmill.gym.coach.field.TakenPhotoProvider
-import works.windmill.gym.coach.field.TypedPhoto
-import works.windmill.gym.coach.field.TypedQuestion
 import works.windmill.pictures.waitUntilSo
 import works.windmill.roadmap.RoadmapRoom
 import works.windmill.shell.Room

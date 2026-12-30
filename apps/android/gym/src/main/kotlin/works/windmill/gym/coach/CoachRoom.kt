@@ -13,6 +13,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
+import works.windmill.coach.CoachFoot
+import works.windmill.coach.CoachWords
+import works.windmill.coach.Conversation
+import works.windmill.coach.HistoryButton
+import works.windmill.coach.OverTalk
+import works.windmill.coach.Read
+import works.windmill.coach.TalkPage
+import works.windmill.coach.TalkPlace
+import works.windmill.coach.field.PhotoSource
+import works.windmill.coach.read
+import works.windmill.coach.told
 import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.bars.BackButton
@@ -23,7 +34,6 @@ import works.windmill.design.rows.RowPlace
 import works.windmill.gym.R
 import works.windmill.gym.coach.field.FirstSteps
 import works.windmill.gym.coach.field.Greeting
-import works.windmill.gym.coach.field.PhotoSource
 import works.windmill.gym.coach.notes.DeleteNoteQuestion
 import works.windmill.gym.coach.notes.told
 import works.windmill.gym.coach.proposal.ProposalActs

@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import works.windmill.gym.coach.AskedPicture
+import works.windmill.coach.AskedPicture
 import works.windmill.gym.coach.Ended
 import works.windmill.gym.coach.NoteDraft
 import works.windmill.gym.coach.NoteRefusal

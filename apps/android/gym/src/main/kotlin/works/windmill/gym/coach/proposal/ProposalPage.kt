@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import works.windmill.coach.Read
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonState
@@ -38,7 +39,6 @@ import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.Proposals
-import works.windmill.gym.coach.Read
 import works.windmill.gym.coach.Verdict
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.routines.counted

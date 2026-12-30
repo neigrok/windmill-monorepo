@@ -7,11 +7,11 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import works.windmill.coach.CoachCalls
+import works.windmill.coach.TalkWork
 import works.windmill.gym.Gym
 import works.windmill.gym.coach.Coach
-import works.windmill.gym.coach.CoachCalls
 import works.windmill.gym.coach.CoachWork
-import works.windmill.gym.coach.TalkWork
 import works.windmill.gym.log.LogWork
 import works.windmill.gym.log.Logs
 import works.windmill.gym.log.WeightLimits

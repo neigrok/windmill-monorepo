@@ -3,6 +3,8 @@ package works.windmill.gym.coach
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import java.time.Instant
+import works.windmill.coach.ReadStep
+import works.windmill.coach.Worded
 import works.windmill.design.words.Dates
 import works.windmill.gym.R
 import works.windmill.gym.coach.proposal.outcome

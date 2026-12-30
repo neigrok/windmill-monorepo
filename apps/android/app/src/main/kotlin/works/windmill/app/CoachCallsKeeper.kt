@@ -14,6 +14,12 @@ import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.ai.AskedTurn
 import works.windmill.app.ai.CoachTurns
 import works.windmill.app.ai.RunningTurn
+import works.windmill.coach.AnswerReport
+import works.windmill.coach.AwaitedAnswer
+import works.windmill.coach.CoachCalls
+import works.windmill.coach.CoachRefusal
+import works.windmill.coach.CoachStands
+import works.windmill.coach.ReportTrouble
 import works.windmill.core.AiAsk
 import works.windmill.core.AiChoice
 import works.windmill.core.AiUse
@@ -22,12 +28,6 @@ import works.windmill.core.CoachAccess
 import works.windmill.core.LaneName
 import works.windmill.core.TurnOver
 import works.windmill.core.TurnRefusal
-import works.windmill.gym.coach.AnswerReport
-import works.windmill.gym.coach.AwaitedAnswer
-import works.windmill.gym.coach.CoachCalls
-import works.windmill.gym.coach.CoachRefusal
-import works.windmill.gym.coach.CoachStands
-import works.windmill.gym.coach.ReportTrouble
 import works.windmill.system.Holding
 import works.windmill.system.SessionVault
 

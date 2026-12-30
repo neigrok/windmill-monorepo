@@ -34,6 +34,9 @@ import works.windmill.app.StoredCoach
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.phoneDevice
+import works.windmill.coach.AnswerReport
+import works.windmill.coach.AskedPicture
+import works.windmill.coach.CoachRefusal
 import works.windmill.core.AccountDoorCall
 import works.windmill.core.AccountProgress
 import works.windmill.core.AiFeature
@@ -43,9 +46,6 @@ import works.windmill.core.LaneName
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.ProbeCoach
 import works.windmill.core.Report
-import works.windmill.gym.coach.AnswerReport
-import works.windmill.gym.coach.AskedPicture
-import works.windmill.gym.coach.CoachRefusal
 import works.windmill.system.Credential
 import works.windmill.system.Seal
 import works.windmill.system.Session

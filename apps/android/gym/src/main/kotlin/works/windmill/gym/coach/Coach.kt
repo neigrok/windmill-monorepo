@@ -1,5 +1,9 @@
 package works.windmill.gym.coach
 
+import works.windmill.coach.CoachCalls
+import works.windmill.coach.TalkWork
+import works.windmill.coach.Talks
+
 // All that was said with Coach in the gym as it stands now, and the work on it, which outlives the screen. `onKeep` leads to
 // an account for as long as nobody is signed in.
 class Coach(
