@@ -148,7 +148,7 @@ jobs:
         run: ./within-limits.sh ./gradlew :core:testProbeUnitTest
 
       - name: The release
-        run: ./gradlew :app:assembleRelease
+        run: ./gradlew :app:assembleRelease :eye:assembleDebug
 
       - name: What the release holds
         run: ./check-app.sh release
@@ -176,7 +176,7 @@ jobs:
           rust-target: x86_64-linux-android
 
       - name: The probe, for the emulator's processor
-        run: ./gradlew :app:assembleProbe -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=http://probe@127.0.0.1:8971/1
+        run: ./gradlew :app:assembleProbe :eye:assembleDebug -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=http://probe@127.0.0.1:8971/1
 
       - name: What the probe holds
         run: ./check-app.sh probe x86_64

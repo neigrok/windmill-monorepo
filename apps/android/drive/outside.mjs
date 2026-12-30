@@ -13,7 +13,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 import { findIcon } from './home-screen.mjs';
-import { allHolds, APP, colours, installProbe, isEmulator, isLocked, keyboardIsUp, OPTIONS, phone, PIN, say, screen, screenAtRest, TILE, windowInFront, within } from './phone.mjs';
+import { allHolds, APP, colours, giveMoment, installProbe, isEmulator, isLocked, keyboardIsUp, OPTIONS, phone, PIN, say, screen, screenAtRest, TILE, windowInFront, within } from './phone.mjs';
 import { ECHOES_ASKED, openApp, Walk } from './walk.mjs';
 
 const ROUTINE = 'Big day';
@@ -177,6 +177,7 @@ async function firstStart() {
 
   if (sdk >= 33) {
     say(await walk.shows('Show this workout on the lock screen?'), 'the workout asks to be shown on the lock screen');
+    await giveMoment();
     say(card() === null, 'and shows nothing before that is answered');
     await walk.keepPicture('question');
     await walk.tap('Show');

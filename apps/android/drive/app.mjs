@@ -13,7 +13,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 import { findIcon } from './home-screen.mjs';
-import { allHolds, APP, installProbe, keepMoment, OPTIONS, phone, picture, pictures, say, screen, within } from './phone.mjs';
+import { allHolds, APP, installProbe, keepMoment, OPTIONS, phone, picture, pictureAtRest, pictures, say, screen, within } from './phone.mjs';
 import { openApp, Walk } from './walk.mjs';
 
 const GESTURES = 'com.android.internal.systemui.navbar.gestural';
@@ -36,6 +36,10 @@ const atSide = ({ x }) => x < size()[0] * 0.2;
 
 async function shows(said, where) {
   return (await within(10_000, () => find(said, where))) !== null;
+}
+
+async function isGone(said) {
+  return (await within(10_000, () => !find(said))) !== null;
 }
 
 async function tap(said, where) {
@@ -86,9 +90,8 @@ async function openByIcon() {
 
 let taken = 0;
 async function keepPicture(name) {
-  await sleep(1_000);
   taken += 1;
-  writeFileSync(join(pictures, `${taken}-${name}.png`), picture());
+  writeFileSync(join(pictures, `${taken}-${name}.png`), pictureAtRest());
 }
 
 async function comeIn() {
@@ -121,12 +124,12 @@ async function goThroughRooms() {
   await keepPicture('menu');
 
   press(BACK);
-  say((await shows('Journal', inBar)) && !find('You') && inFront(), 'Back closes the menu and nothing else');
+  say((await shows('Journal', inBar)) && (await isGone('You')) && inFront(), 'Back closes the menu and nothing else');
 
   await tap('Journal', inBar);
   await shows('You');
   press(ESCAPE);
-  say((await shows('Journal', inBar)) && !find('You') && inFront(), 'and so does Escape on a keyboard');
+  say((await shows('Journal', inBar)) && (await isGone('You')) && inFront(), 'and so does Escape on a keyboard');
 
   await tap('Journal', inBar);
   await tap('Gym');
@@ -139,7 +142,7 @@ async function goThroughRooms() {
   await tap('Gym', inBar);
   await shows('You');
   phone(`input tap ${log.x} ${log.y}`);
-  say((await shows('Routines', inBar)) && !find('You'), 'a tap beside the menu closes it and presses nothing there');
+  say((await shows('Routines', inBar)) && (await isGone('You')), 'a tap beside the menu closes it and presses nothing there');
 }
 
 async function goBack() {
@@ -158,7 +161,7 @@ async function goBack() {
     finger('DOWN', 0);
     for (const far of [0.05, 0.1, 0.2, 0.3, 0.4]) finger('MOVE', far);
     await keepPicture('preview-of-back');
-    say(find('You') && find('Routines'), 'the gesture shows the room beneath You while the finger is down');
+    say((await shows('You')) && (await shows('Routines')), 'the gesture shows the room beneath You while the finger is down');
 
     for (const far of [0.3, 0.1, 0]) finger('MOVE', far);
     finger('UP', 0);
@@ -171,7 +174,7 @@ async function goBack() {
   await tap('Gym', inBar);
   await shows('You');
   swipeBack();
-  say((await shows('Routines', inBar)) && !find('You') && inFront(), 'over the open menu it closes the menu alone');
+  say((await shows('Routines', inBar)) && (await isGone('You')) && inFront(), 'over the open menu it closes the menu alone');
 }
 
 async function lookAtYou() {
@@ -184,7 +187,7 @@ async function lookAtYou() {
   await shows('Dark');
   await keepPicture('appearance');
   await tap('Dark');
-  say((await shows('Dark')) && !find('System'), 'the appearance is Dark once it is chosen');
+  say((await shows('Dark')) && (await isGone('System')), 'the appearance is Dark once it is chosen');
   await keepPicture('you-dark');
 
   await tap('About Windmill');
@@ -195,7 +198,7 @@ async function lookAtYou() {
 
   await tap('Appearance');
   await tap('System');
-  say((await shows('System')) && !find('Dark'), 'and the phone decides once more');
+  say((await shows('System')) && (await isGone('Dark')), 'and the phone decides once more');
   press(BACK);
   await shows('Routines', inBar);
 }

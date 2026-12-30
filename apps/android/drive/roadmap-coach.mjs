@@ -117,6 +117,7 @@ async function review() {
 async function board() {
   console.log('\nThe roadmap after it');
   await walk.tap('Back');
+  await walk.shows(FIELD);
   await walk.tap('Back');
   say((await walk.shows('Bigger task')) && (await walk.shows('Last task')), 'the Board has the new name and the new step');
   await walk.keepPicture('board');

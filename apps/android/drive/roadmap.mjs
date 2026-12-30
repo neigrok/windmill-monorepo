@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, installProbe, keyboardIsUp, open, OPTIONS, phone, picture, pictures, say, screen, within } from './phone.mjs';
+import { allHolds, APP, installProbe, keyboardIsUp, open, OPTIONS, phone, pictureAtRest, pictures, say, screen, within } from './phone.mjs';
 
 const ROADMAP = 'Big plan';
 const STEP = 'Small task';
@@ -26,14 +26,14 @@ const { values: asked } = parseArgs({ options: OPTIONS });
 const find = (words) => screen().find((part) => part.said === words);
 const shows = async (words) => (await within(10_000, () => find(words))) !== null;
 const holds = async (words) => (await within(10_000, () => screen().some((part) => part.said.includes(words)))) !== null;
+const isGone = async (words) => (await within(10_000, () => !find(words))) !== null;
 const type = (words) => phone(`input text '${words.replaceAll(' ', '%s')}'`);
 const openApp = () => open(`${APP}/.MainActivity`);
 
 let taken = 0;
 async function keepPicture(name) {
-  await sleep(1_000);
   taken += 1;
-  writeFileSync(join(pictures, `roadmap-${taken}-${name}.png`), picture());
+  writeFileSync(join(pictures, `roadmap-${taken}-${name}.png`), pictureAtRest());
 }
 
 async function tap(words) {
@@ -127,7 +127,7 @@ async function writeNote() {
   await keepPicture('note-unsaved');
 
   await tap('Save');
-  say((await shows('Complete')) && (await shows(NOTE)), 'and stands on the page once it is saved');
+  say((await isGone('Save')) && (await shows('Complete')) && (await shows(NOTE)), 'and stands on the page once it is saved');
   await keepPicture('note-saved');
 }
 
@@ -138,7 +138,7 @@ async function completeStep() {
   await sleep(3_000);
   phone('input keyevent KEYCODE_BACK');
   say(await holds('1 of 2 done'), 'and is counted on the Board');
-  say((await within(10_000, () => !find(STEP))) !== null, 'and goes from what can be done next');
+  say(await isGone(STEP), 'and goes from what can be done next');
   await keepPicture('step-done');
 }
 
@@ -163,6 +163,7 @@ function tapTitle() {
 async function lookBack() {
   console.log('\nWhat happened');
   phone('input keyevent BACK');
+  await isGone(STEP);
   await holds('1 of 2 done');
   tapTitle();
   await tap('Roadmap details');

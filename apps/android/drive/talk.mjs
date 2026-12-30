@@ -14,7 +14,7 @@ import { parseArgs } from 'node:util';
 
 import { Account, CODE, USER } from './account.mjs';
 import { JournalRecords } from './journal-records.mjs';
-import { adb, allHolds, APP, installProbe, isEmulator, isLocked, keyboardIsUp, OPTIONS, phone, say, screen, within } from './phone.mjs';
+import { adb, allHolds, APP, giveMoment, installProbe, isEmulator, isLocked, keyboardIsUp, OPTIONS, phone, say, screen, within } from './phone.mjs';
 import { LiveDoor } from './live-door.mjs';
 import { Services, SERVICES_PORT } from './services.mjs';
 import { openApp, Walk } from './walk.mjs';
@@ -96,6 +96,7 @@ async function allow() {
   await walk.keepPicture('turn-on');
   await walk.tap('Turn on');
   say(await walk.isGone('Turn on Talk?'), 'the question goes once it is answered');
+  await giveMoment();
   say(live.sessions.length === 0 && !microphoneIsOpen(), 'and nobody is recorded by the answer to it');
 
   await walk.tap(TALK);

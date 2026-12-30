@@ -12,13 +12,17 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 | `journal`, `gym`, `roadmap` | a room each; so far the journal's page, the gym's routines and its workout, and the roadmap's Board and its Graph, a step's page and a roadmap's details, with the list of all roadmaps |
 | `app` | the one activity, the pages that can stand on it and the ways between them, what stands outside the app (`outside`: the workout's notification and its receiver, the tile, the shortcuts and the ways they lead in by), what goes on while nobody looks (`behind`: the one job), and what fails told to Sentry |
 | `pictures` | takes a picture of what a module draws and holds it to the one kept; for tests alone |
+| `eye` | the drives' eye: a small app of its own that tells a drive what stands on the screen. No build of the app holds it |
 
 `check-modules.sh` says which of them may name which. What their build files have in common is in `conventions/`: a
 module of screens takes `windmill.screens`, and one whose tests draw its screens `windmill.pictures`.
 
 `drive/` holds the programs that run the app on a phone from the Mac, and the one that starts an emulator for them on
 GitHub's machines. Each begins from a phone that is awake, unlocked and upright, however the one before it ended. Their
-pictures lie in `build/drive`, and at every FAIL one of that moment with the phone's log beside it.
+pictures lie in `build/drive`, and at every FAIL one of that moment with the phone's log beside it. What stands on the
+screen a drive asks the `eye`, which it puts on the phone at its first look and closes at its end; a phone that somebody
+carries keeps nothing of it. When a screen is at rest is one rule, in `drive/eye.mjs`. Each drive ends with a line that
+begins with `took:` and says where its time went, and so do the build and the start of the emulator.
 
 ## What a build needs
 
@@ -55,7 +59,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `node drive/new-phone.mjs --abi x86_64` | a new phone set up from an old one through Android's own copy, on an emulator: a workout under way goes straight from phone to phone and through an encrypted cloud copy, the stores whole and nothing beside them, and stays behind where the copy is not encrypted. Every file the app keeps has to be on its list. With `--release` it looks at the files of the release alone, cut off from every network. It takes the app off the emulator |
 | `node drive/echoes.mjs --abi x86_64` | an echo on an emulator: the journal's question answered with yes, a page of tonight whose echo leads to one of a month ago, there again after Android has ended the app, and the way back to tonight as it was left. This machine plays the services. It sets the emulator's clock and sets it right again, and clears what the app has kept |
 | `node drive/talk.mjs --abi x86_64` | Talk on an emulator: nothing asks for the microphone before Talk is turned on, what is said stands on the page after Stop, and after Home, the lock, a call and the end of the app the microphone is closed and the service hears nothing more. This machine plays the services, and an emulator hears silence. It clears what the app has kept |
-| `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, that it speaks to the real services, and that neither the probe nor the gallery is in it, and that a new phone gets the stores and nothing else |
+| `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, that it speaks to the real services, and that neither the probe, nor the gallery, nor the drives' eye is in it, and that a new phone gets the stores and nothing else |
 | `./check-address.sh release debug` | whom each of the named builds speaks to: the release to `https://windmill.works`, and every other build to this machine alone. A sentence may name the site to a person. Until somebody can sign in the small builds speak to nobody, and it says so |
 | `node drive/app.mjs` | builds the probe, waits for a phone on the cable, and goes through the app on it as a person does |
 | `node drive/probe.mjs` | the same with the probe's own page, and says what the library does and costs on that phone |

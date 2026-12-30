@@ -8,6 +8,7 @@ MAY_NAME='app coach core design gallery gym journal roadmap shell system
 coach core design
 core
 design
+eye
 gallery design
 gym coach core design
 journal core design

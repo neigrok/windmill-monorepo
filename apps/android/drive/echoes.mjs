@@ -133,7 +133,7 @@ async function writeTonight() {
 }
 
 async function standsOnEarlier() {
-  return (await walk.shows('Back to tonight')) && (await walk.holds(EARLIER_WORDS)) && !walk.find(TONIGHT_WORDS);
+  return (await walk.shows('Back to tonight')) && (await walk.holds(EARLIER_WORDS)) && walk.isGone(TONIGHT_WORDS);
 }
 
 async function followAndReturn() {
