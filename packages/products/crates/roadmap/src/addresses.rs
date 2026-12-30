@@ -138,6 +138,7 @@ mod tests {
             ]
         );
     }
+
     #[test]
     fn a_pasted_address_names_a_roadmap_of_this_site_alone_whoever_wrote_it() {
         let origin = AppOrigin::new("https://app.example");

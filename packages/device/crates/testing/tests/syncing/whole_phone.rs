@@ -26,7 +26,7 @@ use device_kit::acts::Held;
 use device_kit::service_call::{CallMethod, ServiceAnswer};
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::syncing::awaits::Awaits;
-use device_kit::syncing::orders::{AskId, Heard, Order, Request, Socket, SocketId};
+use device_kit::syncing::orders::{AskId, Heard, Order, Request, Socket, SocketId, Speaker};
 use device_roadmap::acts::mark_step::StepMark;
 use device_roadmap::open::{Asked, OpenRoadmap};
 use device_roadmap::read_plan::ReadPlan;
@@ -185,6 +185,8 @@ pub struct WholePhone<'s> {
     pub slow: Option<Lane>,
     // The requests that somebody waits for.
     pub out: Vec<(Lane, AskId)>,
+    // As whom each service was asked, in that order.
+    pub speakers: Vec<(Lane, Speaker)>,
     late_answers: Vec<(Lane, Heard)>,
     // The accounts whose credential the phone keeps.
     pub credentials: Vec<AccountId>,
@@ -241,6 +243,7 @@ impl<'s> WholePhone<'s> {
             down: None,
             slow: None,
             out: vec![],
+            speakers: vec![],
             late_answers: vec![],
             credentials: vec![],
             waiting: vec![],
@@ -470,6 +473,7 @@ impl<'s> WholePhone<'s> {
     }
 
     fn send(&mut self, lane: Lane, request: &Request) -> Turn {
+        self.speakers.push((lane, request.speaker().clone()));
         if self.down == Some(lane) {
             return self.device.hear(lane, Heard::NoAnswer(request.ask()));
         }
