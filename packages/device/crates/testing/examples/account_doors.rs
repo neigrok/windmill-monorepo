@@ -8,6 +8,7 @@ use device_account::account_call::{
 use device_account::apple_walk::{AppleEnd, AppleStep, AppleWalk, AppleWish};
 use device_account::closing::Closing;
 use device_account::google_door::{GoogleDoor, GoogleEnd, GoogleStep, GoogleWish, SheetAnswer};
+use device_account::plan_charge::PlanCharge;
 use device_account::sign_in_methods::{Provider, SignInMethods, hear_removal};
 use device_coach::answer_report::AnswerReport;
 use sync_core::id::AccountId;
@@ -37,6 +38,11 @@ fn main() {
                 methods.apple()
             )
         }
+        ["subscription"] => {
+            let (status, body) = carry(&AccountCall::ReadSubscription, &mut heard);
+            let charge = PlanCharge::heard(AccountAnswer::new(Some((status, &body))));
+            format!("{charge:?}")
+        }
         ["google-remove"] => remove(Provider::Google, &mut heard),
         ["apple-remove"] => remove(Provider::Apple, &mut heard),
         ["close", account] => close(Closing::new(AccountId::new(account).unwrap()), &mut heard),
@@ -55,7 +61,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "account_doors google-sign-in | google-add | google-remove | apple-sign-in | apple-add <account> | apple-remove | methods | report | close <account> | close-found <account>"
+                "account_doors google-sign-in | google-add | google-remove | apple-sign-in | apple-add <account> | apple-remove | methods | subscription | report | close <account> | close-found <account>"
             );
             process::exit(64);
         }

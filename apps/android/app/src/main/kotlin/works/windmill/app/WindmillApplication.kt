@@ -114,7 +114,7 @@ open class WindmillApplication(
         google?.let { GoogleSignInKeeper(doors, it, { session -> signIn.signInByGoogle(session) }, update::refuseSignIn, events::tell, scope) },
     )
     val signInMethods = SignInMethodsKeeper(doors, vault, google, apple, update::refuseSignIn, events::tell, scope)
-    val deletion = DeletionKeeper(phone, account, events::tell)
+    val deletion = DeletionKeeper(phone, account, doors, vault, events::tell)
     val outsideActs = OutsideActs(gym, outside, notice)
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 

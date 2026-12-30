@@ -33,6 +33,7 @@ import works.windmill.app.PhoneDevice
 import works.windmill.app.StoredJournal
 import works.windmill.app.WriteEnd
 import works.windmill.app.inAll
+import works.windmill.app.person
 import works.windmill.app.phoneDevice
 import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.PlainNetwork
@@ -56,6 +57,8 @@ import works.windmill.core.SignInOutcome
 import works.windmill.core.StoreOnPhone
 import works.windmill.core.UnsentCount
 import works.windmill.shell.DeletionRefusal
+import works.windmill.shell.PlanCharge
+import works.windmill.shell.Shop
 import works.windmill.system.Credential
 import works.windmill.system.Method
 import works.windmill.system.Network
@@ -83,7 +86,11 @@ class AccountKeeperTest {
         val asked = mutableListOf<String>()
         var answers: suspend (Method) -> ServiceAnswer? = { null }
 
+        // What it says of the plan of whoever's session asks.
+        var plan: suspend (Credential?) -> ServiceAnswer? = { null }
+
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
+            if (request.path == "/v1/subscription") return plan(request.credential)
             if (request.path == "/v1/me") {
                 asked += "${request.method} ${request.body.orEmpty()} by ${request.credential?.token}"
                 return answers(request.method)
@@ -749,7 +756,7 @@ class AccountKeeperTest {
         val next = App(server, this, seal)
         next.starts()
         next.rests()
-        val deletion = DeletionKeeper(next.phone, next.account, next.told::add)
+        val deletion = DeletionKeeper(next.phone, next.account, AccountDoors(server, next.told::add), next.vault, next.told::add)
         deletion.standOn(Page.DeleteAccount)
         assertEquals(null, deletion.refusal)
         deletion.delete()
@@ -765,6 +772,31 @@ class AccountKeeperTest {
 
         val steps = next.told.filterIsInstance<AppEvent.AccountDelete>().map { it.step }
         assertEquals(listOf(DeletionStep.SHOWN, DeletionStep.FAILED), steps)
+    }
+
+    @Test
+    fun `nobody reads the plan of whoever was here before them`() = played { _, server ->
+        val app = App(server, this)
+        app.starts()
+        app.signsIn("John Doe")
+        val deletion = DeletionKeeper(app.phone, app.account, AccountDoors(server, app.told::add), app.vault, app.told::add)
+        server.plan = { ServiceAnswer(200, """{"governing":{"store":"paddle","state":"active","autoRenew":true},"others":[]}""".toByteArray()) }
+        deletion.readPlan(checkNotNull(app.account.person))
+        assertEquals(PlanCharge.GoesOn(listOf(Shop.Web)), deletion.plan)
+
+        app.leaves("John Doe")
+        app.rests()
+        app.account.answer(LeaveAnswer.KEEP)
+        app.rests()
+        app.signsIn("Jane Doe")
+        val answer = CompletableDeferred<ServiceAnswer>()
+        server.plan = { session -> answer.await().takeIf { session?.token == "session of Jane Doe" } }
+        val reading = launch { deletion.readPlan(checkNotNull(app.account.person)) }
+        until { deletion.plan == PlanCharge.Loading }
+
+        answer.complete(ServiceAnswer(200, """{"governing":null,"others":[]}""".toByteArray()))
+        reading.join()
+        assertEquals(PlanCharge.Nothing, deletion.plan)
     }
 
     @Test

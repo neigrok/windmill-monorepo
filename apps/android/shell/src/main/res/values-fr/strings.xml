@@ -29,6 +29,8 @@
     <string name="appearance">Apparence</string>
     <string name="apple">Apple</string>
     <string name="apple_added">Apple ajouté</string>
+    <string name="apple_charges">Apple prélève jusqu’à ce que tu résilies. Tu peux résilier sur ton iPhone.</string>
+    <string name="apple_charges_no_more">Windmill One ne sera pas renouvelé, Apple ne prélèvera donc plus rien.</string>
     <string name="apple_in_use">Compte Apple déjà utilisé</string>
     <string name="apple_in_use_words">Ce compte Apple ouvre un autre compte Windmill, avec ses propres données. Windmill ne fusionne pas les comptes. Retire d’abord Apple de cet autre compte.</string>
     <string name="apple_needs_browser">Il faut un navigateur pour continuer avec Apple. Utilise plutôt l’e-mail.</string>
@@ -97,6 +99,8 @@
     <string name="google_needs_account">Il faut un compte Google sur ce téléphone pour continuer avec Google. Utilise plutôt l’e-mail.</string>
     <string name="google_not_finished">Impossible de continuer avec Google. Réessaie, ou utilise plutôt l’e-mail.</string>
     <string name="google_opens_this_account">Google ouvrira ce même compte.</string>
+    <string name="google_play_charges">Google Play prélève jusqu’à ce que tu résilies.</string>
+    <string name="google_play_charges_no_more">Windmill One ne sera pas renouvelé, Google Play ne prélèvera donc plus rien.</string>
     <string name="gym">Entraînement</string>
     <plurals name="held_changes">
         <item quantity="one">%1$s modification</item>
@@ -168,6 +172,7 @@
     <string name="light">Clair</string>
     <string name="list_of_last">%1$s et %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
+    <string name="loading_plan">Chargement…</string>
     <string name="log_the_set">Note la série.</string>
     <string name="log_the_set_words">Deux appuis par série, et la prochaine fois tes chiffres sont déjà là.</string>
     <string name="map_what_you_learn">Cartographie ce que tu apprends.</string>
@@ -232,6 +237,7 @@
     <string name="turn_on_echoes">Activer les échos ?</string>
     <string name="turn_on_talk">Activer Talk ?</string>
     <string name="type_email_to_confirm">Saisis ton e-mail pour confirmer</string>
+    <string name="unknown_plan_charges">Impossible de charger ton offre. Tout abonnement reste prélevé jusqu’à ce que tu le résilies.</string>
     <plurals name="unsent_at_deletion">
         <item quantity="one">%1$s modification sur ce téléphone n’a pas été confirmée par ton compte. Elle est supprimée aussi.</item>
         <item quantity="many">%1$s de modifications sur ce téléphone n’ont pas été confirmées par ton compte. Elles sont supprimées aussi.</item>
@@ -251,6 +257,8 @@
     <string name="use_my_account">Utiliser mon compte</string>
     <string name="we_send_a_code">Nous enverrons un code à six chiffres.</string>
     <string name="we_send_a_code_to_confirm">Nous enverrons un code pour confirmer qu’elle est bien à toi.</string>
+    <string name="web_charges">windmill.works prélève jusqu’à ce que tu résilies.</string>
+    <string name="web_charges_no_more">Windmill One ne sera pas renouvelé, windmill.works ne prélèvera donc plus rien.</string>
     <string name="where_to_start">Par où commencer ?</string>
     <string name="where_to_start_words">Ton parcours, ton journal et ton entraînement, sans compte.</string>
     <plurals name="workouts_back">

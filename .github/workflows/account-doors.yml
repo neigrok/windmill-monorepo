@@ -10,6 +10,7 @@ on:
       - 'packages/device/crates/account/**'
       - 'packages/device/crates/testing/examples/account_doors.rs'
       - 'packages/device/tests/accounts/**'
+      - 'packages/api-contract/subscriptions/entitlement.json'
       - 'services/accounts/**'
       - 'backend/db/schema.sql'
       - '.github/workflows/account-doors.yml'

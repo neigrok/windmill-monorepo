@@ -42,6 +42,7 @@ on:
       - 'packages/api-contract/journal/domain/**'
       - 'packages/api-contract/journal/sync/journal.registry.json'
       - 'packages/api-contract/domain-kit/time/day.json'
+      - 'packages/api-contract/subscriptions/subscription.json'
       - '.github/workflows/android.yml'
       - '!apps/android/**/*.md'
       - '!packages/device/**/*.md'

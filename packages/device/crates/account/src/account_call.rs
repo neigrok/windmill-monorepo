@@ -58,6 +58,7 @@ pub enum AccountCall {
     RemoveMethod(Provider),
     // The account is named, so no session closes another than its own.
     CloseAccount(AccountId),
+    ReadSubscription,
     MintGoogleNonce,
     SendGoogleStatement(Secret),
     // The code that Apple's walk brought back, with the verifier that never left the phone.
@@ -87,7 +88,7 @@ pub enum CallMethod {
 impl AccountCall {
     pub fn method(&self) -> CallMethod {
         match self {
-            AccountCall::ReadMethods => CallMethod::Get,
+            AccountCall::ReadMethods | AccountCall::ReadSubscription => CallMethod::Get,
             AccountCall::RemoveMethod(_) | AccountCall::CloseAccount(_) => CallMethod::Delete,
             AccountCall::MintGoogleNonce
             | AccountCall::SendGoogleStatement(_)
@@ -103,6 +104,7 @@ impl AccountCall {
             AccountCall::ReadMethods | AccountCall::CloseAccount(_) => "/v1/me",
             AccountCall::RemoveMethod(Provider::Google) => "/v1/me/sign-in-methods/google",
             AccountCall::RemoveMethod(Provider::Apple) => "/v1/me/sign-in-methods/apple",
+            AccountCall::ReadSubscription => "/v1/subscription",
             AccountCall::MintGoogleNonce => "/v1/auth/google/nonce",
             AccountCall::SendGoogleStatement(_) => "/v1/auth/google/native",
             AccountCall::SendAppleReturn { .. } => "/v1/auth/apple/browser",
@@ -115,7 +117,11 @@ impl AccountCall {
     pub fn body(&self) -> Option<String> {
         let fields = ObjectBuilder::new();
         let sent = match self {
-            AccountCall::ReadMethods | AccountCall::RemoveMethod(_) => return None,
+            AccountCall::ReadMethods
+            | AccountCall::RemoveMethod(_)
+            | AccountCall::ReadSubscription => {
+                return None;
+            }
             AccountCall::CloseAccount(account) => fields.str("account", account.as_str()),
             AccountCall::MintGoogleNonce => return Some(String::new()),
             AccountCall::SendGoogleStatement(statement) => {

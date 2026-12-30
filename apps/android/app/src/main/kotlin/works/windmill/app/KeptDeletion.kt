@@ -47,8 +47,14 @@ fun KeptDeletion(signIn: SignInKeeper, deletion: DeletionKeeper, pages: Pages) {
     BackHandler(enabled = deletion.isUnderWay) {}
 
     val person = deletion.person ?: return
+    LifecycleStartEffect(deletion, person) {
+        val reading = lifecycleScope.launch { deletion.readPlan(person) }
+        onStopOrDispose { reading.cancel() }
+    }
+
     DeleteAccountPage(
         person.email,
+        deletion.plan,
         deletion.question?.let { GoesToo(it.unsent.inAll(), it.hasSetAside) },
         deletion.isUnderWay,
         deletion.refusal,
