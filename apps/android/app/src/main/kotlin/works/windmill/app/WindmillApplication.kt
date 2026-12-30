@@ -30,6 +30,7 @@ import works.windmill.coach.CoachCalls
 import works.windmill.coach.field.TakenPhotos
 import works.windmill.core.AppBuild
 import works.windmill.core.Cause
+import works.windmill.core.Device
 import works.windmill.core.LaneName
 import works.windmill.core.Report
 import works.windmill.core.maxPageBytes
@@ -62,7 +63,7 @@ open class WindmillApplication(
     val failures = FailureReports()
 
     val scope = MainScope()
-    private val phone = PhoneDevice({ PhoneDevice.start(this, filesDir, noBackupFilesDir, zoneTables) }, failures::send)
+    private val phone = PhoneDevice({ Device(PhoneDevice.start(this, filesDir, noBackupFilesDir, zoneTables)) }, failures::send)
     private val phoneFile = phone.Lane()
     val remembered = Remembered(PhoneMemory(phone, phoneFile), scope)
     val journal: JournalKeeper = JournalKeeper(StoredJournal(phone), scope, { echoes.hearWords(it) }) { maxPageBytes().toInt() }

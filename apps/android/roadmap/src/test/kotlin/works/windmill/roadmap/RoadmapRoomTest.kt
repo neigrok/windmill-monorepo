@@ -745,6 +745,19 @@ class RoadmapRoomTest {
     }
 
     @Test
+    fun `a roadmap on its way is called by its name as soon as that is here`() {
+        val coming = FakeRoadmap("coming", null, emptyList(), awaits = Awaits.Answers)
+        store = RoadmapFake(listOf(coming, small))
+        inRoom {
+            onNodeWithText("Still syncing").assertIsDisplayed()
+
+            store.change { listOf(coming.copy(title = "Late roadmap"), small) }
+            waitForIdle()
+            onNodeWithText("Late roadmap").assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun `no roadmap is said to be missing from a search before all of them are here`() {
         val here = List(9) { FakeRoadmap("$it", "Roadmap $it", listOf(FakeStep("step", "Big task"))) }
         store = RoadmapFake(here + FakeRoadmap("coming", null, emptyList(), awaits = Awaits.Answers), awaits = Awaits.Answers)
