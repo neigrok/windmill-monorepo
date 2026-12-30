@@ -1,0 +1,313 @@
+package works.windmill.app.account
+
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isNotEnabled
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.v2.runEmptyComposeUiTest
+import java.io.File
+import java.io.IOException
+import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import works.windmill.app.ArrivalKeeper
+import works.windmill.app.BrokenStores
+import works.windmill.app.NoTraining
+import works.windmill.app.Page
+import works.windmill.app.Pages
+import works.windmill.app.StoredArrival
+import works.windmill.app.StoredJournal
+import works.windmill.app.UpdateKeeper
+import works.windmill.app.Windmill
+import works.windmill.app.person
+import works.windmill.app.phoneDevice
+import works.windmill.app.remembersNothing
+import works.windmill.app.syncing.Driver
+import works.windmill.core.AccountProgress
+import works.windmill.core.AppEvent
+import works.windmill.core.DeletionStep
+import works.windmill.core.Heard
+import works.windmill.gym.GymRoom
+import works.windmill.journal.JournalRoom
+import works.windmill.pictures.waitUntilSo
+import works.windmill.roadmap.RoadmapRoom
+import works.windmill.shell.Room
+import works.windmill.shell.SignInOffer
+import works.windmill.system.Credential
+import works.windmill.system.Holding
+import works.windmill.system.Method
+import works.windmill.system.Network
+import works.windmill.system.Seal
+import works.windmill.system.ServiceAnswer
+import works.windmill.system.ServiceRequest
+import works.windmill.system.ServiceSocket
+import works.windmill.system.Session
+import works.windmill.system.SessionVault
+
+// The way out for good as a person goes it, over the app's own stores. The products' services do not answer.
+@RunWith(RobolectricTestRunner::class)
+@OptIn(ExperimentalTestApi::class)
+class DeletionTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    // What the account's own door says to a deletion, and to whoever asks for the account.
+    private class Server : Network {
+        val asked = mutableListOf<Method>()
+        var closes: suspend () -> ServiceAnswer? = { null }
+        var shows: ServiceAnswer? = null
+
+        override suspend fun send(request: ServiceRequest): ServiceAnswer? {
+            if (request.path != "/v1/me") return null
+
+            asked += request.method
+            return if (request.method == Method.DELETE) closes() else shows
+        }
+
+        override suspend fun open(path: String, credential: Credential): ServiceSocket? = null
+    }
+
+    // The phone's key, which may be out of reach for a while.
+    private class FailingSeal : Seal {
+        var isInReach = true
+
+        override fun close(bytes: ByteArray) = if (isInReach) bytes else throw IOException()
+
+        override fun open(closed: ByteArray) = if (isInReach) closed else throw IOException()
+    }
+
+    private inner class App(scope: CoroutineScope) {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val server = Server()
+        val told = mutableListOf<AppEvent>()
+        val seal = FailingSeal()
+        private val phone = phoneDevice(folder.root)
+        private val vault = SessionVault({ File(folder.root, "sessions") }, seal) { }
+        val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, { }, scope)
+        val update = UpdateKeeper(phone, NoTraining(), told::add, scope)
+        val signIn = SignInKeeper(AccountDoors(server, told::add), account, update, ArrivalKeeper(StoredArrival(phone), told::add, scope), told::add, scope)
+        val deletion = DeletionKeeper(phone, account, told::add)
+
+        // The services take the credential no more.
+        val driver = Driver(phone, server, { Holding.Nothing }, { }, scope)
+        val remembered = remembersNothing()
+
+        // Of the deletion alone, by the step.
+        val steps get() = told.filterIsInstance<AppEvent.AccountDelete>().map { it.step }
+
+        fun words(): String = runBlocking { checkNotNull(StoredJournal(phone).read()).words(TODAY) }
+
+        fun writes(words: String) = runBlocking { checkNotNull(StoredJournal(phone).read()).save(TODAY, words, over = words()) }
+    }
+
+    // John Doe is signed in and stands in You.
+    private fun played(uses: ComposeUiTest.(App, Pages) -> Unit) = runEmptyComposeUiTest {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val app = App(scope)
+        val pages = Pages(Page.InRoom(Room.Journal)).apply { open(Page.You) }
+        scope.launch {
+            app.account.resume()
+            app.account.signIn(Session("John Doe", Credential("session of John Doe"), name = "John", email = "john@example.com"))
+        }
+        waitUntilSo { app.account.whose is Whose.Persons && app.account.progress == AccountProgress.Rests }
+
+        app.activity.get().setContent {
+            Windmill(
+                pages,
+                app.remembered,
+                journal = { JournalRoom(it) },
+                gym = { GymRoom(it) },
+                roadmap = { RoadmapRoom(it) },
+                signIn = app.signIn,
+                deletion = app.deletion,
+            )
+        }
+        waitForIdle()
+
+        uses(app, pages)
+        scope.cancel()
+        app.activity.close()
+    }
+
+    private fun ComposeUiTest.count(what: SemanticsMatcher) = onAllNodes(what).fetchSemanticsNodes().size
+
+    private fun ComposeUiTest.waitFor(what: SemanticsMatcher) {
+        waitUntilSo { count(what) == 1 }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.tap(words: String, isAsked: Boolean = false) {
+        val button = hasText(words) and hasClickAction() and isEnabled()
+        val meant = if (isAsked) button and hasAnyAncestor(isDialog()) else button
+        waitFor(meant)
+        onNode(meant).performClick()
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.openPage() {
+        tap("John")
+        tap("Delete account")
+        waitFor(hasText("Delete your account?"))
+        waitFor(hasText("Delete account") and hasClickAction() and isNotEnabled())
+        onNode(hasSetTextAction()).performTextReplacement(" John@example.com ")
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.deletesAccount() {
+        tap("Delete account")
+        tap("Delete account", isAsked = true)
+    }
+
+    @Test
+    fun `an account goes by the second word, with what was never sent, and the page after says until when it comes back`() =
+        played { app, pages ->
+            app.writes("Big task")
+            val setAside = File(folder.root, "left_out/set_aside/gym-1").apply { mkdirs() }
+            File(setAside, "gym.db").writeText("Original entity")
+            openPage()
+            waitFor(hasText("1 change on this phone hasn’t been confirmed by your account. It is deleted too."))
+            waitFor(hasText("This phone also keeps a damaged file", substring = true))
+
+            // A newer app is asked for only once this question has its answer.
+            tap("Delete account")
+            app.update.refuseSignIn()
+            waitUntilSo { app.update.isAsked }
+            waitForIdle()
+            assertEquals(0, count(hasText("Update required")))
+            tap("Cancel", isAsked = true)
+            tap("Keep working on this phone", isAsked = true)
+            assertEquals(emptyList<Method>(), app.server.asked)
+
+            // Whoever has asked the server waits for what comes of it.
+            val answer = CompletableDeferred<ServiceAnswer>()
+            app.server.closes = { answer.await() }
+            deletesAccount()
+            waitFor(hasText("Deleting…"))
+            runOnUiThread { app.activity.get().onBackPressedDispatcher.onBackPressed() }
+            waitForIdle()
+            assertEquals(Page.DeleteAccount, pages.all.last())
+
+            answer.complete(CLOSED)
+            waitUntilSo { pages.all.toList() == listOf<Page>(Page.AccountDeleted) }
+            waitFor(hasText("Sign in before Feb 14 to bring it back."))
+            assertEquals("" to false, app.words() to setAside.exists())
+            assertEquals(listOf(Method.DELETE), app.server.asked)
+            assertEquals(listOf(DeletionStep.SHOWN), app.steps)
+
+            tap("Done")
+            assertEquals(listOf<Page>(Page.WhereToStart), pages.all.toList())
+            assertEquals(null, app.account.closedUntil)
+        }
+
+    @Test
+    fun `what stands in the way is said as it is, and whoever goes back is signed in as before`() = played { app, pages ->
+        openPage()
+        deletesAccount()
+        waitFor(hasText("Couldn’t delete your account. Check your connection and try again."))
+
+        app.server.closes = { ServiceAnswer(503, ByteArray(0)) }
+        tap("Try again")
+        waitFor(hasText("Couldn’t delete your account right now. Try again in a moment."))
+        app.server.closes = { ServiceAnswer(426, ByteArray(0)) }
+        tap("Try again")
+        waitFor(hasText("Update Windmill to delete your account."))
+        assertEquals(List(3) { Method.DELETE }, app.server.asked)
+
+        // The services are asked for nothing until the account has shown itself.
+        app.server.shows = ServiceAnswer(200, OPEN)
+        runOnIdle { pages.back() }
+        waitUntilSo { app.account.progress == AccountProgress.Rests }
+        assertEquals(List(3) { Method.DELETE } + Method.GET, app.server.asked)
+        assertEquals(false, app.account.person?.isPaused)
+        assertEquals(listOf(DeletionStep.SHOWN) + List(3) { DeletionStep.FAILED } + DeletionStep.CANCELLED, app.steps)
+
+        tap("Delete account")
+        waitFor(hasText("Delete your account?"))
+        assertEquals(0, count(hasText("Update Windmill to delete your account.")))
+    }
+
+    @Test
+    fun `where nobody says whether the account went its person signs in again to see`() = played { app, pages ->
+        openPage()
+        app.server.closes = { ServiceAnswer(401, ByteArray(0)) }
+        deletesAccount()
+        waitFor(hasText("It’s not clear whether your account was deleted. Sign in again to check. If it was, that brings it back."))
+        assertEquals(true, app.account.person?.isPaused)
+
+        tap("Sign in again")
+        assertEquals(SignInOffer.Again to true, app.signIn.offer to app.signIn.isOffering)
+        runOnIdle {
+            app.signIn.lowerOffer()
+            pages.back()
+        }
+        waitFor(hasText("Sign out"))
+        assertEquals(0, count(hasText("Delete account")))
+    }
+
+    @Test
+    fun `whoever's session ends on the page signs in again before they delete the account`() = played { app, _ ->
+        app.writes("Big task")
+        openPage()
+        tap("Delete account")
+        runOnIdle {
+            app.driver.start()
+            app.driver.hear(Heard.InFront)
+        }
+
+        waitFor(hasText("Sign in again to delete your account."))
+        assertEquals(0, count(isDialog()))
+        assertEquals(emptyList<Method>(), app.server.asked)
+    }
+
+    @Test
+    fun `where the phone's key is out of reach nothing is asked, and an account that is closed goes once it is back`() = played { app, pages ->
+        openPage()
+        app.seal.isInReach = false
+        deletesAccount()
+        waitFor(hasText("Couldn’t delete your account. Try again."))
+        assertEquals(emptyList<Method>(), app.server.asked)
+
+        app.seal.isInReach = true
+        app.server.closes = {
+            app.seal.isInReach = false
+            CLOSED
+        }
+        tap("Try again")
+        waitFor(hasText("Your account is deleted, but it’s still on this phone. Try again."))
+        waitFor(hasText("Signed in as john@example.com"))
+
+        app.seal.isInReach = true
+        tap("Try again")
+        waitFor(hasText("Your account is deleted"))
+        assertEquals(listOf<Page>(Page.AccountDeleted), pages.all.toList())
+        assertEquals(listOf(Method.DELETE), app.server.asked)
+    }
+
+    private companion object {
+        val TODAY: LocalDate = LocalDate.parse("2026-01-01")
+        val CLOSED = ServiceAnswer(200, """{"closesMs":1802592000000,"closingOn":"2027-02-14T08:00:00Z"}""".toByteArray())
+        val OPEN = """{"signInMethods":[{"kind":"email","email":"john@example.com"}]}""".toByteArray()
+    }
+}

@@ -3,6 +3,8 @@
     <string name="account_unread">অ্যাকাউন্টটি পড়া যায়নি। আপনার কাজ এই ডিভাইসেই থাকে। আবার চেষ্টা করুন।</string>
     <string name="ai_choice_only_here">%1$s-এর জন্য আপনার বাছাই অ্যাকাউন্টে সেভ করা যায়নি। এটি শুধু এই ডিভাইসেই চলবে।</string>
     <string name="all_stays_in_account">আপনার সব কাজ আপনার অ্যাকাউন্টেই থাকবে, শুধু এই ডিভাইস থেকে সরে যাবে।</string>
+    <string name="deleted_still_here">আপনার অ্যাকাউন্ট মুছে ফেলা হয়েছে, কিন্তু এই ডিভাইসে এখনো রয়ে গেছে। আবার চেষ্টা করুন।</string>
+    <string name="deletion_takes">সব জায়গা থেকে আপনি সাইন আউট হয়ে যাবেন, আর আপনার সবকিছু এই ডিভাইস থেকে সরে যাবে।</string>
     <string name="discards_it">এটি এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
     <string name="discards_them">এগুলো এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
     <string name="discards_these">%1$s এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
@@ -14,9 +16,14 @@
     <string name="keep_your_pages_words">এগুলো শুধু এই ডিভাইসেই আছে। ব্যাকআপ রাখতে আর ওয়েবে খুলতে সাইন ইন করুন।</string>
     <string name="only_on_this_phone">শুধু এই ডিভাইসে</string>
     <string name="pick_up_words">আপনার পাতা আর লগ এই ডিভাইসে ফিরে আসে।</string>
+    <string name="set_aside_at_deletion">এই ডিভাইসে সরিয়ে রাখা একটা নষ্ট ফাইলও আছে। সেটাও মুছে যাবে, আর তাতে এখানে অন্য কারও না পাঠানো কাজ থাকতে পারে।</string>
     <string name="sign_in_needs_connection_pages">সাইন ইন করতে ইন্টারনেট সংযোগ লাগে। আপনার পাতাগুলো এই ডিভাইসে সেভ করা আছে।</string>
     <string name="sign_in_needs_connection_work">সাইন ইন করতে ইন্টারনেট সংযোগ লাগে। আপনার কাজ এই ডিভাইসেই থাকে।</string>
     <string name="sign_in_not_now">এই মুহূর্তে সাইন ইন শেষ করা যাচ্ছে না। আপনার লেখা এখনো এই ডিভাইসে আছে।</string>
+    <plurals name="unsent_at_deletion">
+        <item quantity="one">এই ডিভাইসের %1$sটি পরিবর্তন আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। এটিও মুছে যাবে।</item>
+        <item quantity="other">এই ডিভাইসের %1$sটি পরিবর্তন আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। এগুলোও মুছে যাবে।</item>
+    </plurals>
     <plurals name="unsent_at_sign_out">
         <item quantity="one">%1$sটি পরিবর্তন এখনো আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। আবার সাইন ইন না করা পর্যন্ত এটি এই ডিভাইসে রাখুন, অথবা এই ডিভাইস থেকে বাদ দিন।</item>
         <item quantity="other">%1$sটি পরিবর্তন এখনো আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। আবার সাইন ইন না করা পর্যন্ত এগুলো এই ডিভাইসে রাখুন, অথবা এই ডিভাইস থেকে বাদ দিন।</item>

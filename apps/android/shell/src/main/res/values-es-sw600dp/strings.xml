@@ -3,6 +3,8 @@
     <string name="account_unread">No se pudo leer la cuenta. Tu trabajo se queda en este dispositivo. Vuelve a intentarlo.</string>
     <string name="ai_choice_only_here">Tu cuenta no pudo guardar tu elección para %1$s. Solo vale en este dispositivo.</string>
     <string name="all_stays_in_account">Todo lo tuyo se queda en tu cuenta y solo se quita de este dispositivo.</string>
+    <string name="deleted_still_here">Se eliminó tu cuenta, pero sigue en este dispositivo. Vuelve a intentarlo.</string>
+    <string name="deletion_takes">Se cierra tu sesión en todas partes, y todo lo tuyo desaparece de este dispositivo.</string>
     <string name="discards_it">Se elimina de este dispositivo. No se puede deshacer.</string>
     <string name="discards_them">Se eliminan de este dispositivo. No se puede deshacer.</string>
     <string name="discards_these">Se eliminarán de este dispositivo: %1$s. No se puede deshacer.</string>
@@ -14,9 +16,15 @@
     <string name="keep_your_pages_words">Solo existen en este dispositivo. Inicia sesión para hacer una copia de seguridad y verlo todo en la web.</string>
     <string name="only_on_this_phone">Solo en este dispositivo</string>
     <string name="pick_up_words">Tus páginas y tu registro vuelven a este dispositivo.</string>
+    <string name="set_aside_at_deletion">En este dispositivo también queda un archivo dañado que se apartó. También se elimina, y puede tener trabajo que otra persona aún no ha enviado desde aquí.</string>
     <string name="sign_in_needs_connection_pages">Para iniciar sesión hace falta conexión. Tus páginas están guardadas en este dispositivo.</string>
     <string name="sign_in_needs_connection_work">Para iniciar sesión hace falta conexión. Tu trabajo se queda en este dispositivo.</string>
     <string name="sign_in_not_now">No se puede completar el inicio de sesión ahora. Lo que escribiste sigue en este dispositivo.</string>
+    <plurals name="unsent_at_deletion">
+        <item quantity="one">Tu cuenta no ha confirmado %1$s cambio de este dispositivo. También se elimina.</item>
+        <item quantity="many">Tu cuenta no ha confirmado %1$s de cambios de este dispositivo. También se eliminan.</item>
+        <item quantity="other">Tu cuenta no ha confirmado %1$s cambios de este dispositivo. También se eliminan.</item>
+    </plurals>
     <plurals name="unsent_at_sign_out">
         <item quantity="one">Tu cuenta aún no ha confirmado %1$s cambio. Consérvalo en este dispositivo hasta que vuelvas a iniciar sesión, o descártalo de este dispositivo.</item>
         <item quantity="many">Tu cuenta aún no ha confirmado %1$s de cambios. Consérvalos en este dispositivo hasta que vuelvas a iniciar sesión, o descártalos de este dispositivo.</item>

@@ -3,6 +3,8 @@
     <string name="account_unread">Não foi possível ler a conta. O que você fez continua neste dispositivo. Tente de novo.</string>
     <string name="ai_choice_only_here">Sua conta não conseguiu salvar sua escolha para %1$s. Ela só vale neste dispositivo.</string>
     <string name="all_stays_in_account">Tudo o que é seu continua na sua conta e só sai deste dispositivo.</string>
+    <string name="deleted_still_here">Sua conta foi excluída, mas ainda está neste dispositivo. Tente de novo.</string>
+    <string name="deletion_takes">Sua sessão é encerrada em todo lugar, e tudo o que é seu sai deste dispositivo.</string>
     <string name="discards_it">Isso é excluído deste dispositivo. Não dá para desfazer.</string>
     <string name="discards_them">Tudo é excluído deste dispositivo. Não dá para desfazer.</string>
     <string name="discards_these">Isto é excluído deste dispositivo: %1$s. Não dá para desfazer.</string>
@@ -14,9 +16,15 @@
     <string name="keep_your_pages_words">Ficam só neste dispositivo. Entre na conta para fazer backup e abrir na web.</string>
     <string name="only_on_this_phone">Só neste dispositivo</string>
     <string name="pick_up_words">Suas páginas e seu registro voltam para este dispositivo.</string>
+    <string name="set_aside_at_deletion">Ainda há neste dispositivo um arquivo danificado que foi deixado de lado. Ele também é excluído, e pode ter algo que outra pessoa ainda não enviou daqui.</string>
     <string name="sign_in_needs_connection_pages">Para entrar, é preciso conexão. Suas páginas estão salvas neste dispositivo.</string>
     <string name="sign_in_needs_connection_work">Para entrar, é preciso conexão. O que você fez fica neste dispositivo.</string>
     <string name="sign_in_not_now">Não foi possível concluir o login agora. O que você escreveu continua neste dispositivo.</string>
+    <plurals name="unsent_at_deletion">
+        <item quantity="one">%1$s alteração neste dispositivo ainda não foi confirmada pela sua conta. Ela também é excluída.</item>
+        <item quantity="many">%1$s de alterações neste dispositivo ainda não foram confirmadas pela sua conta. Elas também são excluídas.</item>
+        <item quantity="other">%1$s alterações neste dispositivo ainda não foram confirmadas pela sua conta. Elas também são excluídas.</item>
+    </plurals>
     <plurals name="unsent_at_sign_out">
         <item quantity="one">%1$s alteração ainda não foi confirmada pela sua conta. Mantenha neste dispositivo até entrar de novo, ou descarte deste dispositivo.</item>
         <item quantity="many">%1$s de alterações ainda não foram confirmadas pela sua conta. Mantenha neste dispositivo até entrar de novo, ou descarte deste dispositivo.</item>

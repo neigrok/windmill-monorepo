@@ -636,6 +636,12 @@ store is touched before the service has said `200` and `phone.db` holds that it 
    nobody can tell them apart, so the page says so before the person chooses, and only where such a file lies there.
 5. The logs of the files are emptied, and the note goes. What another account keeps in the same stores is not changed.
 
+**The page says what goes before anything goes:** how many changes no service has confirmed, and the file that was set
+aside where there is one. It counts again for as long as it is shown, and nothing can be deleted before the first count.
+The person types the account's address, and one question follows the red button. Nothing takes the request back, so the
+page stays until it is known what came of it. The page after says until when signing in brings the account back, and it
+stands until its person has read it, also after the end of the app.
+
 **The answer may be lost on the way.** Nothing is deleted then. The phone looks into it at its next start and, where the
 service said nothing or could not do it, also as the app comes to the front and as the network returns. `GET /v1/me` with
 the same session says `200` while the account is open, and `401` once it is closed or the session ended for another
@@ -1129,7 +1135,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). **Built:** the walk, its questions, the browser's tabs over the app and the way back. **Left:** the server's half in production and our identifier at Apple, the site's page and its file for links; until then no build shows the door. | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
-| 22 | **Deleting the account,** by the plain request (§7.3), in three: the walk below the screens; the page with its words; what it says of a plan that somebody still pays for (SH-50). | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed. The Account page has no *Delete account* before the second of the three, and the public release at Google Play waits for the third. | 19a | SH-47 to SH-52 |
+| 22 | **Deleting the account,** by the plain request (§7.3). **Built:** the walk below the screens, and the page with its words. **Left:** what the page says of a plan that somebody still pays for (SH-50). | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed. The public release at Google Play waits for what is left. | 19a | SH-47 to SH-52 |
 | 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 

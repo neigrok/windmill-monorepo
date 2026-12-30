@@ -3,6 +3,8 @@
     <string name="account_unread">Couldn’t read the account. Your work stays on this device. Try again.</string>
     <string name="ai_choice_only_here">Your account couldn’t save your choice for %1$s. It counts only on this device.</string>
     <string name="all_stays_in_account">Your work stays in your account and leaves this device.</string>
+    <string name="deleted_still_here">Your account is deleted, but it’s still on this device. Try again.</string>
+    <string name="deletion_takes">You’re signed out everywhere, and everything of yours leaves this device.</string>
     <string name="discards_it">It is deleted from this device. You can’t undo this.</string>
     <string name="discards_them">They are deleted from this device. You can’t undo this.</string>
     <string name="discards_these">%1$s are deleted from this device. You can’t undo this.</string>
@@ -14,9 +16,14 @@
     <string name="keep_your_pages_words">They live only on this device. Sign in to back them up and open them on the web.</string>
     <string name="only_on_this_phone">Only on this device</string>
     <string name="pick_up_words">Your pages and log come back to this device.</string>
+    <string name="set_aside_at_deletion">This device also keeps a damaged file that was set aside. It’s deleted too, and it may hold work someone else here hasn’t sent.</string>
     <string name="sign_in_needs_connection_pages">Sign-in needs a connection. Your pages are saved on this device.</string>
     <string name="sign_in_needs_connection_work">Sign-in needs a connection. Your work stays on this device.</string>
     <string name="sign_in_not_now">Can’t complete sign-in right now. Your writing is still on this device.</string>
+    <plurals name="unsent_at_deletion">
+        <item quantity="one">%1$s change on this device hasn’t been confirmed by your account. It is deleted too.</item>
+        <item quantity="other">%1$s changes on this device haven’t been confirmed by your account. They are deleted too.</item>
+    </plurals>
     <plurals name="unsent_at_sign_out">
         <item quantity="one">%1$s change hasn’t been confirmed by your account yet. Keep it on this device until you sign in again, or discard it from this device.</item>
         <item quantity="other">%1$s changes haven’t been confirmed by your account yet. Keep them on this device until you sign in again, or discard them from this device.</item>

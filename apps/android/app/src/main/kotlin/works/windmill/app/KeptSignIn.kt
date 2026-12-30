@@ -125,6 +125,8 @@ private fun KeptAppleQuestion(signIn: SignInKeeper, pages: Pages) {
         Page.AboutWindmill,
         Page.Account,
         Page.AiServices,
+        Page.DeleteAccount,
+        Page.AccountDeleted,
         -> false
     }
     val question = signIn.appleQuestion
@@ -363,7 +365,7 @@ fun KeptYou(
 // The question stands for as long as this page is on the screen, and is asked again only by a new tap. Without an answer
 // whoever asked to leave stays.
 @Composable
-fun KeptAccount(signIn: SignInKeeper, pages: Pages, methods: SignInMethodsKeeper? = null) {
+fun KeptAccount(signIn: SignInKeeper, pages: Pages, methods: SignInMethodsKeeper? = null, onDelete: (() -> Unit)? = null) {
     val account = signIn.account
     // A sign-out that another process began ends under a page that Android kept, and nobody's account is shown there.
     if (account.whose == Whose.Phones && !account.hasLeft) LaunchedEffect(Unit) { pages.back() }
@@ -410,6 +412,7 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages, methods: SignInMethodsKeeper
             signIn.choose(AccountScreen.YOU, AccountAction.SIGN_OUT)
             isLeaving = true
         },
+        onDelete.takeIf { !person.isPaused },
         onBack = pages::back,
     )
 
