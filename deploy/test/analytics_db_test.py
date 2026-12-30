@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 
-DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
+DEPLOY = Path(__file__).resolve().parents[1]
 HBA = "/var/lib/postgresql/data/pg_hba.conf"
 
 

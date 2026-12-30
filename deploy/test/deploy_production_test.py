@@ -19,7 +19,7 @@ from modeled_host import (BACKEND_UP, BESIDE, GATEWAY, GATEWAY_IMAGE, HEALTH, PR
                           READER_DARK, SETTINGS_CHECK, SUBSCRIPTIONS_UP, prefix)
 
 
-SCRIPT = Path(__file__).resolve().parents[2] / "deploy/deploy-production.sh"
+SCRIPT = Path(__file__).resolve().parents[1] / "deploy-production.sh"
 AI_DEPLOYED = ("PASS windmill_ai database: provisioned, refused to the backend role (rules unchanged)\n"
                "PASS AI service: healthy on its pinned image\n")
 ANALYTICS_DARK = ("NOTE analytics service: ANALYTICS_DB_PASSWORD is not set, so its database is not provisioned and the "
@@ -1234,12 +1234,12 @@ class WebDeployTest(unittest.TestCase):
                             "GITHUB_SHA": "b" * 40}
 
     def block(self, name):
-        text = (SCRIPT.parents[2] / ".github/workflows/web.yml").read_text()
+        text = (SCRIPT.parents[1] / ".github/workflows/web.yml").read_text()
         step = text.split("      - name: " + name + "\n", 1)[1]
         return textwrap.dedent(step.split("        run: |\n", 1)[1].split("\n      - ", 1)[0])
 
     def jobs(self):
-        text = (SCRIPT.parents[2] / ".github/workflows/web.yml").read_text()
+        text = (SCRIPT.parents[1] / ".github/workflows/web.yml").read_text()
         return dict(re.findall(r"^  ([\w-]+):\n((?:    .*\n|\n)+)", text.split("\njobs:\n", 1)[1], re.M))
 
     def live_files(self):
@@ -1258,7 +1258,7 @@ class WebDeployTest(unittest.TestCase):
         self.assertEqual(self.live_files(), {**before, "web/index.html": b"candidate web"})
 
     def test_a_release_without_the_association_file_never_reaches_the_host(self):
-        text = (SCRIPT.parents[2] / ".github/workflows/web.yml").read_text()
+        text = (SCRIPT.parents[1] / ".github/workflows/web.yml").read_text()
         self.assertIn("          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}\n",
                       text.split("      - name: Build\n", 1)[1].split("\n      - ", 1)[0])
         before = self.live_files()
@@ -1279,7 +1279,7 @@ class WebDeployTest(unittest.TestCase):
             {"path": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
             for name, data in ((".retained", bytes([0, 128, 255])),
                                (".well-known/apple-app-site-association", b"candidate association"), ("index.html", b"candidate web"))]})
-        text = (SCRIPT.parents[2] / ".github/workflows/web.yml").read_text()
+        text = (SCRIPT.parents[1] / ".github/workflows/web.yml").read_text()
         self.assertLess(text.index("name: Retain pinned web release"), text.index("name: Rsync dist to the VPS"))
         retained = text.split("      - name: Retain pinned web release\n", 1)[1].split("\n      - ", 1)[0]
         self.assertIn("name: web-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}", retained)
@@ -1289,7 +1289,7 @@ class WebDeployTest(unittest.TestCase):
         self.assertIn("if: github.event_name != 'pull_request'", promotion)
 
     def test_runs_that_can_reach_the_host_go_one_at_a_time_and_only_the_job_that_reaches_it_takes_the_deploy_lock_once_the_gate_passes(self):
-        text = (SCRIPT.parents[2] / ".github/workflows/web.yml").read_text()
+        text = (SCRIPT.parents[1] / ".github/workflows/web.yml").read_text()
         self.assertIn("\nconcurrency:\n"
                       "  group: ${{ github.event_name == 'pull_request' && format('web-pr-{0}', github.ref) || 'deploy-vps-web' }}\n"
                       "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", text)
@@ -1313,7 +1313,7 @@ class WebDeployTest(unittest.TestCase):
         self.assertEqual({name: set(re.findall(r"^(?:      - |        )([\w-]+):", listed, re.M)) for name, listed in steps.items()},
                          {"check": {"uses", "name", "run", "with"}, "test": {"uses", "name", "run", "with", "env"}})
         self.assertEqual({name: re.findall(r"^(?:      - |        )run: (.+)$", listed, re.M) for name, listed in steps.items()}, {
-            "check": ["python3 ../backend/test/deploy/deploy_production_test.py WebDeployTest -v", "npm ci",
+            "check": ["python3 ../deploy/test/deploy_production_test.py WebDeployTest -v", "npm ci",
                       "npm run check:domain"],
             "test": ["npm ci", "node scripts/fetch-model.mjs", "npm test"]})
         self.assertEqual(re.search(r"^    strategy:\n((?:      .*\n)+)", jobs["test"], re.M).group(1),
@@ -1328,7 +1328,7 @@ class WebDeployTest(unittest.TestCase):
         self.assertEqual(json.loads(re.search(r"^        shard: (.+)$", jobs["test"], re.M).group(1)), list(range(1, total + 1)))
 
     def test_the_scripts_the_jobs_run_are_the_ones_the_local_gate_runs(self):
-        scripts = json.loads((SCRIPT.parents[2] / "web/package.json").read_text())["scripts"]
+        scripts = json.loads((SCRIPT.parents[1] / "web/package.json").read_text())["scripts"]
         self.assertEqual({name: scripts[name] for name in ("build", "bundle", "prebuild", "prebundle", "pretest", "test", "check:domain")}, {
             "build": "npm run check:domain && node scripts/install-sync-browser.mjs && node scripts/test.mjs && npm run bundle",
             "bundle": "node scripts/check-sync-browser.mjs && vite build && node scripts/build-landing-shells.mjs && node scripts/check-shell-markers.mjs",
@@ -1365,17 +1365,17 @@ class WebDeployTest(unittest.TestCase):
 
 class DeployWorkflowTest(unittest.TestCase):
     def test_the_deploy_lock_is_taken_under_the_condition_the_job_runs_under(self):
-        text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
+        text = (SCRIPT.parents[1] / ".github/workflows/deploy.yml").read_text()
         condition = lambda block: " ".join(block.split())
         job = condition(text.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0])
         lock = condition(text.split("  group: >-\n", 1)[1].split("  cancel-in-progress: false\n", 1)[0])
         self.assertEqual(lock, "${{ (" + job + ") && 'deploy-vps' || format('deploy-skipped-{0}', github.run_id) }}")
-        backup = (SCRIPT.parents[2] / ".github/workflows/gym-backup.yml").read_text()
+        backup = (SCRIPT.parents[1] / ".github/workflows/gym-backup.yml").read_text()
         self.assertIn("on:\n  workflow_dispatch:\n\npermissions:", backup)
         self.assertIn("group: deploy-vps\n  cancel-in-progress: false", backup)
 
     def test_workflow_requires_an_image_commit_reachable_from_main(self):
-        workflow = SCRIPT.parents[2] / ".github/workflows/deploy.yml"
+        workflow = SCRIPT.parents[1] / ".github/workflows/deploy.yml"
         text = workflow.read_text()
         start = text.index('          if [[ ! "$IMAGE_TAG"')
         end = text.index("          # Cloudflare's edge ranges, fetched live", start)
@@ -1409,7 +1409,7 @@ class DeployWorkflowTest(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout + result.stderr), outcome)
 
     def test_the_render_names_the_commit_with_each_units_inputs_and_leaves_the_release_to_the_backends_commit(self):
-        root = SCRIPT.parents[2]
+        root = SCRIPT.parents[1]
         workflow = (root / ".github/workflows/deploy.yml").read_text()
         start = workflow.index("          : > rendered.env\n")
         end = workflow.index("          } >> rendered.env\n", start) + len("          } >> rendered.env\n")
@@ -1420,8 +1420,8 @@ class DeployWorkflowTest(unittest.TestCase):
         repository = Path(directory.name)
         environment = {**os.environ, "GIT_AUTHOR_NAME": "Deploy test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
                        "GIT_COMMITTER_NAME": "Deploy test", "GIT_COMMITTER_EMAIL": "test@example.invalid"}
-        (repository / "backend/deploy").mkdir(parents=True)
-        shutil.copyfile(SCRIPT.with_name("image_inputs.py"), repository / "backend/deploy/image_inputs.py")
+        (repository / "deploy").mkdir(parents=True)
+        shutil.copyfile(SCRIPT.with_name("image_inputs.py"), repository / "deploy/image_inputs.py")
         (repository / "services/ai").mkdir(parents=True)
         (repository / "services/ai/Dockerfile").write_text("FROM scratch\n")
         for arguments in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-qm", "commit"]):
@@ -1439,7 +1439,7 @@ class DeployWorkflowTest(unittest.TestCase):
                          ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS", "ROADMAP_INPUTS",
                           "GYM_INPUTS", "JOURNAL_INPUTS", "AGENTS_GATEWAY_INPUTS"])
         self.assertEqual([line for line in rendered if line.startswith(("SENTRY_RELEASE=", "BACKEND_TAG="))], [])
-        compose = (root / "backend/deploy/docker-compose.yml").read_text()
+        compose = (root / "deploy/docker-compose.yml").read_text()
         server = compose.split("\n  server:\n", 1)[1].split("\n  embedder:\n", 1)[0]
         self.assertIn("    image: ${SERVER_IMAGE:-ghcr.io/neigrok/windmill-monorepo:${BACKEND_TAG:-latest}}\n", server)
         self.assertEqual(compose.count("${SERVER_IMAGE:-ghcr.io/neigrok/windmill-monorepo:${BACKEND_TAG:-latest}}"), 1)
@@ -1464,9 +1464,9 @@ class DeployWorkflowTest(unittest.TestCase):
             git("add", "-A")
             git("commit", "-qm", message)
             return git("rev-parse", "HEAD")
-        tracked = ("backend/README.md", "backend/deploy/Caddyfile",
-                   "backend/deploy/docker-compose.yml", "backend/deploy/ai-db/pg_hba.conf",
-                   "backend/deploy/product_settings.py", "backend/test/deploy/ai_db_test.py",
+        tracked = ("deploy/README.md", "deploy/Caddyfile",
+                   "deploy/docker-compose.yml", "deploy/ai-db/pg_hba.conf",
+                   "deploy/product_settings.py", "deploy/test/ai_db_test.py",
                    "services/embedder/server.js",
                    "services/accounts/crates/server/src/main.rs", "services/accounts/migrations/0001_schema.sql",
                    "services/accounts/ARCHITECTURE.md",
@@ -1521,9 +1521,9 @@ class DeployWorkflowTest(unittest.TestCase):
             ("packages/api-contract/subscriptions/feed.json", set()),
             (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI", "ANALYTICS", "ROADMAP", "GYM", "JOURNAL",
                                                "AGENTS_GATEWAY"}),
-            ("backend/README.md", set()), ("services/subscriptions/ARCHITECTURE.md", set()),
-            ("backend/deploy/Caddyfile", set()), ("backend/deploy/product_settings.py", set()), ("backend/deploy/docker-compose.yml", set()),
-            ("backend/deploy/ai-db/pg_hba.conf", set()), ("backend/test/deploy/ai_db_test.py", set()),
+            ("deploy/README.md", set()), ("services/subscriptions/ARCHITECTURE.md", set()),
+            ("deploy/Caddyfile", set()), ("deploy/product_settings.py", set()), ("deploy/docker-compose.yml", set()),
+            ("deploy/ai-db/pg_hba.conf", set()), ("deploy/test/ai_db_test.py", set()),
             ("packages/api-contract/sync/reference/core/merge.js", set()),
             ("packages/api-contract/ai/wire/call.json", set()), ("packages/api-contract/domain-kit/vector.json", set()),
             ("web/src/main.js", set()),
@@ -1549,7 +1549,7 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertEqual(moved(git("rev-parse", "HEAD")), {"BACKEND", "AI"})
 
     def test_each_unit_counts_everything_its_images_are_built_from(self):
-        root = SCRIPT.parents[2]
+        root = SCRIPT.parents[1]
         specification = importlib.util.spec_from_file_location("image_inputs", SCRIPT.with_name("image_inputs.py"))
         inputs = importlib.util.module_from_spec(specification)
         specification.loader.exec_module(inputs)
@@ -1592,7 +1592,7 @@ class DeployWorkflowTest(unittest.TestCase):
                                   and not inputs.counts(inputs.UNITS[unit], str(path.relative_to(root)))], [])
 
     def test_the_subscription_password_renders_only_as_hex_and_is_never_repeated(self):
-        text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
+        text = (SCRIPT.parents[1] / ".github/workflows/deploy.yml").read_text()
         start = text.index("          missing=\n")
         guard = textwrap.dedent(text[start:text.index('          if [ "$AI_INSTALLATIONS_ENABLED"', start)])
         unset = ("Refusing to render — these required values are unset: SUBSCRIPTIONS_DB_PASSWORD\n"
@@ -1614,7 +1614,7 @@ class DeployWorkflowTest(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout + result.stderr), outcome)
 
     def test_the_internal_token_renders_only_empty_or_as_hex_and_is_never_repeated(self):
-        text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
+        text = (SCRIPT.parents[1] / ".github/workflows/deploy.yml").read_text()
         start = text.index("          missing=\n")
         guard = textwrap.dedent(text[start:text.index('          if [ "$AI_INSTALLATIONS_ENABLED"', start)])
         malformed = ("Refusing to render — SUBSCRIPTIONS_INTERNAL_TOKEN must be empty or 64 lowercase hex characters"
@@ -1633,7 +1633,7 @@ class DeployWorkflowTest(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout + result.stderr), outcome)
 
     def test_the_apple_key_renders_whole_or_not_at_all_and_its_seal_only_as_thirty_two_bytes(self):
-        text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
+        text = (SCRIPT.parents[1] / ".github/workflows/deploy.yml").read_text()
         start = text.index("          missing=\n")
         guard = textwrap.dedent(text[start:text.index('          if [ "$AI_INSTALLATIONS_ENABLED"', start)])
         partial = "Refusing to render — APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY are set together or not at all.\n"
@@ -1664,7 +1664,7 @@ class DeployWorkflowTest(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout + result.stderr), outcome)
 
     def test_the_analytics_secrets_render_once_and_only_empty_in_their_shape_or_as_the_word_malformed(self):
-        text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
+        text = (SCRIPT.parents[1] / ".github/workflows/deploy.yml").read_text()
         start = text.index("          missing=\n")
         guard = textwrap.dedent(text[start:text.index('          if [ "$AI_INSTALLATIONS_ENABLED"', start)])
         guard += 'printf %s/%s/%s "$ANALYTICS_DB_PASSWORD" "$ANALYTICS_READER_DB_PASSWORD" "${ANALYTICS_TIME_ZONE:-}"\n'
@@ -1700,7 +1700,7 @@ class DeployWorkflowTest(unittest.TestCase):
             self.assertEqual(render.count(key), 1)
 
     def test_the_telegram_values_render_all_three_or_none_and_a_warning_names_each_at_fault_never_its_value(self):
-        text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
+        text = (SCRIPT.parents[1] / ".github/workflows/deploy.yml").read_text()
         start = text.index("          missing=\n")
         guard = textwrap.dedent(text[start:text.index('          if [ "$AI_INSTALLATIONS_ENABLED"', start)])
         guard += ('printf %s/%s/%s "${ANALYTICS_TELEGRAM_TOKEN:-}" "${ANALYTICS_TELEGRAM_CHAT_ID:-}"'
@@ -1752,7 +1752,7 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertNotIn("ANALYTICS_TELEGRAM_API_URL", text)
 
     def test_the_analytics_service_runs_on_default_alone_with_no_port_and_only_its_database_its_two_readers_and_sentry(self):
-        compose = (SCRIPT.parents[2] / "backend/deploy/docker-compose.yml").read_text()
+        compose = (SCRIPT.parents[1] / "deploy/docker-compose.yml").read_text()
         services = compose.split("\nservices:\n", 1)[1].split("\nnetworks:\n", 1)[0]
         blocks = dict(re.findall(r"^  ([a-z][a-z0-9-]*):\n((?:(?:    .*)?\n)*)", services, re.MULTILINE))
         environment = lambda name: re.findall(r"^      ([A-Z_]+):", blocks[name].split("    environment:\n", 1)[1]
@@ -1801,7 +1801,7 @@ class DeployWorkflowTest(unittest.TestCase):
             self.skipTest("compose's reading of the file needs docker compose")
         work = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, work)
-        shutil.copyfile(SCRIPT.parents[2] / "backend/deploy/docker-compose.yml", work / "docker-compose.yml")
+        shutil.copyfile(SCRIPT.parents[1] / "deploy/docker-compose.yml", work / "docker-compose.yml")
         password = "0123456789abcdef" * 4
         # The Telegram values as they are while rendered, and empty while the .env holds no line of them.
         telegram = ("123456789:" + "A" * 35, "-1001234567890", "424242424")
@@ -1823,21 +1823,21 @@ class DeployWorkflowTest(unittest.TestCase):
                                   environment["ANALYTICS_TELEGRAM_OWNER_ID"]), sink)
 
     def test_the_product_settings_are_checked_before_the_host_is_reached(self):
-        text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
+        text = (SCRIPT.parents[1] / ".github/workflows/deploy.yml").read_text()
         workflow = text.split("\n          main < /dev/null\n", 1)[0]
 
-        checked = workflow.index("\n          python3 backend/deploy/product_settings.py rendered.env\n")
+        checked = workflow.index("\n          python3 deploy/product_settings.py rendered.env\n")
         self.assertLess(workflow.rindex(">> rendered.env"), checked)
         self.assertLess(checked, workflow.index("ssh -i deploy_key"))
-        self.assertIn(" backend/deploy/product_settings.py rendered.env \\\n", workflow)
+        self.assertIn(" deploy/product_settings.py rendered.env \\\n", workflow)
         self.assertIn(" && rm -rf ~/windmill/*-db.next'\n", workflow)
-        self.assertIn("          for folder in backend/deploy/*-db; do\n"
+        self.assertIn("          for folder in deploy/*-db; do\n"
                       "            scp -r -i deploy_key -P \"${PORT}\" ${OPTIONS} \\\n"
                       "              \"$folder\" \"$SSH_USER@$SSH_HOST:windmill/$(basename \"$folder\").next\"\n"
                       "          done\n", workflow)
 
     def test_every_product_service_is_named_wherever_the_deploy_names_one(self):
-        root = SCRIPT.parents[2]
+        root = SCRIPT.parents[1]
         read = lambda path: (root / path).read_text()
         listed = lambda path, pattern: re.search(pattern, read(path), re.M)[1].split()
         specification = importlib.util.spec_from_file_location("product_settings", SCRIPT.with_name("product_settings.py"))
@@ -1846,7 +1846,7 @@ class DeployWorkflowTest(unittest.TestCase):
         products = [product.lower() for product in settings.PRODUCTS]
         dumped = ["products", "subscriptions", "ai", *products]
 
-        self.assertEqual(listed("backend/deploy/deploy-production.sh", r"^products=\((.+)\)$"), products)
+        self.assertEqual(listed("deploy/deploy-production.sh", r"^products=\((.+)\)$"), products)
         self.assertEqual(listed(".github/workflows/gym-backup.yml", r"^ +for service in (.+); do$"), dumped[1:])
         self.assertEqual(listed(".github/ops/backup-retention.sh", r"^databases=\((.+)\)$"), dumped)
         self.assertIn("^(" + "|".join(dumped) + ")-", read(".github/ops/left-dump-delete.sh"))
@@ -1857,17 +1857,17 @@ class DeployWorkflowTest(unittest.TestCase):
             self.assertIn("\n          " + secret + ": ${{ secrets." + secret + " }}\n", deploy)
             self.assertEqual(rendered.count(secret), 1)
 
-        compose = read("backend/deploy/docker-compose.yml")
+        compose = read("deploy/docker-compose.yml")
         container = lambda name: re.split(r"\n  (?! )", compose.split("\n  " + name + ":", 1)[1], maxsplit=1)[0] + "\n"
-        ledgers = listed("backend/deploy/subscriptions-db/provision.sh", r"^ledgers=\((.+)\)$")
-        doors = read("backend/deploy/Caddyfile").split("\n(product_doors) {\n", 1)[1].split("\n}\n", 1)[0]
+        ledgers = listed("deploy/subscriptions-db/provision.sh", r"^ledgers=\((.+)\)$")
+        doors = read("deploy/Caddyfile").split("\n(product_doors) {\n", 1)[1].split("\n}\n", 1)[0]
         for product, prefix in zip(products, settings.PRODUCTS):
             with self.subTest(product):
-                self.assertIn('    "' + prefix + '_INPUTS": {', read("backend/deploy/image_inputs.py"))
+                self.assertIn('    "' + prefix + '_INPUTS": {', read("deploy/image_inputs.py"))
                 self.assertIn(" ${{ env.IMAGE }}:" + product + "-${{ github.sha }}\n", read(".github/workflows/backend.yml"))
 
                 self.assertIn("windmill_" + product, ledgers)
-                self.assertTrue((root / "backend/deploy" / (product + "-db") / "pg_hba.conf").is_file())
+                self.assertTrue((root / "deploy" / (product + "-db") / "pg_hba.conf").is_file())
                 self.assertIn(f'"/subscriptions-db/provision.sh", "windmill_{product}", "{prefix}_DB_PASSWORD"',
                               container(product + "-db"))
 
@@ -1878,7 +1878,7 @@ class DeployWorkflowTest(unittest.TestCase):
                 self.assertIn("\n\thandle @" + product + " {\n\t\treverse_proxy " + product + ":", doors)
 
     def test_a_backup_dumps_each_database_that_exists_as_its_own_role_and_skips_the_rest(self):
-        workflow = (SCRIPT.parents[2] / ".github/workflows/gym-backup.yml").read_text()
+        workflow = (SCRIPT.parents[1] / ".github/workflows/gym-backup.yml").read_text()
         remote = textwrap.dedent(workflow.split("<<'REMOTE'\n", 1)[1].split("          REMOTE\n", 1)[0])
         # What docker compose answers here: windmill_ai is not provisioned, and a dump is the name of what it holds.
         shim = """#!/usr/bin/env bash
@@ -1921,7 +1921,7 @@ esac
             self.skipTest("compose's reading of the file needs docker compose")
         work = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, work)
-        shutil.copyfile(SCRIPT.parents[2] / "backend/deploy/docker-compose.yml", work / "docker-compose.yml")
+        shutil.copyfile(SCRIPT.parents[1] / "deploy/docker-compose.yml", work / "docker-compose.yml")
         (work / ".env").write_text("POSTGRES_PASSWORD=p\nDOMAIN_APP=app.localhost\nDOMAIN_API=api.localhost\n"
                                    "ACME_EMAIL=ops@example.invalid\nWINDMILL_MCP_ALLOWED_ORIGINS=https://garden.example\n" +
                                    PRODUCT_ENV)
@@ -1988,8 +1988,8 @@ esac
                          ['    command: ["postgres", "-c", "max_locks_per_transaction=1024", "-c", "log_error_verbosity=terse"]'])
 
     def test_each_product_s_container_holds_the_most_its_settings_let_the_service_take(self):
-        root = SCRIPT.parents[2]
-        compose = (root / "backend/deploy/docker-compose.yml").read_text()
+        root = SCRIPT.parents[1]
+        compose = (root / "deploy/docker-compose.yml").read_text()
         limits = (root / "packages/sync/crates/core/src/limits.rs").read_text()
         answer = int(re.search(r"SCOPED_RESPONSE_MAX_BYTES: ByteCount = ByteCount::new\(([0-9_]+)\)", limits)[1]) // 1024 ** 2
         connections = (root / "packages/sync/crates/http/src/connections.rs").read_text()
@@ -2065,15 +2065,15 @@ esac
         self.assertLess(most, limit, "agents-gateway")
 
     def test_no_workflow_reads_an_address_or_an_account_list_from_a_plain_variable(self):
-        workflows = sorted((SCRIPT.parents[2] / ".github/workflows").glob("*.yml"))
+        workflows = sorted((SCRIPT.parents[1] / ".github/workflows").glob("*.yml"))
         plain = [(path.name, name) for path in workflows
                  for name in re.findall(r"\bvars\.([A-Z0-9_]*(?:EMAIL|ALLOWLIST)[A-Z0-9_]*)", path.read_text())]
         self.assertEqual(plain, [])
 
     def test_windmill_one_settings_render_to_the_server_and_default_to_closed(self):
-        root = SCRIPT.parents[2]
+        root = SCRIPT.parents[1]
         workflow = (root / ".github/workflows/deploy.yml").read_text()
-        compose = (root / "backend/deploy/docker-compose.yml").read_text()
+        compose = (root / "deploy/docker-compose.yml").read_text()
         server = compose.split("\n  server:\n", 1)[1].split("\n  embedder:\n", 1)[0]
         render = re.search(r"for key in POSTGRES_PASSWORD[\s\S]*?\n\s*done", workflow).group()
         rendered = lambda environment: subprocess.run(["bash", "-euc", render], env=environment, check=True,
@@ -2092,7 +2092,7 @@ esac
                 self.assertIn(f"{name}=configured", rendered({**unset, **{other: "configured" for other in settings}}))
 
     def test_the_open_stores_render_only_as_names_the_server_knows(self):
-        text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
+        text = (SCRIPT.parents[1] / ".github/workflows/deploy.yml").read_text()
         start = text.index("          stores=")
         guard = textwrap.dedent(text[start:text.index("          # printf so values are written literally", start)])
         refused = (1, "Refusing to render — SUBSCRIPTIONS_PURCHASABLE_STORES must list app_store or play_store,"
@@ -2111,9 +2111,9 @@ esac
         self.assertEqual((unset.returncode, unset.stdout + unset.stderr), (0, ""))
 
     def test_the_reviewers_account_renders_whole_or_not_at_all_and_is_never_an_owners(self):
-        root = SCRIPT.parents[2]
+        root = SCRIPT.parents[1]
         text = (root / ".github/workflows/deploy.yml").read_text()
-        compose = (root / "backend/deploy/docker-compose.yml").read_text()
+        compose = (root / "deploy/docker-compose.yml").read_text()
         for name in ("WINDMILL_REVIEWER_EMAIL", "WINDMILL_REVIEWER_CODE"):
             self.assertIn(f"          {name}: ${{{{ secrets.{name} }}}}\n", text)
             self.assertIn(f" {name} ", re.search(r"for key in POSTGRES_PASSWORD[\s\S]*?; do", text).group())
@@ -2136,7 +2136,7 @@ esac
                 self.assertEqual((result.returncode, result.stdout + result.stderr), outcome)
 
     def test_backend_ci_runs_every_class_of_deploys(self):
-        workflow = (SCRIPT.parents[2] / ".github/workflows/backend.yml").read_text()
+        workflow = (SCRIPT.parents[1] / ".github/workflows/backend.yml").read_text()
         run = re.search(r"^        cases: \[(.+)\]$", workflow, re.M)[1].split(", ")
         self.assertEqual(sorted(run), sorted(case.__name__ for case in ModeledDeployTest.__subclasses__()))
 
@@ -2153,13 +2153,13 @@ esac
         self.assertIn("header_up -Cookie", re.search(r"^\(ai_doors\) \{\n(.*?)^\}", caddyfile, re.M | re.S)[1])
 
     def test_the_server_is_given_longer_to_stop_than_it_may_take(self):
-        read = lambda path: (SCRIPT.parents[2] / path).read_text()
+        read = lambda path: (SCRIPT.parents[1] / path).read_text()
         seconds = lambda path, name: int(re.search(rf"const {name}: Duration = Duration::from_secs\((\d+)\);", read(path))[1])
         connections = seconds("packages/sync/crates/http/src/connections.rs", "STOP")
         reports = (seconds("packages/service/crates/process/src/telemetry.rs", "FLUSH")
                    + seconds("packages/service/crates/process/src/telemetry.rs", "SEND"))
 
-        server = re.split(r"\n  (?! )", read("backend/deploy/docker-compose.yml").split("\n  server:\n", 1)[1], maxsplit=1)[0]
+        server = re.split(r"\n  (?! )", read("deploy/docker-compose.yml").split("\n  server:\n", 1)[1], maxsplit=1)[0]
         grace = int(re.search(r"^    stop_grace_period: (\d+)s$", server, re.M)[1])
 
         self.assertGreater(grace, connections + reports + 1)

@@ -13,7 +13,7 @@ import unittest
 
 class AiInfrastructureTest(unittest.TestCase):
     def test_deploy_render_refuses_missing_and_malformed_secrets_without_disclosing_them(self):
-        root = Path(__file__).resolve().parents[3]
+        root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github/workflows/deploy.yml").read_text()
         start = workflow.index("          missing=\n")
         guard = textwrap.dedent(workflow[start:workflow.index('          if [ "$AI_INSTALLATIONS_ENABLED"', start)])
@@ -47,7 +47,7 @@ class AiInfrastructureTest(unittest.TestCase):
             self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
 
     def test_dependency_rule_rejects_normal_and_build_edges_including_renames(self):
-        root = Path(__file__).resolve().parents[3]
+        root = Path(__file__).resolve().parents[2]
         script = root / "services/ai/check-dependencies.sh"
         with tempfile.TemporaryDirectory(prefix="ai-dependency-rule-") as directory:
             workspace = Path(directory)
@@ -70,8 +70,8 @@ class AiInfrastructureTest(unittest.TestCase):
                     self.assertIn(f"FAIL AI dependency rule: ai-{source} -> ai-{target}", result.stderr)
 
     def test_the_funding_secret_reaches_the_ai_service_and_the_server_alone_and_the_server_its_internal_listener(self):
-        root = Path(__file__).resolve().parents[3]
-        compose = (root / "backend/deploy/docker-compose.yml").read_text()
+        root = Path(__file__).resolve().parents[2]
+        compose = (root / "deploy/docker-compose.yml").read_text()
         services = compose.split("\nservices:\n", 1)[1].split("\nnetworks:\n", 1)[0]
         blocks = dict(re.findall(r"^  ([a-z][a-z0-9-]*):\n((?:(?:    .*)?\n)*)", services, re.MULTILINE))
         carrying = lambda key: sorted(name for name, block in blocks.items() if re.search(rf"^      {key}:", block, re.MULTILINE))
@@ -91,8 +91,8 @@ class AiInfrastructureTest(unittest.TestCase):
             self.assertEqual(result.stdout, rendered)
 
     def test_the_reader_secret_reaches_the_ai_service_and_the_analytics_service_alone_and_analytics_the_internal_listener(self):
-        root = Path(__file__).resolve().parents[3]
-        compose = (root / "backend/deploy/docker-compose.yml").read_text()
+        root = Path(__file__).resolve().parents[2]
+        compose = (root / "deploy/docker-compose.yml").read_text()
         services = compose.split("\nservices:\n", 1)[1].split("\nnetworks:\n", 1)[0]
         blocks = dict(re.findall(r"^  ([a-z][a-z0-9-]*):\n((?:(?:    .*)?\n)*)", services, re.MULTILINE))
         carrying = lambda key: sorted(name for name, block in blocks.items() if re.search(rf"^      {key}:", block, re.MULTILINE))
@@ -103,7 +103,7 @@ class AiInfrastructureTest(unittest.TestCase):
         self.assertIn("      AI_INTERNAL_URL: ${AI_READER_SECRET:+http://ai:8085}\n", blocks["analytics"])
 
     def test_the_amount_windmill_one_is_sold_with_is_the_tier_tables(self):
-        root = Path(__file__).resolve().parents[3]
+        root = Path(__file__).resolve().parents[2]
         tiers = tomllib.loads((root / "services/ai/config/tiers.toml").read_text())
         funded = {row["tier"]: Decimal(row["amount"]) for row in tiers["rows"]}
 
@@ -111,9 +111,9 @@ class AiInfrastructureTest(unittest.TestCase):
         self.assertEqual(Decimal(re.search(r'pub const AI_ALLOWANCE_USD: &str = "([0-9.]+)";', sold)[1]), funded["one"])
 
     def test_container_grace_covers_service_drain_and_provider_timeout(self):
-        root = Path(__file__).resolve().parents[3]
+        root = Path(__file__).resolve().parents[2]
         compose = re.split(r"\n  (?! )",
-                           (root / "backend/deploy/docker-compose.yml").read_text().split("\n  ai:\n", 1)[1], maxsplit=1)[0]
+                           (root / "deploy/docker-compose.yml").read_text().split("\n  ai:\n", 1)[1], maxsplit=1)[0]
         config = (root / "services/ai/crates/server/src/config.rs").read_text()
         grace = int(re.search(r"stop_grace_period: (\d+)s", compose)[1])
         drain = int(re.search(r"pub const DRAIN: Duration = Duration::from_secs\((\d+)\)", config)[1])
@@ -130,9 +130,9 @@ class AiInfrastructureTest(unittest.TestCase):
         self.assertIn("--bin windmill-ai", dockerfile)
 
     def test_the_containers_memory_limit_stands_against_the_bounds_it_was_measured_at(self):
-        root = Path(__file__).resolve().parents[3]
+        root = Path(__file__).resolve().parents[2]
         compose = re.split(r"\n  (?! )",
-                           (root / "backend/deploy/docker-compose.yml").read_text().split("\n  ai:\n", 1)[1], maxsplit=1)[0]
+                           (root / "deploy/docker-compose.yml").read_text().split("\n  ai:\n", 1)[1], maxsplit=1)[0]
         bounds = {}
         for source, names in (("services/ai/crates/server/src/config.rs",
                                ("ARRIVING_BYTES", "ARRIVING_SHARE", "LINGER_TOTAL", "LINGER_PER_PRINCIPAL",

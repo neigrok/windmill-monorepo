@@ -45,7 +45,7 @@ must retain Other, finite unbounded loads and nullable metrics, on a schema 11 /
   skips and one optional generated-pattern input skip; MCP 340/340, sync 765/765 and adapters
   1345/1345 have no skipped case. The no-database build gate passes separately and explicitly skips
   its opt-in Postgres cases.
-- `backend/test/deploy/schema_reapplication_test.py`: all four cases pass. The Other case checks
+- `deploy/test/schema_reapplication_test.py`: all four cases pass. The Other case checks
   all six legacy categories, a one-dumbbell override and signed set history; it accepts new Other,
   refuses unknown values and proves unchanged reapplication preserves rows and constraint/trigger
   identities.

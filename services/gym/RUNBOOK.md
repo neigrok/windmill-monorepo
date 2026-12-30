@@ -2,7 +2,7 @@
 
 The [architecture](ARCHITECTURE.md) describes the crates; the [specification](../../docs/foundation/gym-service.md) the
 doors, the store and the copy. How it is deployed, its secrets, its database and its network are in
-[backend/deploy/README.md](../../backend/deploy/README.md#the-product-services). What every product's service shares
+[deploy/README.md](../../deploy/README.md#the-product-services). What every product's service shares
 around its product starts, stops, turns healthy and answers as roadmap's does: "Start and stop", "Health", the internal
 doors' first part and "The public layer" of [roadmap's runbook](../roadmap/RUNBOOK.md) hold here, with `gym` for `roadmap`.
 
@@ -60,7 +60,7 @@ The service holds at most 13 connections: the two pools and the session of the s
 
 ## Memory
 
-Four numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml) are chosen together: the workers
+Four numbers in [docker-compose.yml](../../deploy/docker-compose.yml) are chosen together: the workers
 (`GYM_ENGINE_CONNECTIONS`), what requests may hold (`GYM_DOORS_HELD_MIB`), what the kernel holds of a connection (`sysctls`)
 and the container's `mem_limit`. The most they can take is a sum, in MiB:
 
@@ -77,7 +77,7 @@ and the container's `mem_limit`. The most they can take is a sum, in MiB:
 | **the most** | **509** |
 | `mem_limit` | 512 |
 
-`backend/test/deploy/deploy_production_test.py` holds these to the compose file and the library's limits. What a connection
+`deploy/test/deploy_production_test.py` holds these to the compose file and the library's limits. What a connection
 and a live socket take was measured in [roadmap's container](../roadmap/RUNBOOK.md#memory), which also says what it means
 when live sockets run out.
 

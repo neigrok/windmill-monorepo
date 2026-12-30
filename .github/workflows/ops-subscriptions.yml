@@ -469,7 +469,7 @@ jobs:
           '
           }
 
-          # Caddy answers Apple 503 at the App Store's door while this file exists (backend/deploy/Caddyfile, store_doors),
+          # Caddy answers Apple 503 at the App Store's door while this file exists (deploy/Caddyfile, store_doors),
           # and reads it on each request. Its text says who closed the door: door-drill opens only its own closing.
           DOOR=maintenance/app-store-door-closed
           # Where the job's last step leaves door-drill's mark when it runs: a host session that never saw its runner go

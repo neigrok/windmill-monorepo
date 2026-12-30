@@ -4,9 +4,6 @@ Windmill has three products—roadmap, journal and gym—with one account. Each 
 the accounts they share are the server's, `services/accounts`. The repository groups code by surface, then product.
 
 ```text
-backend/                    how production runs
-  deploy/                   Docker Compose, Caddy, the deploy script and each database's provisioning
-  test/deploy/              their tests, on a modeled host and on the production compose file
 web/                        Vite/React superapp for all three products
   src/
     main.jsx                entry point
@@ -69,6 +66,8 @@ services/
                             doors ask for, mcp, an agent's 26 tools, rest, what a link opens, and server, the
                             binary windmill-gym on packages/service; its tests claim the server's share of the
                             training reads and gym's sync corpus, and tests/api drives the service whole
+deploy/                    how production runs: Docker Compose, Caddy, the deploy script and each database's provisioning;
+                            test/ runs them on a modeled host and on the production compose file
 tools/                     standalone operational tools
   local-stack/              runs every backend program and the web app on one machine behind one origin, routed as production's Caddy
   web-e2e/                  drives the web app in Chromium on the local stack: signed-out work, sign-in, a second browser, sign-out
@@ -136,7 +135,7 @@ A Rust service's PostgreSQL tests make databases of their own in the disposable 
 never call a real model: they use deterministic fakes and fixtures.
 
 The web deploy must land first on a fresh host because the embedder mounts its weights from the
-served web directory. See [deployment](backend/deploy/README.md) and
+served web directory. See [deployment](deploy/README.md) and
 [embedder operations](services/embedder/README.md).
 
 Android CI holds no private signing key and publishes no release. The local release helper verifies

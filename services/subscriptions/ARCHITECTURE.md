@@ -23,7 +23,7 @@ every other path; no App Store Connect setting sends notifications to the door y
 the in-app purchase key the claim and the refresh need, so both answer 503 there. Backend CI publishes
 its image beside the server's; every deploy provisions its database and brings the service up, on a
 new image only when the commit changes what it is built from
-([deploy README](../../backend/deploy/README.md#the-subscription-service)).
+([deploy README](../../deploy/README.md#the-subscription-service)).
 
 ## Crates
 
@@ -549,9 +549,9 @@ cluster's `pg_hba.conf` turn the backend's role, `windmill`, away from it on eve
 own socket included; its own role needs its password on both paths and reaches no other database. A
 `pg_hba.conf` rule binds a superuser, which `windmill` is and which `REVOKE CONNECT` would not stop; what
 a superuser set on reaching the database can still do is listed in the deploy README. The rules are
-`backend/deploy/subscriptions-db/pg_hba.conf`; how they, the role and the database are provisioned,
+`deploy/subscriptions-db/pg_hba.conf`; how they, the role and the database are provisioned,
 backed up and restored is in the
-[deploy README](../../backend/deploy/README.md#the-subscription-database).
+[deploy README](../../deploy/README.md#the-subscription-database).
 
 `storage::Ledger::open` connects and brings the schema up to the newest migration before it returns,
 so no `Ledger` exists over an older schema. It holds at most `Ledger::CONNECTIONS`, 8, and gives a connection 5 s to
@@ -912,7 +912,7 @@ records neither.
 | 200, no body | The inbox holds the notification, kept by this delivery or an earlier one |
 | 400 `{"error":"refused"}` | Steps 1 and 2 refused it, and nothing is kept. The line carries why |
 | 503 `{"error":"unavailable"}` | The inbox could not keep it, or its client left before it was verified |
-| 403 | From the edge, not the service: a client outside Apple's 17.0.0.0/8 ([deploy README](../../backend/deploy/README.md#the-subscription-service)) |
+| 403 | From the edge, not the service: a client outside Apple's 17.0.0.0/8 ([deploy README](../../deploy/README.md#the-subscription-service)) |
 | 413 | A body over 64 KiB, refused by the listener |
 
 Every answer but 200 makes Apple send a production notification again, 1, 12, 24, 48 and 72 hours after
@@ -1248,7 +1248,7 @@ service's internal address ([its settings](../accounts/RUNBOOK.md#configuration)
 The image builds from this directory and sets both addresses itself; `SENTRY_RELEASE`, a build
 argument, is the commit Backend CI builds it from. A container reaches the host's Postgres over TCP,
 so it needs a URL with a host and a role that may sign in over it; the deploy README
-[runs the production compose](../../backend/deploy/README.md#run-it-locally) with a local image beside
+[runs the production compose](../../deploy/README.md#run-it-locally) with a local image beside
 its database:
 
 ```sh

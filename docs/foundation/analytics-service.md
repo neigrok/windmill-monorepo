@@ -196,7 +196,7 @@ Two reads come from `events`:
 
 **A restore.** When the backend holds no client event as high as the cursor, its database was restored
 from a dump taken before the cursor passed them: the reading places the cursor again where a first
-reading would, and counts nothing. The restore procedure (`backend/deploy/README.md`) runs `analytics-db`,
+reading would, and counts nothing. The restore procedure (`deploy/README.md`) runs `analytics-db`,
 then starts the service and waits for its first backend reading before the server, so nothing recorded
 after the restore is lost.
 

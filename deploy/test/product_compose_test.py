@@ -15,7 +15,7 @@ import time
 import unittest
 
 
-DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
+DEPLOY = Path(__file__).resolve().parents[1]
 UNREAD_ANSWERS = Path(__file__).resolve().parent / "unread_answers.py"
 # Each product's public and internal ports, what /mcp answers a caller with no bearer, its container's limit in MiB, and the
 # deployed web where it serves pages from it. Journal has no tools.
@@ -89,7 +89,7 @@ class ProductComposeTest(ComposeTest):
              prefix + "_DB_PASSWORD": secrets.token_hex(32), prefix + "_PLATFORM_SECRET": secrets.token_hex(32),
              prefix + "_INTERNAL_SECRET": self.internal_secret},
             # A service that serves pages starts only beside a deployed web.
-            {"web": DEPLOY.parents[1] / "services/roadmap/tests/api/web",
+            {"web": DEPLOY.parent / "services/roadmap/tests/api/web",
              **{folder: DEPLOY / folder for folder in ("subscriptions-db", "ai-db", f"{self.service}-db")}})
 
     def messages(self):

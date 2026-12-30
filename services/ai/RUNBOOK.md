@@ -3,7 +3,7 @@
 The [architecture](ARCHITECTURE.md) explains ownership and recovery. The
 [contract](../../docs/foundation/ai-service.md) defines every refusal and wire shape. Production
 provisioning, image pins, proxy routes and backups belong to the
-[deployment runbook](../../backend/deploy/README.md).
+[deployment runbook](../../deploy/README.md).
 
 ## Build and local checks
 
@@ -54,7 +54,7 @@ The image probe creates and removes its own network and containers, publishes no
 keeps caller admission closed. CI runs this same script.
 
 The rules that keep every other role out of `windmill_ai` in production are checked from the repository
-root, with Docker: `python3 backend/test/deploy/ai_db_test.py -v`.
+root, with Docker: `python3 deploy/test/ai_db_test.py -v`.
 
 The wire corpus and pass vectors live in `packages/api-contract/ai`. From the repository root, run
 `python3 packages/api-contract/ai/passes/generate.py --check`,
@@ -114,7 +114,7 @@ the public port returns 404.
 Use the internal listener over the container network. Supply the operator bearer through a secret
 environment or a private client configuration, never in a shared command transcript. In production,
 **Ops · AI ledger read** runs the reads in steps 1 to 3 and the budgets door inside the `ai` container,
-one page per dispatch, and seals the answer (backend/deploy/README.md, Read the AI ledger). Public
+one page per dispatch, and seals the answer (deploy/README.md, Read the AI ledger). Public
 requests use passes; neither internal bearer works as a public pass.
 
 1. Start with the caller's `callId`. Read `GET /internal/v1/calls?callId=<callId>` with the operator
@@ -369,7 +369,7 @@ the acceptance record.
 
 ## Memory limit
 
-Production runs the container under `mem_limit: 1280m` (`backend/deploy/docker-compose.yml`). The
+Production runs the container under `mem_limit: 1280m` (`deploy/docker-compose.yml`). The
 service holds four bounded sets of bytes: bodies still arriving (`ARRIVING_BYTES`, at most
 `ARRIVING_SHARE` a principal), lingering results (`LINGER_TOTAL`), held pictures (`PICTURES_TOTAL`)
 and the answers being read (`ANSWERS_TOTAL`). A text call's answer has two bounds, set by the
@@ -417,7 +417,7 @@ allocation, against its text and 32 bytes), so lingering results of real answers
 about twice `LINGER_TOTAL`, unmeasured. The load held no live session; up to `LIVE_SESSIONS_MAX` of
 them come on top of it, unmeasured. An amd64 host was not measured.
 
-`backend/test/deploy/ai_infrastructure_test.py` holds the limit, these bounds, `LINGER_PER_PRINCIPAL`,
+`deploy/test/ai_infrastructure_test.py` holds the limit, these bounds, `LINGER_PER_PRINCIPAL`,
 `CALLS_IN_FLIGHT_MAX`, `LIVE_SESSIONS_MAX`, `MAX_PROVIDER_RESPONSE`, `ANSWER_BYTES_PER_TOKEN`,
 `ANSWER_BYTES_BASE`, `ANSWER_CONTENT_BYTES_PER_TOKEN`, `ANSWER_CONTENT_BASE` and each tier's
 `output_ceiling` at the values the limit was measured with, and fails when one of them changes, for

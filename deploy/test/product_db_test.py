@@ -13,7 +13,7 @@ import tempfile
 import unittest
 
 
-DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
+DEPLOY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DEPLOY))
 import product_settings  # noqa: E402
 

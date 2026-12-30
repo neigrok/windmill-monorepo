@@ -160,7 +160,7 @@ kept for 35 days ([Retention](#retention)).
 As the process takes the lock, and then every `BACKEND_READ_EVERY`, 15 min, while it holds it, the backend source's
 loop reads the backend's database as `windmill_analytics_reader`, through the count functions in the schema
 `analytics_reader` and nothing else (spec §3.2,
-[deploy README](../../backend/deploy/README.md#the-reader-of-the-backends-database)). Each reading holds one session,
+[deploy README](../../deploy/README.md#the-reader-of-the-backends-database)). Each reading holds one session,
 named `analytics`, from its start to its end, so the service never takes the second of the reader's two sessions,
 which the deploy's check that the role can sign in needs; the whole reading ends within 60 s, and each call within the
 5 s and 1 s the reader's role gives a statement and a lock. The URL, its password and the owner's time zone,
@@ -241,7 +241,7 @@ the backend's, `to`, and the highest client id, `last`:
 - `Restore`, when `last` is below the service's cursor: the backend holds no client event as high as the cursor, so
   its database was restored from a dump taken before the cursor passed them. The cursor goes to `to`, where a first
   reading would place it, and nothing is counted. The restore procedure
-  ([deploy README](../../backend/deploy/README.md#restore-a-database-backup)) runs `analytics-db`, then starts
+  ([deploy README](../../deploy/README.md#restore-a-database-backup)) runs `analytics-db`, then starts
   `analytics` and waits for its backend `source.read` line before it starts the server, so no event is recorded between
   the restore and that reading, and nothing recorded after the restore is lost.
 
@@ -333,18 +333,18 @@ port, from the working directory `/srv/analytics`, which holds the image's copy 
 formatting, Clippy with warnings denied and the tests against a Postgres 16 service, among them
 `crates/sources/tests/backend.rs` and the backend tests of `crates/service/tests/poll.rs`, which build the backend's
 database from `services/accounts/migrations` with `psql` and provision the reader on it with
-`backend/deploy/analytics-db/reader.sql` as `provision.sh` does, one test at a time since the reader's role belongs to
+`deploy/analytics-db/reader.sql` as `provision.sh` does, one test at a time since the reader's role belongs to
 the whole server, and `crates/sources/tests/ai.rs`, which reads the AI door's `shared` example in
 `packages/api-contract/ai/wire/fixtures.json`, past-period row included, with the service's own adapter, and checks that
 `services/ai/config/tiers.toml` gives each kind of shared pool one name, since the door names a budget by its kind
-alone; runs `backend/test/deploy/analytics_db_test.py`, which provisions
+alone; runs `deploy/test/analytics_db_test.py`, which provisions
 `windmill_analytics` beside the other ledgers; then builds the image and runs it read-only, without
 capabilities, against a database of its own and with fake Telegram values aimed at an address that never answers, so
 it builds its TLS client from the image's CA bundle and contacts no Telegram, until it holds the lock, says
 `"telegram":true` on `service.start`, turns healthy and stops on SIGTERM.
 Backend CI calls that workflow and, on main, publishes `analytics-<sha>` and `analytics-latest` once every
 check passes. The deploy runs it as a unit of its own while `ANALYTICS_DB_PASSWORD` is set
-([deploy README](../../backend/deploy/README.md#the-analytics-service)).
+([deploy README](../../deploy/README.md#the-analytics-service)).
 
 ## Rules and alerts
 

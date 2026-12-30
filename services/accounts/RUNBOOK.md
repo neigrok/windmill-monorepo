@@ -3,7 +3,7 @@
 The [architecture](ARCHITECTURE.md) says how the service is made, [AUTH.md](AUTH.md) what its public doors take and answer,
 [AUTHZ.md](AUTHZ.md) what a credential opens, and [OBSERVABILITY.md](OBSERVABILITY.md) which lines it writes. In production
 it is the compose service `server`, on the database `windmill`. How it is deployed, its secrets and its backups are in
-[backend/deploy/README.md](../../backend/deploy/README.md).
+[deploy/README.md](../../deploy/README.md).
 
 Never paste a session token, a cookie, a mailed link or code, any `…_SECRET`, `…_TOKEN` or `…_KEY`, or a person's address
 into tickets, chat or logs. The service's own lines name none of them.
@@ -177,7 +177,7 @@ Commands run in `~/windmill` on the host, and `psql` stands for `docker compose 
 
 **It does not start.** `docker compose logs --tail 50 server` ends with `windmill-accounts: <why>`. A deploy names a bad
 setting before it replaces anything. For an address that does not resolve see
-[the deploy README](../../backend/deploy/README.md#the-product-services).
+[the deploy README](../../deploy/README.md#the-product-services).
 
 **Everything answers `503 busy`.** The database is away: `docker compose ps db`.
 
@@ -206,7 +206,7 @@ An acknowledged call has no `next_at_ms` either: it waits for the other two serv
 again.
 
 **A purchase does not show.** Read the `accounts.ledger` lines and
-[Windmill One: the entitlement copy](../../backend/deploy/README.md#windmill-one-the-entitlement-copy).
+[Windmill One: the entitlement copy](../../deploy/README.md#windmill-one-the-entitlement-copy).
 
 **No mail arrives.** `POST /v1/auth/magic-link` with the outcome `failed` has Resend's answer in `error`. An `ok` was taken
 by Resend: look in its dashboard, then at [the templates](AUTH.md#the-mails).
@@ -216,7 +216,7 @@ identifier, `unsealable` a token sealed under another `APPLE_TOKEN_SEAL_KEY`, wh
 
 ## After a restore
 
-[Restore a database backup](../../backend/deploy/README.md#restore-a-database-backup) has the steps. One more is this
+[Restore a database backup](../../deploy/README.md#restore-a-database-backup) has the steps. One more is this
 service's, before it starts on the restored database. Each name it tells carries a number from the sequence
 `roadmap_name_orders`, and a product service drops a name numbered below the one it holds. A restored sequence may have gone
 back, so read the greatest number each product's database holds:

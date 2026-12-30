@@ -44,7 +44,7 @@ finish() {
   if [[ -n "$replaced" ]] && put_back; then
     printf 'FAIL %s: the run ended before the rewritten pg_hba.conf was seen to hold, so pg_hba.conf as this run found it is in force\n' "$subject" >&2
   elif [[ -n "$replaced" ]]; then
-    printf 'FAIL %s: the run ended before the rewritten pg_hba.conf was seen to hold, and pg_hba.conf as this run found it could not be put back in force: follow "Let the backend in again" in backend/deploy/README.md\n' "$subject" >&2
+    printf 'FAIL %s: the run ended before the rewritten pg_hba.conf was seen to hold, and pg_hba.conf as this run found it could not be put back in force: follow "Let the backend in again" in deploy/README.md\n' "$subject" >&2
   fi
   [[ -z "$hba" ]] || rm -f "$hba".next.?????? "$hba".previous.??????
   [[ -z "$hba" || -n "$replaced" ]] || rm -f "$hba.previous"
@@ -128,13 +128,13 @@ held() {
 # Stops the run once the reloaded rules fail it, for `reason`, with pg_hba.conf as this run found it in force again.
 take_back() {
   put_back ||
-    fail "$1, and pg_hba.conf as this run found it could not be put back in force: follow \"Let the backend in again\" in backend/deploy/README.md"
+    fail "$1, and pg_hba.conf as this run found it could not be put back in force: follow \"Let the backend in again\" in deploy/README.md"
   for _ in $(seq 50); do
     admitted && break
     sleep 0.1
   done
   admitted ||
-    fail "$1, and pg_hba.conf as this run found it, in force again, turns the backend's role away: follow \"Let the backend in again\" in backend/deploy/README.md"
+    fail "$1, and pg_hba.conf as this run found it, in force again, turns the backend's role away: follow \"Let the backend in again\" in deploy/README.md"
   fail "$1, so pg_hba.conf as this run found it is in force"
 }
 
@@ -335,7 +335,7 @@ rm -f "$hba".next.?????? "$hba".previous.??????
 if [[ -e "$hba.previous" ]]; then
   mv "$hba.previous" "$hba"
   [[ $(psql -XAtq -c 'select pg_reload_conf()' 2> /dev/null) == t ]] ||
-    fail "pg_hba.conf as a killed run found it is back on disk, and Postgres could not be asked to reload it: follow \"Let the backend in again\" in backend/deploy/README.md"
+    fail "pg_hba.conf as a killed run found it is back on disk, and Postgres could not be asked to reload it: follow \"Let the backend in again\" in deploy/README.md"
 fi
 
 install_rules "$ledger" "$rules" "the backend's role" refused "$PGUSER" "$ledger"

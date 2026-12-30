@@ -161,7 +161,7 @@ fn provision(url: &str) -> std::process::Output {
             "-c",
             "set client_min_messages = warning",
             "-f",
-            "backend/deploy/analytics-db/reader.sql",
+            "deploy/analytics-db/reader.sql",
         ],
     )
 }

@@ -140,9 +140,9 @@ there before dispatching again.
 | `ANALYTICS_DB_PASSWORD` | Optional: the analytics database role's password, 64 lowercase hex characters; empty leaves the analytics service undeployed ([below](#the-analytics-service)) |
 | `ANALYTICS_READER_DB_PASSWORD` | Optional: the password of `windmill_analytics_reader`, the analytics service's reader of the backend's database, 64 lowercase hex characters; empty provisions no reader ([below](#the-reader-of-the-backends-database)) |
 | `ANALYTICS_TIME_ZONE` | Optional: the owner's time zone as Postgres names it (`Europe/Berlin`, no abbreviation such as `CET`), in which the reader's functions count days and the analytics service makes its daily report at 09:00; empty provisions no reader and makes no report ([below](#the-reader-of-the-backends-database)) |
-| `ANALYTICS_TELEGRAM_TOKEN`, `ANALYTICS_TELEGRAM_CHAT_ID`, `ANALYTICS_TELEGRAM_OWNER_ID` | Optional, all three or none: the analytics service's bot token, the chat its alerts go to and the owner's Telegram user id; none leaves it sending nothing, and a set with one unset or malformed renders all three empty with a warning ([below](#the-analytics-service); [how to find each](../../services/analytics/RUNBOOK.md#connect-it-to-telegram)) |
+| `ANALYTICS_TELEGRAM_TOKEN`, `ANALYTICS_TELEGRAM_CHAT_ID`, `ANALYTICS_TELEGRAM_OWNER_ID` | Optional, all three or none: the analytics service's bot token, the chat its alerts go to and the owner's Telegram user id; none leaves it sending nothing, and a set with one unset or malformed renders all three empty with a warning ([below](#the-analytics-service); [how to find each](../services/analytics/RUNBOOK.md#connect-it-to-telegram)) |
 | `ROADMAP_DB_PASSWORD`, `ROADMAP_PLATFORM_SECRET`, `ROADMAP_INTERNAL_SECRET`, and the same three of `GYM_` and `JOURNAL_` | Each 64 lowercase hex characters and a value of its own: the product's database role's password, the bearer of the server's internal doors and the bearer of the service's own. The deploy refuses any other set ([below](#the-product-services)) |
-| `JOURNAL_ADMIN_TOKEN` | Optional: 64 lowercase hex characters, what the owner sends beside their session to have a page's echoes explained; empty closes that door, and the deploy refuses any other ([the journal service's runbook](../../services/journal/RUNBOOK.md#why-a-page-has-its-echoes)) |
+| `JOURNAL_ADMIN_TOKEN` | Optional: 64 lowercase hex characters, what the owner sends beside their session to have a page's echoes explained; empty closes that door, and the deploy refuses any other ([the journal service's runbook](../services/journal/RUNBOOK.md#why-a-page-has-its-echoes)) |
 | `APPLE_TEAM_ID` | The ten-character Apple team identifier, which the web build writes into the iPhone app's association file ([below](#frontend)) |
 | `ACME_EMAIL` | Let's Encrypt contact address |
 
@@ -178,7 +178,7 @@ a lost file means a new key and its secrets set again.
 | --- | --- | --- | --- |
 | App Store Connect API key | App Store Connect → Users and Access → Integrations → App Store Connect API | secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64` (the file, base64) | `ios-release.yml` (signing and the TestFlight upload) and `ios-beta-status.yml` |
 | In-App Purchase key | App Store Connect → Users and Access → Integrations → In-App Purchase | variables `SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID`, `SUBSCRIPTIONS_APP_STORE_API_KEY_ID`; secret `SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY` (the PEM) | the subscription service, through `deploy.yml` ([below](#windmill-one-the-entitlement-copy)) |
-| Sign in with Apple key | developer.apple.com → Certificates, Identifiers & Profiles → Keys, with Sign in with Apple on and the app `works.windmill.app` as its primary App ID | secrets `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (the PEM) | the server, through `deploy.yml`, with `APPLE_TEAM_ID` and the secret `APPLE_TOKEN_SEAL_KEY` (32 random bytes as unpadded base64url, sealing the refresh tokens kept). The server redeems an authorization code for Apple's refresh token and revokes it when its door goes ([AUTH.md](../../services/accounts/AUTH.md), "Apple's tokens"). Keep the seal stable: a new one leaves every revoke still owed unsealable |
+| Sign in with Apple key | developer.apple.com → Certificates, Identifiers & Profiles → Keys, with Sign in with Apple on and the app `works.windmill.app` as its primary App ID | secrets `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (the PEM) | the server, through `deploy.yml`, with `APPLE_TEAM_ID` and the secret `APPLE_TOKEN_SEAL_KEY` (32 random bytes as unpadded base64url, sealing the refresh tokens kept). The server redeems an authorization code for Apple's refresh token and revokes it when its door goes ([AUTH.md](../services/accounts/AUTH.md), "Apple's tokens"). Keep the seal stable: a new one leaves every revoke still owed unsealable |
 
 Beside them, without a key:
 - the secret `APPLE_TEAM_ID`, which the web build writes into the association file, `ios-release.yml` signs with and
@@ -241,10 +241,10 @@ must be public.
   `0005_threshold_limits.sql` (`ai · a closed period keeps the limit it last admitted under, and a crossing
   fires once for each limit`) refuses a ledger that has applied it:
   rolled back to, it exits at start and restarts in a loop, and `/v1/calls/*` answers 502; dispatch
-  with that commit or a newer one ([services/ai/RUNBOOK.md](../../services/ai/RUNBOOK.md)). Only the images go back: the run renders `.env` and ships `docker-compose.yml`, the Caddyfile and
+  with that commit or a newer one ([services/ai/RUNBOOK.md](../services/ai/RUNBOOK.md)). Only the images go back: the run renders `.env` and ships `docker-compose.yml`, the Caddyfile and
   `deploy-production.sh` from the branch it is dispatched on (`main` only). Nothing refuses a commit too old for those
   files. One from before the accounts service (`39d867761` is the last) runs the server before it on the same database, where
-  sessions, codes and seals have one form in both ([accounts-service.md](../../docs/foundation/accounts-service.md) D-8).
+  sessions, codes and seals have one form in both ([accounts-service.md](../docs/foundation/accounts-service.md) D-8).
   One of the accounts service itself refuses a database that a later one has migrated: it exits at start naming the
   migration it lacks, so past a migration the way is forward. One whose
   server still held roadmap, gym and journal goes back to no product: Caddy sends the server none of their paths.
@@ -262,9 +262,9 @@ must be public.
   done. The old server has stopped by then. One that fails ends the start, so the container never turns healthy and the
   run turns red; the cause is in `docker compose logs server`, on the host alone, since a run's output is public.
   Since the step `scopes_written_out` no key, connection, code or token holds an empty scope
-  ([agents-gateway.md](../../docs/foundation/agents-gateway.md) D-9).
+  ([agents-gateway.md](../docs/foundation/agents-gateway.md) D-9).
 - **Native Apple sign-in**: the identity-token exchange defaults off (`APPLE_NATIVE_ENABLED=0`);
-  [AUTH.md](../../services/accounts/AUTH.md) names its audience and app configuration.
+  [AUTH.md](../services/accounts/AUTH.md) names its audience and app configuration.
 - **Backup**: the dispatch-only `gym-backup.yml` (Actions → Production backup) writes a custom-format dump of
   the backend's database, and one of each service's that is provisioned, the subscription, AI, roadmap, gym and journal
   services', to `~/windmill/backups/` on the VPS, checks that `pg_restore --list` names each one's database, and
@@ -319,12 +319,12 @@ capabilities, no privilege escalation and core dumps disabled. Its image contain
 
 Docker allows AI 720 seconds to stop, beyond its 660-second drain and 600-second text-call deadline.
 The infrastructure check asserts this ordering. The container may hold 1280 MiB; how that was measured, and what
-happens when the service reaches it, is in [the AI runbook](../../services/ai/RUNBOOK.md#memory-limit). The deploy waits for graceful replacement and then
+happens when the service reaches it, is in [the AI runbook](../services/ai/RUNBOOK.md#memory-limit). The deploy waits for graceful replacement and then
 for ledger-backed health. `/health` is readiness of the process and ledger; it does not contact a
 provider. The optional `AI_ANTHROPIC_KEY` reaches only this container. `AI_OPENAI_KEY` is rendered from the
 repository secret `OPENAI_API_KEY`; the backend holds no provider key. The optional repository secret
 `AI_READER_SECRET` opens the internal listener's budgets door and nothing else
-([ai-service.md](../../docs/foundation/ai-service.md) §6.5) and reaches this container and the analytics service, which
+([ai-service.md](../docs/foundation/ai-service.md) §6.5) and reaches this container and the analytics service, which
 reads that door with it ([The analytics service](#the-analytics-service)); empty, it opens nothing. The render refuses one that is
 not 32–256 letters, digits, `_` or `-`, or that repeats the carry key or another internal secret.
 Existing backend provider credentials remain while their feature callers have not migrated.
@@ -370,14 +370,14 @@ Startup migrates the restored database and ends orphan reservations conservative
 need no step: once a day the server's grant sweep brings the service again to every grant of a running period it
 settled, whatever the service answered, so within a day of the restore the service holds them as `period_grants` does. Results were
 memory-only and cannot be restored. Inspect assumed calls and pinned budgets through the internal
-doors in [the AI runbook](../../services/ai/RUNBOOK.md). Keep caller admission closed until the
+doors in [the AI runbook](../services/ai/RUNBOOK.md). Keep caller admission closed until the
 owner has reconciled the interval after the backup with provider accounting: a backup cannot
 recover missing calls or their charges, and restoring an older fuse total is not evidence of new
 spending capacity. Reopening admission is a separate decision after that accounting gap is settled.
 
 ## The analytics service
 
-The analytics service ([services/analytics/RUNBOOK.md](../../services/analytics/RUNBOOK.md)) migrates its own database,
+The analytics service ([services/analytics/RUNBOOK.md](../services/analytics/RUNBOOK.md)) migrates its own database,
 holds its lock, checks in to the Sentry Cron Monitor `analytics-cycle` while it holds it, and keeps what it reads: while
 `AI_READER_SECRET` is set, the AI service's budgets door each minute, and while `ANALYTICS_READER_DB_PASSWORD` and
 `ANALYTICS_TIME_ZONE` are set, the backend's database every 15 minutes through [its
@@ -425,7 +425,7 @@ succeed`. Any analytics failure turns the run red, while the backend and the oth
 The container runs on the compose network `default` alone, which reaches `db` and the AI service's internal listener
 `ai:8085`, never on `internal-doors`, with no host port and no listener of any kind. It has a read-only root, a 1 MiB
 memory-backed `/tmp` where it keeps its health file, no Linux capabilities, no privilege escalation, core dumps disabled
-and a memory limit set from a measurement ([its runbook](../../services/analytics/RUNBOOK.md#memory-limit)). Its
+and a memory limit set from a measurement ([its runbook](../services/analytics/RUNBOOK.md#memory-limit)). Its
 environment is its database URL, built from `ANALYTICS_DB_PASSWORD`; `AI_READER_SECRET`, and `AI_INTERNAL_URL` set to
 `http://ai:8085` only with it, so the service holds both or neither and, with neither, reads no AI source;
 `ANALYTICS_READER_DATABASE_URL`, built from `ANALYTICS_READER_DB_PASSWORD` as
@@ -435,7 +435,7 @@ daily report; `ANALYTICS_TELEGRAM_TOKEN`,
 `ANALYTICS_TELEGRAM_CHAT_ID` and `ANALYTICS_TELEGRAM_OWNER_ID` as the render wrote them, never
 `ANALYTICS_TELEGRAM_API_URL`, so it calls Telegram itself; and `SENTRY_DSN` and `SENTRY_ENVIRONMENT`. The render checks
 the Telegram three before it writes them, in the forms [the service's
-runbook](../../services/analytics/RUNBOOK.md#connect-it-to-telegram) states, each one the service takes: once any is
+runbook](../services/analytics/RUNBOOK.md#connect-it-to-telegram) states, each one the service takes: once any is
 set, a set with one unset or malformed is written as all three empty, and the step warns `::warning::The analytics
 service sends nothing to Telegram: unset or malformed: <names>`, naming each value at fault and never a value; the
 deploy goes on and the service sends nothing. Its image carries its own release. Compose recreates the container when
@@ -446,10 +446,10 @@ the AI service then refuses, and the service reports `source.read` with cause `s
 the database refuses once `analytics-db` has run, with cause `28P01`.
 
 - **Healthy** means it has migrated its database and its cycle loop ticks, whether it holds the lock or waits for it
-  ([services/analytics/ARCHITECTURE.md](../../services/analytics/ARCHITECTURE.md#the-cycle-and-health)). A missed
+  ([services/analytics/ARCHITECTURE.md](../services/analytics/ARCHITECTURE.md#the-cycle-and-health)). A missed
   `analytics-cycle` check-in would say that no process acts, but the monitor is disabled in Sentry
-  ([spec](../../docs/foundation/analytics-service.md) R-11), so a daily report that does not arrive says it
-  ([runbook](../../services/analytics/RUNBOOK.md#when-the-daily-report-does-not-arrive)).
+  ([spec](../docs/foundation/analytics-service.md) R-11), so a daily report that does not arrive says it
+  ([runbook](../services/analytics/RUNBOOK.md#when-the-daily-report-does-not-arrive)).
 - **DB shell**: `docker compose exec db psql -U windmill_analytics windmill_analytics`, which asks for the role's
   password, `ANALYTICS_DB_PASSWORD` in `.env`.
 - **Backup**: `gym-backup.yml` does not dump `windmill_analytics`, which holds the lock's heartbeat, the samples the
@@ -460,10 +460,10 @@ the database refuses once `analytics-db` has run, with cause `28P01`.
 ### The reader of the backend's database
 
 `windmill_analytics_reader` is the role the analytics service reads the backend's database, `windmill`, as
-([analytics-service.md §3.2](../../docs/foundation/analytics-service.md)): it may call the functions in the schema
+([analytics-service.md §3.2](../docs/foundation/analytics-service.md)): it may call the functions in the schema
 `analytics_reader`, which return counts and nothing else, and reaches no table, column or other database. The service
 signs in as it on one session at a time, every 15 minutes, with the URL compose builds from its password
-([services/analytics/ARCHITECTURE.md](../../services/analytics/ARCHITECTURE.md#the-backend-source)), and so leaves the
+([services/analytics/ARCHITECTURE.md](../services/analytics/ARCHITECTURE.md#the-backend-source)), and so leaves the
 second session free for the check below that the role can sign in. `analytics-db` provisions it in the same run as its ledger
 while two GitHub secrets are set: `ANALYTICS_READER_DB_PASSWORD`, 64 lowercase hex characters from `openssl rand -hex
 32`, and `ANALYTICS_TIME_ZONE`, the owner's time zone as Postgres names it, a secret so the zone appears in no public
@@ -551,9 +551,9 @@ block, so a revert keeps it known, or first removes the block from `pg_hba.conf`
 ## The product services
 
 Each product's backend is a service of its own in Rust, beside the server: roadmap's
-([services/roadmap/RUNBOOK.md](../../services/roadmap/RUNBOOK.md)), gym's
-([services/gym/RUNBOOK.md](../../services/gym/RUNBOOK.md)) and journal's
-([services/journal/RUNBOOK.md](../../services/journal/RUNBOOK.md)). The server keeps
+([services/roadmap/RUNBOOK.md](../services/roadmap/RUNBOOK.md)), gym's
+([services/gym/RUNBOOK.md](../services/gym/RUNBOOK.md)) and journal's
+([services/journal/RUNBOOK.md](../services/journal/RUNBOOK.md)). The server keeps
 accounts, sessions and credentials, and a product service asks it whose each credential is.
 
 | | Its paths, in the Caddyfile's `product_doors` on both hosts | Public listener | Internal listener | Limit |
@@ -660,12 +660,12 @@ One with tools for agents also takes an entry in the gateway's `AGENTS_GATEWAY_S
 
 Agents have one address, `/mcp`, on both hosts, with the document that says who issues its tokens at
 `/.well-known/oauth-protected-resource/mcp`. `agents-gateway` answers both
-([services/agents-gateway/RUNBOOK.md](../../services/agents-gateway/RUNBOOK.md)): it sends each call to the product its tool is
+([services/agents-gateway/RUNBOOK.md](../services/agents-gateway/RUNBOOK.md)): it sends each call to the product its tool is
 named for, and joins the products' lists. Caddy sends it nothing else, and no other public path reaches a tool:
 `test/deploy/caddyfile_routes_test.py` reads every address Caddy sends to, and none is an internal listener's.
 
 It has no database, no secret and nothing of its own to keep. It names its services in `AGENTS_GATEWAY_SERVICES`, listens on
-8092, and is held to 256 MiB, worked out in [its architecture](../../services/agents-gateway/ARCHITECTURE.md) under "Bounds". Its
+8092, and is held to 256 MiB, worked out in [its architecture](../services/agents-gateway/ARCHITECTURE.md) under "Bounds". Its
 container is on `default`, where Caddy reaches it, and on `internal-doors`, where it reaches the products; it has a read-only
 root and no `/tmp`, and is otherwise bounded as theirs are.
 
@@ -811,11 +811,11 @@ backend, a `source.read` line with `"source":"backend","outcome":"ok"`, or for i
 backend, before it starts the server and Caddy. When the dump was taken before the service's cursor over events passed
 its last events, that reading finds no client event as high as the cursor and places the cursor again where a first
 reading would; otherwise it counts on from the cursor
-([services/analytics/ARCHITECTURE.md](../../services/analytics/ARCHITECTURE.md#the-backend-source)). Either way nothing
+([services/analytics/ARCHITECTURE.md](../services/analytics/ARCHITECTURE.md#the-backend-source)). Either way nothing
 recorded after the restore is lost, and each day the service counted before the restore keeps its count. When
 `analytics-db` fails, or no reading comes, the server starts all the same, and an event it records before the
 service's first reading may then go uncounted when its id does not pass the service's old cursor: read
-`analytics-db`'s last line and the service's log ([services/analytics/RUNBOOK.md](../../services/analytics/RUNBOOK.md),
+`analytics-db`'s last line and the service's log ([services/analytics/RUNBOOK.md](../services/analytics/RUNBOOK.md),
 "After a restore"). An empty `ANALYTICS_DB_PASSWORD` fails `analytics-db` too, and the service, meant to be off, stays
 stopped.
 
@@ -826,7 +826,7 @@ from being erased. Drop them again with the file git keeps, `git show 07ded2ff8:
 ## The subscription service
 
 `subscriptions` runs the Windmill One subscription service
-([ARCHITECTURE.md](../../services/subscriptions/ARCHITECTURE.md)) from
+([ARCHITECTURE.md](../services/subscriptions/ARCHITECTURE.md)) from
 `ghcr.io/neigrok/windmill-monorepo:subscriptions-<sha>`, the image Backend CI builds from
 `services/subscriptions` for the same commit as the server's. The public listener answers `GET /health`
 and the App Store notification door, `POST /v1/stores/app-store/notifications`, which trusts Apple's root
@@ -839,7 +839,7 @@ alone, and 404s every other path; no App Store Connect setting sends notificatio
   probe the service itself, `docker compose exec -T subscriptions curl` it on its own port. Past that 403, while
   `~/windmill/maintenance/app-store-door-closed` stands, Caddy answers Apple 503 there, reading the file on each request
   as it reads the site's pause: the door closed by hand for a check (Ops · subscriptions `door-close`, `door-drill`,
-  in the service's [runbook](../../services/subscriptions/RUNBOOK.md)). The internal port,
+  in the service's [runbook](../services/subscriptions/RUNBOOK.md)). The internal port,
   8083, is published nowhere and no Caddy route names it. The internal listener binds `subscriptions-internal`,
   the service's alias on `internal-doors`, an `internal: true` network it shares with the server and the products' services
   alone, so Caddy and the embedder cannot reach it; its doors also ask for `SUBSCRIPTIONS_INTERNAL_TOKEN`
@@ -1028,7 +1028,7 @@ place of the published `subscriptions-<sha>`. From the repository root, with Doc
   set -eu
   REHEARSAL_ENV=$(mktemp)
   rehearse() {
-    docker compose -p subscriptions-rehearsal --env-file "$REHEARSAL_ENV" -f backend/deploy/docker-compose.yml "$@"
+    docker compose -p subscriptions-rehearsal --env-file "$REHEARSAL_ENV" -f deploy/docker-compose.yml "$@"
   }
   trap 'rehearse down -v; rm -f "$REHEARSAL_ENV"' EXIT
   docker build -t windmill-subscriptions:local services/subscriptions
@@ -1064,7 +1064,7 @@ Dispatch **Ops · AI ledger read** (`ops-ai-ledger.yml`) with `read` set to:
 `principal`, `call` and `since` return at most 1,000 calls, highest service id first. To read the next page, dispatch
 again with the answer's `nextBeforeId` as `before`.
 
-It runs one `GET` of the AI service's operator door ([ai-service.md](../../docs/foundation/ai-service.md) §6.5) inside the
+It runs one `GET` of the AI service's operator door ([ai-service.md](../docs/foundation/ai-service.md) §6.5) inside the
 live `ai` container, which already holds `AI_OPERATOR_SECRET`, so no credential leaves the host, and the door only reads.
 The runner checks the whole path against the door's read shapes before anything reaches the host. It reads `id` and
 `before` from the event, never from the step's environment, so the job log never shows a principal's id or a callId:
@@ -1095,33 +1095,33 @@ the file. `test/deploy/caddyfile_routes_test.py` drives both states.
 
 **Ops · maintenance** (`ops-maintenance.yml`) is the door by hand, from `main`: `pause` writes the file and `lift`
 removes it, each proven through the public page (`503` paused, anything else lifted). While paused, every sync engine
-backs off from the bare `503`, a foreign one in [engine](../../docs/foundation/engine.md) §9.6's words, which files its
+backs off from the bare `503`, a foreign one in [engine](../docs/foundation/engine.md) §9.6's words, which files its
 Sentry issue once per outage, and a browser tab keeps what it writes in its own store. The sentence is the whole page:
 no designed pause page exists.
 
 ## Windmill One: the entitlement copy
 
 The server follows the subscription service's feed into `account_entitlements`, its own copy of every
-account's entitlement ([subscriptions.md](../../docs/foundation/subscriptions.md) §6.1), once
+account's entitlement ([subscriptions.md](../docs/foundation/subscriptions.md) §6.1), once
 `SUBSCRIPTIONS_INTERNAL_URL` and `SUBSCRIPTIONS_INTERNAL_TOKEN` are both set. With neither it logs at
 start that the follower is off; with one alone it refuses to start, naming the other. The same pages
 record the subscription lifecycle events into `events` and forward them to Amplitude
-([OBSERVABILITY.md](../../services/accounts/OBSERVABILITY.md)); a key in `server_event_keys` is an event recorded, so a page
+([OBSERVABILITY.md](../services/accounts/OBSERVABILITY.md)); a key in `server_event_keys` is an event recorded, so a page
 read again or a rebuild after a restore records none twice. Windmill One and `GET /v1/subscription` read the
 copy whether or not the follower runs, so an account the feed has not reached holds Windmill One only through
 `WINDMILL_OWNER_EMAILS`.
 
 The same pages record the grant each paid production period owes the AI service into `period_grants`
-([ai-service.md](../../docs/foundation/ai-service.md) I-7), and the grant sweep brings the service's grants door to
+([ai-service.md](../docs/foundation/ai-service.md) I-7), and the grant sweep brings the service's grants door to
 each one until the service takes it: soon after the page, then every minute while it is owed, with a wait that
 doubles from one minute to an hour for a grant the service did not answer. The service decides by its own rules
-([subscriptions.md](../../docs/foundation/subscriptions.md) §6.3): it keeps every period as its Fund states it, beside
+([subscriptions.md](../docs/foundation/subscriptions.md) §6.3): it keeps every period as its Fund states it, beside
 any other grant of the account, and never refuses a Close or a Reopen. A Fund of a period whose reference the service
 holds under another account or another period answers `conflict`: an ERROR line `accounts.owed ai grant` `conflict`, and
 the Issue of that name, say a paid period is left unfunded in the AI service, and the sweep asks again each day. An open
 grant of a running period is sent again within 24 h of the last time, so a start the service had not recorded is
 recorded then. The service logs each start it records on its `grant.fund` line as `recorded_start`, and its
-[RUNBOOK](../../services/ai/RUNBOOK.md) has a read-only query counting the grants of running periods whose start is still
+[RUNBOOK](../services/ai/RUNBOOK.md) has a read-only query counting the grants of running periods whose start is still
 unrecorded. A grant still owed five minutes on is an Issue under `accounts.owed ai grant`, outcome `owed`, with the step
 and the door's answer among its fields (`401` is a funding secret the two containers do not share). The server refuses
 to start with `AI_INTERNAL_URL` and `AI_FUNDING_SECRET` set and the subscription service's two not, or the other way
@@ -1194,7 +1194,7 @@ The frontend is the `web/` half of this monorepo — a static Vite SPA, no conta
 and the rest of `/v1` and `/oauth` to `server`. One origin, so the build bakes in no API host.
 
 The build writes `.well-known/apple-app-site-association`, the file iOS reads before it opens a roadmap's link in the
-iPhone app ([Roadmap on iOS](../../docs/foundation/roadmap-ios.md) §4), from the secret `APPLE_TEAM_ID`, and the workflow
+iPhone app ([Roadmap on iOS](../docs/foundation/roadmap-ios.md) §4), from the secret `APPLE_TEAM_ID`, and the workflow
 holds a release that carries none before it reaches the host. Caddy serves the file as `application/json` with no
 redirect, through a pause too ([above](#pause-the-site)), and Web Smoke holds the live answer to what the build writes.
 
@@ -1208,7 +1208,7 @@ embedder's mount is empty and its `/health` reports the missing path.
 - The server's container is healthy once its port answers HTTP, which it does with its database migrated. Its
   internal listener has `/health`, which compose does not ask: an image from before the accounts service has none.
 - **The embedder** is called by the journal service alone, for Echoes
-  ([journal-service.md](../../docs/foundation/journal-service.md) §7).
+  ([journal-service.md](../docs/foundation/journal-service.md) §7).
 
 ## Anonymous Coach access
 

@@ -38,7 +38,7 @@ could bring a person's cookie, the route judges the page too ([AUTH.md](AUTH.md#
 
 ## Rules that do not expire
 
-- Only `caddy` publishes a port, which `backend/test/deploy/deploy_production_test.py` holds the compose file to. The
+- Only `caddy` publishes a port, which `deploy/test/deploy_production_test.py` holds the compose file to. The
   internal listener is on `internal-doors`, which Caddy is not on.
 - Never read the acting account from anything but the credential.
 - The `wm_session` cookie is `SameSite=Lax`, which keeps another site from posting with it. Don't loosen it to `None` without

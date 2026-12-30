@@ -192,7 +192,7 @@ languages, name one address. Settings no longer tells two connections apart by p
 switches, which no board draws, so [consistency.md](../design/consistency.md) records them.
 
 **Documents that name the old addresses:** roadmap-service.md §7.1, §8, §11 and R-7; gym-service.md §0, §3 and §7;
-[roadmap-agents.md](roadmap-agents.md) §7 (below); the accounts service's AUTH, AUTHZ and RUNBOOK, and `backend/deploy/README.md`; the
+[roadmap-agents.md](roadmap-agents.md) §7 (below); the accounts service's AUTH, AUTHZ and RUNBOOK, and `deploy/README.md`; the
 ARCHITECTURE and RUNBOOK of both services and of `packages/service`; consistency.md; marketing report 12; the `verify`
 skill. The local stack, the roadmap rig and the iPhone's gym flow connect at `/mcp` too.
 

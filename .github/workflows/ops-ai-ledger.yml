@@ -2,7 +2,7 @@
 # live `ai` container, which already holds the operator secret, so no credential leaves the host, and it only reads. A
 # principal's calls, budgets and grants are private, and this repository's logs are public, so the answer is sealed on
 # the runner to the owner's certificate, .github/ops/inventory-recipient.pem, and leaves the runner only as the run's
-# artifact. Opening it is in backend/deploy/README.md.
+# artifact. Opening it is in deploy/README.md.
 name: Ops · AI ledger read
 
 on:

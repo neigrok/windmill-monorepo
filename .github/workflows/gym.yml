@@ -25,10 +25,10 @@ on:
       - 'packages/api-contract/gym/abilities-3/**'
       - 'packages/api-contract/sync/reference/**'
       - 'packages/api-contract/sync/*.json'
-      - 'backend/deploy/docker-compose.yml'
-      - 'backend/deploy/gym-db/**'
-      - 'backend/deploy/subscriptions-db/**'
-      - 'backend/test/deploy/product_compose_test.py'
+      - 'deploy/docker-compose.yml'
+      - 'deploy/gym-db/**'
+      - 'deploy/subscriptions-db/**'
+      - 'deploy/test/product_compose_test.py'
       - '.github/workflows/gym.yml'
       - '!services/gym/**/*.md'
       - '!packages/sync/**/*.md'
@@ -47,10 +47,10 @@ on:
       - 'packages/api-contract/gym/abilities-3/**'
       - 'packages/api-contract/sync/reference/**'
       - 'packages/api-contract/sync/*.json'
-      - 'backend/deploy/docker-compose.yml'
-      - 'backend/deploy/gym-db/**'
-      - 'backend/deploy/subscriptions-db/**'
-      - 'backend/test/deploy/product_compose_test.py'
+      - 'deploy/docker-compose.yml'
+      - 'deploy/gym-db/**'
+      - 'deploy/subscriptions-db/**'
+      - 'deploy/test/product_compose_test.py'
       - '.github/workflows/gym.yml'
       - '!services/gym/**/*.md'
       - '!packages/sync/**/*.md'
@@ -188,4 +188,4 @@ jobs:
           docker logs gym | grep '"message":"the service stopped"'
 
       - name: As the production compose runs it, its internal listener answers on internal-doors alone
-        run: python3 backend/test/deploy/product_compose_test.py gym windmill-gym:ci -v
+        run: python3 deploy/test/product_compose_test.py gym windmill-gym:ci -v

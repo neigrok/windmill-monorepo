@@ -343,7 +343,7 @@ place, and no test of ours sees that.
 1. Set `APPLE_CLIENT_ID` to the app's bundle identifier and `APPLE_NATIVE_ENABLED` to `1`. That alone opens the door the
    iPhone app uses.
 2. Add the Sign in with Apple key and the seal key, so tokens are kept and revoked.
-   [Apple's keys](../../backend/deploy/README.md#apples-keys) says where each is made and which GitHub secret holds it.
+   [Apple's keys](../../deploy/README.md#apples-keys) says where each is made and which GitHub secret holds it.
 3. Add `APPLE_BROWSER_CLIENT_ID`, the Services ID, for the Android app.
 4. Check a first sign-in, an existing account and a Hide My Email account from a signed build. A simulator or an unsigned
    build cannot prove Apple's side.

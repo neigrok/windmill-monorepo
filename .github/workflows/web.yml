@@ -10,8 +10,8 @@ on:
     paths:
       - 'web/**'
       - 'packages/**'
-      - 'backend/test/deploy/deploy_production_test.py'
-      - 'backend/test/deploy/modeled_host.py'
+      - 'deploy/test/deploy_production_test.py'
+      - 'deploy/test/modeled_host.py'
       - '.github/workflows/web.yml'
       - '.github/actions/browser-system-libraries/**'
       - '!web/**/*.md'
@@ -20,8 +20,8 @@ on:
     paths:
       - 'web/**'
       - 'packages/**'
-      - 'backend/test/deploy/deploy_production_test.py'
-      - 'backend/test/deploy/modeled_host.py'
+      - 'deploy/test/deploy_production_test.py'
+      - 'deploy/test/modeled_host.py'
       - '.github/workflows/web.yml'
       - '.github/actions/browser-system-libraries/**'
       - '!web/**/*.md'
@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Verify the web deployment
-        run: python3 ../backend/test/deploy/deploy_production_test.py WebDeployTest -v
+        run: python3 ../deploy/test/deploy_production_test.py WebDeployTest -v
 
       - uses: actions/setup-node@v5
         with:

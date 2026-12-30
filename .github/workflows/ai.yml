@@ -6,9 +6,9 @@ on:
     paths:
       - 'services/ai/**'
       - 'packages/api-contract/ai/**'
-      - 'backend/deploy/ai-db/**'
-      - 'backend/deploy/subscriptions-db/provision.sh'
-      - 'backend/test/deploy/ai_*'
+      - 'deploy/ai-db/**'
+      - 'deploy/subscriptions-db/provision.sh'
+      - 'deploy/test/ai_*'
       - 'services/accounts/crates/domain/src/membership.rs'
       - 'docs/foundation/journal-talk.md'
       - '.github/workflows/ai.yml'
@@ -18,9 +18,9 @@ on:
     paths:
       - 'services/ai/**'
       - 'packages/api-contract/ai/**'
-      - 'backend/deploy/ai-db/**'
-      - 'backend/deploy/subscriptions-db/provision.sh'
-      - 'backend/test/deploy/ai_*'
+      - 'deploy/ai-db/**'
+      - 'deploy/subscriptions-db/provision.sh'
+      - 'deploy/test/ai_*'
       - 'services/accounts/crates/domain/src/membership.rs'
       - 'docs/foundation/journal-talk.md'
       - '.github/workflows/ai.yml'
@@ -69,7 +69,7 @@ jobs:
       - name: Dependency boundaries and shutdown envelope
         run: |
           ./check-dependencies.sh
-          python3 ../../backend/test/deploy/ai_infrastructure_test.py -v
+          python3 ../../deploy/test/ai_infrastructure_test.py -v
       - name: Formatting
         run: cargo fmt --check
       - name: Clippy
@@ -116,4 +116,4 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: HBA writes preserve backend and subscription access
-        run: python3 ../../backend/test/deploy/ai_db_test.py -v
+        run: python3 ../../deploy/test/ai_db_test.py -v
