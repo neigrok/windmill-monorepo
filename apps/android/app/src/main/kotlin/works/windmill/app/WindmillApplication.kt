@@ -121,8 +121,15 @@ open class WindmillApplication(
     val signInMethods = SignInMethodsKeeper(doors, vault, google, apple, update::refuseSignIn, events::tell, scope)
     val deletion = DeletionKeeper(phone, account, doors, vault, events::tell)
     val outsideActs = OutsideActs(gym, outside, notice)
-    val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
-    private val roadmapTalks = RoadmapCoachKeeper(storedRoadmapCoach, { roadmap.roadmap?.roadmaps }, ::roadmapCoachCalls, phone::now, scope)
+    private val roadmapTalks: RoadmapCoachKeeper = RoadmapCoachKeeper(
+        storedRoadmapCoach,
+        { roadmap.roadmap?.roadmaps },
+        ::roadmapCoachCalls,
+        { readAgain(LaneName.ROADMAP) },
+        phone::now,
+        scope,
+    )
+    val roadmap: RoadmapKeeper = RoadmapKeeper(StoredRoadmap(phone), scope, roadmapTalks)
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
     private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, echoes, events, scope)

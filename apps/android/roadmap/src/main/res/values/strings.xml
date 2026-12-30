@@ -546,4 +546,88 @@
     <string name="whats_next">What’s next?</string>
     <string name="writing_a_proposal">Writing a proposal…</string>
     <string name="your_progress">Your progress</string>
+    <string name="adds_kind">Add the kind %1$s</string>
+    <string name="adds_step">Add %1$s</string>
+    <plurals name="and_others">
+        <item quantity="one">and %1$s more</item>
+        <item quantity="other">and %1$s more</item>
+    </plurals>
+    <string name="becomes">Becomes</string>
+    <string name="changed">Changed</string>
+    <string name="changes">Changes</string>
+    <plurals name="changes_applied">
+        <item quantity="one">%1$s change applied</item>
+        <item quantity="other">%1$s changes applied</item>
+    </plurals>
+    <string name="changes_links_of">Change %1$s’s links</string>
+    <string name="description_rewritten">Description rewritten</string>
+    <string name="done_mark_goes">Your Done mark goes</string>
+    <string name="follows_both">%1$s follows both</string>
+    <string name="follows_new_step">%1$s follows the new step</string>
+    <string name="follows_no_step">Follows no step</string>
+    <plurals name="follows_several">
+        <item quantity="one">%1$s follows %2$s step</item>
+        <item quantity="other">%1$s follows %2$s steps</item>
+    </plurals>
+    <string name="follows_step">%1$s follows %2$s</string>
+    <string name="follows_steps">Follows %1$s</string>
+    <string name="is_marked_done">Marked done</string>
+    <string name="is_marked_not_done">Marked not done</string>
+    <string name="kind_changed">Kind changed</string>
+    <string name="kind_recolored">Kind recolored</string>
+    <string name="kind_renamed">Kind renamed</string>
+    <string name="last_change_waits">Your last change isn’t saved yet. Apply again in a moment.</string>
+    <string name="link_from">Link from %1$s</string>
+    <string name="link_loses_nothing">Removing this link loses no progress.</string>
+    <string name="links_lose_nothing">Removing these links loses no progress.</string>
+    <string name="links_were_changed">Links changed</string>
+    <string name="marks_done">Mark %1$s done</string>
+    <string name="marks_not_done">Mark %1$s not done</string>
+    <string name="merges_step">Merge %1$s into %2$s</string>
+    <string name="moves_step">Move %1$s to %2$s</string>
+    <string name="newer_suggestion">A newer suggestion replaced this one. Nothing was applied.</string>
+    <string name="no_longer_follows">%1$s no longer follows %2$s</string>
+    <plurals name="no_longer_follows_several">
+        <item quantity="one">%1$s no longer follows %2$s step</item>
+        <item quantity="other">%1$s no longer follows %2$s steps</item>
+    </plurals>
+    <string name="not_kept">Not kept: %1$s’s %2$s.</string>
+    <string name="progress">Progress</string>
+    <string name="recolors">Recolor %1$s</string>
+    <string name="remove_step">Remove step</string>
+    <string name="removed">Removed</string>
+    <string name="removes">Removes</string>
+    <string name="removes_step">Remove %1$s</string>
+    <string name="renames_kind">Rename the kind %1$s to %2$s</string>
+    <string name="renames_kind_to">Rename a kind to %1$s</string>
+    <string name="renames_step">Rename %1$s to %2$s</string>
+    <string name="renames_step_to">Rename a step to %1$s</string>
+    <string name="requires_changed">Requires changed</string>
+    <string name="rewrites_description">Rewrite %1$s’s description</string>
+    <string name="roadmap_arriving">Your roadmap is still arriving on this phone. Apply again in a moment.</string>
+    <string name="roadmap_changed_since">The roadmap changed since. Nothing was applied.</string>
+    <string name="roadmap_deleted_elsewhere">The roadmap was deleted elsewhere. Nothing was applied.</string>
+    <plurals name="split_into">
+        <item quantity="one">Split into %1$s step</item>
+        <item quantity="other">Split into %1$s steps</item>
+    </plurals>
+    <plurals name="splits_step">
+        <item quantity="one">Split %1$s into %2$s step</item>
+        <item quantity="other">Split %1$s into %2$s steps</item>
+    </plurals>
+    <string name="step_deleted_since">%1$s was deleted after this suggestion. Ask Coach for a new one.</string>
+    <string name="steps_deleted_since">%1$s were deleted after this suggestion.</string>
+    <string name="takes_in">Takes in</string>
+    <string name="takes_in_step">Takes in %1$s</string>
+    <string name="unlocks_nothing">%1$s unlocks nothing.</string>
+    <string name="unlocks_one_step">%1$s unlocks 1 step.</string>
+    <plurals name="unlocks_several">
+        <item quantity="one">%1$s unlocks %2$s step.</item>
+        <item quantity="other">%1$s unlocks %2$s steps.</item>
+    </plurals>
+    <string name="was">Was</string>
+    <string name="was_renamed">Renamed</string>
+    <string name="words_before">Before</string>
+    <string name="words_now">Now</string>
+    <string name="would_read">The roadmap would read %1$s of %2$s done.</string>
 </resources>

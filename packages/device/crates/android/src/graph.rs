@@ -11,10 +11,14 @@ use device_graph::steps::{Step, StepId};
 use device_graph::theme::{
     BODY_WU, CAPTION_PAD_PX, MIN_BODY_PX, MIN_ROOT_BODY_PX, ROOT_BODY_SCALE,
 };
+use device_roadmap::coach::proposals::review::ReviewMark;
+use device_roadmap::coach::proposals::review_graph::ReviewGraph;
 use device_roadmap::graph::RoadmapGraph;
+use product_roadmap::records::Hue;
 
 use crate::device::Device;
 use crate::roadmap::{BoardStepOut, HeldRoadmap, RoadmapHue};
+use crate::roadmap_proposals::HeldRoadmapProposal;
 use crate::turn::{FailureOut, TurnOut};
 
 #[uniffi::export]
@@ -33,6 +37,16 @@ impl Device {
             turn: TurnOut::from(&turn),
         }
     }
+
+    // The Graph of an open proposal, for its review or its record. None where its roadmap is not here, or where the steps cannot be seated, which the turn tells.
+    pub fn roadmap_review_graph(&self, proposal: Arc<HeldRoadmapProposal>) -> ReviewGraphReadOut {
+        let (graph, turn) = self.0.roadmap_review_graph(&proposal.0);
+
+        ReviewGraphReadOut {
+            graph: graph.as_ref().map(ReviewGraphOut::from),
+            turn: TurnOut::from(&turn),
+        }
+    }
 }
 
 // Without a graph its steps cannot be seated.
@@ -43,39 +57,54 @@ pub struct GraphReadOut {
     pub turn: TurnOut,
 }
 
+#[derive(uniffi::Record)]
+#[uniffi(name = "ReviewGraphRead")]
+pub struct ReviewGraphReadOut {
+    pub graph: Option<ReviewGraphOut>,
+    pub turn: TurnOut,
+}
+
+// A roadmap before and after a proposal at once. A byte for each step and each link of the picture: 0 where it stays as it is, 1 where it comes, 2 where it changes, 3 where it goes.
+#[derive(uniffi::Record)]
+#[uniffi(name = "ReviewGraph")]
+pub struct ReviewGraphOut {
+    pub picture: Arc<HeldPicture>,
+    pub steps: Vec<u8>,
+    pub links: Vec<u8>,
+}
+
+impl From<&ReviewGraph> for ReviewGraphOut {
+    fn from(graph: &ReviewGraph) -> Self {
+        let mark = |mark: &ReviewMark| match mark {
+            ReviewMark::Kept => 0,
+            ReviewMark::Added => 1,
+            ReviewMark::Changed => 2,
+            ReviewMark::Removed => 3,
+        };
+
+        ReviewGraphOut {
+            picture: Arc::new(HeldPicture {
+                picture: graph.picture().clone(),
+                hues: graph.hues().to_vec(),
+            }),
+            steps: graph.steps().iter().map(mark).collect(),
+            links: graph.links().iter().map(mark).collect(),
+        }
+    }
+}
+
 // A roadmap's Graph as it stood at one moment. A step goes by its place in the roadmap's order.
 #[derive(uniffi::Object)]
 pub struct HeldGraph(pub(crate) RoadmapGraph);
 
 #[uniffi::export]
 impl HeldGraph {
-    // Whether no step stands elsewhere than in the other one, whose seats then need not be asked for again.
-    pub fn is_seated_as(&self, other: Arc<HeldGraph>) -> bool {
-        self.0.picture().is_seated_as(other.0.picture())
-    }
-
-    pub fn seats(&self) -> Result<GraphSeatsOut, FailureOut> {
-        FailureOut::or_read("roadmap.graph_seats", || {
-            GraphSeatsOut::from(self.0.picture())
-        })
-    }
-
-    // A byte for each step: 0 while it is locked, 1 up next, 2 done.
-    pub fn states(&self) -> Result<Vec<u8>, FailureOut> {
-        FailureOut::or_read("roadmap.graph_states", || {
-            let states = self.0.picture().tiers().iter().map(|tier| match tier {
-                Tier::Locked => 0,
-                Tier::Available => 1,
-                Tier::Complete => 2,
-            });
-            states.collect()
-        })
-    }
-
-    // A byte for each step: the place of its hue in `RoadmapHue`.
-    pub fn hues(&self) -> Result<Vec<u8>, FailureOut> {
-        FailureOut::or_read("roadmap.graph_hues", || {
-            self.0.rows().iter().map(|row| RoadmapHue::from(row.hue()) as u8).collect()
+    pub fn picture(&self) -> Result<Arc<HeldPicture>, FailureOut> {
+        FailureOut::or_read("roadmap.graph_picture", || {
+            Arc::new(HeldPicture {
+                picture: self.0.picture().clone(),
+                hues: self.0.rows().iter().map(|row| row.hue()).collect(),
+            })
         })
     }
 
@@ -100,11 +129,49 @@ impl HeldGraph {
             rows.map(|row| BoardStepOut::new(row, None)).collect()
         })
     }
+}
+
+// What is drawn of a Graph, whatever its steps are to the one who looks. A step goes by its place in it.
+#[derive(uniffi::Object)]
+pub struct HeldPicture {
+    picture: Picture,
+    hues: Vec<Hue>,
+}
+
+#[uniffi::export]
+impl HeldPicture {
+    // Whether no step stands elsewhere than in the other one, whose seats then need not be asked for again.
+    pub fn is_seated_as(&self, other: Arc<HeldPicture>) -> bool {
+        self.picture.is_seated_as(&other.picture)
+    }
+
+    pub fn seats(&self) -> Result<GraphSeatsOut, FailureOut> {
+        FailureOut::or_read("roadmap.graph_seats", || GraphSeatsOut::from(&self.picture))
+    }
+
+    // A byte for each step: 0 while it is locked, 1 up next, 2 done.
+    pub fn states(&self) -> Result<Vec<u8>, FailureOut> {
+        FailureOut::or_read("roadmap.graph_states", || {
+            let states = self.picture.tiers().iter().map(|tier| match tier {
+                Tier::Locked => 0,
+                Tier::Available => 1,
+                Tier::Complete => 2,
+            });
+            states.collect()
+        })
+    }
+
+    // A byte for each step: the place of its hue in `RoadmapHue`.
+    pub fn hues(&self) -> Result<Vec<u8>, FailureOut> {
+        FailureOut::or_read("roadmap.graph_hues", || {
+            self.hues.iter().map(|hue| RoadmapHue::from(*hue) as u8).collect()
+        })
+    }
 
     pub fn framing(&self, canvas: GraphCanvasIn) -> Result<GraphFramingOut, FailureOut> {
         FailureOut::or_read("roadmap.graph_framing", || {
             let canvas = Canvas::from(&canvas);
-            let picture = self.0.picture();
+            let picture = &self.picture;
 
             GraphFramingOut {
                 fit: GraphCamera::from(&canvas.fit(picture)),
@@ -127,7 +194,7 @@ impl HeldGraph {
                 None => CaptionTexts::empty(CaptionSize::new(size.line, size.widest)),
             };
 
-            Arc::new(NameWrapping::new(texts.wrap(self.0.picture().roadmap())))
+            Arc::new(NameWrapping::new(texts.wrap(self.picture.roadmap())))
         })
     }
 
@@ -139,7 +206,7 @@ impl HeldGraph {
         last: Option<Arc<PlacedNames>>,
     ) -> Result<Arc<PlacedNames>, FailureOut> {
         FailureOut::or_read("roadmap.graph_place_names", || {
-            let steps = self.0.picture().roadmap().steps();
+            let steps = self.picture.roadmap().steps();
             let id = |place: u32| steps.get(place as usize).map(|step| step.id().clone());
             let additions: HashMap<StepId, Addition> = moment
                 .additions
@@ -151,7 +218,7 @@ impl HeldGraph {
             let canvas = Canvas::from(&moment.canvas);
 
             let placer =
-                CaptionPlacer::new(self.0.picture(), &names.0, &canvas).with_additions(&additions);
+                CaptionPlacer::new(&self.picture, &names.0, &canvas).with_additions(&additions);
             let none = CaptionRecords::empty();
             let last = last.as_ref().map_or(&none, |last| &last.records);
             let placed = placer.place(&Moment::new(camera, moment.now, selected, None), last);

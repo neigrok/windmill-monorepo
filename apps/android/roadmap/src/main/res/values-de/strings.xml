@@ -546,4 +546,88 @@
     <string name="whats_next">Wie geht es weiter?</string>
     <string name="writing_a_proposal">Vorschlag wird geschrieben…</string>
     <string name="your_progress">Dein Fortschritt</string>
+    <string name="adds_kind">Kategorie %1$s hinzufügen</string>
+    <string name="adds_step">%1$s hinzufügen</string>
+    <plurals name="and_others">
+        <item quantity="one">und %1$s weitere</item>
+        <item quantity="other">und %1$s weitere</item>
+    </plurals>
+    <string name="becomes">Wird zu</string>
+    <string name="changed">Geändert</string>
+    <string name="changes">Änderungen</string>
+    <plurals name="changes_applied">
+        <item quantity="one">%1$s Änderung übernommen</item>
+        <item quantity="other">%1$s Änderungen übernommen</item>
+    </plurals>
+    <string name="changes_links_of">Links von %1$s ändern</string>
+    <string name="description_rewritten">Beschreibung neu geschrieben</string>
+    <string name="done_mark_goes">Deine Erledigt-Markierung fällt weg</string>
+    <string name="follows_both">%1$s folgt auf beide</string>
+    <string name="follows_new_step">%1$s folgt auf den neuen Schritt</string>
+    <string name="follows_no_step">Folgt auf keinen Schritt</string>
+    <plurals name="follows_several">
+        <item quantity="one">%1$s folgt auf %2$s Schritt</item>
+        <item quantity="other">%1$s folgt auf %2$s Schritte</item>
+    </plurals>
+    <string name="follows_step">%1$s folgt auf %2$s</string>
+    <string name="follows_steps">Folgt auf %1$s</string>
+    <string name="is_marked_done">Als erledigt markiert</string>
+    <string name="is_marked_not_done">Als nicht erledigt markiert</string>
+    <string name="kind_changed">Kategorie geändert</string>
+    <string name="kind_recolored">Kategorie umgefärbt</string>
+    <string name="kind_renamed">Kategorie umbenannt</string>
+    <string name="last_change_waits">Deine letzte Änderung ist noch nicht gespeichert. Tippe gleich noch einmal auf „Übernehmen“.</string>
+    <string name="link_from">Verknüpfung von %1$s</string>
+    <string name="link_loses_nothing">Das Entfernen dieser Verknüpfung kostet keinen Fortschritt.</string>
+    <string name="links_lose_nothing">Das Entfernen dieser Verknüpfungen kostet keinen Fortschritt.</string>
+    <string name="links_were_changed">Links geändert</string>
+    <string name="marks_done">%1$s als erledigt markieren</string>
+    <string name="marks_not_done">%1$s als nicht erledigt markieren</string>
+    <string name="merges_step">%1$s in %2$s zusammenführen</string>
+    <string name="moves_step">%1$s der Kategorie %2$s zuordnen</string>
+    <string name="newer_suggestion">Ein neuerer Vorschlag hat diesen ersetzt. Nichts wurde übernommen.</string>
+    <string name="no_longer_follows">%1$s folgt nicht mehr auf %2$s</string>
+    <plurals name="no_longer_follows_several">
+        <item quantity="one">%1$s folgt nicht mehr auf %2$s Schritt</item>
+        <item quantity="other">%1$s folgt nicht mehr auf %2$s Schritte</item>
+    </plurals>
+    <string name="not_kept">Nicht behalten: %2$s von %1$s.</string>
+    <string name="progress">Fortschritt</string>
+    <string name="recolors">%1$s umfärben</string>
+    <string name="remove_step">Schritt entfernen</string>
+    <string name="removed">Entfernt</string>
+    <string name="removes">Entfernt</string>
+    <string name="removes_step">%1$s entfernen</string>
+    <string name="renames_kind">Kategorie %1$s in %2$s umbenennen</string>
+    <string name="renames_kind_to">Kategorie in %1$s umbenennen</string>
+    <string name="renames_step">%1$s in %2$s umbenennen</string>
+    <string name="renames_step_to">Schritt in %1$s umbenennen</string>
+    <string name="requires_changed">Voraussetzungen geändert</string>
+    <string name="rewrites_description">Beschreibung von %1$s neu schreiben</string>
+    <string name="roadmap_arriving">Deine Roadmap wird auf diesem Smartphone noch geladen. Tippe gleich noch einmal auf „Übernehmen“.</string>
+    <string name="roadmap_changed_since">Die Roadmap hat sich seitdem geändert. Nichts wurde übernommen.</string>
+    <string name="roadmap_deleted_elsewhere">Die Roadmap wurde anderswo gelöscht. Nichts wurde übernommen.</string>
+    <plurals name="split_into">
+        <item quantity="one">In %1$s Schritt aufgeteilt</item>
+        <item quantity="other">In %1$s Schritte aufgeteilt</item>
+    </plurals>
+    <plurals name="splits_step">
+        <item quantity="one">%1$s in %2$s Schritt aufteilen</item>
+        <item quantity="other">%1$s in %2$s Schritte aufteilen</item>
+    </plurals>
+    <string name="step_deleted_since">%1$s wurde nach diesem Vorschlag gelöscht. Bitte Coach um einen neuen.</string>
+    <string name="steps_deleted_since">%1$s wurden nach diesem Vorschlag gelöscht.</string>
+    <string name="takes_in">Übernimmt</string>
+    <string name="takes_in_step">Übernimmt %1$s</string>
+    <string name="unlocks_nothing">%1$s schaltet nichts frei.</string>
+    <string name="unlocks_one_step">%1$s schaltet 1 Schritt frei.</string>
+    <plurals name="unlocks_several">
+        <item quantity="one">%1$s schaltet %2$s Schritt frei.</item>
+        <item quantity="other">%1$s schaltet %2$s Schritte frei.</item>
+    </plurals>
+    <string name="was">Vorher</string>
+    <string name="was_renamed">Umbenannt</string>
+    <string name="words_before">Vorher</string>
+    <string name="words_now">Jetzt</string>
+    <string name="would_read">Die Roadmap stünde dann bei %1$s von %2$s erledigt.</string>
 </resources>

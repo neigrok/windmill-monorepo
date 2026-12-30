@@ -25,6 +25,7 @@ import works.windmill.design.R as Design
 import works.windmill.design.theme.Space
 import works.windmill.design.words.number
 import works.windmill.roadmap.R
+import works.windmill.roadmap.coach.proposal.ProposalInShort
 import works.windmill.roadmap.stepTitle
 
 // A receipt is one line, and is read at a glance.
@@ -38,6 +39,11 @@ sealed interface RoadmapPart : AnswerPart {
     data class Wrote(val at: Int, val receipt: Receipt) : RoadmapPart {
         override val key get() = "receipt $at"
         override val isCard get() = false
+    }
+
+    data class Proposed(val proposal: ProposalInShort) : RoadmapPart {
+        override val key get() = proposal.id
+        override val isCard get() = true
     }
 }
 

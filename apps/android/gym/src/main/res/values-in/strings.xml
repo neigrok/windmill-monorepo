@@ -17,7 +17,6 @@
     <string name="already_answered_not_applied">Saran ini sudah dijawab. Tidak diterapkan.</string>
     <string name="applied_removal">Diterapkan · %1$s · rutinitas dihapus</string>
     <string name="applied_what">Diterapkan · %1$s</string>
-    <string name="apply">Terapkan</string>
     <string name="ask_about_training">Tanya soal latihanmu</string>
     <string name="barbell">Barbel</string>
     <string name="best_in_twelve_weeks">Terbaik dalam 12 minggu: %1$s, dari %2$s.</string>
@@ -275,7 +274,6 @@
     <string name="planned_as">Rencana %1$s</string>
     <string name="proposal">Usulan</string>
     <string name="proposal_already_answered">Usulan ini sudah dijawab.</string>
-    <string name="proposal_gone">Usulan itu sudah tidak ada</string>
     <string name="proposal_is_gone">Usulan itu sudah tidak ada.</string>
     <string name="proposal_out_of_date">Saran ini sudah usang. Tidak ada yang diterapkan.</string>
     <string name="proposal_was_replaced">Saran yang lebih baru menggantikan saran ini. Tidak ada yang diterapkan.</string>
@@ -301,7 +299,6 @@
     <string name="record_still_syncing">Masih menyinkronkan</string>
     <string name="records">Rekor</string>
     <string name="refused_by_the_log">Ditolak oleh log — perbaiki latihannya, lalu coba lagi.</string>
-    <string name="reject">Tolak</string>
     <string name="rejected_what">Ditolak · %1$s</string>
     <string name="remove">Hapus</string>
     <string name="remove_a_routine">Hapus rutinitas</string>
@@ -327,7 +324,6 @@
     <string name="rest_of">istirahat %1$s</string>
     <string name="rest_target">Target istirahat %1$s</string>
     <string name="retry">Coba lagi</string>
-    <string name="review">Tinjau</string>
     <string name="room_for">Hanya muat %1$s. Hapus satu sebelum menambah yang lain.</string>
     <string name="routine">Rutinitas</string>
     <string name="routine_changed_after">%1$s berubah setelah saran ini. Tidak ada yang diterapkan.</string>

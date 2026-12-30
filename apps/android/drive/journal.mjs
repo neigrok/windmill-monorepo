@@ -95,7 +95,7 @@ async function readBack() {
   console.log('\nReading back');
   const [width, height] = [0, 4].map((byte) => picture().readUInt32BE(16 + byte));
   const swipe = (from, to) => phone(`input swipe ${[width / 2, height * from, width / 2, height * to].map(Math.round).join(' ')} 400`);
-  const barStands = () => parts().some((part) => part.says === 'Journal' && part.y > 0);
+  const barStands = () => parts().some((part) => part.says === 'Journal');
 
   for (let times = 0; times < 3; times += 1) swipe(0.3, 0.8);
   say(await becomes(barStands), 'the bar stands over the days gone by');

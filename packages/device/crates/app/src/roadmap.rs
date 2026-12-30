@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use device_account::phone_file::PhoneFile;
 use device_graph::layout::engine::LayoutName;
+use device_graph::picture::Picture;
 use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
@@ -25,6 +26,8 @@ use device_roadmap::acts::recolor_steps::RecolorSteps;
 use device_roadmap::acts::rename_roadmap::RenameRoadmap;
 use device_roadmap::acts::settle_folders::SettleFolders;
 use device_roadmap::acts::write_folder_guide::WriteFolderGuide;
+use device_roadmap::coach::proposals::readings::OpenProposal;
+use device_roadmap::coach::proposals::review_graph::ReviewGraph;
 use device_roadmap::errors::{Refusal, Unreadable, WordsError};
 use device_roadmap::graph::{RoadmapGraph, Unseated};
 use device_roadmap::list::RoadmapList;
@@ -200,22 +203,60 @@ impl Device {
         earlier: Option<&RoadmapGraph>,
     ) -> (Option<RoadmapGraph>, Turn) {
         let call = CallName::new("roadmap.graph");
-        let failed = |word| Turn::default().with_report(Report::new(call, Cause::word(word)));
-
-        let graph = match self.entry.run(call, || open.shown().graph(earlier)) {
-            Ok(Ok(graph)) => graph,
-            Ok(Err(Unseated::Circle)) => return (None, failed("graph.circle")),
-            Ok(Err(Unseated::Unfit)) => return (None, failed("graph.unfit")),
-            Err(report) => return (None, Turn::default().with_report(report)),
+        let graph = match self.seated(call, || open.shown().graph(earlier)) {
+            Ok(graph) => graph,
+            Err(turn) => return (None, turn),
         };
 
         let keeps_seats =
             earlier.is_some_and(|earlier| graph.picture().is_seated_as(earlier.picture()));
-        let turn = match graph.picture().layout() {
-            LayoutName::Radial if !keeps_seats => failed("graph.fallback"),
-            LayoutName::Radial | LayoutName::Bubble => Turn::default(),
+        let turn = if keeps_seats {
+            Turn::default()
+        } else {
+            Device::told_layout(call, graph.picture())
         };
         (Some(graph), turn)
+    }
+
+    // The Graph of what a proposal would do, or has done. None where its roadmap is not here, or where the steps cannot be seated.
+    pub fn roadmap_review_graph(&self, open: &Held<OpenProposal>) -> (Option<ReviewGraph>, Turn) {
+        let steps = open.shown().steps();
+        if steps.is_empty() {
+            return (None, Turn::default());
+        }
+
+        let call = CallName::new("roadmap.review_graph");
+        match self.seated(call, || ReviewGraph::new(steps)) {
+            Ok(graph) => {
+                let turn = Device::told_layout(call, graph.picture());
+                (Some(graph), turn)
+            }
+            Err(turn) => (None, turn),
+        }
+    }
+
+    fn seated<G>(
+        &self,
+        call: CallName,
+        seat: impl FnOnce() -> Result<G, Unseated>,
+    ) -> Result<G, Turn> {
+        let failed = |word| Turn::default().with_report(Report::new(call, Cause::word(word)));
+
+        match self.entry.run(call, seat) {
+            Ok(Ok(graph)) => Ok(graph),
+            Ok(Err(Unseated::Circle)) => Err(failed("graph.circle")),
+            Ok(Err(Unseated::Unfit)) => Err(failed("graph.unfit")),
+            Err(report) => Err(Turn::default().with_report(report)),
+        }
+    }
+
+    fn told_layout(call: CallName, picture: &Picture) -> Turn {
+        match picture.layout() {
+            LayoutName::Bubble => Turn::default(),
+            LayoutName::Radial => {
+                Turn::default().with_report(Report::new(call, Cause::word("graph.fallback")))
+            }
+        }
     }
 
     // What goes with some steps, to be told before their delete is asked.

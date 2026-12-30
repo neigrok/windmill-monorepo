@@ -29,7 +29,9 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import works.windmill.roadmap.kept.Addition
 import works.windmill.roadmap.kept.Camera
-import works.windmill.roadmap.kept.Graph
+import works.windmill.roadmap.kept.MapPicture
+import works.windmill.roadmap.kept.Mark
+import works.windmill.roadmap.kept.Marks
 import works.windmill.roadmap.kept.NameSide
 import works.windmill.roadmap.kept.NameType
 import works.windmill.roadmap.kept.NamesMoment
@@ -103,7 +105,7 @@ internal fun mapType(canvasWidth: Double): MapType {
 }
 
 // The names as they were placed last, and the camera that this was for. They ride along with their steps until they are placed anew.
-internal class Riding(val standing: StandingNames, val camera: Camera, val graph: Graph)
+internal class Riding(val standing: StandingNames, val camera: Camera, val map: MapPicture)
 
 @Stable
 internal class MapNames {
@@ -111,15 +113,15 @@ internal class MapNames {
         private set
 
     // Places the names again whenever the map has moved, and when one of them is due to come or go.
-    suspend fun follow(graph: Graph, type: NameType, moment: () -> NamesMoment?) {
-        val names = graph.names(type)
+    suspend fun follow(map: MapPicture, type: NameType, moment: () -> NamesMoment?) {
+        val names = map.names(type)
         var last = riding?.standing
         while (true) {
             val at = moment() ?: snapshotFlow(moment).filterNotNull().first()
             val now = withFrameMillis { it } + HAVE_STOOD
             val before = last ?: names.place(at, now - HAVE_STOOD, last = null)
             val placed = names.place(at, now, before)
-            riding = Riding(placed, at.camera, graph)
+            riding = Riding(placed, at.camera, map)
             last = placed
 
             val due = placed.changesAt
@@ -133,12 +135,18 @@ internal class MapNames {
 }
 
 // Draws the names over the steps, each as far from its disc as it was placed.
-internal class NameSketch(private val type: MapType, private val colours: MapColours, openings: List<Opening>, private val mark: Painter) {
+internal class NameSketch(
+    private val type: MapType,
+    private val colours: MapColours,
+    openings: List<Opening>,
+    private val mark: Painter,
+    private val marks: Marks? = null,
+) {
     private val under = openings.associate { it.step to it.words }
     private val quiet = ColorFilter.tint(colours.quietInk)
 
     fun draw(scope: DrawScope, riding: Riding, sketch: MapSketch, stage: Stage, camera: Camera) {
-        val seats = riding.graph.seats
+        val seats = riding.map.seats
         for (name in riding.standing.names) {
             if (name.waits) continue
 
@@ -157,7 +165,11 @@ internal class NameSketch(private val type: MapType, private val colours: MapCol
                 NameSide.Right, NameSide.Left -> 0.0
             }
 
-            val ink = if (riding.graph.state(name.step) == StepState.Locked) colours.quietInk else colours.ink
+            val ink = when {
+                marks?.steps?.get(name.step) == Mark.Comes -> colours.accent
+                riding.map.state(name.step) == StepState.Locked -> colours.quietInk
+                else -> colours.ink
+            }
             scope.draw(name, (left * scope.density).toFloat(), (top * scope.density).toFloat(), ink.toArgb())
         }
     }

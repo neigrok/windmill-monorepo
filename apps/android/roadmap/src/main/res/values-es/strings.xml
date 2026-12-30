@@ -611,4 +611,95 @@
     <string name="whats_next">¿Qué sigue?</string>
     <string name="writing_a_proposal">Escribiendo una propuesta…</string>
     <string name="your_progress">Tu progreso</string>
+    <string name="adds_kind">Añadir el tipo %1$s</string>
+    <string name="adds_step">Añadir %1$s</string>
+    <plurals name="and_others">
+        <item quantity="one">y %1$s más</item>
+        <item quantity="many">y %1$s más</item>
+        <item quantity="other">y %1$s más</item>
+    </plurals>
+    <string name="becomes">Pasa a ser</string>
+    <string name="changed">Cambiado</string>
+    <string name="changes">Cambios</string>
+    <plurals name="changes_applied">
+        <item quantity="one">%1$s cambio aplicado</item>
+        <item quantity="many">%1$s de cambios aplicados</item>
+        <item quantity="other">%1$s cambios aplicados</item>
+    </plurals>
+    <string name="changes_links_of">Cambiar los enlaces de %1$s</string>
+    <string name="description_rewritten">Descripción reescrita</string>
+    <string name="done_mark_goes">Se quita tu marca de Hecho</string>
+    <string name="follows_both">%1$s va después de ambos</string>
+    <string name="follows_new_step">%1$s va después del paso nuevo</string>
+    <string name="follows_no_step">No va después de ningún paso</string>
+    <plurals name="follows_several">
+        <item quantity="one">%1$s va después de %2$s paso</item>
+        <item quantity="many">%1$s va después de %2$s de pasos</item>
+        <item quantity="other">%1$s va después de %2$s pasos</item>
+    </plurals>
+    <string name="follows_step">%1$s va después de %2$s</string>
+    <string name="follows_steps">Va después de %1$s</string>
+    <string name="is_marked_done">Marcado como hecho</string>
+    <string name="is_marked_not_done">Marcado como no hecho</string>
+    <string name="kind_changed">Tipo cambiado</string>
+    <string name="kind_recolored">Color del tipo cambiado</string>
+    <string name="kind_renamed">Tipo renombrado</string>
+    <string name="last_change_waits">Tu último cambio aún no se ha guardado. Vuelve a aplicar en un momento.</string>
+    <string name="link_from">Conexión desde %1$s</string>
+    <string name="link_loses_nothing">Quitar esta conexión no hace perder ningún progreso.</string>
+    <string name="links_lose_nothing">Quitar estas conexiones no hace perder ningún progreso.</string>
+    <string name="links_were_changed">Enlaces cambiados</string>
+    <string name="marks_done">Marcar %1$s como hecho</string>
+    <string name="marks_not_done">Marcar %1$s como no hecho</string>
+    <string name="merges_step">Fusionar %1$s en %2$s</string>
+    <string name="moves_step">Pasar %1$s al tipo %2$s</string>
+    <string name="newer_suggestion">Una sugerencia más reciente reemplazó a esta. No se aplicó nada.</string>
+    <string name="no_longer_follows">%1$s ya no va después de %2$s</string>
+    <plurals name="no_longer_follows_several">
+        <item quantity="one">%1$s ya no va después de %2$s paso</item>
+        <item quantity="many">%1$s ya no va después de %2$s de pasos</item>
+        <item quantity="other">%1$s ya no va después de %2$s pasos</item>
+    </plurals>
+    <string name="not_kept">No se conserva: %2$s de %1$s.</string>
+    <string name="progress">Progreso</string>
+    <string name="recolors">Cambiar el color de %1$s</string>
+    <string name="remove_step">Quitar paso</string>
+    <string name="removed">Quitado</string>
+    <string name="removes">Quita</string>
+    <string name="removes_step">Quitar %1$s</string>
+    <string name="renames_kind">Cambiar el nombre del tipo %1$s a %2$s</string>
+    <string name="renames_kind_to">Cambiar el nombre de un tipo a %1$s</string>
+    <string name="renames_step">Cambiar el nombre de %1$s a %2$s</string>
+    <string name="renames_step_to">Cambiar el nombre de un paso a %1$s</string>
+    <string name="requires_changed">Requisitos cambiados</string>
+    <string name="rewrites_description">Reescribir la descripción de %1$s</string>
+    <string name="roadmap_arriving">Tu hoja de ruta aún se está cargando en este teléfono. Vuelve a aplicar en un momento.</string>
+    <string name="roadmap_changed_since">La hoja de ruta cambió desde entonces. No se aplicó nada.</string>
+    <string name="roadmap_deleted_elsewhere">La hoja de ruta se eliminó en otro lugar. No se aplicó nada.</string>
+    <plurals name="split_into">
+        <item quantity="one">Dividido en %1$s paso</item>
+        <item quantity="many">Dividido en %1$s de pasos</item>
+        <item quantity="other">Dividido en %1$s pasos</item>
+    </plurals>
+    <plurals name="splits_step">
+        <item quantity="one">Dividir %1$s en %2$s paso</item>
+        <item quantity="many">Dividir %1$s en %2$s de pasos</item>
+        <item quantity="other">Dividir %1$s en %2$s pasos</item>
+    </plurals>
+    <string name="step_deleted_since">%1$s se eliminó después de esta sugerencia. Pídele a Coach una nueva.</string>
+    <string name="steps_deleted_since">%1$s se eliminaron después de esta sugerencia.</string>
+    <string name="takes_in">Absorbe</string>
+    <string name="takes_in_step">Absorbe %1$s</string>
+    <string name="unlocks_nothing">%1$s no desbloquea nada.</string>
+    <string name="unlocks_one_step">%1$s desbloquea 1 paso.</string>
+    <plurals name="unlocks_several">
+        <item quantity="one">%1$s desbloquea %2$s paso.</item>
+        <item quantity="many">%1$s desbloquea %2$s de pasos.</item>
+        <item quantity="other">%1$s desbloquea %2$s pasos.</item>
+    </plurals>
+    <string name="was">Antes</string>
+    <string name="was_renamed">Nombre cambiado</string>
+    <string name="words_before">Antes</string>
+    <string name="words_now">Ahora</string>
+    <string name="would_read">La hoja de ruta quedaría así: hechos, %1$s de %2$s.</string>
 </resources>

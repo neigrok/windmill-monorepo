@@ -17,7 +17,6 @@
     <string name="already_answered_not_applied">এই প্রস্তাবের উত্তর আগেই দেওয়া হয়েছে। প্রয়োগ হয়নি।</string>
     <string name="applied_removal">প্রয়োগ হয়েছে · %1$s · রুটিন সরানো হয়েছে</string>
     <string name="applied_what">প্রয়োগ হয়েছে · %1$s</string>
-    <string name="apply">প্রয়োগ করুন</string>
     <string name="ask_about_training">আপনার ট্রেনিং নিয়ে জিজ্ঞেস করুন</string>
     <string name="barbell">বারবেল</string>
     <string name="best_in_twelve_weeks">12 সপ্তাহে সেরা: %1$s, %2$s থেকে।</string>
@@ -292,7 +291,6 @@
     <string name="planned_as">পরিকল্পনা %1$s</string>
     <string name="proposal">প্রস্তাব</string>
     <string name="proposal_already_answered">এই প্রস্তাবের উত্তর আগেই দেওয়া হয়েছে।</string>
-    <string name="proposal_gone">প্রস্তাবটি আর নেই</string>
     <string name="proposal_is_gone">প্রস্তাবটি আর নেই।</string>
     <string name="proposal_out_of_date">এই প্রস্তাবটি পুরোনো হয়ে গেছে। কিছুই প্রয়োগ হয়নি।</string>
     <string name="proposal_was_replaced">নতুন একটি প্রস্তাব এটির জায়গা নিয়েছে। কিছুই প্রয়োগ হয়নি।</string>
@@ -319,7 +317,6 @@
     <string name="record_still_syncing">এখনো সিঙ্ক হচ্ছে</string>
     <string name="records">রেকর্ড</string>
     <string name="refused_by_the_log">লগ এটি গ্রহণ করেনি — ওয়ার্কআউটটি ঠিক করে আবার চেষ্টা করুন।</string>
-    <string name="reject">নাকচ করুন</string>
     <string name="rejected_what">নাকচ হয়েছে · %1$s</string>
     <string name="remove">সরান</string>
     <string name="remove_a_routine">রুটিন সরানো</string>
@@ -346,7 +343,6 @@
     <string name="rest_of">বিশ্রাম %1$s</string>
     <string name="rest_target">বিশ্রামের লক্ষ্য %1$s</string>
     <string name="retry">আবার চেষ্টা করুন</string>
-    <string name="review">দেখুন</string>
     <string name="room_for">%1$sটির জায়গা আছে। আরেকটি যোগ করার আগে একটি সরান।</string>
     <string name="routine">রুটিন</string>
     <string name="routine_changed_after">এই প্রস্তাবের পরে %1$s বদলেছে। কিছুই প্রয়োগ হয়নি।</string>

@@ -42,6 +42,7 @@ import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapRoom
+import works.windmill.roadmap.coach.proposal.ProposalStanding
 import works.windmill.roadmap.goBack
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep

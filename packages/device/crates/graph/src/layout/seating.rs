@@ -2,9 +2,10 @@ use crate::arithmetic::AngleTooLarge;
 use crate::geometry::Point;
 use crate::layout::bubble::engine::BubbleLayout;
 use crate::layout::engine::{LayoutEngine, LayoutName};
+use crate::layout::proposed_seats::ProposedSeats;
 use crate::layout::radial_fallback::RadialLayout;
 use crate::roadmap::Roadmap;
-use crate::steps::PerStep;
+use crate::steps::{PerStep, Place};
 
 // A roadmap's seats and the layout that gave them.
 #[derive(Clone, Debug)]
@@ -33,6 +34,18 @@ impl Seating {
         Ok(Seating {
             layout: layout.name(),
             seats: layout.seats(roadmap)?,
+        })
+    }
+
+    // The same with these steps near what they are linked to.
+    pub(crate) fn with_proposed(
+        self,
+        roadmap: &Roadmap,
+        proposed: Vec<Place>,
+    ) -> Result<Seating, AngleTooLarge> {
+        Ok(Seating {
+            layout: self.layout,
+            seats: ProposedSeats::new(roadmap, proposed).moved(self.seats)?,
         })
     }
 

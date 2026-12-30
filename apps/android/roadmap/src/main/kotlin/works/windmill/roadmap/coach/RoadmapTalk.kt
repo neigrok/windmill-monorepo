@@ -11,6 +11,8 @@ import works.windmill.coach.Worded
 import works.windmill.design.words.Dates
 import works.windmill.design.words.number
 import works.windmill.roadmap.R
+import works.windmill.roadmap.coach.proposal.FoundProposal
+import works.windmill.roadmap.coach.proposal.ProposalStanding
 import works.windmill.roadmap.counted
 import works.windmill.roadmap.roadmapTitle
 import works.windmill.roadmap.stepTitle
@@ -24,6 +26,9 @@ interface RoadmapTalks : Talks<RoadmapPart> {
 
     // None of a conversation that is gone or cannot be read.
     suspend fun subject(conversation: String): ChatSubject?
+
+    // One that was made in this conversation.
+    suspend fun proposal(conversation: String, id: String): FoundProposal?
 }
 
 // What a conversation is about. Of a roadmap that is not on this phone there is no title.
@@ -166,9 +171,6 @@ private fun ReadField.words(): String = stringResource(
         ReadField.Opens -> R.string.what_it_opens
     },
 )
-
-// Where a proposal of Coach's stands. One that was applied can be undone on the web.
-enum class ProposalStanding { Waiting, Applied, Undone, Rejected, Replaced, Outdated }
 
 // What a conversation came to where Coach has proposed something: how much, and what became of it.
 data class Proposed(val changes: Int, val standing: ProposalStanding) : Worded {

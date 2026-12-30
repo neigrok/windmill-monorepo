@@ -61,8 +61,8 @@ internal fun ProposalCard(proposal: Proposal, reader: ProposalReader, isWorkoutO
 
             val state = if (acts.isBusy) ButtonState.Disabled else ButtonState.Enabled
             TwoAnswers(
-                no = { Button(stringResource(R.string.reject), { acts.onReject(proposal) }, size = ButtonSize.Small, state = state) },
-                yes = { Button(stringResource(R.string.review), { acts.onReview(proposal) }, size = ButtonSize.Small, state = state) },
+                no = { Button(stringResource(OfCoach.string.reject), { acts.onReject(proposal) }, size = ButtonSize.Small, state = state) },
+                yes = { Button(stringResource(OfCoach.string.review), { acts.onReview(proposal) }, size = ButtonSize.Small, state = state) },
                 Modifier.padding(top = Space.close, bottom = Space.side),
             )
         }

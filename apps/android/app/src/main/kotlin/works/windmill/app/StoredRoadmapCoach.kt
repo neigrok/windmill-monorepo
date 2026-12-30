@@ -19,6 +19,7 @@ import works.windmill.core.HeldRoadmapConversation
 import works.windmill.core.HeldRoadmapConversations
 import works.windmill.core.HeldRoadmapQuestion
 import works.windmill.core.LaneName
+import works.windmill.core.OpenedRoadmapProposal
 import works.windmill.core.QuestionPicture
 import works.windmill.core.RoadmapAbility
 import works.windmill.core.RoadmapAnswer
@@ -29,7 +30,8 @@ import works.windmill.core.RoadmapEnd as StoredEnd
 import works.windmill.core.RoadmapFormRow
 import works.windmill.core.RoadmapMadeProposal
 import works.windmill.core.RoadmapMessage
-import works.windmill.core.RoadmapProposalState
+import works.windmill.core.RoadmapProposalAnswer
+import works.windmill.core.RoadmapProposalEnd
 import works.windmill.core.RoadmapReadLine
 import works.windmill.core.RoadmapReadRow
 import works.windmill.core.RoadmapReadRowsState
@@ -42,18 +44,23 @@ import works.windmill.journal.wellFormed
 import works.windmill.roadmap.coach.Ability
 import works.windmill.roadmap.coach.ChatSubject
 import works.windmill.roadmap.coach.FormRow
-import works.windmill.roadmap.coach.ProposalStanding
 import works.windmill.roadmap.coach.Proposed
 import works.windmill.roadmap.coach.ReadField
 import works.windmill.roadmap.coach.ReadLine
 import works.windmill.roadmap.coach.Receipt
 import works.windmill.roadmap.coach.RoadmapPart
 import works.windmill.roadmap.coach.RoadmapReadStep
+import works.windmill.roadmap.coach.proposal.FoundProposal
+import works.windmill.roadmap.coach.proposal.OpenProposal
+import works.windmill.roadmap.coach.proposal.ProposalEnd
 
 // Roadmap's conversations with Coach in the phone's store. Its calls stand in the roadmaps' one lane, and what is read stays
 // in the library, which a window is taken from.
 class StoredRoadmapCoach(private val phone: PhoneDevice) : RoadmapCoachStore {
     private val lane = phone.lane(LaneName.ROADMAP)
+
+    // The seats of a review's map are found beside all else.
+    private val mapLane = phone.Lane()
 
     override suspend fun conversation(id: String): Conversation<RoadmapPart>? = held(id)?.let { held -> lane.ask { ReadConversation(held) } }
 
@@ -72,6 +79,44 @@ class StoredRoadmapCoach(private val phone: PhoneDevice) : RoadmapCoachStore {
         phone.tell(read.turn)
 
         return read.conversations?.let { held -> lane.ask { ReadConversations(held) } }
+    }
+
+    override suspend fun proposal(conversation: String, id: String): FoundProposal? {
+        val held = held(conversation) ?: return null
+        val read = lane.ask { it.openRoadmapProposal(held, id) }
+        phone.tell(read.turn)
+
+        return when (val opened = read.opened) {
+            is OpenedRoadmapProposal.Read -> {
+                val stored = lane.ask { opened.proposal.read() }
+                FoundProposal.Open(StoredProposal(opened.proposal, stored, phone, mapLane))
+            }
+            OpenedRoadmapProposal.Gone -> FoundProposal.Gone
+            OpenedRoadmapProposal.NotRead -> null
+        }
+    }
+
+    override suspend fun apply(proposal: OpenProposal): ProposalEnd? {
+        val held = (proposal as StoredProposal).held
+        return decide { it.applyRoadmapProposal(held) }
+    }
+
+    override suspend fun reject(conversation: String, proposal: String): ProposalEnd? {
+        val held = held(conversation) ?: return ProposalEnd.NotWritten
+        return decide { it.rejectRoadmapProposal(held, proposal) }
+    }
+
+    private suspend fun decide(call: (Device) -> RoadmapProposalAnswer): ProposalEnd? {
+        val answer = lane.ask(call)
+        phone.tell(answer.turn)
+
+        return when (val end = answer.end) {
+            // A phone takes none back.
+            is RoadmapProposalEnd.Done -> ProposalEnd.Stands(shownStanding(end.state, isUndone = false))
+            is RoadmapProposalEnd.Refused -> ProposalEnd.Refused(shownRefusal(end.why))
+            RoadmapProposalEnd.NotWritten -> ProposalEnd.NotWritten
+            RoadmapProposalEnd.NotKnown -> null
+        }
     }
 
     override suspend fun report(report: AnswerReport): AccountDoorCall? =
@@ -182,7 +227,7 @@ internal fun shownSubject(held: RoadmapChatSubject): ChatSubject = when (held) {
 }
 
 // Without one the room says so in the person's language.
-private fun shownName(held: String?): String? = held?.ifBlank { null }
+internal fun shownName(held: String?): String? = held?.ifBlank { null }
 
 internal fun shownMessage(held: RoadmapMessage): Message<RoadmapPart> = when (held) {
     is RoadmapMessage.Question -> Message.Question(held.id, held.text, held.at?.let(::shownMoment), held.pictures)
@@ -193,7 +238,8 @@ internal fun shownMessage(held: RoadmapMessage): Message<RoadmapPart> = when (he
         shownStanding(held.standing),
         // The answer to a change is its receipt alone.
         held.read?.let(::shownLine).takeIf { held.text.isNotBlank() },
-        held.receipts.mapIndexed { at, receipt -> RoadmapPart.Wrote(at, shownReceipt(receipt)) },
+        held.receipts.mapIndexed { at, receipt -> RoadmapPart.Wrote(at, shownReceipt(receipt)) } +
+            held.proposals.map { RoadmapPart.Proposed(shownCard(it)) },
         needsAccount = false,
     )
 }
@@ -302,13 +348,4 @@ internal fun shownRow(held: RoadmapConversationRow): ConversationRow {
     )
 }
 
-private fun shownProposed(held: RoadmapMadeProposal) = Proposed(
-    held.changes.toInt(),
-    when (held.state) {
-        RoadmapProposalState.PENDING -> ProposalStanding.Waiting
-        RoadmapProposalState.REJECTED -> ProposalStanding.Rejected
-        RoadmapProposalState.STALE -> ProposalStanding.Outdated
-        RoadmapProposalState.REPLACED -> ProposalStanding.Replaced
-        RoadmapProposalState.APPLIED -> if (held.isUndone) ProposalStanding.Undone else ProposalStanding.Applied
-    },
-)
+private fun shownProposed(held: RoadmapMadeProposal) = Proposed(held.changes.toInt(), shownStanding(held.state, held.isUndone))

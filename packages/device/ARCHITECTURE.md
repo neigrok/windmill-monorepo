@@ -708,7 +708,11 @@ product's too (`written_plan`).
   alike. `ReducedProposal` is what they come to, in the parts an Apply writes. `ReplacedWords` is the phone's row of what an
   Apply took the place of. `OpenProposal` is one as a person reads it: its review while it waits, or the `ProposalRefusal`
   that an Apply would meet, and its record once it is applied. `ReviewRow` is all it does to one step or kind, and
-  `RowHeadline` what is said of that first.
+  `RowHeadline` what is said of that first. **ReviewGraph** (`review_graph.rs`) is the same as a map: the roadmap with
+  what the proposal adds seated in it and what it takes still there, each step and link with its `ReviewMark`. Where the
+  links that go and those that come make a circle together, only the links that go and stand on that circle are left
+  out, and the row names them. A circle that stands without them has no picture. One that is applied or cannot be applied
+  is drawn over the roadmap as it stands.
 - **RoadmapTurn** (`roadmap_turn.rs`): both traits of `device_coach` over the phone's store, for one turn. **TurnStore**
   (`turn_store.rs`) holds each write to the person whose turn it is, and keeps what went wrong as a `TurnFault`, which holds
   no word of theirs or of the model's. A write whose end is not known is asked again only where the act finds its own work.
@@ -755,7 +759,9 @@ under it, says so as an `Addition`, and room is kept for both. A `Place` is only
 
 **Seating is dear and a mark is not.** A `Picture` shares its shape, the seats and the links, with the one it was made
 from by `with_done`, so a mark seats nothing anew. A new name or another kind does, since a seat is chosen by both. On a
-Mac 5,000 steps are seated in some 70 ms, and after a mark the next picture is there in 4.
+Mac 5,000 steps are seated in some 70 ms, and after a mark the next picture is there in 4. The picture
+of a proposal, `with_proposed`, is seated with what it adds in it, so a step that stands may have another seat there than
+on the room's own Graph. Then each new step is set beside those it is linked to, and that moves no other.
 
 ## `device_testing`
 

@@ -212,6 +212,11 @@ jobs:
         timeout-minutes: 10
         run: node drive/coach.mjs --built --abi x86_64
 
+      - name: Ask Coach about a roadmap
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node drive/roadmap-coach.mjs --built --abi x86_64
+
       - name: Drive the probe
         timeout-minutes: 10
         run: node drive/probe.mjs --built --abi x86_64 --starts 5

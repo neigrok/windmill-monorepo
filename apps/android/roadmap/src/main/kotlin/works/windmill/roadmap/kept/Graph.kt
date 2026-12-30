@@ -2,27 +2,41 @@ package works.windmill.roadmap.kept
 
 import kotlinx.serialization.Serializable
 
-// A roadmap drawn as a map, as it stood at one moment. A step goes by its place in the roadmap's order. Whatever is asked
-// while a frame is drawn comes from memory.
-interface Graph {
+// Steps drawn as a map. Each goes by its place in the roadmap's order. Whatever is asked while a frame is drawn comes from
+// memory.
+interface MapPicture {
     // The same object for as long as steps are only ticked off.
     val seats: Seats
-
-    // The places of the steps that open a roadmap.
-    val openings: List<Int>
 
     fun state(step: Int): StepState
 
     fun hue(step: Int): Hue
 
-    fun place(step: String): Int?
-
-    fun steps(places: List<Int>): List<StepRow>
-
     fun framing(canvas: GraphCanvas): Framing
 
     // The steps' names, wrapped in one type. This measures every one that was not measured in it yet.
     suspend fun names(type: NameType): Names
+}
+
+// A roadmap as such a map, as it stood at one moment.
+interface Graph : MapPicture {
+    // The places of the steps that open a roadmap.
+    val openings: List<Int>
+
+    fun place(step: String): Int?
+
+    fun steps(places: List<Int>): List<StepRow>
+}
+
+// A roadmap before and after a proposal at once: what goes stands there beside what comes.
+class ProposedGraph(val map: MapPicture, val marks: Marks)
+
+// What a proposal does to a step or to a link.
+enum class Mark { Stays, Comes, Changes, Goes }
+
+// By the places of the steps and of the links between them.
+class Marks(val steps: List<Mark>, val links: List<Mark>) {
+    val newStep: Int? = steps.indexOf(Mark.Comes).takeIf { it >= 0 }
 }
 
 // Where the steps stand, in the units of the map's own world, and how they are linked. All of it is flat, since a frame reads

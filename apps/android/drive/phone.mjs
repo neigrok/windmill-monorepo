@@ -111,8 +111,8 @@ export async function open(page, extras = '') {
 // What Android said last where it did not write down the screen.
 let refusal = '';
 
-// All that Android writes down of the screen, or nothing where it moves for as long as Android waits. What it wrote before is of
-// another screen, and is gone by then.
+// All that stands on the screen as Android writes it down, or nothing where it moves for as long as Android waits. What it wrote
+// before is of another screen, and is gone by then.
 function partsAtRest() {
   const file = '/sdcard/windmill.xml';
   const answer = phone(`rm -f ${file}; uiautomator dump ${file} 2>&1; cat ${file} 2>/dev/null || true`);
@@ -124,8 +124,19 @@ function partsAtRest() {
   const attribute = (node, name) => new RegExp(`${name}="([^"]*)"`).exec(node)[1];
   // What no line's end may take apart is read like any other.
   const words = (node, name) => attribute(node, name).replace(/\u00A0|&#160;/g, ' ');
-  return [...answer.matchAll(/<node [^>]*>/g)].map(([node]) => {
-    const [left, top, right, bottom] = attribute(node, 'bounds').match(/-?\d+/g).map(Number);
+  const bounds = (node) => attribute(node, 'bounds').match(/-?\d+/g).map(Number);
+
+  const nodes = [...answer.matchAll(/<node [^>]*>/g)].map(([node]) => node);
+  if (nodes.length === 0) return [];
+
+  // The first node is the window. What was moved out of it, or has no area, is written down like the rest, but nobody sees it and
+  // no tap reaches it.
+  const [windowLeft, windowTop, windowRight, windowBottom] = bounds(nodes[0]);
+  return nodes.flatMap((node) => {
+    const [left, top, right, bottom] = bounds(node);
+    const isOutside = right <= windowLeft || left >= windowRight || bottom <= windowTop || top >= windowBottom;
+    if (left >= right || top >= bottom || isOutside) return [];
+
     return {
       text: words(node, 'text'),
       says: words(node, 'content-desc'),

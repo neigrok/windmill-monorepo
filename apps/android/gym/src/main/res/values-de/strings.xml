@@ -17,7 +17,6 @@
     <string name="already_answered_not_applied">Dieser Vorschlag wurde bereits beantwortet. Nicht übernommen.</string>
     <string name="applied_removal">Übernommen · %1$s · Routine entfernt</string>
     <string name="applied_what">Übernommen · %1$s</string>
-    <string name="apply">Übernehmen</string>
     <string name="ask_about_training">Frag etwas zu deinem Training</string>
     <string name="barbell">Langhantel</string>
     <string name="best_in_twelve_weeks">Bestwert in 12 Wochen: %1$s, aus %2$s.</string>
@@ -292,7 +291,6 @@
     <string name="planned_as">Geplant %1$s</string>
     <string name="proposal">Vorschlag</string>
     <string name="proposal_already_answered">Dieser Vorschlag wurde bereits beantwortet.</string>
-    <string name="proposal_gone">Dieser Vorschlag ist nicht mehr da</string>
     <string name="proposal_is_gone">Dieser Vorschlag ist nicht mehr da.</string>
     <string name="proposal_out_of_date">Dieser Vorschlag ist veraltet. Nichts wurde übernommen.</string>
     <string name="proposal_was_replaced">Ein neuerer Vorschlag hat diesen ersetzt. Nichts wurde übernommen.</string>
@@ -319,7 +317,6 @@
     <string name="record_still_syncing">Synchronisiert noch</string>
     <string name="records">Rekorde</string>
     <string name="refused_by_the_log">Vom Protokoll abgelehnt — korrigiere das Training und versuch es dann erneut.</string>
-    <string name="reject">Ablehnen</string>
     <string name="rejected_what">Abgelehnt · %1$s</string>
     <string name="remove">Entfernen</string>
     <string name="remove_a_routine">Eine Routine entfernen</string>
@@ -346,7 +343,6 @@
     <string name="rest_of">Pause %1$s</string>
     <string name="rest_target">Pausenvorgabe %1$s</string>
     <string name="retry">Wiederholen</string>
-    <string name="review">Prüfen</string>
     <string name="room_for">Es ist Platz für %1$s. Entferne zuerst etwas, bevor du mehr hinzufügst.</string>
     <string name="routine">Routine</string>
     <string name="routine_changed_after">%1$s wurde nach diesem Vorschlag geändert. Nichts wurde übernommen.</string>

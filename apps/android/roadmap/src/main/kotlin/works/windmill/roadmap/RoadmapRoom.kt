@@ -42,6 +42,7 @@ import works.windmill.roadmap.coach.ChatHistory
 import works.windmill.roadmap.coach.ChatPage
 import works.windmill.roadmap.coach.ChatPhoto
 import works.windmill.roadmap.coach.ChatPlace
+import works.windmill.roadmap.coach.ChatReview
 import works.windmill.roadmap.coach.OpenCoach
 import works.windmill.roadmap.coach.OverChats
 import works.windmill.roadmap.deleting.DeletionQuestion
@@ -97,6 +98,8 @@ private sealed interface RoomPlace {
     data class CoachHistory(val roadmap: String) : RoomPlace
 
     data class CoachPhoto(val roadmap: String) : RoomPlace
+
+    data class CoachReview(val roadmap: String) : RoomPlace
 
     data class History(val roadmap: String, val step: String) : RoomPlace
 
@@ -207,6 +210,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                     add(RoomPlace.Coach(id))
                     if (coach.talk.isHistory) add(RoomPlace.CoachHistory(id))
                     if (coach.talk.photo != null) add(RoomPlace.CoachPhoto(id))
+                    if (coach.review != null) add(RoomPlace.CoachReview(id))
                 }
                 for (step in of.stepsOnTop) add(RoomPlace.Step(id, step))
                 if (of.isHistoryOpen) add(RoomPlace.History(id, of.trail.last()))
@@ -271,6 +275,11 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             }
 
             is RoomPlace.CoachPhoto -> InChat(place.roadmap, pages, chats) { chat, of -> ChatPhoto(chat, of) }
+
+            is RoomPlace.CoachReview -> InChat(place.roadmap, pages, chats) { chat, of ->
+                ListInSight(roadmap)
+                ChatReview(chat, of)
+            }
 
             is RoomPlace.History -> whileOpen(opened(place.roadmap))?.let { StepHistory(place.step, it, roadmap.clock, pages::closeHistory) }
 

@@ -50,6 +50,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `node drive/workout.mjs` | a routine made on a phone on the cable and trained: two sets, the end of the app, one set more and the receipt; then the workout in the log and a weigh-in beside it, both there after the end of the app. It clears what the app has kept |
 | `node drive/outside.mjs` | a workout trained from outside the app at a phone on the cable: *Log set* in the shade with the process dead, the notification swiped away and had again, a locked phone, the tile and the launcher's menu. It clears what the app has kept, and sets a PIN that it takes away again |
 | `node drive/coach.mjs` | a question to the probe's Coach on an emulator, whose process is killed while the answer comes: Android starts the app again by itself, and the answer is read to its end without a word sent twice. This machine plays the services. It clears what the app has kept |
+| `node drive/roadmap-coach.mjs` | Roadmap's Coach on a phone on the cable: a question asked from the foot of the Board, which tells of its answer, and a change to the roadmap that is reviewed on the Graph and in words, applied, there after the end of the app and found by the Board's search. This machine plays the services. It clears what the app has kept |
 | `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, that it speaks to the real services, and that neither the probe nor the gallery is in it |
 | `./check-address.sh release debug` | whom each of the named builds speaks to: the release to `https://windmill.works`, and every other build to this machine alone. A sentence may name the site to a person. Until somebody can sign in the small builds speak to nobody, and it says so |
 | `node drive/app.mjs` | builds the probe, waits for a phone on the cable, and goes through the app on it as a person does |
@@ -106,6 +107,10 @@ on it:
 ```sh
 adb shell am start -n works.windmill.app/works.windmill.gallery.GalleryActivity
 ```
+
+No picture has the keyboard either. The frame of each page makes room for it with `imePadding`, and every activity that has
+a field says `adjustResize` in its manifest. Without that Android moves the whole window up for the same field, and the page
+goes up twice. The drives look at what stands while the keyboard is up.
 
 ## The words
 

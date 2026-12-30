@@ -76,9 +76,9 @@ import works.windmill.roadmap.kept.KindKey
 import works.windmill.roadmap.kept.Landing
 import works.windmill.roadmap.kept.LegendKind
 import works.windmill.roadmap.kept.Limits
-import works.windmill.roadmap.kept.ListedFolder
 import works.windmill.roadmap.kept.LinkedSide
 import works.windmill.roadmap.kept.LinkedStep
+import works.windmill.roadmap.kept.ListedFolder
 import works.windmill.roadmap.kept.Listing
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
@@ -444,7 +444,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
             val last = earlier as StoredGraph?
             val (graph, turn) = mapLane.ask { device ->
                 val read = device.roadmapGraph(held, last?.held)
-                read.graph?.let { StoredGraph(it, kindByHue, mapLane, last) } to read.turn
+                read.graph?.let { StoredGraph(it, kindByHue, StoredMap(it.picture(), mapLane, last?.map)) } to read.turn
             }
             phone.tell(turn)
 

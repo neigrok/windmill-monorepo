@@ -10,8 +10,8 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sqrt
 import works.windmill.roadmap.kept.Camera
-import works.windmill.roadmap.kept.Graph
 import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.MapPicture
 import works.windmill.roadmap.kept.StepState
 
 // Figma draws a step 32 dp wide, and these are parts of that.
@@ -46,18 +46,19 @@ private const val RUNS = 1_024
 // Steps that are drawn alike, which one call draws.
 private class Alike(val state: StepState, val hue: Hue, val isCrowned: Boolean, val steps: IntArray)
 
-// Sorted by counting, since a mark has it made anew.
-private fun alike(graph: Graph): List<Alike> {
-    val crowned = graph.seats.crowned
-    val looks = IntArray(crowned.size) { step ->
-        (graph.state(step).ordinal * Hue.entries.size + graph.hue(step).ordinal) * 2 + if (crowned[step]) 1 else 0
+// Sorted by counting, since a tick has it made anew.
+private fun alike(map: MapPicture, drawn: IntArray): List<Alike> {
+    val crowned = map.seats.crowned
+    val looks = IntArray(drawn.size) { at ->
+        val step = drawn[at]
+        (map.state(step).ordinal * Hue.entries.size + map.hue(step).ordinal) * 2 + if (crowned[step]) 1 else 0
     }
     val counts = IntArray(StepState.entries.size * Hue.entries.size * 2)
     for (look in looks) counts[look]++
 
     val steps = Array(counts.size) { IntArray(counts[it]) }
     val filled = IntArray(counts.size)
-    for (step in looks.indices) steps[looks[step]][filled[looks[step]]++] = step
+    for (at in looks.indices) steps[looks[at]][filled[looks[at]]++] = drawn[at]
 
     return steps.indices.filter { counts[it] > 0 }.map { look ->
         Alike(StepState.entries[look / 2 / Hue.entries.size], Hue.entries[look / 2 % Hue.entries.size], look % 2 == 1, steps[look])
@@ -65,12 +66,18 @@ private fun alike(graph: Graph): List<Alike> {
 }
 
 // Draws the steps and the links of one moment of a roadmap. All it needs for that it makes once: a frame allocates nothing,
-// and skips what is not in view.
-internal class MapSketch(private val graph: Graph, private val colours: MapColours, private val density: Float) {
-    private val seats = graph.seats
+// and skips what is not in view. What a proposal brings has a look of its own, which `marks` draws.
+internal class MapSketch(
+    map: MapPicture,
+    private val colours: MapColours,
+    private val density: Float,
+    private val marks: MarkSketch? = null,
+) {
+    private val seats = map.seats
 
-    private val alike = alike(graph)
-    private val isLit = BooleanArray(seats.from.size) { graph.state(seats.from[it]) == StepState.Done }
+    private val alike = alike(map, (0 until seats.count).filter { marks?.drawsStep(it) != true }.toIntArray())
+    private val links = seats.from.indices.filter { marks?.drawsLink(it) != true }.toIntArray()
+    private val isLit = BooleanArray(seats.from.size) { map.state(seats.from[it]) == StepState.Done }
 
     private val points = FloatArray(seats.count * 2)
     private val runs = FloatArray(RUNS * 4)
@@ -93,7 +100,9 @@ internal class MapSketch(private val graph: Graph, private val colours: MapColou
         val sight = Sight(stage, camera, density, beyond)
 
         drawLinks(canvas, sight)
+        marks?.drawLinks(canvas, sight, scale(sight))
         for (group in alike) drawSteps(canvas, sight, group, chosen)
+        marks?.drawSteps(canvas, sight) { step -> disc(step, sight.zoom.toDouble() / density) * density }
         if (chosen != null) drawChosen(canvas, sight, chosen)
     }
 
@@ -107,10 +116,10 @@ internal class MapSketch(private val graph: Graph, private val colours: MapColou
 
     private fun drawLinks(canvas: Canvas, sight: Sight) {
         var inView = 0
-        for (link in isLit.indices) if (sight.meets(seats.boxes, link * 4)) inView++
+        for (link in links) if (sight.meets(seats.boxes, link * 4)) inView++
 
         // The lit ones lie over the others.
-        val scale = sight.zoom * seats.disc.width / READABLE
+        val scale = scale(sight)
         for (lit in BOTH) {
             val thinnest = if (lit) THINNEST_LIT_LINK else THINNEST_LINK
             stroke.color = (if (lit) colours.litLink else colours.link).toArgb()
@@ -120,9 +129,12 @@ internal class MapSketch(private val graph: Graph, private val colours: MapColou
         }
     }
 
+    // How much larger than Figma draws it the map is drawn, in px.
+    private fun scale(sight: Sight) = sight.zoom * seats.disc.width / READABLE
+
     private fun drawCurves(canvas: Canvas, sight: Sight, lit: Boolean) {
         path.rewind()
-        for (link in isLit.indices) {
+        for (link in links) {
             if (isLit[link] != lit || !sight.meets(seats.boxes, link * 4)) continue
 
             val from = seats.from[link]
@@ -140,7 +152,7 @@ internal class MapSketch(private val graph: Graph, private val colours: MapColou
 
     private fun drawRuns(canvas: Canvas, sight: Sight, lit: Boolean) {
         var filled = 0
-        for (link in isLit.indices) {
+        for (link in links) {
             if (isLit[link] != lit || !sight.meets(seats.boxes, link * 4)) continue
 
             val fromAcross = sight.across(seats.across[seats.from[link]])
@@ -253,7 +265,7 @@ internal class MapSketch(private val graph: Graph, private val colours: MapColou
 }
 
 // The world as a camera shows it, in px, and which part of it is seen.
-private class Sight(stage: Stage, camera: Camera, density: Float, beyond: Float) {
+internal class Sight(stage: Stage, camera: Camera, density: Float, beyond: Float) {
     val zoom = (camera.zoom * density).toFloat()
 
     private val middleAcross = (stage.canvas.middleAcross * density).toFloat()
