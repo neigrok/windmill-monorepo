@@ -190,6 +190,13 @@ a plan as the input of the domain's `CreateRoadmap` and `ImportSteps`, and a roa
 [roadmap/plan/README.md](roadmap/plan/README.md) states the grammar and each file's shapes. Read as a test by
 `web/test/products/roadmap/paste/corpus.test.js`, which claims every file by name.
 
+## `roadmap/blocks/`
+
+What the roadmap service answers of an account's blocks ([roadmap-service.md](../../docs/foundation/roadmap-service.md)
+§8.3): `doors.json`, one session of requests and their whole answers over a small world. The service replays it against its
+real doors (`services/roadmap/tests/api/public/blocks.rs`), and a phone's played service answers by it.
+[roadmap/blocks/README.md](roadmap/blocks/README.md) has the format and what a client goes by.
+
 ## `roadmap/catalog.json`, `roadmap/limits.json` and `roadmap/abilities/`
 
 Roadmap Coach's abilities, which the web and the iPhone each run on the device's own copy of a roadmap, or, for

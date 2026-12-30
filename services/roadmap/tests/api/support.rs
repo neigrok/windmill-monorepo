@@ -329,7 +329,7 @@ pub async fn wait_for_listings(connection: &mut PgConnection) {
     panic!("the listing worker left stale listings for 10 s");
 }
 
-// The accounts service's doors as tests play them: each token a session of its account until marked unusable, asks counted.
+// The accounts service's doors as tests play them: a token is its account's session, a `key-` one an agent's key, asks counted.
 pub struct Platform {
     url: String,
     sessions: Arc<Mutex<BTreeMap<String, String>>>,
@@ -353,6 +353,13 @@ impl Platform {
 
             let account = resolving.lock().unwrap().get(&token).cloned();
             match account {
+                Some(account) if token.starts_with("key-") => Json(json!({
+                    "kind": "mcpKey",
+                    "id": token,
+                    "account": account,
+                    "name": "Big laptop",
+                    "grants": ["roadmap:read"],
+                })),
                 Some(account) => Json(json!({
                     "kind": "session",
                     "id": token,

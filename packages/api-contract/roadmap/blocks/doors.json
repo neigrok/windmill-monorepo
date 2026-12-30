@@ -48,7 +48,7 @@
         {"method": "GET", "path": "/v1/trees/t_0000000000000001/progress", "status": 404, "body": {"code": "no-such-tree", "error": "no tree t_0000000000000001 the caller may read"}},
         {"method": "GET", "path": "/v1/trees/t_0000000000000002/progress", "status": 404, "body": {"code": "no-such-tree", "error": "no tree t_0000000000000002 the caller may read"}},
         {"method": "GET", "path": "/v1/trees/t_0000000000000002/activity", "status": 404, "body": {"code": "no-such-tree", "error": "no tree t_0000000000000002 the caller may read"}},
-        {"method": "POST", "path": "/v1/trees/t_0000000000000002/fork", "send": {"requestId": "fork-1"}, "status": 404, "body": {"code": "no-such-tree", "error": "no tree t_0000000000000002 the caller may read"}},
+        {"method": "POST", "path": "/v1/trees/t_0000000000000002/fork", "send": {"requestId": "fork-1"}, "status": 404, "body": {"code": "no-source", "error": "the caller reads no roadmap t_0000000000000002: fork a public roadmap or one of the caller's own"}},
         {"method": "PUT", "path": "/v1/trees/t_0000000000000002/block", "status": 404, "body": {"code": "no-such-tree", "error": "no tree t_0000000000000002 the caller may read"}},
         {"method": "GET", "path": "/v1/trees/t_0000000000000002/block", "status": 200, "body": {"blocked": false}},
         {"method": "DELETE", "path": "/v1/trees/t_0000000000000002/block", "status": 204},

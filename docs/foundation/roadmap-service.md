@@ -102,7 +102,7 @@ services/roadmap/
                 and the ports of the product's own tables
     binding/    the engine binding: registry, record codec, rules, commands, projection
     actions/    one file per operation the doors call, over the engine and the domain's ports
-    storage/    the `roadmap` schema: activity, forks and listings, implementing the domain's ports
+    storage/    the `roadmap` schema: activity, forks, listings and blocks, implementing the domain's ports
     mcp/        the tool catalog, the 19 tools, their arguments and error sentences, read shapes, quickstart
     rest/       the REST routes' answers as the apps parse them, which the server ships
     server/     the composition root: config, HTTP routes, pages, the sign-up fork doors, the listing worker
@@ -369,7 +369,13 @@ and a fork's death does not carry its meta.
   - **Read:** the gallery reads one page of the public rows from the index, in `Listing::rank` order
     (forks, then `updatedAt` newest first, then id), with the total `count`. At read time it adds what
     depends on who asks: `mine`, `forked`, and `sourceTitle`, which names a source only while that
-    source is an alive public root with a title (`domain::Source`).
+    source is an alive public root with a title (`domain::Heading`) whose owner the asker has not blocked. The
+    listings of the owners the asker blocked are in neither the page nor the count.
+
+One more table is no projection:
+- **`roadmap.blocks`** `(reader, owner, tree, at)`, primary key `(reader, owner)`, indexed by owner: the owners an
+  account wants to see nothing of, each by the roadmap it was pressed on (§8.3). The engine asks it whose roadmaps to
+  hide from an account (engine.md INV-7). An erasure of either account deletes the row.
 
 `scopes_purged` and `account_erased` delete what each projection keyed by that scope or account.
 
@@ -404,8 +410,8 @@ There are 19 tools, keeping today's names with the `roadmap_` prefix, arguments,
 - **Delete:** `delete_tree`, `delete_node`, `remove_kind`.
 
 A read of one tree decides from reads keyed by its id alone, its scope's head and its meta, whether its caller
-reads on: a tree closed to him answers `no such tree` as one nobody holds does, after the same two statements,
-whatever the owner's account holds. It then loads the roadmaps around the tree, as C++'s `Around::tree` does: the
+reads on: a tree closed to him, one of an owner he blocked among them, answers `no such tree` as one nobody holds does,
+after the same two statements, whatever the owner's account holds. It then loads the roadmaps around the tree, as C++'s `Around::tree` does: the
 tree, what its steps open in turn and every roadmap above those, through the listing worker's
 `StoredNeighbourhood` in a fixed number of statements a wave, so its cost follows the tree's neighbourhood, not
 the account. Only the owner's `get_tree` loads his whole account, since his guides come from every roadmap that
@@ -515,7 +521,7 @@ so it needs no database, and every plain `cargo test` runs it.
 `/roadmap/v1/sync/hello`, `push`, `pull` and `live`, served by `sync_http`, so a client's transport
 base is `/roadmap`. Caddy sends the service only its own paths, ahead of the backend:
 - `/roadmap/v1/*`;
-- `/v1/trees/*`, `/v1/gallery`, `/t/*`, `/gallery` and `/og/*`.
+- `/v1/trees/*`, `/v1/blocks`, `/v1/gallery`, `/t/*`, `/gallery` and `/og/*`.
 
 The web's landing page at `/roadmap/` stays with the static site. Caddy forwards `Cookie` and
 `Authorization` untouched, as engine.md §9.1 requires of an edge.
@@ -627,6 +633,19 @@ anonymous and reads what is open to readers.
 | `GET /v1/trees/{id}/progress` | web, iPhone | owner's marks or what readers see, with subtree counts |
 | `GET /v1/trees/{id}/activity?since&limit` | web | one range read of `roadmap.activity`, `limit ≤ 500` |
 | `GET /v1/gallery?limit&cursor` | web | one page of `roadmap.listings` in `Listing::rank` order, `limit ≤ 60`, with the count and the sources' titles; `forkedSources` from `roadmap.forks` for a signed-in caller; `nextCursor` is the last entry's rank, `<forks>.<updatedAt>.<id>`, opaque to the web, and the next page seeks `listings_gallery` past it: a listing that moved up or turned private since never serves twice nor stops the walk, but one whose rank fell during a walk (a fork of it deleted) is served again on a later page, which ranking by a changing count makes inherent; a cursor that is no such rank, or holds a number past a signed 64-bit column, is `400` `bad-cursor`; the count reads `listings_public` alone |
+
+| `GET /v1/trees/{id}/block` | Android | `{"blocked": bool}`: whether this account blocked an owner by this very roadmap |
+| `PUT /v1/trees/{id}/block` | Android | blocks whoever owns the roadmap; `204`, pressed again as well; `404` `no-such-tree` for one's own and for one the caller may not read; `409` `block-limit` past 1 000 |
+| `DELETE /v1/trees/{id}/block` | Android | takes the block pressed on this roadmap back; `204`, also where none stands and where the roadmap is private or gone |
+| `GET /v1/blocks?offset&limit` | Android | the account's blocks, newest first, `limit ≤ 100`, with the count: each roadmap's id, when it was pressed, and its title while anybody may read it |
+
+**Blocks.** Nothing tells who made a public roadmap, so an account blocks its owner by naming the roadmap, and nothing
+the doors answer or log names him. From then on everything of his is to the account as if nobody held it: in the sync's
+pull and live scopes, the reads above, the fork, the gallery and MCP, all by `Reader::may_read` and the engine's own rule
+over the same rows. Whoever blocks does see which roadmaps go together. The doors of a block never say of a second
+roadmap that it is the same owner's: its `GET` answers `false`, its `PUT` `404`, and its `DELETE` changes nothing. The
+blocked owner is not told and sees no less. A copy made earlier is the account's own and stays. The pages (§8.4) read
+no credential, so they hide nothing. The words of each answer are pinned in `packages/api-contract/roadmap/blocks`.
 
 Every route takes the credentials the apps send today, the web's cookie and the iPhone's bearer,
 resolved as §8.2 says. A lone credential that names no one reads as anonymous, as C++ reads a lapsed session; the

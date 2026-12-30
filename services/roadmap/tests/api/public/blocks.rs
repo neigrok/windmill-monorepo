@@ -115,95 +115,110 @@ async fn the_doors_answer_the_contract_s_session_of_blocks_word_for_word() {
 // Bob follows Ann's "Learn to sail" as he blocks its owner by it, and takes it back; Jane follows it all along.
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_blocked_owners_roadmaps_leave_the_readers_sync_gallery_and_tools_until_he_takes_the_block_back()
+async fn a_blocked_owners_roadmap_leaves_the_readers_sockets_pulls_gallery_and_agents_until_he_takes_the_block_back()
  {
     with_database("rest_blocks_hide", async |database_url| {
-        let sessions = [("s-ann", "ann"), ("s-bob", "bob"), ("s-jane", "jane")];
-        let platform = Platform::serve(&sessions.into()).await;
+        let people = ["ann", "bob", "jane"];
+        let sessions = people.map(|person| (person, person));
+        let keys = [("key-ann", "ann"), ("key-bob", "bob"), ("key-jane", "jane")];
+        let platform = Platform::serve(&sessions.into_iter().chain(keys).collect()).await;
         let clock = Arc::new(MemoryClock::new(EpochMs::new(1_800_000_000_000).unwrap()));
         let config = Served::config_with_platform(database_url, platform.url());
         let served = Served::serve(&config, clock).await;
-        served
-            .push(Push {
-                token: "s-ann",
-                account: "ann",
-                replica: "rp_00000000000000000000000000000001",
-                intents: sailing(),
-            })
-            .await;
+        let push = async |intents: Vec<Value>| {
+            let replica = "rp_00000000000000000000000000000001";
+            served.push(Push { token: "ann", account: "ann", replica, intents }).await;
+        };
+        push(sailing()).await;
         let mut tool = PgConnection::connect(database_url).await.unwrap();
         wait_for_listings(&mut tool).await;
 
         let client = reqwest::Client::new();
         let block = async |method: Method| {
             let url = served.public_url("/v1/trees/t_0000000000000001/block");
-            client.request(method, url).bearer_auth("s-bob").send().await.unwrap().status().as_u16()
+            client.request(method, url).bearer_auth("bob").send().await.unwrap().status().as_u16()
         };
-        let follow = async |token: &str| {
-            let mut socket = served.open_live(token).await;
-            let sub = r#"{"op":"sub","scopes":["tree/t_0000000000000001"]}"#;
-            socket.send(Message::text(sub)).await.unwrap();
-            let heard: Value = serde_json::from_str(&hear(&mut socket).await.unwrap()).unwrap();
-            (socket, heard["op"].as_str().unwrap().to_owned())
+        // A socket asked to follow the roadmap, then one nobody holds, with the scopes it is told are not there.
+        let follow = async |person: &str| {
+            let mut socket = served.open_live(person).await;
+            for tree in ["t_0000000000000001", "t_00000000000000ff"] {
+                let sub = json!({"op": "sub", "scopes": [format!("tree/{tree}")]});
+                socket.send(Message::text(sub.to_string())).await.unwrap();
+            }
+
+            let mut absent = Vec::new();
+            while absent.last() != Some(&json!("tree/t_00000000000000ff")) {
+                let heard: Value = serde_json::from_str(&hear(&mut socket).await.unwrap()).unwrap();
+                absent.push(heard["scope"].clone());
+            }
+            (socket, absent)
         };
-        // What a reader is told of the roadmap by a pull, the gallery and the agents' tool that reads one.
-        let told = async |token: &str| {
+        // What a person is told of the roadmap: by a pull, in the gallery and by his agent's read of it.
+        let told = async |person: &str| {
             let pull = json!({"scopes": [{"scope": "tree/t_0000000000000001", "cursor": null}]});
             let pulled = client
                 .post(served.public_url("/roadmap/v1/sync/pull"))
-                .bearer_auth(token)
+                .bearer_auth(person)
                 .header("sync-schema", "17")
                 .json(&pull);
             let pulled: Value = pulled.send().await.unwrap().json().await.unwrap();
 
-            let gallery = client.get(served.public_url("/v1/gallery")).bearer_auth(token);
+            let gallery = client.get(served.public_url("/v1/gallery")).bearer_auth(person);
             let gallery: Value = gallery.send().await.unwrap().json().await.unwrap();
             let listed = gallery["entries"].as_array().unwrap().len();
 
-            [
-                json!(pulled["pages"][0]["rows"].as_array().map(Vec::len)),
-                pulled["pages"][0]["reason"].clone(),
-                json!([listed, gallery["count"]]),
-            ]
+            let get_tree = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+                "name": "roadmap_get_tree", "arguments": {"treeId": "t_0000000000000001"}}});
+            let agent = client
+                .post(served.internal_url("/mcp"))
+                .bearer_auth(format!("key-{person}"))
+                .body(get_tree.to_string());
+            let agent: Value = agent.send().await.unwrap().json().await.unwrap();
+
+            json!({
+                "rows": pulled["pages"][0]["rows"].as_array().map(Vec::len),
+                "pull": pulled["pages"][0]["kind"],
+                "gallery": [listed, gallery["count"]],
+                "agentRefused": agent["result"]["isError"],
+            })
         };
 
-        let (mut bobs, bob_follows) = follow("s-bob").await;
-        let (mut janes, jane_follows) = follow("s-jane").await;
-        let before = told("s-bob").await;
+        let (mut bobs, bob_misses) = follow("bob").await;
+        let (mut janes, jane_misses) = follow("jane").await;
+        let before = told("bob").await;
 
         let blocked = block(Method::PUT).await;
         let bob_hears = hear(&mut bobs).await;
-        let (mut bobs_next, bob_follows_blocked) = follow("s-bob").await;
-        let while_blocked = told("s-bob").await;
-        let to_jane = told("s-jane").await;
-        let to_ann = told("s-ann").await;
+        let (mut bobs, bob_misses_blocked) = follow("bob").await;
+        let while_blocked = told("bob").await;
+        let to_jane = told("jane").await;
+        let to_ann = told("ann").await;
 
         let unblocked = block(Method::DELETE).await;
-        let bob_hears_again = hear(&mut bobs_next).await;
-        let (_bobs_last, bob_follows_again) = follow("s-bob").await;
-        let after = told("s-bob").await;
-        let sub_again = r#"{"op":"sub","scopes":["tree/t_0000000000000001"]}"#;
-        janes.send(Message::text(sub_again)).await.unwrap();
-        let jane_hears = hear(&mut janes).await.unwrap();
+        let bob_hears_again = hear(&mut bobs).await;
+        let (mut bobs, bob_misses_again) = follow("bob").await;
+        let after = told("bob").await;
+
+        push(vec![json!({"n": 4, "scope": "tree/t_0000000000000001", "d": [
+            {"t": "meta", "id": "meta", "f": {"title": ["Learn to sail well", "2000:0:r_aaaaaaaaaaaa"]}}]})])
+        .await;
+        let changed: Vec<Value> = [hear(&mut janes).await, hear(&mut bobs).await]
+            .map(|heard| serde_json::from_str::<Value>(&heard.unwrap()).unwrap()["scope"].clone())
+            .into();
         served.stop().await.unwrap();
 
-        let shown = [json!(4), Value::Null, json!([1, 1])];
-        assert_eq!([bob_follows, jane_follows], ["subbed", "subbed"]);
+        let absent = json!("tree/t_00000000000000ff");
+        let sailing = json!("tree/t_0000000000000001");
+        assert_eq!([bob_misses, jane_misses, bob_misses_again], [(); 3].map(|()| vec![absent.clone()]));
+        assert_eq!(bob_misses_blocked, [sailing.clone(), absent]);
         assert_eq!([blocked, unblocked], [204, 204]);
-        assert_eq!(
-            [bob_hears, bob_hears_again],
-            [(); 2].map(|()| Some("close 1001".to_owned()))
-        );
-        assert_eq!(
-            [bob_follows_blocked, bob_follows_again],
-            ["not-found", "subbed"]
-        );
-        assert_eq!(
-            while_blocked,
-            [Value::Null, json!("not-found"), json!([0, 0])]
-        );
+        assert_eq!([bob_hears, bob_hears_again], [(); 2].map(|()| Some("close 1001".to_owned())));
+        assert_eq!(changed, [sailing.clone(), sailing]);
+
+        let shown = json!({"rows": 4, "pull": "rows", "gallery": [1, 1], "agentRefused": false});
+        let hidden = json!({"rows": null, "pull": "not-found", "gallery": [0, 0], "agentRefused": true});
         assert_eq!([&before, &to_jane, &to_ann, &after], [&shown; 4]);
-        assert!(!jane_hears.starts_with("close"), "{jane_hears}");
+        assert_eq!(while_blocked, hidden);
     })
     .await;
 }

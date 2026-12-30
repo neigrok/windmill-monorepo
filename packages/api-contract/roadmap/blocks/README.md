@@ -1,7 +1,7 @@
 # Blocks
 
 What the roadmap service answers of an account's blocks ([roadmap-service.md](../../../../docs/foundation/roadmap-service.md)
-§7.3). An account blocks whoever owns a roadmap by naming that roadmap, and is never told whose it is: nothing in an
+§8.3). An account blocks whoever owns a roadmap by naming that roadmap, and is never told whose it is: nothing in an
 answer, a refusal or a line names an owner. The service replays `doors.json` against its real doors
 (`services/roadmap/tests/api/public/blocks.rs`), and a phone's played service answers from the same file.
 

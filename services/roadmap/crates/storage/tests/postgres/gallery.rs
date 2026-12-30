@@ -201,15 +201,15 @@ async fn a_gallery_page_reads_the_index_from_its_cursor_on_and_the_count_reads_i
             plans(&mut connection, "force_generic_plan").await,
         ];
 
-        let first_page = "Limit (actual rows=61 loops=1) / Index Scan using listings_gallery on listings (actual rows=61 loops=1)";
+        let first_page = "Limit (actual rows=61 loops=1) / Index Scan using listings_gallery on listings (actual rows=61 loops=1) / Filter";
         let page_past = "Limit (actual rows=61 loops=1) / Index Scan using listings_gallery on listings (actual rows=61 loops=1) / Index Cond / Filter / Rows Removed by Filter: 1";
-        let unanalyzed_count = "Aggregate (actual rows=1 loops=1) / Bitmap Heap Scan on listings (actual rows=6000 loops=1) / Recheck Cond / Bitmap Index Scan on listings_public (actual rows=6000 loops=1)";
-        let analyzed_count = "Aggregate (actual rows=1 loops=1) / Index Only Scan using listings_public on listings (actual rows=6000 loops=1) / Heap Fetches: 0";
+        let unanalyzed_count = "Result (actual rows=1 loops=1) / InitPlan 1 (returns $0) / Aggregate (actual rows=1 loops=1) / Bitmap Heap Scan on listings (actual rows=6000 loops=1) / Recheck Cond / Bitmap Index Scan on listings_public (actual rows=6000 loops=1) / InitPlan 2 (returns $1) / Aggregate (actual rows=1 loops=1) / Bitmap Heap Scan on listings listings_1 (actual rows=0 loops=1) / Recheck Cond / BitmapAnd (actual rows=0 loops=1) / Bitmap Index Scan on listings_public (actual rows=6000 loops=1) / Bitmap Index Scan on listings_owner (actual rows=0 loops=1) / Index Cond";
+        let analyzed_count = "Result (actual rows=1 loops=1) / InitPlan 1 (returns $0) / Aggregate (actual rows=1 loops=1) / Index Only Scan using listings_public on listings (actual rows=6000 loops=1) / Heap Fetches: 0 / InitPlan 2 (returns $1) / Aggregate (actual rows=1 loops=1) / Bitmap Heap Scan on listings listings_1 (actual rows=0 loops=1) / Recheck Cond / Filter / Bitmap Index Scan on listings_owner (actual rows=0 loops=1) / Index Cond";
         assert_eq!(
             unanalyzed,
             [
                 [
-                    "Limit (actual rows=61 loops=1) / Sort (actual rows=61 loops=1) / Bitmap Heap Scan on listings (actual rows=6000 loops=1) / Recheck Cond / Bitmap Index Scan on listings_public (actual rows=6000 loops=1)",
+                    "Limit (actual rows=61 loops=1) / Sort (actual rows=61 loops=1) / Bitmap Heap Scan on listings (actual rows=6000 loops=1) / Recheck Cond / Filter / Bitmap Index Scan on listings_public (actual rows=6000 loops=1)",
                     "Limit (actual rows=61 loops=1) / Sort (actual rows=61 loops=1) / Bitmap Heap Scan on listings (actual rows=2000 loops=1) / Recheck Cond / Filter / Rows Removed by Filter: 1 / Bitmap Index Scan on listings_gallery (actual rows=2001 loops=1) / Index Cond",
                     unanalyzed_count,
                 ],
