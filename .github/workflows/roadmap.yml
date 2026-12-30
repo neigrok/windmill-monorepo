@@ -96,6 +96,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: services/roadmap
+          # All branches share 10 GB, and a branch reads main's: a copy of its own would push main's out.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Reads cargo metadata only, so a broken rule fails here before anything compiles.
       - name: The dependency rule
@@ -142,7 +144,7 @@ jobs:
           tags: windmill-roadmap:ci
           build-args: SENTRY_RELEASE=${{ github.sha }}
           cache-from: type=gha,scope=roadmap
-          cache-to: type=gha,scope=roadmap,mode=max
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=roadmap,mode=max' || '' }}
 
       - name: Put its database on the container's network
         run: |

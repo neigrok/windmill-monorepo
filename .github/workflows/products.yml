@@ -8,7 +8,7 @@ name: Products CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, android-app]
     paths:
       - 'packages/products/**'
       - 'packages/sync/check-comments.awk'
@@ -76,6 +76,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: packages/products
+          # All branches share 10 GB, and every other one reads what these two keep.
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android-app' }}
 
       # Reads cargo metadata only, so a broken rule fails here before anything compiles.
       - name: The dependency rule

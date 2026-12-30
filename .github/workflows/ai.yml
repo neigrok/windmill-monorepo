@@ -61,6 +61,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: services/ai
+          # All branches share 10 GB, and a branch reads main's: a copy of its own would push main's out.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Dependency boundaries and shutdown envelope
         run: |
           ./check-dependencies.sh
@@ -90,7 +92,7 @@ jobs:
           tags: windmill-ai:ci
           build-args: SENTRY_RELEASE=${{ github.sha }}
           cache-from: type=gha,scope=ai
-          cache-to: type=gha,scope=ai,mode=max
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=ai,mode=max' || '' }}
       - name: Verify the image in an isolated ledger
         run: bash tests/operations/image_smoke.sh windmill-ai:ci
 
