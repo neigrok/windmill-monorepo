@@ -5,8 +5,8 @@ invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadm
 
 ## §0 Status and scope
 
-**Status:** The runner is built and works one roadmap (§9). Nothing of the service's part is built (§3 to §7, §10).
-§8 is put off until the owner asks for it. §12 says what was settled, when and by whom. The work is in the tree
+**Status:** The runner is built and works one roadmap (§9). Of the service's part, §10 is built and nothing of §3 to §7
+is. §8 is put off until the owner asks for it. §12 says what was settled, when and by whom. The work is in the tree
 *Agents on the tree* (`t_ddf7bb59673e8e4c`), and each of its nodes lands as one pull request.
 
 **Scope:** An agent serves a folder of roadmaps by itself. It takes the steps of its kinds that are ready, one at a
@@ -398,22 +398,22 @@ service.
 
 ## §10 Who did what
 
-The node `agent-name-in-activity` builds this. It needs nothing of §5 to §7.
+An agent works in the owner's account, so a row of `roadmap.activity` names the owner as its actor. Beside the actor it
+keeps the name of the connection the edit came through, such as Claude Code's, and none for an edit made in an app. So
+the owner can tell an agent's edits from their own. It does not tell two agents of one name apart. Only the owner sees
+it: anyone else who can read the roadmap reads the row as one the owner made.
 
-An agent works in the owner's account, so `roadmap.activity` names the owner for its edits. The service knows more: the
-`Caller` of packages/service's `crates/mcp` carries the connection's name, such as Claude Code's, and roadmap drops it as
-it makes its own. The row gains it as a nullable column, so the owner can tell an agent's edits from those they made in
-the app. It does not tell two agents of one name apart. Only the owner sees it. Anyone else who can read the roadmap
-sees the owner, as today.
-
-- **How the name gets there.** The engine hands a projection the caller's account, the origin and the gesture
-  (`Committed`), and no credential. A call therefore carries one value of the product's own, which `Committed` hands
-  back unread.
-- **What the feed leaves out today.** It tells of a step's label and colour, of links and of kinds. It tells nothing of
-  a step's description, or of a roadmap's title or guide. Those are how an agent could change what the owner asked for
-  or what other agents are told, so that node adds a deed for each.
-- **What it goes on leaving out.** A mark and a pointer are the person's own, in their overlay, and no deed tells of
-  them. So the feed never shows who completed a step.
+- **How the name gets there.** The `Caller` of packages/service's `crates/mcp` carries it, and roadmap's own `Caller`
+  takes it from there. The engine hands a projection the caller's account, the origin and the gesture (`Committed`), and
+  no credential. So a call carries a note of the product's own (`CallAdmits::note`), which `Committed` hands back unread.
+- **Who is shown it.** `ActivityEvent` decides, by the reader the row is told to. The route never holds a name it must
+  not send.
+- **What an agent could change unseen.** A step's description and a roadmap's title and guide say what the owner asked
+  for and what other agents are told. The feed tells of a change of each, and before a row's other deeds, so a step
+  added in the same call never hides one.
+- **What it leaves out.** A mark and a pointer are the person's own, in their overlay, and no deed tells of them. So the
+  feed never shows who completed a step.
+- **Rows from before.** An edit an agent made before the column was there carries no name, and reads as the owner's.
 
 ## §11 Invariants, and what they leave open
 
@@ -429,7 +429,8 @@ owner's connection opens, and only its rules hold it back. It can:
 - complete any step, the owner's question and approval among them, and nothing shows that it was not the owner;
 - complete a step that another agent holds by now;
 - cut the link to a question, which unlocks its own step without an answer;
-- reword a step, rename a legend's kinds, or rewrite a roadmap's guide, which other agents then follow;
+- reword a step, rename a legend's kinds, or rewrite a roadmap's guide, which other agents then follow, though the feed
+  tells the owner that it did (§10);
 - call `take_node` itself, if it learns of it. With 50 ids of its own making it keeps new agents out for a day.
 
 With §8, a key's agent would write only in its folder, and only on a step it holds what makes that step complete. It

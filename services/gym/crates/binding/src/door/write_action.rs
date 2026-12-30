@@ -9,7 +9,7 @@ use sync_core::json::Json;
 use sync_server::admission::result::Admitted;
 use sync_server::errors::RuleError;
 use sync_server::ports::call::{Built, BuiltDeltas, CallAdmits, Initial, IntentBuilder};
-use sync_server::ports::product::{Locked, ServerDelta};
+use sync_server::ports::product::{CallNote, Locked, ServerDelta};
 use sync_server::refusal::RefusalCode;
 
 use crate::door::held_account::{DoorDesk, HeldAccount, LockedAccount};
@@ -141,6 +141,10 @@ where
     G: LogShareTable<T>,
 {
     type Builder = DoorAdmit<'c, D, W, S, C, K, G>;
+
+    fn note(&self) -> Option<&CallNote> {
+        None
+    }
 
     fn first(&self) -> Self::Builder {
         DoorAdmit {

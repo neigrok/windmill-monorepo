@@ -28,6 +28,24 @@ impl BoundedText {
     }
 }
 
+// What the connection an agent works through is named, such as `Claude Code`; accounts bounds it, and may hold none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentName(Box<str>);
+
+impl AgentName {
+    pub fn new(name: &str) -> Option<AgentName> {
+        if name.trim().is_empty() {
+            return None;
+        }
+
+        Some(AgentName(name.into()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TreeTitle(BoundedText);
 

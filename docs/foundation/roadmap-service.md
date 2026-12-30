@@ -307,9 +307,11 @@ and roadmap death. Nothing else of the Coach is a server concern.
 only marked stale there, and a worker refreshes them: what a listing shows spans scopes a commit does
 not lock. A mark in `acct:X/overlay/S` moves the progress of S's root without locking the root's branch,
 and a fork's death does not carry its meta.
-- **`roadmap.activity`** `(tree, seq, gesture, actor, deeds jsonb, at)`, primary key `(tree, seq)`.
-  - Deeds are a typed enum derived from the record changes of the commit, such as step added or
-    renamed, edge drawn and kind recoloured. Completions are not deeds: marks live in the overlay,
+- **`roadmap.activity`** `(tree, seq, gesture, actor, agent, deeds jsonb, at)`, primary key `(tree, seq)`.
+  - `agent` names the connection an edit came through, and is null for one made in an app. The feed
+    names it to the row's actor alone (roadmap-agents.md §10).
+  - Deeds are a typed enum derived from the record changes of the commit, such as step added, renamed
+    or described, edge drawn, kind recoloured and guide changed. Completions are not deeds: marks live in the overlay,
     and the web reads them from the tree.
   - Later intents of one gesture fold into its row, which moves to the latest seq.
   - `GET /v1/trees/{id}/activity` reads one index range. Its wire shape is the one the web renders

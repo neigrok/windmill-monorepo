@@ -4,9 +4,13 @@ use crate::errors::ActivityError;
 use crate::ids::{AccountId, GestureId, KindId, StepId, TreeId, TreeSeq};
 use crate::records::{Edge, Hue, Kind, LifeChange, Meta, Step, Touched};
 use crate::time::EpochMillis;
+use crate::values::AgentName;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Deed {
+    RoadmapRenamed { title: String },
+    GuideChanged,
+    StepDescribed { step: StepId },
     StepAdded { step: StepId, label: String },
     StepRemoved { step: StepId },
     KindAdded { kind: KindId, hue: Hue },
@@ -21,19 +25,23 @@ pub enum Deed {
 }
 
 impl Deed {
+    // A row is told by its first deed, so a changed title, guide or description comes before what could hide it.
     pub fn feed_rank(&self) -> usize {
         match self {
-            Deed::StepAdded { .. } => 0,
-            Deed::StepRemoved { .. } => 1,
-            Deed::KindAdded { .. } => 2,
-            Deed::KindRemoved { .. } => 3,
-            Deed::KindRecolored { .. } => 4,
-            Deed::KindRenamed { .. } => 5,
-            Deed::KindDescribed { .. } => 6,
-            Deed::StepRenamed { .. } => 7,
-            Deed::StepRecolored { .. } => 8,
-            Deed::Linked { .. } => 9,
-            Deed::Unlinked { .. } => 10,
+            Deed::RoadmapRenamed { .. } => 0,
+            Deed::GuideChanged => 1,
+            Deed::StepDescribed { .. } => 2,
+            Deed::StepAdded { .. } => 3,
+            Deed::StepRemoved { .. } => 4,
+            Deed::KindAdded { .. } => 5,
+            Deed::KindRemoved { .. } => 6,
+            Deed::KindRecolored { .. } => 7,
+            Deed::KindRenamed { .. } => 8,
+            Deed::KindDescribed { .. } => 9,
+            Deed::StepRenamed { .. } => 10,
+            Deed::StepRecolored { .. } => 11,
+            Deed::Linked { .. } => 12,
+            Deed::Unlinked { .. } => 13,
         }
     }
 }
@@ -48,7 +56,7 @@ impl Deeds {
         Deeds { deeds }
     }
 
-    // What one commit's records tell, in feed order: a new roadmap tells no genesis kind, a new step none of its edges.
+    // What one commit's records tell, in feed order: of a new roadmap its steps alone, of a new step that it was added.
     pub fn derived(
         meta: Option<&Touched<Meta>>,
         steps: &[Touched<Step>],
@@ -57,6 +65,17 @@ impl Deeds {
     ) -> Deeds {
         let born = meta.is_some_and(|meta| meta.before().is_none() && meta.after().is_some());
         let mut deeds = Vec::new();
+
+        if let Some((before, after)) = meta.and_then(|meta| meta.before().zip(meta.after())) {
+            if before.title() != after.title() {
+                deeds.push(Deed::RoadmapRenamed {
+                    title: after.title().to_owned(),
+                });
+            }
+            if before.guide() != after.guide() {
+                deeds.push(Deed::GuideChanged);
+            }
+        }
 
         let mut recolored_hues = BTreeSet::new();
         for touched in kinds {
@@ -113,6 +132,11 @@ impl Deeds {
                             label: after.label().to_owned(),
                         });
                     }
+                    if before.description() != after.description() {
+                        deeds.push(Deed::StepDescribed {
+                            step: after.id().clone(),
+                        });
+                    }
                     let recolored_by_its_kind = recolored_hues.contains(&after.color());
                     if before.color() != after.color() && !recolored_by_its_kind {
                         deeds.push(Deed::StepRecolored {
@@ -167,6 +191,7 @@ pub struct ActivityRow {
     seq: TreeSeq,
     gesture: Option<GestureId>,
     actor: AccountId,
+    agent: Option<AgentName>,
     deeds: Deeds,
     at: EpochMillis,
 }
@@ -185,9 +210,14 @@ impl ActivityRow {
             seq,
             gesture,
             actor,
+            agent: None,
             deeds,
             at,
         }
+    }
+
+    pub fn with_agent(self, agent: Option<AgentName>) -> ActivityRow {
+        ActivityRow { agent, ..self }
     }
 
     pub fn fold(self, later: ActivityRow) -> Result<ActivityRow, ActivityError> {
@@ -229,6 +259,11 @@ impl ActivityRow {
         &self.actor
     }
 
+    // The agent that did it in the actor's account, none where they did it themselves.
+    pub fn agent(&self) -> Option<&AgentName> {
+        self.agent.as_ref()
+    }
+
     pub fn deeds(&self) -> &Deeds {
         &self.deeds
     }
@@ -264,6 +299,10 @@ mod tests {
 
     #[test]
     fn a_commit_tells_its_deeds_in_the_feeds_order() {
+        let meta = Touched::new(
+            Some(Meta::new("Original".to_owned())),
+            Some(Meta::new("Big plan".to_owned()).with_guide("Slowly.".to_owned())),
+        );
         let steps = [
             Touched::new(None, Some(step("New task", Hue::Plum))),
             Touched::new(
@@ -272,7 +311,11 @@ mod tests {
             ),
             Touched::new(
                 Some(step("Big task", Hue::Terracotta)),
-                Some(step("Big task", Hue::Sky).with_label("Bigger task".to_owned())),
+                Some(
+                    step("Big task", Hue::Sky)
+                        .with_label("Bigger task".to_owned())
+                        .with_description("Do it slowly".to_owned()),
+                ),
             ),
             Touched::new(
                 Some(step("Small task", Hue::Olive)),
@@ -300,13 +343,20 @@ mod tests {
             Touched::new(Some(edge("Small task", "Old task")), None),
         ];
 
-        let deeds = Deeds::derived(None, &steps, &kinds, &edges);
+        let deeds = Deeds::derived(Some(&meta), &steps, &kinds, &edges);
 
         let step_id = |id: &str| StepId::new(id).unwrap();
         let kind_id = |id: &str| KindId::new(id).unwrap();
         assert_eq!(
             deeds.deeds(),
             [
+                Deed::RoadmapRenamed {
+                    title: "Big plan".to_owned(),
+                },
+                Deed::GuideChanged,
+                Deed::StepDescribed {
+                    step: step_id("Big task"),
+                },
                 Deed::StepAdded {
                     step: step_id("New task"),
                     label: "New task".to_owned(),
@@ -353,9 +403,11 @@ mod tests {
     }
 
     #[test]
-    fn a_new_roadmap_does_not_tell_its_genesis_kinds() {
-        let meta = Touched::new(None, Some(Meta::new("Original".to_owned())));
-        let steps = [Touched::new(None, Some(step("Big task", Hue::Terracotta)))];
+    fn a_new_roadmap_tells_its_steps_alone() {
+        let guided = Meta::new("Original".to_owned()).with_guide("Slowly.".to_owned());
+        let meta = Touched::new(None, Some(guided));
+        let described = step("Big task", Hue::Terracotta).with_description("Do it".to_owned());
+        let steps = [Touched::new(None, Some(described))];
         let kinds = [
             Touched::new(None, Some(kind("build", Hue::Terracotta))),
             Touched::new(None, Some(kind("learn", Hue::Olive))),

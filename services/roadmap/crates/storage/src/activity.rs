@@ -4,6 +4,7 @@ use domain::ids::{AccountId, GestureId, KindId, StepId, TreeId, TreeSeq};
 use domain::records::Hue;
 use domain::repositories::ActivityRepository;
 use domain::time::EpochMillis;
+use domain::values::AgentName;
 use serde_json::{Value, json};
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
@@ -36,7 +37,7 @@ impl PgActivity {
         connection: &mut PgConnection,
     ) -> Result<Vec<ActivityRow>, StoreFault> {
         let rows = sqlx::query(
-            "select tree, seq, gesture, actor, deeds::text as deeds, at from roadmap.activity
+            "select tree, seq, gesture, actor, agent, deeds::text as deeds, at from roadmap.activity
              order by tree collate \"C\", seq",
         )
         .fetch_all(connection)
@@ -51,20 +52,22 @@ impl PgActivity {
         let seq: i64 = row.try_get("seq").map_err(store_fault)?;
         let gesture: Option<String> = row.try_get("gesture").map_err(store_fault)?;
         let actor: String = row.try_get("actor").map_err(store_fault)?;
+        let agent: Option<String> = row.try_get("agent").map_err(store_fault)?;
         let deeds: String = row.try_get("deeds").map_err(store_fault)?;
         let at: i64 = row.try_get("at").map_err(store_fault)?;
 
         let tree = TreeId::new(&tree)
             .map_err(|_| UnreadColumn::quoted(PRODUCT, "roadmap.activity.tree", &tree))?;
 
-        Ok(ActivityRow::new(
+        let row = ActivityRow::new(
             tree,
             TreeSeq::new(seq.cast_unsigned()),
             gesture.as_deref().map(GestureId::new),
             AccountId::new(&actor),
             PgActivity::stored_deeds(&deeds)?,
             EpochMillis::new(at.cast_unsigned()),
-        ))
+        );
+        Ok(row.with_agent(agent.as_deref().and_then(AgentName::new)))
     }
 
     // Each deed as an object named by its `deed`, in the order told.
@@ -73,6 +76,13 @@ impl PgActivity {
             .deeds()
             .iter()
             .map(|deed| match deed {
+                Deed::RoadmapRenamed { title } => {
+                    json!({"deed": "roadmapRenamed", "title": title})
+                }
+                Deed::GuideChanged => json!({"deed": "guideChanged"}),
+                Deed::StepDescribed { step } => {
+                    json!({"deed": "stepDescribed", "step": step.as_str()})
+                }
                 Deed::StepAdded { step, label } => {
                     json!({"deed": "stepAdded", "step": step.as_str(), "label": label})
                 }
@@ -126,6 +136,11 @@ impl PgActivity {
             };
 
             let read = match text("deed") {
+                Some("roadmapRenamed") => text("title").map(|title| Deed::RoadmapRenamed {
+                    title: title.to_owned(),
+                }),
+                Some("guideChanged") => Some(Deed::GuideChanged),
+                Some("stepDescribed") => step("step").map(|step| Deed::StepDescribed { step }),
                 Some("stepAdded") => {
                     step("step").zip(label()).map(|(step, label)| Deed::StepAdded { step, label })
                 }
@@ -176,23 +191,27 @@ impl PgActivity {
         let gestures: Vec<Option<&str>> =
             rows.iter().map(|row| row.gesture().map(GestureId::as_str)).collect();
         let actors: Vec<&str> = rows.iter().map(|row| row.actor().as_str()).collect();
+        let agents: Vec<Option<&str>> =
+            rows.iter().map(|row| row.agent().map(AgentName::as_str)).collect();
         let deeds: Vec<String> =
             rows.iter().map(|row| PgActivity::deeds_json(row.deeds())).collect();
         let ats: Vec<i64> = rows.iter().map(|row| row.at().millis().cast_signed()).collect();
 
         sqlx::query(
-            "insert into roadmap.activity (tree, seq, gesture, actor, deeds, at)
-             select tree, seq, gesture, actor, deeds::jsonb, at
-             from unnest($1::text[], $2::bigint[], $3::text[], $4::text[], $5::text[], $6::bigint[])
-               as row (tree, seq, gesture, actor, deeds, at)
+            "insert into roadmap.activity (tree, seq, gesture, actor, agent, deeds, at)
+             select tree, seq, gesture, actor, agent, deeds::jsonb, at
+             from unnest($1::text[], $2::bigint[], $3::text[], $4::text[], $5::text[], $6::text[], $7::bigint[])
+               as row (tree, seq, gesture, actor, agent, deeds, at)
              order by tree, seq
              on conflict (tree, seq) do update set
-               gesture = excluded.gesture, actor = excluded.actor, deeds = excluded.deeds, at = excluded.at",
+               gesture = excluded.gesture, actor = excluded.actor, agent = excluded.agent, deeds = excluded.deeds,
+               at = excluded.at",
         )
         .bind(trees)
         .bind(seqs)
         .bind(gestures)
         .bind(actors)
+        .bind(agents)
         .bind(deeds)
         .bind(ats)
         .execute(connection)
@@ -261,7 +280,7 @@ impl<H: PgHandle> ActivityRepository<H> for PgActivity {
         let tree_texts: Vec<String> = trees.iter().map(|tree| tree.text()).collect();
 
         let found = sqlx::query(
-            "select tree, seq, gesture, actor, deeds::text as deeds, at from roadmap.activity
+            "select tree, seq, gesture, actor, agent, deeds::text as deeds, at from roadmap.activity
              where gesture = $1 and tree = any($2::text[])
              order by tree",
         )
@@ -286,7 +305,7 @@ impl<H: PgHandle> ActivityRepository<H> for PgActivity {
 
         let found = sqlx::query(
             "select * from (
-               select tree, seq, gesture, actor, deeds::text as deeds, at from roadmap.activity
+               select tree, seq, gesture, actor, agent, deeds::text as deeds, at from roadmap.activity
                where tree = $1 and seq > $2
                order by seq desc
                limit $3
@@ -313,6 +332,13 @@ mod tests {
         let step = |id: &str| StepId::new(id).unwrap();
         let kind = |id: &str| KindId::new(id).unwrap();
         let deeds = Deeds::new(vec![
+            Deed::RoadmapRenamed {
+                title: "Big plan".to_owned(),
+            },
+            Deed::GuideChanged,
+            Deed::StepDescribed {
+                step: step("big-task"),
+            },
             Deed::StepAdded {
                 step: step("big-task"),
                 label: "Big task".to_owned(),

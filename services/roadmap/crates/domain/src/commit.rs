@@ -7,6 +7,7 @@ use crate::ids::{AccountId, GestureId, TreeId, TreeSeq};
 use crate::records::{Edge, Kind, Meta, Step, Touched, Tree};
 use crate::refresh::Staleness;
 use crate::time::EpochMillis;
+use crate::values::AgentName;
 
 // The records of one tree scope a commit touched, and the seq it left the scope at.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +60,7 @@ impl TouchedRoadmap {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Commit {
     actor: AccountId,
+    agent: Option<AgentName>,
     gesture: Option<GestureId>,
     at: EpochMillis,
     trees: Vec<Touched<Tree>>,
@@ -79,12 +81,17 @@ impl Commit {
 
         Commit {
             actor,
+            agent: None,
             gesture,
             at,
             trees,
             roadmaps,
             overlays,
         }
+    }
+
+    pub fn with_agent(self, agent: Option<AgentName>) -> Commit {
+        Commit { agent, ..self }
     }
 
     pub fn gesture(&self) -> Option<&GestureId> {
@@ -105,14 +112,15 @@ impl Commit {
                     return None;
                 }
 
-                Some(ActivityRow::new(
+                let row = ActivityRow::new(
                     roadmap.tree(),
                     roadmap.seq(),
                     self.gesture.clone(),
                     self.actor.clone(),
                     deeds,
                     self.at,
-                ))
+                );
+                Some(row.with_agent(self.agent.clone()))
             })
             .collect()
     }
@@ -253,7 +261,8 @@ mod tests {
             vec![death],
             vec![edited_roadmap, copy],
             BTreeSet::from([marked]),
-        );
+        )
+        .with_agent(AgentName::new("Big laptop"));
 
         let added = Deed::StepAdded {
             step: big_task.clone(),
@@ -266,7 +275,8 @@ mod tests {
             john.clone(),
             Deeds::new(vec![added.clone()]),
             EpochMillis::new(1000),
-        );
+        )
+        .with_agent(AgentName::new("Big laptop"));
         let stored_fork = Fork::new(gone, gone_from, john.clone());
 
         let batch = commit.batch(vec![stored_row], vec![stored_fork]);
@@ -282,7 +292,8 @@ mod tests {
             john.clone(),
             Deeds::new(vec![added, renamed_deed]),
             EpochMillis::new(1000),
-        );
+        )
+        .with_agent(AgentName::new("Big laptop"));
         let copied = ActivityRow::new(
             forked,
             TreeSeq::new(1),
@@ -293,7 +304,8 @@ mod tests {
                 label: "Small task".to_owned(),
             }]),
             EpochMillis::new(2000),
-        );
+        )
+        .with_agent(AgentName::new("Big laptop"));
         let mut expected = Batch::new();
         expected.remove_activity(edited, TreeSeq::new(7));
         expected.put_activity(folded);

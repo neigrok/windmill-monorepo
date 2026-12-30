@@ -16,6 +16,9 @@ const VERB_STYLE = {
   unlinked: { icon: 'unlink', bg: 'var(--kind-brick)', fg: 'var(--text-on-accent)' },
   rerouted: { icon: 'shuffle', bg: 'var(--kind-gold)', fg: 'var(--text-on-accent)' },
   recolored: { icon: 'palette', bg: 'var(--neutral-400)', fg: '#fff' },
+  described: { icon: 'pencil', bg: 'var(--neutral-400)', fg: '#fff' },
+  'renamed-roadmap': { icon: 'pencil', bg: 'var(--neutral-400)', fg: '#fff' },
+  'changed-guide': { icon: 'pencil', bg: 'var(--neutral-400)', fg: '#fff' },
   tidied: { icon: 'sparkles', bg: 'var(--kind-olive)', fg: 'var(--text-on-accent)' },
 };
 
