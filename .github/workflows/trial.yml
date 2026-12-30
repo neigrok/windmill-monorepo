@@ -1,0 +1,27 @@
+# Mistakes planted where a view takes in what was read anew.
+#
+# The start of every trial, from .github/trial-workflow.yml: one line for all, four jobs at most.
+name: Trial
+
+on:
+  push:
+    branches: ['try/**']
+
+concurrency:
+  group: trials
+  queue: max
+
+permissions:
+  contents: read
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+jobs:
+  view:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 .github/trial/plant.py view
