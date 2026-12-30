@@ -393,6 +393,40 @@ mod tests {
     }
 
     #[test]
+    fn a_list_of_all_takes_the_place_of_what_was_known_and_a_word_on_one_echo_leaves_the_others() {
+        let pages = [
+            ("2026-10-04", "Tonight"),
+            ("2026-10-03", "Small task"),
+            ("2026-09-30", "Big task"),
+            ("2026-09-29", "Big task"),
+        ];
+        let room = room(Some("John Doe"), &pages);
+        let both = [("2026-09-30", "Big task"), ("2026-09-29", "Big task")];
+        let tonight = day("2026-10-04");
+        let read = read_all(&room, &list(&[page("2026-10-04", &both)])).unwrap();
+
+        let mark = |echoes: &Echoes, earlier: &str| {
+            let earlier = day(earlier);
+            let useful = EchoCall::MarkUseful {
+                page: tonight,
+                earlier,
+            };
+            echoes.after(useful, 204, b"").unwrap()
+        };
+        let marked = mark(&mark(&read, "2026-09-30"), "2026-09-29");
+        let marks: Vec<bool> =
+            marked.shown(tonight, &room).iter().map(|shown| shown.echo.is_useful).collect();
+        assert_eq!(marks, [true, true]);
+
+        let through = EchoCall::ReadAll { through: tonight };
+        let yesterday = list(&[page("2026-10-03", &both[..1])]);
+        let anew = marked.after(through, 200, yesterday.as_bytes()).unwrap();
+        assert_eq!(shown(&anew, "2026-10-04", &room), []);
+        let expected = ("2026-09-30".to_owned(), "Big task".to_owned(), 0..8);
+        assert_eq!(shown(&anew, "2026-10-03", &room), [expected]);
+    }
+
+    #[test]
     fn an_answer_that_did_not_do_what_was_asked_makes_no_echoes() {
         let room = room(Some("John Doe"), &[]);
         let none = Echoes::new(&room).unwrap();
@@ -430,6 +464,7 @@ mod tests {
             echo("2026-10-02", true, "spoken"),
             echo("2026-10-01", false, "spoken"),
             echo("2026-10-02", false, "typed"),
+            echo("2026-10-01", true, "typed"),
         ];
         let echoed = format!(r#"{{"day":"2026-10-04","matches":[{}]}}"#, listed.join(","));
         let echoes = read_all(&room, &list(&[echoed])).unwrap();
