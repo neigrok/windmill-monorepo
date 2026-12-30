@@ -19,6 +19,7 @@ const NOW = T + 10 * H;
 const GYM_A = 'acct:A/gym';
 const GYM_B = 'acct:B/gym';
 const A = { kind: 'replica', account: 'A', replica: 'rp_0000000000000000000000000000000a', n: 1 };
+const OTHER_PHONE = { ...A, replica: 'rp_0000000000000000000000000000000b' };
 const SERVER_A = { kind: 'server', account: 'A' };
 const s = (ms, counter = 0) => `${ms}:${counter}:${ACTOR}`;
 const SEEDS = {
@@ -56,6 +57,18 @@ function gymState({ rows = {}, spent = {}, product = {} } = {}) {
 function admitted(name, { state, origin = A, intent, serverNow = NOW }) {
   const outcome = admit({ state: new ServerState(state), registry: gymRegistry, product: gymProduct, origin, intent, serverNow, limits: CONSTANTS });
   return vector(name, { state, origin, intent, serverNow }, { result: outcome.result, state: outcome.state.toJSON() });
+}
+
+// The intent once more, as the account's other phone sends it after each of `between` was admitted. A phone set up from the
+// one that sent it holds it still, and does not know that it was accepted (§7.11).
+function sentAgain(name, { state, intent, between = [] }) {
+  const admit = (standing, sent) => admitted(name, { state: standing, intent: sent }).expect;
+  const accepted = [intent, ...between].reduce((standing, sent) => {
+    const { result, state: next } = admit(standing, sent);
+    assert.equal(result.s, 'ok', name);
+    return next;
+  }, state);
+  return admitted(name, { state: accepted, origin: OTHER_PHONE, intent });
 }
 
 const gym = (d, extra = {}) => ({ scope: 'self/gym', ...(d ? { d } : {}), ...extra });
@@ -162,6 +175,13 @@ function sets() {
     admitted('a set in a finished workout takes a fix', { state: base(), intent: gym([update('set', 'set00000001', s(T + 3), s(T + 9 * H), { weightKg: 82.5, reps: 4 })]) }),
     admitted('a set in a finished workout is deleted', { state: base(), intent: gym([{ t: 'set', id: 'set00000001', born: s(T + 3), life: ['dead', s(T + 9 * H)] }]) }),
     admitted('a fix that writes completedAt is invalid: only a correction moves a set\'s instant', { state: base(), intent: gym([update('set', 'set00000001', s(T + 3), s(T + 9 * H), { completedAt: T + 700_000 })]) }),
+    admitted('a fix that writes the completedAt a set holds, at a later stamp, is invalid', { state: base(), intent: gym([update('set', 'set00000001', s(T + 3), s(T + 9 * H), { completedAt: T + 600_000 })]) }),
+    sentAgain('a set\'s creation sent again by another phone is ok and writes nothing', { state: state(open), intent: newSet('session0002', T + 9 * H) }),
+    sentAgain('a set\'s creation sent again after a correction moved its instant is ok and leaves the correction', { state: state(open), intent: newSet('session0002', T + 9 * H), between: [
+      cmd('gym.finish', { sessionId: 'session0002', finishedAt: T + 9 * H }),
+      cmd('gym.correctSession', { sessionId: 'session0002', requestId: 'request0001', startedAt: T + 6 * H, finishedAt: T + 9 * H, routineName: null,
+        sets: [{ id: 'set00000002', exerciseId: 'back-squat', setNumber: 1, weightKg: 85, reps: 5, completedAt: T + 8 * H }] }),
+    ] }),
     admitted('a set naming another account\'s movement is refused unknown-exercise', { state: state(open), intent: newSet('session0002', T + 9 * H, 'beltsquat1') }),
     admitted('a new set naming no movement is refused unknown-exercise', { state: state(open), intent: gym([create('set', 'set00000002', s(T + 9 * H), { sessionId: 'session0002', weightKg: 85, reps: 5, note: '', completedAt: T + 9 * H })]) }),
     admitted('a set naming its account\'s own movement lands', { state: state(open), intent: newSet('session0002', T + 9 * H, 'sledpush01') }),
@@ -461,6 +481,11 @@ function workoutPlans() {
     admitted('a plan write with an empty set scheme is invalid', { state: inFlight(), intent: revised(entries({ exerciseId: 'dip', sets: [] })) }),
     admitted('a plan write off the plan\'s domain is invalid', { state: inFlight(), intent: revised(entries({ exerciseId: 'dip', sets: [{ reps: 0 }] })) }),
     admitted('a plan write restamping the plan it holds moves no planRevision', { state: inFlight(), intent: write(PLAN) }),
+    admitted('a plan write restamping the plan it holds without its guard is invalid', { state: inFlight(), intent: write(PLAN, []) }),
+    sentAgain('a plan write sent again by another phone is ok and writes nothing', { state: inFlight(), intent: revised(lighterDips) }),
+    sentAgain('a plan write sent again after the plan was changed once more is stale', { state: inFlight(), intent: revised(lighterDips), between: [
+      gym([update('session', 'session0002', OPENED, s(T + 9 * H + 1), { plan: { ...PLAN, entries: SQUAT } })], { guard: [{ ...PLAN_GUARD, stamp: s(T + 9 * H) }] }),
+    ] }),
     admitted('a second net plan change moves planRevision from 2 to 3', { state: inFlight([], openWorkout({ planRevision: 2 })), intent: revised(lighterDips) }),
     admitted('a workout\'s delete kills its sets and workout proposals', { state: base({ a: [workoutProposalRow('wproposal01', 6, { sessionId: 'session0001' })] }),
       intent: gym([{ t: 'session', id: 'session0001', born: `${T + 2}:0:srv`, life: ['dead', s(T + 9 * H)] }]) }),
@@ -765,6 +790,8 @@ function conversations() {
     admitted('a writer\'s end pushed by another replica of the account is admitted', { state: conversation(RUNNING), origin: { ...A, replica: 'rp_0000000000000000000000000000000b' },
       intent: gym([coach(s(T + 8), ending)]) }),
     admitted('a writer terminal write is admitted over interrupted, whatever the stamps', { state: conversation(INTERRUPTED), intent: gym([coach(s(T + 5), ending)]) }),
+    sentAgain('a writer\'s end sent again by another phone is ok and writes nothing', { state: conversation(RUNNING), intent: gym([coach(s(T + 8), ending)]) }),
+    admitted('a writer\'s end given once more at a later stamp is refused message-final', { state: conversation(COMPLETED), intent: gym([coach(s(T + 9), { state: 'completed', text: 'Add 2.5 kg.' })]) }),
     ...[['state', 'interrupted'], ['text', 'Add 5 kg.'], ['receipt', RECEIPT], ['calls', []]].map(([field, value]) =>
       admitted(`a write of ${field} after the writer ended its turn is refused message-final`, { state: conversation(COMPLETED), intent: gym([coach(s(T + 9), { [field]: value })]) })),
     admitted('a server-origin interrupted after the writer ended its turn is refused message-final', { state: conversation(COMPLETED), origin: SERVER_A, intent: gym([coach(null, { state: 'interrupted' })]) }),

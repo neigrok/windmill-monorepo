@@ -642,6 +642,17 @@ function changed(record, field) {
     && !sameJson(valueOf(record.original, field), valueOf(record.after, field));
 }
 
+// The registers of a record that the intent itself carries, none of its command's.
+function sentRegisters(ctx, { t, id }) {
+  return Object.assign({}, ...ctx.deltas.filter((delta) => delta.t === t && delta.id === id).map((delta) => delta.f ?? {}));
+}
+
+// Whether the intent writes a register: it carries it, and the join left it otherwise than it stood, if only at a later
+// stamp. What already stands is no write, so an intent sent again (§7.11) meets no rule about writing it.
+function writes(ctx, record, field) {
+  return Object.hasOwn(sentRegisters(ctx, record.after), field) && !sameJson(record.original?.f?.[field] ?? null, record.after.f?.[field] ?? null);
+}
+
 function exerciseKnown(ctx, id, current = ctx.stored) {
   if (typeof id !== 'string') return false;
   if (Object.hasOwn(ctx.productState.seeds ?? {}, id)) return true;
@@ -731,8 +742,7 @@ const RULES = {
     const load = valueOf(after, 'weightKg');
     if ((created(record) || changed(record, 'weightKg')) && typeof load === 'number' && !withinLoadBound(load)) throw new Refusal('invalid');
     if (!created(record)) {
-      const moved = ctx.deltas.some((delta) => delta.t === 'set' && delta.id === after.id && delta.f?.completedAt !== undefined);
-      if (moved && record.original !== undefined) throw new Refusal('invalid');
+      if (record.original !== undefined && writes(ctx, record, 'completedAt')) throw new Refusal('invalid');
       return;
     }
     const sessionId = valueOf(after, 'sessionId');
@@ -775,10 +785,10 @@ const RULES = {
       return;
     }
     if (!isAlive(after)) return;
-    const written = ctx.deltas.some((delta) => delta.t === 'session' && delta.id === after.id && Object.hasOwn(delta.f ?? {}, 'plan'));
-    if (written) {
-      if (ctx.origin === 'replica' && !ctx.guards.some((guard) => guard.t === 'session' && guard.id === after.id && guard.field === 'plan'
-        && guard.stamp === (original.f?.plan?.[1] ?? null))) throw new Refusal('invalid');
+    if (writes(ctx, record, 'plan')) {
+      // Whether the guard holds is the engine's to say, and it has said so (§6.1 step 7).
+      const guarded = ctx.guards.some((guard) => guard.t === 'session' && guard.id === after.id && guard.field === 'plan');
+      if (ctx.origin === 'replica' && !guarded) throw new Refusal('invalid');
       const before = valueOf(original, 'plan');
       const plan = valueOf(after, 'plan');
       if (!isSet(before) || !isSet(plan) || !sameJson(plan.routine, before.routine)) throw new Refusal('invalid');
@@ -888,7 +898,9 @@ const RULES = {
   message(ctx, record) {
     const { after } = record;
     if (!isAlive(after)) return;
-    const written = Object.assign({}, ...ctx.deltas.filter((delta) => delta.t === 'message' && delta.id === after.id).map((delta) => delta.f ?? {}));
+    // A register is final for whatever is sent otherwise than it stands, also a state whose rank the join would pass over.
+    const sent = Object.entries(sentRegisters(ctx, after));
+    const written = Object.fromEntries(sent.filter(([field, register]) => !sameJson(register, record.original?.f?.[field] ?? null)));
     if (created(record) && (!isSet(valueOf(after, 'role')) || !isSet(valueOf(after, 'at')))) throw new Refusal('invalid');
     if (valueOf(after, 'role') === 'lifter') {
       if (COACH_REGISTERS.some((field) => Object.hasOwn(written, field))) throw new Refusal('invalid');

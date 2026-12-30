@@ -3210,6 +3210,17 @@ re-identify leaves alone, and the id lives in `ReplicaMeta` alone. Its work grow
 3. Every `sent` entry returns to `ready`. The sender numbers them again in commit order, with new
    digests.
 
+**An intent sent again.** The server may have accepted a `sent` entry before the re-identify. Under the
+new id it cannot tell, and admits the intent a second time. An intent that was accepted, sent again at
+once by another replica, is `ok` and changes nothing: **what already stands is no write.** A product's
+rule about writing a register asks whether the join left it otherwise than it stood, stamp and all, and
+not whether the intent carries it; one about a register that is final asks the same of the register as
+sent. A write of the same value at a later stamp is a write, and meets the rule. Two exceptions stand,
+both of a text: a write over a revision the server has let go of is `base-unknown`, which its client
+mends without a notice (§7.7), and words merged beside another side's edits can stand twice (§6.11, the
+first of its known limits). Where somebody else wrote in between, the intent is judged as it comes: a
+guard whose register has moved on is `stale`.
+
 ### §7.12 The active replica
 
 One replica of the device is **active**: the one `commit` (§7.1), the views (§7.6), the sender
@@ -4078,7 +4089,7 @@ the historical `baseName` as a new name.
 
 **Plan rules** (`check`). A delta writing a session's `plan`, from either origin:
 - from a replica, carries a guard (D-19) on that `plan` at the stamp it read → otherwise `invalid`;
-  a moved stamp → `stale`;
+  a moved stamp → `stale`, which step 7 of §6.1 finds;
 - writes a plan over a stored plan, keeping its `routine` → a null on either side, or another
   `routine`, → `invalid`;
 - writes an open session that is not 4 h or more past its last activity → otherwise
@@ -4134,7 +4145,8 @@ so a load stored past it reads as it stands.
     `finishedAt := max(finishedAt, completedAt)`. Otherwise → `session-finished`.
 - A set update or delete is admitted whatever its session's state, and moves no `finishedAt`: a
   lifter fixes and deletes sets of a finished workout.
-- Only a command moves a standing set's `completedAt`: a delta that writes it → `invalid`.
+- Only a command moves a standing set's `completedAt`: a delta that writes it → `invalid`. A create sent
+  again writes nothing (§7.11).
 - Every exercise reference (a set's `exerciseId`, a routine or plan entry's `exerciseId`, a command's set)
   must be a seed or the owner's; otherwise `unknown-exercise`.
 

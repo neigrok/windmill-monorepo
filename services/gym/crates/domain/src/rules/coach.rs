@@ -25,7 +25,7 @@ pub fn end_thread(
     )
 }
 
-// `sent` are the registers the intent itself writes, whether or not its write won the join.
+// `sent` are the registers the intent sends otherwise than they stood, whether or not its write won the join.
 pub fn write_message(
     stored: Option<&Message>,
     joined: &Message,

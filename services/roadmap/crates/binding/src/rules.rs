@@ -146,7 +146,12 @@ impl RoadmapRules {
             if roadmap_type == RoadmapType::CoachMessage {
                 let address = self.codec.address(intent.scope(), roadmap_type, delta.id());
                 let message = self.codec.minted(&address, MessageId::new)?;
-                let registers = self.codec.message_registers(delta);
+                let change = joined.iter().find(|change| {
+                    let after = change.after();
+                    after.type_decl().id() == delta.type_decl().id() && after.id() == delta.id()
+                });
+                let registers =
+                    self.codec.message_registers(delta, change.and_then(Change::before));
                 messages.entry(message).or_default().extend(registers);
             }
         }

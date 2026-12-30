@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use domain::coach::{Held, MessageRegister};
 use domain::intent::{Guard, Intent, Maker, Origin, ServerField, Write, Written};
 use domain::proposal::{RoutineProposal, WorkoutProposal};
-use sync_core::id::RecordId;
+use sync_core::id::RecordKey;
 use sync_core::json::Json;
 use sync_core::row::Row;
 use sync_server::errors::RuleError;
@@ -127,14 +127,12 @@ impl<'i> IntentWrites<'i> {
             GymType::Workout => self.write(change)?.map(|write| Written::Workout {
                 write,
                 maker: self.maker(change),
-                plan_guard: self
-                    .is_sent(after, "plan")
-                    .then(|| self.guard(GymType::Workout, change.before(), after.id(), &["plan"])),
+                plan_guard: self.is_written(change, "plan").then(|| self.own_guard(change, "plan")),
             }),
             GymType::Set => self.write(change)?.map(|write| Written::Set {
                 write,
                 maker: self.maker(change),
-                is_redated: self.is_sent(after, "completedAt"),
+                is_redated: self.is_written(change, "completedAt"),
             }),
             GymType::RoutineProposal => {
                 self.write::<RoutineProposal>(change)?.map(|write| Written::RoutineProposal {
@@ -167,7 +165,7 @@ impl<'i> IntentWrites<'i> {
             }
             GymType::Thread => self.write(change)?.map(Written::Thread),
             GymType::Message => {
-                let sent = self.sent_registers(after)?;
+                let sent = self.sent_registers(change)?;
                 self.write(change)?.map(|write| Written::Message { write, sent })
             }
             GymType::Note => self.write(change)?.map(|write| Written::Note {
@@ -228,9 +226,10 @@ impl<'i> IntentWrites<'i> {
         before != after.record().lattices().register(field)
     }
 
-    // Whether the intent itself writes the register, not its command.
-    pub fn is_sent(&self, row: &Row, register: &'static str) -> bool {
-        self.own_deltas(row).any(|delta| self.writes(delta, register))
+    // Whether the intent itself writes the register, not its command. What already stands is no write, so an intent sent again meets no rule about it.
+    pub fn is_written(&self, change: &Change, register: &'static str) -> bool {
+        self.own_deltas(change.after()).any(|delta| self.writes(delta, register))
+            && self.is_rewritten(change, register)
     }
 
     pub fn writes(&self, delta: &IntentDelta, register: &'static str) -> bool {
@@ -247,26 +246,35 @@ impl<'i> IntentWrites<'i> {
             .filter(move |delta| delta.type_decl().id() == type_id && *delta.id() == id)
     }
 
-    // What a message's own deltas say, by the shapes its calls and its receipt take.
-    pub fn sent_registers(&self, row: &Row) -> Result<Vec<MessageRegister>, RuleError> {
+    // What a message's own deltas say anew, by the shapes its calls and its receipt take.
+    pub fn sent_registers(&self, change: &Change) -> Result<Vec<MessageRegister>, RuleError> {
+        let is_sent = |delta: &IntentDelta, register| {
+            delta.sends_anew(
+                self.declarations.field(GymType::Message, register),
+                change.before(),
+            )
+        };
+
         let mut sent = Vec::new();
-        for delta in self.own_deltas(row) {
+        for delta in self.own_deltas(change.after()) {
             for (register, bare) in [
                 ("replica", MessageRegister::Replica),
                 ("state", MessageRegister::State),
                 ("truncated", MessageRegister::Truncated),
                 ("text", MessageRegister::Text),
             ] {
-                if self.writes(delta, register) {
+                if is_sent(delta, register) {
                     sent.push(bare);
                 }
             }
 
-            if let Some(calls) = self.sent_value(delta, "calls") {
+            let calls = self.sent_value(delta, "calls").filter(|_| is_sent(delta, "calls"));
+            if let Some(calls) = calls {
                 let calls = Held::new(CoachShape::new("calls", calls).calls());
                 sent.push(MessageRegister::Calls(calls));
             }
-            if let Some(receipt) = self.sent_value(delta, "receipt") {
+            let receipt = self.sent_value(delta, "receipt").filter(|_| is_sent(delta, "receipt"));
+            if let Some(receipt) = receipt {
                 let receipt = Held::new(CoachShape::new("receipt", receipt).receipt());
                 sent.push(MessageRegister::Receipt(receipt));
             }
@@ -287,7 +295,7 @@ impl<'i> IntentWrites<'i> {
         }
     }
 
-    // A proposal is guarded over its subject as the intent leaves it, which it may itself have written.
+    // A proposal is guarded over its subject as the intent leaves it, which it may itself have written: each register at the stamp it holds then, or unset where it is.
     pub fn subject_guard(
         &self,
         gym_type: GymType,
@@ -303,26 +311,13 @@ impl<'i> IntentWrites<'i> {
             .filter(|row| row.type_decl().id() == key.type_id() && row.id() == key.id());
 
         let held = written.next().or_else(|| rows.row(gym_type, id));
-        self.guard(gym_type, held, key.id(), registers)
-    }
-
-    // Whether the intent expects each of the registers at the stamp the row holds it at, or unset where it is.
-    pub fn guard(
-        &self,
-        gym_type: GymType,
-        held: Option<&Row>,
-        id: &RecordId,
-        registers: &[&'static str],
-    ) -> Guard {
-        let type_id = self.declarations.type_decl(gym_type).id();
         for register in registers {
             let field = self.declarations.field(gym_type, register);
             let held = held.and_then(|row| row.record().lattices().register(field));
             let stamp = held.map(|register| register.stamp());
 
             let is_guarded = self.intent.guards().iter().any(|guard| {
-                guard.key().type_id() == type_id
-                    && guard.key().id() == id
+                *guard.key() == key
                     && guard.field() == field.id()
                     && guard.stamp().copied() == stamp
             });
@@ -331,5 +326,23 @@ impl<'i> IntentWrites<'i> {
             }
         }
         Guard::Held
+    }
+
+    // Whether the intent guards a register of the record it writes. Admission has seen by then that the guard holds.
+    pub fn own_guard(&self, change: &Change, register: &'static str) -> Guard {
+        let after = change.after();
+        let key = RecordKey::new(after.type_decl().id(), after.id().clone());
+        let field =
+            self.declarations.field(self.declarations.gym_type(after.type_decl()), register);
+        let is_guarded = self
+            .intent
+            .guards()
+            .iter()
+            .any(|guard| *guard.key() == key && guard.field() == field.id());
+
+        match is_guarded {
+            true => Guard::Held,
+            false => Guard::Missing,
+        }
     }
 }

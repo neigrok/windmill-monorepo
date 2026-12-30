@@ -704,6 +704,18 @@ impl IntentDelta {
             }
         }
     }
+
+    // Whether the delta sends a register otherwise than the row holds it, stamp and all, also where the join passes it over.
+    pub fn sends_anew(&self, field: &FieldDecl, stored: Option<&Row>) -> bool {
+        match self {
+            Self::Replica { delta, .. } => {
+                let sent = delta.lattices().register(field);
+                let held = stored.and_then(|row| row.record().lattices().register(field));
+                sent.is_some() && sent != held
+            }
+            Self::Server(delta) => delta.registers().contains_key(&field.id()),
+        }
+    }
 }
 
 // D-19: a register's stamp the intent expects as stored, or none for an unset register.

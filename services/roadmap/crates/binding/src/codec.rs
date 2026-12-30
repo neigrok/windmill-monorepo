@@ -1685,7 +1685,12 @@ impl RecordCodec {
         life.into_iter().chain(written.map(|(_, register)| register)).collect()
     }
 
-    pub fn message_registers(&self, delta: &IntentDelta) -> Vec<MessageRegister> {
+    // The registers of a message the delta sends anew. What already stands is no write, so the end of a turn sent again is the end that stands.
+    pub fn message_registers(
+        &self,
+        delta: &IntentDelta,
+        stored: Option<&Row>,
+    ) -> Vec<MessageRegister> {
         let named = [
             ("threadId", MessageRegister::ThreadId),
             ("role", MessageRegister::Role),
@@ -1701,7 +1706,7 @@ impl RecordCodec {
             ("at", MessageRegister::At),
         ];
         let written = named.into_iter().filter(|(name, _)| {
-            delta.register_stamp(self.field(RoadmapType::CoachMessage, name)).is_some()
+            delta.sends_anew(self.field(RoadmapType::CoachMessage, name), stored)
         });
         written.map(|(_, register)| register).collect()
     }
