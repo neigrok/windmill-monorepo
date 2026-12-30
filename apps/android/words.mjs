@@ -6,7 +6,8 @@
 //
 // English is written by hand, and is the iPhone's sentence to the letter. words.json holds every one that differs on
 // purpose: what Android says, which sentence of the iPhone's catalog it stands for, why, and its words in the languages
-// where the iPhone's do not serve, by their forms for a sentence that counts. With a name it is about that one sentence, where English says two things alike. Whatever would leave a language empty, wrong or naming an iPhone stops it.
+// where the iPhone's do not serve, by their forms for a sentence that counts. With a name it is about that one sentence, where English says two things alike.
+// One that means the person's iPhone says so, and may name it. Whatever would leave a language empty, wrong or naming an iPhone stops it.
 // A sentence may have parts to fill in, which each language puts where its grammar wants them. One that counts stands in
 // <plurals>, and each language brings the forms that it has. One that counts two things stands in a <string> with a
 // place for each, and what counts stands beside it in <plurals> of its own, under its name and the iPhone's for the part:
@@ -106,7 +107,7 @@ function englishSentences(module, window) {
 // The iPhone's words serve wherever it says the same in English, and those of words.json come before them.
 const sources = new Map(Object.keys(catalog).map((key) => [written(key), { key, words: {} }]));
 const named = new Map();
-for (const { android, name, iphone, why, words } of differing) {
+for (const { android, name, iphone, why, meansIphone = false, words = {} } of differing) {
   const said = catalog[iphone];
   if (!said) fail(`words.json: the iPhone's catalog no longer has "${iphone}"`);
   if (!why) fail(`words.json: "${android}" gives no reason`);
@@ -114,7 +115,7 @@ for (const { android, name, iphone, why, words } of differing) {
   // A capital is English's own: the other languages write a menu like a sentence on the iPhone too.
   const english = said?.localizations?.en?.stringUnit?.value ?? iphone;
   const alike = said && written(english).toLowerCase() === written(android).toLowerCase();
-  const source = { key: alike ? iphone : null, words: words ?? {} };
+  const source = { key: alike ? iphone : null, meansIphone, words };
   if (name) named.set(name, source);
   else sources.set(written(android), source);
 }
@@ -131,7 +132,7 @@ function translated(name, english, language) {
 
   const text = source.words[language] ?? catalog[source.key]?.localizations?.[language]?.stringUnit?.value ?? '';
   if (text === '') fail(`"${english}" is not said in ${language}`);
-  if (/iPhone|iPad|iOS/.test(text)) fail(`"${english}" names an iPhone in ${language}: ${text}`);
+  if (!source.meansIphone && /iPhone|iPad|iOS/.test(text)) fail(`"${english}" names an iPhone in ${language}: ${text}`);
 
   const words = written(text);
   if (parts(words) !== parts(english)) fail(`"${english}" has other parts to fill in in ${language}: ${text}`);

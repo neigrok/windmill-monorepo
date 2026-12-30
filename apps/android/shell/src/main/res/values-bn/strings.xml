@@ -29,6 +29,8 @@
     <string name="appearance">চেহারা</string>
     <string name="apple">Apple</string>
     <string name="apple_added">Apple যোগ হয়েছে</string>
+    <string name="apple_charges">বাতিল না করা পর্যন্ত Apple চার্জ করবে। আপনার iPhone থেকে এটি বাতিল করুন।</string>
+    <string name="apple_charges_no_more">Windmill One নবায়ন হবে না, তাই Apple আর চার্জ করবে না।</string>
     <string name="apple_in_use">Apple ID আগে থেকেই ব্যবহৃত</string>
     <string name="apple_in_use_words">এটি অন্য একটি Windmill অ্যাকাউন্ট খোলে, যার নিজস্ব ডেটা আছে। Windmill অ্যাকাউন্ট একসঙ্গে মেশায় না। আগে সেখান থেকে Apple সরান।</string>
     <string name="apple_needs_browser">Apple দিয়ে চালিয়ে যেতে ব্রাউজার লাগে। ইমেইল ব্যবহার করুন।</string>
@@ -97,6 +99,8 @@
     <string name="google_needs_account">Google দিয়ে চালিয়ে যেতে এই ফোনে একটি Google অ্যাকাউন্ট লাগে। ইমেইল ব্যবহার করুন।</string>
     <string name="google_not_finished">Google দিয়ে চালিয়ে যাওয়া যায়নি। আবার চেষ্টা করুন, অথবা ইমেইল ব্যবহার করুন।</string>
     <string name="google_opens_this_account">Google এই একই অ্যাকাউন্ট খুলবে।</string>
+    <string name="google_play_charges">বাতিল না করা পর্যন্ত Google Play চার্জ করবে।</string>
+    <string name="google_play_charges_no_more">Windmill One নবায়ন হবে না, তাই Google Play আর চার্জ করবে না।</string>
     <string name="gym">জিম</string>
     <plurals name="held_changes">
         <item quantity="one">%1$sটি পরিবর্তন</item>
@@ -158,6 +162,7 @@
     <string name="light">লাইট</string>
     <string name="list_of_last">%1$s ও %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
+    <string name="loading_plan">লোড হচ্ছে…</string>
     <string name="log_the_set">সেটটি লগ করুন।</string>
     <string name="log_the_set_words">প্রতি সেটে দুটি ট্যাপ, আর পরের বার আপনার সংখ্যাগুলো আগে থেকেই বসানো থাকে।</string>
     <string name="map_what_you_learn">যা শিখছেন, তার মানচিত্র আঁকুন।</string>
@@ -221,6 +226,7 @@
     <string name="turn_on_echoes">প্রতিধ্বনি চালু করবেন?</string>
     <string name="turn_on_talk">Talk চালু করবেন?</string>
     <string name="type_email_to_confirm">নিশ্চিত করতে আপনার ইমেইল লিখুন</string>
+    <string name="unknown_plan_charges">আপনার প্ল্যান লোড করা যায়নি। বাতিল না করা পর্যন্ত যেকোনো সাবস্ক্রিপশনের চার্জ চলতে থাকবে।</string>
     <plurals name="unsent_at_deletion">
         <item quantity="one">এই ফোনের %1$sটি পরিবর্তন আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। এটিও মুছে যাবে।</item>
         <item quantity="other">এই ফোনের %1$sটি পরিবর্তন আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। এগুলোও মুছে যাবে।</item>
@@ -238,6 +244,8 @@
     <string name="use_my_account">আমার অ্যাকাউন্ট ব্যবহার করুন</string>
     <string name="we_send_a_code">আমরা একটি ছয় অঙ্কের কোড পাঠাব।</string>
     <string name="we_send_a_code_to_confirm">এটি আপনার কি না নিশ্চিত করতে আমরা একটি কোড পাঠাব।</string>
+    <string name="web_charges">বাতিল না করা পর্যন্ত windmill.works চার্জ করবে।</string>
+    <string name="web_charges_no_more">Windmill One নবায়ন হবে না, তাই windmill.works আর চার্জ করবে না।</string>
     <string name="where_to_start">কোথা থেকে শুরু করবেন?</string>
     <string name="where_to_start_words">আপনার রোডম্যাপ, জার্নাল আর ট্রেনিং, কোনো অ্যাকাউন্ট ছাড়াই।</string>
     <plurals name="workouts_back">

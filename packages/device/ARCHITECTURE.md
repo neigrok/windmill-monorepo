@@ -266,6 +266,10 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   an answer of Coach's goes through the same doors, with a session or without one.
 - **SignInMethods** (`sign_in_methods.rs`): how the account is opened, read from its own answer, and what came of taking a
   provider away. One that is not there is gone, as was asked.
+- **PlanCharge** (`plan_charge.rs`): what becomes of a person's payments for Windmill One once their account is deleted,
+  read from what the account says of its plan: nothing, the shops that go on charging, or the one that charges no more
+  since the person has cancelled. A plan that cannot be read whole, as one from a shop that this build does not know, is
+  not guessed at. It is held to every example of `packages/api-contract/subscriptions/subscription.json`.
 - **GoogleDoor** (`google_door.rs`): the way through Google's door, a step at a time: a nonce of the account service's,
   Google's sheet with it, and the statement, which the service takes once. A nonce that has run out begins the way again,
   once. Whoever adds the door stays who they are: a session in place of `attached` is an answer nobody can read. Its calls

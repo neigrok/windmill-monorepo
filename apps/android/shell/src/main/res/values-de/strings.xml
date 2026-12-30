@@ -29,6 +29,8 @@
     <string name="appearance">Darstellung</string>
     <string name="apple">Apple</string>
     <string name="apple_added">Apple hinzugefügt</string>
+    <string name="apple_charges">Apple bucht weiter ab, bis du kündigst. Kündigen kannst du auf deinem iPhone.</string>
+    <string name="apple_charges_no_more">Windmill One verlängert sich nicht, daher bucht Apple nichts mehr ab.</string>
     <string name="apple_in_use">Apple-ID wird bereits verwendet</string>
     <string name="apple_in_use_words">Damit öffnet sich ein anderes Windmill-Konto mit eigenen Daten. Windmill führt keine Konten zusammen. Entferne Apple zuerst dort.</string>
     <string name="apple_needs_browser">Für die Anmeldung mit Apple brauchst du einen Browser. Nutze stattdessen deine E-Mail-Adresse.</string>
@@ -97,6 +99,8 @@
     <string name="google_needs_account">Für die Anmeldung mit Google brauchst du ein Google-Konto auf diesem Smartphone. Nutze stattdessen deine E-Mail-Adresse.</string>
     <string name="google_not_finished">Weiter mit Google hat nicht geklappt. Versuch es noch einmal oder nutze stattdessen deine E-Mail-Adresse.</string>
     <string name="google_opens_this_account">Google öffnet dasselbe Konto.</string>
+    <string name="google_play_charges">Google Play bucht weiter ab, bis du kündigst.</string>
+    <string name="google_play_charges_no_more">Windmill One verlängert sich nicht, daher bucht Google Play nichts mehr ab.</string>
     <string name="gym">Training</string>
     <plurals name="held_changes">
         <item quantity="one">%1$s Änderung</item>
@@ -158,6 +162,7 @@
     <string name="light">Hell</string>
     <string name="list_of_last">%1$s und %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
+    <string name="loading_plan">Wird geladen…</string>
     <string name="log_the_set">Trag den Satz ein.</string>
     <string name="log_the_set_words">Zweimal tippen pro Satz, und beim nächsten Mal stehen deine Zahlen schon da.</string>
     <string name="map_what_you_learn">Plane, was du lernst.</string>
@@ -221,6 +226,7 @@
     <string name="turn_on_echoes">Echos einschalten?</string>
     <string name="turn_on_talk">Talk einschalten?</string>
     <string name="type_email_to_confirm">Gib zur Bestätigung deine E-Mail-Adresse ein</string>
+    <string name="unknown_plan_charges">Dein Tarif ließ sich nicht laden. Ein Abo wird weiter abgebucht, bis du es kündigst.</string>
     <plurals name="unsent_at_deletion">
         <item quantity="one">%1$s Änderung auf diesem Smartphone wurde von deinem Konto noch nicht bestätigt. Sie wird ebenfalls gelöscht.</item>
         <item quantity="other">%1$s Änderungen auf diesem Smartphone wurden von deinem Konto noch nicht bestätigt. Sie werden ebenfalls gelöscht.</item>
@@ -238,6 +244,8 @@
     <string name="use_my_account">Mein Konto verwenden</string>
     <string name="we_send_a_code">Wir senden dir einen sechsstelligen Code.</string>
     <string name="we_send_a_code_to_confirm">Wir senden einen Code, um zu bestätigen, dass sie dir gehört.</string>
+    <string name="web_charges">windmill.works bucht weiter ab, bis du kündigst.</string>
+    <string name="web_charges_no_more">Windmill One verlängert sich nicht, daher bucht windmill.works nichts mehr ab.</string>
     <string name="where_to_start">Womit anfangen?</string>
     <string name="where_to_start_words">Deine Roadmap, dein Tagebuch und dein Training, ohne Konto.</string>
     <plurals name="workouts_back">

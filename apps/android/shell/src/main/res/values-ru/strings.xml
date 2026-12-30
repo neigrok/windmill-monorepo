@@ -29,6 +29,8 @@
     <string name="appearance">Оформление</string>
     <string name="apple">Apple</string>
     <string name="apple_added">Вход через Apple добавлен</string>
+    <string name="apple_charges">Apple списывает деньги до отмены. Отмени подписку на своём iPhone.</string>
+    <string name="apple_charges_no_more">Windmill One не продлится, поэтому Apple больше не будет списывать деньги.</string>
     <string name="apple_in_use">Apple ID уже используется</string>
     <string name="apple_in_use_words">Этот Apple ID открывает другой аккаунт Windmill со своими данными. Windmill не объединяет аккаунты. Сначала отвяжи Apple там.</string>
     <string name="apple_needs_browser">Чтобы продолжить с Apple, нужен браузер. Используй почту.</string>
@@ -97,6 +99,8 @@
     <string name="google_needs_account">Чтобы продолжить с Google, нужен аккаунт Google на этом телефоне. Используй почту.</string>
     <string name="google_not_finished">Не удалось продолжить с Google. Попробуй ещё раз или используй почту.</string>
     <string name="google_opens_this_account">Google будет открывать этот же аккаунт.</string>
+    <string name="google_play_charges">Google Play списывает деньги до отмены.</string>
+    <string name="google_play_charges_no_more">Windmill One не продлится, поэтому Google Play больше не будет списывать деньги.</string>
     <string name="gym">Тренировки</string>
     <plurals name="held_changes">
         <item quantity="one">%1$s изменение</item>
@@ -178,6 +182,7 @@
     <string name="light">Светлое</string>
     <string name="list_of_last">%1$s и %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
+    <string name="loading_plan">Загрузка…</string>
     <string name="log_the_set">Запиши подход.</string>
     <string name="log_the_set_words">Два нажатия на подход — и в следующий раз твои цифры уже на месте.</string>
     <string name="map_what_you_learn">Нанеси на карту то, что изучаешь.</string>
@@ -243,6 +248,7 @@
     <string name="turn_on_echoes">Включить эхо?</string>
     <string name="turn_on_talk">Включить Talk?</string>
     <string name="type_email_to_confirm">Введи свою почту для подтверждения</string>
+    <string name="unknown_plan_charges">Не удалось загрузить тариф. Любая подписка продолжит списывать деньги, пока ты её не отменишь.</string>
     <plurals name="unsent_at_deletion">
         <item quantity="one">%1$s изменение на этом телефоне не подтверждено аккаунтом. Оно тоже будет удалено.</item>
         <item quantity="few">%1$s изменения на этом телефоне не подтверждены аккаунтом. Они тоже будут удалены.</item>
@@ -264,6 +270,8 @@
     <string name="use_my_account">Использовать мой аккаунт</string>
     <string name="we_send_a_code">Мы отправим код из шести цифр.</string>
     <string name="we_send_a_code_to_confirm">Мы отправим код, чтобы подтвердить, что почта твоя.</string>
+    <string name="web_charges">windmill.works списывает деньги до отмены.</string>
+    <string name="web_charges_no_more">Windmill One не продлится, поэтому windmill.works больше не будет списывать деньги.</string>
     <string name="where_to_start">С чего начать?</string>
     <string name="where_to_start_words">Твоя карта, дневник и тренировки — без аккаунта.</string>
     <plurals name="workouts_back">

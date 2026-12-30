@@ -209,24 +209,29 @@ fn what_is_still_being_typed_as_its_roadmap_goes_elsewhere_is_kept_until_it_is_d
     let words =
         "New task | All about it. | First page | https://example.com/one | https://example.com/two";
     let head = r#"Some("Original roadmap"), RoadmapDeleted"#;
+    // What was typed stands in the order of its steps' ids, and that of a planted step is drawn at random.
+    let mut kept = told(list(&second).shown().set_aside());
+    kept.sort();
     assert_eq!(
-        told(list(&second).shown().set_aside()),
+        kept,
         [
             format!("{head}: Big task StepEdited: The last word."),
-            format!("{head}: Without a name. NewStep: Without a name."),
             format!("{head}: New task NewStep: {words}"),
+            format!("{head}: Without a name. NewStep: Without a name."),
         ]
     );
 
     let mut second = WholePhone::new(&second_folder, &services);
     let read = list(&second);
     let head = "None, RoadmapDeleted";
+    let mut kept = told(read.shown().set_aside());
+    kept.sort();
     assert_eq!(
-        told(read.shown().set_aside()),
+        kept,
         [
+            format!("{head}: New task NewStep: {words}"),
             format!("{head}: The last word. StepEdited: The last word."),
             format!("{head}: Without a name. NewStep: Without a name."),
-            format!("{head}: New task NewStep: {words}"),
         ]
     );
     let all = ids(read.shown().set_aside());

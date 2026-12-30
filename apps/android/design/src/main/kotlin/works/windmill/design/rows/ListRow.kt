@@ -160,8 +160,8 @@ private fun Words(words: RowWords, voice: RowVoice) {
     }
 }
 
-// The symbol stands beside the name, and everything else goes under it from the row's own edge, so that no line is
-// squeezed between a symbol and a number.
+// The symbol stands beside all of the words, so that a line under the name is seen to speak of it. A line has the width of
+// the row but for that symbol, with no number beside it.
 @Composable
 private fun StackedWords(
     words: RowWords,
@@ -172,19 +172,21 @@ private fun StackedWords(
 ) {
     val firstLine = with(LocalDensity.current) { voice.type.lineHeight.toDp() }
 
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.line)) {
-            lead?.let { Box(Modifier.heightIn(min = firstLine), Alignment.Center) { Lead(it) } }
-            Box(Modifier.weight(1f)) { Title(words, voice) }
-            trail?.let {
-                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
-                    Box(Modifier.heightIn(min = firstLine), Alignment.Center) { it() }
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.line)) {
+        lead?.let { Box(Modifier.heightIn(min = firstLine), Alignment.Center) { Lead(it) } }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.line)) {
+                Box(Modifier.weight(1f)) { Title(words, voice) }
+                trail?.let {
+                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
+                        Box(Modifier.heightIn(min = firstLine), Alignment.Center) { it() }
+                    }
                 }
             }
-        }
 
-        words.second?.let { Second(it, shortened = false, words.marked) }
-        words.meta?.let { Meta(it, metaSymbol) }
+            words.second?.let { Second(it, shortened = false, words.marked) }
+            words.meta?.let { Meta(it, metaSymbol) }
+        }
     }
 }
 

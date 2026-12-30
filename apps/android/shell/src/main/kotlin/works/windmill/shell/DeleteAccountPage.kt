@@ -3,6 +3,11 @@ package works.windmill.shell
 import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,9 +31,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -43,6 +53,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
@@ -50,6 +62,8 @@ import works.windmill.design.acts.ButtonState
 import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.acts.Field
 import works.windmill.design.acts.IconButton
+import works.windmill.design.acts.Progress
+import works.windmill.design.acts.ProgressSize
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
@@ -65,6 +79,27 @@ import works.windmill.design.theme.largeText
 // What goes from this phone with the account and is nowhere else: `unsent` changes, and the file of a store that was
 // broken, where one was set aside.
 class GoesToo(val unsent: Int, val hasSetAside: Boolean)
+
+// Where a person pays for Windmill One. Each has words of its own, since some of them say where to cancel.
+enum class Shop(@StringRes internal val charges: Int, @StringRes internal val chargesNoMore: Int) {
+    GooglePlay(R.string.google_play_charges, R.string.google_play_charges_no_more),
+    Apple(R.string.apple_charges, R.string.apple_charges_no_more),
+    Web(R.string.web_charges, R.string.web_charges_no_more),
+}
+
+// What the page says of the person's plan, which the deletion does not cancel.
+sealed interface PlanCharge {
+    data object Loading : PlanCharge
+
+    data object Unknown : PlanCharge
+
+    data object Nothing : PlanCharge
+
+    data class GoesOn(val shops: List<Shop>) : PlanCharge
+
+    // It was cancelled before.
+    data class RunsOut(val shop: Shop) : PlanCharge
+}
 
 // Why the account is not deleted, as its person is told.
 enum class DeletionRefusal(@StringRes internal val words: Int) {
@@ -92,10 +127,12 @@ class DeletionActs(
 )
 
 // What a person reads before their account is deleted. They type its address to show that they mean it, and `confirms`
-// says whether they did. Nothing of `goes` is known before the phone has counted it, and then nothing is deleted yet.
+// says whether they did. Nothing of `goes` is known before the phone has counted it. Nothing is deleted before that, nor
+// while the plan loads, so nobody deletes their account before they could read who goes on charging them.
 @Composable
 fun DeleteAccountPage(
     email: String,
+    plan: PlanCharge,
     goes: GoesToo?,
     isUnderWay: Boolean,
     refusal: DeletionRefusal?,
@@ -115,7 +152,10 @@ fun DeleteAccountPage(
                 lead = { IconButton(Design.drawable.arrow_back, stringResource(Design.string.back), onBack, enabled = !isUnderWay) },
             )
         },
-        bottomBar = { DeletionFoot(isConfirmed = confirms(typed.text.toString()), isCounted = goes != null, isUnderWay, refusal, acts) },
+        bottomBar = {
+            val isTold = goes != null && plan != PlanCharge.Loading
+            DeletionFoot(isConfirmed = confirms(typed.text.toString()), isTold, isUnderWay, refusal, acts)
+        },
     ) { bars ->
         Column(
             Modifier
@@ -134,14 +174,14 @@ fun DeleteAccountPage(
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.headlineLarge,
             )
-            WhatGoes(goes, Modifier.padding(top = Space.side, bottom = Space.group))
+            WhatGoes(plan, goes, Modifier.padding(top = Space.side, bottom = Space.group))
             TypedEmail(typed, email, isResting = isUnderWay)
         }
     }
 }
 
 @Composable
-private fun WhatGoes(goes: GoesToo?, modifier: Modifier) {
+private fun WhatGoes(plan: PlanCharge, goes: GoesToo?, modifier: Modifier) {
     val unsent = goes?.unsent ?: 0
     val sentences = listOfNotNull(
         Design.drawable.delete to stringResource(R.string.deletes_everywhere),
@@ -149,19 +189,82 @@ private fun WhatGoes(goes: GoesToo?, modifier: Modifier) {
         (Design.drawable.cloud_off to pluralStringResource(R.plurals.unsent_at_deletion, unsent, unsent.toString())).takeIf { unsent > 0 },
         (Design.drawable.warning to stringResource(R.string.set_aside_at_deletion)).takeIf { goes?.hasSetAside == true },
     )
+    val shown = if (plan == PlanCharge.Loading && !isLate()) null else plan
+    val above = shown?.let { sentences(it).size } ?: 0
 
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(RowGap)) {
-        sentences.forEachIndexed { index, (symbol, words) -> Sentence(symbol, words, RowPlace.at(index, sentences.size)) }
+    Column(modifier) {
+        Charges(shown, below = sentences.size)
+        Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
+            sentences.forEachIndexed { index, (symbol, words) -> Sentence(symbol, words, RowPlace.at(above + index, above + sentences.size)) }
+        }
     }
 }
 
-// The symbol stands beside the first line. In large text the words need its room.
+// Whether the plan has loaded for so long that its person is told. Nearly nobody has one, and the answer that says so mostly
+// comes before that.
 @Composable
-private fun Sentence(@DrawableRes symbol: Int, words: String, place: RowPlace) {
+private fun isLate(): Boolean {
+    var isLate by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(500.milliseconds)
+        isLate = true
+    }
+
+    return isLate
+}
+
+// Who goes on charging, above what goes. It comes after the page has opened, so the rows below it move aside for it and
+// back, and whoever cannot see it is told.
+@Composable
+private fun Charges(plan: PlanCharge?, below: Int) {
+    val motion = MaterialTheme.motionScheme
+
+    AnimatedContent(
+        plan,
+        transitionSpec = {
+            fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) using
+                SizeTransform { _, _ -> motion.defaultSpatialSpec() }
+        },
+        label = "charges",
+    ) { shown ->
+        val charges = shown?.let { sentences(it) }.orEmpty()
+        val symbol = Design.drawable.credit_card.takeIf { shown != PlanCharge.Loading }
+
+        Column(Modifier.fillMaxWidth()) {
+            charges.forEachIndexed { index, words ->
+                val told = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                Box(Modifier.padding(bottom = RowGap)) { Sentence(symbol, words, RowPlace.at(index, charges.size + below), told) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun sentences(plan: PlanCharge): List<String> = when (plan) {
+    PlanCharge.Loading -> listOf(stringResource(R.string.loading_plan))
+    PlanCharge.Unknown -> listOf(stringResource(R.string.unknown_plan_charges))
+    PlanCharge.Nothing -> emptyList()
+    is PlanCharge.GoesOn -> plan.shops.map { stringResource(it.charges) }
+    is PlanCharge.RunsOut -> listOf(stringResource(plan.shop.chargesNoMore))
+}
+
+// The symbol stands beside the first line, or a ring where the words are still to come. In large text the words need its
+// room.
+@Composable
+private fun Sentence(@DrawableRes symbol: Int?, words: String, place: RowPlace, modifier: Modifier = Modifier) {
     ListRow(place, padding = PaddingValues(horizontal = Space.side, vertical = Space.line)) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.side)) {
-            if (!largeText) Icon(painterResource(symbol), contentDescription = null)
-            Text(words, style = MaterialTheme.typography.bodyLarge)
+            when {
+                largeText -> {}
+                symbol == null -> Progress(ProgressSize.Line, colour = MaterialTheme.colorScheme.primary)
+                else -> Icon(painterResource(symbol), contentDescription = null)
+            }
+            Text(
+                words,
+                modifier,
+                color = if (symbol == null) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+                style = MaterialTheme.typography.bodyLarge,
+            )
         }
     }
 }
@@ -191,7 +294,7 @@ private fun TypedEmail(typed: TextFieldState, email: String, isResting: Boolean)
 // Why the account is not deleted, over the one button. Where a newer app or a sign-in comes first the button deletes
 // nothing, so it is not red and needs no address.
 @Composable
-private fun DeletionFoot(isConfirmed: Boolean, isCounted: Boolean, isUnderWay: Boolean, refusal: DeletionRefusal?, acts: DeletionActs) = Foot {
+private fun DeletionFoot(isConfirmed: Boolean, isTold: Boolean, isUnderWay: Boolean, refusal: DeletionRefusal?, acts: DeletionActs) = Foot {
     refusal?.let {
         Text(
             stringResource(it.words),
@@ -206,7 +309,7 @@ private fun DeletionFoot(isConfirmed: Boolean, isCounted: Boolean, isUnderWay: B
     }
 
     when (refusal) {
-        null -> RedButton(R.string.delete_account, isConfirmed && isCounted, isUnderWay, acts.onDelete)
+        null -> RedButton(R.string.delete_account, isConfirmed && isTold, isUnderWay, acts.onDelete)
         DeletionRefusal.NoAnswer,
         DeletionRefusal.NotNow,
         DeletionRefusal.NotBegun,

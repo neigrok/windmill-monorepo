@@ -5,6 +5,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -25,6 +26,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -50,6 +52,8 @@ import works.windmill.app.phoneDevice
 import works.windmill.app.remembersNothing
 import works.windmill.app.syncing.Driver
 import works.windmill.core.AccountProgress
+import works.windmill.core.ApiFailure
+import works.windmill.core.ApiOperation
 import works.windmill.core.AppEvent
 import works.windmill.core.DeletionStep
 import works.windmill.core.Heard
@@ -77,17 +81,19 @@ class DeletionTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    // What the account's own door says to a deletion, and to whoever asks for the account.
+    // What the account's own doors say to a deletion, to whoever asks for the account, and to whoever asks for their plan.
     private class Server : Network {
         val asked = mutableListOf<Method>()
         var closes: suspend () -> ServiceAnswer? = { null }
-        var shows: ServiceAnswer? = null
+        var shows: suspend () -> ServiceAnswer? = { null }
+        var plan: suspend (Credential?) -> ServiceAnswer? = { NO_PLAN }
 
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
+            if (request.path == "/v1/subscription") return plan(request.credential)
             if (request.path != "/v1/me") return null
 
             asked += request.method
-            return if (request.method == Method.DELETE) closes() else shows
+            return if (request.method == Method.DELETE) closes() else shows()
         }
 
         override suspend fun open(path: String, credential: Credential): ServiceSocket? = null
@@ -113,11 +119,13 @@ class DeletionTest {
         private val vault = SessionVault({ File(folder.root, "sessions") }, seal) { }
         val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, { }, scope)
         val update = UpdateKeeper(phone, NoTraining(), told::add, scope)
-        val signIn = SignInKeeper(AccountDoors(server, told::add), account, update, ArrivalKeeper(StoredArrival(phone), told::add, scope), told::add, scope)
-        val deletion = DeletionKeeper(phone, account, told::add)
+        private val doors = AccountDoors(server, told::add)
+        val signIn = SignInKeeper(doors, account, update, ArrivalKeeper(StoredArrival(phone), told::add, scope), told::add, scope)
+        val deletion = DeletionKeeper(phone, account, doors, vault, told::add)
 
-        // The services take the credential no more.
-        val driver = Driver(phone, server, { Holding.Nothing }, { }, scope)
+        // The services take the credential no more, until its person has a new one.
+        var isTaken = false
+        val driver = Driver(phone, server, { if (isTaken) vault.holding(it) else Holding.Nothing }, { }, scope)
         val remembered = remembersNothing()
         var way by mutableStateOf<Way?>(null)
 
@@ -149,13 +157,21 @@ class DeletionTest {
         app.ends()
     }
 
-    // Android ends the app and starts it again, on the page that it kept.
-    private fun ComposeUiTest.startsAnew(before: App, kept: Page, isKeyInReach: Boolean = true, uses: ComposeUiTest.(App, Pages) -> Unit) {
+    // Android ends the app and starts it again, on the page that it kept. The server may not have said yet whether the account
+    // is open.
+    private fun ComposeUiTest.startsAnew(
+        before: App,
+        kept: Page,
+        isKeyInReach: Boolean = true,
+        shown: CompletableDeferred<ServiceAnswer?> = CompletableDeferred(value = null),
+        uses: ComposeUiTest.(App, Pages) -> Unit,
+    ) {
         before.ends()
         val app = App()
         app.seal.isInReach = isKeyInReach
+        app.server.shows = { shown.await() }
         app.scope.launch { app.account.resume() }
-        waitUntilSo { app.account.progress != null }
+        waitUntilSo { if (shown.isCompleted) app.account.progress != null else app.server.asked.isNotEmpty() }
 
         val pages = Pages(Page.InRoom(Room.Journal)).apply { open(kept) }
         show(app, pages)
@@ -230,9 +246,12 @@ class DeletionTest {
 
             // Whoever has asked the server waits for what comes of it.
             val answer = CompletableDeferred<ServiceAnswer>()
+            var plansAsked = 0
             app.server.closes = { answer.await() }
             deletesAccount()
             waitFor(hasText("Deleting…"))
+            app.server.plan = { null.also { plansAsked += 1 } }
+            app.activity.pause().stop().restart().resume()
             runOnUiThread { app.activity.get().onBackPressedDispatcher.onBackPressed() }
             waitForIdle()
             assertEquals(Page.DeleteAccount, pages.all.last())
@@ -241,7 +260,7 @@ class DeletionTest {
             waitUntilSo { pages.all.toList() == listOf<Page>(Page.AccountDeleted) }
             waitFor(hasText("Sign in before Feb 14 to bring it back."))
             assertEquals("" to false, app.words() to setAside.exists())
-            assertEquals(listOf(Method.DELETE), app.server.asked)
+            assertEquals(listOf(Method.DELETE) to 0, app.server.asked to plansAsked)
             assertEquals(listOf(DeletionStep.SHOWN), app.steps)
 
             tap("Done")
@@ -264,7 +283,7 @@ class DeletionTest {
         assertEquals(List(3) { Method.DELETE }, app.server.asked)
 
         // The services are asked for nothing until the account has shown itself.
-        app.server.shows = ServiceAnswer(200, OPEN)
+        app.server.shows = { ServiceAnswer(200, OPEN) }
         runOnIdle { pages.back() }
         waitUntilSo { app.account.progress == AccountProgress.Rests }
         assertEquals(List(3) { Method.DELETE } + Method.GET, app.server.asked)
@@ -297,6 +316,7 @@ class DeletionTest {
     @Test
     fun `whoever's session ends on the page signs in again before they delete the account`() = played { app, _ ->
         app.writes("Big task")
+        app.server.plan = { session -> plan("""{"store":"paddle","state":"active","autoRenew":true}""").takeIf { session?.token == "another session" } }
         openPage()
         tap("Delete account")
         runOnIdle {
@@ -307,6 +327,37 @@ class DeletionTest {
         waitFor(hasText("Sign in again to delete your account."))
         assertEquals(0, count(isDialog()))
         assertEquals(emptyList<Method>(), app.server.asked)
+        waitFor(hasText("Couldn’t load your plan. Any subscription keeps charging until you cancel."))
+
+        app.isTaken = true
+        app.scope.launch { app.account.signIn(Session("John Doe", Credential("another session"), name = "John", email = "john@example.com")) }
+        waitFor(hasText("windmill.works keeps charging until you cancel."))
+    }
+
+    @Test
+    fun `who goes on charging is read as the page opens, and again as its person comes back to it`() = played { app, _ ->
+        val answer = CompletableDeferred<ServiceAnswer>()
+        app.server.plan = { answer.await() }
+        openPage()
+        waitFor(hasText("Loading…"))
+        waitFor(hasText("Delete account") and hasClickAction() and isNotEnabled())
+        answer.complete(plan("""{"store":"app_store","state":"active","autoRenew":true}"""))
+        waitFor(hasText("Apple keeps charging until you cancel. Cancel it on your iPhone."))
+        waitFor(hasText("Delete account") and hasClickAction() and isEnabled())
+
+        app.activity.pause().stop()
+        app.server.plan = { plan("""{"store":"app_store","state":"active","autoRenew":false}""") }
+        app.activity.restart().resume()
+        waitFor(hasText("Windmill One won’t renew, so Apple won’t charge again."))
+
+        // Where the account does not say, nobody is held up, and what it said before is no more taken for true.
+        app.activity.pause().stop()
+        app.server.plan = { null }
+        app.activity.restart().resume()
+        waitFor(hasText("Couldn’t load your plan. Any subscription keeps charging until you cancel."))
+        waitFor(hasText("Delete account") and hasClickAction() and isEnabled())
+        val failed = app.told.filterIsInstance<AppEvent.ApiRequestFailed>().map { it.operation to it.failure }
+        assertEquals(listOf(ApiOperation.READ_SUBSCRIPTION to ApiFailure.TRANSPORT), failed)
     }
 
     @Test
@@ -326,6 +377,30 @@ class DeletionTest {
             waitFor(hasText("Delete account") and hasClickAction() and isNotEnabled())
             onNode(hasSetTextAction()).performTextReplacement("john@example.com")
             next.server.closes = { CLOSED }
+            deletesAccount()
+            waitFor(hasText("Your account is deleted"))
+            assertEquals(listOf(Method.GET, Method.DELETE), next.server.asked)
+        }
+    }
+
+    // The process that asked for the deletion has died, so in the next one nobody waits for its answer.
+    @Test
+    fun `whoever finds the page again while the phone looks into the deletion sees that, and then reads their plan and may delete`() = played { app, _ ->
+        app.server.closes = { awaitCancellation() }
+        openPage()
+        deletesAccount()
+        waitFor(hasText("Deleting…"))
+
+        val shown = CompletableDeferred<ServiceAnswer?>()
+        startsAnew(app, Page.DeleteAccount, shown = shown) { next, _ ->
+            next.server.plan = { plan("""{"store":"app_store","state":"active","autoRenew":true}""") }
+            waitFor(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+            assertEquals(0, count(hasText("Loading…")))
+
+            shown.complete(null)
+            waitFor(hasText("Apple keeps charging until you cancel. Cancel it on your iPhone."))
+            next.server.closes = { CLOSED }
+            onNode(hasSetTextAction()).performTextReplacement("john@example.com")
             deletesAccount()
             waitFor(hasText("Your account is deleted"))
             assertEquals(listOf(Method.GET, Method.DELETE), next.server.asked)
@@ -365,9 +440,12 @@ class DeletionTest {
         assertEquals(listOf(Method.DELETE), app.server.asked)
     }
 
+    private fun plan(governing: String) = ServiceAnswer(200, """{"governing":$governing,"others":[]}""".toByteArray())
+
     private companion object {
         val TODAY: LocalDate = LocalDate.parse("2026-01-01")
         val CLOSED = ServiceAnswer(200, """{"closesMs":1802592000000,"closingOn":"2027-02-14T08:00:00Z"}""".toByteArray())
+        val NO_PLAN = ServiceAnswer(200, """{"governing":null,"others":[]}""".toByteArray())
         val OPEN = """{"signInMethods":[{"kind":"email","email":"john@example.com"}]}""".toByteArray()
     }
 }
