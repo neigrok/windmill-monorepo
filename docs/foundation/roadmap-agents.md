@@ -66,8 +66,11 @@ and answers the first line that holds:
 - **A step above it** is the step that holds its roadmap, the step that holds that one, and so on up to the root.
   Today a step in a subtree reads available while the step that opens the subtree is locked. To an agent it is
   `Locked`. What `get_tree` answers does not change.
-- **A subtree hangs from the step it is seated at,** whatever that step's own branch names, as it does everywhere else in
-  the service.
+- **A subtree hangs from the step it is seated at,** as its path and title do, even where that step's own branch does not
+  name it. The service writes both together, so only damaged data tells them apart. There `get_tree` shows the step
+  without a subtree, and an agent is told `Split`, so that no work is lost from sight.
+- **A step above has to be available, not only free of prerequisites.** So one that is complete shuts what is still open
+  below it. That too takes damaged data, since a step that opens a roadmap is complete only when the roadmap is.
 - **Only a subtree's holder counts, never a pointer.** Several steps may point at one roadmap, some locked and some not,
   and some in other folders (R-3).
 - **Opening counts in any status**, a dangling pointer included: what the step meant to open is the owner's to say.

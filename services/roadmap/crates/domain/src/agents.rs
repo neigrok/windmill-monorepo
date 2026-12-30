@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::account::Account;
+use crate::account::{Account, Standing};
 use crate::folders::Folder;
 use crate::ids::{FolderId, TreeId};
 use crate::reads::graph::{FollowGraph, StepState};
@@ -109,7 +109,7 @@ impl<'a> StepStandings<'a> {
         StepStanding::Workable
     }
 
-    // The steps an agent could start on now, its folder's roadmaps the oldest first.
+    // The steps an agent could start on now, its folder's roadmaps the oldest first. The store dates every tree.
     pub fn workable(
         &self,
         served: &ServedKinds,
@@ -117,7 +117,10 @@ impl<'a> StepStandings<'a> {
     ) -> Vec<Parent> {
         let mut roots: Vec<(EpochMillis, TreeId)> = dates
             .iter()
-            .filter(|&(&tree, _)| self.account.path(tree).is_empty())
+            .filter(|&(&tree, _)| match self.account.standing(tree) {
+                Standing::Stands { depth, .. } => depth == 0,
+                Standing::Hidden | Standing::Unknown => false,
+            })
             .map(|(&tree, dates)| (dates.created_at(), tree))
             .collect();
         roots.sort();
@@ -248,6 +251,7 @@ mod tests {
             kind("backend", Hue::Gold, "\tDEVELOPER "),
             kind("developer", Hue::Brick, "Owner"),
             kind("blank", Hue::Sky, " "),
+            kind("second-gold", Hue::Gold, "Owner"),
         ];
         let steps = vec![
             step("big-task"),
@@ -255,6 +259,7 @@ mod tests {
             step("done-task"),
             step("deleted-task").with_present(false),
             step("owner-task").with_color(Hue::Brick),
+            step("waiting-owner-task").with_color(Hue::Brick),
             step("blank-kind-task").with_color(Hue::Sky),
             step("no-kind-task").with_color(Hue::Plum),
             step("pointing-task"),
@@ -265,6 +270,7 @@ mod tests {
         let edges = vec![
             Edge::new(step_id("big-task"), step_id("small-task")),
             Edge::new(step_id("big-task"), step_id("locked-group")),
+            Edge::new(step_id("big-task"), step_id("waiting-owner-task")),
         ];
         let marks = vec![Mark::new(
             step_id("done-task"),
@@ -278,7 +284,17 @@ mod tests {
         let meta = Some(Meta::new("Original roadmap".to_owned()));
         let roadmaps = vec![
             Roadmap::new(tree_id(1), meta, steps, edges, kinds, marks, pointers).unwrap(),
-            roadmap(2, vec![step("inner-task")], vec![], vec![], vec![]),
+            roadmap(
+                2,
+                vec![step("inner-task"), holder("inner-locked-group", 8)],
+                vec![Edge::new(
+                    step_id("inner-task"),
+                    step_id("inner-locked-group"),
+                )],
+                vec![],
+                vec![],
+            ),
+            roadmap(8, vec![step("far-task")], vec![], vec![], vec![]),
             roadmap(3, vec![holder("inner-group", 4)], vec![], vec![], vec![]),
             roadmap(4, vec![step("deep-task")], vec![], vec![], vec![]),
             roadmap(5, vec![step("unfiled-task")], vec![], vec![], vec![]),
@@ -292,6 +308,7 @@ mod tests {
             Tree::new(tree_id(5), None),
             Tree::new(tree_id(6), None).with_folder(Some(folder_id(2))),
             Tree::new(tree_id(7), None).with_present(false),
+            Tree::new(tree_id(8), Some(place(2, "inner-locked-group"))),
         ];
         let account = account(
             trees,
@@ -308,6 +325,7 @@ mod tests {
             (1, "deleted-task"),
             (1, "unknown-task"),
             (1, "owner-task"),
+            (1, "waiting-owner-task"),
             (1, "blank-kind-task"),
             (1, "no-kind-task"),
             (1, "pointing-task"),
@@ -317,6 +335,7 @@ mod tests {
             (2, "inner-task"),
             (3, "inner-group"),
             (4, "deep-task"),
+            (8, "far-task"),
             (5, "unfiled-task"),
             (6, "other-folder-task"),
             (7, "big-task"),
@@ -342,6 +361,7 @@ mod tests {
                 ("deleted-task", StepStanding::Gone),
                 ("unknown-task", StepStanding::Gone),
                 ("owner-task", StepStanding::OtherKind),
+                ("waiting-owner-task", StepStanding::OtherKind),
                 ("blank-kind-task", StepStanding::OtherKind),
                 ("no-kind-task", StepStanding::OtherKind),
                 ("pointing-task", StepStanding::Split),
@@ -351,6 +371,7 @@ mod tests {
                 ("inner-task", StepStanding::Workable),
                 ("inner-group", StepStanding::Split),
                 ("deep-task", StepStanding::Locked),
+                ("far-task", StepStanding::Locked),
                 ("unfiled-task", StepStanding::Gone),
                 ("other-folder-task", StepStanding::Gone),
                 ("big-task", StepStanding::Gone),
