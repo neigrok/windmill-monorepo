@@ -111,10 +111,11 @@ private fun ReadStep(
                 val across = stage.across(camera, graph.seats.across[step].toDouble())
                 val down = stage.down(camera, graph.seats.down[step].toDouble())
 
-                IntOffset(
-                    (across.coerceIn(canvas.left + half, canvas.width - canvas.right - half) - half).dp.roundToPx(),
-                    (down.coerceIn(canvas.top + half, canvas.height - canvas.bottom - half) - half).dp.roundToPx(),
-                )
+                // Where the map has less room than one step, the left and the upper edge count.
+                val inWidth = across.coerceAtMost(canvas.width - canvas.right - half).coerceAtLeast(canvas.left + half)
+                val inHeight = down.coerceAtMost(canvas.height - canvas.bottom - half).coerceAtLeast(canvas.top + half)
+
+                IntOffset((inWidth - half).dp.roundToPx(), (inHeight - half).dp.roundToPx())
             }
             .size(Target)
             .semantics {

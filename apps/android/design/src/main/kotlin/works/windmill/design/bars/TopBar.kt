@@ -91,7 +91,7 @@ fun TopBar(
         val isUnder = mayStandUnder && beside.toDp() < least
 
         val start = if (isUnder) Space.line.roundToPx() else besideLead
-        val room = if (isUnder) width - start - Space.close.roundToPx() else beside.coerceAtLeast(0)
+        val room = (if (isUnder) width - start - Space.close.roundToPx() else beside).coerceAtLeast(0)
         val form = when {
             isUnder -> TitleForm(ownLines, growsLess = false)
             isLarge -> TitleForm(lines = 2, growsLess = true)
