@@ -9,9 +9,13 @@ pub struct Allowance {
     refusal: Option<CallRefusal>,
     is_used_up: bool,
     returns_at: Option<u64>,
+    writes_down_speech: bool,
 }
 
 impl Allowance {
+    // Where the service tells it to whoever asks for nothing else.
+    pub const PATH: &'static str = "/v1/allowance";
+
     // What a question asked now would be refused with, or none where one could be answered.
     pub fn refusal(&self) -> Option<CallRefusal> {
         self.refusal
@@ -25,6 +29,11 @@ impl Allowance {
     // When what the refusal names is there again, in milliseconds of UTC.
     pub fn returns_at(&self) -> Option<u64> {
         self.returns_at
+    }
+
+    // Whether it pays for writing down what a person says.
+    pub fn writes_down_speech(&self) -> bool {
+        self.writes_down_speech
     }
 
     // What an answer or a refusal tells of it, which is null where the service could not know it.
@@ -74,7 +83,7 @@ impl Allowance {
 
         let capabilities =
             whole_object(allowance.get("capabilities")?, &["text", "transcription"])?;
-        capabilities.get("transcription")?.as_bool()?;
+        let writes_down_speech = capabilities.get("transcription")?.as_bool()?;
         let served = whole_object(capabilities.get("text")?, &["large", "medium", "small"])?;
         let are_served = served.members().iter().all(|(_, class)| is_class(class));
 
@@ -86,6 +95,7 @@ impl Allowance {
             refusal,
             is_used_up: remaining.is_nothing() && reserved.is_nothing(),
             returns_at,
+            writes_down_speech,
         })
     }
 }
@@ -111,22 +121,23 @@ mod tests {
                 let refusal = allowance.refusal().map_or("ok", CallRefusal::code);
                 let is_used_up = allowance.is_used_up();
                 let returns_at = allowance.returns_at();
-                format!("{name}: {refusal}, {is_used_up}, {returns_at:?}")
+                let speech = allowance.writes_down_speech();
+                format!("{name}: {refusal}, {is_used_up}, {returns_at:?}, {speech}")
             })
             .collect();
 
         assert_eq!(
             told,
             [
-                "anonymous: ok, false, None",
-                "concurrency_exhausted: concurrency_exhausted, false, None",
-                "free: ok, false, None",
-                "free_day_exhausted: free_day_exhausted, false, Some(1800057600000)",
-                "free_month_exhausted: free_month_exhausted, false, Some(1801440000000)",
-                "one_owner: ok, false, None",
-                "one_subscription: ok, false, None",
-                "one_without_grant: ok, false, None",
-                "subject_exhausted: subject_exhausted, true, Some(1801440000000)",
+                "anonymous: ok, false, None, false",
+                "concurrency_exhausted: concurrency_exhausted, false, None, false",
+                "free: ok, false, None, false",
+                "free_day_exhausted: free_day_exhausted, false, Some(1800057600000), false",
+                "free_month_exhausted: free_month_exhausted, false, Some(1801440000000), false",
+                "one_owner: ok, false, None, true",
+                "one_subscription: ok, false, None, true",
+                "one_without_grant: ok, false, None, false",
+                "subject_exhausted: subject_exhausted, true, Some(1801440000000), false",
             ]
         );
     }
