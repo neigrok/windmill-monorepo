@@ -146,7 +146,7 @@ impl Decided {
         Some(&self.change).filter(|change| !change.is_empty())
     }
 
-    // The scopes whose first pull ended with it, so that all of each is here. The last of it may have brought no record, and then no change says so. It is for a host of this library: the corpus lists none, and the door leaves it out.
+    // The scopes of which it moved whether all of them is here: a first pull that ended, whose last page may have brought no record, so that no change says so, and an end that was learned of or is no longer known. It is for a host of this library: the corpus lists none, and the door leaves it out.
     pub fn arrived(&self) -> &[ScopeRef] {
         &self.arrived
     }
@@ -173,6 +173,11 @@ impl Decided {
     // What the host reports of the decision to whoever runs the service once the writes are in, in order.
     pub fn telemetry(&self) -> &[Telemetry] {
         &self.telemetry
+    }
+
+    // Whether nobody's replica became an account's where it stands. It is the active one still, so no event says so.
+    pub fn binds_active_replica(&self) -> bool {
+        matches!(&self.answer, Some(DecidedAnswer::SignedIn(signed_in)) if signed_in.is_complete())
     }
 
     // Whether another replica is the active one from here on, which shows other records under every name.

@@ -2,14 +2,11 @@ use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
-use crate::model::replica_meta::Replicas;
 use crate::queries::arguments::ScopePart;
 use crate::queries::basis::{Basis, BasisPart};
 use crate::queries::typed_query::TypedQuery;
-use crate::queue::ending::Ending;
-use crate::queue::value::Queue;
 use crate::store::slice::SliceReader;
-use crate::views::view::{View, ViewKind, ViewSource};
+use crate::views::view::{View, ViewKind};
 
 // A scope's records in the active replica, as drawn or as stored: all of them, those of one type, or those named alone.
 #[derive(Debug)]
@@ -67,26 +64,7 @@ impl TypedQuery for ViewQuery {
         registry: &Registry,
         reader: &mut SliceReader<'_>,
     ) -> Result<Self::Answer, Stopped> {
-        let Some(replicas) = Replicas::read(reader, registry)? else {
-            return Err(Stopped::Lacking);
-        };
-        let scope = self.of.scope();
-        let part = self.of.view_part();
-        // A store of no active replica holds nothing a view draws.
-        let Some(active) = replicas.active() else {
-            let nothing = ViewSource::new(scope.clone(), part, Vec::new());
-            let view = View::new(registry, self.kind, &nothing, &Queue::new(Vec::new()));
-            return Ok(view);
-        };
-        let handle = active.handle();
-
-        // The scope's rows and what is queued for them are asked together, so one load brings both.
-        let source = ViewSource::read(reader, registry, handle, scope, &part)?;
-        let writings = part.writings(handle, scope);
-        let queue = Queue::read(reader, registry, &writings, &Ending::none())?;
-        let (Some(source), Some(queue)) = (source, queue) else {
-            return Err(Stopped::Lacking);
-        };
+        let (source, queue) = self.of.read(registry, reader)?;
 
         let view = View::new(registry, self.kind, &source, &queue);
         Ok(view)
