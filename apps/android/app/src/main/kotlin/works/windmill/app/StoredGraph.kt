@@ -8,11 +8,13 @@ import works.windmill.core.GraphMoment
 import works.windmill.core.GraphSeats
 import works.windmill.core.HeldGraph
 import works.windmill.core.HeldNames
+import works.windmill.core.HeldPicture
 import works.windmill.core.NameAddition
 import works.windmill.core.NameSide as StoredSide
 import works.windmill.core.NameSize
 import works.windmill.core.PlacedName
 import works.windmill.core.PlacedNames
+import works.windmill.core.ReviewGraph
 import works.windmill.core.RoadmapHue
 import works.windmill.roadmap.kept.Addition
 import works.windmill.roadmap.kept.Bounds
@@ -23,25 +25,37 @@ import works.windmill.roadmap.kept.Graph
 import works.windmill.roadmap.kept.GraphCanvas
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Kind
+import works.windmill.roadmap.kept.MapPicture
+import works.windmill.roadmap.kept.Mark
 import works.windmill.roadmap.kept.NameSide
 import works.windmill.roadmap.kept.NameType
 import works.windmill.roadmap.kept.Names
 import works.windmill.roadmap.kept.NamesMoment
+import works.windmill.roadmap.kept.ProposedGraph
 import works.windmill.roadmap.kept.Seats
 import works.windmill.roadmap.kept.StandingName
 import works.windmill.roadmap.kept.StandingNames
 import works.windmill.roadmap.kept.StepState
 
-// A roadmap's map that the library keeps. What is drawn of it is read once, and lent on by the map before it while it holds.
+// A roadmap's map that the library keeps.
 internal class StoredGraph(
     val held: HeldGraph,
     private val kinds: Map<Hue, Kind>,
-    private val lane: PhoneDevice.Lane,
-    earlier: StoredGraph?,
-) : Graph {
-    override val seats: Seats = earlier?.takeIf { held.isSeatedAs(it.held) }?.seats ?: shownSeats(held.seats())
+    private val map: StoredMap,
+) : Graph, MapPicture by map {
+    constructor(held: HeldGraph, kinds: Map<Hue, Kind>, lane: PhoneDevice.Lane, earlier: StoredGraph?) :
+        this(held, kinds, StoredMap(held.picture(), lane, earlier?.map))
+
     override val openings = held.openings().map(UInt::toInt)
 
+    override fun place(step: String) = held.place(step)?.toInt()
+
+    override fun steps(places: List<Int>) = held.steps(places.map(Int::toUInt)).map { shownRow(it, kinds) }
+}
+
+// What is drawn of a map is read once, and lent on by the one before it while it holds.
+internal class StoredMap(private val held: HeldPicture, private val lane: PhoneDevice.Lane, earlier: StoredMap?) : MapPicture {
+    override val seats: Seats = earlier?.takeIf { held.isSeatedAs(it.held) }?.seats ?: shownSeats(held.seats())
     private val states = held.states()
     private val hues = held.hues()
 
@@ -53,10 +67,6 @@ internal class StoredGraph(
     override fun state(step: Int): StepState = StepStates[states[step].toInt()]
 
     override fun hue(step: Int): Hue = Hues[hues[step].toInt()]
-
-    override fun place(step: String) = held.place(step)?.toInt()
-
-    override fun steps(places: List<Int>) = held.steps(places.map(Int::toUInt)).map { shownRow(it, kinds) }
 
     override fun framing(canvas: GraphCanvas): Framing {
         val framing = held.framing(storedCanvas(canvas))
@@ -107,6 +117,17 @@ internal class StoredGraph(
         val StepStates = listOf(StepState.Locked, StepState.UpNext, StepState.Done)
         val Hues = RoadmapHue.entries.map(::shownHue)
     }
+}
+
+// The library's numbers for what a proposal does.
+internal fun shownGraph(held: ReviewGraph, lane: PhoneDevice.Lane): ProposedGraph {
+    val marks = listOf(Mark.Stays, Mark.Comes, Mark.Changes, Mark.Goes)
+
+    return ProposedGraph(
+        StoredMap(held.picture, lane, earlier = null),
+        held.steps.map { marks[it.toInt()] },
+        held.links.map { marks[it.toInt()] },
+    )
 }
 
 private class StoredStanding(val held: PlacedNames) : StandingNames {

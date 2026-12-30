@@ -321,7 +321,7 @@ pub enum OpenedProposalOut {
 
 // A proposal at one moment, as its review or its record shows it. Applying it is over what was read here.
 #[derive(uniffi::Object)]
-pub struct HeldRoadmapProposal(Held<OpenProposal>);
+pub struct HeldRoadmapProposal(pub(crate) Held<OpenProposal>);
 
 #[uniffi::export]
 impl HeldRoadmapProposal {

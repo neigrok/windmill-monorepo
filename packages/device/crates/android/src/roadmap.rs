@@ -1792,7 +1792,7 @@ mod tests {
         let mut graph = device.roadmap_graph(roadmap, None).graph.unwrap();
         println!("the Graph seated in {:?}", started.elapsed());
         let started = Instant::now();
-        let seats = graph.seats().unwrap();
+        let seats = graph.picture().unwrap().seats().unwrap();
         println!(
             "{} bytes of seats in {:?}",
             seats.seats.len(),
