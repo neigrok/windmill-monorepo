@@ -100,7 +100,13 @@ async fn a_pull_with_no_open_workout_has_a_fixed_cost() {
                 let version = engine.engine().binding().registry().version().to_string();
                 let received = Received::new(Some(&version), &headers, body.as_bytes());
                 let store = engine.engine().store();
-                let pull = Pull::new(store, &credentials, engine.engine(), &NothingElsewhere, PullLimits::new());
+                let pull = Pull::new(
+                    store,
+                    &credentials,
+                    engine.engine(),
+                    &NothingElsewhere,
+                    PullLimits::new(),
+                );
                 let answer = pull.run(&received, now).await.unwrap();
                 let sent = stores.relay().take();
 
