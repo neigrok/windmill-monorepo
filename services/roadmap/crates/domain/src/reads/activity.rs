@@ -193,7 +193,10 @@ impl Told {
             } => Told {
                 verb: Verb::Renamed,
                 step: Some(step.clone()),
-                sentence: format!("renamed a step to {}", named(renamed)),
+                sentence: match renamed.as_str() {
+                    "" => "cleared a step's name".to_owned(),
+                    renamed => format!("renamed a step to {renamed}"),
+                },
                 label: renamed.clone(),
                 kind: kind(step),
             },
@@ -540,7 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn a_row_that_changes_one_step_alone_names_it_once_and_what_changed_of_it() {
+    fn a_row_names_a_step_it_changes_in_several_ways_once_and_one_change_in_its_own_sentence() {
         let roadmap = roadmap();
         let big = StepId::new("big").unwrap();
         let small = StepId::new("small").unwrap();
@@ -553,6 +556,7 @@ mod tests {
             vec![described.clone(), renamed(&big, "Big task")],
             vec![renamed(&big, "Bigger task"), renamed(&big, "Big task")],
             vec![described.clone(), renamed(&small, "Small task")],
+            vec![renamed(&small, "")],
             vec![
                 described.clone(),
                 renamed(&big, "Big task"),
@@ -574,6 +578,7 @@ mod tests {
                 "changed the description and name of Big task",
                 "changed the name of Big task",
                 "changed the description of Big task and renamed a step to Small task",
+                "cleared a step's name",
                 "changed the description of Big task and renamed 2 nodes",
             ]
         );

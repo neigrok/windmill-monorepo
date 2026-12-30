@@ -347,7 +347,7 @@ mod tests {
             Some(drag.clone()),
             john.clone(),
             Deeds::new(vec![added, renamed_deed]),
-            EpochMillis::new(1000),
+            EpochMillis::new(2000),
         )
         .with_agent(Some(AgentName::new("Big laptop")));
         let copied = ActivityRow::new(

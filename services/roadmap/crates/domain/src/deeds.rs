@@ -52,7 +52,11 @@ pub struct Deeds {
 }
 
 impl Deeds {
-    pub fn new(deeds: Vec<Deed>) -> Deeds {
+    // In feed order whoever tells them, a row stored in another one too; a deed told again is told once.
+    pub fn new(mut deeds: Vec<Deed>) -> Deeds {
+        deeds.sort_by_key(Deed::feed_rank);
+        deeds.dedup();
+
         Deeds { deeds }
     }
 
@@ -165,16 +169,11 @@ impl Deeds {
             }
         }
 
-        deeds.sort_by_key(Deed::feed_rank);
-
-        Deeds { deeds }
+        Deeds::new(deeds)
     }
 
     pub fn merge(self, later: Deeds) -> Deeds {
-        let mut deeds: Vec<Deed> = self.deeds.into_iter().chain(later.deeds).collect();
-        deeds.sort_by_key(Deed::feed_rank);
-
-        Deeds { deeds }
+        Deeds::new(self.deeds.into_iter().chain(later.deeds).collect())
     }
 
     pub fn deeds(&self) -> &[Deed] {
@@ -250,6 +249,7 @@ impl ActivityRow {
 
         Ok(ActivityRow {
             seq: later.seq,
+            at: later.at,
             deeds: self.deeds.merge(later.deeds),
             ..self
         })
@@ -438,7 +438,8 @@ mod tests {
     }
 
     #[test]
-    fn a_later_intent_of_a_gesture_folds_into_its_row_in_feed_order_which_moves_to_the_later_seq() {
+    fn a_later_intent_of_a_gesture_folds_into_its_row_in_feed_order_which_moves_to_the_later_seq_and_time()
+     {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let gesture = GestureId::new("drag-1");
         let added = Deeds::derived(
@@ -506,7 +507,7 @@ mod tests {
                 label: "Bigger task".to_owned(),
             },
         ]);
-        assert_eq!(folded, Ok(row(tree, 6, Some(gesture), told, 1000)));
+        assert_eq!(folded, Ok(row(tree, 6, Some(gesture), told, 2000)));
         assert_eq!(
             [other_gesture, ungestured, other_tree, other_agent]
                 .map(|refused| refused.map_err(|error| error.to_string())),

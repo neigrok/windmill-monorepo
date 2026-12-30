@@ -314,7 +314,7 @@ and a fork's death does not carry its meta.
     or described, edge drawn, kind recoloured and guide changed. Completions are not deeds: marks live in the overlay,
     and the web reads them from the tree.
   - Later intents of one gesture, by the same agent or by the person as the first was, fold into its row, which
-    moves to the latest seq.
+    moves to the latest seq and its time.
   - `GET /v1/trees/{id}/activity` reads one index range. Its wire shape is the one the web renders
     today, and any verb the web no longer renders is dropped.
 - **`roadmap.forks`** `(fork, source, owner)`, primary key `fork`, indexed by source and by owner.
