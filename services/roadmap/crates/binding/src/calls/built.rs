@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 
+use domain::values::AgentName;
 use sync_core::clock::EpochMs;
 use sync_core::id::{ScopeRef, TreeId as ScopeTree};
 use sync_core::jcs::Canonical;
@@ -9,7 +10,7 @@ use sync_core::limits::PUSH_MAX_BYTES;
 use sync_server::admission::result::Admitted;
 use sync_server::errors::RuleError;
 use sync_server::ports::call::{Built, BuiltDeltas, CallAdmits, Initial, IntentBuilder};
-use sync_server::ports::product::{IdState, Locked, ServerDelta};
+use sync_server::ports::product::{CallNote, IdState, Locked, ServerDelta};
 use sync_server::refusal::RefusalCode;
 
 use crate::codec::RecordCodec;
@@ -87,11 +88,16 @@ pub enum CallAnswer<R, F> {
 pub struct BuiltAdmits<'c, C> {
     codec: &'c RecordCodec,
     call: &'c C,
+    note: Option<CallNote>,
 }
 
 impl<'c, C: BuiltCall> BuiltAdmits<'c, C> {
-    pub fn new(codec: &'c RecordCodec, call: &'c C) -> Self {
-        Self { codec, call }
+    pub fn new(codec: &'c RecordCodec, call: &'c C, agent: Option<&AgentName>) -> Self {
+        Self {
+            codec,
+            call,
+            note: agent.map(|agent| codec.call_note(agent)),
+        }
     }
 
     pub fn answer(&self, admitted: &Admitted) -> CallAnswer<C::Receipt, C::Refusal> {
@@ -131,6 +137,10 @@ impl<'c, C: BuiltCall> BuiltAdmits<'c, C> {
 
 impl<'c, T, C: BuiltCall> CallAdmits<T> for BuiltAdmits<'c, C> {
     type Builder = BuiltAdmit<'c, C>;
+
+    fn note(&self) -> Option<&CallNote> {
+        self.note.as_ref()
+    }
 
     fn first(&self) -> BuiltAdmit<'c, C> {
         BuiltAdmit::Opening {

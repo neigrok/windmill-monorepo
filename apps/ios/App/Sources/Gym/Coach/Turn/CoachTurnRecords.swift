@@ -49,12 +49,11 @@ nonisolated extension Array where Element == CoachMessage {
     return lines
   }
 
-  // Coach §4.1 step 5: the pictures of the lifter message being sent and of the one before it, newest first.
-  func contextPictures(sending lifter: ID<CoachMessage>, limit: Int = CoachTurnBounds.contextPictures) -> [Picture] {
-    let questions = inOrder.filter { $0.role == .lifter }
-    guard let at = questions.lastIndex(where: { $0.id == lifter }) else { return [] }
-    var pictures: [Picture] = []
-    for question in questions[...at].reversed() { pictures += question.pictures }
+  // gym Coach on the AI service §4.1: the pictures of the question being asked, then those of the last question it is told.
+  func contextPictures(asking turn: GymDomain.OpenTurn.Turn, limit: Int = CoachTurnBounds.contextPictures) -> [Picture] {
+    let asked = first { $0.id == turn.lifter }
+    let told = history(before: turn.coach).last { $0.role == .lifter }
+    let pictures = [asked, told].compactMap { $0 }.flatMap(\.pictures)
     return [Picture](pictures.prefix(limit))
   }
 }

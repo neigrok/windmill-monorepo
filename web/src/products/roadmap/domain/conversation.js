@@ -33,6 +33,10 @@ export const MessageStates = Object.freeze({
   isTerminal: (state) => state !== 'running',
   /** @param {MessageState} state */
   isWritersTerminal: (state) => state !== 'running' && state !== 'interrupted',
+  // A turn that ended so is told to the model with the next question, whether or not Coach finished it. A declined one is
+  // not: the provider declines a conversation that still holds it.
+  /** @param {MessageState} state */
+  isRemembered: (state) => ['completed', 'failed', 'stopped', 'interrupted'].includes(state),
 });
 
 // One conversation: what it is about, a roadmap or every roadmap (`treeId` null), the step it started from, and its title.
@@ -194,6 +198,9 @@ export class CoachMessageValue {
   }
 
   get isCoach() { return this.role === 'coach'; }
+
+  // An answer that stopped before Coach was done.
+  get isUnfinished() { return this.isCoach && (this.truncated || this.state !== 'completed'); }
 
   // A person's message carries its conversation, role, text, pictures and moment only; Coach's names a proposal once it
   // has minted one.
@@ -387,11 +394,18 @@ export class Conversation {
     Object.freeze(this);
   }
 
-  // §8 The earlier conversation a turn's first content carries: what was said before the turn's own two messages, its last
-  // `historyTurns` turns, oldest first. Its bytes are bounded where it is put into words (`coach/profile.js`).
-  /** @param {{ person: Id<CoachMessageValue>, coach: Id<CoachMessageValue> }} turn */
+  // §8 The earlier conversation a turn's first content carries: the last `historyTurns` turns the model is told, each a
+  // question and Coach's answer to it, oldest first; the turn being opened is not among them. Its bytes are bounded where it
+  // is put into words (`coach/profile.js`).
+  /** @param {{ coach: Id<CoachMessageValue> }} turn */
   earlier(turn) {
-    return this.messages.filter((message) => !message.id.equals(turn.person) && !message.id.equals(turn.coach)).slice(-CoachTurnBounds.historyTurns * 2);
+    const told = this.messages.flatMap((answer, index) => {
+      const question = this.messages[index - 1];
+      if (!answer.isCoach || answer.id.equals(turn.coach) || !MessageStates.isRemembered(answer.state)) return [];
+      if (question === undefined || question.isCoach) return [];
+      return [[question, answer]];
+    });
+    return told.slice(-CoachTurnBounds.historyTurns).flat();
   }
 
   /** @param {Reader} read @param {Id<CoachThreadValue>} thread */

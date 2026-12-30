@@ -8,7 +8,8 @@ use binding::calls::planned::{CallProgress, PlannedAdmits, PlannedCall, PlannedR
 use binding::codec::RecordCodec;
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
-use domain::ids::{AccountId, RequestId};
+use domain::ids::RequestId;
+use domain::plans::planned::Caller;
 use service_shell::engine::calls::ToolCalls;
 use service_shell::engine::turns::AccountTurns;
 use service_shell::errors::Unturned;
@@ -66,23 +67,24 @@ impl<T: ToolCalls> EngineCalls<T> {
 impl<T: ToolCalls> ServerCalls for EngineCalls<T> {
     async fn call<B: BuiltCall + 'static>(
         &self,
-        caller: &AccountId,
+        caller: &Caller,
         request: Option<&RequestId>,
         call: Arc<B>,
         place: Arc<CallPlace>,
     ) -> Result<CallAnswer<B::Receipt, B::Refusal>, CallFailure> {
-        let Ok(engine_caller) = EngineAccount::new(caller.as_str()) else {
-            return Err(CallFailure::Caller(caller.clone()));
+        let Ok(engine_caller) = EngineAccount::new(caller.account().as_str()) else {
+            return Err(CallFailure::Caller(caller.account().clone()));
         };
 
         let request = request.map(|request| request.as_str().to_owned());
         let engine = Arc::clone(&self.engine);
         let codec = Arc::clone(&self.codec);
         let admitting = engine_caller.clone();
+        let agent = caller.agent().cloned();
         // A long call keeps its place until its work ends; boxed, as the engine's call state is large.
         let work = Box::pin(async move {
             let _place = place;
-            let admits = BuiltAdmits::new(&codec, &*call);
+            let admits = BuiltAdmits::new(&codec, &*call, agent.as_ref());
             let args = call.args();
             let admitted = engine.call(&admitting, request.as_deref(), call.tool(), &args, &admits);
             let admitted = admitted.await.map_err(CallFailure::Call)?;
@@ -97,22 +99,23 @@ impl<T: ToolCalls> ServerCalls for EngineCalls<T> {
 impl<T: ToolCalls> PlannedCalls for EngineCalls<T> {
     async fn call<Planned: PlannedCall + 'static>(
         &self,
-        caller: &AccountId,
+        caller: &Caller,
         request: Option<&RequestId>,
         call: Arc<Planned>,
     ) -> Result<CallAnswer<String, PlannedRefusal>, CallFailure> {
-        let Ok(engine_caller) = EngineAccount::new(caller.as_str()) else {
-            return Err(CallFailure::Caller(caller.clone()));
+        let Ok(engine_caller) = EngineAccount::new(caller.account().as_str()) else {
+            return Err(CallFailure::Caller(caller.account().clone()));
         };
 
         let request = request.map(|request| request.as_str().to_owned());
         let engine = Arc::clone(&self.engine);
         let codec = Arc::clone(&self.codec);
         let admitting = engine_caller.clone();
+        let agent = caller.agent().cloned();
         // Boxed, as the engine's call state is large.
         let work = Box::pin(async move {
             let progress = CallProgress::new();
-            let admits = PlannedAdmits::new(&codec, &*call, &progress);
+            let admits = PlannedAdmits::new(&codec, &*call, &progress, agent.as_ref());
             let tool = call.tool();
             let admitted = engine.call(&admitting, request.as_deref(), tool, call.args(), &admits);
             admits.answer(admitted.await).map_err(CallFailure::from)
@@ -134,9 +137,8 @@ mod tests {
     use binding::calls::fork::ForkCall;
     use binding::calls::planned::LandedAdmits;
     use binding::errors::{CallRefusal, StoredRefusal};
-    use domain::ids::{Entropy, IdSeed, TreeId};
+    use domain::ids::{AccountId, Entropy, IdSeed, TreeId};
     use domain::plans::fork::{ForkRead, ForkRequest, SourceHeads};
-    use domain::plans::planned::Caller;
     use sync_core::json::Json;
     use sync_http::allowance::Allowance;
     use sync_server::admission::result::{Admitted, IntentResult};
@@ -195,7 +197,8 @@ mod tests {
         let asked = ForkRequest::new(TreeId::new("t_0000000000000001").unwrap());
         let seed = IdSeed::new(&john, Some(&request), Entropy::new([0; 16]));
         let heads = SourceHeads::new(BTreeMap::new(), BTreeMap::new());
-        let read = ForkRead::new(None, heads, &Caller::new(john.clone(), &[]), &seed, &asked);
+        let john = Caller::new(john, &[]);
+        let read = ForkRead::new(None, heads, &john, &seed, &asked);
         let call = Arc::new(ForkCall::new(&codec, asked, read));
 
         let ceiling = Arc::new(CallCeiling::new(4));
@@ -240,7 +243,7 @@ mod tests {
             Arc::clone(&codec),
         );
 
-        let john = AccountId::new("u-john-doe");
+        let john = Caller::new(AccountId::new("u-john-doe"), &[]);
         let call = Arc::new(EditCall::declined("update_nodes", "{}"));
 
         let first = PlannedCalls::call(&calls, &john, None, Arc::clone(&call));

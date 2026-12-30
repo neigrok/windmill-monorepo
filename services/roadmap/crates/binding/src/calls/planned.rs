@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use domain::ids::{TreeId, TreeSeq};
 use domain::intent::{MetaRegister, Writes};
 use domain::records::Life;
+use domain::values::AgentName;
 use sync_core::clock::EpochMs;
 use sync_core::id::{ScopeKey, ScopePlace, ScopeRef, TreeId as ScopeTree};
 use sync_core::json::{Json, Object, ObjectBuilder};
@@ -13,7 +14,7 @@ use sync_core::seq::Seq;
 use sync_server::admission::result::Admitted;
 use sync_server::errors::{CallError, RuleError, StoreFault, TransientCause};
 use sync_server::ports::call::{Built, BuiltDeltas, CallAdmits, Initial, IntentBuilder};
-use sync_server::ports::product::{Locked, ServerDelta};
+use sync_server::ports::product::{CallNote, Locked, ServerDelta};
 use sync_server::ports::store::{ReadTransaction, ScopeHead};
 use sync_server::refusal::{Refusal, RefusalCode};
 
@@ -439,14 +440,21 @@ pub struct PlannedAdmits<'c, C> {
     codec: &'c RecordCodec,
     call: &'c C,
     progress: &'c CallProgress,
+    note: Option<CallNote>,
 }
 
 impl<'c, C: PlannedCall> PlannedAdmits<'c, C> {
-    pub fn new(codec: &'c RecordCodec, call: &'c C, progress: &'c CallProgress) -> Self {
+    pub fn new(
+        codec: &'c RecordCodec,
+        call: &'c C,
+        progress: &'c CallProgress,
+        agent: Option<&AgentName>,
+    ) -> Self {
         Self {
             codec,
             call,
             progress,
+            note: agent.map(|agent| codec.call_note(agent)),
         }
     }
 
@@ -498,6 +506,10 @@ impl<'c, C: PlannedCall> PlannedAdmits<'c, C> {
 
 impl<'c, T, C: PlannedCall> CallAdmits<T> for PlannedAdmits<'c, C> {
     type Builder = PlannedBuilder<'c>;
+
+    fn note(&self) -> Option<&CallNote> {
+        self.note.as_ref()
+    }
 
     fn first(&self) -> PlannedBuilder<'c> {
         match self.call.plan() {
@@ -685,13 +697,39 @@ impl<T> IntentBuilder<T> for PlannedBuilder<'_> {
 mod tests {
     use domain::intent::Write;
     use domain::records::Meta;
+    use sync_core::id::AccountId;
     use sync_server::admission::result::IntentResult;
     use sync_server::errors::AdapterReport;
 
     use crate::binding::RoadmapBinding;
+    use crate::calls::built::BuiltAdmits;
+    use crate::calls::create_tree::{RoadmapCall, RoadmapOpening};
     use crate::calls::edit::EditCall;
 
     use super::*;
+
+    #[test]
+    fn a_planned_and_a_built_call_tell_the_projection_the_agent_they_were_made_by() {
+        let binding = RoadmapBinding::new().unwrap();
+        let codec = binding.codec();
+        let laptop = Some(AgentName::new("Big laptop"));
+        let progress = CallProgress::new();
+        let edit = EditCall::declined("update_nodes", "{}");
+        let owner = AccountId::new("John Doe").unwrap();
+        let founding = RoadmapCall::new(RoadmapOpening::Declines { owner }, "{}");
+
+        let told = [laptop.as_ref(), None].map(|agent| {
+            let planned = PlannedAdmits::new(codec, &edit, &progress, agent);
+            let built = BuiltAdmits::new(codec, &founding, agent);
+            let notes = [
+                CallAdmits::<()>::note(&planned),
+                CallAdmits::<()>::note(&built),
+            ];
+            notes.map(|note| note.map(|note| codec.agent(note)))
+        });
+
+        assert_eq!(told, [[laptop.clone(), laptop.clone()], [None, None]]);
+    }
 
     #[test]
     fn a_send_answers_its_decline_apart_from_a_failure_a_replayed_refusal_and_one_after_the_stored_first_admit()
@@ -711,16 +749,16 @@ mod tests {
 
         let declining = CallProgress::new();
         let _declined = declining.decline(ScopeKey::tree(&binding.codec().scope_tree(tree)));
-        let declined = PlannedAdmits::new(codec, &call, &declining).answer(lost());
+        let declined = PlannedAdmits::new(codec, &call, &declining, None).answer(lost());
 
         let progress = CallProgress::new();
-        let admits = PlannedAdmits::new(codec, &call, &progress);
+        let admits = PlannedAdmits::new(codec, &call, &progress, None);
         let failed = admits.answer(lost());
         let refused = admits.answer(Ok(Admitted::Answered(too_large.clone())));
         let replayed = admits.answer(Ok(Admitted::Stored(too_large.to_json())));
 
         let resent = CallProgress::new();
-        let resent_admits = PlannedAdmits::new(codec, &call, &resent);
+        let resent_admits = PlannedAdmits::new(codec, &call, &resent, None);
         let guided = Meta::new("Inner".to_owned()).with_guide("Big guide".to_owned());
         let guide_delta = codec.meta_write_delta(&Write::new(guided, &[MetaRegister::Guide]));
         let subtree_admit = PlannedAdmit::new(

@@ -48,7 +48,7 @@ use sync_postgres::store::PgStore;
 use sync_server::errors::{AdapterReport, CallError, RuleError, StoreFault, TransientCause};
 use sync_server::ports::call::{Built, CallAdmits, Initial, IntentBuilder};
 use sync_server::ports::clock::Entropy as EntropySource;
-use sync_server::ports::product::Locked;
+use sync_server::ports::product::{CallNote, Locked};
 use sync_server::threads::{CallCeiling, CallPlace};
 
 use crate::edit_tree::Racing;
@@ -227,6 +227,10 @@ enum CutAdmit<'c> {
 impl<'c, T, C: PlannedCall> CallAdmits<T> for CutAdmits<'c, C> {
     type Builder = CutAdmit<'c>;
 
+    fn note(&self) -> Option<&CallNote> {
+        <PlannedAdmits<'c, C> as CallAdmits<T>>::note(&self.admits)
+    }
+
     fn first(&self) -> CutAdmit<'c> {
         CutAdmit::Admit(<PlannedAdmits<'c, C> as CallAdmits<T>>::first(&self.admits))
     }
@@ -274,7 +278,7 @@ impl<'e, 'c> CutOnce<'e, 'c> {
 impl PlannedCalls for CutOnce<'_, '_> {
     async fn call<C: PlannedCall + 'static>(
         &self,
-        caller: &AccountId,
+        caller: &Caller,
         request: Option<&RequestId>,
         call: Arc<C>,
     ) -> Result<CallAnswer<String, PlannedRefusal>, CallFailure> {
@@ -282,10 +286,10 @@ impl PlannedCalls for CutOnce<'_, '_> {
             return PlannedCalls::call(&self.calls, caller, request, call).await;
         }
 
-        let account = EngineAccount::new(caller.as_str()).unwrap();
+        let account = EngineAccount::new(caller.account().as_str()).unwrap();
         let progress = CallProgress::new();
         let admits = CutAdmits {
-            admits: PlannedAdmits::new(self.calls.codec(), &*call, &progress),
+            admits: PlannedAdmits::new(self.calls.codec(), &*call, &progress, caller.agent()),
         };
         let request = request.map(RequestId::as_str);
         let engine = self.calls.engine().engine();
@@ -306,6 +310,10 @@ enum CutBuiltAdmit<'c, C: BuiltCall> {
 
 impl<'c, T, C: BuiltCall> CallAdmits<T> for CutBuiltAdmits<'c, C> {
     type Builder = CutBuiltAdmit<'c, C>;
+
+    fn note(&self) -> Option<&CallNote> {
+        <BuiltAdmits<'c, C> as CallAdmits<T>>::note(&self.admits)
+    }
 
     fn first(&self) -> CutBuiltAdmit<'c, C> {
         CutBuiltAdmit::Admit(<BuiltAdmits<'c, C> as CallAdmits<T>>::first(&self.admits))
@@ -354,7 +362,7 @@ impl<'e, 'c> CutBuiltOnce<'e, 'c> {
 impl ServerCalls for CutBuiltOnce<'_, '_> {
     async fn call<C: BuiltCall + 'static>(
         &self,
-        caller: &AccountId,
+        caller: &Caller,
         request: Option<&RequestId>,
         call: Arc<C>,
         place: Arc<CallPlace>,
@@ -363,9 +371,9 @@ impl ServerCalls for CutBuiltOnce<'_, '_> {
             return ServerCalls::call(&self.calls, caller, request, call, place).await;
         }
 
-        let account = EngineAccount::new(caller.as_str()).unwrap();
+        let account = EngineAccount::new(caller.account().as_str()).unwrap();
         let admits = CutBuiltAdmits {
-            admits: BuiltAdmits::new(self.calls.codec(), &*call),
+            admits: BuiltAdmits::new(self.calls.codec(), &*call, caller.agent()),
         };
         let request = request.map(RequestId::as_str);
         let args = call.args();
@@ -382,7 +390,7 @@ struct Unreached;
 impl PlannedCalls for Unreached {
     async fn call<C: PlannedCall + 'static>(
         &self,
-        _caller: &AccountId,
+        _caller: &Caller,
         _request: Option<&RequestId>,
         _call: Arc<C>,
     ) -> Result<CallAnswer<String, PlannedRefusal>, CallFailure> {
@@ -396,7 +404,7 @@ impl PlannedCalls for Unreached {
 impl ServerCalls for Unreached {
     async fn call<C: BuiltCall + 'static>(
         &self,
-        _caller: &AccountId,
+        _caller: &Caller,
         _request: Option<&RequestId>,
         _call: Arc<C>,
         _place: Arc<CallPlace>,

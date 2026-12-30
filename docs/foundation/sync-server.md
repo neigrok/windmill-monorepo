@@ -1084,8 +1084,9 @@ pub trait Projection<T>: Send + Sync {
   - **Two readings of the arguments.** `CommandCall::args` are engine.md §6.1 step 2's, a time past the
     clock's bound clamped to it, and are what a command writes. `sent_args` are the ones sent, for a product
     whose replay rule compares a call with the one its receipt keeps: a clamped time differs at every send.
-- **Projections.** `project` is pure and turns `Committed`, the admission's caller, origin, gesture, server
-  time, changes, forgotten texts and created scopes, into the product's writes. `write` puts them through the
+- **Projections.** `project` is pure and turns `Committed`, the admission's caller, origin, gesture, note, server
+  time, changes, forgotten texts and created scopes, into the product's writes. The note is what a call tells of
+  itself (§9.1), and a replica's intent tells none. `write` puts them through the
   product's storage in the admitting transaction, so the statement budget counts them. A text is told as
   forgotten where its older versions went (engine.md §6.11 step 5), of a record the admission left as it was
   too: a product that keeps anything made from those words has to let it go. `scopes_purged`
@@ -1784,6 +1785,7 @@ pub async fn call<A: CallAdmits<S::ProductStorage>>(
 
 pub trait CallAdmits<T>: Send + Sync {
     type Builder: IntentBuilder<T>;
+    fn note(&self) -> Option<&CallNote>;                          // for the product's projection, unread by the engine
     fn first(&self) -> Self::Builder;
     fn next(&self, results: &[Json]) -> Option<Self::Builder>;    // from the results so far, stored ones alike
 }
@@ -1822,6 +1824,9 @@ pub trait IntentBuilder<T>: Send + Sync {
   its intents.
 - **Its gesture.** Every intent of a call carries the request's id, or one id minted from `Entropy` when
   it has none, whatever the intent itself names.
+- **Its note.** `CallAdmits::note` is a word of the product's own on the call, such as who made it, which every
+  commit of the call hands to the projection (`Committed::note`). The engine neither reads nor stores it, no rule
+  sees it, and a part answered from its stored result commits nothing, so it hands on none.
 - **Its failures.** `CallError` is a call with no answer, whose earlier parts stand: `Transient`, where
   an admit failed transient, or `Unrecorded`, where one faulted and storing its `refused internal` failed
   too. The door answers both as §6.6's transient failure, `503 unavailable` with `retryAfterMs: 1000`:

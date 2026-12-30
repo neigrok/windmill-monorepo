@@ -734,6 +734,20 @@ import WindmillPlatform
   }
 
   // The question after a turn that failed is told what was asked and how far the answer got, so Coach can go on from there.
+  // The turn being asked is the last two messages of a shared case.
+  @Test(arguments: try Contract.vectors("gym/domain/coach-earlier.json"))
+  func aQuestionCarriesTheTurnsItIsToldAndTheirLastPicture(_ vector: Vector) throws {
+    let messages = try vector.input.member("messages").asArray().map { try CoachMessage(form: $0) }
+    let (lifter, coach) = (messages[messages.count - 2], messages[messages.count - 1])
+    let asking = GymDomain.OpenTurn.Turn(thread: coach.threadId, lifter: lifter.id, coach: coach.id)
+
+    let told = try GymProfile().history(messages.history(before: asking.coach))
+    let pictures = messages.contextPictures(asking: asking)
+
+    let carried: JSON = ["told": .string(told), "pictures": .array(pictures.map { .string($0.id) })]
+    #expect(carried == vector.expect, "\(vector)")
+  }
+
   @Test func theQuestionAfterAFailedTurnIsToldWhereItBrokeOff() async throws {
     let phone = try await phone(seat: "anon")
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
