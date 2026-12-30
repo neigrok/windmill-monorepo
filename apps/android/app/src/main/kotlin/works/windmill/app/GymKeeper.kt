@@ -94,6 +94,8 @@ class GymKeeper(
         return newest.moment != null
     }
 
+    fun followSignIn() = coachWork.followSignIn()
+
     // Whoever was signed in has left, and what was typed for Coach goes from the screen with them.
     fun forgetQuestions() = coachWork.forgetQuestions()
 
