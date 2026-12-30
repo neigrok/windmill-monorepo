@@ -201,7 +201,7 @@ class RoadmapsInsideTest {
     }
 
     @Test
-    fun `a person is told that they have no other roadmaps only once all of them are here`() {
+    fun `a person is told that they have no other roadmaps only once all of them are here, and sees one that comes later`() {
         store = RoadmapFake(listOf(big), awaits = Awaits.Answers)
         inRoom {
             tap("First task")
@@ -214,6 +214,11 @@ class RoadmapsInsideTest {
             store.wait(null)
             waitForIdle()
             onNodeWithText("You have no other roadmaps yet.").assertIsDisplayed()
+
+            store.change { it + small }
+            waitForIdle()
+            onNodeWithText("Small roadmap").assertIsDisplayed()
+            onNodeWithText("You have no other roadmaps yet.").assertDoesNotExist()
         }
     }
 

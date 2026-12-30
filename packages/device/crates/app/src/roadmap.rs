@@ -3,6 +3,7 @@ use device_graph::layout::engine::LayoutName;
 use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
+use device_kit::watch::{Observed, Watch};
 use device_roadmap::acts::act::RoadmapAct;
 use device_roadmap::acts::create_roadmap::CreateRoadmap;
 use device_roadmap::acts::create_step::CreateStep;
@@ -123,13 +124,13 @@ impl TypedStep {
 // Each act is done on the roadmaps it was asked from, and goes to nobody else's. What an act leaves to write is written before a next reading, which so finds all of it.
 impl Device {
     // The person's roadmaps, or none where they could not be read.
-    pub fn roadmaps(&self) -> (Option<Held<RoadmapList>>, Turn) {
+    pub fn roadmaps(&self) -> (Option<Observed<Held<RoadmapList>>>, Turn) {
         let finished = self.finish_roadmaps();
         let call = CallName::new("roadmap.list");
         let (list, turn) = self.roadmap.read(call, |roadmaps| {
-            let list = roadmaps.list(&self.app_version)?.into_parts().0.ok();
-            let is_met =
-                list.as_ref().is_some_and(|list| roadmaps.first_met_unexpected(list.shown()));
+            let list = roadmaps.list(&self.app_version)?.ok();
+            let shown = list.as_ref().map(|list| list.answer().shown());
+            let is_met = shown.is_some_and(|list| roadmaps.first_met_unexpected(list));
             Ok(list.map(|list| (list, is_met)))
         });
         let Some((list, is_met)) = list else {
@@ -157,13 +158,22 @@ impl Device {
         self.phone.ask(call, |phone| phone.keep_last_roadmap(&tree.text())).1
     }
 
-    pub fn open_roadmap(&self, tree: TreeId) -> (Option<Asked>, Turn) {
+    pub fn open_roadmap(&self, tree: TreeId) -> (Option<Observed<Asked>>, Turn) {
         let finished = self.finish_roadmaps();
         let (asked, turn) = self.roadmap.read(CallName::new("roadmap.board"), |roadmaps| {
-            Ok(roadmaps.open(tree, &self.app_version)?.into_parts().0.ok())
+            Ok(roadmaps.open(tree, &self.app_version)?.ok())
         });
 
         (asked, finished.followed_by(turn))
+    }
+
+    // Whether what was read of the roadmaps may be another by now. Where the store does not answer, it may.
+    pub fn is_roadmap_outdated(&self, watch: &Watch) -> (bool, Turn) {
+        let call = CallName::new("roadmap.is_outdated");
+        let (is_outdated, turn) =
+            self.roadmap.ask(call, |roadmaps| Ok(roadmaps.store().outdates(watch)));
+
+        (is_outdated.unwrap_or(true), turn)
     }
 
     // The Graph of an open roadmap, or none where its steps cannot be seated. That is told, and so is a layout that had to be fallen back from, once for each seating.
@@ -432,13 +442,13 @@ mod tests {
         fn list(&self) -> Held<RoadmapList> {
             let (list, turn) = self.device.roadmaps();
             assert_eq!(turn.reports(), []);
-            list.unwrap()
+            list.unwrap().into_parts().0
         }
 
         fn open(&self, tree: TreeId) -> Box<Held<OpenRoadmap>> {
             let (asked, turn) = self.device.open_roadmap(tree);
             assert_eq!(turn.reports(), []);
-            match asked.unwrap() {
+            match asked.unwrap().into_parts().0 {
                 Asked::Open(open) => open,
                 Asked::Missing | Asked::OnItsWay(_) => panic!("{} is not open", tree.text()),
             }
@@ -558,8 +568,8 @@ mod tests {
         let deleted =
             phone.device.create_roadmap(&phone.list(), tree, &ReadPlan::new(""), "Another");
         assert_eq!(deleted, refused(Refusal::TakenRoadmap(tree)));
-        let missing = phone.device.open_roadmap(tree).0;
-        assert!(matches!(missing, Some(Asked::Missing)));
+        let gone = phone.device.open_roadmap(tree).0.unwrap();
+        assert!(matches!(gone.answer(), Asked::Missing));
         assert!(phone.list().shown().listings().is_empty());
     }
 

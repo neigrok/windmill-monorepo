@@ -328,7 +328,8 @@ CREATE INDEX search_by_body ON search (body);
   which is what sync-client.md §4 asks of a host's queue. An answer is read beside the lane, before it is said to it.
 - **What is shown is read again after a store's own step** as after a person's write, by whoever keeps that room, and a
   room nobody has come to yet is not read. During a long first reading that is twice a second at most, and the last
-  change is always shown.
+  change is always shown. Roadmap's list reads every roadmap there is, so its keeper asks the store which of its readings
+  the change has made old, and reads those alone: the open roadmap at once, and the list where a page shows it.
 - **What is not all here is told from what is empty, gone or unreadable** in the domain, from what the replica has
   pulled, and never by a screen. Each such read says why the rest is not here: it is asked for, there is no network,
   the person is not signed in any more, or the service has no more answers for this version of the app. When the reason

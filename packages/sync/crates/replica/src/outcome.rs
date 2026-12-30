@@ -188,6 +188,45 @@ impl Decided {
     }
 }
 
+// What a decision moved in the active replica, by names alone and without what it wrote: for a host that keeps it longer than the turn, to tell whether an answer from before is old.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Moved {
+    change: StoreChange,
+    arrived: Vec<ScopeRef>,
+    is_bound: bool,
+    is_replaced: bool,
+}
+
+impl Moved {
+    pub fn new(decided: &Decided) -> Self {
+        Self {
+            change: decided.change.clone(),
+            arrived: decided.arrived.clone(),
+            is_bound: decided.binds_active_replica(),
+            is_replaced: decided.replaces_active_replica(),
+        }
+    }
+
+    pub fn change(&self) -> &StoreChange {
+        &self.change
+    }
+
+    // The scopes of which it moved whether all of them is here.
+    pub fn arrived(&self) -> &[ScopeRef] {
+        &self.arrived
+    }
+
+    // Whether nobody's replica became an account's where it stands.
+    pub fn is_bound(&self) -> bool {
+        self.is_bound
+    }
+
+    // Whether another replica took its place.
+    pub fn is_replaced(&self) -> bool {
+        self.is_replaced
+    }
+}
+
 // What a decision tells whoever observes the engine, of a closed list: so far that the active replica has another id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {

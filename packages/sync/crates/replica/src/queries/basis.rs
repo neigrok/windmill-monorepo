@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use sync_core::id::ScopeRef;
 
 use crate::model::references::RecordName;
-use crate::outcome::{Decided, StoreChange};
+use crate::outcome::Moved;
 
 // One part of what a replica shows, as a decision's change names what moved.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,15 +43,14 @@ impl Basis {
         other.parts.into_iter().fold(self, Self::with)
     }
 
-    // Whether an answer made from it before a decision may differ after it.
-    pub fn is_touched_by(&self, decided: &Decided) -> bool {
-        if decided.replaces_active_replica() {
+    // Whether an answer made from it may differ after what a decision moved.
+    pub fn is_touched_by(&self, moved: &Moved) -> bool {
+        if moved.is_replaced() {
             return !self.parts.is_empty();
         }
 
-        let nothing = StoreChange::new();
-        let change = decided.change().unwrap_or(&nothing);
-        let moved = |scope: &ScopeRef| {
+        let change = moved.change();
+        let named = |scope: &ScopeRef| {
             let records = change.records().iter().find(|(moved, _)| moved == scope);
             records.map(|(_, records)| records)
         };
@@ -59,18 +58,18 @@ impl Basis {
 
         self.parts.iter().any(|part| match part {
             BasisPart::Store => true,
-            BasisPart::Binding => decided.binds_active_replica(),
-            BasisPart::Arrival(scope) => decided.arrived().contains(scope) || replaced(scope),
+            BasisPart::Binding => moved.is_bound(),
+            BasisPart::Arrival(scope) => moved.arrived().contains(scope) || replaced(scope),
             BasisPart::Scope(scope) | BasisPart::Type(scope, _) | BasisPart::Records(scope, _)
                 if replaced(scope) =>
             {
                 true
             }
-            BasisPart::Scope(scope) => moved(scope).is_some(),
-            BasisPart::Type(scope, type_name) => moved(scope)
+            BasisPart::Scope(scope) => named(scope).is_some(),
+            BasisPart::Type(scope, type_name) => named(scope)
                 .is_some_and(|records| records.iter().any(|name| name.type_name() == &**type_name)),
             BasisPart::Records(scope, names) => {
-                moved(scope).is_some_and(|records| !records.is_disjoint(names))
+                named(scope).is_some_and(|records| !records.is_disjoint(names))
             }
             BasisPart::DeviceRows(product, None) => change.rows().contains_key(product),
             BasisPart::DeviceRows(product, Some(keys)) => {
@@ -87,7 +86,7 @@ mod tests {
     use sync_core::id::{RecordId, ReplicaId};
 
     use super::*;
-    use crate::outcome::{DecidedAnswer, Event, SignedIn};
+    use crate::outcome::{Decided, DecidedAnswer, Event, SignedIn, StoreChange};
 
     #[test]
     fn an_answer_is_touched_by_what_it_was_made_from_and_by_no_neighbour_of_it() {
@@ -112,7 +111,8 @@ mod tests {
         ];
         let touched = |decided: Decided| -> Vec<usize> {
             let bases = parts.iter().map(|part| Basis::default().with(part.clone()));
-            let touched = bases.enumerate().filter(|(_, basis)| basis.is_touched_by(&decided));
+            let touched =
+                bases.enumerate().filter(|(_, basis)| basis.is_touched_by(&Moved::new(&decided)));
             touched.map(|(place, _)| place).collect()
         };
 

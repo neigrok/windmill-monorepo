@@ -30,6 +30,7 @@ import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.PlacedStep
 import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepPage
 import works.windmill.roadmap.kindName
@@ -65,14 +66,14 @@ internal fun StepListPage(
     step: ListedStep,
     roadmap: OpenRoadmap,
     work: RoadmapWork,
-    areComing: Boolean,
+    roadmaps: Roadmaps,
     onBack: () -> Unit,
     snackbar: @Composable () -> Unit,
 ) = when (list) {
     StepList.Requires -> LinkedSteps(step, LinkedSide.Requires, roadmap, onBack, snackbar)
     StepList.Opens -> LinkedSteps(step, LinkedSide.Opens, roadmap, onBack, snackbar)
     StepList.Links -> StepLinks(step, roadmap, work, onBack, snackbar)
-    StepList.Roadmap -> AttachRoadmap(step, roadmap, areComing, onBack, snackbar)
+    StepList.Roadmap -> AttachRoadmap(step, roadmap, roadmaps, onBack, snackbar)
 }
 
 @Composable
