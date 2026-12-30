@@ -72,6 +72,9 @@ class EchoKeeperTest {
         var echoes = "on"
         var status: Int? = null
         var before: suspend () -> Unit = { }
+
+        // The account is new, so whoever signs in to it keeps the pages they wrote before.
+        var greets = false
         private val useful = mutableSetOf<String>()
 
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
@@ -80,6 +83,7 @@ class EchoKeeperTest {
                 val answer = if (echoes == "unasked") unasked else """{"answer":"$echoes","answeredAt":1000}"""
                 return ServiceAnswer(200, """{"coach":$unasked,"talk":$unasked,"echoes":$answer}""".toByteArray())
             }
+            if (greets && request.path.endsWith("/sync/hello")) return hello(request)
             if (!request.path.startsWith("/journal/v1/echoes")) return null
 
             asked += "${checkNotNull(request.credential).token} ${request.method} ${request.path.removePrefix("/journal/v1/")}"
@@ -102,6 +106,16 @@ class EchoKeeperTest {
             val pages = if (matches.isEmpty()) "" else """{"day":"$tonight","matches":$matches}"""
 
             return """{"pages":[$pages],"pagesWritten":20,"floorWaived":false}"""
+        }
+
+        private fun hello(request: ServiceRequest): ServiceAnswer {
+            val product = request.path.split('/')[1]
+            val schema = request.headers.getValue("Sync-Schema")
+            val nothing = """"holdsRecords":{"$product":false},"holdings":{"$product":{"count":0,"lastWrittenAt":null}}"""
+            val service = """"serverTime":${System.currentTimeMillis()},"epoch":"Big epoch","schema":$schema,"minSchema":$schema"""
+            val told = """{$service,"registry":"$product","as":"John Doe",$nothing}"""
+
+            return ServiceAnswer(200, told.toByteArray())
         }
 
         override suspend fun open(path: String, credential: Credential): ServiceSocket? = null
@@ -136,12 +150,14 @@ class EchoKeeperTest {
         fun start() = apply {
             driver.start()
             signIn()
-            test.done {
-                val pages = checkNotNull(StoredJournal(phone).read())
-                pages.save(march, "Task of $march", over = "")
-                pages.save(may, "Task of $may", over = "")
-            }
+            hasPages(march to "Task of $march", may to "Task of $may")
             look()
+        }
+
+        // They come from another device, so nothing is looked for in them.
+        fun hasPages(vararg pages: Pair<LocalDate, String>) = test.done {
+            val here = checkNotNull(StoredJournal(phone).read())
+            for ((day, words) in pages) here.save(day, words, over = "")
         }
 
         fun look() {
@@ -190,6 +206,9 @@ class EchoKeeperTest {
             writing.save()
             test.until { writing.given.words == words }
         }
+
+        // It answers one after another.
+        fun asksVault() = test.done { vault.sessions() }
 
         // So many calls have been made in all, and the last answer was heard.
         fun hasAsked(calls: Int) {
@@ -268,8 +287,11 @@ class EchoKeeperTest {
         until { app.lookingBack.day == tonight }
         app.lookingBack.answer(Verdict.NotUseful)
 
+        // An answer that went out beside the reading would have been at the service before the vault is asked once more.
         val seen = mutableSetOf(app.found)
         runCurrent()
+        app.asksVault()
+        assertEquals(2, service.asked.size)
         reading.complete(Unit)
         until {
             seen += app.found
@@ -306,6 +328,101 @@ class EchoKeeperTest {
     }
 
     @Test
+    fun `whoever signs in next finds nothing of the echoes of the one before, whatever of them was under way`() = runTest {
+        val app = App(this).start()
+        app.writes("Big task")
+        service.found = listOf(may, march)
+        app.comesToFront()
+        until { app.found.size == 2 }
+
+        service.status = 503
+        app.lookingBack.pressCount(tonight, tonight)
+        until { app.lookingBack.day == tonight }
+        app.lookingBack.answer(Verdict.NotUseful)
+        until { app.lookingBack.hasFailed }
+
+        // The look for the words of today waits behind the answer.
+        val answering = CompletableDeferred<Unit>()
+        service.status = null
+        service.before = { answering.await() }
+        app.writes("Big task, done")
+        advanceTimeBy(14.seconds)
+        app.lookingBack.answer(Verdict.Useful)
+        until { service.asked.last() == "John Doe POST echoes/$tonight/$may/useful" }
+        advanceTimeBy(1.seconds)
+
+        app.signOut()
+        app.signIn("Jane Doe")
+        service.found = emptyList()
+        service.before = { }
+        answering.complete(Unit)
+        until { service.asked.last() == "Jane Doe GET echoes?to=$tonight" }
+        app.isStill()
+        assertEquals(1, service.asked.count { it.startsWith("Jane Doe") })
+        assertEquals(null to false, app.lookingBack.day to app.lookingBack.hasFailed)
+        assertEquals(emptyList<String>(), app.found)
+    }
+
+    @Test
+    fun `the first echoes of whoever signs in next are not told as new, though the one before still waited for an answer`() = runTest {
+        val app = App(this).start()
+        app.writes("Big task")
+        service.found = listOf(may)
+        app.comesToFront()
+        until { app.found == listOf("Task of $may") }
+
+        val answering = CompletableDeferred<Unit>()
+        service.before = { answering.await() }
+        app.lookingBack.pressCount(tonight, tonight)
+        until { app.lookingBack.day == tonight }
+        app.lookingBack.answer(Verdict.Useful)
+        until { service.asked.size == 2 }
+
+        app.signOut()
+        app.signIn("Jane Doe")
+        app.hasPages(march to "Task of $march", tonight to "Small task")
+        app.look()
+        service.found = listOf(march)
+        service.before = { }
+        answering.complete(Unit)
+        until { app.found == listOf("Task of $march") }
+        assertEquals(null, app.lookingBack.arrivedOn)
+    }
+
+    @Test
+    fun `the day somebody wrote on is not looked up for whoever signs in next, though the service never answered before`() = runTest {
+        val app = App(this).start()
+        service.status = 503
+        app.comesToFront()
+        app.hasAsked(1)
+        app.writes("Big task")
+
+        app.signOut()
+        service.status = null
+        app.signIn("Jane Doe")
+        until { service.asked.last() == "Jane Doe GET echoes?to=$tonight" }
+        app.isStill()
+        assertEquals(listOf(readsAll, "Jane Doe GET echoes?to=$tonight"), service.asked)
+    }
+
+    @Test
+    fun `what somebody wrote before they signed in is not looked up for whoever comes after them`() = runTest {
+        val app = App(this)
+        app.look()
+        app.writes("Big task")
+        service.greets = true
+        app.signIn()
+        app.signOut()
+
+        service.greets = false
+        app.signIn("Jane Doe")
+        app.comesToFront()
+        app.hasAsked(1)
+        app.isStill()
+        assertEquals(listOf("Jane Doe GET echoes?to=$tonight"), service.asked)
+    }
+
+    @Test
     fun `an answer that the service did not take leaves the echoes as they were, and is told`() = runTest {
         val app = App(this).start()
         app.writes("Big task")
@@ -319,15 +436,22 @@ class EchoKeeperTest {
         val failure = told.filterIsInstance<AppEvent.ApiRequestFailed>().single()
         assertEquals(ApiOperation.MARK_ECHOES to 503.toUShort(), failure.operation to failure.status)
 
+        // Of two marks the service takes the first alone, so the second one alone is made again.
         service.status = null
+        service.before = { if ("$march" in service.asked.last()) service.status = 503 }
+        done { assertFalse(app.echoes.answer(tonight, Verdict.Useful)) }
+        assertEquals(listOf("Task of $may, useful", "Task of $march"), app.found)
+
+        service.status = null
+        service.before = { }
         done { assertTrue(app.echoes.answer(tonight, Verdict.Useful)) }
         assertEquals(listOf("Task of $may, useful", "Task of $march, useful"), app.found)
-        val marks = listOf(may, march).map { "John Doe POST echoes/$tonight/$it/useful" }
-        assertEquals(marks, service.asked.takeLast(2))
+        val marks = listOf(may, march, march).map { "John Doe POST echoes/$tonight/$it/useful" }
+        assertEquals(marks, service.asked.takeLast(3))
     }
 
     @Test
-    fun `the service hears of an echo that was followed`() = runTest {
+    fun `an echo that is followed leads to its words and no further, and the service hears of it`() = runTest {
         val app = App(this).start()
         app.writes("Big task")
         service.found = listOf(may)
@@ -336,7 +460,9 @@ class EchoKeeperTest {
 
         app.lookingBack.pressCount(tonight, tonight)
         until { app.lookingBack.day == tonight }
-        app.lookingBack.follow(app.echoes.on(tonight).single())
+        val echo = app.echoes.on(tonight).single()
+        assertEquals("Task of $may".indices, echo.place)
+        app.lookingBack.follow(echo)
         app.hasAsked(2)
         assertEquals(listOf(readsAll, "John Doe POST echoes/$tonight/$may/opened"), service.asked)
         assertEquals(listOf(AppEvent.JournalEcho(EchoStep.SHEET_OPENED), AppEvent.JournalEcho(EchoStep.FOLLOWED)), told)
@@ -376,13 +502,14 @@ class EchoKeeperTest {
     }
 
     @Test
-    fun `who has turned Echoes off reads those found before, and no new ones are looked for`() = runTest {
+    fun `who has turned Echoes off reads those found before, which are not new, and no others are looked for`() = runTest {
         service.echoes = "off"
         service.found = listOf(may)
         val app = App(this).start()
         app.writes("Big task")
         app.comesToFront()
         until { app.found == listOf("Task of $may") }
+        assertEquals(null, app.lookingBack.arrivedOn)
         app.writes("Big task, done")
         app.isStill()
 
@@ -407,15 +534,18 @@ class EchoKeeperTest {
     }
 
     @Test
-    fun `the echoes are read once the journal beside it is that of somebody who has signed in`() = runTest {
+    fun `the echoes are read once somebody has signed in, and looked for in what was written before that`() = runTest {
         val app = App(this)
         app.look()
         app.comesToFront()
         app.isStill()
 
+        app.writes("Big task")
+        service.greets = true
         app.signIn()
         app.hasAsked(1)
-        assertEquals(listOf(readsAll), service.asked)
+        app.looks()
+        assertEquals(listOf(readsAll, readsTonight), service.asked)
     }
 
     @Test

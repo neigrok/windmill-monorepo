@@ -53,9 +53,16 @@ class EchoKeeper(
     private val tell: (AppEvent) -> Unit,
     private val clock: TimeSource = SinceBoot,
 ) : Echoes {
-    // The page that was written last, here or on another device, and since when the service may have its words: none until
-    // the network is there to take them.
-    private data class Awaited(val day: LocalDate, val since: TimeMark?)
+    // The page that was written last, here or on another device, by whom, and since when the service may have its words: none
+    // until the network is there to take them.
+    private data class Awaited(val account: String?, val day: LocalDate, val since: TimeMark?) {
+        // What nobody signed in wrote is of whoever signs in next, as its page is. What somebody else wrote is nobody's here.
+        fun leftTo(account: String?): Awaited? = when (this.account) {
+            null -> copy(account = account)
+            account -> this
+            else -> null
+        }
+    }
 
     // What it hangs on whether the service is asked. As one of these changes, everything is read anew.
     private data class Grounds(val account: String?, val isOnline: Boolean, val isEchoesOn: Boolean?)
@@ -93,7 +100,7 @@ class EchoKeeper(
 
             val today = journal.today()
             read(EchoCall.ReadAll(through = today.toString()), account, today)
-            if (now.isEchoesOn == true) awaited.collectLatest { it?.let { lookFor(it, account) } }
+            if (now.isEchoesOn == true) awaited.collectLatest { words -> words?.leftTo(account)?.let { lookFor(it, account) } }
         }
     }
 
@@ -141,7 +148,7 @@ class EchoKeeper(
 
     // Something may come of the words that a page has now.
     fun hearWords(day: LocalDate) {
-        awaited.value = Awaited(day, since = clock.markNow().takeIf { isOnline })
+        awaited.value = Awaited(journal.noEchoes()?.account(), day, since = clock.markNow().takeIf { isOnline })
     }
 
     fun hearNetwork(isThere: Boolean) {
@@ -151,14 +158,17 @@ class EchoKeeper(
 
     // Whoever has signed out leaves nothing here. An answer still on its way is waited for, and goes with the rest. Says
     // whether there was anybody to let go of.
-    suspend fun letGoOfOthers(): Boolean = carrying.withLock {
-        val left = known ?: return false
-        if (left.account() == journal.noEchoes()?.account()) return false
+    suspend fun letGoOfOthers(): Boolean {
+        awaited.update { it?.leftTo(journal.noEchoes()?.account()) }
 
-        known = null
-        arrivedOn = null
-        awaited.value = null
-        true
+        carrying.withLock {
+            val left = known ?: return false
+            if (left.account() == journal.noEchoes()?.account()) return false
+
+            known = null
+            arrivedOn = null
+            return true
+        }
     }
 
     // A service that does not answer is asked less and less often.
@@ -173,9 +183,9 @@ class EchoKeeper(
         }
     }
 
-    // Whether the service answered. What the page did not have at the reading before is new there.
+    // Whether the service answered. What the page did not have at the reading before is new there, and nothing is at the first.
     private suspend fun read(call: EchoCall, account: String, page: LocalDate): Boolean {
-        val before = known?.let { on(page) }
+        val before = known?.takeIf { it.account() == account }?.let { on(page) }
         if (!carry(call, account)) return false
 
         val days = before?.map(Echo::day) ?: return true
