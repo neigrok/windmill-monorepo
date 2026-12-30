@@ -64,7 +64,8 @@ class Answer:
 
 # The mail service and the products' internal doors on one loopback port. Every request is kept; a mail is answered 200, a call
 # to a product 204, which acknowledges it, and either with the status `answers` holds for its method and path instead, or with
-# the status and the JSON. A service with a state of its own is played by `play`, which answers whatever it knows of.
+# the status and the JSON, or with what a function there returns, which may wait for another request. A service with a state of
+# its own is played by `play`, which answers whatever it knows of.
 class Outside:
     def __init__(self):
         self.requests = []
@@ -80,6 +81,7 @@ class Outside:
                     outside.requests.append((self.command, self.path, self.headers.get("Authorization", ""), body))
                     usual = 200 if self.path == "/emails" else 204
                     status = outside.play(self.command, self.path, body) or outside.answers.get((self.command, self.path), usual)
+                status = status() if callable(status) else status
                 status, said = status if isinstance(status, tuple) else (status, {})
                 self.send_response(status)
                 payload = b"" if status == 204 else json.dumps(said).encode()
