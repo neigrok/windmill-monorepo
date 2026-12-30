@@ -27,6 +27,7 @@ class MainActivity : ComponentActivity() {
         way = if (savedInstanceState == null) Way.asked(intent) else Way.kept(savedInstanceState)
 
         app.tab?.standOver(this) { link -> app.signIn.apple?.hear(link) }
+        app.google?.standOver(this)
         if (savedInstanceState == null) hearLink(intent)
 
         // The activity's own call of this name would lay a veil under the phone's three buttons, and set the clock anew

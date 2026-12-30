@@ -1,14 +1,13 @@
 use std::collections::BTreeSet;
 
-use device_kit::draft::{Draft, RecordWrite};
 use product_roadmap::branches::Branches;
 use product_roadmap::ids::TreeId;
 use product_roadmap::records::{Life, Tree};
-use sync_core::id::RecordId;
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::acts::act::{Decision, RoadmapAct};
-use crate::drawn::{DrawnRecord, RoadmapScope};
+use crate::acts::list_draft::ListDraft;
+use crate::drawn::RoadmapScope;
 use crate::errors::{ActError, Refusal};
 use crate::landing::LandingNote;
 use crate::made_note::MadeNote;
@@ -57,8 +56,7 @@ impl DeleteRoadmap {
             return Err(Refusal::OwnedByStep(self.tree));
         }
 
-        let id = RecordId::named(&self.tree.text());
-        let draft = Draft::new().with(RecordWrite::delete(DrawnRecord::TREE, id)).held();
+        let draft = ListDraft::new().with_deleted(self.tree).into_draft().held();
         let draft = notes.iter().fold(draft, |draft, note| draft.with_device_row(note, None));
         Ok(Decision::new((), Some((RoadmapScope::Account, draft))))
     }

@@ -1962,5 +1962,33 @@
       "pt-BR": "Para continuar com a Apple, é preciso um navegador. Use o e-mail.",
       "ru": "Чтобы продолжить с Apple, нужен браузер. Используй почту."
     }
+  },
+  {
+    "android": "Continuing with Google needs a Google account on this phone. Use email instead.",
+    "iphone": "Couldn't continue with Apple. Try again, or use email instead.",
+    "why": "The iPhone has no door with Google.",
+    "words": {
+      "bn": "Google দিয়ে চালিয়ে যেতে এই ফোনে একটি Google অ্যাকাউন্ট লাগে। ইমেইল ব্যবহার করুন।",
+      "de": "Für die Anmeldung mit Google brauchst du ein Google-Konto auf diesem Smartphone. Nutze stattdessen deine E-Mail-Adresse.",
+      "es": "Para continuar con Google hace falta una cuenta de Google en este teléfono. Usa el correo.",
+      "fr": "Il faut un compte Google sur ce téléphone pour continuer avec Google. Utilise plutôt l’e-mail.",
+      "id": "Melanjutkan dengan Google memerlukan akun Google di ponsel ini. Pakai email saja.",
+      "pt-BR": "Para continuar com o Google, é preciso uma conta do Google neste celular. Use o e-mail.",
+      "ru": "Чтобы продолжить с Google, нужен аккаунт Google на этом телефоне. Используй почту."
+    }
+  },
+  {
+    "android": "Continuing with Google needs a Google account on this device. Use email instead.",
+    "iphone": "Couldn't continue with Apple. Try again, or use email instead.",
+    "why": "The iPhone has no door with Google.",
+    "words": {
+      "bn": "Google দিয়ে চালিয়ে যেতে এই ডিভাইসে একটি Google অ্যাকাউন্ট লাগে। ইমেইল ব্যবহার করুন।",
+      "de": "Für die Anmeldung mit Google brauchst du ein Google-Konto auf diesem Gerät. Nutze stattdessen deine E-Mail-Adresse.",
+      "es": "Para continuar con Google hace falta una cuenta de Google en este dispositivo. Usa el correo.",
+      "fr": "Il faut un compte Google sur cet appareil pour continuer avec Google. Utilise plutôt l’e-mail.",
+      "id": "Melanjutkan dengan Google memerlukan akun Google di perangkat ini. Pakai email saja.",
+      "pt-BR": "Para continuar com o Google, é preciso uma conta do Google neste dispositivo. Use o e-mail.",
+      "ru": "Чтобы продолжить с Google, нужен аккаунт Google на этом устройстве. Используй почту."
+    }
   }
 ]

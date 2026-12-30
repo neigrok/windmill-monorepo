@@ -72,7 +72,10 @@ import works.windmill.core.AccountScreen
 import works.windmill.core.AppEvent
 import works.windmill.core.AppleWish
 import works.windmill.core.Heard
+import works.windmill.core.LeaveAnswer
 import works.windmill.core.Provider
+import works.windmill.core.SignInDoor
+import works.windmill.core.SignInOutcome
 import works.windmill.core.StoreOnPhone
 import works.windmill.core.UpdateStep
 import works.windmill.core.UpdateTrigger
@@ -88,7 +91,6 @@ import works.windmill.shell.SignInRefusal
 import works.windmill.system.BrowserWalk
 import works.windmill.system.Credential
 import works.windmill.system.GoogleAnswer
-import works.windmill.system.GoogleSheet
 import works.windmill.system.Holding
 import works.windmill.system.Network
 import works.windmill.system.Seal
@@ -118,6 +120,10 @@ class SignInTest {
         // What Apple's door answers next, the last one again and again.
         var apples = listOf(ServiceAnswer(200, """{"appleTicket":"a-ticket","expiresAt":900000}""".toByteArray()))
 
+        // What Google's door answers, and until when its answer stays out.
+        var googles = ServiceAnswer(200, OPENED.toByteArray())
+        var googleAnswersAt: Job? = null
+
         // The doors that take only a newer app.
         var isAhead: (String) -> Boolean = { false }
 
@@ -133,11 +139,11 @@ class SignInTest {
                 request.path == "/v1/auth/magic-link" -> ServiceAnswer(200, ByteArray(0))
                 request.path == "/v1/auth/logout" -> ServiceAnswer(204, ByteArray(0))
                 request.path == "/v1/me" -> ServiceAnswer(200, methods.toByteArray())
-                request.path == "/v1/auth/google/nonce" -> ServiceAnswer(201, """{"nonce":"first-nonce"}""".toByteArray())
-                request.path == "/v1/auth/google/native" -> ServiceAnswer(409, """{"code":"identity-taken"}""".toByteArray())
                 request.path == "/v1/me/sign-in-methods/apple" -> ServiceAnswer(204, ByteArray(0)).also { methods = EMAIL_ALONE }
                 request.path == "/v1/auth/apple/browser" -> apples.first().also { apples = apples.drop(1).ifEmpty { apples } }
                 request.path == "/v1/auth/apple/create" -> ServiceAnswer(200, OPENED.replace("John Doe", "Jane Doe").toByteArray())
+                request.path == "/v1/auth/google/nonce" -> ServiceAnswer(201, """{"nonce":"first-nonce"}""".toByteArray())
+                request.path == "/v1/auth/google/native" -> googles.also { googleAnswersAt?.join() }
                 request.path != "/v1/auth/verify-code" -> null
                 "appleTicket" in body && "jane@example.com" in body -> ServiceAnswer(404, """{"code":"no-account"}""".toByteArray())
                 "\"code\":\"222222\"" in body -> ServiceAnswer(200, OPENED.replace("John Doe", "Jane Doe").toByteArray())
@@ -155,14 +161,15 @@ class SignInTest {
         override fun open(closed: ByteArray) = closed
     }
 
-    private inner class App(scope: CoroutineScope) {
+    private inner class App(val scope: CoroutineScope) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val server = Server()
         var hasBrowser = true
         val told = mutableListOf<AppEvent>()
         val phone = phoneDevice(folder.root) { }
         private val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
-        val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, { }, scope)
+        val sheet = AnsweredSheet { nonce -> GoogleAnswer.Statement("John Doe by $nonce") }
+        val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, { }, scope, sheet)
         val training = NoTraining()
         val update = UpdateKeeper(phone, training, told::add, scope)
         private val doors = AccountDoors(server, told::add)
@@ -177,10 +184,25 @@ class SignInTest {
             told::add,
             scope,
         )
+
+        // Until when the phone writes the session of Google's door down, once it has begun to.
+        var googleIsWrittenAt: Job? = null
+        var isWritingGoogle = false
+        val google = GoogleSignInKeeper(
+            doors,
+            sheet,
+            { session ->
+                isWritingGoogle = true
+                googleIsWrittenAt?.join()
+                signIn.signInByGoogle(session)
+            },
+            update::refuseSignIn,
+            told::add,
+            scope,
+        )
         val signIn: SignInKeeper =
-            SignInKeeper(doors, account, update, ArrivalKeeper(StoredArrival(phone), told::add, scope), told::add, scope, apple)
-        var chosenAtGoogle: GoogleAnswer = GoogleAnswer.Closed
-        val methods = SignInMethodsKeeper(doors, vault, GoogleSheet { chosenAtGoogle }, apple, update::refuseSignIn, told::add, scope)
+            SignInKeeper(doors, account, update, ArrivalKeeper(StoredArrival(phone), told::add, scope), told::add, scope, apple, google)
+        val methods = SignInMethodsKeeper(doors, vault, sheet, apple, update::refuseSignIn, told::add, scope)
         val journal = JournalKeeper(StoredJournal(phone), scope) { 100 }
         val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, NothingOutside, scope)
         val remembered = remembersNothing()
@@ -490,16 +512,16 @@ class SignInTest {
             tap("Sign in")
             app.server.isThere = false
             walk(app)
-            waitUntilSo { app.signIn.appleRefusal == SignInRefusal.NoConnection }
+            waitUntilSo { app.signIn.doorRefusal == SignInRefusal.NoConnection }
             app.server.isThere = true
             runOnIdle { app.signIn.hearNetwork(isThere = true) }
             waitUntilSo { count("Already on Windmill?") == 1 }
-            runOnIdle { app.signIn.leaveApple() }
+            runOnIdle { app.signIn.leaveDoors() }
             waitUntilSo { count("Already on Windmill?") == 0 }
 
             app.server.isAhead = { it == "/v1/auth/apple/browser" }
             walk(app)
-            waitUntilSo { app.signIn.appleRefusal == SignInRefusal.NewerAppAlone }
+            waitUntilSo { app.signIn.doorRefusal == SignInRefusal.NewerAppAlone }
             assertEquals(true, app.update.isNeeded)
         }
 
@@ -514,7 +536,113 @@ class SignInTest {
 
             tap("Continue with email")
             assertEquals(Page.EmailAddress, pages.all.last())
-            assertEquals(null, app.signIn.appleRefusal)
+            assertEquals(null, app.signIn.doorRefusal)
+        }
+
+    private fun App.signIns() = told.filter { it is AppEvent.AuthSignInStarted || it is AppEvent.AuthSignedIn }
+
+    @Test
+    fun `whoever chooses a Google account is signed in by it where they stand, and leaves whole though the sheet never says that it forgot them`() =
+        played(Page.WhereToStart) { app, pages ->
+            tap("Sign in")
+            tap("Continue with Google")
+            waitUntilSo { app.account.whose is Whose.Persons }
+            waitUntilSo { count("Pick up where you left off") == 0 }
+
+            assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
+            assertEquals(listOf<Page>(Page.WhereToStart), pages.all.toList())
+            assertEquals(listOf("/v1/auth/google/nonce", "/v1/auth/google/native"), app.server.asked.filter { "google" in it })
+            waitUntilSo { app.signIns().size == 2 }
+            assertEquals(listOf(AppEvent.AuthSignInStarted(SignInDoor.GOOGLE), AppEvent.AuthSignedIn(SignInDoor.GOOGLE, SignInOutcome.OK)), app.signIns())
+            assertEquals(0, app.sheet.timesForgotten)
+
+            app.sheet.forgetsAt = Job()
+            val leaving = app.scope.launch { app.account.askToLeave("John Doe") }
+            waitUntilSo { app.account.progress is AccountProgress.AsksToLeave }
+            app.account.answer(LeaveAnswer.DISCARD)
+            app.activity.pause().stop()
+            waitUntilSo { app.account.whose == Whose.Phones && leaving.isCompleted }
+            assertEquals(AccountProgress.Rests, app.account.progress)
+            assertEquals(1, app.sheet.timesForgotten)
+        }
+
+    @Test
+    fun `whoever closes Google's sheet is told nothing, not even of the last failure, and a phone that cannot show it says what the door needs`() =
+        played(Page.WhereToStart) { app, pages ->
+            app.sheet.answer = { GoogleAnswer.Failed }
+            tap("Sign in")
+            tap("Continue with Google")
+            waitUntilSo { count("Couldn’t continue with Google. Try again, or use email instead.") == 1 }
+
+            app.sheet.answer = { GoogleAnswer.Closed }
+            tap("Continue with Google")
+            waitUntilSo { app.signIns().size == 4 }
+            waitForIdle()
+            assertEquals(null, app.signIn.doorRefusal)
+
+            app.sheet.answer = { GoogleAnswer.NotOnPhone }
+            tap("Continue with Google")
+            waitUntilSo { count("Continuing with Google needs a Google account on this phone. Use email instead.") == 1 }
+            assertEquals(0, count("Couldn’t continue with Google. Try again, or use email instead."))
+            app.server.isAhead = { it == "/v1/auth/google/nonce" }
+            tap("Continue with Google")
+            waitUntilSo { app.signIn.doorRefusal == SignInRefusal.NewerAppAlone && app.update.isNeeded }
+            app.server.isAhead = { false }
+
+            tap("Continue with email")
+            assertEquals(Page.EmailAddress, pages.all.last())
+            assertEquals(null, app.signIn.doorRefusal)
+            val outcomes = app.signIns().filterIsInstance<AppEvent.AuthSignedIn>().map { it.outcome }
+            assertEquals(listOf(SignInOutcome.FAILED, SignInOutcome.CANCELLED, SignInOutcome.FAILED, SignInOutcome.FAILED), outcomes)
+        }
+
+    @Test
+    fun `whoever leaves Google's door is shown no sheet after it, and is signed in by nothing that comes later`() =
+        played(Page.WhereToStart) { app, _ ->
+            val chosen = Job()
+            var sheets = 0
+            app.sheet.answer = { nonce ->
+                sheets += 1
+                GoogleAnswer.Statement("John Doe by $nonce")
+            }
+            app.server.googleAnswersAt = chosen
+            tap("Sign in")
+            tap("Continue with Google")
+            waitUntilSo { "/v1/auth/google/native" in app.server.asked }
+            // Nothing else can be pressed meanwhile, and a second press of the same asks for nothing.
+            runOnIdle { app.signIn.continueWithGoogle() }
+            assertEquals(true, app.signIn.isFinishing)
+            runOnIdle { app.signIn.declineOffer() }
+            assertEquals(false, app.signIn.isFinishing)
+
+            chosen.complete()
+            waitUntilSo { "/v1/auth/logout" in app.server.asked }
+            assertEquals(Whose.Phones, app.account.whose)
+            assertEquals(listOf(AppEvent.AuthSignInStarted(SignInDoor.GOOGLE), AppEvent.AuthSignedIn(SignInDoor.GOOGLE, SignInOutcome.CANCELLED)), app.signIns())
+
+            runOnIdle {
+                app.signIn.continueWithGoogle()
+                app.signIn.leaveDoors()
+            }
+            waitUntilSo { app.server.asked.count { it == "/v1/auth/google/nonce" } == 2 }
+            waitForIdle()
+            assertEquals(1, sheets)
+        }
+
+    @Test
+    fun `whoever closes the offer while Google's account is written down is signed in by it, and is not counted as one who left`() =
+        played(Page.WhereToStart) { app, _ ->
+            val written = Job()
+            app.googleIsWrittenAt = written
+            tap("Sign in")
+            tap("Continue with Google")
+            waitUntilSo { app.isWritingGoogle }
+            runOnIdle { app.signIn.declineOffer() }
+            assertEquals(true, app.signIn.isFinishing)
+
+            written.complete()
+            waitUntilSo { app.account.whose is Whose.Persons && !app.signIn.isFinishing }
+            assertEquals(listOf(AppEvent.AuthSignInStarted(SignInDoor.GOOGLE), AppEvent.AuthSignedIn(SignInDoor.GOOGLE, SignInOutcome.OK)), app.signIns())
         }
 
     @Test
@@ -523,7 +651,7 @@ class SignInTest {
             tap("Sign in")
             walk(app)
             waitUntilSo { count("Already on Windmill?") == 1 }
-            runOnIdle { app.signIn.leaveApple() }
+            runOnIdle { app.signIn.leaveDoors() }
             waitUntilSo { count("Already on Windmill?") == 0 }
 
             tap("Continue with Apple")
@@ -779,7 +907,7 @@ class SignInTest {
         }
 
     @Test
-    fun `another account does not come in beside the one that is here`() = played(Page.You) { app, pages ->
+    fun `another account does not come in beside the one that is here, by a code or by Google, whose sheet forgets it`() = played(Page.You) { app, pages ->
         signIn(app, pages)
 
         runOnIdle { pages.open(Page.EmailCode("jane@example.com")) }
@@ -789,8 +917,14 @@ class SignInTest {
         waitUntilSo { app.account.progress == AccountProgress.Rests }
 
         assertEquals(SignInRefusal.AnotherAccount, app.signIn.refusal)
-        assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
         waitUntilSo { "/v1/auth/logout" in app.server.asked }
+
+        app.server.googles = ServiceAnswer(200, OPENED.replace("John Doe", "Jane Doe").toByteArray())
+        val timesForgotten = app.sheet.timesForgotten
+        runOnIdle { app.signIn.continueWithGoogle() }
+        waitUntilSo { app.signIn.doorRefusal == SignInRefusal.AnotherAccount && !app.signIn.isFinishing }
+        waitUntilSo { app.account.progress == AccountProgress.Rests && app.sheet.timesForgotten == timesForgotten + 1 }
+        assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
     }
 
     @Test
@@ -848,7 +982,7 @@ class SignInTest {
             app.signIn.update.refuseSignIn()
             waitUntilSo { count("Update required") == 1 }
 
-            app.chosenAtGoogle = GoogleAnswer.Statement("John Doe")
+            app.server.googles = ServiceAnswer(409, """{"code":"identity-taken"}""".toByteArray())
             tap("Continue with Google")
             waitUntilSo { app.methods.inUse == Provider.GOOGLE }
             waitForIdle()

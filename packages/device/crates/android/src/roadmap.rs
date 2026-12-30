@@ -193,7 +193,7 @@ impl Device {
         RoadmapAnswerOut::or_mistaken("roadmap.create", || {
             let tree = TreeId::new(&id).ok()?;
 
-            Some(self.0.create_roadmap(roadmaps.held(), tree, &plan.0, &name))
+            Some(self.0.create_roadmap(roadmaps.held(), tree, &plan.0, &name, None))
         })
     }
 
@@ -1409,6 +1409,18 @@ pub enum RoadmapRefusalOut {
         id: String,
         reason: LeadsBackOut,
     },
+    FolderName {
+        fault: TextFaultOut,
+    },
+    // It was deleted elsewhere.
+    FolderGone {
+        id: String,
+    },
+    // Another folder has the name, spelled as it says.
+    FolderNameTaken {
+        holder: String,
+    },
+    FoldersFull,
 }
 
 #[derive(Debug, PartialEq, uniffi::Enum)]
@@ -1496,6 +1508,14 @@ impl From<&Refusal> for RoadmapRefusalOut {
                 id: tree.text(),
                 reason: LeadsBackOut::from(*reason),
             },
+            Refusal::FolderName(error) => RoadmapRefusalOut::FolderName {
+                fault: TextFaultOut::from(error),
+            },
+            Refusal::GoneFolder(folder) => RoadmapRefusalOut::FolderGone { id: folder.text() },
+            Refusal::TakenFolderName { holder_name } => RoadmapRefusalOut::FolderNameTaken {
+                holder: holder_name.clone(),
+            },
+            Refusal::FullOfFolders => RoadmapRefusalOut::FoldersFull,
             Refusal::Step { place, error } => {
                 let place = *place as u32;
                 match error {
