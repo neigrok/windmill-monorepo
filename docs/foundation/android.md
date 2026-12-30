@@ -1036,7 +1036,7 @@ of §11.3, on the release build.
 
 | What | Aim | First measured |
 |---|---|---|
-| The library for one processor, stripped, in the release | 7.91 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
+| The library for one processor, stripped, in the release | 7.99 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
 | From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
@@ -1149,6 +1149,10 @@ sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is adde
 
 - a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the most
   of what it decides;
+- a question asked of the store (a `TypedQuery`) 0.7 KB beside what its answer is made of. Until 2026-12-30 it was 3.8 KB,
+  since the way under a question was written out for each of the twenty: what it reads through, what it lacks, and
+  asking again. Now that way is there once and knows a question only by whether it is answered (`Question` in
+  `replica_sqlite`), and the library holds 79 KB less;
 - a type that is sorted, or collected into an ordered map or set, 0.6 KB on average. Before Rust's own library was built
   with ours it was 5.3 KB;
 - a record of a product 1 to 13 KB, where it was 6 to 29 KB. Seven were counted: a step, a kind, a roadmap and a link,
@@ -1162,6 +1166,11 @@ Where the library passes its budget again, there is a reserve, at a price. On 20
 two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
 processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The
 binding is a part of it that is spent.
+
+One way was looked into on 2026-12-30 and left for a quieter time: **the end of `Acting::run`** in Roadmap and in Gym's
+Coach, which turns what an act decided into what the store writes. It is written out for each act, 50 KB in 71 copies.
+All that differs there is what the act made and hands back; parted from it, the end could stand once in each product,
+and win perhaps 20 KB.
 
 Two more ways were looked into on 2026-12-29 and left:
 
@@ -1242,6 +1251,9 @@ The call of Talk (step 30) took 120 where 100 were put aside, by which it is rai
 looks into a press and gives the orders 22, the calls and types for Kotlin 12.5, and all the rest 38, most of it unwind tables
 and constants. That is a lot of small rules, each there once.
 
+The one way under a question then took 79 KB away (2026-12-30). By that day mends had eaten 39 of the 50 KB of air, so 25 go back
+to it, and the limit falls by the other 54, to 7.99 MB.
+
 **A step that comes raises the limit by its own part, in the request that brings it, and says why where it takes more.** So
 growth that nobody planned still stops the work. The parts, each by what a like step took:
 
@@ -1254,7 +1266,7 @@ growth that nobody planned still stops the work. The parts, each by what a like 
 | The sale (step 33) | 30 | the same |
 
 That is 171 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
-all of it in, the library is forecast at about 8.25 MB.
+all of it in, the library is forecast at about 8.2 MB.
 
 ## §12 The build order
 
