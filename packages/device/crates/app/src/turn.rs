@@ -170,6 +170,18 @@ impl<R, M> Answer<R, M> {
         &self.turn
     }
 
+    // The same for whoever asks only whether it is done.
+    pub fn without_made(self) -> Answer<R> {
+        let end = match self.end {
+            End::Done(_) => End::Done(()),
+            End::Refused(refusal) => End::Refused(refusal),
+            End::NotWritten => End::NotWritten,
+            End::NotKnown => End::NotKnown,
+        };
+
+        Answer::new(end, self.turn)
+    }
+
     pub fn followed_by(self, next: Turn) -> Answer<R, M> {
         Answer {
             turn: self.turn.followed_by(next),

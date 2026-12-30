@@ -56,6 +56,8 @@ impl OpenedSession {
 pub enum AccountCall {
     ReadMethods,
     RemoveMethod(Provider),
+    // The account is named, so no session closes another than its own.
+    CloseAccount(AccountId),
     MintGoogleNonce,
     SendGoogleStatement(Secret),
     // The code that Apple's walk brought back, with the verifier that never left the phone.
@@ -86,7 +88,7 @@ impl AccountCall {
     pub fn method(&self) -> CallMethod {
         match self {
             AccountCall::ReadMethods => CallMethod::Get,
-            AccountCall::RemoveMethod(_) => CallMethod::Delete,
+            AccountCall::RemoveMethod(_) | AccountCall::CloseAccount(_) => CallMethod::Delete,
             AccountCall::MintGoogleNonce
             | AccountCall::SendGoogleStatement(_)
             | AccountCall::SendAppleReturn { .. }
@@ -98,7 +100,7 @@ impl AccountCall {
 
     pub fn path(&self) -> &'static str {
         match self {
-            AccountCall::ReadMethods => "/v1/me",
+            AccountCall::ReadMethods | AccountCall::CloseAccount(_) => "/v1/me",
             AccountCall::RemoveMethod(Provider::Google) => "/v1/me/sign-in-methods/google",
             AccountCall::RemoveMethod(Provider::Apple) => "/v1/me/sign-in-methods/apple",
             AccountCall::MintGoogleNonce => "/v1/auth/google/nonce",
@@ -114,6 +116,7 @@ impl AccountCall {
         let fields = ObjectBuilder::new();
         let sent = match self {
             AccountCall::ReadMethods | AccountCall::RemoveMethod(_) => return None,
+            AccountCall::CloseAccount(account) => fields.str("account", account.as_str()),
             AccountCall::MintGoogleNonce => return Some(String::new()),
             AccountCall::SendGoogleStatement(statement) => {
                 fields.str("identityToken", statement.as_str())
@@ -194,7 +197,7 @@ impl<'a> AccountAnswer<'a> {
     }
 
     // Why it did not do what was asked, for an answer that did not.
-    pub(crate) fn fault(self) -> CallFault {
+    pub fn fault(self) -> CallFault {
         match self.status() {
             None => CallFault::NoAnswer,
             Some(200..=299) => CallFault::Unreadable,

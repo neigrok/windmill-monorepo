@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use device_kit::day::EpochMillis;
 use device_kit::errors::StoreError;
 use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
@@ -8,6 +9,7 @@ use sync_replica::account_change::answered_sign_out::AnsweredSignOut;
 use sync_replica_sqlite::keyed_table::{Entry, EntryWrite, KeyedTable};
 
 use crate::ai_answers::AiPhoneCopy;
+use crate::closing::KeptClosing;
 use crate::event_queue::EventQueue;
 use crate::shell::{Appearance, Room, Shell};
 use crate::shut_door::ShutDoor;
@@ -49,6 +51,8 @@ impl PhoneFile {
     const KEEP_DECLINED: &'static str = "journal/keep_declined/";
 
     const ANSWERED_SIGN_OUT: &'static [u8] = b"account/answered_sign_out";
+    const CLOSING: &'static [u8] = b"account/closing";
+    const CLOSED_UNTIL: &'static [u8] = b"account/closed_until";
 
     const SEEN: &'static [u8] = b"seen";
 
@@ -248,8 +252,74 @@ impl PhoneFile {
         Ok(self.table.write(&[EntryWrite::Delete { key }])?)
     }
 
+    // The deletion of an account, as far as it came.
+    pub fn closing(&self) -> Result<KeptClosing, StoreError> {
+        let kept = self.table.value(PhoneFile::CLOSING)?;
+
+        Ok(kept.map_or(KeptClosing::Nothing, |kept| KeptClosing::parse(&kept)))
+    }
+
+    // Its service is about to be asked.
+    pub fn keep_asked_closing(&self, account: &AccountId) -> Result<(), StoreError> {
+        let asked = PhoneFile::closing_write(&KeptClosing::Asked(account.clone()));
+
+        Ok(self.table.write(&[asked])?)
+    }
+
+    // Its service closed it, and brings it back until then. Both in one write, so a phone that keeps nothing of the account can still say so.
+    pub fn keep_closed(&self, account: &AccountId, until: EpochMillis) -> Result<(), StoreError> {
+        let closed = PhoneFile::closing_write(&KeptClosing::Closed(account.clone()));
+        let until = until.millis().to_string();
+        let until = Entry::new(PhoneFile::CLOSED_UNTIL, until.as_bytes());
+
+        Ok(self.table.write(&[closed, EntryWrite::Put(until)])?)
+    }
+
+    // The file's log says nothing of it any more either.
+    pub fn forget_closing(&self) -> Result<(), StoreError> {
+        self.table.write(&[PhoneFile::closing_write(&KeptClosing::Nothing)])?;
+
+        Ok(self.table.empty_log()?)
+    }
+
+    fn closing_write(closing: &KeptClosing) -> EntryWrite {
+        let key = PhoneFile::CLOSING;
+
+        match closing.to_json() {
+            Some(kept) => {
+                let text = Canonical::new(&kept).into_string();
+                EntryWrite::Put(Entry::new(key, text.as_bytes()))
+            }
+            None => EntryWrite::Delete { key: key.to_vec() },
+        }
+    }
+
+    // Until when a sign-in brings back the account that was deleted here last, for as long as nobody signed in since or said that they have read it. It does not say whose it was.
+    pub fn closed_until(&self) -> Result<Option<EpochMillis>, StoreError> {
+        let kept = self.table.value(PhoneFile::CLOSED_UNTIL)?;
+        let until = kept.and_then(|until| str::from_utf8(&until).ok()?.parse().ok());
+
+        Ok(until.map(EpochMillis::new))
+    }
+
+    pub fn forget_closed_until(&self) -> Result<(), StoreError> {
+        let key = PhoneFile::CLOSED_UNTIL.to_vec();
+
+        Ok(self.table.write(&[EntryWrite::Delete { key }])?)
+    }
+
     pub fn events(&self) -> EventQueue<'_> {
         EventQueue::new(&self.table)
+    }
+
+    // What was answered under the handle of a seat that goes from the phone whole.
+    pub fn forget_seat(&self, seat: &str) -> Result<(), StoreError> {
+        let kinds = [PhoneFile::COACH_SETUP, PhoneFile::KEEP_DECLINED];
+        let answered = kinds.map(|kind| EntryWrite::Delete {
+            key: format!("{kind}{seat}").into_bytes(),
+        });
+
+        Ok(self.table.write(&answered)?)
     }
 
     // What names a person's own things goes as they leave, the room they were in, and the events of theirs that were not sent. How the phone looks stays, and so does what was answered under a seat's handle, which is there again when they return.

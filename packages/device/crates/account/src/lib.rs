@@ -4,6 +4,7 @@ pub mod ai_answers;
 pub mod ai_exchange;
 pub mod apple_walk;
 pub mod arrival;
+pub mod closing;
 pub mod event_post;
 pub mod event_queue;
 pub mod google_door;

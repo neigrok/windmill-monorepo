@@ -6,6 +6,7 @@ board's link was opened by its id and exists.
 
 **Approved by the owner on 25 December 2026, as a whole**: the four rooms and the shared parts, as they are drawn on the
 Android pages of the five Figma files. A new roadmap's first step types are English in every language, by the same answer.
+Folders of roadmaps (RM-115 on) have no board of Android's own: they follow the iPhone's, approved on 28 December 2026.
 
 **What the words mean**
 
@@ -24,7 +25,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 | File | Same | Android's way | Android only | Later | Not at all | Rows |
 |---|---:|---:|---:|---:|---:|---:|
 | Shell | 57 | 32 | 3 | 2 | 3 | 97 |
-| Roadmap | 84 | 20 | 1 | 2 | 7 | 114 |
+| Roadmap | 86 | 25 | 1 | 2 | 7 | 121 |
 | Gym | 56 | 23 | 4 | 2 | 4 | 89 |
 | Journal | 25 | 6 | 2 | 2 | 2 | 37 |
 
@@ -308,6 +309,13 @@ to: the ring carries the meaning.
 | RM-037 | Activity, nothing yet | both | [01.15](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-62535) | `Roadmap/Activity/RoadmapActivity.swift` | **Same** |  |
 | RM-038 | Activity, signed out | out | [01.13b](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1597-32873) | `Roadmap/Activity/RoadmapActivity.swift` | **Same** |  |
 | RM-039 | Roadmap Details: share, history, export, delete | both | [F.20](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2005-83214) | `Roadmap/Details/RoadmapDetails.swift` | **Same** |  |
+| RM-115 | All Roadmaps, with folders | both | [FI.1](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-83932), [Light](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-86223) | `Roadmap/Roadmaps/RoadmapsList.swift` | **Android's way** | *New roadmap* stays at the foot, in one tap. *New folder* is a symbol in the top bar, in place of FI.2's menu, and is there before the first folder too. |
+| RM-116 | Inside a folder; an empty one | both | [FI.3](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-84432), [Light](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-86240), [FI.6](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-84949) | `Roadmap/Folders/FolderPage.swift` | **Android's way** | A page. Its menu stands in the top bar, and *New roadmap* at the foot makes one in the folder. |
+| RM-117 | A folder's menu | both | [FI.4](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-84616) | `Roadmap/Folders/FolderPage.swift` | **Android's way** | Also on the held row of the folder, and its acts are TalkBack's too. |
+| RM-118 | New folder, Rename, and a name already taken | both | [FI.8](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-85569) | `Roadmap/Folders/RoomFolders.swift` | **Android's way** | What is wrong with a name is said under the field, as every Android form says it. |
+| RM-119 | Find looks through every folder | both | [FI.11](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-86086) | `Roadmap/Roadmaps/RoadmapsList.swift` | **Same** | |
+| RM-120 | Move to Folder | both | [FI.5](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-84797), [FI.7](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-85379) | `Roadmap/Folders/MoveRoadmap.swift` | **Android's way** | A swipe to the right, across from Delete's to the left, and a line in the held row's menu. The sheet has no cross. |
+| RM-121 | Roadmap Details, the folder | both | [FI.10](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-85620) | `Roadmap/Details/RoadmapDetails.swift` | **Same** | |
 
 ### 4 · The step
 

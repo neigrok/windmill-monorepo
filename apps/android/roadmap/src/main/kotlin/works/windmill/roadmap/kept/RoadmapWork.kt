@@ -200,6 +200,23 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
 
     fun create(draft: NewRoadmap) = act({ store.create(draft) }) { Answer.RoadmapMade(draft.id) }
 
+    // Two that are moved one after the other are both moved, however fast that comes.
+    fun file(roadmap: String, folder: String?) {
+        scope.launch {
+            when (val ended = store.file(roadmap, folder)) {
+                is Ended.Made -> Unit
+                is Ended.Refused -> refuse(ended.why)
+                Ended.NotWritten -> refuse(Refusal.Other)
+            }
+        }
+    }
+
+    fun createFolder(name: String, roadmap: String?) = nameFolder { store.createFolder(name, roadmap) }
+
+    fun renameFolder(folder: Folder, name: String) = nameFolder { store.renameFolder(folder.id, name) }
+
+    private fun nameFolder(name: suspend () -> Ended<Unit>) = act(name, refused = Answer::NameRefused) { Answer.FolderNamed }
+
     fun discard(from: Roadmaps, changes: Set<String>) = act({ store.discard(from, changes) }) { null }
 
     fun add(plan: Plan, roadmap: String) = act({ store.add(plan, roadmap) }) { steps ->
@@ -235,7 +252,7 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
     }
 
     // One thing at a time. What it comes to is an answer, or nothing where the lists show it.
-    private fun <T> act(perform: suspend () -> Ended<T>, answered: (T) -> Answer?) {
+    private fun <T> act(perform: suspend () -> Ended<T>, refused: (Refusal) -> Answer = Answer::Refused, answered: (T) -> Answer?) {
         if (isBusy) return
 
         answer = null
@@ -245,8 +262,8 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
             isBusy = false
             when (ended) {
                 is Ended.Made -> answered(ended.value)?.let { answer = it }
-                is Ended.Refused -> answer = Answer.Refused(ended.why)
-                Ended.NotWritten -> answer = Answer.Refused(Refusal.Other)
+                is Ended.Refused -> answer = refused(ended.why)
+                Ended.NotWritten -> answer = refused(Refusal.Other)
             }
         }
     }
@@ -288,6 +305,10 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
         data class StepsMade(val steps: List<String>) : Answer
 
         data class RoadmapMade(val roadmap: String) : Answer
+
+        data object FolderNamed : Answer
+
+        data class NameRefused(val why: Refusal) : Answer
 
         data class Deleted(val deletion: Deletion) : Answer
 

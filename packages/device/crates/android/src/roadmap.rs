@@ -21,7 +21,8 @@ use device_roadmap::read_plan::{LandingStep, PastedSteps, PlanCounts, ReadPlan};
 use device_roadmap::step::new_step::NewStep;
 use product_roadmap::account::{Counts, OpeningStatus};
 use product_roadmap::errors::{Capacity, LinksError, TextError};
-use product_roadmap::ids::{KindId, StepId, TreeId};
+use product_roadmap::folders::SentFolderName;
+use product_roadmap::ids::{FolderId, KindId, StepId, TreeId};
 use product_roadmap::reads::graph::StepState;
 use product_roadmap::records::{Hue, Link};
 use product_roadmap::roadmap::Roadmap;
@@ -47,6 +48,7 @@ pub struct RoadmapLimits {
     pub guide_length: u32,
     pub kind_name_length: u32,
     pub kind_description_length: u32,
+    pub folder_name_length: u32,
     pub steps: u32,
     // The most of a file that is read as a plan.
     pub plan_bytes: u32,
@@ -64,6 +66,7 @@ pub fn roadmap_limits() -> RoadmapLimits {
         guide_length: GuideText::MAX_CHARS as u32,
         kind_name_length: KindLabel::MAX_CHARS as u32,
         kind_description_length: KindDescription::MAX_CHARS as u32,
+        folder_name_length: SentFolderName::MAX_CHARS as u32,
         steps: Roadmap::MAX_STEPS as u32,
         plan_bytes: ReadPlan::MAX_BYTES as u32,
     }
@@ -182,18 +185,20 @@ impl Device {
         })
     }
 
-    // Of a plan that was read, under the name typed or its own.
+    // Of a plan that was read, under the name typed or its own, in a folder or in none.
     pub fn create_roadmap(
         &self,
         roadmaps: Arc<HeldRoadmaps>,
         id: String,
         plan: Arc<HeldPlan>,
         name: String,
+        folder: Option<String>,
     ) -> RoadmapAnswerOut {
         RoadmapAnswerOut::or_mistaken("roadmap.create", || {
             let tree = TreeId::new(&id).ok()?;
+            let folder = folder.map(|folder| FolderId::new(&folder)).transpose().ok()?;
 
-            Some(self.0.create_roadmap(roadmaps.held(), tree, &plan.0, &name, None))
+            Some(self.0.create_roadmap(roadmaps.held(), tree, &plan.0, &name, folder))
         })
     }
 
@@ -387,6 +392,8 @@ pub struct ListedRoadmapOut {
     pub hue: Option<RoadmapHue>,
     // Epoch milliseconds.
     pub updated_at: Option<u64>,
+    // One of `folders`, or none.
+    pub folder: Option<String>,
 }
 
 impl From<&Listing> for ListedRoadmapOut {
@@ -398,6 +405,7 @@ impl From<&Listing> for ListedRoadmapOut {
             counts: listing.counts().map(RoadmapCountsOut::from),
             hue: listing.hue().map(RoadmapHue::from),
             updated_at: listing.updated_at().map(|at| at.millis()),
+            folder: listing.folder().map(FolderId::text),
         }
     }
 }
@@ -1245,6 +1253,7 @@ pub enum MadeOut {
     Roadmap { id: String },
     Steps { ids: Vec<String> },
     Kind { id: String },
+    Folder { id: String },
 }
 
 impl From<&()> for MadeOut {
@@ -1272,6 +1281,12 @@ impl From<&KindId> for MadeOut {
         MadeOut::Kind {
             id: kind.as_str().to_owned(),
         }
+    }
+}
+
+impl From<&FolderId> for MadeOut {
+    fn from(folder: &FolderId) -> Self {
+        MadeOut::Folder { id: folder.text() }
     }
 }
 
@@ -1641,6 +1656,8 @@ mod tests {
         assert!(StepLabel::new(&text(limits.step_name_length + 1)).is_err());
         assert!(StepDescription::new(&text(limits.description_length)).is_ok());
         assert!(StepDescription::new(&text(limits.description_length + 1)).is_err());
+        assert!(SentFolderName::new(&text(limits.folder_name_length)).is_ok());
+        assert!(SentFolderName::new(&text(limits.folder_name_length + 1)).is_err());
     }
 
     #[test]
@@ -1695,7 +1712,7 @@ mod tests {
             else {
                 panic!("no id was minted");
             };
-            let answer = device.create_roadmap(list(), id, plan, String::new());
+            let answer = device.create_roadmap(list(), id, plan, String::new(), None);
             println!(
                 "a plan of {steps} read in {read:?}, made in {:?}",
                 started.elapsed()

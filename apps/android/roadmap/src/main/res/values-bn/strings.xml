@@ -431,4 +431,20 @@
     <string name="set_aside_title">সরিয়ে রাখা পরিবর্তন</string>
     <string name="step_edited">ধাপ এডিট হয়েছে</string>
     <string name="subtask_edited">সাবটাস্ক এডিট হয়েছে</string>
+    <plurals name="count_of_roadmaps">
+        <item quantity="one">%1$sটি রোডম্যাপ</item>
+        <item quantity="other">%1$sটি রোডম্যাপ</item>
+    </plurals>
+    <string name="folder_deleted_elsewhere">ফোল্ডারটি অন্য কোথাও মুছে ফেলা হয়েছে।</string>
+    <string name="folder_name_taken">%1$s নামে আপনার একটি ফোল্ডার আগে থেকেই আছে।</string>
+    <string name="full_of_folders">আর ফোল্ডার রাখা যাবে না। জায়গা করতে একটি মুছুন।</string>
+    <string name="folder">ফোল্ডার</string>
+    <string name="make_or_move_one_here">+ দিয়ে একটি তৈরি করুন, বা সব রোডম্যাপ থেকে একটি এখানে আনুন।</string>
+    <string name="move">সরান</string>
+    <string name="move_to_folder">ফোল্ডারে সরান</string>
+    <string name="new_folder">নতুন ফোল্ডার</string>
+    <string name="new_folder_and_more">নতুন ফোল্ডার…</string>
+    <string name="no_folder">কোনো ফোল্ডার নয়</string>
+    <string name="no_roadmaps_here_yet">এখানে এখনো কোনো রোডম্যাপ নেই</string>
+    <string name="rename_folder">ফোল্ডারের নাম বদলান</string>
 </resources>

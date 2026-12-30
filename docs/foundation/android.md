@@ -262,7 +262,7 @@ readers, and says what changed.
 - **D-10 One SQLite file for each product**, `roadmap.db`, `journal.db` and `gym.db`, as engine.md §2.4 has one registry
   and one store for each. A fourth, `phone.db`, holds what belongs to the phone and to no product: whether the
   introduction was seen, the appearance, the last room, the signed-out answers about AI, a sign-out that was answered
-  and has not ended, events not yet sent, a purchase not yet handed over. It is a plain keyed table that
+  and has not ended, a deletion likewise, events not yet sent, a purchase not yet handed over. It is a plain keyed table that
   `sync_replica_sqlite` opens and `account` owns.
 - **Each lies in a folder of its own**, `stores/<name>`, with all that SQLite keeps beside it. A file that is *broken* is
   set aside by its person's word: only where another try has said so, and never for a full disk, a busy file or a newer
@@ -271,7 +271,7 @@ readers, and says what changed.
   store stands in its place, and the account fills it. Nothing is deleted, and the sheet says the cost: work that was never
   sent stays in the old file. Where the *seat* was the broken one the phone is signed out, and the others leave with Keep.
   `phone.db` goes the same way without that sentence, and an answered sign-out may go with it: where the seat has left,
-  the others leave with Keep, never with Discard.
+  the others leave with Keep, never with Discard. What was set aside goes when an account is deleted here (§7.3).
   Builds before this one laid the files beside `stores/`. One that lies there is not read, not moved and not deleted: the
   app starts with an empty store, which the account fills. Nobody but us had such a build, so nothing moves them.
 - **The library brings its own SQLite** (`rusqlite` with SQLite compiled in). The system's differs from one Android to
@@ -624,15 +624,48 @@ is the server's to say.
 Signing out, and deleting the account with its thirty days of grace, are the iPhone's flows (SH-40 to SH-42, SH-47 to
 SH-52). Google Play asks for a way to delete in the app and one on the web [S13]; the web has it.
 
-Deleting goes by the recoverable request of `backend/AUTH.md`, and two states prove that it closed nothing (SH-52). In
-the first, the phone's clock is wrong: the server answers `409 clock-ahead`, or `404 unavailable` to a request that the
-phone's own counter of time puts well inside the five minutes it is good for, while the session is still accepted. The
-screen says so and leads to the date settings. In the second, the request came too late: the result door knows no
-receipt, and the same request sent again with a session the server still accepts answers `404 unavailable`. The screen
-says that it did not reach Windmill in time and nothing changed. The accepted session is the proof, since a close ends
-every session. After a restart that counter is gone, so a slow clock then shows as the second state, and trying again
-shows the first. Whatever else happens stays unconfirmed, a `401` and a request 35 days old among it, and the phone
-starts no second deletion.
+**One plain request deletes the account**, `DELETE /v1/me` with the account named, as the iPhone and the web send it. No
+store is touched before the service has said `200` and `phone.db` holds that it did:
+
+1. `phone.db` keeps that the deletion was asked for, and only then does the request go out. From its first step nothing
+   else goes out or comes in for the account, so an answer to a write cannot cross the deletion.
+2. `200` means closed, to the first request as to a repeated one. `phone.db` keeps it, with the day until which the
+   account can be brought back. Everything after this line needs no service and is done by whatever process comes next.
+3. The credential goes, and then the account leaves the three stores whole, its unsent work, its drafts and its rows in
+   `phone.db` with it. What the phone shows of a product outside the app is taken down, and the photos taken for Coach go.
+4. The files that were set aside (§5.1) go last, all of them. One may hold work that somebody else here has not sent, and
+   nobody can tell them apart, so the page says so before the person chooses, and only where such a file lies there.
+5. The logs of the files are emptied, and the note goes. What another account keeps in the same stores is not changed.
+
+**The answer may be lost on the way.** Nothing is deleted then. The phone looks into it at its next start and, where the
+service said nothing or could not do it, also as the app comes to the front and as the network returns. `GET /v1/me` with
+the same session says `200` while the account is open, and `401` once it is closed or the session ended for another
+reason. Only after a `401` is the request sent again. A first request that is still on its way as the account is looked
+at may close it afterwards: the phone is then as if signed out elsewhere, and signing in brings the account back.
+
+| What the service says to the request | What the phone knows | What becomes of it |
+|---|---|---|
+| `200` | the account is closed | it leaves the phone |
+| anything else, or nothing | not whether it is closed | everything stays, and so does the note |
+
+No refusal proves that the account is open: it may come from what stands before the service, after an answer that was
+lost. Only the `200` of `GET /v1/me` proves it, and then the note goes. A `401` proves nothing either: a close ends every
+session, and so does signing out elsewhere. The page then says that it is not confirmed, and that signing in shows it.
+Whoever signs in has the account, as always within the thirty days, and the note goes: signing in brings a closed account
+back.
+
+**Signing in to the same account while the phone still removes it** lets the removal end first, on what the phone held
+before, with no service asked meanwhile. The sign-in then goes on into empty stores, and the account fills them. Where
+the process dies between the two, the next one ends the removal, and the person signs in again.
+
+**The two states that prove that nothing closed (SH-52) do not exist here.** They belong to the recoverable request of
+`backend/AUTH.md`, which carries the time it was made: a phone whose clock is wrong is refused for it, and one that comes
+too late finds no receipt. The plain request carries no time and leaves no receipt, so no clock can refuse it and nothing
+of it runs out.
+
+**The installation that Coach asks with stays**, and stays bound to the deleted account, also once that is erased
+(`backend/AUTH.md`). Signed out, Coach then asks for a sign-in, as after every sign-out; whoever signs in asks on their
+own allowance. Letting it go would give a free allowance to whoever deletes an account.
 
 ## §8 Around the app
 
@@ -1103,7 +1136,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). **Built:** the walk, its questions, the browser's tabs over the app and the way back. **Left:** the server's half in production and our identifier at Apple, the site's page and its file for links; until then no build shows the door. | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
-| 22 | **Deleting the account,** by the recoverable request of `backend/AUTH.md`, which waits for this step (§7.3, Appendix A). | The answer lost on the way, and the phone that asks again; both states that prove nothing closed, and what stays unconfirmed. **Open:** what becomes of the files that were set aside (§5.1). They go with the account, but one may hold another person's unsent work too, and nobody can tell them apart: this step's words have to say so. The Account page has no *Delete account* before this step can carry it out, and the public release at Google Play waits for it. | 19a | SH-47 to SH-52 |
+| 22 | **Deleting the account,** by the plain request (§7.3), in three: the walk below the screens; the page with its words; what it says of a plan that somebody still pays for (SH-50). | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed. The Account page has no *Delete account* before the second of the three, and the public release at Google Play waits for the third. | 19a | SH-47 to SH-52 |
 | 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 
@@ -1254,14 +1287,17 @@ Everything else is this step's, in four requests:
    name a folder. What a deleted roadmap leaves of Coach's conversations is not taken with it yet, alone or with its folder,
    and `cases.rs` leaves that part out by name. `folders-undo.json` is not claimed, since Android shows no Undo (as `undo.json`
    is not), and what it says of a delete whose time has passed is tested between two phones.
-2. *The list by folder*, a folder's page, *Find*, a folder made and renamed, and a roadmap made in one.
-3. *Moving* a roadmap, from the list and from its details. The keeper of the list asks for twins to be settled once the
-   whole list is here; a reading never writes that by itself.
+2. *The list by folder*, a folder's page, *Find*, a folder made and renamed, and a roadmap made in one. A page or a name
+   that is open holds the folder as it was last seen, and the list answers which one that is now: the one of its id, or
+   else the elder twin of its name. Once there is none, both close.
+3. *Moving* a roadmap, from the list and from its details, and a new folder made around it. Folders of one name are settled
+   by the keeper of the list, once the whole list is here: a reading only says that there are twins and never writes. A try
+   that fails is not repeated while the app lives, and nobody is told, since the list shows them as one either way.
 4. *Deleting* a folder, and its guide.
 
-Until the second the list shows every roadmap without its folder. Its boards are the iPhone's approved ones of folders,
-carried over to Android's own parts, with pictures before the merge. It lands before the closed test (36): a person's
-folders would otherwise be missing on this phone alone.
+Its boards are the iPhone's approved ones of folders (RM-115 on, in `docs/design/android/screens.md`), carried over to
+Android's own parts, with pictures before the merge. It lands before the closed test (36): a person's folders would
+otherwise be missing on this phone alone.
 
 ### Step 35: what our pages should say of a report
 
@@ -1427,7 +1463,8 @@ that makes a new line true.
 
 - *Step 18.* The live cookie written first in an answer (engine.md §9.1): only the first app read an answer so. A test
   of the backend pins the order.
-- *Step 22.* Recoverable deletion of an account (`backend/AUTH.md`): the web and the iPhone send the plain request.
+- *Recoverable deletion of an account* (`backend/AUTH.md`). Step 22 was to use it and does not: like the web and the
+  iPhone it sends the plain request (§7.3), so no app of ours calls it.
 
 **Still to go.** Gym's page (`gym.landing.runs.paragraph` and `gym.landing.runs.androidText`) and the front page
 (`shell.brandLanding.runs`) speak in eight languages of phone apps in beta, Android's among them. The change that says

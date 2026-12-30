@@ -40,17 +40,22 @@ import works.windmill.roadmap.details.GuidePage
 import works.windmill.roadmap.details.KindPage
 import works.windmill.roadmap.details.KindsPage
 import works.windmill.roadmap.details.RoadmapDetails
+import works.windmill.roadmap.folders.FolderNameDialog
+import works.windmill.roadmap.folders.FolderPage
+import works.windmill.roadmap.folders.FoldersInSight
+import works.windmill.roadmap.folders.MoveSheet
 import works.windmill.roadmap.kept.Deletion
+import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.Listing
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.Plan
+import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.RoadmapStore
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.asideCount
-import works.windmill.roadmap.lists.ListActs
 import works.windmill.roadmap.lists.NewRoadmapPage
 import works.windmill.roadmap.lists.RoadmapDraft
 import works.windmill.roadmap.lists.RoadmapListPage
@@ -91,6 +96,8 @@ private sealed interface RoomPlace {
     data object Kind : RoomPlace
 
     data object AllRoadmaps : RoomPlace
+
+    data object Folder : RoomPlace
 
     data object SetAside : RoomPlace
 
@@ -134,13 +141,16 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
         scope.launch { snacks.showSnackbar(words, duration = SnackbarDuration.Long) }
         Unit
     }
-    val nameRoadmap = {
-        scope.launch { work.minted(RoadmapStore::newRoadmapId)?.let { pages.startRoadmap(RoadmapDraft(it)) } }
+    val nameRoadmap = { folder: Folder? ->
+        scope.launch { work.minted(RoadmapStore::newRoadmapId)?.let { pages.startRoadmap(RoadmapDraft(it, folder)) } }
         Unit
     }
 
     AnswersOf(work, pages, tell)
     DeletionQuestion(work)
+    FoldersInSight(roadmap.roadmaps, pages, tell)
+    MoveSheet(roadmap.roadmaps, work, pages)
+    open.list?.naming?.let { FolderNameDialog(it, work, pages) }
 
     val frame = BoardFrame(
         menu,
@@ -177,7 +187,8 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 null -> Unit
             }
             if (open.about?.kind != null) add(RoomPlace.Kind)
-            if (open.isListOpen) add(RoomPlace.AllRoadmaps)
+            if (open.list != null) add(RoomPlace.AllRoadmaps)
+            if (open.list?.folder != null) add(RoomPlace.Folder)
             if (open.isSetAsideOpen) add(RoomPlace.SetAside)
             if (open.roadmap != null) add(RoomPlace.NewRoadmap)
         },
@@ -185,7 +196,8 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             when {
                 open.roadmap != null -> pages.closeRoadmap()
                 open.isSetAsideOpen -> pages.closeSetAside()
-                open.isListOpen -> pages.closeList()
+                open.list?.folder != null -> pages.closeFolder()
+                open.list != null -> pages.closeList()
                 open.about?.kind != null -> pages.closeKind()
                 open.about != null -> pages.closeAboutPage()
                 open.step?.list != null -> pages.closePlace()
@@ -200,7 +212,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
         when (place) {
             RoomPlace.NoRoadmap -> {
                 ListInSight(roadmap)
-                NoRoadmap(menu, roadmap.roadmaps, onNew = nameRoadmap, onSetAside = pages::openSetAside, snackbar)
+                NoRoadmap(menu, roadmap.roadmaps, pages, onNew = { nameRoadmap(null) }, snackbar)
             }
 
             is RoomPlace.Board -> {
@@ -247,22 +259,13 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
 
             RoomPlace.AllRoadmaps -> {
                 ListInSight(roadmap)
-                RoadmapListPage(
-                    roadmap.roadmaps,
-                    open = stack.keys.firstOrNull(),
-                    open.listWords,
-                    ListActs(
-                        onOpen = {
-                            pages.show(it)
-                            work.remember(it)
-                        },
-                        onNew = nameRoadmap,
-                        onDelete = work::askAboutRoadmap,
-                        onFind = pages::findInList,
-                        onBack = pages::closeList,
-                    ),
-                    snackbar,
-                )
+                RoadmapListPage(roadmap.roadmaps, stack.keys.firstOrNull(), work, pages, onNew = { nameRoadmap(null) }, snackbar)
+            }
+
+            RoomPlace.Folder -> {
+                ListInSight(roadmap)
+                val seen = open.list?.folder
+                FolderPage(seen, roadmap.roadmaps, stack.keys.firstOrNull(), work, pages, onNew = { nameRoadmap(seen) }, snackbar)
             }
 
             RoomPlace.SetAside -> {
@@ -271,6 +274,8 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             }
 
             RoomPlace.NewRoadmap -> whileOpen(open.roadmap)?.let { draft ->
+                // The folder it is for may be deleted meanwhile.
+                if (draft.folder != null) ListInSight(roadmap)
                 NewRoadmapPage(draft, work, onChange = pages::change, onClose = pages::closeRoadmap, onNoText = { tell(noText) }, snackbar)
             }
         }
@@ -360,7 +365,11 @@ private fun StepSheets(opened: OpenRoadmap, work: RoadmapWork, pages: RoadmapPag
 private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> Unit) {
     val answer = work.answer
     val haptics = LocalHapticFeedback.current
-    val refusal = (answer as? RoadmapWork.Answer.Refused)?.let { refusalWords(it.why) }
+    val refusal = when (answer) {
+        is RoadmapWork.Answer.Refused -> refusalWords(answer.why)
+        is RoadmapWork.Answer.NameRefused -> refusalWords(answer.why)
+        else -> null
+    }
 
     LaunchedEffect(answer) {
         if (answer == null) return@LaunchedEffect
@@ -378,6 +387,27 @@ private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> 
                 work.remember(answer.roadmap)
             }
 
+            RoadmapWork.Answer.FolderNamed -> {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                pages.closeFolderNaming()
+                pages.closeMoving()
+            }
+
+            is RoadmapWork.Answer.NameRefused -> {
+                val naming = pages.open.list?.naming
+                // The list may have been read since the tap, and has told of it then.
+                val isTold = answer.why == Refusal.FolderGone && naming == null
+
+                when {
+                    isTold || refusal == null -> Unit
+                    naming != null && answer.why != Refusal.FolderGone -> pages.nameFolder(naming.copy(refusal = answer.why))
+                    else -> {
+                        pages.closeFolderNaming()
+                        tell(refusal)
+                    }
+                }
+            }
+
             is RoadmapWork.Answer.Deleted -> when (val gone = answer.deletion) {
                 is Deletion.OfRoadmap -> pages.forget(gone.roadmap)
                 is Deletion.OfStep -> {
@@ -392,6 +422,7 @@ private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> 
             is RoadmapWork.Answer.Refused -> {
                 val step = pages.open.step
                 val pasted = pages.open.pasted
+
                 when {
                     step != null -> pages.change(step.copy(refusal = answer.why))
                     pasted != null -> pages.paste(pasted.copy(refusal = answer.why))
@@ -407,8 +438,8 @@ private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> 
 private fun NoRoadmap(
     menu: @Composable () -> Unit,
     roadmaps: Roadmaps,
+    pages: RoadmapPages,
     onNew: () -> Unit,
-    onSetAside: () -> Unit,
     snackbar: @Composable () -> Unit,
 ) {
     val awaits = roadmaps.awaits
@@ -427,8 +458,11 @@ private fun NoRoadmap(
                 words = stringResource(R.string.a_goal_as_steps),
             ) {
                 Button(stringResource(R.string.new_roadmap), onNew)
+                if (roadmaps.folders.isNotEmpty()) {
+                    Button(stringResource(R.string.all_roadmaps), pages::openList, style = ButtonStyle.Text, size = ButtonSize.Small)
+                }
                 if (setAside > 0) {
-                    Button(counted(R.plurals.set_aside, setAside), onSetAside, style = ButtonStyle.Text, size = ButtonSize.Small)
+                    Button(counted(R.plurals.set_aside, setAside), pages::openSetAside, style = ButtonStyle.Text, size = ButtonSize.Small)
                 }
             }
         }

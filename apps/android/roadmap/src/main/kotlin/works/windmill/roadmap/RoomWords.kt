@@ -84,5 +84,8 @@ internal fun refusalWords(why: Refusal): String = when (why) {
     Refusal.NothingOpens -> stringResource(R.string.nothing_opens_link)
     Refusal.NotExported -> stringResource(R.string.file_not_saved)
     Refusal.KindIsWorn -> stringResource(R.string.worn_kinds_stay)
+    is Refusal.FolderNameTaken -> stringResource(R.string.folder_name_taken, why.holder)
+    Refusal.FolderGone -> stringResource(R.string.folder_deleted_elsewhere)
+    Refusal.FullOfFolders -> stringResource(R.string.full_of_folders)
     Refusal.Other -> stringResource(R.string.not_saved)
 }

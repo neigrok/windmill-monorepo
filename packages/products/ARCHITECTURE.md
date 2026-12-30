@@ -262,7 +262,8 @@ composed before it is kept, as every client composes it, and by which names are 
 
 ## `product_journal`
 
-Specified in [journal-service.md](../../docs/foundation/journal-service.md) §5.1. It depends on no crate.
+Specified in [journal-service.md](../../docs/foundation/journal-service.md) §5.1. Outside its tests it depends only on
+`unicode-normalization`.
 
 - **Day** (`day.rs`): one that exists in the Gregorian calendar, from year 1 to 9999, and the month it is in.
 - **Clock** (`clock.rs`): an instant the server's wall clock reads, and the month it falls in.
@@ -270,12 +271,17 @@ Specified in [journal-service.md](../../docs/foundation/journal-service.md) §5.
   whitespace. `Debug` prints a body's length, and never a word.
 - **Page** (`page.rs`): a day with its document and the person's answers on the two scales, where zero is an answer.
   `Page::new` takes the fields as a store holds them and refuses the first that breaks its rule.
+- **Quote** (`quote.rs`): words taken from a page, which it finds there again, or says that they are gone. A letter is the
+  same however either side composes it, and a quote begins and ends with a whole one. A letter is here a character with the
+  accents on it. The iPhone and the web count whole graphemes, which would need tables of their own, so a quote that ended
+  before a vowel sign of Bengali or inside a joined emoji would be found here and not there. The service cuts a quote where a
+  word ends.
 - **First run** (`first_run.rs`): what a journal shows only at its beginning, each `Invitation` pending or retired.
 - **Errors** (`errors.rs`): why a text names no day, and the `Violation` of a refused value: its field and the bound that
   refused it, and never the value.
 
-A phone stands on the page and the first run. The service judges neither: there a page's text, its ratings and its older
-versions are the engine's, and what a page echoes is the service's own.
+A phone stands on the page, the quote and the first run. The service judges none of them: there a page's text, its ratings
+and its older versions are the engine's, and what a page echoes is the service's own.
 
 ## `product_vectors`
 
@@ -306,8 +312,9 @@ nobody claims fails.
   `DEFAULT_KINDS` of `genesis.js`.
   Beside them, of the devices' files: `effects.json`, and the plans of `api-contract/roadmap/plan` that are read, where
   each test names what it leaves out.
-- **Journal:** the 42 cases of [values.json](../api-contract/journal/domain/values.json) on a page and the first run. Its
-  other 29 are of Talk's mark, a row of a device's store that the engine judges, and the corpus's other files wait by name.
+- **Journal:** the 42 cases of [values.json](../api-contract/journal/domain/values.json) on a page and the first run, and
+  the 17 of [echo-quotes.json](../api-contract/journal/domain/echo-quotes.json) on a quote. The other 29 values are of
+  Talk's mark, a row of a device's store that the engine judges, and the corpus's other files wait by name.
 - **Gym:** the server's cases of [training-reads.json](../api-contract/gym/domain/training-reads.json), the ladder of
   [units.json](../api-contract/gym/domain/units.json), and Coach's types against `coach-message.schema.json`. Loads are compared exactly, so a decoder must read a JSON number to the nearest
   `f64`: `serde_json` does so only with its `float_roundtrip` feature. That a door answers the same shape is proven at
@@ -322,7 +329,7 @@ prove.
 |---|---|
 | `product_roadmap` | `sha2` |
 | `product_gym` | `unicode-normalization` |
-| `product_journal` | nothing |
+| `product_journal` | `unicode-normalization` |
 | `product_vectors` | any product, `serde`, `serde_json` |
 
 No product names another. `check-dependencies.sh` enforces the table, and fails at a crate it does not name, at any other
