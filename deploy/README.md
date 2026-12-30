@@ -208,7 +208,7 @@ must be public.
   empty — an empty allow-list would make Caddy 403 the whole site.
   Success also requires the running server's image reference and content ID to match the pinned
   image, its container to turn healthy within 60 s, and PID 1's
-  `AI_INSTALLATIONS_ENABLED` and `AI_INSTALLATION_PROXY_MODE` to match resolved Compose configuration.
+  `AI_INSTALLATIONS_ENABLED` to match resolved Compose configuration.
   The runtime receipt names the checks that passed. Last, the `subscriptions-db` one-shot must
   pass ([below](#the-subscription-database)) and the subscription service must turn healthy on its pinned
   image ([below](#the-subscription-service)). Then, whether or not that service turned healthy, AI provisioning
@@ -243,11 +243,10 @@ must be public.
   rolled back to, it exits at start and restarts in a loop, and `/v1/calls/*` answers 502; dispatch
   with that commit or a newer one ([services/ai/RUNBOOK.md](../services/ai/RUNBOOK.md)). Only the images go back: the run renders `.env` and ships `docker-compose.yml`, the Caddyfile and
   `deploy-production.sh` from the branch it is dispatched on (`main` only). Nothing refuses a commit too old for those
-  files. One from before the accounts service (`39d867761` is the last) runs the server before it on the same database, where
-  sessions, codes and seals have one form in both ([accounts-service.md](../docs/foundation/accounts-service.md) D-8).
+  files, but for one from before the accounts service (`39d867761` is the last): its image has no `windmill-accounts` to ask
+  about its settings, so the run ends on `FAIL the server does not start on these settings; nothing was deployed`.
   One of the accounts service itself refuses a database that a later one has migrated: it exits at start naming the
-  migration it lacks, so past a migration the way is forward. One whose
-  server still held roadmap, gym and journal goes back to no product: Caddy sends the server none of their paths.
+  migration it lacks, so past a migration the way is forward.
   One from before agents had one address (`accounts · one address for agents, and every scope written out by name`)
   shuts them out: its products answer no `/mcp` on their internal listeners, and its server tells them of no token bound
   to that address. It also meets tables that take no empty scope ("Migrations", below), so it answers `500` to every new
@@ -1227,10 +1226,9 @@ is turned off.
 Keep the server port private, keep the Cloudflare gate first on both Caddy hosts and maintain the
 Cloudflare firewall allowlist. The service counts a device by one canonical `CF-Connecting-IP`; it
 does not trust X-Forwarded-For or fall back to an unlimited bucket. IPv6 network budgets aggregate
-/64 prefixes. Production Compose still sets `AI_INSTALLATION_PROXY_MODE=cloudflare`, which only a
-rollback's image from before the accounts service reads.
+/64 prefixes.
 
-The deploy receipt verifies the running process's installation flag and proxy mode alongside
+The deploy receipt verifies the running process's installation flag alongside
 its image and schema readiness. Enabled mode also checks that a
 network key is present in the running process, without printing or comparing its secret value.
 Key rotation changes active network buckets; installation credentials and lifetime balances do

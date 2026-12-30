@@ -125,19 +125,13 @@ None changed an answer a correct client gets.
   same names, on the same database. The service is down for the seconds between.
 - **D-7 The service migrates as it starts.** The first migration creates every table an empty database lacks and changes
   nothing where they exist.
-- **D-8 Going back is an earlier image.** The last image of the server before this one still runs on the database: tokens,
-  codes and seals have one form in both, so a session made by one is good in the other. Its hourly sweep then logs an error
-  for the table `account_closures`, which migration `0010` drops, and nothing else misses it.
+- **D-8 Going back is an earlier image of this service.** One that lacks a migration the database has had does not start, so past
+  a migration the way is forward. The deploy refuses an image of the server before this one.
 - **The deploy asks first.** `windmill-accounts --check-settings` runs in the candidate's image, on production's own
   settings, before anything is replaced. A setting the service would refuse ends the deploy with the old server serving.
 
 ## §6 Open
 
-- **What the deploy keeps for the image before this service** goes once a person has signed in by mail, by Apple and by Google
-  in production, and D-8 ends with it: `AI_INSTALLATION_PROXY_MODE`, `SENTRY_LOG_LEVEL`, the health check on the public port
-  and a root file system the container can write; the old names in Sentry's rule *Windmill One · follower lag*
-  ([RUNBOOK](../../services/subscriptions/RUNBOOK.md) §7); and the stopped container `windmill-migrate-1` on the host,
-  which every deploy warns of.
 - **Apple's doors on the iPhone** take a credential whose session has ended for signed out, so they may open another account,
   where Google's on a phone refuse it. To be decided once Apple's review of the iPhone's 1.0 is over.
 - **Draft PR #610** gives the database a role of its own for the server before this one. It is to be made again for this service.

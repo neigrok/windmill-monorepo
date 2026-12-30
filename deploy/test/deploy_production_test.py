@@ -15,7 +15,7 @@ import textwrap
 import unittest
 
 import modeled_host
-from modeled_host import (BACKEND_UP, BESIDE, GATEWAY, GATEWAY_IMAGE, HEALTH, PRODUCT_IMAGES, PRODUCT_PROVISIONED, PROVISIONED,
+from modeled_host import (BACKEND, BACKEND_UP, BESIDE, GATEWAY, GATEWAY_IMAGE, HEALTH, PRODUCT_IMAGES, PRODUCT_PROVISIONED, PROVISIONED,
                           READER_DARK, SETTINGS_CHECK, SUBSCRIPTIONS_UP, prefix)
 
 
@@ -738,7 +738,7 @@ class DeployProductsTest(ModeledDeployTest):
                 self.assertEqual(result.replaced, [f"NOTE {name}: pulls this commit's image, since this commit changes what it "
                                                    "is built from\n" for unit, name in names.items() if unit in changed])
                 self.assertEqual([command[6:] for command in commands if command[5:6] == ["pull"]],
-                                 ([BACKEND_UP[5:]] if "BACKEND" in changed else [BACKEND_UNPINNED]) +
+                                 ([BACKEND] if "BACKEND" in changed else [BACKEND_UNPINNED]) +
                                  ([["subscriptions"]] if "SUBSCRIPTIONS" in changed else []) +
                                  ([["ai"]] if "AI" in changed else []) +
                                  [[unit] for unit in LAST_IMAGES if prefix(unit) in changed])
@@ -788,7 +788,7 @@ class DeployProductsTest(ModeledDeployTest):
                                  "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "c" * 64 + "\nAI_IMAGE=sha256:" + "f" * 64 +
                                  LIVE_LAST_PINS + "\n")
                 self.assertEqual([command[6:] for command in self.state()["commands"] if command[5:6] == ["pull"]],
-                                 [BACKEND_UP[5:]])
+                                 [BACKEND])
 
     def test_a_service_kept_for_want_of_its_image_is_pulled_again_by_the_next_deploy(self):
         for unit, missing, service, running, kept, pulled in (
@@ -910,7 +910,7 @@ class DeployBackendTest(ModeledDeployTest):
             ["compose", "--env-file", ".env.next", "-f", "docker-compose.next.yml", "config", "--services"],
             ["image", "prune", "-af"],
             ["builder", "prune", "-af"],
-            ["compose", "--env-file", ".env.next", "-f", "docker-compose.next.yml", "pull"] + BACKEND_UP[5:]])
+            ["compose", "--env-file", ".env.next", "-f", "docker-compose.next.yml", "pull"] + BACKEND])
 
     def test_a_recreated_caddy_still_serving_the_old_file_fails_the_deploy(self):
         self.state(staleMount=True)
@@ -1156,10 +1156,10 @@ class DeployBackendTest(ModeledDeployTest):
                          (1, "", "FAIL running server installation network key is unavailable\n"))
         self.assertNotIn("private_key_canary", json.dumps(self.state()["commands"]))
 
-    def test_anonymous_ai_refuses_missing_key_or_wrong_proxy_without_disclosing_configuration(self):
+    def test_anonymous_ai_refuses_a_missing_key_or_an_unknown_switch_without_disclosing_configuration(self):
         for fields, failure in [
             ("AI_INSTALLATIONS_ENABLED=true\n", "anonymous AI requires an installation network key"),
-            ("AI_INSTALLATION_PROXY_MODE=direct\n", "invalid intended installation configuration")]:
+            ("AI_INSTALLATIONS_ENABLED=maybe\n", "invalid intended installation configuration")]:
             with self.subTest(fields=fields):
                 self.upload_candidate()
                 with (self.work / "rendered.env").open("a") as out:
@@ -1171,8 +1171,7 @@ class DeployBackendTest(ModeledDeployTest):
         for state, failure in [
             ({"serverImage": "PRIVATE_DEPLOY_SECRET"}, "running server image differs from intended image"),
             ({"serverImageId": "sha256:old"}, "running server image differs from intended image"),
-            ({"serverEnvironment": {"AI_INSTALLATIONS_ENABLED": "true"}}, "running server AI_INSTALLATIONS_ENABLED differs from intended configuration"),
-            ({"serverEnvironment": {"AI_INSTALLATION_PROXY_MODE": "direct"}}, "running server AI_INSTALLATION_PROXY_MODE differs from intended configuration")]:
+            ({"serverEnvironment": {"AI_INSTALLATIONS_ENABLED": "true"}}, "running server AI_INSTALLATIONS_ENABLED differs from intended configuration")]:
             with self.subTest(state=state):
                 self.upload_candidate()
                 self.state(serverImage="sha256:" + "a" * 64,
@@ -1964,7 +1963,7 @@ esac
         self.assertEqual(aliases, {GATEWAY: None, **{name: [name + "-internal"] for name in ("server", "subscriptions", *ports)}})
         self.assertEqual([name for name, service in services.items() if service.get("ports")], ["caddy"])
 
-        # The server makes its own tables, and a rollback's image names a program of its own.
+        # The server makes its own tables, and its image names its program.
         self.assertEqual({key: services["server"].get(key) for key in ("command", "entrypoint")}, {"command": None, "entrypoint": None})
         self.assertEqual({name: wait["condition"] for name, wait in services["server"]["depends_on"].items()}, {"db": "service_healthy"})
 

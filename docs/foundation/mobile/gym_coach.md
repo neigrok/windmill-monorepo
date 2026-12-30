@@ -360,8 +360,8 @@ not proof of a unique physical phone.
 ### §8.5 Deployment secrets
 
 `AI_INSTALLATIONS_ENABLED` requires `AI_INSTALLATION_IP_HMAC_KEY`.
-Production fixes `AI_INSTALLATION_PROXY_MODE=cloudflare` behind the Cloudflare-only Caddy gate;
-the server has no public host port. Defaults are ten credential issues per IP per UTC day and
+The server counts a caller by its `CF-Connecting-IP`, behind the Cloudflare-only Caddy gate, and
+has no public host port. Defaults are ten credential issues per IP per UTC day and
 thirty signed-out passes per IP per UTC hour (`AI_INSTALLATION_GENERATIONS_PER_HOUR`). Secrets and credentials never appear in logs.
 
 ---

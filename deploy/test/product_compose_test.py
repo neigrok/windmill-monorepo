@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-# A product's service as the production compose runs it, on the database its one-shot provisions, or the agents' gateway
-# with no product behind it: `python3 product_compose_test.py <product> <image>`, or `agents-gateway` for the product. A
-# product's image starts on an empty store, starts again on the same one, and answers its internal listener, with its tools
-# at /mcp, on internal-doors alone. The gateway also meets its bounds. The stack is a compose project of its own, removed at
-# the end. Needs Docker with compose.
+# A product's service as the production compose runs it, on the database its one-shot provisions, the server on its own, or
+# the agents' gateway with no product behind it: `python3 product_compose_test.py <product> <image>`, or `server` or
+# `agents-gateway` for the product. An image starts on an empty store, starts again on the same one, and answers its internal
+# listener on internal-doors alone, a product's with its tools at /mcp. The gateway also meets its bounds. The stack is a
+# compose project of its own, removed at the end. Needs Docker with compose.
 import json
 from pathlib import Path
 import secrets
@@ -23,6 +23,7 @@ PRODUCTS = {"roadmap": {"public": 8086, "internal": 8087, "mcp": 401, "memory": 
             "gym": {"public": 8088, "internal": 8089, "mcp": 401, "memory": 512, "web": []},
             "journal": {"public": 8090, "internal": 8091, "mcp": 404, "memory": 512, "web": []}}
 GATEWAY = "agents-gateway"
+SERVER = "server"
 
 
 # The production compose with one service of it under test, by its name there, and what the cases ask of it.
@@ -132,6 +133,36 @@ class ProductComposeTest(ComposeTest):
                                                    ["4096 65536 65536", "4096 16384 65536"])
 
 
+class ServerComposeTest(ComposeTest):
+    def test_it_starts_twice_on_one_database_and_its_internal_listener_answers_on_internal_doors_alone(self):
+        products = {product.upper(): secrets.token_hex(32) for product in PRODUCTS}
+        # It sets no cookie for a Domain that anybody may register under, as localhost.
+        self.write_project({"DOMAIN_APP": "app.example.com",
+                            **{product + "_INTERNAL_SECRET": secret for product, secret in products.items()},
+                            **{product + "_PLATFORM_SECRET": secrets.token_hex(32) for product in products}}, {})
+        self.compose("run", "--rm", "--no-deps", "-T", SERVER, "windmill-accounts", "--check-settings")
+
+        # Healthy is what its own health check says of it, each time.
+        self.compose("up", "-d", "--wait", SERVER)
+        self.compose("up", "-d", "--no-deps", "--force-recreate", "--wait", SERVER)
+
+        self.assertEqual(self.ask("default", f"http://{SERVER}:8080/v1/me")[0], 401)
+        health = f"http://{SERVER}-internal:8081/health"
+        self.assertEqual((self.ask("default", health), self.ask("internal-doors", health)), (None, (200, '{"status":"serving"}')))
+
+        # The deploy reads its settings so.
+        self.compose("exec", "-T", SERVER, "sh", "-eu", "-c", "grep -Fzxq -- AI_INSTALLATIONS_ENABLED=false /proc/1/environ")
+
+        described = self.described()
+        host = described["HostConfig"]
+        self.assertEqual({"ports": host["PortBindings"], "root": host["ReadonlyRootfs"], "dropped": host["CapDrop"],
+                          "options": host["SecurityOpt"], "mounts": described["Mounts"],
+                          "limits": [(limit["Name"], limit["Soft"], limit["Hard"]) for limit in host["Ulimits"]],
+                          "user": described["Config"]["User"]},
+                         {"ports": {}, "root": True, "dropped": ["ALL"], "options": ["no-new-privileges:true"], "mounts": [],
+                          "limits": [("core", 0, 0)], "user": "windmill-accounts"})
+
+
 class AgentsGatewayComposeTest(ComposeTest):
     def test_it_starts_with_no_product_behind_it_and_its_container_holds_nothing_it_does_not_need(self):
         self.write_project({}, {})
@@ -189,4 +220,5 @@ class AgentsGatewayComposeTest(ComposeTest):
 
 if __name__ == "__main__":
     ComposeTest.service, ComposeTest.image = sys.argv.pop(1), sys.argv.pop(1)
-    unittest.main(defaultTest="AgentsGatewayComposeTest" if ComposeTest.service == GATEWAY else "ProductComposeTest")
+    unittest.main(defaultTest={GATEWAY: "AgentsGatewayComposeTest", SERVER: "ServerComposeTest"}.get(ComposeTest.service,
+                                                                                                    "ProductComposeTest"))

@@ -327,9 +327,8 @@ for settings, names in given.items():
 sys.exit(refused)
 PY
 # The server does not start on a setting it cannot read, and names it. So the candidate is asked first, in a container
-# that ends at once. An image from before the accounts service has no such question and is not asked.
-if ! "${candidate[@]}" run --rm --no-deps -T --entrypoint sh server -c \
-     '! command -v windmill-accounts > /dev/null || windmill-accounts --check-settings'; then
+# that ends at once.
+if ! "${candidate[@]}" run --rm --no-deps -T server windmill-accounts --check-settings; then
   printf 'FAIL the server does not start on these settings; nothing was deployed\n' >&2
   exit 1
 fi
@@ -365,8 +364,9 @@ await_health() {
     sleep 1
   done
 }
-# The ledger services wait for provisioning and start after backend verification, below.
-if ! docker compose up -d --pull never "${backend[@]}"; then
+# The ledger services wait for provisioning and start after backend verification, below. A container whose service has left
+# the compose file goes.
+if ! docker compose up -d --remove-orphans --pull never "${backend[@]}"; then
   printf 'FAIL backend containers did not start on the promoted files; .env.bak holds the previous .env\n' >&2
   exit 1
 fi
@@ -412,8 +412,7 @@ def capture(arguments):
 try:
     server = json.loads(capture(["docker", "compose", "config", "--format", "json"]))["services"]["server"]
     installations = server["environment"]["AI_INSTALLATIONS_ENABLED"]
-    proxy = server["environment"]["AI_INSTALLATION_PROXY_MODE"]
-    if installations not in ("true", "1", "false", "0") or proxy != "cloudflare":
+    if installations not in ("true", "1", "false", "0"):
         raise SystemExit("FAIL invalid intended installation configuration")
     if installations in ("true", "1") and len(server["environment"].get("AI_INSTALLATION_IP_HMAC_KEY", "")) < 32:
         raise SystemExit("FAIL anonymous AI requires an installation network key")
@@ -423,11 +422,10 @@ try:
     intended_id = capture(["docker", "image", "inspect", "--format", "{{.Id}}", server["image"]])
     if actual != {"image": server["image"], "id": intended_id}:
         raise SystemExit("FAIL running server image differs from intended image")
-    for key, expected in (("AI_INSTALLATIONS_ENABLED", installations), ("AI_INSTALLATION_PROXY_MODE", proxy)):
-        check = subprocess.run(["docker", "compose", "exec", "-T", "server", "sh", "-eu", "-c",
-            'grep -Fzxq -- "$1=$2" /proc/1/environ', "sh", key, expected], capture_output=True, timeout=5)
-        if check.returncode:
-            raise SystemExit("FAIL running server " + key + " differs from intended configuration")
+    check = subprocess.run(["docker", "compose", "exec", "-T", "server", "sh", "-eu", "-c",
+        'grep -Fzxq -- "$1=$2" /proc/1/environ', "sh", "AI_INSTALLATIONS_ENABLED", installations], capture_output=True, timeout=5)
+    if check.returncode:
+        raise SystemExit("FAIL running server AI_INSTALLATIONS_ENABLED differs from intended configuration")
     if installations in ("true", "1"):
         check = subprocess.run(["docker", "compose", "exec", "-T", "server", "sh", "-eu", "-c",
             'grep -Ezq -- "^AI_INSTALLATION_IP_HMAC_KEY=.{32,1024}$" /proc/1/environ', "sh", "installation-key-present"],

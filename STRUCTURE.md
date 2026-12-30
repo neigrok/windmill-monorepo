@@ -39,7 +39,7 @@ services/
                             functional tests against two made-up products in tests/api
   accounts/                 Rust workspace of the accounts every product shares, the server: the crates domain,
                             storage, vendors, actions and server, which builds the binary windmill-accounts;
-                            tests/wire judges it and the C++ server by the same wire
+                            tests/wire judges it by its wire
   embedder/                 HTTP sidecar for journal passage vectors
   ai/                       Rust workspace for AI admission, provider calls and allowance accounting:
                             domain, providers, storage, server; test-only pass signer
