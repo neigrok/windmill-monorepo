@@ -892,22 +892,80 @@ the programs that measure the Board, the Graph and the calls over 5,000 steps ta
 took; the Board asked for again takes 0.02 ms more on an M-series Mac. The slow phone has to confirm two figures first:
 the Board after a mark, and the Graph as it is first seated.
 
-With all three, and with the pages of what was not taken, the library is 7,120,824 bytes. Before them, on 2026-12-29, it
-was 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants. Of the code SQLite is 0.7
-MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so much:
+**Rust's own library is built with ours,** since 2026-12-30: 831,616 bytes less, and 0.40 MB less of a download. As
+Rust hands it out, it holds a large sort that is written out for each type that is sorted. Built with its own switch for
+size, `optimize_for_size`, it holds a small one, and sorting falls from 0.73 MB to 0.07. For that it has to be built
+here, out of the sources that come with the pinned compiler (`rust-src` in `packages/device/rust-toolchain.toml`).
+rustup brings them with the first build; one that does not find them says how to. Only the phone's library is built so,
+by `apps/android/core`. The tests, the services, the website and the iPhone keep what Rust hands out.
 
-- a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the
-  most of what it decides;
-- a type that is sorted, or collected into an ordered map or set, 4.4 KB, and mostly between 3.5 and 7: the standard
-  library writes its sort out for each type, and for a map once more for each kind of iterator it is collected from;
-- a record of a product 6 to 31 KB in the seven that were counted, most of it the sorts it is put through.
+- **Two flags of it are promised by nobody,** `-Zbuild-std` and `-Zbuild-std-features`. A released compiler takes them
+  only with `RUSTC_BOOTSTRAP=1`. That variable reaches the build scripts of all crates too, and two of them look for it:
+  `anyhow`, which then lets an error carry the way it came, and `proc-macro2`, which tells macros more of where a word
+  stands. Nothing of ours reads either.
+- **The day the pin moves,** build the library once with these flags and once without, on the new compiler, compare the
+  sizes and the table below, and only then raise the pin. If the flags are gone by then, the library is larger by as
+  much as they save, and passes its budget.
+- **Its `core` and `alloc` are built fast,** as Rust hands them out, since every loop runs through them. All of it built
+  small takes 40 KB less, and a roadmap of 5,000 steps is read in 1.04 to 1.05 of the cycles.
+- **Its `backtrace` is left out,** 104 KB. The report of a panic loses nothing by it: it names the call, the file and
+  the line, which our own hook is told. A crash outside of Rust's care is unwound by Android from the library's tables,
+  as before.
+- **A long list that is nearly in order is walked, not sorted.** The large sort sees that a list is nearly in order, and
+  does next to nothing; the small one begins from the front. Three places were changed for that: a roadmap's steps and
+  links with those that were just written (`product_roadmap`), and the view that the store keeps of a roadmap
+  (`View::with_read`). Whoever puts a few new ones into a long list does the same.
+
+What it may cost: a part that is measured takes at most 1.05 of the processor's cycles it took. A part under 5 ms on an
+M-series Mac, and not on the screen's thread, may take 1.25; below 0.1 ms for a whole act no line holds. Measured there
+on 2026-12-30, one program at a time, against the same code with the library as Rust hands it out. The first figure is
+by the fewest cycles of 4 to 16 runs, the second by the middle one, and all of it is over a roadmap of 5,000 steps:
+
+| What | Takes | Cycles, before = 1 |
+|---|---|---|
+| **On the screen's thread, as a finger moves** | | |
+| Fifty rows of the Board, handed over | 0.007 ms | 1.00, 1.00 |
+| Fifty steps, handed to a screen reader on the map | 0.006 ms | 1.04, 1.05 |
+| **On the store's lane, as a finger moves** | | |
+| The names on the map placed anew, all of it in sight | 0.13 ms | 1.03, 1.06 |
+| The same, zoomed in | 0.19 ms | 1.03, 1.02 |
+| **Over the 1.05, and taken** | | |
+| A roadmap opened, by the call the app makes | 12 ms | 1.06, 1.06 |
+| A roadmap and its Board read, without that call around it | 9 ms | 1.06, 1.06 |
+| What goes with a step that is to be deleted | 8 ms | 1.09, 1.11 |
+| **Under 5 ms, on the lane** | | |
+| The Graph again, in the same seats | 4 ms | 1.09, 1.08 |
+| The page of a step | 3 ms | 1.10, 1.09 |
+| The steps it may follow | 2 ms | 1.17, 1.18 |
+| The Board after a mark | 0.4 ms | 1.07, 1.06 |
+
+- **What is over the line** is taken for what the library saves. Each is one call for one thing a person does, on the
+  lane and not on the screen's thread, in the largest roadmap there may be. The instructions rise by 1 to 2 %, and no
+  single place was found that costs the rest.
+- **Below 0.1 ms** the Board that is asked for from a roadmap already read takes twice its 0.07 ms, a routine's last
+  workouts 1.8 of 0.007 ms, a page of the log 1.14 of 0.009 ms, and the list of routines 1.07 of 0.006 ms. Each is asked
+  for once, as its page is drawn or has changed, and never for a row or a frame.
+- **All else that was measured stays within 1.05:** a step made or saved, a list of fifty roadmaps, a year of the gym, a
+  proposal of 100 changes, a push, a pull and sixty workouts, between 0.97 and 1.04. Coach's reads of one roadmap took
+  1.08 to 1.12, until they no longer wrote when each record was written as text only to compare it. Now they take 0.87
+  to 0.92.
+
+With all of this the library is 6,361,592 bytes. On 2026-12-29 it was 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a
+panic unwinds by, and 0.5 MB of constants. Of the code SQLite was 0.7 MB, sorting 0.7 MB, the sync client 0.8 MB and the
+ordered maps 0.4 MB. What is added costs so much:
+
+- a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the most
+  of what it decides;
+- a type that is sorted, or collected into an ordered map or set, half a kilobyte. Until 2026-12-30 it was 4.9 KB;
+- a record of a product 6 to 31 KB in the seven that were counted, most of it the sorts it was put through, so it should
+  be a good deal less now. It was not counted again.
 
 Where the library passes its budget again, there is a reserve, at a price. On 2026-12-28 all of it at `z`, but for the
 two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
 processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The
 binding is a part of it that is spent.
 
-Three more ways were looked into on 2026-12-29 and left:
+Two more ways were looked into on 2026-12-29 and left:
 
 - **Pieces of code that stand in many functions, kept once.** The compiler can lift them out
   (`-enable-machine-outliner=always`), and each such piece costs a call. By how much a piece has to save before it is
@@ -917,10 +975,8 @@ Three more ways were looked into on 2026-12-29 and left:
   that, the nearest being sixty workouts pushed at 1.050 (in time), Coach's reads at 1.049 and the Board at 1.041. That
   is no margin, since an M-series Mac foresees jumps better than a cheap phone does. So it is a reserve that is measured,
   and a phone has to confirm it.
-- **One sort for all types,** over their places in place of the values, takes up to 400 KB less by an estimate. It would
-  stand in the products' rules in place of the standard library's own, and is the next reserve.
-- **A standard library built with the app,** in place of the one that comes with Rust, would take 500 to 800 KB less by
-  an estimate. It needs a Rust that is not released, so it is refused.
+- **One sort for all types,** over their places in place of the values, was written and took 0.18 MB less. The small sort
+  of Rust's own library does nearly all of that by itself, so the products' rules keep the sort that comes with Rust.
 
 SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
 push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
