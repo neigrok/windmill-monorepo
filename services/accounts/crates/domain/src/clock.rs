@@ -5,6 +5,9 @@ use std::time::Duration;
 pub struct EpochMillis(i64);
 
 impl EpochMillis {
+    // Requests sent together are one use, so what they use is written once.
+    pub const ONE_USE: Duration = Duration::from_secs(60);
+
     pub fn new(millis: i64) -> Self {
         Self(millis)
     }

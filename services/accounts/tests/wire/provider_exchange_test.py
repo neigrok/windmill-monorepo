@@ -8,12 +8,13 @@ import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 from world import ORIGIN, WireTest, digest, now
 
 FAILED = (401, {"error": "apple sign-in could not be completed"})
 GOOGLE_FAILED = (401, {"code": "google-failed", "error": "google sign-in could not be completed"})
+WALKED_ON = (410, {"code": "apple-return-expired", "error": "Continue with Apple again"})
 SPENT = (410, {"code": "google-nonce-expired", "error": "Continue with Google again"})
 
 
@@ -46,6 +47,7 @@ class ProviderExchangeTest(WireTest):
 
         cls.settings = lambda outside: {
             "APPLE_BASE_URL": outside, "APPLE_CLIENT_ID": "test.windmill", "APPLE_NATIVE_ENABLED": "1",
+            "APPLE_BROWSER_CLIENT_ID": "test.windmill.browser",
             "APPLE_TEAM_ID": "TESTTEAM01", "APPLE_KEY_ID": "TESTKEY001", "APPLE_PRIVATE_KEY": client_key.replace("\n", ""),
             "APPLE_TOKEN_SEAL_KEY": "A" * 43, "GOOGLE_BASE_URL": outside,
             "GOOGLE_KEYS_BASE_URL": outside, "GOOGLE_CLIENT_ID": "test-google-client",
@@ -57,10 +59,10 @@ class ProviderExchangeTest(WireTest):
         self.outside.answers["GET", "/auth/keys"] = (200, self.apple_keys)
         self.outside.answers["GET", "/oauth2/v3/certs"] = (200, self.google_keys)
 
-    def token(self, email, subject, nonce="john-nonce", key=None, header=None, **claims):
+    def token(self, email, subject, key=None, header=None, **claims):
         seconds = now() // 1000
         said = {"iss": "https://appleid.apple.com", "aud": "test.windmill", "sub": subject, "iat": seconds, "exp": seconds + 600,
-                "nonce": digest(nonce), "email": email, "email_verified": "true", **claims}
+                "nonce": digest("john-nonce"), "email": email, "email_verified": "true", **claims}
         return self.signed(said, header or {"alg": "RS256", "kid": "apple-key"}, key)
 
     def signed(self, claims, header, key=None):
@@ -69,6 +71,29 @@ class ProviderExchangeTest(WireTest):
 
     def native(self, token, bearer=None, **sent):
         return self.ask("POST", "/v1/auth/apple/native", {"identityToken": token, "nonce": "john-nonce", **sent}, bearer=bearer)
+
+    # The browser goes to Apple's page for an app that keeps the verifier.
+    def walk(self, verifier):
+        gone = self.ask("GET", f"/v1/auth/apple/browser/start?challenge={digest(verifier)}")
+        self.assertEqual(gone.status, 302)
+        page = urlsplit(gone.headers["Location"])
+        self.assertEqual(page.path, "/auth/authorize")
+        return {name: value for name, [value] in parse_qs(page.query).items()}
+
+    # Apple's page posts its answer from its own site, and the browser is sent on to the app's address with what it is told.
+    def answered(self, **form):
+        sent_on = self.ask("POST", "/v1/auth/apple/browser/return", form=form, headers={"Origin": "https://appleid.apple.com"})
+        address, _, said = sent_on.headers["Location"].partition("?")
+        self.assertEqual((sent_on.status, address, sent_on.cookies), (303, ORIGIN + "/signin/apple", []))
+        return {name: value for name, [value] in parse_qs(said).items()}
+
+    def grant(self, email, subject, page, refresh_token="john-browser-token", **claims):
+        said = {"aud": "test.windmill.browser", "nonce": page["nonce"], **claims}
+        self.outside.answers["POST", "/auth/token"] = (
+            200, {"id_token": self.token(email, subject, **said), "refresh_token": refresh_token})
+
+    def back(self, code, verifier, bearer=None):
+        return self.ask("POST", "/v1/auth/apple/browser", {"returnCode": code, "verifier": verifier}, bearer=bearer)
 
     def nonce(self):
         return self.ask("POST", "/v1/auth/google/nonce").json["nonce"]
@@ -103,8 +128,18 @@ class ProviderExchangeTest(WireTest):
 
         kept = self.sql(f"select seal_key, refresh_token_sealed from user_identities where subject = '{subject}'")
         self.assertNotIn("john-refresh-token", kept)
+        self.outside.answers["POST", "/auth/revoke"] = 503
         self.assertEqual(self.ask("DELETE", "/v1/me/sign-in-methods/apple", bearer=again.json["session"]).status, 204)
         self.assertIn(kept, self.sql("select seal_key, refresh_token_sealed from owed_apple_revokes").splitlines())
+
+        attempts = "select coalesce(max(attempts), -1) from owed_apple_revokes"
+        self.wait(lambda: self.sql(attempts) == "1", "Apple was asked and was away")
+        self.outside.answers["POST", "/auth/revoke"] = 200
+        self.sql("update owed_apple_revokes set next_attempt_ms = null")
+        self.wait(lambda: self.sql(attempts) == "-1", "Apple forgot the token")
+        revoked = [parse_qs(body) for _, path, _, body in self.outside.taken() if path == "/auth/revoke"]
+        self.assertEqual([(form["token"], form["token_type_hint"], form["client_id"]) for form in revoked],
+                         [(["john-refresh-token"], ["refresh_token"], ["test.windmill"])] * 2)
 
     def test_a_signed_in_person_gets_a_door_and_nobody_else_gets_the_same(self):
         john, jane, subject = self.person(), self.person("jane.doe"), uuid.uuid4().hex
@@ -163,6 +198,105 @@ class ProviderExchangeTest(WireTest):
         self.assertEqual(header, {"alg": "ES256", "kid": "TESTKEY001"})
         self.assertEqual((claims["iss"], claims["sub"], claims["aud"], claims["exp"] - claims["iat"]),
                          ("TESTTEAM01", "test.windmill", "https://appleid.apple.com", 3600))
+
+    def test_an_account_begun_on_the_iphone_opens_by_a_walk_to_apples_page_and_both_tokens_are_revoked(self):
+        john, subject = self.person(), uuid.uuid4().hex
+        self.outside.answers["POST", "/auth/token"] = (
+            200, {"id_token": self.token(john.email, subject), "refresh_token": "john-phone-token"})
+        self.assertEqual(self.native(self.token(john.email, subject), authorizationCode="a-code").status, 200)
+
+        page = self.walk("john-verifier")
+        state, nonce = page.pop("state"), page.pop("nonce")
+        answer_address = f"http://127.0.0.1:{self.port}/v1/auth/apple/browser/return"
+        self.assertEqual(page, {"response_type": "code", "response_mode": "form_post", "client_id": "test.windmill.browser",
+                                "redirect_uri": answer_address, "scope": "name email"})
+        self.grant(john.email, subject, {"nonce": nonce})
+        said = self.answered(state=state, code="john page code")
+        self.assertEqual((sorted(said), len(said["code"])), (["code"], 43))
+        [form] = [parse_qs(body) for _, _, _, body in self.outside.taken() if "john+page+code" in body]
+        self.assertEqual((form["client_id"], form["redirect_uri"]), (["test.windmill.browser"], [answer_address]))
+
+        self.assertEqual(self.back(said["code"], "another-verifier").said, WALKED_ON)
+        with ThreadPoolExecutor(5) as pool:
+            answers = list(pool.map(lambda _: self.back(said["code"], "john-verifier"), range(5)))
+        [opened] = [answer for answer in answers if answer.status == 200]
+        self.assertEqual([answer.said for answer in answers if answer.status != 200], [WALKED_ON] * 4)
+        self.assertEqual((opened.json["user"]["id"], opened.json["created"]), (john.account, False))
+
+        self.outside.answers["POST", "/auth/revoke"] = 200
+        before = len(self.outside.taken())
+        self.assertEqual(self.ask("DELETE", "/v1/me/sign-in-methods/apple", bearer=opened.json["session"]).status, 204)
+        revoked = lambda: sorted((form["client_id"][0], form["token"][0]) for form in (
+            parse_qs(body) for _, path, _, body in self.outside.taken()[before:] if path == "/auth/revoke"))
+        self.wait(lambda: len(revoked()) == 2, "Apple forgot both tokens")
+        self.assertEqual(revoked(), [("test.windmill", "john-phone-token"), ("test.windmill.browser", "john-browser-token")])
+
+    def test_a_walk_brings_a_new_person_a_ticket_and_a_signed_in_one_a_door(self):
+        email, subject, verifier = self.address("walker"), uuid.uuid4().hex, "jane-verifier"
+        page = self.walk(verifier)
+        self.grant(email, subject, page)
+        named = json.dumps({"name": {"firstName": "Jane", "lastName": "Doe"}, "email": email})
+        said = self.answered(state=page["state"], code="a-code", user=named)
+        kept = self.sql(f"select concat_ws(' ', state_hash, verifier_hash, nonce_hash, return_hash, refresh_token_sealed) "
+                        f"from apple_walks where subject = '{subject}'")
+        for secret in (page["state"], page["nonce"], verifier, said["code"], "john-browser-token"):
+            self.assertNotIn(secret, kept)
+
+        waiting = self.back(said["code"], verifier)
+        self.assertEqual((waiting.status, sorted(waiting.json), waiting.cookies), (200, ["appleTicket", "expiresAt"], []))
+        made = self.ask("POST", "/v1/auth/apple/create", {"appleTicket": waiting.json["appleTicket"]})
+        self.assertEqual((made.json["user"]["email"], made.json["user"]["name"], made.json["created"]), (email, "Jane Doe", True))
+        self.assertEqual(self.sql(f"select browser_refresh_token_sealed is not null, refresh_token_sealed is null "
+                                  f"from user_identities where subject = '{subject}'"), "t|t")
+
+        john, jane, other = self.person(), self.person("jane.doe"), uuid.uuid4().hex
+        def brought(bearer):
+            page = self.walk(verifier)
+            self.grant(self.address("other"), other, page)
+            return self.back(self.answered(state=page["state"], code="a-code")["code"], verifier, bearer=bearer)
+        attached, taken = brought(john.session), brought(jane.session)
+        self.assertEqual((attached.json["attached"], attached.json["user"]["id"]), (True, john.account))
+        self.assertEqual((taken.status, taken.json["code"]), (409, "identity-taken"))
+
+    def test_an_ended_session_takes_nothing_of_a_walk(self):
+        john, subject = self.person(), uuid.uuid4().hex
+        page = self.walk("john-verifier")
+        self.grant(john.email, subject, page)
+        code = self.answered(state=page["state"], code="a-code")["code"]
+        self.ask("POST", "/v1/auth/logout", bearer=john.session)
+
+        ended = self.back(code, "john-verifier", bearer=john.session)
+        self.assertEqual((ended.status, ended.json["code"]), (401, "unauthenticated"))
+        self.assertEqual(self.back(code, "john-verifier").json["user"]["id"], john.account)
+
+    def test_a_walk_that_proves_nobody_ends_with_a_word_and_hears_no_second_answer(self):
+        john, subject = self.person(), uuid.uuid4().hex
+
+        def ended(answer={"code": "a-code"}, **claims):
+            page = self.walk("john-verifier")
+            self.grant(john.email, subject, page, **claims)
+            return self.answered(state=page["state"], **answer), self.answered(state=page["state"], code="a-code")
+        past = now() // 1000 - 700
+        said = {
+            "cancelled": ended({"error": "user_cancelled_authorize"}),
+            "another walk": ended(nonce="another-nonce"),
+            "the iPhone's identifier": ended(aud="test.windmill"),
+            "another issuer": ended(iss="https://example.com"),
+            "ended": ended(iat=past, exp=past + 600),
+            "an unproven address": ended(email_verified=False),
+        }
+        expired = {"error": "expired"}
+        self.assertEqual(said, {why: ({"error": "cancelled" if why == "cancelled" else "failed"}, expired) for why in said})
+        self.assertEqual(self.answered(state="never-ours", code="a-code"), expired)
+
+        page = self.walk("john-verifier")
+        self.grant(john.email, subject, page)
+        code = self.answered(state=page["state"], code="a-code")["code"]
+        self.sql("update apple_walks set expires_ms = 1")
+        self.assertEqual(self.back(code, "john-verifier").said, WALKED_ON)
+        self.assertEqual([self.ask("GET", "/v1/auth/apple/browser/start" + query).said for query in ("", "?challenge=abc")],
+                         [(400, {"error": "missing or invalid challenge"})] * 2)
+        self.assertEqual(self.sql(f"select count(*) from user_identities where subject = '{subject}'"), "0")
 
     def test_google_brings_a_person_back_signed_in(self):
         email, subject = self.address(), uuid.uuid4().hex

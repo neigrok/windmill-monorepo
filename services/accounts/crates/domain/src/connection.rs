@@ -113,6 +113,15 @@ impl Connection {
         self.version
     }
 
+    // None where this is still the use noted last.
+    pub fn used(&self, now: EpochMillis) -> Option<Self> {
+        let is_same_use = now < self.last_used_at.after(EpochMillis::ONE_USE);
+        (!is_same_use).then(|| Self {
+            last_used_at: now,
+            ..self.clone()
+        })
+    }
+
     // The newest yes says what every token of the connection opens at most.
     pub fn approved_again(self, consent: &Consent, now: EpochMillis) -> Self {
         Self {
@@ -160,6 +169,8 @@ pub struct TokenPair {
 impl TokenPair {
     pub const ACCESS_LIFETIME: Duration = Duration::from_secs(60 * 60);
     pub const REFRESH_LIFETIME: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+    // A spent pair is kept this long, to know a copied refresh token by.
+    pub const SPENT_KEPT: Duration = Duration::from_secs(48 * 60 * 60);
     const RETRIED_WITHIN: Duration = Duration::from_secs(30);
 
     pub fn new(

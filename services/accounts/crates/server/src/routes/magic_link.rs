@@ -39,6 +39,7 @@ pub async fn magic_link(
     let action = RequestSignInMail::new(
         app.workbench.clone(),
         Arc::clone(&app.postman),
+        Arc::clone(&app.doors),
         app.reviewer.clone(),
     );
     match action.send(&request).await? {

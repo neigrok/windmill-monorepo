@@ -34,6 +34,18 @@ impl AgentKeyRepository {
         Ok(row.map(AgentKey::from))
     }
 
+    pub async fn find_by_digest(&self, digest: &Digest) -> Result<Option<AgentKey>, StoreFault> {
+        let row: Option<AgentKeyRow> = sqlx::query_as(
+            "select id, token_hash, user_id, name, scope, created_ms, last_used_ms, expires_ms, version
+             from mcp_keys where token_hash = $1 and revoked_ms is null",
+        )
+        .bind(digest.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(row.map(AgentKey::from))
+    }
+
     // The newest comes first.
     pub async fn find_by_account(&self, account: AccountId) -> Result<Vec<AgentKey>, StoreFault> {
         let rows: Vec<AgentKeyRow> = sqlx::query_as(
@@ -90,6 +102,16 @@ impl AgentKeyRepository {
         .await?;
 
         SaveError::unless_one(Self::TABLE, written.rows_affected())
+    }
+
+    // One of another kind is not found here, and that is no fault.
+    pub async fn drop_ended(connection: &mut PgConnection, id: &str) -> Result<(), SaveError> {
+        sqlx::query("delete from mcp_keys where id::text = $1 and revoked_ms is not null")
+            .bind(id)
+            .execute(connection)
+            .await?;
+
+        Ok(())
     }
 }
 
