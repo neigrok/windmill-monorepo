@@ -186,7 +186,7 @@ impl<'a> AccountAnswer<'a> {
     }
 
     // Why it did not do what was asked, for an answer that did not.
-    pub(crate) fn fault(self) -> CallFault {
+    pub fn fault(self) -> CallFault {
         match self.status() {
             None => CallFault::NoAnswer,
             Some(200..=299) => CallFault::Unreadable,
