@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -149,14 +150,15 @@ class AccountKeeperTest {
         network: Network,
         private val scope: CoroutineScope,
         seal: Seal = NoSeal,
-        val phone: PhoneDevice = phoneDevice(folder.root),
+        root: File = folder.root,
+        val phone: PhoneDevice = phoneDevice(root),
     ) {
         val cleared = mutableListOf<LaneName>()
         val told = mutableListOf<AppEvent>()
         val readAgain = mutableSetOf<LaneName>()
         var timesRested = 0
         var asItClears: suspend () -> Unit = { }
-        val vault = SessionVault({ File(folder.root, "sessions") }, seal) { if (seal === NoSeal) throw AssertionError(it.word) }
+        val vault = SessionVault({ File(root, "sessions") }, seal) { if (seal === NoSeal) throw AssertionError(it.word) }
         val account = AccountKeeper(phone, network, vault, ::clears, readAgain::add, BrokenStores(phone, { }, scope), told::add, { timesRested++ }, scope)
         val driver = Driver(phone, network, vault::holding, { }, scope)
 
@@ -561,7 +563,7 @@ class AccountKeeperTest {
         app.rests()
 
         val moments = listOf(
-            AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS),
+            AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS, isNewPhone = false),
             AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.OK),
             AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.CANCELLED),
             AppEvent.RoomAdoptionAnswered(LaneName.JOURNAL, isAdded = true),
@@ -573,7 +575,29 @@ class AccountKeeperTest {
         val next = App(server, this)
         next.starts()
         until { next.told.isNotEmpty() }
-        assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.SIGNED_IN)), next.told)
+        assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.SIGNED_IN, isNewPhone = false)), next.told)
+    }
+
+    @Test
+    fun `the first start on a phone that was set up from another one says so, and the next one does not`() = played { _, server ->
+        val old = App(server, this)
+        old.starts()
+        old.signsIn("John Doe")
+        old.rests()
+        coroutineContext.job.children.forEach { it.cancelAndJoin() }
+
+        val copied = folder.newFolder("new phone")
+        File(folder.root, "backed_up/stores").copyRecursively(File(copied, "backed_up/stores"))
+        val new = App(server, this, root = copied)
+        new.starts()
+        until { new.told.isNotEmpty() }
+        assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.PAUSED, isNewPhone = true)), new.told)
+        coroutineContext.job.children.forEach { it.cancelAndJoin() }
+
+        val next = App(server, this, root = copied)
+        next.starts()
+        until { next.told.isNotEmpty() }
+        assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.PAUSED, isNewPhone = false)), next.told)
     }
 
     @Test
@@ -583,13 +607,13 @@ class AccountKeeperTest {
         app.writes("Big task")
         server.isThere = false
         app.signsIn("John Doe")
-        val failed = listOf(AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS), AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.FAILED))
+        val failed = listOf(AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS, isNewPhone = false), AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.FAILED))
         assertEquals(failed, app.told)
 
         server.isThere = true
         val next = App(server, this)
         next.starts()
-        assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.SIGNED_IN)), next.told)
+        assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.SIGNED_IN, isNewPhone = false)), next.told)
     }
 
     @Test
@@ -619,7 +643,7 @@ class AccountKeeperTest {
         assertEquals(AccountProgress.Failed, app.rests())
         until { sheet.isCompleted }
         val moments = listOf(
-            AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS),
+            AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS, isNewPhone = false),
             AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.OK),
             AppEvent.AuthSignOutRefused,
         )

@@ -21,6 +21,11 @@ EXPORTED='androidx.profileinstaller.ProfileInstallReceiver
 works.windmill.app.MainActivity
 works.windmill.app.outside.WorkoutTile'
 
+# What Android takes along to a new phone, exactly: the stores, by the list it reads from Android 12 on and by the one of
+# Android 11 (android.md §7.2).
+COPIED='data-extraction-rules cloud-backup disableIfNoEncryptionCapabilities=true include domain="file" path="stores" device-transfer include domain="file" path="stores"'
+COPIED_ON_11='full-backup-content include domain="file" path="stores" requireFlags="clientSideEncryption" include domain="file" path="stores" requireFlags="deviceToDeviceTransfer"'
+
 # English and the seven others, as Android names its folders for them, and as the app names them to Android's own page,
 # where Indonesian goes by its older code too.
 LANGUAGES='()
@@ -183,6 +188,26 @@ if grep -q 'android:usesCleartextTraffic' "$opened/manifest"; then
   fail "the manifest rules on traffic without encryption itself, where Android's own answer is no"
 fi
 
+# A list of what is copied, as the manifest names it by this attribute, in one line.
+copied_by() {
+  local id list
+  id="$(sed -n "s/.*android:$1([^=]*=@\(0x[0-9a-f]*\).*/\1/p" "$opened/manifest")"
+  list="$(awk -v wanted="$id" '$1 == "resource" {here = $2 == wanted; next} here && $2 == "(file)" {print $3}' "$opened/resources")"
+  [[ -z "$list" ]] || "$build_tools/aapt2" dump xmltree --file "$list" "$apk" |
+    sed -e 's/^ *[EA]: //' -e 's/ (line=.*//' -e 's/ (Raw: .*//' | paste -s -d ' ' -
+}
+
+if grep -q 'android:allowBackup(.*=true' "$opened/manifest"; then
+  [[ "$(copied_by dataExtractionRules)" == "$COPIED" ]] ||
+    fail "a new phone is given [$(copied_by dataExtractionRules)], and COPIED names what it may be"
+  [[ "$(copied_by fullBackupContent)" == "$COPIED_ON_11" ]] ||
+    fail "a new phone of Android 11 is given [$(copied_by fullBackupContent)], and COPIED_ON_11 names what it may be"
+  grep -A1 'PROPERTY_USE_RESTRICTED_BACKUP_MODE' "$opened/manifest" | grep -q 'android:value(.*=true' ||
+    fail "Android 16 and later may start the whole app while they copy its files, and it would write to them"
+else
+  fail "a new phone is given nothing, so whatever was not sent is lost with the old one"
+fi
+
 # Each part of the app stands with its attributes under it, and its name comes before what it is exported by.
 exported="$(awk '$1 == "E:" {part = $2; name = ""}
   part ~ /^(activity|activity-alias|service|receiver|provider)$/ && /android:name\(/ {split($0, said, "\""); name = said[2]}
@@ -195,4 +220,4 @@ exported="$(awk '$1 == "E:" {part = $2; name = ""}
 if (( broken )); then
   exit 1
 fi
-echo "check-app.sh: $apk keeps its budget, its processors, its pages, its symbols, its permissions and its languages"
+echo "check-app.sh: $apk keeps its budget, its processors, its pages, its symbols, its permissions, its languages and what a new phone gets of it"

@@ -11,6 +11,7 @@ impl Device {
         ShellOut {
             opening: Opening::from(shell.opening()),
             appearance: Appearance::from(shell.appearance()),
+            is_copied: shell.is_copied(),
             turn: TurnOut::from(&turn),
         }
     }
@@ -35,6 +36,8 @@ pub struct ShellOut {
     // Where it begins when Android kept no pages of it.
     pub opening: Opening,
     pub appearance: Appearance,
+    // The phone was set up from another one, and this is the first start on it.
+    pub is_copied: bool,
     pub turn: TurnOut,
 }
 

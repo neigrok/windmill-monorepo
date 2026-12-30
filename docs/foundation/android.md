@@ -619,6 +619,17 @@ is the server's to say.
   transfer and in the cloud copy, the cloud copy only where it is encrypted end to end, a flag Android has for this
   [S12]. The tokens, the installation's credential and the guards are in neither (`noBackupFilesDir`), so the copy knows
   that it is a copy. A file goes with its write-ahead log; Android closes the app while it copies [S12].
+- **What goes is a list of what may, never of what may not:** the folder `stores/`, and nothing beside it. It is written
+  twice, `res/xml/copied_to_a_new_phone.xml` for Android 12 and later and a second one for Android 11, and `check-app.sh`
+  holds both in the built app, word for word. A new file of the app's or of a library's therefore stays on the old phone.
+  So that nobody leaves one behind without knowing, `drive/new-phone.mjs` names every file the app keeps, and fails for
+  one it does not know, in the release as in the probe.
+- **Android copies the files of an app that is not running** (`PROPERTY_USE_RESTRICTED_BACKUP_MODE`, in the manifest).
+  Up to Android 15 that is always so. From 16 on the system and whoever makes the copy decide unless the app asks for it,
+  and may start `WindmillApplication` for the copying. It would open the stores and write to them, or empty a log, while
+  Android reads one file after the other, and on the new phone it would make new stores before the old ones arrive. A
+  copy could then hold a store and the log of another moment. If that line is ever found gone, put it back before
+  anything else is looked for.
 - **Each of the four files finds out for itself that it was copied**, by its guard: a random word that stands in the file
   and once more outside every copy. Where the second is missing or another's, a product's store takes a new replica id
   (engine.md §7.11), and `phone.db` drops what the old phone alone goes on with: its events, the ids they went under, what
@@ -654,6 +665,23 @@ is the server's to say.
   the question of every sign-out about what no service has, and the new account sees nothing of it.
 - Android's cloud copy ends at 25 MB for an app [S12]. A phone whose files are larger has the direct transfer alone.
   This is a limit we state and do not work around.
+- **The key: what the phone will ask of the accounts service** [S11]. It is a WebAuthn key that Google's services on the
+  phone make and carry, so the service speaks WebAuthn for it and for nothing else yet. Its `rp.id` is `windmill.works`.
+
+  | When | What is asked | With a session |
+  |---|---|---|
+  | the first quiet moment after a sign-in, and in each start until it is done | a challenge for a new key, with the account's random id as `user.id`. The name and the address stay out of it | yes |
+  | then | to keep the key: its id and its public half, beside the account and never among the ways to sign in | yes |
+  | the first start on a new phone without a session | a challenge, for nobody by name | no |
+  | then | a session for the signed challenge. The service finds the account by the key. The phone takes the session where `phone.db` names that person, or nobody because the stores did not come along | no |
+  | signing out | the key goes with the session, and the phone lets go of its own half | yes |
+
+  The service takes signatures of our app alone: Google's services write into each the hash of the certificate that
+  signed the app, so it holds the list of ours, as the site's file does. It asks for no finger and no face (`uv` is false
+  and `signCount` stays 0). A challenge serves once and for minutes. Ending all other sessions and deleting the account
+  end the account's keys too, and a key that nobody has used for long ends by itself, since an app that is taken off a
+  phone tells nobody. The session of a new phone is a new one, and the phone then makes a key of its own: until that is
+  kept, the old phone's sign-out would take the only one.
 - The privacy policy MUST say that a person's own Google backup can hold a copy, before the first version is public.
 
 ### §7.3 Leaving
@@ -897,7 +925,7 @@ its name and its certificates, which stay.
 - *Signing.* The key stays with Google and with the app. We ask for no new one at a move. The site's file and Google's
   sign-in settings hold a list of certificates, never one, so a key added later is a line added first.
 - *Signing in.* Google's settings live in a cloud project of ours, to which the new account is added as an owner.
-  Apple's know nothing of Google Play. The restore key hangs on our address on the web.
+  Apple's know nothing of Google Play. The restore key hangs on our address on the web and on the app's certificate.
 - *Links.* The site's file names the app and its certificates, and neither changes.
 - *Purchases.* The `play_store` adapter speaks to Google as a service account of ours and names the app. At a move the
   new account gives that service account its rights and names the topic for messages again, before the old one's end.
@@ -976,6 +1004,11 @@ it, whose row says so.
 - **What a locked phone shows** the emulator's drive (`drive/outside.mjs`) takes from Android's own record of the
   notification, which proves what Android was given and not what it draws: nobody has seen the locked screen itself yet,
   so the first real phone is looked at for it.
+- **A new phone** is played by the emulator's drive (`drive/new-phone.mjs`) through the transport that Android has for
+  trials: straight from phone to phone, through an encrypted cloud copy and through one that is not. That of Android 11
+  can only play the last, where nothing goes, so its list is proven for the other two by reading it alone. That nothing
+  goes is told from a copy that failed by Android's own answer: it measures the app first, and the transport refuses a
+  measure of nothing. A transfer between two real phones is among the eight flows above.
 - **A round by ear** goes beside them: every room gone through on a real phone with TalkBack, listening and not looking,
   since a picture test reads the names and cannot tell what a person can reach. In the same round the workout's
   notification is opened with Live Updates switched off for the app, where it must be the ordinary one. The round is
@@ -1265,7 +1298,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 19b | **The door with Google**, with its two doors on the backend. **Built:** the calls, the account's page with its providers (SH-38, SH-39), the words, Google's own sheet, the button in the sign-in sheet (SH-16, SH-17), and what a sign-out clears of it. **Left:** the client's name at Google and the switch of the accounts service; until then the app offers Google nowhere. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). **Built:** the walk, its questions, the browser's tabs over the app and the way back. **Left:** the server's half in production and our identifier at Apple, the site's page and its file for links; until then no build shows the door. | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
-| 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. **Built:** what the first start on a copy does, in the library. **Left:** Android's rules of what is copied; the key. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
+| 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. **Built:** what the first start on a copy does, and what Android copies, proven through its own copy (`drive/new-phone.mjs`). **Left:** the key, whose doors on the accounts service are written down in §7.2. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
 | 22 | **Deleting the account,** by the plain request (§7.3). **Built.** *Manage subscription* on the page (SH-50) comes with step 31. | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed; every state of a plan, by the examples of the contract. | 19a | SH-47 to SH-52 |
 | 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |

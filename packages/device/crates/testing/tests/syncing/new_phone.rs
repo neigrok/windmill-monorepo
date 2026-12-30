@@ -5,7 +5,7 @@ use device_account::ai_answers::AiFeature;
 use device_account::closing::NotClosed;
 use device_account::event_queue::{Event, EventSource};
 use device_account::phone_stores::SignedIn;
-use device_account::shell::{Appearance, Room};
+use device_account::shell::{Appearance, Room, Shell};
 use device_ai::passes::{PassNumber, PassSeat};
 use device_app::account::Progress;
 use device_app::coach_turn::{CoachTurn, TurnNext};
@@ -97,7 +97,7 @@ fn question(phone: &WholePhone<'_>) -> Option<String> {
     field.shown().typed().map(|typed| typed.draft().text().to_owned())
 }
 
-// A set that both phones send is there once, and yet the service answers the second of them `invalid`: its rule asks whether a standing set's `completedAt` is written, and not whether it changes (engine.md, A.2). So that phone tells of a refused set that is not missing.
+// A set that both phones send is there once, and yet the service answers the second of them `invalid`: its rule asks whether a standing set's `completedAt` is written, and not whether it changes (engine.md, A.2). So that phone tells of a refused set that is not missing. The request #1267 mends the rule, and is held until Apple's review of 1.0 is over.
 fn why_refused(phone: &WholePhone<'_>) -> Option<WhyRefused> {
     phone.gym().shown().refused().map(RefusedChange::why)
 }
@@ -136,7 +136,8 @@ fn a_phone_set_up_from_a_signed_out_one_opens_with_all_of_it_and_each_goes_on() 
     let mut new = WholePhone::new(&new_folder, &services);
     assert_eq!(new.resumes(), rests());
     assert_eq!(new.device.signed_in().0, Some(SignedIn::Nobody));
-    assert_eq!(new.device.shell(), old.device.shell());
+    let as_it_was_left = Shell::new(true, Appearance::Dark, Some(Room::Gym), true);
+    assert_eq!(new.device.shell().0, as_it_was_left);
     assert_eq!(new.shown(), old.shown());
     assert_eq!(new.shown()[0], ["2026-01-02"]);
     assert_eq!(sets(&new).len(), 1);
