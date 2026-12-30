@@ -932,6 +932,9 @@ it, whose row says so.
   the walk to Apple and back with the app killed in the middle; a workout logged from the notification with the screen
   locked and the process dead; the tile; a link from another app; the microphone taken by a call during a take; the
   stores after a transfer. Everything else is proven below.
+- **What a locked phone shows** the emulator's drive (`drive/outside.mjs`) takes from Android's own record of the
+  notification, which proves what Android was given and not what it draws: nobody has seen the locked screen itself yet,
+  so the first real phone is looked at for it.
 - **A round by ear** goes beside them: every room gone through on a real phone with TalkBack, listening and not looking,
   since a picture test reads the names and cannot tell what a person can reach. In the same round the workout's
   notification is opened with Live Updates switched off for the app, where it must be the ordinary one. The round is
@@ -1234,7 +1237,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 26 | **A Coach turn**, for no product. | Every turn story: the gate, a lost connection, a refused pass, a kill in each round. | 3 to begin, 8 to end | — |
 | 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). A withdrawn question goes back to the chat's draft in the withdrawal's own commit (coach-engine.md §5): the `localOnly` device row `chatDrafts` of gym's registry (engine.md A.2), which moves no version of it. Coach is not offered `share_session` and `revoke_share`, since only the account makes and ends a link, until this step or step 23, whichever comes later, adds the two. Signed out, You gets its row *AI services* here: until Coach can be asked there is nothing on this phone to switch. The import of a setup's drafts is not built: only the iPhone's kept answers call it, and in the service Coach makes a routine by `create_routine`, so the 23 cases of `ImportCoachRoutineBatch` in `coach-onboarding-actions.json` are of a retired route. Owed as soon as `rust-client` is joined: the signed-in side of the proposals over a synced store, by a test of that name: an Apply the account refuses leaves the routine as the account has it, and the card says why. What its screens still need from Rust is listed by board below the tables. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
 | 28 | **Coach in Roadmap**, with its review. A kind that an applied proposal recolours is written by plain writes behind one seam, which moves to `roadmap.recolourKind` once `rust-client` is joined into `android-app`. As on the iPhone, there is no Undo of what Coach wrote; what was undone on the web reads *Undone*. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
-| 29 | **Echoes.** **Built:** the question as the journal opens, the count under a page, the sheet with *Useful* and *Not useful*, and the walk to an echo's page and back. **Left:** nothing of it has run on a phone yet. | An echo opened on its day and back. | 9, 25 | JO-15 to JO-18 |
+| 29 | **Echoes.** **Built:** the question as the journal opens, the count under a page, the sheet with *Useful* and *Not useful*, and the walk to an echo's page and back. `drive/echoes.mjs` goes that way on an emulator, through a sign-in and an end of the app. **Left:** a phone on the cable. | An echo opened on its day and back. | 9, 25 | JO-15 to JO-18 |
 | 30 | **Talk.** | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
 
 **Windmill One, and the public.**
@@ -1362,8 +1365,8 @@ that it names: a delete is final at once on Android, so nothing waits for one, a
 changes are applied.
 
 `drive/roadmap-coach.mjs` goes that way on an emulator: a question from the foot of the Board, which says what goes on and
-that the answer is ready, a proposal on the Graph and in words, applied, on the Board after the end of the app, and its
-record in German and in the largest text.
+that the answer is ready, a proposal on the Graph and in words, applied, on the Board after the end of the app, where the
+search finds it, and its record in German and in the largest text.
 
 ### Step 27: what its screens still need from Rust
 

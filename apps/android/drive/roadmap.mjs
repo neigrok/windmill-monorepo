@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, installProbe, open, OPTIONS, phone, picture, pictures, say, screen, within } from './phone.mjs';
+import { allHolds, APP, installProbe, keyboardIsUp, open, OPTIONS, phone, picture, pictures, say, screen, within } from './phone.mjs';
 
 const ROADMAP = 'Big plan';
 const STEP = 'Small task';
@@ -116,6 +116,7 @@ async function writeNote() {
 
   await tap('New subtask');
   await name(NOTE);
+  say(keyboardIsUp() && (await shows('Back')), 'the bar of the page stays while the keyboard is up');
   await tap('Make this a note');
   say((await shows(NOTE)) && (await shows('Save')), 'what is written becomes the note of the step');
   await sleep(3_000);

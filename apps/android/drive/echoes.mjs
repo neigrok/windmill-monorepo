@@ -89,9 +89,16 @@ async function signIn() {
   await walk.tap('Skip');
   await walk.shows('Where to start?');
   await walk.tap('Sign in');
+  await walk.tap('Continue with email');
+
   await type('john@example.com');
+  await walk.makesRoomForKeyboard(['Back', 'john@example.com', 'Send code']);
+  await walk.keepPicture('address');
   await walk.tap('Send code');
-  await walk.shows('Check your email');
+
+  await walk.shows('6-digit code');
+  await walk.makesRoomForKeyboard(['Back', '6-digit code']);
+  await walk.keepPicture('code');
   await type('123456');
   say(await walk.shows('Where to start?'), 'a person signs in to a phone that has kept nothing, and chooses a room');
 }

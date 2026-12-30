@@ -91,6 +91,7 @@ async function consent() {
   await walk.keepPicture('greeting');
 
   await type('Big question');
+  await walk.makesRoomForKeyboard(['Notes', 'History', 'Big question']);
   await walk.keepPicture('typed');
   await walk.tap(SEND);
   say(await walk.shows('Turn on Coach?'), 'before the first word goes the person is asked about the AI service');

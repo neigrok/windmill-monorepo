@@ -13,16 +13,18 @@
             android:name=".probe.ProbeActivity"
             android:exported="true" />
 
-        <!-- Opened by drive/journal.mjs alone. -->
+        <!-- Opened by drive/journal.mjs alone. Its window and the next one meet the keyboard as MainActivity's does. -->
         <activity
             android:name=".probe.JournalActivity"
             android:exported="true"
-            android:launchMode="singleTop" />
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- A long conversation with Coach, opened by the cable alone. -->
         <activity
             android:name=".probe.CoachActivity"
             android:exported="true"
-            android:launchMode="singleTop" />
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>
