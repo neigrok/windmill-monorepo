@@ -33,5 +33,14 @@ pub async fn send_feedback(
     let feedback = feedback.ok_or(ApiError::too_long(Feedback::most_bytes(text("context"))))?;
     RecordFeedback::new(app.workbench.clone()).run(&feedback).await?;
 
+    // Never the context itself, which may name a page of somebody's.
+    let context = match feedback.context() {
+        Some("roadmap-report") => "roadmap-report",
+        Some("coach-answer") => "coach-answer",
+        Some(_) | None => "other",
+    };
+    let operation = App::NAME.operation("feedback");
+    tracing::info!(operation, outcome = "kept", context);
+
     Ok((StatusCode::ACCEPTED, Json(FeedbackSentOut { ok: true })))
 }

@@ -18,6 +18,7 @@ Most lines have an `operation`, an `outcome` and the fields below:
 | `accounts.owed ai grant` | A paid month brought to the AI service: `step`, `answer`, `attempt` | `funded`, `closed`, `unchanged`, `over`, `moved`, `owed`, `conflict` |
 | `accounts.owed subscriptions unbind` | An erased account told to the subscriptions service | `ok`, `owed` |
 | `accounts.owed apple revoke` | A token Apple is to forget | `ok`, `owed` |
+| `accounts.feedback` | For each feedback kept, by its `context`: `roadmap-report`, `coach-answer`, or `other` for the rest, never the context itself, since the web sends the page's path there and a roadmap's id with it | `kept` |
 | `accounts.ledger` | A reading of the subscriptions' ledger that brought something, or failed | `copied`, `rebuilt`, `conflict`, `waiting`, `stalled`, `unknown word` |
 | `accounts.tell app events`, `accounts.tell own event` | Product analytics, [below](#product-analytics) | |
 
@@ -65,7 +66,8 @@ put no person's words or credentials in them.
 
 `{ "message", "email"?, "context"?, "sessionKey"? }`, from anybody, answers `202 { "ok": true }` and is kept in `feedback`. A
 message is 1 to 2000 bytes, or up to 32768 with the context `coach-answer`, a report on an answer of Coach's that brings the
-answer with it. `email` and `context` are cut to 200 bytes.
+answer with it. The context `roadmap-report` is a report on a public roadmap, its id in the message:
+[what to do with one](../roadmap/RUNBOOK.md#when-a-report-comes-in). `email` and `context` are cut to 200 bytes.
 
 `events` are kept 180 days and `feedback` 365, unless [the settings](RUNBOOK.md#configuration) say otherwise. Both go with an
 erased account.

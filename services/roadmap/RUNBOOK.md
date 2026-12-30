@@ -206,7 +206,7 @@ with a `roadmap.internal.health` line naming its outcome and `micros`. The image
 
 ## The internal doors
 
-The accounts service calls them on the internal listener, each with `Authorization: Bearer $ROADMAP_INTERNAL_SECRET`
+The accounts service calls these on the internal listener, each with `Authorization: Bearer $ROADMAP_INTERNAL_SECRET`
 (roadmap-service.md §8.5 holds their wire):
 
 ```sh
@@ -245,11 +245,89 @@ curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Conten
 Every failure answers `{"code", "error"}`, a `401` included; the sentence of a `503`, a `500` or a `fork-failed` never
 says what failed, which the log line does. Each answer leaves one `roadmap.internal.<door>` line (`put_account`,
 `erase_account`, `revoke_credential`, `describe_signup_fork`,
-`plant_signup_fork`) with its `outcome` (`ok`, `refused`, `failed`, `transient` or `fault`, a failure and a fault at
+`plant_signup_fork`, `close_roadmap`, `reopen_roadmap`, `reported_roadmap`) with its `outcome` (`ok`, `refused`, `failed`, `transient` or `fault`, a failure and a fault at
 `ERROR`), its `status` and `micros`. A body the door cannot read is logged by what kind of fault it is and its line and
 column, never by its text, which the answer has. A request without the secret, or with another, is answered `401` and
 leaves a `roadmap.internal.secret` line: on the `internal-doors` network that means the two services hold different
 secrets.
+
+## When a report comes in
+
+Anyone may report a public roadmap, and a person an answer of Coach's, from the app. Each report is a row of `feedback` in
+the accounts service's database, and one `accounts.feedback` line of its log says which of the two it was. Whoever runs
+the service does all of this, on the host in `~/windmill`, within a day of the report. What a report says is somebody's
+words: read it there, and copy no part of it into a ticket, a chat or a log.
+
+1. **Read what came.**
+
+   ```sh
+   docker compose exec -T db psql -U windmill windmill -XAc "
+     select id, ts, context, message from feedback
+     where context in ('roadmap-report', 'coach-answer') and ts > now() - interval '7 days' order by ts"
+   ```
+
+   A `roadmap-report` holds what the person says is wrong and, on its last line, the roadmap's id, `t_` and 16 digits. A
+   `coach-answer` holds the question and the answer: nobody else ever saw it, so there is nothing to close, and what is
+   wrong with it is mended in Coach.
+
+2. **Look at the roadmap** signed out, at `https://windmill.works/t/<tree>`, with its steps, links and guide. Where the
+   page opens the bare app, nobody but its owner can read it any more: go on at 5.
+
+3. **Decide by [the terms](../../web/public/terms.html)**, *Acceptable use*: nothing illegal, no harassment, no spam and no
+   malware. A roadmap that is only poor, wrong or not to somebody's taste stays.
+
+4. **Close it.** This function calls a door from inside the service's container, so the secret is never typed:
+
+   ```sh
+   closing() {
+     docker compose exec -T roadmap sh -ec 'curl -sS --fail-with-body -X "$1" \
+       -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" \
+       "http://$ROADMAP_INTERNAL_ADDRESS/internal/closed-roadmaps/$2"' _ "$1" "$2"
+   }
+   closing PUT "<tree>"
+   ```
+
+   No answer is a yes. On a `busy` or an `internal`, send it again until it is quiet: the closing may stand already with
+   the roadmap still shown. Then look at the page once more, signed out. The gallery follows within seconds.
+
+5. **Close its public copies.** A copy is a roadmap of its own, and closing the first does not touch it:
+
+   ```sh
+   closing GET "<tree>?limit=100"
+   ```
+
+   lists them under `copies`, newest first, with the date each was made, and `count` says how many there are; `offset`
+   skips those read. `closedAt` and `public` tell how the roadmap itself stands. Look at each copy as at 2, since its owner
+   may have changed it, close each that is no better, and list the copies of that one too. A private copy is not listed and
+   may be shared later, so list them again after a week. The owner's own copies stand in the list as anybody's do.
+
+6. **Tell its owner**, as the terms promise. `owner` in the same answer is his account, and his address is
+
+   ```sh
+   docker compose exec -T db psql -U windmill windmill -XAtc "select email from users where id = '<owner>'"
+   ```
+
+   Write to him by hand which roadmap it is, what rule it breaks, and that he may answer if we are wrong. He keeps the
+   roadmap, reads and edits it, and may still press *Share*, which shows nobody anything: his app does not say so yet, so
+   the letter does. Never tell him who reported it. The person who reported hears nothing, unless the row has an `email`.
+
+7. **Open it again** if we were wrong, or once he has mended it and you have read what stands there now:
+
+   ```sh
+   closing DELETE "<tree>"
+   ```
+
+   It is then as public as he shares it at that moment. Each copy closed with it is opened by its own id.
+
+Every closing and its end leave a `roadmap.internal.close_roadmap` or `roadmap.internal.reopen_roadmap` line, which names
+no roadmap. What is closed now, with its date:
+
+```sh
+docker compose exec -T db psql -U windmill windmill_roadmap -XAc \
+  "select root, owner, to_timestamp(at / 1000) as closed_at from roadmap.closed_roadmaps order by at desc"
+```
+
+Closing takes no one's right to share: the same person may make another roadmap public, which is another report.
 
 ## The public layer
 
