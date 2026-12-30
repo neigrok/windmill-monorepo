@@ -6,22 +6,21 @@
 //
 //   node drive/outside.mjs [--abi arm64-v8a] [--built]
 //
-// Pictures of what it saw lie in build/drive afterwards. It clears what the app has kept, and sets a PIN that it takes
-// away again.
+// Pictures of what it saw lie in build/drive afterwards. It clears what the app has kept. An emulator it locks with a PIN
+// that it takes away again, and on a phone that somebody carries it leaves that part out.
 
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, colours, installProbe, OPTIONS, phone, say, screen, screenAtRest, windowInFront, within } from './phone.mjs';
+import { allHolds, APP, colours, installProbe, isEmulator, isLocked, OPTIONS, phone, PIN, say, screen, screenAtRest, windowInFront, within } from './phone.mjs';
 import { openApp, Walk } from './walk.mjs';
 
 const ROUTINE = 'Big day';
 const TILE = `${APP}/.outside.WorkoutTile`;
-const PIN = '1234';
 const WAIT = 20_000;
 
 const { values: asked } = parseArgs({ options: OPTIONS });
-installProbe(asked);
+await installProbe(asked);
 const walk = new Walk('outside');
 const sdk = Number(phone('getprop ro.build.version.sdk'));
 const [width, height] = phone('wm size').match(/\d+x\d+/g).at(-1).split('x').map(Number);
@@ -123,18 +122,29 @@ function cardAtRest(holds) {
   });
 }
 
+// On a locked phone Android 11 answers the first tap on a card's arrow with "Tap again", and unfolds the card at a second one
+// within 1.2 seconds.
+function tapArrow({ x, y }) {
+  const tap = `input tap ${x} ${y}`;
+  phone(isLocked() ? `${tap}; ${tap}` : tap);
+}
+
 async function placeInShade(button) {
   if (button.y !== undefined) return button;
 
-  const card = await cardAtRest(({ symbol }) => symbol !== undefined);
-  if (card === null) throw new Error('the card is not in the picture of the shade');
-  if (card.buttons !== undefined) return { x: button.x, y: card.buttons };
+  const isThere = ({ symbol }) => symbol !== undefined;
+  const isUnfolded = (seen) => seen.buttons !== undefined;
+  let card = await cardAtRest(isThere);
+  for (let tries = 0; tries < 3 && card !== null && !isUnfolded(card); tries += 1) {
+    console.log('         the card is folded, so it is unfolded');
+    tapArrow({ x: buttons.arrow.x, y: card.symbol });
+    await within(5_000, () => isUnfolded(greensOfTheCard()));
+    card = await cardAtRest(isThere);
+  }
 
-  console.log('         the card is folded, so it is unfolded');
-  tapAt({ x: buttons.arrow.x, y: card.symbol });
-  const unfolded = await cardAtRest((seen) => seen.buttons !== undefined);
-  if (unfolded === null) throw new Error('the card in the shade does not unfold');
-  return { x: button.x, y: unfolded.buttons };
+  if (card === null) throw new Error('the card is not in the picture of the shade');
+  if (!isUnfolded(card)) throw new Error('the card in the shade does not unfold');
+  return { x: button.x, y: card.buttons };
 }
 
 // What the finger met is seen best in what stands there now.
@@ -279,12 +289,16 @@ const unlock = async () => {
   phone('input keyevent KEYCODE_ENTER');
   await sleep(3_000);
 };
-const isLocked = () => /mDreamingLockscreen=true|isKeyguardShowing=true|KeyguardShowing=true/.test(phone('dumpsys window'));
 const allowOnLockScreen = (isWhole) =>
   phone(`settings put secure lock_screen_show_notifications 1; settings put secure lock_screen_allow_private_notifications ${isWhole ? 1 : 0}`);
 
 async function onLockedPhone() {
   console.log('\nOn a locked phone');
+  if (!isEmulator()) {
+    console.log('         this phone keeps its own lock, so it is not seen');
+    return;
+  }
+
   phone(`cmd statusbar add-tile ${TILE}`);
   phone(`locksettings set-pin ${PIN}`);
 
@@ -394,5 +408,5 @@ await walk.run(async () => {
   await onLockedPhone();
   await end();
 });
-phone(`locksettings clear --old ${PIN} || true`);
+if (isEmulator()) phone(`locksettings clear --old ${PIN} || true`);
 process.exit(allHolds() ? 0 : 1);

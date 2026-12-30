@@ -76,7 +76,7 @@ class PicturesTest {
                 updating("update-needed-paused", Phone(412, 839, night = true), isPaused = true),
                 updating("update-needed-text-200", Phone(320, 640, language = "de", textScale = 2f)),
                 Picture("you", "update-needed-signed-out", Phone(412, 839)) {
-                    Shell { YouPage(Appearance.System, {}, {}, {}, Owner.Phone(onEmail = {}), onUpdate = {}) }
+                    Shell { YouPage(Appearance.System, {}, {}, {}, Owner.Phone(doors = SignInDoors({})), onUpdate = {}) }
                 },
                 update("day", Phone(412, 839), isSignedIn = true),
                 update("night", Phone(412, 839, night = true), isSignedIn = false),
@@ -105,6 +105,12 @@ class PicturesTest {
             emailWayIn("bn", Phone(360, 724, language = "bn")) +
             emailWayIn("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
             emailWayIn("on-its-side", Phone(712, 320)) +
+            appleQuestions("day", Phone(412, 839)) +
+            appleQuestions("night", Phone(412, 839, night = true)) +
+            appleQuestions("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
+            appleDoor("day", Phone(412, 839), isWhole = true) +
+            appleDoor("night", Phone(412, 839, night = true)) +
+            appleDoor("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
             aiServices("day", Phone(412, 839), isWhole = true) +
             aiServices("night", Phone(412, 839, night = true)) +
             aiServices("bn", Phone(360, 724, language = "bn")) +
@@ -186,7 +192,7 @@ class PicturesTest {
             account("account-without-google", SignInWays("john@example.com", onAddGoogle = {})),
             account("account-google-failed", withoutGoogle),
             shown("remove-google", sameEverywhere = false) { RemoveQuestion(Provider.GOOGLE, "john@example.com", {}, {}) },
-            shown("google-in-use", sameEverywhere = false) { GoogleInUse {} },
+            shown("google-in-use", sameEverywhere = false) { ProviderInUse(Provider.GOOGLE) {} },
             shown("question", sameEverywhere = false) { SignOutQuestion(unsent = 0, {}, {}, {}) },
             shown("question-unsent", sameEverywhere = false) { SignOutQuestion(unsent = 3, {}, {}, {}) },
         )
@@ -250,7 +256,7 @@ class PicturesTest {
         return offers.map { offer ->
             shown("offer-${offer.name.lowercase()}") {
                 Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Offer(offer, isOffline = offer == SignInOffer.PickUp, onEmail = {}, address)
+                    Offer(offer, isOffline = offer == SignInOffer.PickUp, SignInDoors({}), address)
                 }
             }
         } + listOf(
@@ -260,6 +266,44 @@ class PicturesTest {
             code("code-is-wrong", resendsIn = 0, isChecking = false, SignInRefusal.WrongCode),
             question("question", isDiscarding = false),
             question("question-discards", isDiscarding = true),
+        )
+    }
+
+    // The offer and the pages with Apple's door on them, as they stand before the walk to its page, while it is brought to its end, and after it came to nothing.
+    private fun appleDoor(folder: String, phone: Phone, isWhole: Boolean = false): List<Picture> {
+        fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
+            Picture("apple-$folder", name, phone, sameEverywhere = sameEverywhere) { Shell(content) }
+        fun offer(name: String, doors: SignInDoors) = shown(name, sameEverywhere = false) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) { Offer(SignInOffer.PickUp, isOffline = false, doors) }
+        }
+
+        val everywhere = listOf(offer("not-finished", SignInDoors({}, onApple = {}, refusal = SignInRefusal.AppleFailed)))
+        if (!isWhole) return everywhere
+
+        return everywhere + listOf(
+            offer("finishing", SignInDoors({}, onApple = {}, isFinishing = true)),
+            shown("you") { YouPage(Appearance.System, {}, {}, {}, Owner.Phone(doors = SignInDoors({}, onApple = {}))) },
+            shown("account") { AccountPage(SignInWays("john@example.com", onAddApple = {}), Leaving.Not, {}, {}) },
+        )
+    }
+
+    private fun appleQuestions(folder: String, phone: Phone): List<Picture> {
+        val address = "john@example.com"
+        fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
+            Picture("apple-$folder", name, phone, sameEverywhere = sameEverywhere) { Shell(content) }
+        fun asked(name: String, question: AppleQuestion, isCreating: Boolean = false, refusal: SignInRefusal? = null) = shown(name, sameEverywhere = false) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Asked(question, isCreating, refusal, AppleAnswers({}, {}, {}, {}))
+            }
+        }
+
+        return listOf(
+            asked("already-on-windmill", AppleQuestion.Whose),
+            asked("creating", AppleQuestion.Whose, isCreating = true),
+            asked("no-account", AppleQuestion.NoAccount(address), refusal = SignInRefusal.NoConnection),
+            asked("again", AppleQuestion.Again),
+            shown("address") { AddressPage(isSending = false, refusal = null, {}, {}, address, CodeUse.AppleAccount) },
+            shown("added") { AppleAddedPage(address, "123456") },
         )
     }
 
@@ -364,6 +408,15 @@ class PicturesTest {
     fun `signing in looks as in its pictures on a phone's side`() = pictures.assertUnchanged("sign-in-on-its-side")
 
     @Test
+    fun `Apple's questions look as in their pictures by day`() = pictures.assertUnchanged("apple-day")
+
+    @Test
+    fun `Apple's questions look as in their pictures by night`() = pictures.assertUnchanged("apple-night")
+
+    @Test
+    fun `Apple's questions look as in their pictures in German at the largest text`() = pictures.assertUnchanged("apple-text-200")
+
+    @Test
     fun `AI services look as in their pictures by day`() = pictures.assertUnchanged("ai-services-day")
 
     @Test
@@ -385,6 +438,6 @@ class PicturesTest {
     fun `signing out looks as in its pictures in German at the largest text`() = pictures.assertUnchanged("sign-out-text-200")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 3900 KB`() =
-        pictures.assertComplete(heaviest = 3_900_000)
+    fun `there is a picture of each and of nothing else, and together they weigh less than 4400 KB`() =
+        pictures.assertComplete(heaviest = 4_400_000)
 }

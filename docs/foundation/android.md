@@ -529,7 +529,8 @@ checked the address yet, a small page of ours stands there with one button that 
 (SH-97). Whoever else gets hold of the link can do nothing with it, because the code opens only with the verifier, and
 that never left the phone. Any app can open such a link too, so an `error` in it is a word on the sheet of a walk that
 waits and ends nothing, and a code that comes while another is on its way is tried after it. After eight codes that
-the server did not take the walk ends and says so. And a link that reaches a phone with no attempt of its own is
+the server did not take the walk ends and says so. The codes that wait go with the process, so whoever dies with a
+stranger's code on its way presses once more. And a link that reaches a phone with no attempt of its own is
 dropped, so nobody is led into an account that is not theirs.
 
 **The process dies while the browser is in front**, which on a small phone is the ordinary case.
@@ -537,9 +538,15 @@ dropped, so nobody is led into an account that is not theirs.
 | When it dies | What happens |
 |---|---|
 | While the person is at Apple | The attempt is on the disk. The link starts the app, or brings the tab's answer to an activity made anew [S36], and both are the same word to Rust: *a link opened the app*. The walk goes on at 4. |
-| After the link was heard, before the answer | The return code was written into the attempt when it was heard, and the next start sends it again. If the server had spent it and only the answer was lost, it refuses, and the sheet says *Continue with Apple again*; a door that was being added is found by asking the account. Nothing is made twice: Apple names the same person the second time. |
+| After the link was heard, before the answer | The return code was written into the attempt when it was heard, and the next start sends it again. If the server had spent it and only the answer was lost, it refuses, and the sheet says that Apple could not finish, over its doors; a door that was being added is found by asking the account. Nothing is made twice: Apple names the same person the second time. |
 | While it is asked whose account it is | The ticket is in the attempt, and the question is asked again. |
 | After the answer | The write that keeps the token forgets the attempt. The sign-in is the engine's (engine.md §7.10), and a cut-short one stands on You (SH-24). |
+
+A link that starts the app is heard before anybody knows who is signed in. So it waits until the stores and the file of
+the credentials have been read. The offer the walk began on rises again with it.
+
+A file that the phone cannot open is no lost one. The rooms are there without it, and each time the app comes to the
+front the account is looked at once more, with whatever waits for it. In between nobody asks.
 
 Closing the tab leaves the sheet as it was. A new press replaces the attempt. It is forgotten
 where another account is signed in than when it began, and where it stands more than fifteen minutes from the phone's

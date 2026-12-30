@@ -7,12 +7,15 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import works.windmill.core.AppEvent
+import works.windmill.core.AppleEnd
+import works.windmill.core.AppleWish
 import works.windmill.core.GoogleEnd
 import works.windmill.core.Provider
 import works.windmill.core.ProviderRefusal
 import works.windmill.core.SignInDoor
 import works.windmill.core.SignInMethods
 import works.windmill.core.SignInOutcome
+import works.windmill.core.WalkHint
 import works.windmill.shell.MethodRefusal
 import works.windmill.system.Credential
 import works.windmill.system.GoogleSheet
@@ -26,6 +29,8 @@ class SignInMethodsKeeper(
     private val vault: SessionVault,
     // None where the phone has no way to show it. Then nobody is offered to add Google.
     val google: GoogleSheet?,
+    // None where the phone has no way to Apple's page.
+    val apple: AppleWalkKeeper?,
     private val onNewerAppAlone: () -> Unit,
     private val tell: (AppEvent) -> Unit,
     private val scope: CoroutineScope,
@@ -48,12 +53,12 @@ class SignInMethodsKeeper(
     var removing by mutableStateOf<Provider?>(null)
         private set
 
-    // The Google account that was chosen opens another account of Windmill's.
-    var isGoogleInUse by mutableStateOf(false)
+    // Whoever was chosen at this provider opens another account of Windmill's.
+    var inUse by mutableStateOf<Provider?>(null)
         private set
 
     // Whether a question of the page waits for its person.
-    val asks get() = removing != null || isGoogleInUse
+    val asks get() = removing != null || inUse != null
 
     // Somebody opened the page of the account. What stood there the last time stands until the account answers.
     fun open(opened: String) {
@@ -64,7 +69,7 @@ class SignInMethodsKeeper(
         isOpen = true
         refusal = null
         removing = null
-        isGoogleInUse = false
+        inUse = null
 
         scope.launch { read(opened) }
     }
@@ -73,7 +78,7 @@ class SignInMethodsKeeper(
     fun leave() {
         isOpen = false
         removing = null
-        isGoogleInUse = false
+        inUse = null
     }
 
     fun askToRemove(provider: Provider) {
@@ -88,7 +93,7 @@ class SignInMethodsKeeper(
         val provider = removing ?: return
         removing = null
 
-        change { doors.remove(provider, it)?.told(whenSignedOut = MethodRefusal.SignInToRemove) }
+        change { doors.remove(provider, it)?.told(provider, whenSignedOut = MethodRefusal.SignInToRemove) }
     }
 
     fun addGoogle() {
@@ -100,15 +105,44 @@ class SignInMethodsKeeper(
             tell(AppEvent.AuthSignedIn(SignInDoor.GOOGLE, end.outcome))
 
             when (end) {
-                is GoogleEnd.Refused -> end.why.told(whenSignedOut = MethodRefusal.SignInToAdd)
+                is GoogleEnd.Refused -> end.why.told(Provider.GOOGLE, whenSignedOut = MethodRefusal.SignInToAdd)
                 // The library opens no session for whoever adds a door.
                 is GoogleEnd.SignedIn, GoogleEnd.Added, GoogleEnd.Closed -> null
             }
         }
     }
 
-    fun leaveGoogleInUse() {
-        isGoogleInUse = false
+    // It leads out of the app, so whatever comes of it is heard by `hearApple`.
+    fun addApple() {
+        if (isUnderWay) return
+
+        refusal = null
+        apple?.press(AppleWish.ADD)
+    }
+
+    // Asked as the walk that adds Apple comes to a stop. The account says itself whether the door is there.
+    fun hearApple() {
+        val walk = apple ?: return
+        val end = walk.ended?.takeIf { it.wish == AppleWish.ADD }?.end
+
+        if (end != null) {
+            refusal = (end as? AppleEnd.Refused)?.why?.told(Provider.APPLE, whenSignedOut = MethodRefusal.SignInToAdd)
+            walk.follow()
+            account?.let { scope.launch { read(it) } }
+            return
+        }
+        if (walk.wish != AppleWish.ADD) return
+
+        refusal = when (val stand = walk.stand) {
+            is AppleStand.Away -> MethodRefusal.AppleFailed.takeIf { stand.hint == WalkHint.FAILED || stand.hint == WalkHint.EXPIRED }
+            is AppleStand.Rests -> stand.why.told(Provider.APPLE, whenSignedOut = MethodRefusal.SignInToAdd)
+            // Nobody who is signed in is asked whose account it is.
+            is AppleStand.AsksWhose, null -> null
+        }
+    }
+
+    fun leaveInUse() {
+        inUse = null
     }
 
     // One change at a time. Whatever came of it, the account says how it stands now, since an answer may be lost after the change was made.
@@ -122,7 +156,7 @@ class SignInMethodsKeeper(
             try {
                 val credential = (vault.holding(changed) as? Holding.Kept)?.credential
                 val refused = if (credential == null) MethodRefusal.NotNow else step(credential)
-                if (!isOpen || account != changed) isGoogleInUse = false
+                if (!isOpen || account != changed) inUse = null
                 read(changed)
                 if (account == changed) refusal = refused
             } finally {
@@ -142,10 +176,13 @@ class SignInMethodsKeeper(
         if (account == asked && reading == readings) methods = found
     }
 
-    // A Google account that opens another account is told in a dialog, and nothing else of it on the page.
-    private fun ProviderRefusal.told(whenSignedOut: MethodRefusal): MethodRefusal? = when (this) {
-        ProviderRefusal.OPENS_ANOTHER -> null.also { isGoogleInUse = true }
-        ProviderRefusal.PROVIDER_FAILED -> MethodRefusal.GoogleFailed
+    // One that opens another account is told in a dialog, and nothing else of it on the page.
+    private fun ProviderRefusal.told(provider: Provider, whenSignedOut: MethodRefusal): MethodRefusal? = when (this) {
+        ProviderRefusal.OPENS_ANOTHER -> null.also { inUse = provider }
+        ProviderRefusal.PROVIDER_FAILED -> when (provider) {
+            Provider.GOOGLE -> MethodRefusal.GoogleFailed
+            Provider.APPLE -> MethodRefusal.AppleFailed
+        }
         ProviderRefusal.SIGNED_OUT -> whenSignedOut
         ProviderRefusal.NEWER_APP_ALONE -> MethodRefusal.NewerAppAlone.also { onNewerAppAlone() }
         ProviderRefusal.NOT_NOW -> MethodRefusal.NotNow
