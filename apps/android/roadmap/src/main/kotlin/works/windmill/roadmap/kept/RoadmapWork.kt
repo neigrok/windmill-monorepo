@@ -82,16 +82,25 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
             Ended.NotWritten -> Refusal.Other
         }
 
-    // The same for what a roadmap says of itself. A refusal is told, wherever the person has gone since.
-    fun change(roadmap: String, change: RoadmapChange, onEnd: (isMade: Boolean) -> Unit = {}) {
+    // The same for what a roadmap says of itself.
+    fun change(roadmap: String, change: RoadmapChange, onEnd: (isMade: Boolean) -> Unit = {}) =
+        write(onEnd) { store.change(roadmap, change) }
+
+    // Two that are moved one after the other are both moved, however fast that comes.
+    fun file(roadmap: String, folder: String?) = write { store.file(roadmap, folder) }
+
+    fun writeGuide(folder: Folder, words: Typed, onEnd: (isMade: Boolean) -> Unit) = write(onEnd) { store.writeGuide(folder.id, words) }
+
+    // Beside whatever else is being done. A refusal is told, wherever the person has gone since.
+    private fun write(onEnd: (isMade: Boolean) -> Unit = {}, perform: suspend () -> Ended<Unit>) {
         scope.launch {
-            val refusal = when (val ended = store.change(roadmap, change)) {
-                is Ended.Made -> null
-                is Ended.Refused -> ended.why
-                Ended.NotWritten -> Refusal.Other
+            val ended = perform()
+            when (ended) {
+                is Ended.Made -> Unit
+                is Ended.Refused -> refuse(ended.why)
+                Ended.NotWritten -> refuse(Refusal.Other)
             }
-            refusal?.let(::refuse)
-            onEnd(refusal == null)
+            onEnd(ended is Ended.Made)
         }
     }
 
@@ -200,17 +209,6 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
 
     fun create(draft: NewRoadmap) = act({ store.create(draft) }) { Answer.RoadmapMade(draft.id) }
 
-    // Two that are moved one after the other are both moved, however fast that comes.
-    fun file(roadmap: String, folder: String?) {
-        scope.launch {
-            when (val ended = store.file(roadmap, folder)) {
-                is Ended.Made -> Unit
-                is Ended.Refused -> refuse(ended.why)
-                Ended.NotWritten -> refuse(Refusal.Other)
-            }
-        }
-    }
-
     fun createFolder(name: String, roadmap: String?) = nameFolder { store.createFolder(name, roadmap) }
 
     fun renameFolder(folder: Folder, name: String) = nameFolder { store.renameFolder(folder.id, name) }
@@ -230,21 +228,39 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
 
     fun askAboutRoadmap(roadmap: String) = ask { store.deletionOfRoadmap(roadmap) }
 
+    // One that holds nothing goes at once.
+    fun askAboutFolder(folder: Folder) = act({ store.deletionOfFolder(folder.id) }) { deletion ->
+        if (deletion.holdsNothing) delete(deletion) else asked = deletion
+        null
+    }
+
     private fun ask(read: suspend () -> Ended<Deletion>) = act(read) { deletion ->
         asked = deletion
         null
+    }
+
+    // The folder that is asked about goes on as it stands now. One that was deleted elsewhere is not asked about any more.
+    fun follow(roadmaps: Roadmaps) {
+        val deletion = asked as? Deletion.OfFolder ?: return
+        asked = roadmaps.standing(deletion.folder)?.let { deletion.copy(folder = it) }
     }
 
     fun cancel() {
         asked = null
     }
 
-    fun confirm() {
-        val deletion = asked ?: return
+    // What a person was asked about, or the part of it that they have chosen.
+    fun confirm(deletion: Deletion) {
+        if (asked == null) return
+
         asked = null
+        delete(deletion)
+    }
+
+    private fun delete(deletion: Deletion) {
         act({ store.delete(deletion) }) {
             // The store has let go of the words of what is gone, and holds those of the others.
-            val gone = edits.filterKeys { (roadmap, _) -> roadmap == deletion.roadmap }
+            val gone = edits.filterKeys { (roadmap, _) -> deletion.touches(roadmap) }
             gone.values.forEach(StepEdit::end)
             edits -= gone.keys
             Answer.Deleted(deletion)

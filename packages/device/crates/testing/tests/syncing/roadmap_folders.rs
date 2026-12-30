@@ -10,6 +10,7 @@ use device_kit::syncing::orders::Heard;
 use device_roadmap::errors::Refusal;
 use device_roadmap::list::RoadmapList;
 use device_roadmap::open::{Asked, OpenRoadmap};
+use device_roadmap::step::draft::Typed;
 use product_roadmap::ids::{FolderId, TreeId};
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
 
@@ -84,8 +85,14 @@ impl<'s> Owner<'s> {
         self.done(renamed);
     }
 
+    // Over what stands there as the person begins to write.
     fn guide(&mut self, folder: FolderId, guide: &str) {
-        let written = self.phone.device.write_folder_guide(&self.list(), folder, guide);
+        let list = self.list();
+        let mut listed = list.shown().folders().iter();
+        let over = listed.find(|listed| listed.id() == folder).unwrap().guide().to_owned();
+        let typed = Typed::new(guide.to_owned(), over);
+
+        let written = self.phone.device.write_folder_guide(&list, folder, typed);
         self.done(written);
     }
 
@@ -117,7 +124,7 @@ impl<'s> Owner<'s> {
 
         let folders = list.shown().folders().iter().map(|folder| {
             let roadmaps = filed(Some(folder.id()));
-            assert_eq!(roadmaps.len(), folder.roadmaps());
+            assert_eq!(roadmaps.len(), folder.roadmaps().len());
             format!(
                 "{} [{}]: {}",
                 folder.name(),
@@ -378,11 +385,16 @@ fn a_deleted_folder_takes_the_roadmaps_that_were_asked_about_and_leaves_the_othe
     first.make("Reading", Some(small));
     let work = first.folder("Work");
     let reading = first.folder("Reading");
+    first.guide(reading, "One chapter a day.");
+    let losses = |folder| first.phone.device.folder_losses(&first.list(), folder).0.unwrap();
+    let asked = losses(work);
+    assert_eq!(asked.roadmaps(), [big]);
+
     second.phone.comes_to_the_front();
     second.file("Late roadmap", Some(work));
     first.phone.comes_to_the_front();
 
-    first.delete(work, BTreeSet::from([big]));
+    first.delete(work, asked.roadmaps().iter().copied().collect());
     first.delete(reading, BTreeSet::new());
     let left = ["Late roadmap, Small roadmap"];
     assert_eq!(first.shown(), left);
@@ -390,7 +402,7 @@ fn a_deleted_folder_takes_the_roadmaps_that_were_asked_about_and_leaves_the_othe
     // They wait on the phone, as a roadmap's delete does.
     second.phone.comes_to_the_front();
     let before = [
-        "Reading []: Small roadmap",
+        "Reading [One chapter a day.]: Small roadmap",
         "Work []: Big roadmap, Late roadmap",
         "",
     ];
@@ -404,6 +416,45 @@ fn a_deleted_folder_takes_the_roadmaps_that_were_asked_about_and_leaves_the_othe
     second.delete(work, BTreeSet::from([big]));
     let gone = second.phone.device.file_roadmap(&second.list(), small, Some(work));
     assert_eq!(gone.end(), &End::Refused(Refusal::GoneFolder(work)));
+}
+
+// The first phone's page is open while the second one writes, and then while it deletes the folder.
+#[test]
+fn a_folders_guide_written_on_both_phones_keeps_both_and_ends_with_the_folder() {
+    let services = Services::new();
+    let first_folder = Folder::new("guided_first");
+    let second_folder = Folder::new("guided_second");
+    let mut first = Owner::signed_in(&first_folder, &services);
+    let mut second = Owner::signed_in(&second_folder, &services);
+    first.phone.comes_to_the_front();
+    first.make("Work", None);
+    let work = first.folder("Work");
+    second.phone.comes_to_the_front();
+
+    let has_guide = |owner: &Owner<'_>| {
+        let losses = owner.phone.device.folder_losses(&owner.list(), work).0;
+        losses.unwrap().has_guide()
+    };
+    assert!(!has_guide(&second));
+    second.guide(work, "Weekdays only.");
+    assert!(has_guide(&second));
+
+    first.phone.comes_to_the_front();
+    let typed = Typed::new("Mornings first.".to_owned(), String::new());
+    let written = first.phone.device.write_folder_guide(&first.list(), work, typed);
+    first.done(written);
+    second.phone.comes_to_the_front();
+    let both = ["Work [Weekdays only.\n\nMornings first.]: ", ""];
+    assert_eq!(first.shown(), both);
+    assert_eq!(second.shown(), both);
+
+    second.delete(work, BTreeSet::new());
+    second.leave();
+    first.phone.comes_to_the_front();
+    let typed = Typed::new("Evenings too.".to_owned(), String::new());
+    let late = first.phone.device.write_folder_guide(&first.list(), work, typed);
+    assert_eq!(late.end(), &End::Refused(Refusal::GoneFolder(work)));
+    assert_eq!(first.shown(), [""]);
 }
 
 // The list comes in several answers, and the roadmap in the younger folder with the last of them.
@@ -449,5 +500,5 @@ fn folders_of_one_name_are_left_alone_until_the_whole_list_is_here() {
     let list = third.list();
     let work = list.shown().folders().iter().find(|folder| folder.name() == "Work").unwrap();
     assert_ne!(work.id(), younger);
-    assert_eq!(work.roadmaps(), 1);
+    assert_eq!(work.roadmaps().len(), 1);
 }
