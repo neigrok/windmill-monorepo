@@ -133,6 +133,9 @@ class WorkoutPicturesTest {
         rack("list-off-text-200", largeText, folder = "sheet", notice = off) { act(startsWith("This workout")) },
 
         rack("question-night", night, notice = asked),
+        rack("long-name-text-200", Phone(320, 640, textScale = 2f), during = {
+            it.open = it.open?.copy(routine = "Ganzkörperkrafttraining am Montag")
+        }),
         rack("question-day", day, notice = asked),
         rack("question-german", german, notice = asked),
         rack("question-text-200", largeText, notice = asked),
