@@ -67,7 +67,8 @@ fun EarlierPage(
 }
 
 // The line carries no mark, so that the page stays paper: a press on it opens the menu. TalkBack has what the menu holds
-// as the line's own actions.
+// as the line's own actions. While a phone is used by hand, what is pressed takes no focus, so the line gets a place for
+// it where somebody `comesHere`. A keyboard would stop at that place too, so no other line has one.
 @Composable
 private fun DateMenu(page: DayPage, comesHere: Boolean, onCopy: () -> Unit, onDelete: () -> Unit) {
     var open by remember { mutableStateOf(false) }
@@ -76,13 +77,14 @@ private fun DateMenu(page: DayPage, comesHere: Boolean, onCopy: () -> Unit, onDe
     val copy = stringResource(R.string.copy)
     val delete = stringResource(R.string.delete_page)
 
+    // The line is in sight as somebody arrives, so its focus leaves the list where it is, and only the lit words move it.
     LaunchedEffect(comesHere) { if (comesHere) focus.requestFocus() }
 
     Box(
         Modifier
             .fillMaxWidth()
             .focusRequester(focus)
-            .focusable()
+            .focusable(enabled = comesHere)
             .combinedClickable(
                 interactionSource = presses,
                 indication = null,

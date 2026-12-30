@@ -5,6 +5,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.AndroidComposeUiTest
@@ -18,19 +22,25 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,6 +61,7 @@ class EchoSheetTest {
     private val service = PlayedEchoes(tonight to listOf(big, small), yesterday to listOf(big))
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val lookingBack = LookingBack(service, scope)
+    private lateinit var inputModes: InputModeManager
     private val saved = mutableListOf<String>()
 
     private val pages = object : Pages {
@@ -86,7 +97,9 @@ class EchoSheetTest {
         val deletion = Deletion(pages, scope)
         setContent {
             WindmillTheme(Palette.Journal) {
-                JournalPage(writing, deletion, UntilYesterday(earlier), lookingBack, activity!!.window) {}
+                JournalPage(writing, deletion, UntilYesterday(earlier), lookingBack, activity!!.window) {
+                    inputModes = LocalInputModeManager.current
+                }
             }
         }
         waitForIdle()
@@ -230,6 +243,49 @@ class EchoSheetTest {
         assertEquals(
             listOf(EchoStep.Opened, EchoStep.Shown, EchoStep.Shown, EchoStep.Followed, EchoStep.WentBack),
             service.steps,
+        )
+    }
+
+    @Test
+    fun `words far below the date of a long page come into sight, and the date line has the focus`() {
+        val long = List(80) { "Small task $it" }.plus("Big echo").joinToString("\n")
+        val place = long.indexOf("Big echo")..long.lastIndex
+        service.found = mapOf(tonight to listOf(big.copy(day = LocalDate.of(2026, 10, 2), place = place)))
+
+        onPage(earlier = listOf(long, "Small task")) {
+            press(count(1))
+            onNodeWithText("Big echo").performClick()
+            waitForIdle()
+
+            val words = onNodeWithText(long).getUnclippedBoundsInRoot()
+            val bar = onNodeWithText("2 OCT 2026 · 1 WK").getUnclippedBoundsInRoot()
+            assertTrue("the page ends at ${words.bottom}, and the bar begins at ${bar.top}", words.bottom in 100.dp..bar.top)
+            onNodeWithContentDescription("October 2, 2026, read only").assertIsFocused()
+        }
+    }
+
+    @Test
+    fun `a keyboard stops once at the date line of a page`() = onPage(earlier = List(3) { "Small task" }) {
+        runOnUiThread {
+            inputModes.requestInputMode(InputMode.Keyboard)
+            activity!!.window.decorView.requestFocus()
+        }
+        waitForIdle()
+
+        val stops = List(4) {
+            onAllNodes(isRoot()).onFirst().performKeyInput { pressKey(Key.Tab) }
+            waitForIdle()
+
+            onAllNodes(isFocused()).fetchSemanticsNodes().flatMap { it.config[SemanticsProperties.ContentDescription] }
+        }
+        assertEquals(
+            listOf(
+                listOf("October 1, 2026, read only"),
+                listOf("October 2, 2026, read only"),
+                listOf("October 3, 2026, read only"),
+                listOf("1 passage you wrote before"),
+            ),
+            stops,
         )
     }
 
