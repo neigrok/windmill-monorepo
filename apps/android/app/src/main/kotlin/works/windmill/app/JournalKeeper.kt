@@ -111,6 +111,7 @@ class JournalKeeper(private val store: JournalStore, private val scope: Coroutin
                 this@JournalKeeper.open = Open(tonight)
             } else {
                 open.writing.arrived(DayPage(today, tonight.page.words))
+                open.writing.invited(tonight)
             }
         }
     }
@@ -127,7 +128,10 @@ class JournalKeeper(private val store: JournalStore, private val scope: Coroutin
     suspend fun readAgain() {
         if (moment == null || !read()) return
 
-        open?.writing?.readAgain { day -> checkNotNull(moment).words(day) }
+        val writing = open?.writing ?: return
+        val now = checkNotNull(moment)
+        writing.readAgain(now::words)
+        writing.invited(now.tonight(writing.given.day))
     }
 
     private suspend fun read(): Boolean {

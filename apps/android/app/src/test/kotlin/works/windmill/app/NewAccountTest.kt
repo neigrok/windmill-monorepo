@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,6 +20,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import works.windmill.app.syncing.PlainNetwork
 import works.windmill.app.syncing.ServicesOnLoopback
+import works.windmill.journal.Writing.FirstOpen
 import works.windmill.pictures.waitFor
 import works.windmill.pictures.waitUntilSo
 import works.windmill.shell.Room
@@ -82,6 +84,24 @@ class NewAccountTest {
         app.services.mayAnswer.complete(Unit)
         waitFor(hasText("No roadmaps yet"))
         onAllNodesWithText("Still syncing").assertCountEquals(0)
+        phone.close()
+    }
+
+    @Test
+    fun `a journal opened before the empty account is here invites to write once it is`() = runEmptyComposeUiTest {
+        waitUntilSo { app.remembered.firstPage != null }
+        app.remembered.introductionSeen()
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        waitFor(hasText("Journal"))
+        signIn()
+
+        onNode(hasText("Journal")).performClick()
+        waitUntilSo { app.journal.open != null }
+        val writing = checkNotNull(app.journal.open).writing
+        assertEquals(Pair(false, FirstOpen.Over), Pair(writing.offersHint, writing.firstOpen))
+
+        app.services.mayAnswer.complete(Unit)
+        waitUntilSo { writing.offersHint && writing.firstOpen == FirstOpen.NoteStands }
         phone.close()
     }
 }
