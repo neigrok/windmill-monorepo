@@ -1,3 +1,4 @@
+use device_coach::changes::Changes;
 use device_kit::draft::{Draft, RecordWrite};
 use product_gym::coach::MessageState;
 use product_gym::ids::MessageId;
@@ -5,7 +6,7 @@ use sync_core::id::RecordId;
 use sync_core::json::Json;
 use sync_replica_sqlite::function::WritingDesk;
 
-use crate::coach::records::act::{Changes, CoachAct, Decision};
+use crate::coach::records::act::{CoachAct, Decision};
 use crate::coach::records::coach_reading::CoachReading;
 use crate::coach::records::record_refusal::RecordRefusal;
 use crate::coach::records::turn_message::TurnMessage;
@@ -45,7 +46,7 @@ impl FailTurn {
 impl CoachAct for FailTurn {
     type Made = Result<(), RecordRefusal>;
 
-    const CHANGES: Changes = Changes::Gym;
+    const CHANGES: Changes = Changes::Product;
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<Self::Made>, ReadError> {
         let replica = desk.head().replica().as_str().to_owned();

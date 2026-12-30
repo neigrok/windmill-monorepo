@@ -1,3 +1,4 @@
+use device_coach::changes::TurnChanges;
 use std::mem;
 use std::sync::Arc;
 
@@ -12,7 +13,7 @@ use sync_replica_sqlite::errors::{CallError, TurnError};
 use sync_replica_sqlite::function::{ReadingFunction, WritePlan};
 
 use crate::coach::profile::CoachWordsFault;
-use crate::coach::records::act::{Changes, CoachAct};
+use crate::coach::records::act::CoachAct;
 use crate::coach::records::record_refusal::RecordRefusal;
 use crate::errors::Unreadable;
 use crate::gym::Gym;
@@ -91,8 +92,7 @@ pub struct TurnStore {
     clock: Box<dyn Clock>,
     binding: Option<Binding>,
     faults: Vec<TurnFault>,
-    is_changed: bool,
-    text_writes: u32,
+    changes: TurnChanges,
 }
 
 impl TurnStore {
@@ -102,8 +102,7 @@ impl TurnStore {
             clock,
             binding,
             faults: Vec::new(),
-            is_changed: false,
-            text_writes: 0,
+            changes: TurnChanges::default(),
         }
     }
 
@@ -119,14 +118,13 @@ impl TurnStore {
         mem::take(&mut self.faults)
     }
 
-    // Whether anything but the words of an answer was written, or may have been, since this was asked last.
-    pub fn take_change(&mut self) -> bool {
-        mem::take(&mut self.is_changed)
+    pub fn changes(&self) -> &TurnChanges {
+        &self.changes
     }
 
-    // How often the words of the answer were written, or may have been.
-    pub fn text_writes(&self) -> u32 {
-        self.text_writes
+    // Whether anything but the words of the answer was written since this was asked last.
+    pub fn take_product_change(&mut self) -> bool {
+        self.changes.take_product_change()
     }
 
     // Keeps what went wrong, and answers what the turn is to make of it.
@@ -157,10 +155,7 @@ impl TurnStore {
     {
         let plan = WritePlan::new(self.binding.clone(), self.clock.now());
 
-        match A::CHANGES {
-            Changes::AnswerText => self.text_writes += 1,
-            Changes::Gym => self.is_changed = true,
-        }
+        self.changes.note(A::CHANGES);
         let acted = self.gym.coach_act(plan, act).map_err(TurnFault::Store)?;
         match acted.outcome() {
             Outcome::Done(made) => Ok(made),

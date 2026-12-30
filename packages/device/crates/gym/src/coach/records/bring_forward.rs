@@ -1,8 +1,9 @@
+use device_coach::changes::Changes;
 use device_kit::draft::Draft;
 use sync_core::json::ObjectBuilder;
 use sync_replica_sqlite::function::WritingDesk;
 
-use crate::coach::records::act::{Changes, CoachAct, Decision};
+use crate::coach::records::act::{CoachAct, Decision};
 use crate::coach::records::chat::Chat;
 use crate::coach::records::coach_reading::CoachReading;
 use crate::errors::ReadError;
@@ -22,7 +23,7 @@ impl BringForward {
 impl CoachAct for BringForward {
     type Made = ();
 
-    const CHANGES: Changes = Changes::Gym;
+    const CHANGES: Changes = Changes::Product;
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ReadError> {
         let kept = CoachReading::new(desk.store())?.chat_row(&self.chat)?;

@@ -1,44 +1,22 @@
-use std::iter;
-use std::path::Path;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use device_account::ai_answers::AiFeature;
-use device_account::event_queue::EventSource;
 use device_ai::passes::PassSeat;
 use device_ai::refusals::CallRefusal;
 use device_ai::wire::request::Method;
 use device_app::coach_turn::{CoachTurn, TurnNext};
-use device_app::device::{Device, DeviceStart};
-use device_app::service_line::SentCall;
 use device_app::turn::{End, Lane, Turn};
-use device_coach::end::TurnOver;
+use device_coach::end::{AnswerStanding, TurnOver};
 use device_gym::coach::records::chat::Chat;
-use device_gym::coach::room::conversation::{AnswerStanding, RoomMessage};
-use device_kit::store::DataPlace;
-use sync_core::jcs::Canonical;
-use sync_core::json::Json;
-use sync_replica::instance::presence::Presence;
+use device_gym::coach::room::conversation::RoomMessage;
 
 use crate::desk::go_on;
 use crate::kills::{Folder, hear_reply};
+use crate::process::{Process, answer, call, sent};
 use crate::wire::{self, Reply};
 
-// One process of the app, whose person has no account and has turned Coach on.
-struct Process(Device);
-
 impl Process {
-    fn new(folder: &Folder) -> Process {
-        let place = DataPlace::new(&folder.0, &folder.0);
-        let zones = Path::new("/usr/share/zoneinfo");
-        let start = DeviceStart::new(Presence::new(true), "first boot", "1.0.0", zones);
-        let device = Device::new(&place, &start);
-        device.answer_ai(AiFeature::Coach, true);
-
-        Process(device)
-    }
-
     fn types(&self, words: &str) {
         let field = self.0.gym_question(Chat::New).0.unwrap();
         let kept = self.0.keep_gym_question(&field, words.to_owned(), None);
@@ -105,57 +83,6 @@ impl Process {
 
         notes.shown().all().iter().map(|note| note.title().as_str().to_owned()).collect()
     }
-
-    // What goes to our own figures, but for how long it took and the build.
-    fn figures(&self, turn: &CoachTurn) -> Vec<String> {
-        let source = EventSource::new("1.0.0", "1", "1", "test");
-        assert_eq!(self.0.record_turn(turn, &source), Turn::default());
-
-        let batch = self.0.next_events().0.unwrap();
-        let body = Json::parse(batch.body().as_bytes()).unwrap();
-        let events = body.get("events").unwrap().as_array().unwrap().iter();
-        events
-            .map(|event| {
-                let name = event.get("name").unwrap().as_str().unwrap();
-                let properties = event.get("props").unwrap().as_object().unwrap();
-                let told = properties.members().iter();
-                let left_out = ["build", "duration_ms", "environment", "release", "version"];
-                let told = told.filter(|(name, _)| !left_out.contains(&&**name));
-                let told =
-                    told.map(|(name, value)| format!("{name} {}", Canonical::new(value).as_str()));
-                format!("{name}: {}", told.collect::<Vec<String>>().join(", "))
-            })
-            .collect()
-    }
-}
-
-fn sent(turn: &CoachTurn) -> SentCall {
-    match go_on(turn) {
-        TurnNext::Sends(sent) => sent,
-        TurnNext::Steps | TurnNext::NeedsPass { .. } | TurnNext::Waits | TurnNext::Over(_) => {
-            unreachable!("the service is asked")
-        }
-    }
-}
-
-fn call(sent: &SentCall) -> &str {
-    sent.path().split('/').nth(3).unwrap()
-}
-
-// The events of one answer: its words, piece by piece, and then the parts of the whole message.
-fn answer(sent: &SentCall, words: &[&str], stop: &str, parts: &str) -> Vec<Vec<u8>> {
-    let call = call(sent);
-    let started = format!(r#"{{"callId":"{call}","served":"medium","maxTokens":2000}}"#);
-    let ended = format!(
-        r#"{{"stop":"{stop}","message":{{"role":"assistant","parts":[{parts}],"carry":"opaque"}},"charged":"0","allowance":null}}"#
-    );
-    let words = words.iter().map(|words| ("text", format!(r#"{{"delta":"{words}"}}"#)));
-    let events = iter::once(("started", started)).chain(words).chain([("ended", ended)]);
-
-    let numbered = events.zip(1..);
-    numbered
-        .map(|((name, data), id)| Reply::event(id, name, &Json::parse(data.as_bytes()).unwrap()))
-        .collect()
 }
 
 #[test]
@@ -178,7 +105,7 @@ fn our_figures_of_a_turn_hold_no_word_that_the_model_made_up() {
         [
             r#"coach_ability: name "unoffered", outcome "not-offered""#,
             r#"coach_ability: name "save_note", outcome "invalid-arguments""#,
-            r#"coach_turn: ability_calls 1, answer_bytes 4, code "subject_exhausted", refusals 1, rounds 2, seat "anon", state "failed""#,
+            r#"coach_turn: ability_calls 1, answer_bytes 4, code "subject_exhausted", refusals 1, rounds 2, seat "anon", state "failed", truncated "false""#,
         ]
     );
 }
@@ -223,7 +150,7 @@ fn a_question_to_the_gyms_coach_is_answered_over_its_real_store_and_found_again_
         process.figures(&turn),
         [
             r#"coach_ability: name "save_note", outcome "ok""#,
-            r#"coach_turn: ability_calls 1, answer_bytes 7, refusals 0, rounds 2, seat "anon", state "completed""#,
+            r#"coach_turn: ability_calls 1, answer_bytes 7, refusals 0, rounds 2, seat "anon", state "completed", truncated "false""#,
         ]
     );
     assert_eq!(turn.take_events(), []);

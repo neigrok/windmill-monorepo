@@ -2,6 +2,7 @@ pub mod answer_report;
 pub mod asked;
 pub mod call;
 pub mod catalog;
+pub mod changes;
 pub mod conversation;
 pub mod end;
 pub mod gate;

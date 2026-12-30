@@ -228,7 +228,7 @@ fn a_row_with_more_than_this_build_knows_still_names_its_turn_and_its_runs() {
     asked.phone.write_row(20_000, &key, &newer);
 
     let clock = WoundClock::new(30_000);
-    let mut left = asked.phone.turn(&clock, TurnSubject::Left(message));
+    let mut left = asked.phone.turn(&clock, TurnSubject::Left);
     let marked = left.recover().unwrap().unwrap();
     let round = Some(RoundMark::new(call_id("A"), 0));
     assert_eq!(marked, MarkedTurn::new(words(""), round));
@@ -486,13 +486,12 @@ fn a_turn_with_half_a_write_is_not_withdrawn_and_finishes_it() {
 #[test]
 fn half_a_write_outlives_a_changed_seat_and_is_finished_by_the_next_recovery() {
     let asked = half_written("half_other_seat");
-    let message = asked.turn.message().unwrap().clone();
     let theirs = Some(Binding::new(
         Handle::new(&ReplicaId::new(&format!("rp_{}", "b".repeat(32))).unwrap()),
         None,
     ));
     let clock = WoundClock::new(20_000);
-    let left = TurnSubject::Left(message);
+    let left = TurnSubject::Left;
 
     let (roadmaps, coach) = (asked.phone.roadmaps.clone(), asked.phone.coach.clone());
     let elsewhere = Box::new(clock.clone());
@@ -517,7 +516,7 @@ fn half_a_write_is_finished_though_its_answer_was_ended_elsewhere_or_its_row_is_
         asked.phone.write(20_000, "self/roadmap", &change);
 
         let clock = WoundClock::new(30_000);
-        let mut left = asked.phone.turn(&clock, TurnSubject::Left(message));
+        let mut left = asked.phone.turn(&clock, TurnSubject::Left);
         assert_eq!(left.recover(), Ok(None));
         assert_eq!(left.take_faults(), []);
         assert_eq!(asked.phone.held().subtasks, ["Buy it", "Try it"]);
@@ -535,7 +534,7 @@ fn half_a_write_is_finished_though_its_answer_was_ended_elsewhere_or_its_row_is_
     assert_ne!(damaged, row);
     asked.phone.write_row(20_000, &key, &damaged);
     let clock = WoundClock::new(30_000);
-    let mut left = asked.phone.turn(&clock, TurnSubject::Left(message));
+    let mut left = asked.phone.turn(&clock, TurnSubject::Left);
     assert_eq!(left.recover(), Ok(Some(MarkedTurn::new(words(""), None))));
     assert_eq!(asked.phone.held().subtasks, ["Buy it", "Try it"]);
 }
@@ -587,7 +586,6 @@ fn half_a_write_of_a_conversation_whose_delete_is_taken_back_is_told_as_it_stand
 #[test]
 fn half_a_write_of_a_conversation_that_is_deleted_for_good_is_finished_once_and_leaves_nothing() {
     let asked = half_written("half_delete_landed");
-    let message = asked.turn.message().unwrap().clone();
     let answers = asked.phone.held().messages;
     asked.phone.delete_conversation(20_000);
     // The server ends the messages of a conversation with it.
@@ -600,7 +598,7 @@ fn half_a_write_of_a_conversation_that_is_deleted_for_good_is_finished_once_and_
 
     for at in [40_000, 50_000] {
         let clock = WoundClock::new(at);
-        let mut left = asked.phone.turn(&clock, TurnSubject::Left(message.clone()));
+        let mut left = asked.phone.turn(&clock, TurnSubject::Left);
         assert_eq!(left.recover(), Ok(None));
         assert_eq!(left.take_faults(), []);
 
@@ -626,7 +624,7 @@ fn a_row_with_half_a_write_outlasts_a_turn_that_is_failed_or_let_go_of() {
     assert_eq!(asked.phone.held().marks.len(), 1);
 
     let clock = WoundClock::new(30_000);
-    let mut left = asked.phone.turn(&clock, TurnSubject::Left(message));
+    let mut left = asked.phone.turn(&clock, TurnSubject::Left);
     assert_eq!(left.recover(), Ok(None));
     assert_eq!(asked.phone.held().subtasks, ["Buy it", "Try it"]);
     assert!(asked.phone.held().marks.is_empty());

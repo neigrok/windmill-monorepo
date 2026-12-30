@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use device_coach::picture::{PictureBytes, PictureRow};
 use product_roadmap::coach::{CoachMessage, CoachThread, CoachWriteFate};
 use product_roadmap::ids::{MessageId, ProposalId, ReplicaId, ThreadId, TreeId};
 use product_roadmap::records::Life;
@@ -138,6 +139,24 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         self.proposals(held, about)
     }
 
+    // The conversations about a roadmap, without any this build cannot read.
+    pub fn threads_about(&mut self, tree: TreeId) -> Result<Vec<ThreadId>, ReadingError> {
+        let view = self.about(DrawnRecord::THREAD, tree)?;
+        let threads = CoachReading::alive(&view);
+
+        let threads = threads.iter().filter_map(|drawn| CoachRecord::new(drawn).thread().ok());
+        Ok(threads.map(|thread| thread.id().clone()).collect())
+    }
+
+    // The proposals about it, without any this build cannot read.
+    pub fn proposal_ids_about(&mut self, tree: TreeId) -> Result<Vec<ProposalId>, ReadingError> {
+        let view = self.about(DrawnRecord::PROPOSAL, tree)?;
+        let proposals = CoachReading::alive(&view);
+
+        let held = proposals.iter().filter_map(|drawn| CoachRecord::new(drawn).proposal().ok());
+        Ok(held.map(|held| held.id().clone()).collect())
+    }
+
     pub fn history(&mut self, current: Option<TreeId>) -> Result<History, ReadingError> {
         let threads = self.every_thread()?;
         let messages = self.every_message(ViewKind::Drawn)?;
@@ -159,8 +178,7 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         about: BTreeSet<TreeId>,
     ) -> Result<HeldProposals, ReadingError> {
         for tree in about {
-            let named = RecordId::named(&tree.text());
-            let view = self.referring(DrawnRecord::PROPOSAL, "treeId", named, ViewKind::Drawn)?;
+            let view = self.about(DrawnRecord::PROPOSAL, tree)?;
             held.extend(CoachReading::held(&view)?);
         }
 
@@ -211,6 +229,13 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         Ok(drafts.collect())
     }
 
+    // A picture of this phone's as the person chose it.
+    pub fn picture(&mut self, picture: &str) -> Result<Option<PictureBytes>, ReadingError> {
+        let row = self.row(&PictureRow::key(picture))?;
+
+        Ok(row.as_ref().and_then(PictureRow::original))
+    }
+
     // Every picture a message or a draft names.
     pub fn named_pictures(
         &mut self,
@@ -244,6 +269,16 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         let rows = self.reading.rows(DeviceRowsPart::Keys(BTreeSet::from([key.into()])))?;
 
         Ok(rows.first().map(|row| row.value().clone()))
+    }
+
+    // The phone's rows of the turns it runs, without any this build cannot read.
+    pub fn marks(&mut self) -> Result<Vec<RunningMark>, ReadingError> {
+        let rows = self.rows(RunningMark::KIND)?;
+
+        let marks = rows.iter().filter_map(|row| {
+            RunningMark::from_row(RunningMark::message_id(row.row_key())?, row.value())
+        });
+        Ok(marks.collect())
     }
 
     // Every row of one kind, in the order of their keys.
@@ -282,6 +317,12 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         let names = ScopeNames::new(RoadmapScope::Account.reference()?, names);
 
         Ok(self.reading.store().read(&ViewQuery::new(ScopePart::Named(names), ViewKind::Drawn))?)
+    }
+
+    fn about(&mut self, type_name: &'static str, tree: TreeId) -> Result<View, ReadingError> {
+        let named = RecordId::named(&tree.text());
+
+        self.referring(type_name, "treeId", named, ViewKind::Drawn)
     }
 
     fn referring(

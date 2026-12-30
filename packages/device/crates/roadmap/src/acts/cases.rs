@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
 
 use product_roadmap::branches::Branches;
+use product_roadmap::coach::{CoachMessage, CoachThread};
 use product_roadmap::errors::{Capacity, LinksError, TextError};
 use product_roadmap::folders::{Folders, SentFolderName};
-use product_roadmap::ids::{FolderId, KindId, StepId, TreeId};
+use product_roadmap::ids::{FolderId, KindId, StepId, ThreadId, TreeId};
 use product_roadmap::records::{EdgeKey, Hue, Link, Meta, Step, Tree};
 use product_roadmap::roadmap::Roadmap;
 use product_roadmap::values::{
@@ -40,6 +41,8 @@ use crate::acts::rename_roadmap::RenameRoadmap;
 use crate::acts::settle_folders::SettleFolders;
 use crate::acts::write_guide::WriteGuide;
 use crate::cases::{CaseRecord, Segment};
+use crate::coach::proposals::held_proposal::HeldProposal;
+use crate::coach::records::coach_record::CoachRecord;
 use crate::drawn::DrawnRecord;
 use crate::errors::{ActError, Refusal, WordsError};
 use crate::held::{Arrival, HeldRecords};
@@ -47,6 +50,7 @@ use crate::held_kind::{HeldKind, KindWords};
 use crate::held_step::HeldStep;
 use crate::landing::LandingNote;
 use crate::made_note::MadeNote;
+use crate::removal::RoadmapRemoval;
 use crate::step::draft::{StepDrafts, Typed};
 use crate::step::workspace::{ItemId, Workspaces};
 use crate::words::StepWords;
@@ -114,6 +118,10 @@ impl Scene {
 struct HeldList {
     folders: Folders,
     trees: Vec<Tree>,
+    threads: Vec<CoachThread>,
+    messages: Vec<CoachMessage>,
+    proposals: Vec<HeldProposal>,
+    device: BTreeSet<Box<str>>,
 }
 
 impl HeldList {
@@ -123,6 +131,16 @@ impl HeldList {
             let rows = drawn.clone().filter(|row| row["t"] == type_name);
             rows.map(|row| CaseRecord::new(registry, row, &[])).collect()
         };
+        // Coach's as a reading finds them: alive, and of those only what this build can read.
+        let of_coach = |type_name: &str| {
+            let mut records = of_type(type_name);
+            records.retain(|held| held.drawn().record().is_alive());
+            records
+        };
+        let threads = of_coach(DrawnRecord::THREAD);
+        let messages = of_coach(DrawnRecord::MESSAGE);
+        let proposals = of_coach(DrawnRecord::PROPOSAL);
+        let device = input["device"].as_object().into_iter().flat_map(|device| device.keys());
 
         let folders = of_type(DrawnRecord::FOLDER);
         let folders = folders.iter().map(|held| held.drawn().folder().unwrap());
@@ -131,7 +149,36 @@ impl HeldList {
         HeldList {
             folders: Folders::new(folders.collect()).unwrap(),
             trees: trees.collect(),
+            threads: threads
+                .iter()
+                .filter_map(|held| CoachRecord::new(&held.drawn()).thread().ok())
+                .collect(),
+            messages: messages
+                .iter()
+                .map(|held| CoachRecord::new(&held.drawn()).message().unwrap())
+                .collect(),
+            proposals: proposals
+                .iter()
+                .filter_map(|held| CoachRecord::new(&held.drawn()).proposal().ok())
+                .collect(),
+            device: device.map(|key| key.as_str().into()).collect(),
         }
+    }
+
+    fn removal(&self, roots: &[TreeId]) -> RoadmapRemoval {
+        let removal = RoadmapRemoval::new(roots, &self.trees);
+        let is_about =
+            |tree: Option<TreeId>| tree.is_some_and(|tree| removal.trees().contains(&tree));
+
+        let threads = self.threads.iter().filter(|thread| is_about(thread.tree()));
+        let threads: Vec<ThreadId> = threads.map(|thread| thread.id().clone()).collect();
+        let messages = self.messages.iter();
+        let messages = messages
+            .filter(|message| message.thread().is_some_and(|thread| threads.contains(thread)));
+        let messages: Vec<CoachMessage> = messages.cloned().collect();
+        let proposals = self.proposals.iter().filter(|held| is_about(held.proposal().tree()));
+        let proposals = proposals.map(|held| held.id().clone()).collect();
+        removal.with_talks(threads, &messages, proposals).holding(&self.device)
     }
 }
 
@@ -420,8 +467,8 @@ fn a_step_is_made_changed_moved_and_deleted_as_the_shared_cases_say() {
             // One that a roadmap starts with alone is refused before this decision, which the cases delete.
             "DeleteStep" => {
                 let act = DeleteSteps::new(tree, vec![id(&asked["step"])]);
-                let decision =
-                    act.decision(&scene.roadmap, &StepDrafts::default(), &BTreeSet::new());
+                let (drafts, removal) = (StepDrafts::default(), RoadmapRemoval::default());
+                let decision = act.decision(&scene.roadmap, &drafts, &removal);
                 Ok(written(&registry, decision))
             }
             "ImportSteps" => {
@@ -592,21 +639,10 @@ fn a_roadmap_is_made_named_and_deleted_as_the_shared_cases_say() {
                 }
             }
             "DeleteRoadmap" => {
-                let rows = input["scopes"]["self/roadmap"]["drawn"].as_array().unwrap();
-                // What Coach keeps of a roadmap goes with it once the phone holds Coach.
-                if rows.iter().any(|row| row["t"] != DrawnRecord::TREE) {
-                    continue;
-                }
-
-                let trees: Vec<CaseRecord> =
-                    rows.iter().map(|row| CaseRecord::new(&registry, row, &[])).collect();
-                let trees = trees.iter().map(|held| held.drawn().tree().unwrap());
-                let trees: Vec<Tree> = trees.collect();
-                let act = DeleteRoadmap::new(tree(&asked["tree"]));
-                let mut notes = act.notes(&trees);
-                notes.retain(|key| input["device"].get(&**key).is_some());
-
-                let decision = act.decision(&trees, &notes);
+                let list = HeldList::new(&registry, input);
+                let tree = tree(&asked["tree"]);
+                let removal = list.removal(&[tree]);
+                let decision = DeleteRoadmap::new(tree).decision(&list.trees, &removal);
                 let decision = decision.map_err(|refusal| refused(&refusal));
                 decision.map(|decision| written(&registry, decision))
             }
@@ -627,7 +663,7 @@ fn a_roadmap_is_made_named_and_deleted_as_the_shared_cases_say() {
                 let decision = decision.map_err(|refusal| refused(&refusal));
                 decision.map(|decision| written(&registry, decision))
             }
-            // Who sees a roadmap is sharing's, a subtree is made on its step's page, and Coach's proposals are Coach's.
+            // Who sees a roadmap is sharing's, and a subtree is made on its step's page.
             "SetVisibility" | "CreateSubtree" => continue,
             other => panic!("no act is called {other}"),
         };
@@ -639,10 +675,10 @@ fn a_roadmap_is_made_named_and_deleted_as_the_shared_cases_say() {
             "{name}"
         );
     }
-    assert_eq!(answered, 19);
+    assert_eq!(answered, 24);
 }
 
-// A case tells what an act answers for its Undo too, which this phone has none of, and what else goes with a roadmap of what Coach keeps, which goes with none of this phone's yet.
+// A case tells what an act answers for its Undo too, which this phone has none of.
 #[test]
 fn a_folder_is_made_changed_filed_in_deleted_and_settled_as_the_shared_cases_say() {
     let registry = CaseRecord::registry();
@@ -666,9 +702,8 @@ fn a_folder_is_made_changed_filed_in_deleted_and_settled_as_the_shared_cases_say
         let deletion = |roadmaps: &Value| {
             let roadmaps = roadmaps.as_array().into_iter().flatten().filter_map(roadmap);
             let act = DeleteFolder::new(folder(&asked["folder"]).unwrap(), roadmaps.collect());
-            let mut notes = act.notes(folders, trees);
-            notes.retain(|key| input["device"].get(&**key).is_some());
-            written(&registry, act.decision(folders, trees, &notes))
+            let removal = list.removal(&act.taken(folders, trees));
+            written(&registry, act.decision(folders, trees, &removal))
         };
 
         let answer = match (input["action"].as_str().unwrap(), guide) {
@@ -715,20 +750,8 @@ fn a_folder_is_made_changed_filed_in_deleted_and_settled_as_the_shared_cases_say
             (other, _) => panic!("no act is called {other}"),
         };
 
-        let mut expected = case["expect"]["decision"].clone();
-        let segments = expected.pointer_mut("/write/segments").and_then(Value::as_array_mut);
-        for segment in segments.into_iter().flatten() {
-            let is_of_coach = |record: &Value| {
-                let kept = [DrawnRecord::THREAD, DrawnRecord::PROPOSAL];
-                kept.iter().any(|kept| record["t"] == *kept)
-                    || record["key"].as_str().is_some_and(|key| key.starts_with("picture:"))
-            };
-            let gesture = &mut segment["gesture"];
-            for written in ["changes", "local"] {
-                gesture[written].as_array_mut().unwrap().retain(|record| !is_of_coach(record));
-            }
-        }
-        assert_eq!(answer, Segment::decided(&registry, &expected), "{name}");
+        let expected = Segment::decided(&registry, &case["expect"]["decision"]);
+        assert_eq!(answer, expected, "{name}");
     }
     assert_eq!(cases.len(), 49);
 }

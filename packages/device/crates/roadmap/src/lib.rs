@@ -23,6 +23,7 @@ pub mod opened_roadmap;
 pub mod own_rows;
 pub mod read_plan;
 pub mod reading;
+pub mod removal;
 pub mod roadmap_names;
 pub mod roadmaps;
 pub mod set_aside;
