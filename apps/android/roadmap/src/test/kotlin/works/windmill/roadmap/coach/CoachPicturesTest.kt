@@ -150,11 +150,11 @@ class CoachPicturesTest {
     )
     private val drawn = runBlocking {
         val steps = listOf(
-            sail.steps[0].copy(seat = -100f to -150f),
-            sail.steps[1].copy(seat = 70f to -40f, nameAt = NameSide.Above),
-            sail.steps[2].copy(seat = -80f to 50f, nameAt = NameSide.Above),
-            sail.steps[3].copy(seat = -40f to 190f, after = setOf("read", "tie", "coach")),
-            FakeStep("coach", "Sail with a coach", hue = Hue.Gold, after = setOf("read"), seat = 90f to 120f),
+            sail.steps[0].copy(seat = -90f to -160f, nameAt = NameSide.Above),
+            sail.steps[1].copy(seat = 90f to -60f, nameAt = NameSide.Above),
+            sail.steps[2].copy(seat = -110f to 40f),
+            sail.steps[3].copy(seat = -20f to 200f, after = setOf("read", "tie", "coach")),
+            FakeStep("coach", "Sail with a coach", hue = Hue.Gold, after = setOf("read"), seat = 110f to 60f),
         )
         val marks = mapOf("coach" to Mark.Comes, "solo" to Mark.Changes, "read" to Mark.Changes, "tie" to Mark.Goes)
         val links = mapOf(
