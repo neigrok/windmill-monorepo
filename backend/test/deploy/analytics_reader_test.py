@@ -233,7 +233,7 @@ class AnalyticsReaderTest(unittest.TestCase):
                                   "alone (rules {})\n"}
         self.assertEqual([(result.returncode, result.stdout) for result in first + again], [
             *[(0, passed[one_shot].format("installed", "installed")) for one_shot in one_shots],
-            *[(0, passed[one_shot].format("unchanged", "unchanged")) for one_shot in reversed(one_shots)], (0, "")])
+            *[(0, passed[one_shot].format("unchanged", "unchanged")) for one_shot in reversed(one_shots)]])
         self.assertEqual(self.hba(), written)
         self.assertEqual(after, before)
         reader_block = ("# BEGIN windmill_analytics_reader: written by analytics-db on every deploy\n" +
