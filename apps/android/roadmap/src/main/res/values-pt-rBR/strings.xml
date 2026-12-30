@@ -461,7 +461,7 @@
     <string name="opens_this_roadmap">Abre este roteiro</string>
     <string name="stays_and_is_ordinary">%1$s continua existindo. Esta etapa vira uma etapa comum.</string>
     <string name="access_ended">O acesso para editar acabou.</string>
-    <string name="copy_change">Copiar</string>
+    <string name="copy_words">Copiar</string>
     <string name="deleted_elsewhere">O roteiro foi excluído em outro lugar.</string>
     <string name="discard_change">Descartar</string>
     <string name="discard_all">Descartar tudo</string>
@@ -502,4 +502,24 @@
     <string name="no_folder">Sem pasta</string>
     <string name="no_roadmaps_here_yet">Nenhum roteiro aqui ainda</string>
     <string name="rename_folder">Renomear pasta</string>
+    <plurals name="also_removes_steps_elsewhere">
+        <item quantity="one">Isso também remove %1$s etapa de outros roteiros que leva até lá.</item>
+        <item quantity="many">Isso também remove %1$s de etapas de outros roteiros que levam até lá.</item>
+        <item quantity="other">Isso também remove %1$s etapas de outros roteiros que levam até lá.</item>
+    </plurals>
+    <string name="delete_folder">Excluir pasta</string>
+    <string name="delete_folder_only">Excluir só a pasta</string>
+    <plurals name="delete_roadmaps_too">
+        <item quantity="one">Excluir também %1$s roteiro</item>
+        <item quantity="many">Excluir também %1$s de roteiros</item>
+        <item quantity="other">Excluir também %1$s roteiros</item>
+    </plurals>
+    <string name="folder_gone_copy_words">A pasta foi excluída em outro lugar. Copie seu texto para não perder.</string>
+    <string name="folder_guide_readers">É lido primeiro em cada roteiro daqui. Só você e seus agentes podem ler.</string>
+    <string name="its_guide_goes">O guia dela também é excluído.</string>
+    <plurals name="keep_roadmaps_or_not">
+        <item quantity="one">Fique com o %1$s roteiro que está nela ou exclua também.</item>
+        <item quantity="many">Fique com os %1$s de roteiros que estão nela ou exclua também.</item>
+        <item quantity="other">Fique com os %1$s roteiros que estão nela ou exclua também.</item>
+    </plurals>
 </resources>

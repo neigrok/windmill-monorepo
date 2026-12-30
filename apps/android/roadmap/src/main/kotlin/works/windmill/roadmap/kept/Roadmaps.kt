@@ -28,6 +28,10 @@ interface Roadmaps {
     // it is deleted.
     fun standing(seen: Folder): Folder?
 
+    // What the roadmaps of a folder are for, which each of them says before its own guide. Empty where nobody wrote it, and
+    // none once the folder is deleted.
+    fun guide(folder: Folder): String?
+
     suspend fun open(roadmap: String): Opening
 }
 

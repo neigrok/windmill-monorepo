@@ -34,6 +34,7 @@ import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepPage
 import works.windmill.roadmap.kept.StepWords
+import works.windmill.roadmap.kept.Typed
 import works.windmill.roadmap.kept.TypedAddress
 
 // Where the roadmaps are kept.
@@ -68,6 +69,8 @@ interface ListMoment {
 
     fun standing(seen: Folder): Folder?
 
+    fun guide(folder: String): String?
+
     // Whether the store may tell of them otherwise by now. Any doubt says that it may.
     suspend fun isOutdated(): Boolean
 
@@ -84,6 +87,12 @@ interface ListMoment {
     suspend fun createFolder(name: String, roadmap: String?): RoadmapEnd<Unit>
 
     suspend fun renameFolder(folder: String, name: String): RoadmapEnd<Unit>
+
+    suspend fun writeGuide(folder: String, words: Typed): RoadmapEnd<Unit>
+
+    suspend fun deletionOfFolder(folder: String): Ended<Deletion.OfFolder>
+
+    suspend fun deleteFolder(folder: String, roadmaps: List<String>): RoadmapEnd<Unit>
 
     suspend fun settleFolders(): RoadmapEnd<Unit>
 
@@ -274,11 +283,15 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
 
     override suspend fun deletionOfRoadmap(roadmap: String) = moment?.list?.deletion(roadmap) ?: Ended.NotWritten
 
+    override suspend fun deletionOfFolder(folder: String) = moment?.list?.deletionOfFolder(folder) ?: Ended.NotWritten
+
     override suspend fun delete(deletion: Deletion): Ended<Unit> = when (deletion) {
         is Deletion.OfStep -> delete(deletion.roadmap, setOf(deletion.step))
         is Deletion.OfSteps -> delete(deletion.roadmap, opened(deletion.roadmap)?.steps(deletion.chosen).orEmpty())
         is Deletion.OfRoadmap ->
             changeList({ it.delete(deletion.roadmap) }) { now -> now.listed.none { it.id == deletion.roadmap } }
+        is Deletion.OfFolder ->
+            changeList({ it.deleteFolder(deletion.folder.id, deletion.roadmaps) }) { now -> now.guide(deletion.folder.id) == null }
     }
 
     private suspend fun delete(roadmap: String, steps: Set<String>) =
@@ -295,6 +308,9 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
 
     override suspend fun renameFolder(folder: String, name: String) =
         changeList({ it.renameFolder(folder, name) }) { now -> now.folders.any { it.folder == Folder(folder, name.trim()) } }
+
+    override suspend fun writeGuide(folder: String, words: Typed) =
+        changeList({ it.writeGuide(folder, words) }) { now -> now.guide(folder) == words.text }
 
     // Of the list that the person was shown, whatever was read since.
     override suspend fun discard(from: Roadmaps, changes: Set<String>) =
@@ -410,6 +426,8 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
         override fun find(words: String) = list.find(words)
 
         override fun standing(seen: Folder) = list.standing(seen)
+
+        override fun guide(folder: Folder) = list.guide(folder.id)
 
         override suspend fun open(roadmap: String): Opening = when (val asked = asked(roadmap)) {
             is Asked.Read -> Opening.Read(asked.moment.roadmap)

@@ -316,6 +316,8 @@ to: the ring carries the meaning.
 | RM-119 | Find looks through every folder | both | [FI.11](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-86086) | `Roadmap/Roadmaps/RoadmapsList.swift` | **Same** | |
 | RM-120 | Move to Folder | both | [FI.5](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-84797), [FI.7](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-85379) | `Roadmap/Folders/MoveRoadmap.swift` | **Android's way** | A swipe to the right, across from Delete's to the left, and a line in the held row's menu. The sheet has no cross. |
 | RM-121 | Roadmap Details, the folder | both | [FI.10](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-85620) | `Roadmap/Details/RoadmapDetails.swift` | **Same** | |
+| RM-122 | A folder deleted, with its roadmaps or alone | both | [FI.9](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-85596) | `Roadmap/Deleting/DeleteQuestions.swift` | **Android's way** | A dialog with both answers and *Cancel*. There is no Undo, so it says that this is final. It says that the guide goes too for a folder with roadmaps as well, which the iPhone says only for one without. |
+| RM-123 | A folder's guide | both | none of its own: [08.1](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-52217) and [08.3](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-52792) of a roadmap's | `Roadmap/Guide/RoadmapGuide.swift` | **Android's way** | The page of a roadmap's guide, with who reads it beneath the words. Once the folder is deleted elsewhere, *Copy* stands in the tick's place. |
 
 ### 4 · The step
 

@@ -355,7 +355,7 @@
     <string name="opens_this_roadmap">Membuka roadmap ini</string>
     <string name="stays_and_is_ordinary">%1$s tetap ada. Langkah ini menjadi langkah biasa.</string>
     <string name="access_ended">Akses pengeditan berakhir.</string>
-    <string name="copy_change">Salin</string>
+    <string name="copy_words">Salin</string>
     <string name="deleted_elsewhere">Roadmap ini dihapus di tempat lain.</string>
     <string name="discard_change">Buang</string>
     <string name="discard_all">Buang semua</string>
@@ -392,4 +392,18 @@
     <string name="no_folder">Tanpa folder</string>
     <string name="no_roadmaps_here_yet">Belum ada roadmap di sini</string>
     <string name="rename_folder">Ganti nama folder</string>
+    <plurals name="also_removes_steps_elsewhere">
+        <item quantity="other">Ini juga menghapus %1$s langkah di roadmap lain yang menuju ke sana.</item>
+    </plurals>
+    <string name="delete_folder">Hapus folder</string>
+    <string name="delete_folder_only">Hapus folder saja</string>
+    <plurals name="delete_roadmaps_too">
+        <item quantity="other">Hapus juga %1$s roadmap</item>
+    </plurals>
+    <string name="folder_gone_copy_words">Folder ini dihapus di tempat lain. Salin tulisanmu kalau mau menyimpannya.</string>
+    <string name="folder_guide_readers">Dibaca lebih dulu di setiap roadmap di sini. Hanya kamu dan agenmu yang bisa membacanya.</string>
+    <string name="its_guide_goes">Panduannya ikut terhapus.</string>
+    <plurals name="keep_roadmaps_or_not">
+        <item quantity="other">Simpan %1$s roadmap di dalamnya, atau hapus sekalian.</item>
+    </plurals>
 </resources>

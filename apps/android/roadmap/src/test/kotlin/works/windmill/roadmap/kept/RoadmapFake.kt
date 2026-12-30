@@ -39,7 +39,7 @@ data class FakeRoadmap(
     val folder: String? = null,
 )
 
-data class FakeFolder(val id: String, val name: String)
+data class FakeFolder(val id: String, val name: String, val guide: String = "")
 
 data class FakePlan(
     override val title: String?,
@@ -97,6 +97,9 @@ class RoadmapFake(
     var listings = 0
     val plans = mutableMapOf<String, FakePlan>()
     val deletions = mutableMapOf<String, Deletion>()
+
+    // The steps elsewhere that open what is in a folder.
+    var openersElsewhere = 0
 
     // What is kept of the pages of steps, as a device keeps it whether the app lives or not.
     val drafts = mutableMapOf<String, StepWords>()
@@ -289,6 +292,14 @@ class RoadmapFake(
         Deletion.OfRoadmap(roadmap, moment.roadmaps.single { it.id == roadmap }.title, openers = null, losesWords = false)
     }
 
+    override suspend fun deletionOfFolder(folder: String) = act {
+        val standing = moment.kept.folders.single { it.id == folder }
+        val filed = moment.roadmaps.filter { it.folder == folder }.map { it.id }
+        val hasGuide = standing.guide.isNotEmpty()
+        val openers = if (filed.isEmpty()) 0 else openersElsewhere
+        Deletion.OfFolder(Folder(folder, standing.name), filed, hasGuide, openers, losesWords = false)
+    }
+
     override suspend fun delete(deletion: Deletion) = act {
         when (deletion) {
             is Deletion.OfStep -> change(deletion.roadmap) { steps -> steps.filter { it.id != deletion.step } }
@@ -298,6 +309,11 @@ class RoadmapFake(
             }
             is Deletion.OfRoadmap -> {
                 change { roadmaps -> roadmaps.filter { it.id != deletion.roadmap } }
+                readList()
+            }
+            is Deletion.OfFolder -> {
+                change { roadmaps -> roadmaps.filter { it.id !in deletion.roadmaps } }
+                changeFolders { folders -> folders.filter { it.id != deletion.folder.id } }
                 readList()
             }
         }
@@ -332,8 +348,18 @@ class RoadmapFake(
         if (roadmap != null && moment.roadmaps.none { it.id == roadmap }) return Ended.Refused(Refusal.ChangedElsewhere)
 
         return act {
-            changeFolders { folders -> folders.filter { it.id != folder } + FakeFolder(folder, name.trim()) }
+            val guide = moment.kept.folders.find { it.id == folder }?.guide.orEmpty()
+            changeFolders { folders -> folders.filter { it.id != folder } + FakeFolder(folder, name.trim(), guide) }
             roadmap?.let { fileNow(it, folder) }
+            readList()
+        }
+    }
+
+    override suspend fun writeGuide(folder: String, words: Typed): Ended<Unit> {
+        if (moment.kept.folders.none { it.id == folder }) return Ended.Refused(Refusal.FolderGone)
+
+        return act {
+            changeFolders { folders -> folders.map { if (it.id == folder) it.copy(guide = words.text) else it } }
             readList()
         }
     }
@@ -402,6 +428,8 @@ class RoadmapFake(
             val standing = folders.map { it.folder }
             return standing.find { it.id == seen.id } ?: standing.find { it.name == seen.name }
         }
+
+        override fun guide(folder: Folder) = kept.folders.find { it.id == folder.id }?.guide
 
         override suspend fun open(roadmap: String): Opening {
             val asked = roadmaps.find { it.id == roadmap }

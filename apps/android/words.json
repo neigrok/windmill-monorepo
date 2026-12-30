@@ -366,6 +366,21 @@
     "why": "Android writes the title of a dialog like a sentence."
   },
   {
+    "android": "Delete folder",
+    "iphone": "Delete Folder",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Delete folder only",
+    "iphone": "Delete Folder Only",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Delete %lld roadmaps too",
+    "iphone": "Delete %lld Roadmaps Too",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
     "android": "Roadmap details",
     "iphone": "Roadmap Details",
     "why": "Android writes what a menu does like a sentence."
