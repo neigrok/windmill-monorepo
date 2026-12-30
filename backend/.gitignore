@@ -1,5 +1,0 @@
-/build/
-/cmake-build-*/
-/.idea/
-.env
-__pycache__/

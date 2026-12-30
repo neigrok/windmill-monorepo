@@ -13,9 +13,9 @@ on:
       - 'services/agents-gateway/**'
       - 'packages/sync/**'
       - 'packages/service/**'
-      - 'backend/deploy/docker-compose.yml'
-      - 'backend/test/deploy/product_compose_test.py'
-      - 'backend/test/deploy/unread_answers.py'
+      - 'deploy/docker-compose.yml'
+      - 'deploy/test/product_compose_test.py'
+      - 'deploy/test/unread_answers.py'
       - '.github/workflows/agents-gateway.yml'
       - '!services/agents-gateway/**/*.md'
       - '!packages/sync/**/*.md'
@@ -25,9 +25,9 @@ on:
       - 'services/agents-gateway/**'
       - 'packages/sync/**'
       - 'packages/service/**'
-      - 'backend/deploy/docker-compose.yml'
-      - 'backend/test/deploy/product_compose_test.py'
-      - 'backend/test/deploy/unread_answers.py'
+      - 'deploy/docker-compose.yml'
+      - 'deploy/test/product_compose_test.py'
+      - 'deploy/test/unread_answers.py'
       - '.github/workflows/agents-gateway.yml'
       - '!services/agents-gateway/**/*.md'
       - '!packages/sync/**/*.md'
@@ -124,4 +124,4 @@ jobs:
           docker logs gateway | grep '"message":"the gateway stopped"'
 
       - name: As the production compose runs it, it starts with no product, and its memory holds at its bounds
-        run: python3 backend/test/deploy/product_compose_test.py agents-gateway windmill-agents-gateway:ci -v
+        run: python3 deploy/test/product_compose_test.py agents-gateway windmill-agents-gateway:ci -v

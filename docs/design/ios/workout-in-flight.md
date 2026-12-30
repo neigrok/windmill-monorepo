@@ -5,7 +5,7 @@ the Gym file's iOS page: 03.20–03.32 in [03 · Workout](https://www.figma.com/
 with the wave's READ ME (`1717:15737`), 04.6 and 04.7 in [04 · Outside the app](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1115-1576)
 and 08.56P and 08.57 in [08 · Coach](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1117-1703); Coach over the
 workout is W.12 (it took the place of 08.54).
-Every board is drawn Dark and Daylight. Build tasks: `iosgym_tasks/60`–`69`. The rack's load, the sign key
+Every board is drawn Dark and Daylight. The rack's load, the sign key
 and the ledger's open rows follow Direction A (🚀 In production): 03.23A `1940:16624` / `1940:16714`, 03.30 `1940:16984` / `1940:17074`, 03.34a–c
 `1940:17164` / `1940:17254` / `1940:17344`, with their [note](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1942-17441)
 (`1942:17441`).
@@ -54,14 +54,15 @@ between squat sets (04.6, 04.7).
 - **Ledger** (03.34a–c; its height L.1–L.3, `2074:52825`). The card stands under the facts row, as
   tall as its rows, and takes at most the room down to 8 pt above the rack (`RoomSpace.related`); past
   that it scrolls inside, its edge cutting the row that does not fit, the current row whole at its foot
-  on appear, as each set lands and as a band over the rack takes room or gives it back, and its scroll
+  on appear, as a set lands or its note changes and as a band over the rack takes room or gives it back, and its scroll
   indicator flashes once as it appears. At
   accessibility sizes it takes the page's height, the dots and facts leading its list. With the pad up
   the rack rides over the card, which keeps its height. A logged row reads what was lifted, with its
   check; the current and planned rows read what the plan expects of them — the target's own load, else last time's — and no set
   logged today changes them (`Prefill.expectedLoads`). While last time is
   not read yet an open row's load is a placeholder bar that resolves in place. Logged rows open Fix set
-  (03.25). A movement with nothing logged opens Edit sets from its current or planned rows. A logged
+  (03.25), and a set's note stands under its numbers in `gym/ink-dim`, two lines at most, the whole of it in Fix set. A
+  movement with nothing logged opens Edit sets from its current or planned rows. A logged
   movement's planned rows are not buttons.
 - **Past the plan** (03.28). Once the plan's sets are logged the ledger offers the next set as an
   open row and Log set logs it. A logged movement grows this way; no control is added.

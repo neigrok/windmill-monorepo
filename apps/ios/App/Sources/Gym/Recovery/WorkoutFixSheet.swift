@@ -57,7 +57,7 @@ struct WorkoutFixSheet: View {
         .sheetCommit("Save and retry", identifier: "recovery-fix-save", disabled: held != nil || !gym.canSendRecovery,
                      dismiss: { dismiss() }, commit: save)
         .reachBand { GymTransient(gym: gym, message: held, errorIdentifier: "recovery-fix-held") }
-    }.modifier(GymPage()).presentationDetents([.large]).interactiveDismissDisabled(fix.isChanged)
+    }.modifier(GymPage()).presentationDetents([.large])
       .holdsWords(fix.isChanged, discard: { dismiss() })
       .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
         if let index = fix.sets.firstIndex(where: { $0.id == editing }) {

@@ -12,7 +12,6 @@ on:
       - 'packages/device/tests/accounts/**'
       - 'packages/api-contract/subscriptions/entitlement.json'
       - 'services/accounts/**'
-      - 'backend/db/schema.sql'
       - '.github/workflows/account-doors.yml'
       - '!services/accounts/**/*.md'
   pull_request:
