@@ -714,12 +714,16 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
   - On Android 17 a card shows the app's own icon unless it asks for the notification's small one [S45]. Ours asks, as
     its boards draw it.
   - Swiping the notification away only turns it off: the workout then says *Notification off*, with *Show* beside it.
-- **D-19 Links.** The app opens what the iPhone opens: a shared roadmap's page `/t/…`, and a roadmap in the web app.
-  Android 15 and later read finer rules from the site's own file, with fragments and exclusions; Android 14 and
-  earlier read only the paths in the manifest, and the finer rules cannot open what the manifest does not name [S15].
-  So the manifest names `/t/` and `/signin/apple`, narrowly and nothing more, the site's file gives the rest where a
-  phone understands it, and an address the app does not know goes back to the browser. The file names every
-  certificate Google signs the app with, which is not ours (§10).
+- **D-19 Links.** The app opens a shared roadmap's page, `/t/t_…`, and the way back from Apple, `/signin/apple`. A
+  person's own address, `/app/roadmap#/app/…`, stays with the browser and is read in the app where it is pasted. What
+  tells it from the rest of the web app stands after the `#`: no manifest can name that, and the site's own file, whose
+  finer rules Android 15 and later read, can close what the manifest names and open nothing beyond it [S15]. So the
+  manifest names the two, narrowly and nothing more, and an address the app does not know goes back to the browser.
+  `/t/t_` waits for the owner's word.
+  - The site's file names every certificate Google signs the app with, which is not ours (§10).
+  - Its finer rules stand in this order: `/t/*` with `#/browse*` is excluded, then `/t/t_*` opens the app, then
+    `/signin/apple` does. The last has to be among them, since where a file has rules an address that fits none of them
+    stays with the browser.
 - **Sharing out** is the system's sheet with a link or a file. Export writes the same Markdown file as the iPhone.
 - **Photos** come from the system's picker and the system's camera, so the app asks for neither right. The microphone
   is asked for at the first press of Talk.
@@ -1226,7 +1230,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
 | 22 | **Deleting the account,** by the plain request (§7.3). **Built.** *Manage subscription* on the page (SH-50) comes with step 31. | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed; every state of a plan, by the examples of the contract. | 19a | SH-47 to SH-52 |
-| 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
+| 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. **Built:** Activity, of a roadmap and of one step. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 
 **What answers.**

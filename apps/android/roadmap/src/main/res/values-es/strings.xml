@@ -401,6 +401,7 @@
     </plurals>
     <string name="words_not_saved">No se pudo guardar. Lo que escribiste sigue aquí.</string>
     <string name="add_guide">Añadir guía</string>
+    <string name="activity">Actividad</string>
     <string name="add_kind">Añadir tipo</string>
     <plurals name="characters_left">
         <item quantity="one">Queda %1$s</item>
@@ -432,10 +433,12 @@
     <string name="in_use_by">En uso por %1$s</string>
     <string name="kinds">Tipos</string>
     <string name="newest_first">Más recientes primero</string>
+    <string name="no_activity_yet">Aún no hay actividad</string>
     <string name="no_guide_yet">Aún no hay guía</string>
     <string name="oldest_first">Más antiguos primero</string>
     <string name="order">Orden</string>
     <string name="roadmap_order">Orden de la hoja de ruta</string>
+    <string name="steps_show_here">Aquí aparecen los pasos que añades y completas.</string>
     <string name="stop_editing">Listo</string>
     <string name="up_to_six_kinds">Una hoja de ruta tiene hasta seis tipos.</string>
     <string name="what_belongs_here">¿Qué va aquí?</string>

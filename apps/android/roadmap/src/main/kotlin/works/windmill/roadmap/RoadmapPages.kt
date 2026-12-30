@@ -55,7 +55,7 @@ data class OpenAbout(
     val guide: Typed? = null,
 )
 
-enum class AboutPage { Guide, Kinds }
+enum class AboutPage { Guide, Kinds, Activity }
 
 // All roadmaps: the words that one is looked for by, the folder whose page stands over them, the guide of one, the roadmap
 // that a folder is chosen for, and a folder's name while it is typed. A folder is held as it was last seen.

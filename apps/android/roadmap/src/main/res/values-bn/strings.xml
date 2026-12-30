@@ -352,6 +352,7 @@
     </plurals>
     <string name="words_not_saved">সেভ করা যায়নি। আপনার লেখা এখানেই আছে।</string>
     <string name="add_guide">গাইড যোগ করুন</string>
+    <string name="activity">কার্যকলাপ</string>
     <string name="add_kind">ধরন যোগ করুন</string>
     <plurals name="characters_left">
         <item quantity="one">%1$s বাকি</item>
@@ -380,10 +381,12 @@
     <string name="in_use_by">ব্যবহার করছে: %1$s</string>
     <string name="kinds">ধরন</string>
     <string name="newest_first">নতুন আগে</string>
+    <string name="no_activity_yet">এখনো কোনো কার্যকলাপ নেই</string>
     <string name="no_guide_yet">এখনো কোনো গাইড নেই</string>
     <string name="oldest_first">পুরোনো আগে</string>
     <string name="order">ক্রম</string>
     <string name="roadmap_order">রোডম্যাপের ক্রম</string>
+    <string name="steps_show_here">আপনার যোগ করা ও সম্পন্ন করা ধাপ এখানে দেখা যায়।</string>
     <string name="stop_editing">হয়ে গেছে</string>
     <string name="up_to_six_kinds">একটি রোডম্যাপে সর্বোচ্চ ছয়টি ধরন থাকতে পারে।</string>
     <string name="what_belongs_here">এখানে কী থাকবে?</string>

@@ -1,3 +1,4 @@
+pub mod activity;
 pub mod acts;
 pub mod board;
 #[cfg(test)]
