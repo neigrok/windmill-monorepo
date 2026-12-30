@@ -36,6 +36,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 |---|---|
 | `./gradlew :core:testProbeUnitTest` | the binding on the Mac: every shared case through it. It builds nothing for a phone |
 | `./gradlew :design:testDebugUnitTest` | the theme against what Figma says, what may stand on each colour, and what puts a sheet away |
+| `./gradlew :pictures:testDebugUnitTest` | how far a picture may be from what is drawn |
 | `./gradlew :gallery:testDebugUnitTest` | every part against its picture, and how the sheet beside a page goes up and down |
 | `./gradlew :journal:testDebugUnitTest` | the journal's page against its pictures, where a tap writes, when what is typed is saved, how a page is deleted, and how its echoes are opened, read, answered and followed to their pages |
 | `./gradlew :roadmap:testDebugUnitTest` | the Board and a step's page against their pictures, how steps are ticked off, found, chosen, made and deleted, what is typed on a page and kept, how a roadmap is named, guided, ordered and exported and its kinds changed, how a step opens another roadmap and Back leads out of it, and how much of 5,000 steps is read; the Graph, its gestures and what TalkBack finds on it |
@@ -94,8 +95,9 @@ on its side and in German. The menus stand in a folder of their own.
 
 A picture is held to the last step of a colour, since every machine draws the same one. A few may not come out quite the
 same on another processor: the menus, the dialogs, the sheets and the shade under them, the fade, the snackbar, and the
-round edges of the way in. They are marked, and there any pixel may be a step off, but none by two. To change a picture,
-take them all anew, and look at each that changed before it is committed:
+round edges of the way in. What is half transparent rounds a colour once more, so such a picture says how many `layers` of
+that lie on each other, and each lets a pixel be one step off: a sheet over a page is one, a dialog over that sheet two. To
+change a picture, take them all anew, and look at each that changed before it is committed:
 
 ```sh
 ./gradlew :coach:testDebugUnitTest :gallery:testDebugUnitTest :gym:testDebugUnitTest :journal:testDebugUnitTest :roadmap:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest -Pwindmill.pictures=record

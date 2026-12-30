@@ -401,7 +401,7 @@ class PicturesTest {
             overlaid("move", "german-text-200", germanAndLarge, filed) { openFolder("Everything"); askToMove(garden) } +
             overlaid("move", "in-no-folder", day, filed) { openList(); askToMove(spanish) } +
             overlaid("move", "first-folder", day) { openList(); askToMove(spanish) } +
-            overlaid("move", "new-folder", day, filed) { openList(); askToMove(spanish); tap("New folder…") } +
+            overlaid("move", "new-folder", day, filed, layers = 2) { openList(); askToMove(spanish); tap("New folder…") } +
 
             overlaidEverywhere("folder-name", filed) { nameFolder() } +
             overlaid("folder-name", "bengali", bengali, filed) { nameFolder() } +
@@ -572,14 +572,15 @@ class PicturesTest {
         lead: ComposeUiTest.() -> Unit,
     ) = listOf(Picture(folder, name, phone, lead = lead) { Room(shown, aside) })
 
-    // A window over another, and the shade under a sheet, may be a step off on another machine.
+    // A window over the page is a layer, and one over that window the second.
     private fun overlaid(
         folder: String,
         name: String,
         phone: Phone,
         shown: List<FakeRoadmap> = roadmaps,
+        layers: Int = 1,
         lead: ComposeUiTest.() -> Unit,
-    ) = listOf(Picture(folder, name, phone, sameEverywhere = false, lead = lead) { Room(shown) })
+    ) = listOf(Picture(folder, name, phone, layers = layers, lead = lead) { Room(shown) })
 
     private fun everywhere(folder: String, shown: List<FakeRoadmap> = roadmaps, lead: ComposeUiTest.() -> Unit) =
         everyPhone.flatMap { (name, phone) -> picture(folder, name, phone, shown, lead = lead) }
