@@ -94,10 +94,21 @@ word of the library's own list or a number (`device_android/src/events.rs`), so 
 | `journal_echo_reader_opened` | none | the sheet stands over the whole window, with every echo of its page by year |
 | `journal_echo_opened` | none | an echo is followed to the page it comes from |
 | `journal_echo_useful`, `journal_echo_dismissed` | none | *Useful* or *Not useful* is said of a page's echoes, once for all of them |
+| `journal_talk_cancelled` | step: checking | a press of Talk is let go while it is looked into, before anything was heard |
+| `journal_talk_refused` | reason: the row of [Journal Talk](foundation/journal-talk.md) §4 that held; phase: before, during; open: quick, slow; code, where one made the row hold | a press of Talk came to no take, or the live door refused the take before its service listened |
+| `journal_talk_started` | open; wait: from the touch until the service listened, as 0-0.5, 0.5-1, 1-2, 2-5, 5-10, 10+ seconds | a take is heard for the first time |
+| `journal_talk_ended` | pressed: tap, hold, lock; open; cause: person, limit, dayEnd, background, microphone, capture, pageFull, refused, service, bridge, defect, seat; code; seconds: 0-10, 11-30, 31-60, 61-120, 121-300, 301-600; turns, commits, bridges, reads_failed; bridge_1 to bridge_3: closed, offline, transport, ping, backlog, provider_failed; microphone: taken, gone | a take is over, also one that was forgotten with its account (`seat`), which has no code, turns or commits |
+| `journal_talk_recovery_waiting` | reason: scope, session | a take that was cut off waits for its account's pages or for its person, once in a process for each |
+| `journal_talk_recovered` | cause: recovered, dropped, press, undo, seat; sessions, answered, gone, written | the last words of a take that was cut off were looked for |
 
 **An echo's events hold no day, no words and no count,** so none of them says what is in a journal. They have the names of the
 iPhone's. Where the journal service does not do what a call asks, `api_request_failed` tells it under the route
 `/journal/v1` and the operation `journal_echoes`, without the days in the call's path.
+
+**Talk's events hold no word, no sound, no loudness and no day.** They have the names and the values of the iPhone's, whose
+page says more of each ([IOS_OBSERVABILITY.md](IOS_OBSERVABILITY.md)). Where the live door does not open and says so by its
+status alone, `api_request_failed` tells it under the route `/v1/calls` and the operation `ai_live`, without the call's id.
+A test looks for what was said in every event, every report and everything that Rust prints of a take.
 
 **Signed out and signed in are never joined.** `privacy.html` says so for Android, so this differs from the iPhone, which has
 one id for both. Events made signed out go under one random id and without a credential. Those of a person go under another,

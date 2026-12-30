@@ -374,11 +374,11 @@ CREATE INDEX search_by_body ON search (body);
   in which Android freezes it. That costs nothing, since an expedited job spends no quota while the app is on top.
   From Android 16 on one that goes on after the app is left does. And it is `JobScheduler`'s own job, not WorkManager's:
   that is a library with a database of its own, which would hold the same work a second time, beside the store that
-  already knows what is left to do. The job is one, by its number (`behind/WorkBehind`). It needs a network, is
-  expedited from Android 12 on, and is a common one on Android 11 or where Android has no quota left for it. It is
-  finished the moment its work is over, so that none hangs on. Where Android takes it back, the work stands where it is
-  and the job is wanted again. No permission is asked for it: it does not outlive a restart of the phone, after which
-  the next start of the app finds the work by its mark.
+  already knows what is left to do. The job is one, by its number (`behind/WorkBehind`), and stays while a turn or a take
+  needs it, each letting go of its own. It needs a network, is expedited from Android 12 on, and is a common one on
+  Android 11 or where Android has no quota left for it. It is finished the moment its work is over, so that none hangs
+  on. Where Android takes it back, the work stands where it is and the job is wanted again. No permission is asked for
+  it: it does not outlive a restart of the phone, after which the next start of the app finds the work by its mark.
 
 What Android does, and what the design makes of it:
 
@@ -1279,7 +1279,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). A withdrawn question goes back to the chat's draft in the withdrawal's own commit (coach-engine.md §5): the `localOnly` device row `chatDrafts` of gym's registry (engine.md A.2), which moves no version of it. Coach is not offered `share_session` and `revoke_share`, since only the account makes and ends a link, until this step or step 23, whichever comes later, adds the two. Signed out, You gets its row *AI services* here: until Coach can be asked there is nothing on this phone to switch. The import of a setup's drafts is not built: only the iPhone's kept answers call it, and in the service Coach makes a routine by `create_routine`, so the 23 cases of `ImportCoachRoutineBatch` in `coach-onboarding-actions.json` are of a retired route. Owed as soon as `rust-client` is joined: the signed-in side of the proposals over a synced store, by a test of that name: an Apply the account refuses leaves the routine as the account has it, and the card says why. What its screens still need from Rust is listed by board below the tables. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
 | 28 | **Coach in Roadmap**, with its review. A kind that an applied proposal recolours is written by plain writes behind one seam, which moves to `roadmap.recolourKind` once `rust-client` is joined into `android-app`. As on the iPhone, there is no Undo of what Coach wrote; what was undone on the web reads *Undone*. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
 | 29 | **Echoes.** **Built:** the question as the journal opens, the count under a page, the sheet with *Useful* and *Not useful*, and the walk to an echo's page and back. `drive/echoes.mjs` goes that way on an emulator, through a sign-in and an end of the app. **Left:** a phone on the cable. | An echo opened on its day and back. | 9, 25 | JO-15 to JO-18 |
-| 30 | **Talk.** **Built:** its rules, `device_journal::talk`, which answer every shared story. **Left:** the call, the room and the microphone. | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
+| 30 | **Talk.** **Built:** its rules, `device_journal::talk`, which answer every shared story. Its call: the check at a press, the live connection, the saves and the last words of a take that was cut off (`device_app::talk`, `app/talk/TalkKeeper`). **Left:** the room and the microphone, so nobody meets it yet. | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
 
 **Windmill One, and the public.**
 
@@ -1408,6 +1408,30 @@ changes are applied.
 `drive/roadmap-coach.mjs` goes that way on an emulator: a question from the foot of the Board, which says what goes on and
 that the answer is ready, a proposal on the Graph and in words, applied, on the Board after the end of the app, where the
 search finds it, and its record in German and in the largest text.
+
+### Step 30: Talk
+
+**Rust decides and Kotlin carries.** Whatever happens to Talk is one call, `hearTalk`, and its answer says what is to be done:
+open the connection, send this sound, close the microphone. `TalkKeeper` carries that out in one loop that hears what
+happened before it hears the next sound, so nothing is heard after an end that has already come.
+
+**A sound leaves when the one before it has left.** OkHttp takes in whatever it is given, so `untilTaken` waits until it holds
+nothing more, and only then is the next sound given out. What waits is in Rust, where an end takes it back. What the system's
+own buffer of the connection holds cannot be taken back.
+
+**The last words come while the app is behind.** At the lock, Home or a call the microphone closes and nothing more is sent
+but the end, and the job of D-12 keeps the process for the fifteen seconds in which the service may still answer.
+
+What is otherwise than on the iPhone, and stands:
+
+- **On Android 11 earbuds do not record,** though journal-talk.md has them record where they are worn (R-9): the phone's own
+  microphone does. Android 11 opens theirs only to an app with a second permission, `MODIFY_AUDIO_SETTINGS`, which one old
+  version is not worth.
+- **OkHttp goes on asking whether the service is there after the end was sent,** since that cannot be turned off for an open
+  connection. A service that is silent then for two seconds counts as gone, and the words are fetched by the call's id.
+- **The answers about AI are the phone's copy** (`AiPhoneCopy`). The iPhone waits for a read of them that is on its way.
+- **A read of the plan that takes more than ten seconds is let go of** and not told as `api_request_failed`. The press then
+  says that there is no connection.
 
 ### Step 27: what its screens still need from Rust
 
