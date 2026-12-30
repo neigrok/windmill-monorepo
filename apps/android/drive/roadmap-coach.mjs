@@ -1,7 +1,7 @@
 // Asks Roadmap's Coach on a phone as a person does, and says where that goes otherwise than it should: a question is asked
 // from the foot of the Board, which says what goes on while its answer comes and leads there once it is ready; a change to
-// the roadmap is asked for, looked at on the Graph and in words, and applied; the Board has the new step; the end of the
-// app takes nothing of it; and the record is read in German and in the largest text.
+// the roadmap is asked for, looked at on the Graph and in words, and applied; the Board has the new step, and finds it; the
+// end of the app takes nothing of it; and the record is read in German and in the largest text.
 //
 //   node drive/roadmap-coach.mjs [--abi arm64-v8a] [--built]
 //
@@ -11,7 +11,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { adb, allHolds, APP, installProbe, OPTIONS, phone, say } from './phone.mjs';
+import { adb, allHolds, APP, installProbe, OPTIONS, phone, say, screen } from './phone.mjs';
 import { begins, calls, says, Services, SERVICES_PORT } from './services.mjs';
 import { openApp, Walk } from './walk.mjs';
 
@@ -70,6 +70,7 @@ async function askFromFoot() {
   console.log('\nA question, and what the foot says of it');
   await walk.tap('Ask Coach');
   say(await walk.shows(FIELD), 'the foot leads to a chat about the roadmap');
+  await walk.makesRoomForKeyboard(['Back', 'History', FIELD]);
   await walk.keepPicture('new-chat');
   await write('Big question');
   await walk.tap(SEND);
@@ -125,6 +126,21 @@ async function board() {
   say((await walk.shows('Bigger task')) && (await walk.shows('Last task')), 'and has them after the end of the app');
 }
 
+async function findStep() {
+  console.log('\nA search on the Board');
+  // The first step has the roadmap's name, and stands under the title.
+  const [title] = screen().filter(({ said }) => said === ROADMAP).sort((one, other) => one.y - other.y);
+  phone(`input tap ${title.x} ${title.y}`);
+  await walk.tap('Find a step');
+  await write('last');
+  await walk.makesRoomForKeyboard(['Graph', 'last', 'Close']);
+  say(await walk.shows('Last task'), 'the search finds the new step');
+  await walk.keepPicture('find');
+
+  await walk.tap('Close');
+  say(await walk.shows('Bigger task'), 'and the Board is whole once it is closed');
+}
+
 async function otherReaders() {
   // An app has a language of its own from Android 13 on.
   if (Number(phone('getprop ro.build.version.sdk')) < 33) return;
@@ -160,6 +176,7 @@ try {
     await askFromFoot();
     await review();
     await board();
+    await findStep();
     await otherReaders();
   });
 } finally {

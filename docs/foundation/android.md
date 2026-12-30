@@ -1365,8 +1365,8 @@ that it names: a delete is final at once on Android, so nothing waits for one, a
 changes are applied.
 
 `drive/roadmap-coach.mjs` goes that way on an emulator: a question from the foot of the Board, which says what goes on and
-that the answer is ready, a proposal on the Graph and in words, applied, on the Board after the end of the app, and its
-record in German and in the largest text.
+that the answer is ready, a proposal on the Graph and in words, applied, on the Board after the end of the app, where the
+search finds it, and its record in German and in the largest text.
 
 ### Step 27: what its screens still need from Rust
 

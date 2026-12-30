@@ -59,6 +59,18 @@ export class Walk {
     phone(`input tap ${part.x} ${part.y}`);
   }
 
+  // A page makes room for the keyboard once: its field goes up with it and its bar stays. Where the window is moved as well, the
+  // bar goes out at the top. The keyboard takes a moment to rise, and Android tells of it from the first.
+  async makesRoomForKeyboard(words) {
+    const isUp = (await within(WAIT, keyboardIsUp)) !== null;
+    await sleep(1_000);
+    const shown = screen().map(({ said }) => said);
+    const missing = words.filter((each) => !shown.includes(each));
+
+    const why = missing.length === 0 ? '' : `, but ${missing.join(' and ')} went`;
+    say(isUp && missing.length === 0, `${words.join(', ')} stand while the keyboard is up${isUp ? why : ', which it is not'}`);
+  }
+
   // The journal opens with a question that waits for its answer, and nobody writes under it. It is asked once, so a drive
   // says where it expects it, and anywhere else it stands in the way.
   async leaveEchoesOff() {
