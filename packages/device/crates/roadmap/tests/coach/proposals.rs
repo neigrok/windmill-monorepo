@@ -6,7 +6,7 @@ use std::{env, process};
 use device_coach::asked::ChatDraft;
 use device_coach::end::{EndState, TurnEnd};
 use device_coach::product::{Abilities as _, ProductFailure, TurnRecords as _};
-use device_kit::acts::{Outcome, Unwritten};
+use device_kit::acts::Unwritten;
 use device_roadmap::acts::change_beside::{BesideChange, ChangeBeside};
 use device_roadmap::acts::change_step::ChangeStep;
 use device_roadmap::acts::delete_roadmap::DeleteRoadmap;
@@ -65,13 +65,11 @@ fn proposed(name: &str, changes: &str) -> (Asked, ProposalId) {
 
 // How an Apply leaves the proposal, once all of it is written.
 fn applied(phone: &Phone, at: u64, id: &ProposalId) -> Result<ProposalState, RecordRefusal> {
-    let applied = phone.roadmaps.apply(phone.plan(at), id.clone()).unwrap();
+    assert_eq!(phone.finish(at), []);
+    let applied = phone.act(at, ApplyProposal::new(id.clone()));
 
-    assert_eq!(applied.unwritten(), []);
-    match applied.acted().outcome() {
-        Outcome::Done(state) => state,
-        Outcome::Refused(_) | Outcome::NotTaken(_) | Outcome::Unreadable(_) => panic!("not acted"),
-    }
+    assert_eq!(phone.finish(at), []);
+    applied
 }
 
 #[test]
@@ -270,11 +268,11 @@ fn an_apply_that_cannot_be_finished_says_so_and_the_next_one_waits_for_it() {
     phone.write_row(20_000, &format!("made:{}", Phone::TREE), absent);
     let before = phone.drawn();
 
-    let came = phone.roadmaps.apply(phone.plan(21_000), id.clone()).unwrap();
+    let unwritten = phone.finish(21_000);
+    let came = phone.act(21_000, ApplyProposal::new(id.clone()));
 
-    let refused = Err(RecordRefusal::RoadmapNotReady(Phone::tree()));
-    assert_eq!(came.acted().outcome(), Outcome::Done(refused));
-    assert!(matches!(came.unwritten(), [Unwritten::Failed(_)]));
+    assert!(matches!(&unwritten[..], [Unwritten::Failed(_)]));
+    assert_eq!(came, Err(RecordRefusal::RoadmapNotReady(Phone::tree())));
     assert_eq!(phone.drawn(), before);
     assert_eq!(phone.pending(), Some(id));
 

@@ -7,8 +7,7 @@ use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::watch::Observed;
 use product_roadmap::PRODUCT;
-use product_roadmap::coach::ProposalState;
-use product_roadmap::ids::{ProposalId, StepId, TreeId};
+use product_roadmap::ids::{StepId, TreeId};
 use sync_core::json::Json;
 use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
@@ -18,10 +17,8 @@ use sync_replica_sqlite::function::WritePlan;
 use crate::acts::act::{Acting, RoadmapAct};
 use crate::acts::drop_left::DropLeft;
 use crate::acts::write_left::WriteLeft;
-use crate::coach::proposals::apply_proposal::ApplyProposal;
 use crate::coach::proposals::readings::ReadApplying;
 use crate::coach::proposals::settle_applying::SettleApplying;
-use crate::coach::records::record_refusal::RecordRefusal;
 use crate::errors::{Refusal, Unreadable};
 use crate::list::RoadmapList;
 use crate::losses::{RoadmapLosses, StepLosses};
@@ -32,22 +29,6 @@ use crate::reading::{
     ReadList, ReadOpenable, ReadRoadmap, ReadRoadmapLosses, ReadStepLosses, ReadUnfinished,
 };
 use crate::set_aside::known_names::KnownNames;
-
-// What an Apply came to: how the proposal stands, or why it was not applied, and what of its parts or of an earlier act's is not written yet.
-pub struct Applied {
-    acted: Acted<Refusal, Unreadable, Result<ProposalState, RecordRefusal>>,
-    unwritten: Vec<Unwritten<Unreadable>>,
-}
-
-impl Applied {
-    pub fn acted(&self) -> &Acted<Refusal, Unreadable, Result<ProposalState, RecordRefusal>> {
-        &self.acted
-    }
-
-    pub fn unwritten(&self) -> &[Unwritten<Unreadable>] {
-        &self.unwritten
-    }
-}
 
 // The roadmaps of a phone, over a store of their own.
 pub struct Roadmaps {
@@ -202,15 +183,6 @@ impl Roadmaps {
             known.is_none().then_some(unwritten)
         });
         Ok(new.chain(unsettled).collect())
-    }
-
-    // The person applies a proposal. What earlier acts left is written first, for the proposal is judged over all of the roadmap, and what this one leaves is written after it. What is not written then is told of, and stays noted for the next start.
-    pub fn apply(&self, plan: WritePlan, proposal: ProposalId) -> Result<Applied, StoreError> {
-        let mut unwritten = self.finish(plan.moment())?;
-
-        let acted = self.act(plan.clone(), ApplyProposal::new(proposal))?;
-        unwritten.extend(self.finish(plan.moment())?);
-        Ok(Applied { acted, unwritten })
     }
 
     // Each proposal whose Apply stands whole says so from then on, on every device.

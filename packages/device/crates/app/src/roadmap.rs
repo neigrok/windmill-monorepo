@@ -501,7 +501,7 @@ impl Device {
         )
     }
 
-    fn finish_roadmaps(&self) -> Turn {
+    pub(crate) fn finish_roadmaps(&self) -> Turn {
         let finished = self.roadmap.finish(CallName::new("roadmap.finish"), |roadmaps| {
             roadmaps.finish(&self.clock.now())
         });

@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use product_roadmap::account::Account;
 use product_roadmap::coach::ProposalState;
-use product_roadmap::ids::{AccountId, ProposalId, StepId, TreeId};
-use product_roadmap::records::Life;
+use product_roadmap::ids::{AccountId, KindId, ProposalId, StepId, TreeId};
+use product_roadmap::records::{Life, MarkStatus};
 use serde_json::{Map, Value, json};
 use sync_core::declarations::registry::Registry;
 use sync_core::jcs::Canonical;
@@ -15,6 +15,7 @@ use crate::coach::proposals::held_proposal::{ApplyingRow, HeldProposal, HeldProp
 use crate::coach::proposals::reject_proposal::RejectProposal;
 use crate::coach::proposals::replaced_words::ReplacedWords;
 use crate::coach::proposals::review_proposal::ReviewProposal;
+use crate::coach::proposals::review_row::{NamedStep, ReviewRow, RowEffect, RowHeadline, Touched};
 use crate::coach::proposals::review_rows::ReviewRows;
 use crate::coach::proposals::settle_applying::SettleApplying;
 use crate::coach::records::coach_record::CoachRecord;
@@ -271,4 +272,114 @@ fn a_proposal_is_decided_as_every_shared_case_says() {
     // No Undo is offered on a phone, so none is ever told of.
     assert_eq!(left_out, ["ProposalUndone"; 9]);
     assert_eq!(answered, 43);
+}
+
+// A row as a shared case writes it.
+fn review_row(row: &Value) -> ReviewRow {
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    let named = |step: &Value| {
+        let id = StepId::new(step["id"].as_str().unwrap()).unwrap();
+        NamedStep::new(id, text(&step["label"])).added(step["added"] == true)
+    };
+    let every = |steps: &Value| steps.as_array().unwrap().iter().map(named).collect::<Vec<_>>();
+    let id = row["id"].as_str().unwrap();
+    let touched = match row["subject"].as_str() {
+        Some("kind") => Touched::Kind(KindId::new(id).unwrap()),
+        _ => Touched::Step(StepId::new(id).unwrap()),
+    };
+
+    let mut effects = vec![RowEffect::Requires(every(&row["requires"]))];
+    effects.extend(every(&row["drops"]).into_iter().map(RowEffect::Drops));
+    effects.extend(every(&row["merged"]).into_iter().map(RowEffect::TakesIn));
+    effects.push(RowEffect::SplitsInto(every(&row["parts"])));
+    effects.extend((row["added"] == true).then_some(RowEffect::Adds));
+    effects.extend((row["removed"] == true).then_some(RowEffect::Removes));
+    effects.extend((row["linksChanged"] == true).then_some(RowEffect::ChangesLinks));
+    let renamed = row["renamed"].as_str().map(str::to_owned);
+    effects.push(RowEffect::Renames { from: renamed });
+    if let Some(described) = row["described"].as_object() {
+        effects.push(RowEffect::Describes {
+            from: text(&described["from"]),
+            to: text(&described["to"]),
+        });
+    }
+    if let Some(kind) = row["kind"].as_object() {
+        effects.push(RowEffect::Wears {
+            kind: KindId::new(kind["id"].as_str().unwrap()).unwrap(),
+            label: text(&kind["label"]),
+        });
+    }
+    let marked = MarkStatus::Complete;
+    effects.extend((row["status"] == marked.name()).then_some(RowEffect::Marks(marked)));
+
+    let row = ReviewRow::new(touched, text(&row["label"]));
+    effects.into_iter().fold(row, ReviewRow::with)
+}
+
+#[test]
+fn a_change_is_told_first_by_what_every_shared_case_names() {
+    let cases = include_str!("../../../../../../api-contract/roadmap/coach/changes.json");
+    let cases: Vec<Value> = serde_json::from_str(cases).unwrap();
+
+    let mut told = 0;
+    for case in cases.iter().filter(|case| case["input"].get("row").is_some()) {
+        let row = review_row(&case["input"]["row"]);
+        let step = row.label();
+        let line = match row.headline() {
+            RowHeadline::AddsKind => format!("Add the kind {step}"),
+            RowHeadline::RenamesKind { from: Some(from) } => {
+                format!("Rename the kind {from} to {step}")
+            }
+            RowHeadline::Adds => format!("Add {step}"),
+            RowHeadline::Splits { parts } => format!("Split {step} into {parts} steps"),
+            RowHeadline::Removes => format!("Remove {step}"),
+            RowHeadline::TakesIn { step: merged } => format!("Merge {merged} into {step}"),
+            RowHeadline::Follows { step: new } if new.is_added() => {
+                format!("{step} follows the new step")
+            }
+            RowHeadline::Follows { step: followed } => {
+                format!("{step} follows {}", followed.label())
+            }
+            RowHeadline::FollowsSeveral { steps: 2 } => format!("{step} follows both"),
+            RowHeadline::Leaves { step: left } => format!("{step} no longer follows {left}"),
+            RowHeadline::Renames { from: Some(from) } => format!("Rename {from} to {step}"),
+            RowHeadline::Describes => format!("Rewrite {step}’s description"),
+            RowHeadline::ChangesLinks => format!("Change {step}’s links"),
+            RowHeadline::MarksDone => format!("Mark {step} done"),
+            RowHeadline::RenamesKind { from: None }
+            | RowHeadline::RecolorsKind
+            | RowHeadline::FollowsSeveral { .. }
+            | RowHeadline::LeavesSeveral { .. }
+            | RowHeadline::Renames { from: None }
+            | RowHeadline::Moves { .. }
+            | RowHeadline::MarksNotDone => unreachable!("no shared case is told by it"),
+        };
+
+        assert_eq!(case["expect"]["line"], line, "{}", case["name"]);
+        told += 1;
+    }
+    assert_eq!(told, 22);
+
+    // What no shared case is about.
+    let touched = || Touched::Step(StepId::new("first").unwrap());
+    let step = |label: &str| NamedStep::new(StepId::new(label).unwrap(), label.to_owned());
+    let row = |effects: Vec<RowEffect>| {
+        let row = ReviewRow::new(touched(), "Big task".to_owned());
+        effects.into_iter().fold(row, ReviewRow::with)
+    };
+    let left = row(vec![
+        RowEffect::Drops(step("a")),
+        RowEffect::Drops(step("b")),
+    ]);
+    assert!(left.headline() == RowHeadline::LeavesSeveral { steps: 2 });
+    let moved = row(vec![
+        RowEffect::Wears {
+            kind: KindId::new("build").unwrap(),
+            label: "Build".to_owned(),
+        },
+        RowEffect::Marks(MarkStatus::Complete),
+    ]);
+    assert!(moved.headline() == RowHeadline::Moves { kind: "Build" });
+    let reset = row(vec![RowEffect::Marks(MarkStatus::Unmarked)]);
+    assert!(reset.headline() == RowHeadline::MarksNotDone);
 }

@@ -1,3 +1,4 @@
+use device_kit::acts::Held;
 use product_roadmap::coach::ProposalState;
 use product_roadmap::ids::{ProposalId, TreeId};
 use sync_replica_sqlite::errors::TurnError;
@@ -84,7 +85,7 @@ impl ReadProposal {
     fn read(
         self,
         reading: &mut RoadmapReading<'_, '_, '_>,
-    ) -> Result<Option<OpenProposal>, ReadingError> {
+    ) -> Result<Option<Held<OpenProposal>>, ReadingError> {
         let proposals = CoachReading::new(reading).proposals_beside(&self.proposal)?;
         let Ok((held, tree)) = proposals.named(&self.proposal) else {
             return Ok(None);
@@ -98,23 +99,33 @@ impl ReadProposal {
         let changes = held.changes();
         let rows = ReviewRows::new(&changes);
         let is_pending = state == ProposalState::Pending;
+        let is_record = state == ProposalState::Applied && !held.proposal().undone();
         let opened = roadmaps.open(&tree.text(), Some(tree));
-        Ok(Some(OpenProposal {
+
+        let replaced = replaced.as_ref().map(ReplacedWords::from_row);
+        let roadmap = roadmaps.account().roadmap(tree);
+        let mut recorded = rows.recorded(roadmap);
+        if is_record {
+            let applied = |row: ReviewRow| row.applied(replaced.as_ref(), roadmap);
+            recorded = recorded.into_iter().map(applied).collect();
+        }
+        let open = OpenProposal {
             id: held.id().clone(),
             tree,
             state,
             is_undone: held.proposal().undone(),
             is_unfinished,
             review: is_pending.then(|| ProposalReview::new(&roadmaps, tree, &changes)),
-            recorded: rows.recorded(roadmaps.account().roadmap(tree)),
+            recorded,
             deleted: opened.map(|opened| rows.deleted(&opened)).unwrap_or_default(),
-            replaced: replaced.as_ref().map(ReplacedWords::from_row),
-        }))
+            replaced,
+        };
+        Ok(Some(Held::new(reading.binding().cloned(), open)))
     }
 }
 
 impl ReadingFunction for ReadProposal {
-    type Answer = Result<Option<OpenProposal>, Unreadable>;
+    type Answer = Result<Option<Held<OpenProposal>>, Unreadable>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let open = RoadmapReading::new(store).and_then(|mut reading| self.read(&mut reading));

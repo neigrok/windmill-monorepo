@@ -170,6 +170,10 @@ impl<R, M> Answer<R, M> {
         &self.turn
     }
 
+    pub fn into_parts(self) -> (End<R, M>, Turn) {
+        (self.end, self.turn)
+    }
+
     pub fn followed_by(self, next: Turn) -> Answer<R, M> {
         Answer {
             turn: self.turn.followed_by(next),

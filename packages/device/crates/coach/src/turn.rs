@@ -840,6 +840,7 @@ impl Turn {
         self.told.push(Told::Turn(TurnTold {
             state: end.state(),
             seat: self.seat,
+            is_truncated: end.is_truncated(),
             code: end.code().cloned(),
             rounds: self.rounds,
             runs: self.gate.runs(),
