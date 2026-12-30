@@ -16,7 +16,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import works.windmill.app.WindmillApplication
-import works.windmill.core.Library
 import works.windmill.core.Probe
 
 // Runs the products' shared cases on this phone's processor, times the calls a screen will make, and fails on demand.
@@ -34,16 +33,10 @@ class ProbeActivity : ComponentActivity() {
         when (val failure = intent.getStringExtra("fail")) {
             null -> report()
             "kotlin" -> error("a workout of Jane Doe's")
-            "panic" -> probe().use { it.fail().reports }.forEach((application as WindmillApplication).failures::send)
-            "native" -> probe().use(Probe::crash)
+            "panic" -> Probe().use { it.fail().reports }.forEach((application as WindmillApplication).failures::send)
+            "native" -> Probe().use(Probe::crash)
             else -> error("no way to fail goes by the name $failure")
         }
-    }
-
-    // The app is reading its stores by now, so this may be the library's first call or its second.
-    private fun probe(): Probe {
-        Library.load()
-        return Probe()
     }
 
     // To the program on the cable, the way the failures go: on Android 11 it may not read a file of the app's.
