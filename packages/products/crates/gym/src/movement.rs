@@ -656,6 +656,45 @@ mod tests {
     }
 
     #[test]
+    fn movements_stand_by_what_they_train_and_then_by_the_name_a_person_gave_them() {
+        let seed = |id: &str, name: &str, pattern: Pattern| {
+            SeedMovement::new(
+                MovementId::new(id).unwrap(),
+                Name::new(name),
+                pattern,
+                Equipment::Barbell,
+                Step::new(2.5).unwrap(),
+                None,
+            )
+        };
+        let seeds = Seeds::new(vec![
+            seed("bench-press", "Bench Press", Pattern::Press),
+            seed("back-squat", "Back Squat", Pattern::Squat),
+            seed("overhead-press", "Overhead Press", Pattern::Press),
+        ]);
+        let own = OwnMovement::new(
+            MovementId::new("own-carry").unwrap(),
+            Name::new("Carry"),
+            Pattern::Carry,
+            Equipment::Other,
+            Step::new(1.0).unwrap(),
+            Aliases::default(),
+        );
+        let renamed = MovementOverride::new(
+            MovementId::new("overhead-press").unwrap(),
+            Some(Name::new("Army Press")),
+            None,
+            None,
+            Aliases::default(),
+        );
+
+        let movements = Movements::new(&seeds, vec![own], vec![renamed]).all();
+
+        let names: Vec<&str> = movements.iter().map(|movement| movement.name().as_str()).collect();
+        assert_eq!(names, ["Carry", "Army Press", "Bench Press", "Back Squat"]);
+    }
+
+    #[test]
     fn a_rename_leads_with_the_old_name_drops_the_new_one_and_forgets_the_oldest() {
         let names =
             |texts: &[&str]| Aliases::new(texts.iter().map(|text| Name::new(text)).collect());

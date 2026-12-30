@@ -820,6 +820,19 @@ mod tests {
     }
 
     #[test]
+    fn of_members_gathered_under_one_name_the_last_stays() {
+        let members = [("b", "Old value"), ("a", "Value"), ("b", "New value")];
+        let members = members.map(|(name, value)| (name.into(), Json::String(value.into())));
+
+        let gathered = Json::Object(Object::gathered(members.to_vec()));
+
+        assert_eq!(
+            gathered,
+            Json::parse(br#"{"a":"Value","b":"New value"}"#).unwrap()
+        );
+    }
+
+    #[test]
     fn a_repeated_key_is_refused_at_any_depth_and_in_any_spelling() {
         let refused = [
             r#"{"a":1,"a":2}"#,
