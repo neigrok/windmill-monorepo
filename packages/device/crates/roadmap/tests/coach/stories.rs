@@ -108,20 +108,16 @@ fn subtasks_alone_go_below_those_that_stand_in_the_order_the_model_gave() {
 }
 
 #[test]
-fn an_answer_is_written_once_a_second_and_its_end_whole() {
-    let mut asked = Asked::new("paced");
+fn an_answer_is_written_as_far_as_it_has_grown_and_its_end_whole() {
+    let mut asked = Asked::new("grown");
     let shown = |asked: &Asked| {
         asked.phone.held().answer().and_then(CoachMessage::text).unwrap_or_default().to_owned()
     };
 
-    asked.clock.wind(999);
     asked.turn.show(&words("One")).unwrap();
-    assert_eq!(shown(&asked), "");
-    asked.clock.wind(1);
-    asked.turn.show(&words("One two")).unwrap();
-    assert_eq!(shown(&asked), "One two");
+    assert_eq!(shown(&asked), "One");
     asked.turn.show(&words("One two three")).unwrap();
-    assert_eq!(shown(&asked), "One two");
+    assert_eq!(shown(&asked), "One two three");
 
     let end = TurnEnd::new(
         EndState::Completed,

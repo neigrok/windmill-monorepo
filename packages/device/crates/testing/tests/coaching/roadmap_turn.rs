@@ -267,11 +267,11 @@ fn a_growing_answer_leaves_the_roadmaps_as_they_were_read_and_a_mark_of_coachs_d
     let writes_before = turn.text_writes();
 
     let mark = format!(
-        r#"{{"text":"One two "}},{{"toolCall":{{"id":"one","name":"set_progress","input":{{"treeId":"{}","nodeId":"{step}","status":"complete"}}}}}}"#,
+        r#"{{"text":"One two three"}},{{"toolCall":{{"id":"one","name":"set_progress","input":{{"treeId":"{}","nodeId":"{step}","status":"complete"}}}}}}"#,
         planner.tree.text()
     );
-    let events = answer(&first, &["One ", "two "], "tool_calls", &mark);
-    let [started, one, two, ended] = <[Vec<u8>; 4]>::try_from(events).unwrap();
+    let events = answer(&first, &["One ", "two ", "three"], "tool_calls", &mark);
+    let [started, one, two, three, ended] = <[Vec<u8>; 5]>::try_from(events).unwrap();
     turn.begin_answer(200, "text/event-stream");
     wire::hear(&turn, &started);
 
@@ -288,6 +288,19 @@ fn a_growing_answer_leaves_the_roadmaps_as_they_were_read_and_a_mark_of_coachs_d
         )
     });
     assert_eq!(grown, [(1, vec![], false), (2, vec![], false)]);
+
+    // The last of them come within that second, and nothing has to follow them.
+    wire::hear(&turn, &three);
+    thread::sleep(Duration::from_millis(turn.shows_in().unwrap_or(0)));
+    assert_eq!(turn.show_text().changed(), []);
+    assert_eq!(
+        (turn.text_writes() - writes_before, turn.shows_in()),
+        (3, None)
+    );
+    assert_eq!(
+        planner.said(&turn.conversation().unwrap())[1],
+        "Working(None): One two three"
+    );
 
     wire::hear(&turn, &ended);
     let mut changed = Vec::new();

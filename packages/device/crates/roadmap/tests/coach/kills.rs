@@ -358,7 +358,7 @@ fn ends_after_each_kill(script: Script) -> (u64, Vec<String>) {
 fn a_write_stands_once_wherever_its_turn_is_killed() {
     let (moments, ends) = ends_after_each_kill(Script::Writes);
 
-    assert_eq!(moments, 61);
+    assert_eq!(moments, 53);
     assert_eq!(
         ends,
         [
@@ -378,7 +378,7 @@ fn a_write_stands_once_wherever_its_turn_is_killed() {
 fn a_proposal_is_made_once_wherever_its_turn_is_killed() {
     let (moments, ends) = ends_after_each_kill(Script::Proposes);
 
-    assert_eq!(moments, 50);
+    assert_eq!(moments, 42);
     assert_eq!(
         ends,
         [
@@ -396,7 +396,7 @@ fn a_proposal_is_made_once_wherever_its_turn_is_killed() {
 fn an_answer_that_was_taken_is_read_to_its_end_after_a_kill() {
     let (moments, ends) = ends_after_each_kill(Script::Breaks);
 
-    assert_eq!(moments, 35);
+    assert_eq!(moments, 30);
     assert_eq!(
         ends,
         [
@@ -412,7 +412,7 @@ fn an_answer_that_was_taken_is_read_to_its_end_after_a_kill() {
 fn a_question_that_was_refused_is_never_lost_on_its_way_back() {
     let (moments, ends) = ends_after_each_kill(Script::Refused);
 
-    assert_eq!(moments, 16);
+    assert_eq!(moments, 15);
     assert_eq!(
         ends,
         [

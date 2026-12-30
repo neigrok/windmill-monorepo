@@ -33,6 +33,8 @@ pub struct TurnPorts {
     consent: Arc<dyn AiConsent + Send + Sync>,
     connection: Arc<dyn Connection + Send + Sync>,
     calls: Box<dyn CallIds + Send>,
+    // An answer is written to its record so often while it grows. The beginning of a round and the turn's end write all of it.
+    shown_every_ms: u64,
 }
 
 impl TurnPorts {
@@ -40,11 +42,13 @@ impl TurnPorts {
         consent: Arc<dyn AiConsent + Send + Sync>,
         connection: Arc<dyn Connection + Send + Sync>,
         calls: Box<dyn CallIds + Send>,
+        shown_every_ms: u64,
     ) -> TurnPorts {
         TurnPorts {
             consent,
             connection,
             calls,
+            shown_every_ms,
         }
     }
 }
@@ -169,8 +173,10 @@ pub struct Turn {
     opened: Option<(Question, Conversation)>,
     is_on_record: bool,
     text: Words,
-    // Whether some of the text was not given to the product yet.
+    // Whether the record does not hold all of the text yet.
     has_new_text: bool,
+    // When the record last took the text.
+    shown_at: u64,
     // The text before a recovered round, until its answer begins to come again.
     recovered_before: Option<Words>,
     is_recovered: bool,
@@ -197,6 +203,7 @@ impl Turn {
             is_on_record: false,
             text: Words::default(),
             has_new_text: false,
+            shown_at: now,
             recovered_before: None,
             is_recovered: false,
             is_stop_asked: false,
@@ -241,9 +248,16 @@ impl Turn {
         is_asking && number == self.asks
     }
 
-    // Whether the next step gives the product the words that came since the last one.
-    pub fn has_text_to_show(&self) -> bool {
-        self.has_new_text && matches!(self.phase, Phase::Asking(_) | Phase::Calling(_))
+    // When the words that the record does not hold yet are to be written to it. None where it holds them all, and once the end is to write them.
+    pub fn shows_at(&self) -> Option<u64> {
+        let is_growing = matches!(self.phase, Phase::Asking(_) | Phase::Calling(_));
+
+        (is_growing && self.has_new_text).then_some(self.shown_at + self.ports.shown_every_ms)
+    }
+
+    // Whether the next step writes them.
+    pub fn has_text_to_show(&self, now: u64) -> bool {
+        self.shows_at().is_some_and(|at| at <= now)
     }
 
     // The answer so far.
@@ -268,7 +282,7 @@ impl Turn {
             Phase::Opening => Next::Step(Step::Open),
             Phase::Recovering => Next::Step(Step::Recover),
             Phase::KeepingRound(_) => Next::Step(Step::KeepRound),
-            Phase::Asking(_) | Phase::Calling(_) if self.has_text_to_show() => {
+            Phase::Asking(_) | Phase::Calling(_) if self.has_text_to_show(now) => {
                 Next::Step(Step::Show)
             }
             Phase::Uploading(uploading) => match uploading.ask() {
@@ -338,6 +352,7 @@ impl Turn {
 
     // The one product call that `next` named.
     pub fn step<P: TurnRecords + Abilities + ?Sized>(&mut self, product: &mut P, now: u64) {
+        let has_text_to_show = self.has_text_to_show(now);
         // A product that panics leaves the turn at this end, so nothing it was asked for is asked twice.
         let unlucky = Phase::Ending(self.failed_or_interrupted(EndCode::HostFault));
 
@@ -355,10 +370,11 @@ impl Turn {
                 Ok(()) => self.ask_for_round(mark, now),
                 Err(failure) => self.product_failed(failure, now),
             },
-            phase @ (Phase::Asking(_) | Phase::Calling(_)) if self.has_new_text => {
+            phase @ (Phase::Asking(_) | Phase::Calling(_)) if has_text_to_show => {
                 match product.show(&self.text) {
                     Ok(()) => {
                         self.has_new_text = false;
+                        self.shown_at = now;
                         self.phase = phase;
                     }
                     Err(failure) => self.product_failed(failure, now),
@@ -494,6 +510,7 @@ impl Turn {
         };
 
         self.recovered_before = Some(before);
+        self.shown_at = now;
         self.asks += 1;
         self.phase = Phase::Asking(Asking::reading(round.call().clone(), now));
     }
@@ -529,6 +546,7 @@ impl Turn {
         let asking = Asking::new(mark.call().clone(), body, question.pictures(), now);
 
         self.has_new_text = false;
+        self.shown_at = now;
         self.is_round_counted = false;
         self.asks += 1;
         self.phase = Phase::Asking(asking);
