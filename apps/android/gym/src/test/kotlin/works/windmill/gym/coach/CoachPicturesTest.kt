@@ -67,6 +67,7 @@ class CoachPicturesTest {
     private val day = Phone(412, 915)
     private val german = Phone(360, 800, language = "de")
     private val bengali = Phone(360, 800, language = "bn", night = true)
+    private val germanLargeText = Phone(360, 800, language = "de", textScale = 2f)
     private val largeText = Phone(412, 915, textScale = 2f)
     private val small = Phone(360, 640)
     private val onItsSide = Phone(915, 412, night = true)
@@ -171,8 +172,8 @@ class CoachPicturesTest {
         alone("report-not-sent", german) {
             ReportDialog(TextFieldState("Das stimmt nicht."), ReportTrouble.NotTaken, isSending = false, onSend = {}, onNo = {})
         },
-        alone("report-german", german) {
-            ReportDialog(TextFieldState(), trouble = null, isSending = false, onSend = {}, onNo = {})
+        alone("report-german-text-200", germanLargeText) {
+            ReportDialog(TextFieldState("Das stimmt nicht."), ReportTrouble.NotTaken, isSending = false, onSend = {}, onNo = {})
         },
 
         history("night", night),

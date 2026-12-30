@@ -21,6 +21,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import works.windmill.app.account.Person
 import works.windmill.app.account.Whose
 import works.windmill.app.ai.ProductCoach
 import works.windmill.app.behind.BehindService
@@ -157,11 +158,13 @@ class WindmillApplicationTest {
         waitUntilSo { coach.calls.awaited?.conversation != null }
         val begun = checkNotNull(coach.calls.awaited?.conversation)
 
-        fun report(words: String): ReportTrouble? {
-            val sent = app.scope.async {
-                val messages = checkNotNull(coach.talks.conversation(begun)?.window(0, 2))
-                checkNotNull(coach.calls.onReport)(AnswerReport(begun, messages.last().id, words))
-            }
+        var answer: String? = null
+        app.scope.launch { answer = coach.talks.conversation(begun)?.window(0, 2)?.last()?.id }
+        waitUntilSo { answer != null }
+
+        fun report(words: String, person: Person? = null): ReportTrouble? {
+            val seat = CoachSeat(person, isChanging = false, onSignIn = {}, onKeepRoutines = null, onUpdate = {})
+            val sent = app.scope.async { checkNotNull(app.gymCoach.calls(seat).onReport)(AnswerReport(begun, checkNotNull(answer), words)) }
             waitUntilSo { sent.isCompleted }
             return sent.getCompleted()
         }
@@ -169,11 +172,11 @@ class WindmillApplicationTest {
         app.services.takesReports = false
         assertEquals(ReportTrouble.NotTaken, report(""))
 
-        app.coachTurns.stop()
-        waitUntilSo { app.coachTurns.running == null }
-        signIn()
+        // This service lets nobody join what the phone has kept, and by then their session lies on it.
+        app.signIn.typeCode("john@example.com", "123456")
+        waitUntilSo { app.account.progress is AccountProgress.Waits }
         app.services.takesReports = true
-        assertEquals(null, report(""))
+        assertEquals(null, report("", Person("John Doe", "John", "john@example.com", isPaused = false)))
 
         val wordless = """{"context":"coach-answer","message":"Question:\nBig task\n\nAnswer:\n"}"""
         val reports = listOf(
