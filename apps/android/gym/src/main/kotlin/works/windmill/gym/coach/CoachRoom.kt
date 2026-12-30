@@ -73,6 +73,7 @@ internal val gymCoachWords: CoachWords
     @Composable get() = CoachWords(
         hint = R.string.ask_about_training,
         notRead = gymNotRead,
+        notAllHere = R.string.history_needs_a_connection,
         needsSignIn = R.string.coach_needs_sign_in,
         stillArriving = R.string.log_still_arriving,
         stillReadable = R.string.log_still_readable,
@@ -81,7 +82,7 @@ internal val gymCoachWords: CoachWords
 @Composable
 internal fun RowScope.CoachBarActs(place: CoachPlace) {
     IconButton(Design.drawable.sticky_note_2, stringResource(R.string.notes), place.pages::openNotes)
-    IconButton(Design.drawable.history, stringResource(R.string.conversation_history), { place.pages.turn(OpenTalk::withHistory) })
+    HistoryButton(place.pages)
 }
 
 // The conversation in sight, or Coach's first words.

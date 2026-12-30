@@ -85,8 +85,6 @@
     <string name="ask_coach">Coach fragen</string>
     <string name="branches">Zweige</string>
     <string name="brick">Ziegel</string>
-    <string name="leave_it">Abbrechen</string>
-    <string name="deletion_is_final">Das lässt sich nicht rückgängig machen.</string>
     <string name="clear_plan">Löschen</string>
     <string name="complete">Abschließen</string>
     <string name="copy_on_device_unread">Die Kopie auf diesem Gerät ließ sich nicht lesen.</string>

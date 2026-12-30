@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="back">Atrás</string>
+    <string name="cancel">Cancelar</string>
+    <string name="cannot_undo_this">No se puede deshacer.</string>
     <string name="clear">Borrar</string>
     <string name="close">Cerrar</string>
     <string name="dismiss">Cerrar</string>

@@ -85,8 +85,6 @@
     <string name="ask_coach">Ask Coach</string>
     <string name="branches">Branches</string>
     <string name="brick">Brick</string>
-    <string name="leave_it">Cancel</string>
-    <string name="deletion_is_final">You can’t undo this.</string>
     <string name="clear_plan">Clear</string>
     <string name="complete">Complete</string>
     <string name="copy_on_device_unread">The copy on this device couldn’t be read.</string>

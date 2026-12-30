@@ -9,13 +9,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
+import works.windmill.design.R as Design
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
 import works.windmill.gym.R
 import works.windmill.gym.coach.answer.words
-import works.windmill.gym.coach.notes.told
-import works.windmill.gym.coach.proposal.words
-import works.windmill.gym.workout.words
 
 // The questions before a conversation is deleted and an answer reported, and what one must know of either afterwards.
 @Composable
@@ -32,8 +30,8 @@ fun OverTalk(place: TalkPlace<*>) {
                 work.delete(conversation)
             },
             onNo = { pages.turn { copy(deleting = null) } },
-            text = stringResource(R.string.cannot_undo_this),
-            no = stringResource(R.string.cancel_deletion),
+            text = stringResource(Design.string.cannot_undo_this),
+            no = stringResource(Design.string.cancel),
         )
     }
 

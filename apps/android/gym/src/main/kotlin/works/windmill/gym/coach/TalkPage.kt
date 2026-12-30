@@ -34,9 +34,6 @@ import works.windmill.design.state.UnreadPage
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
 import works.windmill.gym.coach.answer.words
-import works.windmill.gym.coach.notes.told
-import works.windmill.gym.coach.proposal.words
-import works.windmill.gym.workout.words
 
 // The conversation in sight, or Coach's first words. A `part` is drawn by the product that has it.
 @Composable
@@ -111,7 +108,7 @@ private fun <P : AnswerPart> Talk(conversation: Conversation<P>, place: TalkPlac
 
     when {
         items == null -> NotReadHere(place)
-        items.isEmpty() -> if (!conversation.isWhole) NotAllHere(Modifier.padding(Space.side))
+        items.isEmpty() -> if (!conversation.isWhole) NotAllHere(place, Modifier.padding(Space.side))
         else -> TranscriptList(
             conversation,
             items,

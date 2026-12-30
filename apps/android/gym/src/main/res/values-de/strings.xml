@@ -41,9 +41,7 @@
     <string name="bodyweight_chart">Körpergewichtsdiagramm</string>
     <string name="build_my_own">Selbst erstellen</string>
     <string name="cable">Kabelzug</string>
-    <string name="cancel_deletion">Abbrechen</string>
     <string name="cannot_undo">%1$s, %2$s – das lässt sich nicht rückgängig machen.</string>
-    <string name="cannot_undo_this">Das lässt sich nicht rückgängig machen.</string>
     <string name="change_already_exists">Diese Änderung gibt es bereits.</string>
     <string name="change_not_accepted">Das Protokoll konnte diese Änderung nicht annehmen. Versuch es noch einmal.</string>
     <string name="changed_elsewhere">Das wurde anderswo geändert. Prüfe die neueste Version.</string>

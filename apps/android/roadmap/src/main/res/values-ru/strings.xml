@@ -117,8 +117,6 @@
     <string name="ask_coach">Спросить Coach</string>
     <string name="branches">Ветки</string>
     <string name="brick">Кирпичный</string>
-    <string name="leave_it">Отмена</string>
-    <string name="deletion_is_final">Это нельзя отменить.</string>
     <string name="clear_plan">Очистить</string>
     <string name="complete">Завершить</string>
     <string name="copy_on_device_unread">Не удалось прочитать копию на этом устройстве.</string>

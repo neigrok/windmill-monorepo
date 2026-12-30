@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="cancel">Cancel</string>
-    <string name="cannot_be_undone">You can’t undo this.</string>
     <string name="copy">Copy</string>
     <string name="date_line">%1$s %2$s %3$s</string>
     <string name="delete_page">Delete page</string>

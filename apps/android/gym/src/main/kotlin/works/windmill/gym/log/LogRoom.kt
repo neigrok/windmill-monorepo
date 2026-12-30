@@ -362,7 +362,7 @@ private fun AskToDelete(title: String, what: String, which: String, words: Strin
         yes = Answer(words, destroys = true, act = onYes),
         onNo = onNo,
         text = stringResource(R.string.cannot_undo, what, which),
-        no = stringResource(R.string.cancel_deletion),
+        no = stringResource(Design.string.cancel),
     )
 }
 

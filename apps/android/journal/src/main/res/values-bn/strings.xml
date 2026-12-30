@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="cancel">বাতিল</string>
-    <string name="cannot_be_undone">এটি আর ফেরানো যাবে না।</string>
     <string name="copy">কপি করুন</string>
     <string name="date_line">%1$s %2$s %3$s</string>
     <string name="delete_page">পাতা মুছুন</string>

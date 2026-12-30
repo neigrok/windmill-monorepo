@@ -41,9 +41,7 @@
     <string name="bodyweight_chart">Graphique du poids corporel</string>
     <string name="build_my_own">Créer le mien</string>
     <string name="cable">Poulie</string>
-    <string name="cancel_deletion">Annuler</string>
     <string name="cannot_undo">%1$s, %2$s : c’est irréversible.</string>
-    <string name="cannot_undo_this">C’est irréversible.</string>
     <string name="change_already_exists">Cette modification existe déjà.</string>
     <string name="change_not_accepted">L’espace Entraînement n’a pas pu accepter cette modification. Réessaie.</string>
     <string name="changed_elsewhere">Ceci a changé ailleurs. Vérifie la dernière version.</string>

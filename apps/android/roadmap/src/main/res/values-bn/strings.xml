@@ -85,8 +85,6 @@
     <string name="ask_coach">Coach-কে জিজ্ঞেস করুন</string>
     <string name="branches">শাখা</string>
     <string name="brick">ইটরঙা</string>
-    <string name="leave_it">বাতিল</string>
-    <string name="deletion_is_final">এটি আর ফেরানো যাবে না।</string>
     <string name="clear_plan">মুছুন</string>
     <string name="complete">সম্পন্ন করুন</string>
     <string name="copy_on_device_unread">এই ডিভাইসের কপিটি পড়া যায়নি।</string>

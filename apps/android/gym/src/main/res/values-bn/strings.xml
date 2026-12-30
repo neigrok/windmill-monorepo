@@ -41,9 +41,7 @@
     <string name="bodyweight_chart">শরীরের ওজনের চার্ট</string>
     <string name="build_my_own">নিজেই বানাব</string>
     <string name="cable">কেবল</string>
-    <string name="cancel_deletion">বাতিল</string>
     <string name="cannot_undo">%1$s, %2$s। এটি আর ফেরানো যাবে না।</string>
-    <string name="cannot_undo_this">এটি আর ফেরানো যাবে না।</string>
     <string name="change_already_exists">এই পরিবর্তনটি আগে থেকেই আছে।</string>
     <string name="change_not_accepted">জিম এই পরিবর্তন গ্রহণ করতে পারেনি। আবার চেষ্টা করুন।</string>
     <string name="changed_elsewhere">এটি অন্য কোথাও বদলেছে। সর্বশেষ ভার্সনটি দেখে নিন।</string>

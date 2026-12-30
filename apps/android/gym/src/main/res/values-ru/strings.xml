@@ -41,9 +41,7 @@
     <string name="bodyweight_chart">График веса тела</string>
     <string name="build_my_own">Составить свою</string>
     <string name="cable">Блок</string>
-    <string name="cancel_deletion">Отмена</string>
     <string name="cannot_undo">%1$s, %2$s — это нельзя отменить.</string>
-    <string name="cannot_undo_this">Это нельзя отменить.</string>
     <string name="change_already_exists">Такое изменение уже есть.</string>
     <string name="change_not_accepted">Не удалось принять это изменение. Попробуй ещё раз.</string>
     <string name="changed_elsewhere">Это изменилось в другом месте. Посмотри последнюю версию.</string>

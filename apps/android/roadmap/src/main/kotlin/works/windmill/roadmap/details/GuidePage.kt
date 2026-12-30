@@ -161,7 +161,7 @@ private fun GuideEditor(
             title = stringResource(R.string.discard_draft_question),
             yes = Answer(stringResource(R.string.discard_draft), destroys = true, act = pages::closeGuideDraft),
             onNo = { asks = false },
-            no = stringResource(R.string.leave_it),
+            no = stringResource(Design.string.cancel),
         )
     }
 }

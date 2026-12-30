@@ -41,9 +41,7 @@
     <string name="bodyweight_chart">Gráfico de peso corporal</string>
     <string name="build_my_own">Montar o meu</string>
     <string name="cable">Polia</string>
-    <string name="cancel_deletion">Cancelar</string>
     <string name="cannot_undo">%1$s, %2$s: não dá para desfazer.</string>
-    <string name="cannot_undo_this">Não dá para desfazer.</string>
     <string name="change_already_exists">Esta alteração já existe.</string>
     <string name="change_not_accepted">Não foi possível aceitar esta alteração. Tente de novo.</string>
     <string name="changed_elsewhere">Isto mudou em outro lugar. Revise a versão mais recente.</string>

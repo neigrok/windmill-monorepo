@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
+import works.windmill.design.R as Design
 import works.windmill.design.acts.ButtonState
 import works.windmill.design.acts.Field
 import works.windmill.design.over.Answer
@@ -49,7 +50,7 @@ internal fun ReportDialog(
         yes = Answer(stringResource(R.string.send), state = state, act = onSend),
         onNo = onNo,
         text = stringResource(R.string.what_a_report_holds),
-        no = stringResource(R.string.cancel_deletion),
+        no = stringResource(Design.string.cancel),
     ) {
         Field(
             words,

@@ -101,8 +101,6 @@
     <string name="ask_coach">Preguntar a Coach</string>
     <string name="branches">Ramas</string>
     <string name="brick">Ladrillo</string>
-    <string name="leave_it">Cancelar</string>
-    <string name="deletion_is_final">No se puede deshacer.</string>
     <string name="clear_plan">Borrar</string>
     <string name="complete">Completar</string>
     <string name="copy_on_device_unread">No se pudo leer la copia de este dispositivo.</string>

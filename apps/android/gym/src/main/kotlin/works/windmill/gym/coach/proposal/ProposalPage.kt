@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonState
 import works.windmill.design.acts.ButtonStyle
@@ -158,6 +159,6 @@ internal fun RemovalQuestion(proposal: Proposal, onRemove: () -> Unit, onNo: () 
         yes = Answer(stringResource(R.string.remove_routine), destroys = true, act = onRemove),
         onNo = onNo,
         text = stringResource(R.string.suggested_this, proposal.author.words(), routine),
-        no = stringResource(R.string.cancel_deletion),
+        no = stringResource(Design.string.cancel),
     )
 }

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="back">ফিরে যান</string>
+    <string name="cancel">বাতিল</string>
+    <string name="cannot_undo_this">এটি আর ফেরানো যাবে না।</string>
     <string name="clear">মুছুন</string>
     <string name="close">বন্ধ করুন</string>
     <string name="dismiss">সরিয়ে দিন</string>

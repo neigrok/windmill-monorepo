@@ -130,6 +130,6 @@ internal fun DeletionQuestion(work: ProgramWork) {
         yes = Answer(stringResource(R.string.delete_routine), destroys = true, act = work::confirm),
         onNo = work::cancel,
         text = stringResource(R.string.past_workouts_stay, routine.name),
-        no = stringResource(R.string.cancel_deletion),
+        no = stringResource(Design.string.cancel),
     )
 }

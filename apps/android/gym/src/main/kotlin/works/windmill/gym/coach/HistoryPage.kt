@@ -42,6 +42,10 @@ import works.windmill.gym.R
 // Rows are read from the moment so many at a time, as they are scrolled to.
 private const val CHUNK = 32
 
+@Composable
+fun HistoryButton(pages: TalkPages) =
+    IconButton(Design.drawable.history, stringResource(R.string.conversation_history), { pages.turn(OpenTalk::withHistory) })
+
 // Every conversation, the one last spoken in first.
 @Composable
 fun HistoryPage(place: TalkPlace<*>) {
@@ -90,7 +94,7 @@ private fun Rows(conversations: Conversations, place: TalkPlace<*>) {
         contentPadding = PaddingValues(start = Space.side, top = Space.close, end = Space.side, bottom = Space.group),
         verticalArrangement = Arrangement.spacedBy(RowGap),
     ) {
-        if (!conversations.isWhole) item("still syncing") { NotAllHere() }
+        if (!conversations.isWhole) item("still syncing") { NotAllHere(place) }
         items(conversations.count, key = { row(it)?.id ?: it }) { at ->
             row(at)?.let {
                 Box(Modifier.animateItem()) { Row(it, RowPlace.at(at, conversations.count), dates, place.pages) }
@@ -136,7 +140,7 @@ private fun Row(row: ConversationRow, place: RowPlace, dates: Dates, pages: Talk
 
 // Nobody can say yet that there is no more.
 @Composable
-internal fun NotAllHere(modifier: Modifier = Modifier) = QuietWords(
-    stringResource(R.string.history_needs_a_connection),
+internal fun NotAllHere(place: TalkPlace<*>, modifier: Modifier = Modifier) = QuietWords(
+    stringResource(place.words.notAllHere),
     modifier.padding(start = Space.side, top = Space.close, end = Space.side),
 )

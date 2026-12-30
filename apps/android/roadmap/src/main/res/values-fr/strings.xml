@@ -101,8 +101,6 @@
     <string name="ask_coach">Demander à Coach</string>
     <string name="branches">Branches</string>
     <string name="brick">Brique</string>
-    <string name="leave_it">Annuler</string>
-    <string name="deletion_is_final">C’est irréversible.</string>
     <string name="clear_plan">Effacer</string>
     <string name="complete">Terminer</string>
     <string name="copy_on_device_unread">La copie sur cet appareil n’a pas pu être lue.</string>

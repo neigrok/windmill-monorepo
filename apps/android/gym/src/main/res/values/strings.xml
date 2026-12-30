@@ -41,9 +41,7 @@
     <string name="bodyweight_chart">Bodyweight chart</string>
     <string name="build_my_own">Build my own</string>
     <string name="cable">Cable</string>
-    <string name="cancel_deletion">Cancel</string>
     <string name="cannot_undo">%1$s, %2$s. You can’t undo this.</string>
-    <string name="cannot_undo_this">You can’t undo this.</string>
     <string name="change_already_exists">This change already exists.</string>
     <string name="change_not_accepted">Gym could not accept this change. Try again.</string>
     <string name="changed_elsewhere">This changed elsewhere. Review the latest version.</string>

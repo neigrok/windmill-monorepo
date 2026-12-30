@@ -10,6 +10,7 @@ class CoachWords(
     // In a field where nothing is typed yet.
     @param:StringRes val hint: Int,
     @param:StringRes val notRead: Int,
+    @param:StringRes val notAllHere: Int,
     @param:StringRes val needsSignIn: Int,
     @param:StringRes val stillArriving: Int,
 

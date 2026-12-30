@@ -224,7 +224,7 @@ private fun Asked(question: Question, onNo: () -> Unit, onYes: () -> Unit) {
         title = stringResource(title),
         yes = Answer(stringResource(yes), destroys = true, act = onYes),
         onNo = onNo,
-        no = stringResource(R.string.leave_it),
+        no = stringResource(Design.string.cancel),
     )
 }
 

@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.ButtonStyle
@@ -63,7 +64,7 @@ private fun ClockPicker(time: LocalTime, onChoose: (LocalTime) -> Unit, onClose:
         )
     }
     val cancel = @Composable {
-        Button(stringResource(R.string.cancel_deletion), onClose, style = ButtonStyle.Text, size = ButtonSize.Small)
+        Button(stringResource(Design.string.cancel), onClose, style = ButtonStyle.Text, size = ButtonSize.Small)
     }
 
     // Material sets its two buttons side by side at any width, where a long word in large text would break letter by letter.

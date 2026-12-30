@@ -177,6 +177,6 @@ internal fun DiscardNotTaken(workout: NotTakenWorkout, onNo: () -> Unit, onYes: 
         yes = Answer(workout.discardWords(), destroys = true, act = onYes),
         onNo = onNo,
         text = copyIsGoneForGood,
-        no = stringResource(R.string.cancel_deletion),
+        no = stringResource(Design.string.cancel),
     )
 }

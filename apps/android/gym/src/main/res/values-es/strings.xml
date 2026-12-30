@@ -41,9 +41,7 @@
     <string name="bodyweight_chart">Gráfico de peso corporal</string>
     <string name="build_my_own">Crear el mío</string>
     <string name="cable">Polea</string>
-    <string name="cancel_deletion">Cancelar</string>
     <string name="cannot_undo">%1$s, %2$s. No se puede deshacer.</string>
-    <string name="cannot_undo_this">No se puede deshacer.</string>
     <string name="change_already_exists">Este cambio ya existe.</string>
     <string name="change_not_accepted">El Gimnasio no pudo aceptar este cambio. Vuelve a intentarlo.</string>
     <string name="changed_elsewhere">Esto cambió en otro lugar. Revisa la versión más reciente.</string>

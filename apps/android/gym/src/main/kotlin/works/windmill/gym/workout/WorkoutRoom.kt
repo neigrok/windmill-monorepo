@@ -269,7 +269,7 @@ internal fun DiscardQuestion(countOfSets: Int, onNo: () -> Unit, onYes: () -> Un
             0 -> stringResource(R.string.deletes_workout)
             else -> counted(R.plurals.deletes_workout_and_sets, countOfSets)
         },
-        no = stringResource(R.string.cancel_deletion),
+        no = stringResource(Design.string.cancel),
     )
 }
 

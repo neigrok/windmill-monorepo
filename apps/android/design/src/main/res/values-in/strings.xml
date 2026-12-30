@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="back">Kembali</string>
+    <string name="cancel">Batal</string>
+    <string name="cannot_undo_this">Ini tidak bisa diurungkan.</string>
     <string name="clear">Hapus</string>
     <string name="close">Tutup</string>
     <string name="dismiss">Tutup</string>

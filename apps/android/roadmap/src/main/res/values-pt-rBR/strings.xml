@@ -101,8 +101,6 @@
     <string name="ask_coach">Perguntar ao Coach</string>
     <string name="branches">Ramos</string>
     <string name="brick">Tijolo</string>
-    <string name="leave_it">Cancelar</string>
-    <string name="deletion_is_final">Não dá para desfazer.</string>
     <string name="clear_plan">Limpar</string>
     <string name="complete">Concluir</string>
     <string name="copy_on_device_unread">Não foi possível ler a cópia neste dispositivo.</string>

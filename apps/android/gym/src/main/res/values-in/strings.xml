@@ -41,9 +41,7 @@
     <string name="bodyweight_chart">Grafik berat badan</string>
     <string name="build_my_own">Buat sendiri</string>
     <string name="cable">Kabel</string>
-    <string name="cancel_deletion">Batal</string>
     <string name="cannot_undo">%1$s, %2$s. Ini tidak bisa diurungkan.</string>
-    <string name="cannot_undo_this">Ini tidak bisa diurungkan.</string>
     <string name="change_already_exists">Perubahan ini sudah ada.</string>
     <string name="change_not_accepted">Gym tidak bisa menerima perubahan ini. Coba lagi.</string>
     <string name="changed_elsewhere">Ini berubah di tempat lain. Tinjau versi terbaru.</string>

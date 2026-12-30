@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="back">Retour</string>
+    <string name="cancel">Annuler</string>
+    <string name="cannot_undo_this">C’est irréversible.</string>
     <string name="clear">Effacer</string>
     <string name="close">Fermer</string>
     <string name="dismiss">Fermer</string>
