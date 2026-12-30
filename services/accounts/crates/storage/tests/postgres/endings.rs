@@ -16,7 +16,7 @@ async fn an_erased_account_takes_all_that_was_kept_of_it_and_nothing_of_another(
         database.commit(&batch, now).await.unwrap();
         let account = database.accounts().find_by_email(&john()).await.unwrap().unwrap();
         let mut closing = Batch::new();
-        closing.save_account(account.clone().closed(now));
+        closing.save_account(account.clone().closed(Close::new(now)));
         database.commit(&closing, now).await.unwrap();
 
         sqlx::raw_sql(

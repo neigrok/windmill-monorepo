@@ -88,6 +88,25 @@ class AccountTest(WireTest):
         self.assertEqual(self.ask_inside("POST", "/internal/credentials/resolve",
                                          {"token": key["token"], "audience": "mcp"}).json, {"kind": "unknown"})
 
+    # The first answer may be lost on its way, and the close has ended the session that asks again.
+    def test_a_close_asked_again_is_answered_as_the_first_until_a_sign_in_undoes_it(self):
+        john = self.person()
+        jane = self.person("jane.doe")
+        closing = {"account": john.account}
+
+        closed = self.ask("DELETE", "/v1/me", closing, bearer=john.session)
+        again = [self.ask("DELETE", "/v1/me", closing, bearer=john.session),
+                 self.ask("DELETE", "/v1/me", closing, cookie=john.session),
+                 self.ask("DELETE", "/v1/me", closing)]
+        self.assertEqual(closed.status, 200)
+        self.assertEqual([answer.said for answer in again], [closed.said] * 3)
+        self.assertEqual(self.ask("DELETE", "/v1/me", closing, bearer=jane.session).status, 409)
+
+        back = self.ask("POST", "/v1/auth/verify", {"token": self.mailed_link(john.email), "sessionTransport": "bearer"})
+        self.assertEqual(self.ask("DELETE", "/v1/me", closing, bearer=john.session).said,
+                         (401, {"error": "sign in to close your account"}))
+        self.assertEqual(self.ask("GET", "/v1/me", bearer=back.json["session"]).status, 200)
+
     def test_a_close_names_the_account_it_closes(self):
         john = self.person()
         jane = self.person("jane.doe")

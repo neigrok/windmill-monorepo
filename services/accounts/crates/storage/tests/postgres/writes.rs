@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use domain::account::Close;
 use domain::batch::Batch;
 use domain::clock::EpochMillis;
 use domain::owed::Owing;
@@ -87,7 +88,7 @@ async fn of_two_writes_from_one_reading_the_second_is_refused_whole() {
         // A sign-in and a close of the account it found standing.
         let standing = database.accounts().find_by_email(&john()).await.unwrap().unwrap();
         let mut close = Batch::new();
-        close.save_account(standing.clone().closed(now));
+        close.save_account(standing.clone().closed(Close::new(now)));
         let (_, crossing) = signed_in(arrival("john-tablet", None), Some(standing), now);
         database.commit(&close, now).await.unwrap();
         assert_eq!(database.commit(&crossing, now).await, moved("users"));

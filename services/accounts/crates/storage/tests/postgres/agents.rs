@@ -1,3 +1,4 @@
+use domain::account::Close;
 use domain::agent_client::{AgentClient, ClientId, ClientName};
 use domain::agent_key::{AgentKey, AgentKeyId, KeyName};
 use domain::batch::Batch;
@@ -164,7 +165,7 @@ async fn a_key_is_read_back_whole_and_ended_once_and_none_is_made_for_an_account
         assert_eq!(database.agent_keys().find_by_account(account.id()).await, Ok(vec![]));
 
         let mut closing = Batch::new();
-        closing.save_account(account.clone().closed(now));
+        closing.save_account(account.clone().closed(Close::new(now)));
         let mut crossing = Batch::new();
         crossing.save_account(account.clone());
         crossing.save_key(key(2, "second key"));

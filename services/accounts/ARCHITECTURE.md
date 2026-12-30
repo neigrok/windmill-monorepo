@@ -169,6 +169,9 @@ heard, by the same id. The attempts of its row are its version.
 saved, so a key or a sign-in made meanwhile makes the close begin again and is ended too. A sign-in within 30 days opens
 the account, and brings none of those back.
 
+The close ends the session that asked for it, so one asked again, its first answer lost, comes signed out. It names the
+account, and a closing account is answered as the first time, whoever asks. An open one still takes its own session.
+
 After that the close is final. The next sign-in there, or the hourly `Upkeep`, owes the erasure to every product service
 (`OweErasures`); until all three have done it, a sign-in at the address is told to come back. Then `CompleteErasures` takes the
 account's row, with what cascades from it, and its events, feedback and errors, and the address is free.

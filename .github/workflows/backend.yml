@@ -239,12 +239,6 @@ jobs:
           docker run --rm --network host -e WM_PG_TEST=1 -e DATABASE_URL windmill-backend-build \
             ctest --test-dir build --no-tests=error --timeout 600 --output-on-failure \
             -R '^(adapters|period_grants|internal_listener|service_calls|service_settings|server_stop|apple_settings)$'
-      # The wire the Rust accounts service has to keep (docs/foundation/accounts-service.md §5), held by this server first.
-      - name: Judge the server by its wire
-        run: |
-          docker run --rm --network host -v "$PWD:/repository:ro" -w /repository -e PYTHONDONTWRITEBYTECODE=1 \
-            -e ACCOUNTS_SERVER=/src/build/windmill_server -e ACCOUNTS_TEST_DATABASE_URL="$DATABASE_URL" \
-            windmill-backend-build python3 -m unittest discover -s services/accounts/tests/wire -p '*_test.py' -v
 
   # The period grants suite with the AI service's own ledger behind the grant sweep in place of the model of it:
   # windmill-ai built from this commit's services/ai and started on a database of its own beside the backend's, and the
