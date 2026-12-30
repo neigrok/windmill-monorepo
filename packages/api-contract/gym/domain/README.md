@@ -2,8 +2,8 @@
 
 The shared gym vectors follow [the domain kit](../../../../docs/foundation/domain-kit.md) §15.3.
 Swift `GymDomain`, Kotlin `:gym:domain` and the web's gym domain run every case over the shared
-v16/minimum-16 registry composition and reproduce each `expect` by JCS equality; every file runs in all three but two,
-which the web alone runs: `refused-start-actions.json`, while the phones' recovery of a start that lost a race waits on
+v16/minimum-16 registry composition and reproduce each `expect` by JCS equality; every file runs in all three but `coach-earlier.json`, which the web and
+the iPhone's app run, and two which the web alone runs: `refused-start-actions.json`, while the phones' recovery of a start that lost a race waits on
 its design ([open problems](../../../../docs/foundation/local-first-open-problems.md) LP-6), and
 `rest-settings-actions.json`, while no phone sets the default rest or the rest sound.
 `workout-plan-actions.json` and `workout-proposals-actions.json` hold the open workout's editable plan and its
@@ -40,6 +40,7 @@ the reference refuses such a file as it loads.
 | `routines-actions.json` | Guarded editor saves, atomic routine/catalogue plans, reorder, delete, ordered targets, frozen-plan decoding |
 | `coach-onboarding-actions.json` | One batch of preassigned routines and required custom movements with a transactional per-result replay receipt; Swift, Kotlin and the web claim the cases |
 | `coach-conversation-actions.json` | A phone turn's records: `OpenTurn`, the text a message holds of an answer as it streams and at the end, `EndTurn` with the receipt its calls derive, `FailTurn` for an end the record refused, a call's record as the calls bound fills, a share's record, a turn whose own message's calls or receipt do not decode, and a read's week. Kotlin, Swift and the web (`web/src/products/gym/domain/coach/`) claim the cases |
+| `coach-earlier.json` | What a question carries of the conversation before it: `told`, the first content's words for the turns it is told, and `pictures`, the ids that go along in order. `messages` are `{id,fields}`, the turn being asked the last two |
 | `catalogue-actions.json` | Create (a dumbbell movement's count included), rename, seed overrides, aliases, byte-sensitive search, decoding failures |
 | `preferences-actions.json` | Draft preference saves and rest defaults |
 | `rest-settings-actions.json` | Settings' default rest and rest sound: a default, Off as a null register, the sound, both in one change, an untouched change, a rest outside 15–900 s or of no whole second refused at `prefs.restSeconds`, a rule outside the pinned book while the web alone sets it, and a save that leaves the phones' three preferences unwritten and unguarded. The web claims the cases; both phones list the file as not applicable |

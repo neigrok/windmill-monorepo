@@ -474,12 +474,11 @@ export class Conversation {
     return newestFirst.reverse().flat();
   }
 
-  // gym Coach §4.1 step 5: the pictures of the lifter message being sent and of the one before it, newest first.
-  /** @param {Id<CoachMessageValue>} sending */
-  contextPictures(sending, limit = CoachTurnBounds.contextPictures) {
-    const questions = this.messages.filter((message) => !message.isCoach);
-    const at = questions.map((message) => message.id.equals(sending)).lastIndexOf(true);
-    if (at < 0) return [];
-    return [questions[at], questions[at - 1]].flatMap((message) => message?.pictures ?? []).slice(0, limit);
+  // gym Coach on the AI service §4.1: the pictures of the question being asked, then those of the last question it is told.
+  /** @param {{ lifter: Id<CoachMessageValue>, coach: Id<CoachMessageValue> }} turn */
+  contextPictures(turn, limit = CoachTurnBounds.contextPictures) {
+    const asked = this.messages.find((message) => message.id.equals(turn.lifter));
+    const told = this.history(turn.coach).filter((message) => !message.isCoach).at(-1);
+    return [asked, told].flatMap((message) => message?.pictures ?? []).slice(0, limit);
   }
 }

@@ -37,13 +37,13 @@ test('the profile ships the contract\'s words and offers what the conversation i
   assert.deepEqual(Object.values(AbilityCodes).filter((code) => !Object.hasOwn(owner.refusals, code)), [], 'every code an ability refuses with has its sentence');
 });
 
-test('the earlier conversation is one block: its marker, then the messages in canonical form, oldest first, each under its speaker', () => {
+test('the earlier conversation is one block: its marker, then the messages in canonical form, oldest first, each under its speaker, an answer that broke off marked', () => {
   const profile = new RoadmapProfile();
   const marker = JSON.parse(contract('first-content.json')).earlierConversation.marker;
   const said = (role, text) => ({ role, text });
   assert.equal(profile.history([]), '');
-  assert.equal(profile.history([said('person', 'Where do I start?'), said('coach', 'Read the wind.')]),
-    `${marker}\n[{"speaker":"person","text":"Where do I start?"},{"speaker":"coach","text":"Read the wind."}]`);
+  assert.equal(profile.history([said('person', 'Where do I start?'), said('coach', 'Read the wind.'), said('person', 'And then?'), { ...said('coach', 'Raise'), isUnfinished: true }]),
+    `${marker}\n[{"speaker":"person","text":"Where do I start?"},{"speaker":"coach","text":"Read the wind."},{"speaker":"person","text":"And then?"},{"speaker":"coach","text":"Raise","unfinished":true}]`);
 });
 
 test('a message that writes a speaker\'s line into its text stays one escaped string under its real speaker', () => {

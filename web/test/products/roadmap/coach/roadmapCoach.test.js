@@ -48,6 +48,7 @@ test('a turn starts with the earlier conversation, one line of setting and the q
   const turn = await coach.send({ question: 'Where do I start?', about: { treeId: tree, stepId: steps.dock } });
   assert.deepEqual({ running: coach.getSnapshot().turn, draft: coach.getSnapshot().draft }, { running: turn, draft: '' });
   await settle(coach);
+  await a.advance(1000);
   const second = await coach.send({ question: 'And then?', thread: turn.thread });
   await settle(coach);
 

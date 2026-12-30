@@ -28,8 +28,7 @@ struct CoachProfile {
   static let name = "roadmap.coach"
   static let version = 1
   static let label = "roadmap.coach.turn"
-  // §8: the earlier conversation the first content carries, at most 24 turns and 24,000 bytes.
-  static let historyTurns = 24
+  // §8: the bytes the earlier conversation is put into words within.
   static let historyBytes = 24_000
 
   let prompt: String
@@ -77,11 +76,15 @@ struct CoachProfile {
     return try Profile(value)
   }
 
-  // The earlier conversation as one block: its marker, then the last 24 turns in canonical form, oldest first, each message
-  // under its speaker, so no text it holds reads as a line of its own; fewer from the oldest where the block passes 24,000
-  // bytes; nothing where there is none.
+  // The earlier conversation as one block: its marker, then the messages the domain gives (`Conversation.earlier`) in
+  // canonical form, oldest first, each under its speaker, so no text it holds reads as a line of its own, an answer that
+  // broke off marked `unfinished`; fewer from the oldest where the block passes 24,000 bytes; nothing where there is none.
   func history(_ messages: [CoachMessage]) -> String {
-    var kept: [JSON] = messages.suffix(Self.historyTurns * 2).map { ["speaker": .string($0.isCoach ? "coach" : "person"), "text": .string($0.text)] }
+    var kept = messages.map { message -> JSON in
+      let told: [String: JSON?] = ["speaker": .string(message.isCoach ? "coach" : "person"), "text": .string(message.text),
+                                   "unfinished": message.isUnfinished ? true : nil]
+      return .object(JSON.Object(uniqueKeysWithValues: told.compactMapValues { $0 }.map { ($0.key, $0.value) }))
+    }
     let block = { words.earlierConversation.marker + "\n" + JSON.array(kept).jcsText }
     while !kept.isEmpty, block().utf8.count > Self.historyBytes { kept.removeFirst() }
     return kept.isEmpty ? "" : block()
