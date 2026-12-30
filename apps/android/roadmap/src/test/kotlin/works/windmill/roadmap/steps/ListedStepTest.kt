@@ -13,7 +13,7 @@ class ListedStepTest {
         val draft = StepDraft(NewStep(id = "new", roadmap = "big", title = "New task"))
         pages.startStep(draft)
 
-        val shown = DraftedStep(draft, pages)
+        val shown = DraftedStep(draft.step, pages)
         shown.change(StepChange.Require("one", isLinked = true))
         shown.change(StepChange.Open("two", isLinked = true))
 
