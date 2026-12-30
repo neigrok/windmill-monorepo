@@ -2,6 +2,7 @@ package works.windmill.design.rows
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,7 +34,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import works.windmill.design.theme.Space
+import works.windmill.design.theme.fitting
 import works.windmill.design.theme.largeText
+import works.windmill.design.theme.widest
 
 // Name for the thing itself, Past for one that is over and stands there a moment longer, Body for a plain list or a setting,
 // Quiet for what waits or is over.
@@ -155,7 +158,7 @@ fun ListRow(
 @Composable
 private fun Words(words: RowWords, voice: RowVoice) {
     Column {
-        Title(words, voice)
+        Title(words, voice.type)
         words.second?.let { Second(it, words.shortened && !words.secondWhole, words.marked) }
     }
 }
@@ -176,7 +179,11 @@ private fun StackedWords(
         lead?.let { Box(Modifier.heightIn(min = firstLine), Alignment.Center) { Lead(it) } }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(Space.line)) {
-                Box(Modifier.weight(1f)) { Title(words, voice) }
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    val longestWord = widest(words.title.split(' '), voice.type)
+
+                    Title(words, voice.type.fitting(maxWidth - Space.hair, longestWord))
+                }
                 trail?.let {
                     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
                         Box(Modifier.heightIn(min = firstLine), Alignment.Center) { it() }
@@ -191,12 +198,12 @@ private fun StackedWords(
 }
 
 @Composable
-private fun Title(words: RowWords, voice: RowVoice) {
+private fun Title(words: RowWords, style: TextStyle) {
     Text(
         words.title,
         overflow = TextOverflow.Ellipsis,
         maxLines = if (words.shortened && !largeText) 1 else Int.MAX_VALUE,
-        style = voice.type,
+        style = style,
     )
 }
 
