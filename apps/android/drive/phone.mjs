@@ -164,7 +164,7 @@ export function keepMoment(name) {
   const kept = join(pictures, `${basename(process.argv[1], '.mjs')}-${name}`);
 
   writeFileSync(`${kept}.png`, picture());
-  writeFileSync(`${kept}.log`, adb('logcat', '-d', '-b', 'main,system,events,crash', '-t', '5000'));
+  writeFileSync(`${kept}.log`, adb('logcat', '-d', '-b', 'main,system,events,crash', '-t', '40000'));
   console.log(`         kept as ${basename(kept)}, with ${windowInFront()}`);
 }
 
