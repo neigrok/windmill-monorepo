@@ -253,18 +253,17 @@ fn assert_that_john_is_gone(folder: &Folder, handles: &[[String; 3]; 2], after: 
     assert_eq!(file.is_coach_setup_answered(&janes[2]), Ok(true), "{after}");
 }
 
-// It dies after each step in turn: before its service is asked, with the answer on its way, between any two stores, before the files that were set aside go and after. A service of today does not say again that it closed an account, and one that remembers does.
+// It dies after each step in turn: before its service is asked, with the answer on its way, between any two stores, before the files that were set aside go and after. The service says again that it closed the account until that is erased, and the next process may come later than that.
 #[test]
 fn a_deletion_that_dies_after_any_step_takes_the_account_whole_or_touches_nothing_of_it() {
-    for remembers in [false, true] {
+    for is_erased in [false, true] {
         let mut deaths = 0;
         let mut ends = vec![];
 
         loop {
-            let after = format!("after {deaths} steps, and it remembers: {remembers}");
-            let folder = Folder::new(&format!("closing_{remembers}_{deaths}"));
+            let after = format!("after {deaths} steps, and it is erased: {is_erased}");
+            let folder = Folder::new(&format!("closing_{is_erased}_{deaths}"));
             let services = Services::new();
-            services.accounts.remembers.set(remembers);
             let handles = johns_phone(&folder, &services);
             let janes = rows(&folder, Some(&handles[0]));
             assert!(janes.iter().all(|kept| !kept.is_empty()));
@@ -285,11 +284,14 @@ fn a_deletion_that_dies_after_any_step_takes_the_account_whole_or_touches_nothin
                 assert!(folder.path().join("set_aside").exists(), "{after}");
             }
 
+            if is_erased {
+                services.accounts.erases_what_it_closed();
+            }
             let second = process(Word::Resumes, 100).run(&mut credentials);
             let file = PhoneFile::new(&folder.path().join("stores/phone/phone.db")).unwrap();
             assert_eq!(rows(&folder, Some(&handles[0])), janes, "{after}");
             let is_closed = services.accounts.is_closed("John Doe");
-            if is_known || (is_closed && remembers) {
+            if is_known || (is_closed && !is_erased) {
                 assert_eq!(second.rests, Some(Standstill::Rests), "{after}");
                 assert_eq!(credentials, [], "{after}");
                 assert_that_john_is_gone(&folder, &handles, &after);
@@ -317,9 +319,9 @@ fn a_deletion_that_dies_after_any_step_takes_the_account_whole_or_touches_nothin
         }
 
         ends.dedup();
-        match remembers {
-            false => assert_eq!(ends, ["untouched", "not confirmed", "gone"]),
-            true => assert_eq!(ends, ["untouched", "gone"]),
+        match is_erased {
+            true => assert_eq!(ends, ["untouched", "not confirmed", "gone"]),
+            false => assert_eq!(ends, ["untouched", "gone"]),
         }
         assert!(deaths > 14, "it died after {deaths} steps alone");
     }

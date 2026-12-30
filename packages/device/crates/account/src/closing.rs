@@ -53,7 +53,7 @@ pub enum NotClosed {
     NotNow,
     NoAnswer,
     NewerAppAlone,
-    // The session has ended, and nobody says why: the account may be closed. Signing in shows it, and brings it back.
+    // The service knows of no close, or the phone has no session to ask with: the account is open, or was erased, or may be closed. Signing in shows it, and brings a closed one back.
     Unconfirmed,
 }
 
@@ -142,7 +142,7 @@ impl Closing {
         let (step, is_expected) = match self.step {
             ClosingStep::Looks => match (SignInMethods::heard(answer), why) {
                 (Ok(_), _) => (ClosingStep::Open, true),
-                // The session has ended, so asking again closes nothing that is open. A service that still knows the deletion says so.
+                // The session has ended, so asking again closes nothing that is open, and an account that is closing is answered as the first time.
                 (Err(_), NotClosed::Unconfirmed) => (ClosingStep::Closes, true),
                 (Err(_), NotClosed::NotNow | NotClosed::NoAnswer | NotClosed::NewerAppAlone) => {
                     (ClosingStep::Unknown(why), false)
