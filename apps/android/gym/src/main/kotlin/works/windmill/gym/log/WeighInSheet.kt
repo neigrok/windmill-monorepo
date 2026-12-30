@@ -278,7 +278,7 @@ private fun weightInput(mark: Char) = InputTransformation {
 
 @Composable
 private fun DateRow(draft: WeighInDraft, today: LocalDate, dates: LogDates, onTap: () -> Unit) {
-    val day = if (draft.isNew && draft.date == today) stringResource(R.string.log_today) else dates.full(draft.date)
+    val day = if (draft.isNew && draft.date == today) stringResource(Design.string.today) else dates.full(draft.date)
 
     ListRow(
         RowWords(stringResource(R.string.weigh_in_date), day),

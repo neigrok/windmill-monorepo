@@ -1,7 +1,6 @@
-use device_ai::ids::PictureId;
-use device_coach::asked::ChatDraft;
+use device_coach::asked::{ChatDraft, TypedQuestion};
+use device_coach::picture::PictureBytes;
 use device_kit::acts::Held;
-use device_kit::picture_row::{PictureBytes, PictureFiles};
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
@@ -9,28 +8,6 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 use crate::coach::records::chat::Chat;
 use crate::coach::records::coach_reading::CoachReading;
 use crate::errors::{ReadError, Unreadable};
-
-// What is typed in a chat and not sent, with the picture beside it as the person chose it.
-#[derive(Clone, PartialEq, Eq)]
-pub struct TypedQuestion {
-    draft: ChatDraft,
-    // None of a draft that names a picture where this phone has it no more.
-    picture: Option<PictureBytes>,
-}
-
-impl TypedQuestion {
-    pub fn new(draft: ChatDraft, picture: Option<PictureBytes>) -> TypedQuestion {
-        TypedQuestion { draft, picture }
-    }
-
-    pub fn draft(&self) -> &ChatDraft {
-        &self.draft
-    }
-
-    pub fn picture(&self) -> Option<&PictureBytes> {
-        self.picture.as_ref()
-    }
-}
 
 // The field a person types to Coach in, as a chat keeps it.
 #[derive(Clone, PartialEq, Eq)]
@@ -61,35 +38,6 @@ impl ChatField {
 
     pub fn is_due(&self) -> bool {
         self.is_due
-    }
-}
-
-// A picture as a person just chose it, with the smaller copy that a model reads. It is theirs, so it is never printed.
-pub struct ChosenPicture {
-    id: PictureId,
-    files: PictureFiles,
-}
-
-impl ChosenPicture {
-    // None under an id that the AI service would refuse, and none of a copy that holds nothing.
-    pub fn new(
-        id: &str,
-        media_type: &str,
-        original: Vec<u8>,
-        model: Vec<u8>,
-    ) -> Option<ChosenPicture> {
-        let id = PictureId::new(id)?;
-        let files = PictureFiles::new(media_type, original, model);
-
-        files.is_whole().then_some(ChosenPicture { id, files })
-    }
-
-    pub fn id(&self) -> &str {
-        self.id.as_str()
-    }
-
-    pub fn into_files(self) -> PictureFiles {
-        self.files
     }
 }
 

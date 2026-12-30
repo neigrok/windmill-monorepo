@@ -101,8 +101,6 @@
     <string name="ask_coach">Preguntar a Coach</string>
     <string name="branches">Ramas</string>
     <string name="brick">Ladrillo</string>
-    <string name="leave_it">Cancelar</string>
-    <string name="deletion_is_final">No se puede deshacer.</string>
     <string name="clear_plan">Borrar</string>
     <string name="complete">Completar</string>
     <string name="copy_on_device_unread">No se pudo leer la copia de este dispositivo.</string>
@@ -322,7 +320,6 @@
         <item quantity="many">Faltan %1$s</item>
         <item quantity="other">Faltan %1$s</item>
     </plurals>
-    <string name="today">Hoy</string>
     <string name="unlocks">Desbloquea %1$s</string>
     <string name="unlocks_and_more">Desbloquea %1$s +%2$s</string>
     <string name="unsaved_words_go">También se elimina lo que escribiste sin guardar.</string>
@@ -334,7 +331,6 @@
         <item quantity="many">%1$s disponibles</item>
         <item quantity="other">%1$s disponibles</item>
     </plurals>
-    <string name="yesterday">Ayer</string>
     <string name="your_roadmaps">Tus hojas de ruta</string>
     <string name="your_first_step">Tu primer paso</string>
     <string name="added">Añadido</string>

@@ -3,9 +3,9 @@ package works.windmill.app
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import works.windmill.core.Device
 import works.windmill.core.GymAnswer
 import works.windmill.core.GymEnd as StoredEnd
-import works.windmill.core.Device
 import works.windmill.core.GymRecord
 import works.windmill.core.GymRefusal
 import works.windmill.core.HeldGym

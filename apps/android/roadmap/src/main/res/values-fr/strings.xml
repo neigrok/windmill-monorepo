@@ -101,8 +101,6 @@
     <string name="ask_coach">Demander à Coach</string>
     <string name="branches">Branches</string>
     <string name="brick">Brique</string>
-    <string name="leave_it">Annuler</string>
-    <string name="deletion_is_final">C’est irréversible.</string>
     <string name="clear_plan">Effacer</string>
     <string name="complete">Terminer</string>
     <string name="copy_on_device_unread">La copie sur cet appareil n’a pas pu être lue.</string>
@@ -322,7 +320,6 @@
         <item quantity="many">encore %1$s</item>
         <item quantity="other">encore %1$s</item>
     </plurals>
-    <string name="today">Aujourd’hui</string>
     <string name="unlocks">Débloque %1$s</string>
     <string name="unlocks_and_more">Débloque %1$s +%2$s</string>
     <string name="unsaved_words_go">Ton texte non enregistré est aussi supprimé.</string>
@@ -334,7 +331,6 @@
         <item quantity="many">%1$s à faire</item>
         <item quantity="other">%1$s à faire</item>
     </plurals>
-    <string name="yesterday">Hier</string>
     <string name="your_roadmaps">Tes parcours</string>
     <string name="your_first_step">Ta première étape</string>
     <string name="added">Ajouté</string>

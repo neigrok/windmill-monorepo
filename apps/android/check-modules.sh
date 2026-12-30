@@ -4,11 +4,12 @@
 set -euo pipefail
 
 # A module, then each of the others that it may name.
-MAY_NAME='app core design gallery gym journal roadmap shell system
+MAY_NAME='app coach core design gallery gym journal roadmap shell system
+coach core design
 core
 design
 gallery design
-gym core design
+gym coach core design
 journal core design
 pictures
 roadmap core design

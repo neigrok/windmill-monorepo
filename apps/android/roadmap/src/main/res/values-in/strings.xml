@@ -69,8 +69,6 @@
     <string name="ask_coach">Tanya Coach</string>
     <string name="branches">Cabang</string>
     <string name="brick">Bata</string>
-    <string name="leave_it">Batal</string>
-    <string name="deletion_is_final">Ini tidak bisa diurungkan.</string>
     <string name="clear_plan">Hapus</string>
     <string name="complete">Selesaikan</string>
     <string name="copy_on_device_unread">Salinan di perangkat ini tidak bisa dibaca.</string>
@@ -240,7 +238,6 @@
     <plurals name="to_go">
         <item quantity="other">%1$s lagi</item>
     </plurals>
-    <string name="today">Hari ini</string>
     <string name="unlocks">Membuka %1$s</string>
     <string name="unlocks_and_more">Membuka %1$s +%2$s</string>
     <string name="unsaved_words_go">Tulisanmu yang belum disimpan ikut terhapus.</string>
@@ -250,7 +247,6 @@
     <plurals name="count_up_next">
         <item quantity="other">%1$s berikutnya</item>
     </plurals>
-    <string name="yesterday">Kemarin</string>
     <string name="your_roadmaps">Roadmap kamu</string>
     <string name="your_first_step">Langkah pertamamu</string>
     <string name="added">Ditambahkan</string>

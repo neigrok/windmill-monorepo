@@ -5,6 +5,7 @@ pub mod catalog;
 pub mod conversation;
 pub mod end;
 pub mod gate;
+pub mod picture;
 pub mod product;
 pub mod profile;
 pub mod schema;

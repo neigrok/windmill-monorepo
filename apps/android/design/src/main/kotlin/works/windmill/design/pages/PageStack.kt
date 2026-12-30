@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
@@ -37,4 +38,14 @@ fun <T : Any> PageStack(
         },
         entryProvider = { page -> NavEntry(page) { content(page) } },
     )
+}
+
+// What a page shows. One that has just been closed is still seen for a moment, and shows what it showed last.
+@Composable
+fun <T : Any> whileOpen(shown: T?): T? {
+    val last = remember { arrayOfNulls<Any>(1) }
+    if (shown != null) last[0] = shown
+
+    @Suppress("UNCHECKED_CAST")
+    return last[0] as T?
 }

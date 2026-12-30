@@ -15,6 +15,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import works.windmill.coach.Read
+import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonState
 import works.windmill.design.acts.ButtonStyle
@@ -24,6 +26,7 @@ import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.TwoAnswers
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
+import works.windmill.design.pages.PageColumn
 import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.SectionHead
 import works.windmill.design.state.LoadingPage
@@ -36,9 +39,7 @@ import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.Proposals
-import works.windmill.gym.coach.Read
 import works.windmill.gym.coach.Verdict
-import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.routines.counted
 import works.windmill.gym.workout.NotRead
@@ -158,6 +159,6 @@ internal fun RemovalQuestion(proposal: Proposal, onRemove: () -> Unit, onNo: () 
         yes = Answer(stringResource(R.string.remove_routine), destroys = true, act = onRemove),
         onNo = onNo,
         text = stringResource(R.string.suggested_this, proposal.author.words(), routine),
-        no = stringResource(R.string.cancel_deletion),
+        no = stringResource(Design.string.cancel),
     )
 }

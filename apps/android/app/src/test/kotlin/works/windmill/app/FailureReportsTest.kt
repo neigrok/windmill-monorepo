@@ -27,9 +27,10 @@ import java.io.StringWriter
 import java.util.Date
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
-import works.windmill.core.InternalException
 import works.windmill.core.Cause
+import works.windmill.core.InternalException
 import works.windmill.core.Report
 
 class FailureReportsTest {
@@ -140,6 +141,15 @@ class FailureReportsTest {
             "release":"works.windmill.app@1.0.0+1","environment":"production","platform":"java"}
         """
         assertEquals(listOf(report.lines().joinToString("") { it.trim() }), sent)
+    }
+
+    @Test
+    fun `a net that answers on neither address of Sentry's door has failed before Sentry gives the report up`() {
+        val options = SentryAndroidOptions()
+        failures.configure(options, dsn = "https://key@example.com/1")
+
+        assertTrue(2 * options.connectionTimeoutMillis < options.flushTimeoutMillis)
+        assertTrue(2 * options.readTimeoutMillis < options.flushTimeoutMillis)
     }
 
     // As the app starts it, but for what only a phone has, whose place the finders given here take.

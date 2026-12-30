@@ -2059,6 +2059,34 @@
     }
   },
   {
+    "android": "Coach is still answering in Gym. Send this once it’s done.",
+    "iphone": "Coach is answering another message. Try again when it finishes.",
+    "why": "The iPhone runs a turn for each product, and says of the second that another message is answered. Here one turn runs at a time, so it says where.",
+    "words": {
+      "bn": "Coach এখনো জিমে উত্তর দিচ্ছে। শেষ হলে এটা পাঠান।",
+      "de": "Coach antwortet noch in Training. Schick das hier ab, wenn die Antwort da ist.",
+      "es": "Coach todavía está respondiendo en Gimnasio. Envía esto cuando termine.",
+      "fr": "Coach est encore en train de répondre dans Entraînement. Envoie ça quand il aura fini.",
+      "id": "Coach masih menjawab di Gym. Kirim ini kalau sudah selesai.",
+      "pt-BR": "O Coach ainda está respondendo no Treino. Mande isso quando ele terminar.",
+      "ru": "Coach ещё отвечает в «Тренировках». Отправь, когда закончит."
+    }
+  },
+  {
+    "android": "Coach is still answering in Roadmap. Send this once it’s done.",
+    "iphone": "Coach is answering another message. Try again when it finishes.",
+    "why": "The iPhone runs a turn for each product, and says of the second that another message is answered. Here one turn runs at a time, so it says where.",
+    "words": {
+      "bn": "Coach এখনো রোডম্যাপে উত্তর দিচ্ছে। শেষ হলে এটা পাঠান।",
+      "de": "Coach antwortet noch in Roadmap. Schick das hier ab, wenn die Antwort da ist.",
+      "es": "Coach todavía está respondiendo en Hoja de ruta. Envía esto cuando termine.",
+      "fr": "Coach est encore en train de répondre dans Parcours. Envoie ça quand il aura fini.",
+      "id": "Coach masih menjawab di Roadmap. Kirim ini kalau sudah selesai.",
+      "pt-BR": "O Coach ainda está respondendo no Roteiro. Mande isso quando ele terminar.",
+      "ru": "Coach ещё отвечает в «Карте». Отправь, когда закончит."
+    }
+  },
+  {
     "android": "Continuing with Google needs a Google account on this phone. Use email instead.",
     "iphone": "Couldn't continue with Apple. Try again, or use email instead.",
     "why": "The iPhone has no door with Google.",

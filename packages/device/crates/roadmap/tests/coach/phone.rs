@@ -11,6 +11,7 @@ use device_ai::service::{AnswerEnd, Ask, Said, ServiceEvent, ServiceHeard, Stop}
 use device_ai::words::{WordedJson, Words};
 use device_coach::asked::ChatDraft;
 use device_coach::call::{AbilityCall, AbilityResult};
+use device_coach::picture::{PictureFiles, PictureRow};
 use device_coach::product::{Abilities as _, ProductFailure, Ran, RoundMark, TurnRecords as _};
 use device_coach::profile::Profile;
 use device_coach::told::SeatKind;
@@ -18,7 +19,6 @@ use device_coach::turn::{Connection, Heard, Next, Turn, TurnPorts};
 use device_kit::acts::Outcome;
 use device_kit::clock::Clock;
 use device_kit::draft::Draft;
-use device_kit::picture_row::{PictureFiles, PictureRow};
 use device_kit::store::DataPlace;
 use device_roadmap::acts::act::RoadmapAct;
 use device_roadmap::acts::create_step::CreateStep;

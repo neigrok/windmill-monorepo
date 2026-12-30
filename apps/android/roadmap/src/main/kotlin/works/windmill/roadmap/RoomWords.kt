@@ -1,39 +1,30 @@
 package works.windmill.roadmap
 
-import android.text.format.DateFormat
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import java.text.DecimalFormat
-import java.text.DecimalFormatSymbols
 import java.time.Clock
-import java.time.Instant
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.design.words.Dates
+import works.windmill.design.words.number
+import works.windmill.design.words.rememberDates
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Kind
 import works.windmill.roadmap.kept.Refusal
 
-// A count as the person's language groups it, in Latin digits.
-@Composable
-internal fun number(count: Int): String {
-    val language = DecimalFormatSymbols.getInstance(LocalConfiguration.current.locales[0])
-    val latin = DecimalFormatSymbols(Locale.ROOT).apply { groupingSeparator = language.groupingSeparator }
-
-    return DecimalFormat("#,##0", latin).format(count)
-}
-
 @Composable
 internal fun counted(@PluralsRes sentence: Int, count: Int): String = pluralStringResource(sentence, count, number(count))
+
+// As of the day that it is by the room's clock.
+@Composable
+internal fun dates(clock: Clock): Dates = rememberDates(LocalDate.now(clock), clock.zone)
 
 @Composable
 internal fun stepTitle(title: String?): String = title ?: stringResource(R.string.untitled_step)
@@ -51,32 +42,6 @@ internal fun progress(counts: Counts): String {
     if (counts.total == 0) return stringResource(R.string.no_steps_yet)
 
     return stringResource(R.string.done_of_total, number(counts.done), number(counts.total))
-}
-
-// Today, Yesterday, Nov 3, and with its year where that is another.
-@Composable
-internal fun day(at: Instant, clock: Clock): String {
-    val locale = LocalConfiguration.current.locales[0]
-    val today = LocalDate.now(clock)
-    val day = at.atZone(clock.zone).toLocalDate()
-
-    return when (day) {
-        today -> stringResource(R.string.today)
-        today.minusDays(1) -> stringResource(R.string.yesterday)
-        else -> {
-            val pattern = DateFormat.getBestDateTimePattern(locale, if (day.year == today.year) "MMMd" else "yMMMd")
-            DateTimeFormatter.ofPattern(pattern, locale).format(day)
-        }
-    }
-}
-
-// 9:41, by the clock that the person's phone shows.
-@Composable
-internal fun time(at: Instant, clock: Clock): String {
-    val locale = LocalConfiguration.current.locales[0]
-    val hours = if (DateFormat.is24HourFormat(LocalContext.current)) "Hm" else "hm"
-
-    return DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, hours), locale).format(at.atZone(clock.zone))
 }
 
 @Composable

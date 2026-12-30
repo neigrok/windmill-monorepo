@@ -1,5 +1,7 @@
 use sync_core::json::{Json, ObjectBuilder};
 
+use crate::picture::PictureBytes;
+
 // What a person typed to a Coach in one chat and has not sent, with the picture beside it. It holds their words, so it is never printed.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ChatDraft {
@@ -57,6 +59,28 @@ impl ChatDraft {
             text,
             picture: self.picture.or(later.picture),
         }
+    }
+}
+
+// What is typed in a chat and not sent, with the picture beside it as the person chose it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TypedQuestion {
+    draft: ChatDraft,
+    // None of a draft that names a picture where this phone has it no more.
+    picture: Option<PictureBytes>,
+}
+
+impl TypedQuestion {
+    pub fn new(draft: ChatDraft, picture: Option<PictureBytes>) -> TypedQuestion {
+        TypedQuestion { draft, picture }
+    }
+
+    pub fn draft(&self) -> &ChatDraft {
+        &self.draft
+    }
+
+    pub fn picture(&self) -> Option<&PictureBytes> {
+        self.picture.as_ref()
     }
 }
 

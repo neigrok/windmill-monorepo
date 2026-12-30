@@ -17,16 +17,16 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import works.windmill.gym.GymRoom
 import works.windmill.gym.R as Gym
+import works.windmill.journal.JournalRoom
 import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
 import works.windmill.pictures.press
-import works.windmill.shell.R as Shell
-import works.windmill.gym.GymRoom
-import works.windmill.journal.JournalRoom
 import works.windmill.roadmap.RoadmapRoom
 import works.windmill.roadmap.kept.Hue
+import works.windmill.shell.R as Shell
 import works.windmill.shell.Room
 
 // The frame around the rooms. What stands in a room has its pictures in the room's own module.

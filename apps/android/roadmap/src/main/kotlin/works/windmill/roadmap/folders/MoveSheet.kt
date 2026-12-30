@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import works.windmill.design.R as Design
 import works.windmill.design.over.BottomSheet
 import works.windmill.design.over.SheetHead
+import works.windmill.design.pages.whileOpen
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowPlace
@@ -30,7 +31,6 @@ import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.listing
-import works.windmill.roadmap.whileOpen
 
 // Where a roadmap goes: into one of the folders, or into none, with the one it is in ticked. A tap moves it at once, and
 // asks nothing, since it is moved back as easily.

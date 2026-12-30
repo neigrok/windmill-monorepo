@@ -75,6 +75,7 @@ val hostLibrary = configurations.dependencyScope("hostLibrary")
 val hostLibraryFolder = configurations.resolvable("hostLibraryFolder") { extendsFrom(hostLibrary.get()) }
 
 dependencies {
+    implementation(project(":coach"))
     implementation(project(":core"))
     implementation(project(":design"))
     implementation(project(":gym"))

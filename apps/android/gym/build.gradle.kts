@@ -9,11 +9,13 @@ android {
 }
 
 dependencies {
+    implementation(project(":coach"))
     implementation(project(":design"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization)
 
+    testImplementation(testFixtures(project(":coach")))
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }

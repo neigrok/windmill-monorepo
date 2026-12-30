@@ -742,10 +742,12 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
   Before it leaves it also loses its message, request, user, extras, every breadcrumb and the text of every exception,
   since each can hold a person's words; an exception's type and its stack stay. Screenshots, the view hierarchy, replay,
   logs and traces are off. A test reads a caught report for all of this, so the privacy page can say of Android what it
-  says of iOS. Events go through `POST /v1/events` as `android`, with the iPhone's names and values, queued in
-  `phone.db`. An event names a failure by a word we wrote, never by a class's name, which the shrinker changes. Rust's
-  reports are a closed list of names, codes and counts. Every step of §12 ships with its events and its failures; there
-  is no later step for telemetry. [ANDROID_OBSERVABILITY.md](../ANDROID_OBSERVABILITY.md), beside the iPhone's, lists them.
+  says of iOS. A crash whose report meets a net that does not answer is told by a later start: Sentry's library would
+  delete it after 15 seconds, so the app lets a connection fail sooner. Events go through `POST /v1/events` as
+  `android`, with the iPhone's names and values, queued in `phone.db`. An event names a failure by a word we wrote,
+  never by a class's name, which the shrinker changes. Rust's reports are a closed list of names, codes and counts.
+  Every step of §12 ships with its events and its failures; there is no later step for telemetry.
+  [ANDROID_OBSERVABILITY.md](../ANDROID_OBSERVABILITY.md), beside the iPhone's, lists them.
 - **D-23 The words are the iPhone's, in eight languages from the first screen.** Each Kotlin module holds its own
   strings. A script fills them from the iPhone's catalog, and it stops at a sentence the iPhone does not say, unless
   `words.json` holds it with its reason: it names Google, a gesture, or *phone*. A language needs one too where the
@@ -1176,8 +1178,14 @@ until a store holds a replica every gesture is answered `not-writable`.
 ### Step 27: its screens
 
 They come in three pull requests: a conversation read, with its photos, what it rests on and History; the proposals and
-the notes; and the field, with its photo and the first chat. They stand in `gym/coach`, and Coach's words are read into
-blocks in `gym/coach/answer`, by the app's own reader of Markdown, which the iPhone's cases hold.
+the notes; and the field, with its photo and the first chat. What every Coach has stands in the module `coach`: the
+conversation, the field, History, what an answer rests on, the report. Its words are read into blocks in `coach/answer`,
+by the app's own reader of Markdown, which the iPhone's cases hold. What only the gym has stands in `gym/coach`: the
+proposals, the notes, what Coach made, the first words, and Coach over a workout.
+
+**A product has one slot in a conversation.** What stands under an answer and only its product knows is an `AnswerPart`,
+and the product draws it (`TalkPage`). What it says otherwise than another product is `CoachWords`, and its sentences
+for a step, for what was read and for what a conversation came to are `Worded`.
 
 **The acts are values.** To send, to stop, to sign in and to report come to the screens from outside, and one that is none has
 no button.
@@ -1186,7 +1194,7 @@ no button.
 review has Apply under all the changes. A removal is asked about there too.
 
 **A decision is said once.** Where its card is in sight the card says it, and TalkBack is told; where it is not, a line at the
-foot does (`CardsInSight`).
+foot does (`PartsInSight`).
 
 **A load stays with its unit.** No line's end comes between them: `Numbers.load(kg, unit)` joins the two, and `words.mjs`
 does in every sentence that holds a load. Where a changed value does not fit on one line, what it becomes stands under
@@ -1199,14 +1207,19 @@ is read again as theirs, for the gym's file takes nothing more under the phone's
 (`GymKeeper.forgetQuestions`); what was kept stays in that person's store. What the network and an account give stands in
 `CoachCalls`.
 
-**From the tap to the end of the answer.** `GymCoachKeeper` holds a question's way in the app, and outlives the screen. It
-asks for the word about the AI service first, where the library wants one, and goes on by itself once that is given; it
-hands the question to `CoachTurns`, which carries one turn at a time and says where its question stands once the turn
-waits for something; and it keeps why the last one was not taken. `TypedQuestion` empties its field once the question
-stands in a conversation, so one that could not go was never away, and reads its field again where the library has put a
-question back. How an answer ended is said in the conversation, and over the field stands only what keeps the next
-question back too. An answer of an account that is paused does not go on until its person has signed in again, so it is
-shown as interrupted.
+**From the tap to the end of the answer.** `CoachCallsKeeper`, one for each product, holds a question's way in the app,
+and outlives the screen. It asks for the word about the AI service first, where the library wants one, and goes on by
+itself once that is given; it hands the question to `CoachTurns`, which carries one turn at a time and says where its
+question stands once the turn waits for something; and it keeps why the last one was not taken. `TypedQuestion` empties
+its field once the question stands in a conversation, so one that could not go was never away, and reads its field again
+where the library has put a question back. How an answer ended is said in the conversation, and over the field stands
+only what keeps the next question back too. An answer of an account that is paused does not go on until its person has
+signed in again, so it is shown as interrupted.
+
+**One line to Coach, and it says who holds it.** The phone runs one turn, whichever the product: the service lets a free
+account in for one call at a time, so a second turn beside it would be refused in the middle of its answer. A question
+asked while the other product's Coach answers stays in its field and says *Coach is still answering in Roadmap. Send
+this once it's done.* That goes as the answer ends, and Send is never blocked beforehand.
 
 **TalkBack is given an answer once.** Its words come by pieces, and a live region would read each of them. So the room
 says the whole answer, with how it ended, as it ends in sight.

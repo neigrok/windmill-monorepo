@@ -2,16 +2,17 @@ package works.windmill.gym.coach.notes
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
+import works.windmill.coach.read
+import works.windmill.design.R as Design
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
+import works.windmill.design.pages.whileOpen
 import works.windmill.gym.R
 import works.windmill.gym.coach.CoachPlace
 import works.windmill.gym.coach.CoachWork
+import works.windmill.gym.coach.Ended
 import works.windmill.gym.coach.NoteDraft
 import works.windmill.gym.coach.NoteRefusal
-import works.windmill.gym.coach.Ended
-import works.windmill.gym.coach.read
-import works.windmill.gym.whileOpen
 
 @Composable
 internal fun CoachNotesPage(place: CoachPlace) {
@@ -26,10 +27,10 @@ internal fun CoachNotesPage(place: CoachPlace) {
             onNew = { hint -> work.begin(hint, pages::write) },
             onMove = work::move,
             onDelete = pages::askDeleteNote,
-            onReadAgain = work::readAgain,
+            onReadAgain = place.talk.work::readAgain,
             onBack = pages::goBack,
         ),
-        place.snackbar,
+        place.talk.snackbar,
     )
 }
 
@@ -49,7 +50,7 @@ internal fun CoachNotePage(place: CoachPlace) {
             onDelete = { pages.askDeleteNote(draft.id) },
             onClose = pages::closeNote,
         ),
-        place.snackbar,
+        place.talk.snackbar,
     )
 }
 
@@ -65,17 +66,17 @@ internal fun DeleteNoteQuestion(place: CoachPlace) {
             place.coach.work.deleteNote(note)
         },
         onNo = { pages.askDeleteNote(null) },
-        text = stringResource(R.string.cannot_undo_this),
-        no = stringResource(R.string.cancel_deletion),
+        text = stringResource(Design.string.cannot_undo_this),
+        no = stringResource(Design.string.cancel),
     )
 }
 
 // What a person must be told of a note that is not kept, moved or deleted.
 @Composable
-internal fun CoachWork.Answer.OfNote.told(): String? = when (outcome) {
+internal fun CoachWork.Outcome.OfNote.told(): String? = when (end) {
     Ended.Done -> null
     Ended.NotWritten -> stringResource(R.string.gym_not_saved)
-    is Ended.Refused -> when (outcome.why) {
+    is Ended.Refused -> when (end.why) {
         NoteRefusal.TooLong -> stringResource(R.string.note_too_long)
         NoteRefusal.Full -> stringResource(R.string.ten_notes_of_ten)
         NoteRefusal.ChangedElsewhere -> stringResource(R.string.changed_elsewhere)
