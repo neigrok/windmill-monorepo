@@ -697,6 +697,10 @@ product's too (`written_plan`).
   as the written plan that a new roadmap can be made of. A guide that changed meanwhile is joined, as a step's long texts
   are. The library takes no command that writes in its own scope (`roadmap.recolourKind`), so a recolored kind and the
   steps that wear it are plain writes of one gesture, and a step that the phone has not received keeps its hue.
+- **Activity** (`activity.rs`): each step as it was added and as it was completed, as far as the phone holds a time for it,
+  by `activity.json`. The rows of the Board are all it reads, so a step has one time on every page. It lays them out by the
+  days of the phone's zone, and gives many steps that were added within a minute one row. A step's History is the same of
+  that step alone.
 - **StepDrafts** (`step/draft.rs`): what was typed on the pages of a roadmap's steps and not saved, in the device row
   `stepDrafts:<roadmap>`. It lies there and not with Android's saved state, which has a limit, and not in `phone.db`, which
   another transaction writes: a save lets go of the words in the same gesture that writes them, and a delete can say that

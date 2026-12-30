@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.runAndroidComposeUiTest
+import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,7 +35,8 @@ import works.windmill.roadmap.kept.RoadmapWork
 @RunWith(RobolectricTestRunner::class)
 class LargestTextTest {
     private fun assertWhole(roadmap: String, lead: AndroidComposeUiTest<ComponentActivity>.() -> Unit) {
-        val store = RoadmapFake(listOf(FakeRoadmap("big", roadmap, listOf(FakeStep("task", "Big task")))))
+        val step = FakeStep("task", "Big task", addedAt = Instant.parse("2030-01-01T08:00:00Z"), doneAt = Instant.parse("2030-01-31T08:00:00Z"))
+        val store = RoadmapFake(listOf(FakeRoadmap("big", roadmap, listOf(step))))
 
         val texts = unwholeTexts(lead) {
             val work = RoadmapWork(store, CoroutineScope(Dispatchers.Main + SupervisorJob()))
@@ -80,6 +82,13 @@ class LargestTextTest {
         act("Big roadmap")
         act(R.string.roadmap_details)
         act(R.string.kinds)
+    }
+
+    @Test
+    fun `the activity is whole`() = assertWhole("Donaudampfschifffahrt lernen") {
+        act("Donaudampfschifffahrt lernen")
+        act(R.string.roadmap_details)
+        act(R.string.activity)
     }
 
     @Test

@@ -47,9 +47,9 @@ import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.RoadmapWork
 
-// What a person seldom asks of a roadmap: its name and its folder, once there is one, its guide and its kinds, the order of
-// its steps, steps from elsewhere and a file of it, and its end. One that a step owns is named and deleted where that step
-// stands, and is wherever its roadmap is.
+// What a person seldom asks of a roadmap: its name and its folder, once there is one, its guide, its kinds and what happened
+// in it, the order of its steps, steps from elsewhere and a file of it, and its end. One that a step owns is named and
+// deleted where that step stands, and is wherever its roadmap is.
 @Composable
 internal fun RoadmapDetails(
     roadmap: OpenRoadmap,
@@ -88,7 +88,8 @@ internal fun RoadmapDetails(
 
             Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
                 GuideRow(about.above.size) { pages.openAbout(AboutPage.Guide) }
-                ActRow(R.string.kinds, Design.drawable.palette, RowPlace.Bottom) { pages.openAbout(AboutPage.Kinds) }
+                ActRow(R.string.kinds, Design.drawable.palette, RowPlace.Middle) { pages.openAbout(AboutPage.Kinds) }
+                ActRow(R.string.activity, Design.drawable.history, RowPlace.Bottom) { pages.openAbout(AboutPage.Activity) }
             }
 
             ChoiceRow(R.string.order, BoardOrder.entries.map { it to stringResource(orderName(it)) }, pages.open.order, pages::arrange)

@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset.UTC
 import kotlinx.coroutines.CompletableDeferred
 
 // A step that waits for those of `after`.
@@ -533,7 +535,6 @@ class RoadmapFake(
             return StepPage(
                 placed(step),
                 step.description,
-                step.addedAt,
                 step.links,
                 requires = requires.sortedBy { it.state == StepState.Done },
                 opens = followers[id].orEmpty().map(::placed),
@@ -551,6 +552,22 @@ class RoadmapFake(
                 else -> StepState.UpNext
             }
             return PlacedStep(row(step, ""), state)
+        }
+
+        // More than three steps that were added at one moment share a row.
+        override suspend fun activity(step: String?): List<ActivityDay> {
+            val steps = roadmap.steps.reversed().filter { step == null || it.id == step }
+            val completed = steps.filter { it.doneAt != null }.map { StepMoment(it.id, it.title, it.hue, isCompletion = true, it.doneAt!!) }
+            val added = steps.filter { it.addedAt != null }.map { StepMoment(it.id, it.title, it.hue, isCompletion = false, it.addedAt!!) }
+
+            val rows = completed.map(::listOf) + added.groupBy(StepMoment::at).values.flatMap { if (it.size > 3) listOf(it) else it.map(::listOf) }
+            val days = rows.sortedByDescending { it.first().at }.groupBy { LocalDate.ofInstant(it.first().at, UTC) }
+            val today = LocalDate.ofInstant(now, UTC)
+            return listOf(
+                ActivityDay(DayName.Today, days[today].orEmpty()),
+                ActivityDay(DayName.Yesterday, days[today.minusDays(1)].orEmpty()),
+                ActivityDay(DayName.Earlier, days.filterKeys { it < today.minusDays(1) }.values.flatten()),
+            ).filter { it.rows.isNotEmpty() }
         }
 
         override suspend fun about(): RoadmapAbout {

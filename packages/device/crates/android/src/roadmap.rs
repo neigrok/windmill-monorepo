@@ -1829,6 +1829,10 @@ mod tests {
             device.openable_roadmaps(roadmap.clone()).roadmaps.unwrap();
             println!("what a step may open in {:?}", started.elapsed());
             let started = Instant::now();
+            let zone = "Europe/Berlin".to_owned();
+            device.roadmap_activity(roadmap.clone(), None, zone).days.unwrap();
+            println!("what happened in {:?}", started.elapsed());
+            let started = Instant::now();
             device.step_losses(roadmap, vec![rows[0].id.clone()]);
             println!("what goes with a step in {:?}", started.elapsed());
 

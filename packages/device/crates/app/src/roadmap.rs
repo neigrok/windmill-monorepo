@@ -7,6 +7,7 @@ use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::watch::{Observed, Watch};
+use device_roadmap::activity::ActivityDay;
 use device_roadmap::acts::act::RoadmapAct;
 use device_roadmap::acts::change_folder::ChangeFolder;
 use device_roadmap::acts::create_folder::CreateFolder;
@@ -298,6 +299,24 @@ impl Device {
         })
     }
 
+    // What happened in a roadmap, or to one step of it, by the calendar of the zone the phone is in. None where nobody can say what day it is.
+    pub fn roadmap_activity(
+        &self,
+        open: &Held<OpenRoadmap>,
+        step: Option<&StepId>,
+        zone: &str,
+    ) -> (Option<Vec<ActivityDay>>, Turn) {
+        let (today, turn) = self.today(zone);
+        let Some(today) = today else {
+            return (None, turn);
+        };
+
+        let activity = open.shown().activity(step);
+        self.in_zone(CallName::new("roadmap.activity"), zone, |zone| {
+            activity.days(today, &zone)
+        })
+    }
+
     // What goes with a roadmap beside its own steps.
     pub fn roadmap_losses(&self, tree: TreeId) -> (Option<RoadmapLosses>, Turn) {
         self.roadmap.read(CallName::new("roadmap.losses"), |roadmaps| {
@@ -584,6 +603,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::{env, fs, process};
 
+    use device_roadmap::activity::MomentKind;
     use device_roadmap::board::BoardQuery;
     use device_roadmap::step::draft::{DraftLine, LineTarget, Saving, StepDraft, Typed};
     use product_roadmap::reads::graph::StepState;
@@ -741,6 +761,64 @@ mod tests {
         let gone = phone.device.open_roadmap(tree).0.unwrap();
         assert!(matches!(gone.answer(), Asked::Missing));
         assert!(phone.list().shown().listings().is_empty());
+    }
+
+    #[test]
+    fn a_roadmap_and_a_step_tell_what_happened_to_them_by_a_zone_that_is_known() {
+        let phone = Phone::new("activity");
+        let tree = phone.plant(
+            "",
+            "# Original roadmap\n\n- Big task\n- Small task\n- Last task\n",
+        );
+        let open = phone.open(tree);
+        let mut rows = open.shown().rows().iter();
+        let first = rows.find(|row| row.label() == "Original roadmap").unwrap().step().clone();
+        let complete = StepMark::Complete {
+            out_of_order: false,
+        };
+        assert_eq!(
+            phone.device.mark_step(&open, first.clone(), complete),
+            written()
+        );
+        let open = phone.open(tree);
+
+        // Which of the steps of one paste is told first goes by their ids, and those are random.
+        let told = |step: Option<&StepId>| -> Vec<Vec<(MomentKind, String)>> {
+            let (days, turn) = phone.device.roadmap_activity(&open, step, "Europe/Berlin");
+            assert_eq!(turn.reports(), []);
+            let days = days.unwrap();
+            let rows = days.iter().flat_map(ActivityDay::rows).map(|moments| {
+                let moments = moments.iter();
+                let mut said: Vec<(MomentKind, String)> = moments
+                    .map(|moment| (moment.kind(), moment.row().label().to_owned()))
+                    .collect();
+                said.sort();
+                said
+            });
+            rows.collect()
+        };
+        let completed = (MomentKind::Completed, "Original roadmap".to_owned());
+        let added = |name: &str| (MomentKind::Added, name.to_owned());
+        assert_eq!(
+            told(None),
+            [
+                vec![completed.clone()],
+                vec![
+                    added("Big task"),
+                    added("Last task"),
+                    added("Original roadmap"),
+                    added("Small task"),
+                ],
+            ]
+        );
+        assert_eq!(
+            told(Some(&first)),
+            [vec![completed], vec![added("Original roadmap")]]
+        );
+
+        let (days, turn) = phone.device.roadmap_activity(&open, None, "Nowhere/Town");
+        assert_eq!(days, None);
+        assert_eq!(turn.reports().len(), 1);
     }
 
     #[test]

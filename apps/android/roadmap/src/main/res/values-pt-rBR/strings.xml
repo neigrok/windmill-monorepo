@@ -401,6 +401,7 @@
     </plurals>
     <string name="words_not_saved">Não foi possível salvar. O que você escreveu continua aqui.</string>
     <string name="add_guide">Adicionar guia</string>
+    <string name="activity">Atividade</string>
     <string name="add_kind">Adicionar tipo</string>
     <plurals name="characters_left">
         <item quantity="one">%1$s sobrando</item>
@@ -432,10 +433,12 @@
     <string name="in_use_by">Em uso por %1$s</string>
     <string name="kinds">Tipos</string>
     <string name="newest_first">Mais recentes primeiro</string>
+    <string name="no_activity_yet">Nenhuma atividade ainda</string>
     <string name="no_guide_yet">Nenhum guia ainda</string>
     <string name="oldest_first">Mais antigas primeiro</string>
     <string name="order">Ordem</string>
     <string name="roadmap_order">Ordem do roteiro</string>
+    <string name="steps_show_here">As etapas que você adiciona e conclui aparecem aqui.</string>
     <string name="stop_editing">OK</string>
     <string name="up_to_six_kinds">Um roteiro tem até seis tipos.</string>
     <string name="what_belongs_here">O que entra aqui?</string>
