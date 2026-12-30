@@ -8,13 +8,25 @@ use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use crate::accounts::AccountRepository;
 use crate::agent_clients::AgentClientRepository;
 use crate::agent_keys::AgentKeyRepository;
+use crate::ai_answers::AiAnswerRepository;
+use crate::apple_revokes::AppleRevokeRepository;
 use crate::apple_tickets::AppleTicketRepository;
+use crate::apple_walks::AppleWalkRepository;
 use crate::connections::ConnectionRepository;
 use crate::consents::ConsentRepository;
 use crate::doors::DoorRepository;
+use crate::entitlements::EntitlementRepository;
 use crate::errors::{SaveError, StoreFault};
+use crate::events::EventRepository;
+use crate::feedback::FeedbackRepository;
 use crate::google_nonces::GoogleNonceRepository;
+use crate::installations::InstallationRepository;
+use crate::ledger_cursor::LedgerCursorRepository;
+use crate::network_counts::NetworkCountRepository;
 use crate::owed_calls::OwedCallRepository;
+use crate::owed_unbinds::OwedUnbindRepository;
+use crate::period_grants::PeriodGrantRepository;
+use crate::server_errors::ServerErrorRepository;
 use crate::sessions::SessionRepository;
 use crate::sign_in_mails::SignInMailRepository;
 use crate::token_pairs::TokenPairRepository;
@@ -71,6 +83,10 @@ impl Database {
         AppleTicketRepository::new(self.pool.clone())
     }
 
+    pub fn apple_walks(&self) -> AppleWalkRepository {
+        AppleWalkRepository::new(self.pool.clone())
+    }
+
     pub fn connections(&self) -> ConnectionRepository {
         ConnectionRepository::new(self.pool.clone())
     }
@@ -85,6 +101,54 @@ impl Database {
 
     pub fn google_nonces(&self) -> GoogleNonceRepository {
         GoogleNonceRepository::new(self.pool.clone())
+    }
+
+    pub fn apple_revokes(&self) -> AppleRevokeRepository {
+        AppleRevokeRepository::new(self.pool.clone())
+    }
+
+    pub fn owed_calls(&self) -> OwedCallRepository {
+        OwedCallRepository::new(self.pool.clone())
+    }
+
+    pub fn entitlements(&self) -> EntitlementRepository {
+        EntitlementRepository::new(self.pool.clone())
+    }
+
+    pub fn ledger_cursor(&self) -> LedgerCursorRepository {
+        LedgerCursorRepository::new(self.pool.clone())
+    }
+
+    pub fn period_grants(&self) -> PeriodGrantRepository {
+        PeriodGrantRepository::new(self.pool.clone())
+    }
+
+    pub fn owed_unbinds(&self) -> OwedUnbindRepository {
+        OwedUnbindRepository::new(self.pool.clone())
+    }
+
+    pub fn ai_answers(&self) -> AiAnswerRepository {
+        AiAnswerRepository::new(self.pool.clone())
+    }
+
+    pub fn installations(&self) -> InstallationRepository {
+        InstallationRepository::new(self.pool.clone())
+    }
+
+    pub fn network_counts(&self) -> NetworkCountRepository {
+        NetworkCountRepository::new(self.pool.clone())
+    }
+
+    pub fn events(&self) -> EventRepository {
+        EventRepository::new(self.pool.clone())
+    }
+
+    pub fn feedback(&self) -> FeedbackRepository {
+        FeedbackRepository::new(self.pool.clone())
+    }
+
+    pub fn server_errors(&self) -> ServerErrorRepository {
+        ServerErrorRepository::new(self.pool.clone())
     }
 
     pub fn sessions(&self) -> SessionRepository {
@@ -103,8 +167,15 @@ impl Database {
     pub async fn commit(&self, batch: &Batch, now: EpochMillis) -> Result<(), SaveError> {
         let mut transaction = self.pool.begin().await?;
 
+        AccountRepository::hold(&mut transaction, batch.held_accounts()).await?;
         for account in batch.accounts() {
             AccountRepository::save(&mut transaction, account).await?;
+        }
+        for account in batch.erased_accounts() {
+            EventRepository::forget(&mut transaction, account).await?;
+            FeedbackRepository::forget(&mut transaction, account).await?;
+            ServerErrorRepository::forget(&mut transaction, account).await?;
+            AccountRepository::erase(&mut transaction, account).await?;
         }
         for mail in batch.mails() {
             SignInMailRepository::save(&mut transaction, mail).await?;
@@ -117,6 +188,12 @@ impl Database {
         }
         for ticket in batch.tickets() {
             AppleTicketRepository::save(&mut transaction, ticket).await?;
+        }
+        for walk in batch.walks() {
+            AppleWalkRepository::save(&mut transaction, walk).await?;
+        }
+        for walk in batch.removed_walks() {
+            AppleWalkRepository::remove(&mut transaction, walk).await?;
         }
         for nonce in batch.nonces() {
             GoogleNonceRepository::insert(&mut transaction, nonce).await?;
@@ -157,8 +234,67 @@ impl Database {
         for pair in batch.token_pairs() {
             TokenPairRepository::save(&mut transaction, pair).await?;
         }
+        for revoke in batch.apple_revokes() {
+            AppleRevokeRepository::save(&mut transaction, revoke).await?;
+        }
+        for revoke in batch.removed_apple_revokes() {
+            AppleRevokeRepository::remove(&mut transaction, revoke).await?;
+        }
+        for call in batch.calls() {
+            OwedCallRepository::save(&mut transaction, call).await?;
+        }
+        for call in batch.removed_calls() {
+            OwedCallRepository::remove(&mut transaction, call).await?;
+        }
+        for id in batch.dropped_credentials() {
+            SessionRepository::drop_ended(&mut transaction, id).await?;
+            AgentKeyRepository::drop_ended(&mut transaction, id).await?;
+            ConnectionRepository::drop_ended(&mut transaction, id).await?;
+        }
         for owing in batch.owings() {
             OwedCallRepository::owe(&mut transaction, owing).await?;
+        }
+        if let Some(cursor) = batch.ledger_cursor() {
+            LedgerCursorRepository::save(&mut transaction, cursor).await?;
+        }
+        if batch.replaces_entitlements() {
+            EntitlementRepository::clear(&mut transaction).await?;
+        }
+        for entitlement in batch.entitlements() {
+            EntitlementRepository::save(&mut transaction, entitlement).await?;
+        }
+        for grant in batch.grants() {
+            PeriodGrantRepository::save(&mut transaction, grant).await?;
+        }
+        for grant in batch.removed_grants() {
+            PeriodGrantRepository::remove(&mut transaction, grant).await?;
+        }
+        for unbind in batch.unbinds() {
+            OwedUnbindRepository::save(&mut transaction, unbind).await?;
+        }
+        for unbind in batch.removed_unbinds() {
+            OwedUnbindRepository::remove(&mut transaction, unbind).await?;
+        }
+        for answer in batch.answers() {
+            AiAnswerRepository::save(&mut transaction, answer, now).await?;
+        }
+        for installation in batch.installations() {
+            InstallationRepository::save(&mut transaction, installation, now).await?;
+        }
+        for count in batch.network_counts() {
+            NetworkCountRepository::save(&mut transaction, count).await?;
+        }
+        for event in batch.events() {
+            EventRepository::record(&mut transaction, event).await?;
+        }
+        for events in batch.app_events() {
+            EventRepository::insert(&mut transaction, events).await?;
+        }
+        for event in batch.told_events() {
+            EventRepository::save_told(&mut transaction, event).await?;
+        }
+        for feedback in batch.feedback() {
+            FeedbackRepository::insert(&mut transaction, feedback).await?;
         }
 
         transaction.commit().await?;

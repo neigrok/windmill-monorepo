@@ -165,6 +165,8 @@ request at a time: what is sent, a hello or a push, and what is pulled. Neither 
   signed in any more, or the service has no more answers for this version of the app. The network is the host's word
   (`NetworkGone`, `NetworkBack`); the rest is the replica's. A step tells of a change when the reason changes, so a room
   that shows it is read again. Known: with a network and a service that does not answer, it is still *may come*.
+- **The end of a first pull is told, though it brought nothing** (`Decided::arrived`): a new account is empty, and no
+  record that moved would say that this is all of it. Whoever shows *still coming* reads again then. No later pull is told so.
 - **What is held back says so** (`ProductStore::is_held_back`): something keeps what a person wrote from their account,
   be it one of those reasons or a service that took nothing the last time it was asked. What is merely on its way is not
   held back, so nothing flickers while a set is sent. Signed out there is no account to be missing from. A gym then marks
@@ -580,7 +582,8 @@ product's too (`written_plan`).
   and runs an act.
 - **RoadmapReading** (`reading.rs`): the questions of one turn. One roadmap is read with those its steps open and those it
   stands under, by the server's own `Neighbourhood`. Signed in, a second question asks what the server received of each
-  record, since a view keeps no receipt.
+  record, since a view keeps no receipt. It asks of the whole scope, as the first does: by their names, hundreds of
+  records take several times as long.
 - **DrawnRecord** (`drawn.rs`): a stored record read into the product's values. **HeldRecords** (`held.rs`): the records
   of one roadmap, whether they are all of it, and its dates. Both answer the `roadmap` cases of `replica.json`.
 - **RoadmapList** (`list.rs`): the person's own top-level roadmaps, the last changed first, by the `list` and `listing`
@@ -677,8 +680,10 @@ read without the kept views. A screen therefore reads the list when it is opened
 takes some 4 ms of such a roadmap, the steps it can be linked to 2 ms, a kept draft under 1 ms, and a save some 15 ms,
 or 33 ms to the new rows. With fifty roadmaps inside, three deep, the first opening takes some 135 ms and a mark some 35
 ms to the Board or the Graph: only the open roadmap is read from the views the store keeps, since four of them cannot
-hold fifty more, and each of the others costs half a millisecond. A window of 50 rows takes microseconds, and a query a
-fraction of a millisecond. The ignored tests of `device_roadmap` and `device_android` tell these times.
+hold fifty more, and each of the others costs half a millisecond. Signed in, what the server received is read beside each
+view and kept by nobody, so a roadmap of 5,000 steps takes some 47 ms after a mark, one of 250 some 3, and a list of
+twenty of them, that large one among them, some 150. A window of 50 rows takes microseconds, and a query a
+fraction of a millisecond. The ignored tests of `device_roadmap`, `device_testing` and `device_android` tell these times.
 
 ## `device_graph`
 

@@ -13,6 +13,8 @@ android {
 }
 
 dependencies {
+    api(libs.androidx.activity)
+    implementation(libs.androidx.browser)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
 

@@ -2,7 +2,6 @@ package works.windmill.shell
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +17,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -30,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import works.windmill.core.AppleMethod
 import works.windmill.core.Provider
 import works.windmill.design.R as Design
+import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.Progress
 import works.windmill.design.acts.ProgressSize
 import works.windmill.design.bars.BackButton
@@ -51,8 +50,10 @@ import works.windmill.design.theme.Space
 enum class Leaving { Not, UnderWay, Refused }
 
 // Why a provider was not added or not removed, as its person is told.
-enum class MethodRefusal(@StringRes internal val words: Int) {
+enum class MethodRefusal(@StringRes internal val words: Int, internal val isFailure: Boolean = true) {
     GoogleFailed(R.string.google_not_finished),
+    AppleFailed(R.string.apple_not_finished),
+    AppleNeedsBrowser(R.string.apple_needs_browser, isFailure = false),
     SignInToAdd(R.string.sign_in_to_add),
     SignInToRemove(R.string.sign_in_to_remove),
     NewerAppAlone(R.string.update_to_sync),
@@ -60,7 +61,7 @@ enum class MethodRefusal(@StringRes internal val words: Int) {
     NoConnection(R.string.sign_in_needs_connection),
 }
 
-// How the account is opened. A provider that opens it is asked about by a tap, and Google that does not may be added where
+// How the account is opened. A provider that opens it is asked about by a tap, and one that does not may be added where
 // the phone has a way to it.
 class SignInWays(
     val email: String,
@@ -71,6 +72,7 @@ class SignInWays(
     val refusal: MethodRefusal? = null,
     val onRemove: (Provider) -> Unit = {},
     val onAddGoogle: (() -> Unit)? = null,
+    val onAddApple: (() -> Unit)? = null,
 )
 
 // How the account signs in, and the way out of it. While it is paused nobody can say how it signs in, so `ways` is none
@@ -99,7 +101,7 @@ fun AccountPage(ways: SignInWays?, leaving: Leaving, onSignOut: () -> Unit, onBa
                     onTap = { if (leaving != Leaving.UnderWay) onSignOut() },
                     trail = if (leaving == Leaving.UnderWay) ({ Progress(ProgressSize.QuietLine) }) else null,
                 )
-                if (leaving == Leaving.Refused) Refused(R.string.could_not_sign_out)
+                if (leaving == Leaving.Refused) UnderRows(R.string.could_not_sign_out, isNews = true, isFailure = true)
             }
         }
     }
@@ -107,7 +109,8 @@ fun AccountPage(ways: SignInWays?, leaving: Leaving, onSignOut: () -> Unit, onBa
 
 @Composable
 private fun Ways(ways: SignInWays) {
-    val count = 1 + listOfNotNull(ways.google, ways.apple, ways.onAddGoogle).size
+    val count = 1 + listOfNotNull(ways.google, ways.apple, ways.onAddGoogle, ways.onAddApple).size
+    val isResting = ways.isOffline || ways.isUnderWay
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.close)) {
         Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
@@ -136,47 +139,40 @@ private fun Ways(ways: SignInWays) {
                     voice = RowVoice.Body,
                     place = RowPlace.at(if (ways.google == null) 1 else 2, count),
                     acts = RowActs(onTap = { ways.onRemove(Provider.APPLE) }, tapSays = stringResource(R.string.remove_apple)),
-                    lead = { AppleMark() },
+                    lead = { AppleMark(24.dp, MaterialTheme.colorScheme.onSurfaceVariant) },
                 )
             }
             ways.onAddGoogle?.let { add ->
+                val place = if (ways.onAddApple == null) RowPlace.Bottom else RowPlace.Middle
+                ListRow(place, padding = PaddingValues(horizontal = Space.side, vertical = Space.close)) {
+                    GoogleButton(isResting, onTap = add)
+                }
+            }
+            ways.onAddApple?.let { add ->
                 ListRow(RowPlace.Bottom, padding = PaddingValues(horizontal = Space.side, vertical = Space.close)) {
-                    GoogleButton(isResting = ways.isOffline || ways.isUnderWay, onTap = add)
+                    AppleButton(ButtonSize.Small, isResting, onTap = add)
                 }
             }
         }
 
         val refusal = ways.refusal
-        when {
-            refusal != null -> Refused(refusal.words)
-            ways.onAddGoogle != null -> Text(
-                stringResource(R.string.google_opens_this_account),
-                Modifier.padding(horizontal = Space.side),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+        if (refusal != null) {
+            UnderRows(refusal.words, isNews = true, refusal.isFailure)
+        } else {
+            if (ways.onAddGoogle != null) UnderRows(R.string.google_opens_this_account)
+            if (ways.onAddApple != null) UnderRows(R.string.apple_opens_this_account)
         }
     }
 }
 
+// What a row leads to, or why it did not. The second comes while the person stands here, so TalkBack says it.
 @Composable
-private fun Refused(@StringRes words: Int) = Text(
+private fun UnderRows(@StringRes words: Int, isNews: Boolean = false, isFailure: Boolean = false) = Text(
     stringResource(words),
-    Modifier.padding(horizontal = Space.side).semantics { liveRegion = LiveRegionMode.Polite },
-    color = MaterialTheme.colorScheme.error,
+    Modifier.padding(horizontal = Space.side).semantics { if (isNews) liveRegion = LiveRegionMode.Polite },
+    color = if (isFailure) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
     style = MaterialTheme.typography.bodyMedium,
 )
-
-// Apple's own artwork, which stands on no grid of ours.
-@Composable
-private fun AppleMark() = Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-    Icon(
-        painterResource(Design.drawable.apple_mark),
-        contentDescription = null,
-        Modifier.size(width = 14.75.dp, height = 18.dp),
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
 
 // Asked before a provider goes. The mail still opens the account.
 @Composable
@@ -197,12 +193,19 @@ fun RemoveQuestion(provider: Provider, email: String, onRemove: () -> Unit, onCa
 
 // Two accounts of Windmill's are never made one, so there is nothing to choose here.
 @Composable
-fun GoogleInUse(onClose: () -> Unit) = Dialog(
-    title = stringResource(R.string.google_in_use),
-    yes = Answer(stringResource(R.string.ok), act = onClose),
-    onNo = onClose,
-    text = stringResource(R.string.google_in_use_words),
-)
+fun ProviderInUse(provider: Provider, onClose: () -> Unit) {
+    val (title, words) = when (provider) {
+        Provider.GOOGLE -> R.string.google_in_use to R.string.google_in_use_words
+        Provider.APPLE -> R.string.apple_in_use to R.string.apple_in_use_words
+    }
+
+    Dialog(
+        title = stringResource(title),
+        yes = Answer(stringResource(R.string.ok), act = onClose),
+        onNo = onClose,
+        text = stringResource(words),
+    )
+}
 
 // The one question of a sign-out. What the account has not confirmed, `unsent` things in all, is kept here until it signs
 // in again, or is discarded.

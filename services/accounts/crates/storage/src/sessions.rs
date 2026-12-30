@@ -1,7 +1,7 @@
 use domain::account::AccountId;
 use domain::clock::EpochMillis;
 use domain::secrets::Digest;
-use domain::session::{Session, SessionId, SessionReplicas, UserAgent};
+use domain::session::{ReplicaId, Session, SessionId, SessionReplicas, UserAgent};
 use domain::version::Version;
 use sqlx::postgres::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -97,9 +97,9 @@ impl SessionRepository {
             .bind(session.created_at().get())
             .bind(session.last_seen_at().get())
             .bind(session.expires_at().get())
-            .bind(&replicas.roadmap)
-            .bind(&replicas.gym)
-            .bind(&replicas.journal)
+            .bind(replicas.roadmap.as_ref().map(ReplicaId::as_str))
+            .bind(replicas.gym.as_ref().map(ReplicaId::as_str))
+            .bind(replicas.journal.as_ref().map(ReplicaId::as_str))
             .bind(session.version().get())
             .execute(connection)
             .await
@@ -124,6 +124,16 @@ impl SessionRepository {
         .await?;
 
         SaveError::unless_one(Self::TABLE, written.rows_affected())
+    }
+
+    // One of another kind is not found here, and that is no fault.
+    pub async fn drop_ended(connection: &mut PgConnection, id: &str) -> Result<(), SaveError> {
+        sqlx::query("delete from sessions where id::text = $1 and revoked_ms is not null")
+            .bind(id)
+            .execute(connection)
+            .await?;
+
+        Ok(())
     }
 }
 
@@ -160,9 +170,9 @@ impl From<SessionRow> for Session {
             EpochMillis::new(last_seen_ms),
             EpochMillis::new(row.expires_ms),
             SessionReplicas {
-                roadmap: row.roadmap_replica,
-                gym: row.gym_replica,
-                journal: row.journal_replica,
+                roadmap: row.roadmap_replica.map(ReplicaId::stored),
+                gym: row.gym_replica.map(ReplicaId::stored),
+                journal: row.journal_replica.map(ReplicaId::stored),
             },
             Version::new(row.version),
         )

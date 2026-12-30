@@ -1940,5 +1940,27 @@
       "pt-BR": "Entre de novo para remover.",
       "ru": "Войди снова, чтобы отвязать."
     }
+  },
+  {
+    "android": "Your Windmill email",
+    "iphone": "Your Windmill email",
+    "why": "The German title is one long word, which Android breaks in its middle at the largest text.",
+    "words": {
+      "de": "Deine E-Mail bei Windmill"
+    }
+  },
+  {
+    "android": "Continuing with Apple needs a browser. Use email instead.",
+    "iphone": "Couldn't continue with Apple. Try again, or use email instead.",
+    "why": "An iPhone shows Apple's own sheet and needs no browser for it.",
+    "words": {
+      "bn": "Apple দিয়ে চালিয়ে যেতে ব্রাউজার লাগে। ইমেইল ব্যবহার করুন।",
+      "de": "Für die Anmeldung mit Apple brauchst du einen Browser. Nutze stattdessen deine E-Mail-Adresse.",
+      "es": "Para continuar con Apple hace falta un navegador. Usa el correo.",
+      "fr": "Il faut un navigateur pour continuer avec Apple. Utilise plutôt l’e-mail.",
+      "id": "Melanjutkan dengan Apple memerlukan browser. Pakai email saja.",
+      "pt-BR": "Para continuar com a Apple, é preciso um navegador. Use o e-mail.",
+      "ru": "Чтобы продолжить с Apple, нужен браузер. Используй почту."
+    }
   }
 ]

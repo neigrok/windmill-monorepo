@@ -26,6 +26,9 @@ class MainActivity : ComponentActivity() {
         // An activity made anew is given its old intent, which was followed before.
         way = if (savedInstanceState == null) Way.asked(intent) else Way.kept(savedInstanceState)
 
+        app.tab?.standOver(this) { link -> app.signIn.apple?.hear(link) }
+        if (savedInstanceState == null) hearLink(intent)
+
         // The activity's own call of this name would lay a veil under the phone's three buttons, and set the clock anew
         // at every change of light.
         WindowCompat.enableEdgeToEdge(window)
@@ -54,6 +57,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         Way.asked(intent)?.let { way = it }
+        hearLink(intent)
+    }
+
+    // The way back from Apple's page. Any app can send one, and the walk alone says whether it is ours.
+    private fun hearLink(intent: Intent) {
+        val isOld = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (isOld || intent.action != Intent.ACTION_VIEW) return
+
+        intent.dataString?.let { (application as WindmillApplication).signIn.apple?.hear(it) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

@@ -47,6 +47,10 @@ impl ToolScope {
         Self(permissions.collect())
     }
 
+    pub fn nothing() -> Self {
+        Self(Vec::new())
+    }
+
     // Everything of today where nothing is named, and None where what is named is nothing of today.
     pub fn asked(words: &str) -> Option<Self> {
         if words.split_ascii_whitespace().next().is_none() {
@@ -71,6 +75,11 @@ impl ToolScope {
 
     pub fn words(&self) -> Vec<String> {
         self.0.iter().map(|permission| permission.word()).collect()
+    }
+
+    pub fn words_on(&self, product: ProductService) -> Vec<String> {
+        let named = self.0.iter().filter(|permission| permission.product == product);
+        named.map(|permission| permission.word()).collect()
     }
 
     pub fn text(&self) -> String {

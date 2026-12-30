@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use product_roadmap::ids::{StepId, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
+use sync_core::stamp::Stamp;
 
 use crate::drawn::{DrawnRecord, RoadmapScope};
 
@@ -24,8 +25,8 @@ pub struct RecordStamps {
     scope: RoadmapScope,
     type_name: Box<str>,
     id: Json,
-    life: Option<Box<str>>,
-    fields: BTreeMap<Box<str>, Box<str>>,
+    life: Option<Stamp>,
+    fields: BTreeMap<Box<str>, Stamp>,
 }
 
 impl RecordStamps {
@@ -47,30 +48,27 @@ impl RecordStamps {
         let written = lattices.registers().map(|(field, register)| (field, register.stamp()));
 
         let stamps = RecordStamps::new(scope, drawn.type_name(), drawn.record_id().to_json());
-        let stamps = stamps.with_life(life.map(|stamp| stamp.to_string()).as_deref());
+        let stamps = stamps.with_life(life);
         written.filter(|(_, stamp)| !stamp.is_unset()).fold(stamps, |stamps, (field, stamp)| {
-            stamps.with_field(field.name(), &stamp.to_string())
+            stamps.with_field(field.name(), stamp)
         })
     }
 
-    pub fn with_life(self, life: Option<&str>) -> RecordStamps {
-        RecordStamps {
-            life: life.map(Box::from),
-            ..self
-        }
+    pub fn with_life(self, life: Option<Stamp>) -> RecordStamps {
+        RecordStamps { life, ..self }
     }
 
-    pub fn with_field(mut self, field: &str, stamp: &str) -> RecordStamps {
-        self.fields.insert(field.into(), stamp.into());
+    pub fn with_field(mut self, field: &str, stamp: Stamp) -> RecordStamps {
+        self.fields.insert(field.into(), stamp);
         self
     }
 
-    pub fn life(&self) -> Option<&str> {
-        self.life.as_deref()
+    pub fn life(&self) -> Option<Stamp> {
+        self.life
     }
 
-    pub fn field(&self, field: &str) -> Option<&str> {
-        self.fields.get(field).map(|stamp| &**stamp)
+    pub fn field(&self, field: &str) -> Option<Stamp> {
+        self.fields.get(field).copied()
     }
 
     // The record itself, by which a later reading of it is told from any other's.
@@ -79,7 +77,7 @@ impl RecordStamps {
     }
 
     // Of one part of it, its life among them by that name.
-    pub fn register(&self, register: &str) -> Option<&str> {
+    pub fn register(&self, register: &str) -> Option<Stamp> {
         match register {
             RecordStamps::LIFE => self.life(),
             field => self.field(field),
@@ -111,14 +109,16 @@ impl RecordStamps {
     pub fn json(&self) -> Json {
         let fields = self.fields.iter();
         let fields = fields.fold(ObjectBuilder::new(), |fields, (field, stamp)| {
-            fields.str(field, stamp)
+            fields.str(field, &stamp.to_string())
         });
+
+        let life = self.life.map(|life| life.to_string());
 
         ObjectBuilder::new()
             .str("scope", &self.scope.name())
             .str("t", &self.type_name)
             .json("id", self.id.clone())
-            .str_or_null("life", self.life())
+            .str_or_null("life", life.as_deref())
             .json("f", fields.object())
             .object()
     }

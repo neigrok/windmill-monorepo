@@ -83,7 +83,7 @@ async function weighIn() {
   await walk.keepPicture('log-again');
 }
 
-installProbe(asked);
+await installProbe(asked);
 phone(`pm clear ${APP}`);
 
 await walk.run(async () => {

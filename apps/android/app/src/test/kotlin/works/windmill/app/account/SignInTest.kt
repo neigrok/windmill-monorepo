@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -69,7 +70,9 @@ import works.windmill.core.AccountAction
 import works.windmill.core.AccountProgress
 import works.windmill.core.AccountScreen
 import works.windmill.core.AppEvent
+import works.windmill.core.AppleWish
 import works.windmill.core.Heard
+import works.windmill.core.Provider
 import works.windmill.core.StoreOnPhone
 import works.windmill.core.UpdateStep
 import works.windmill.core.UpdateTrigger
@@ -82,6 +85,7 @@ import works.windmill.roadmap.RoadmapRoom
 import works.windmill.shell.Room
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInRefusal
+import works.windmill.system.BrowserWalk
 import works.windmill.system.Credential
 import works.windmill.system.GoogleAnswer
 import works.windmill.system.GoogleSheet
@@ -111,6 +115,9 @@ class SignInTest {
         // How the account of John Doe says that it is opened.
         var methods = EMAIL_ALONE
 
+        // What Apple's door answers next, the last one again and again.
+        var apples = listOf(ServiceAnswer(200, """{"appleTicket":"a-ticket","expiresAt":900000}""".toByteArray()))
+
         // The doors that take only a newer app.
         var isAhead: (String) -> Boolean = { false }
 
@@ -126,8 +133,13 @@ class SignInTest {
                 request.path == "/v1/auth/magic-link" -> ServiceAnswer(200, ByteArray(0))
                 request.path == "/v1/auth/logout" -> ServiceAnswer(204, ByteArray(0))
                 request.path == "/v1/me" -> ServiceAnswer(200, methods.toByteArray())
+                request.path == "/v1/auth/google/nonce" -> ServiceAnswer(201, """{"nonce":"first-nonce"}""".toByteArray())
+                request.path == "/v1/auth/google/native" -> ServiceAnswer(409, """{"code":"identity-taken"}""".toByteArray())
                 request.path == "/v1/me/sign-in-methods/apple" -> ServiceAnswer(204, ByteArray(0)).also { methods = EMAIL_ALONE }
+                request.path == "/v1/auth/apple/browser" -> apples.first().also { apples = apples.drop(1).ifEmpty { apples } }
+                request.path == "/v1/auth/apple/create" -> ServiceAnswer(200, OPENED.replace("John Doe", "Jane Doe").toByteArray())
                 request.path != "/v1/auth/verify-code" -> null
+                "appleTicket" in body && "jane@example.com" in body -> ServiceAnswer(404, """{"code":"no-account"}""".toByteArray())
                 "\"code\":\"222222\"" in body -> ServiceAnswer(200, OPENED.replace("John Doe", "Jane Doe").toByteArray())
                 "\"code\":\"123456\"" in body -> ServiceAnswer(200, OPENED.toByteArray())
                 else -> ServiceAnswer(410, ByteArray(0))
@@ -146,6 +158,7 @@ class SignInTest {
     private inner class App(scope: CoroutineScope) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val server = Server()
+        var hasBrowser = true
         val told = mutableListOf<AppEvent>()
         val phone = phoneDevice(folder.root) { }
         private val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
@@ -153,8 +166,21 @@ class SignInTest {
         val training = NoTraining()
         val update = UpdateKeeper(phone, training, told::add, scope)
         private val doors = AccountDoors(server, told::add)
-        val signIn = SignInKeeper(doors, account, update, ArrivalKeeper(StoredArrival(phone), told::add, scope), told::add, scope)
-        val methods = SignInMethodsKeeper(doors, vault, GoogleSheet { GoogleAnswer.Closed }, update::refuseSignIn, told::add, scope)
+        val apple: AppleWalkKeeper = AppleWalkKeeper(
+            phone,
+            doors,
+            vault,
+            BrowserWalk { hasBrowser },
+            account,
+            { session -> signIn.signInByApple(session) },
+            update::refuseSignIn,
+            told::add,
+            scope,
+        )
+        val signIn: SignInKeeper =
+            SignInKeeper(doors, account, update, ArrivalKeeper(StoredArrival(phone), told::add, scope), told::add, scope, apple)
+        var chosenAtGoogle: GoogleAnswer = GoogleAnswer.Closed
+        val methods = SignInMethodsKeeper(doors, vault, GoogleSheet { chosenAtGoogle }, apple, update::refuseSignIn, told::add, scope)
         val journal = JournalKeeper(StoredJournal(phone), scope) { 100 }
         val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, NothingOutside, scope)
         val remembered = remembersNothing()
@@ -385,6 +411,205 @@ class SignInTest {
             assertEquals(expected, choices)
         }
 
+    // The way to Apple's page and back, from whatever stands on the screen.
+    private fun ComposeUiTest.walk(app: App, back: String = "code=${"a".repeat(43)}") {
+        tap("Continue with Apple")
+        waitUntilSo { app.apple.stand is AppleStand.Away && !app.apple.isUnderWay }
+        app.apple.hear("https://windmill.works/signin/apple?$back")
+        waitForIdle()
+    }
+
+    @Test
+    fun `whoever has an account proves it to Apple by a code, sees that Apple was added and stands where they came from`() =
+        played(Page.WhereToStart) { app, pages ->
+            tap("Sign in")
+            walk(app)
+            tap("Use my account")
+            onNode(hasSetTextAction()).performTextInput("jane@example.com")
+            tap("Send code")
+            waitUntilSo { pages.all.last() == Page.EmailCode("jane@example.com") }
+            waitForIdle()
+
+            typeCode("123456")
+            waitUntilSo { onAllNodes(hasText("No account at this email")).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(listOf<Page>(Page.WhereToStart), pages.all.toList())
+            tap("Try another email")
+            typeAddress()
+            waitUntilSo { pages.all.last() == Page.EmailCode("john@example.com") }
+            waitForIdle()
+
+            typeCode("654321")
+            waitUntilSo { onAllNodes(hasText(WRONG)).fetchSemanticsNodes().isNotEmpty() }
+            typeCode("123456")
+            waitUntilSo { onAllNodes(hasText("Apple now opens john@example.com.")).fetchSemanticsNodes().isNotEmpty() }
+            waitUntilSo { app.account.whose is Whose.Persons }
+            val signedInAt = SystemClock.uptimeMillis()
+            waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+            assertEquals(true, SystemClock.uptimeMillis() - signedInAt > 1000)
+            assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
+            assertEquals(false, app.signIn.isOffering)
+
+            val screens = app.told.filterIsInstance<AppEvent.FirstRunScreenViewed>().map { it.screen }.distinct()
+            val expected = listOf(
+                AccountScreen.KEEP,
+                AccountScreen.APPLE_QUESTION,
+                AccountScreen.APPLE_ADDRESS,
+                AccountScreen.CODE,
+                AccountScreen.APPLE_NO_ACCOUNT,
+                AccountScreen.APPLE_ADDED,
+            )
+            assertEquals(expected, screens)
+        }
+
+    @Test
+    fun `what Apple could not finish is said under the doors, and whoever is new goes on from there to an account`() =
+        played(Page.WhereToStart) { app, _ ->
+            tap("Sign in")
+            walk(app, back = "error=cancelled")
+            assertEquals(0, count(NOT_FINISHED))
+            walk(app, back = "error=failed")
+            waitUntilSo { count(NOT_FINISHED) == 1 }
+
+            // The answer is out for the moment, and the same code is asked about again.
+            app.server.apples = listOf(ServiceAnswer(503, ByteArray(0))) + app.server.apples
+            walk(app)
+            waitUntilSo { app.apple.stand is AppleStand.Rests && !app.apple.isUnderWay }
+            assertEquals(0, count(NOT_FINISHED))
+            tap("Continue with Apple")
+            tap("Create account")
+            waitUntilSo { app.account.whose is Whose.Persons }
+            waitUntilSo { count("Already on Windmill?") + count("Pick up where you left off") == 0 }
+
+            assertEquals("Jane Doe", (app.account.whose as Whose.Persons).person.account)
+            assertEquals(2, app.server.asked.count { it == "/v1/auth/apple/browser" })
+        }
+
+    @Test
+    fun `a walk without a connection goes on as it comes back, and one that needs a newer app asks for it`() =
+        played(Page.WhereToStart) { app, _ ->
+            tap("Sign in")
+            app.server.isThere = false
+            walk(app)
+            waitUntilSo { app.signIn.appleRefusal == SignInRefusal.NoConnection }
+            app.server.isThere = true
+            runOnIdle { app.signIn.hearNetwork(isThere = true) }
+            waitUntilSo { count("Already on Windmill?") == 1 }
+            runOnIdle { app.signIn.leaveApple() }
+            waitUntilSo { count("Already on Windmill?") == 0 }
+
+            app.server.isAhead = { it == "/v1/auth/apple/browser" }
+            walk(app)
+            waitUntilSo { app.signIn.appleRefusal == SignInRefusal.NewerAppAlone }
+            assertEquals(true, app.update.isNeeded)
+        }
+
+    @Test
+    fun `a phone without a browser says what Apple's door needs, and goes on by email`() =
+        played(Page.WhereToStart) { app, pages ->
+            app.hasBrowser = false
+            tap("Sign in")
+            tap("Continue with Apple")
+            waitUntilSo { count("Continuing with Apple needs a browser. Use email instead.") == 1 }
+            assertEquals(0, count(NOT_FINISHED))
+
+            tap("Continue with email")
+            assertEquals(Page.EmailAddress, pages.all.last())
+            assertEquals(null, app.signIn.appleRefusal)
+        }
+
+    @Test
+    fun `whoever closes Apple's question finds the doors again, and whoever goes by email is done with Apple's page`() =
+        played(Page.WhereToStart) { app, _ ->
+            tap("Sign in")
+            walk(app)
+            waitUntilSo { count("Already on Windmill?") == 1 }
+            runOnIdle { app.signIn.leaveApple() }
+            waitUntilSo { count("Already on Windmill?") == 0 }
+
+            tap("Continue with Apple")
+            waitUntilSo { app.apple.stand == AppleStand.Away(null) }
+            tap("Continue with email")
+            waitUntilSo { count("New here? This also creates your account.") == 1 }
+            assertEquals(null, app.apple.wish)
+        }
+
+    @Test
+    fun `an offer that a process died under rises again with the walk that began on it`() {
+        played(Page.WhereToStart) { app, _ ->
+            app.apple.press(AppleWish.KEEP_LOG)
+            waitUntilSo { app.apple.stand == AppleStand.Away(null) }
+        }
+
+        played(Page.WhereToStart) { app, _ ->
+            app.apple.resume()
+            waitUntilSo { app.signIn.isOffering }
+            assertEquals(SignInOffer.KeepLog, app.signIn.offer)
+            waitUntilSo { count("Continue with Apple") == 1 }
+
+            // No browser may ever have opened for it, so a press begins anew and nothing is said to have failed.
+            assertEquals(0, count(NOT_FINISHED))
+            walk(app)
+            waitUntilSo { count("Already on Windmill?") == 1 }
+        }
+    }
+
+    @Test
+    fun `Apple's question and the one about a newer app each wait until the other has its answer`() =
+        played(Page.WhereToStart) { app, _ ->
+            fun stand() = listOf("Pick up where you left off", "Already on Windmill?", "Update required").filter { count(it) > 0 }
+
+            tap("Sign in")
+            walk(app)
+            waitUntilSo { stand() == listOf("Already on Windmill?") }
+            // As on You, where the doors stand on the page and no offer lies under the question.
+            runOnIdle { app.signIn.lowerOffer() }
+            runOnIdle { app.update.refuseSignIn() }
+            waitUntilSo { app.update.isAsked }
+            waitForIdle()
+            assertEquals(listOf("Already on Windmill?"), stand())
+
+            runOnIdle { app.signIn.declineOffer() }
+            waitUntilSo { stand() == listOf("Update required") }
+            app.apple.press(AppleWish.PICK_UP)
+            waitUntilSo { app.signIn.isOffering }
+            waitForIdle()
+            assertEquals(listOf("Update required"), stand())
+            app.apple.hear("https://windmill.works/signin/apple?code=${"a".repeat(43)}")
+            waitUntilSo { app.signIn.appleQuestion != null }
+            waitForIdle()
+            assertEquals(listOf("Update required"), stand())
+
+            tap("Keep working on this phone")
+            waitUntilSo { stand() == listOf("Already on Windmill?") }
+        }
+
+    @Test
+    fun `Apple is added on the account's page, unless it opens another account`() =
+        played(Page.InRoom(Room.Journal)) { app, pages ->
+            signIn(app, pages)
+            runOnIdle { pages.open(Page.Account) }
+            app.server.apples = listOf(
+                ServiceAnswer(409, """{"code":"identity-taken"}""".toByteArray()),
+                ServiceAnswer(200, """{"attached":true}""".toByteArray()),
+            )
+            walk(app)
+            waitUntilSo { count("Apple ID already in use") == 1 }
+            runOnIdle { app.update.refuseSignIn() }
+            waitUntilSo { app.update.isAsked }
+            waitForIdle()
+            assertEquals(0, count("Update required"))
+            tap("OK")
+            tap("Keep working on this phone")
+
+            walk(app, back = "error=failed")
+            waitUntilSo { count(NOT_FINISHED) == 1 }
+            val withApple = """{"kind":"apple","email":"john@example.net","relay":true}"""
+            app.server.methods = """{"signInMethods":[{"kind":"email","email":"john@example.com"},$withApple]}"""
+            walk(app)
+            waitUntilSo { count("Hide My Email") == 1 }
+            assertEquals(listOf(0, 0), listOf(count("Continue with Apple"), count(NOT_FINISHED)))
+        }
+
     // In a new conversation with Coach, with the phone's camera open over the app.
     private fun ComposeUiTest.typeAndAskForPhoto(app: App, pages: Pages): ShadowActivity.IntentForResult {
         val phone = app.activity.get()
@@ -613,6 +838,41 @@ class SignInTest {
         }
     }
 
+    @Test
+    fun `what the account's page asks waits for the answer about the newer app, and leaves nothing behind that holds it back`() =
+        played(Page.InRoom(Room.Journal)) { app, pages ->
+            val inUse = "Google account already in use"
+            val signOut = "Sign out?"
+            signIn(app, pages)
+            runOnIdle { pages.open(Page.Account) }
+            app.signIn.update.refuseSignIn()
+            waitUntilSo { count("Update required") == 1 }
+
+            app.chosenAtGoogle = GoogleAnswer.Statement("John Doe")
+            tap("Continue with Google")
+            waitUntilSo { app.methods.inUse == Provider.GOOGLE }
+            waitForIdle()
+            assertEquals(listOf(0, 1), listOf(count(inUse), count("Update required")))
+            tap("Keep working on this phone")
+            assertEquals(listOf(1, 0), listOf(count(inUse), count("Update required")))
+
+            app.signIn.update.refuseSignIn()
+            waitUntilSo { app.signIn.update.isAsked }
+            waitForIdle()
+            assertEquals(listOf(1, 0), listOf(count(inUse), count("Update required")))
+            runOnIdle { pages.back() }
+            waitUntilSo { count("Update required") == 1 }
+            assertEquals(0, count(inUse))
+
+            runOnIdle { pages.open(Page.Account) }
+            tap("Sign out")
+            waitUntilSo { app.account.progress is AccountProgress.AsksToLeave }
+            waitForIdle()
+            assertEquals(listOf(0, 1), listOf(count(signOut), count("Update required")))
+            tap("Keep working on this phone")
+            assertEquals(listOf(1, 0), listOf(count(signOut), count("Update required")))
+        }
+
     private fun ComposeUiTest.count(words: String) = onAllNodes(hasText(words)).fetchSemanticsNodes().size
 
     @Test
@@ -697,6 +957,7 @@ class SignInTest {
     private companion object {
         val DAY: LocalDate = LocalDate.parse("2026-01-01")
         const val WRONG = "That code didn’t work. Check the digits, or send a fresh one."
+        const val NOT_FINISHED = "Couldn’t continue with Apple. Try again, or use email instead."
         const val EMAIL_ALONE = """{"signInMethods":[{"kind":"email","email":"john@example.com"}]}"""
         const val OPENED = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"first-token"}"""
     }

@@ -12,17 +12,23 @@ use sync_conformance::replica::client_steps::{StepCall, StepHost, StepHosts, Vec
 use sync_conformance::replica::memory_host::MemoryHost;
 use sync_conformance::replica::probe_hooks::ProbeHooks;
 use sync_conformance::replica::shown::Shown;
+use sync_core::declarations::registry::Registry;
 use sync_core::id::{RecordId, ScopeRef};
 use sync_core::jcs::Canonical;
-use sync_core::json::Json;
+use sync_core::json::{Json, Object};
 use sync_replica::call::Query;
 use sync_replica::given::Given;
 use sync_replica::hooks::questions::ProductHooks;
 use sync_replica::model::references::RecordName;
-use sync_replica::outcome::DecidedAnswer;
+use sync_replica::outcome::{Decided, DecidedAnswer};
+use sync_replica::queries::arguments::{ScopeNames, ScopePart};
 use sync_replica::queries::basis::{Basis, BasisPart};
+use sync_replica::queries::binding::BindingQuery;
+use sync_replica::queries::received::ReceivedQuery;
 use sync_replica::queries::typed_query::TypedQuery;
+use sync_replica::queries::whole::WholeQuery;
 use sync_replica::replica::Replica;
+use sync_replica::store::key::Key;
 use sync_replica::views::view::ViewKind;
 
 // What an answer was made from. Every step of the corpus is held to it: each query a product shows an answer of is asked before the step and after it, and one whose answer moved must have been touched.
@@ -65,27 +71,109 @@ struct AskingHost<'h> {
     found: &'h Found,
 }
 
+// A question of what a store holds: a call the corpus names, or one that only a host in Rust asks, by its own type.
+enum Question {
+    Called(Box<StepCall>),
+    Binding,
+    Whole(ScopeRef),
+    Received(ScopeRef, Option<RecordName>),
+}
+
+impl Question {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Called(call) => call.name(),
+            Self::Binding => BindingQuery::NAME,
+            Self::Whole(_) => WholeQuery::NAME,
+            Self::Received(_, _) => ReceivedQuery::NAME,
+        }
+    }
+
+    fn asked(&self) -> String {
+        match self {
+            Self::Called(call) => Canonical::new(call.args()).into_string(),
+            Self::Binding => String::new(),
+            Self::Whole(scope) => scope.to_string(),
+            Self::Received(scope, name) => format!("{scope} {name:?}"),
+        }
+    }
+
+    fn received(scope: &ScopeRef, name: &Option<RecordName>) -> ReceivedQuery {
+        let of = match name {
+            Some(name) => {
+                let names = BTreeSet::from([name.clone()]);
+                ScopePart::Named(ScopeNames::new(scope.clone(), names))
+            }
+            None => ScopePart::Whole(scope.clone()),
+        };
+        ReceivedQuery::new(of)
+    }
+
+    fn basis(&self, registry: &Registry) -> Basis {
+        match self {
+            Self::Called(call) => {
+                let given = Given::new(None, None, None, None);
+                Query::decode(registry, call.name(), call.args(), given).unwrap().basis()
+            }
+            Self::Binding => BindingQuery.basis(),
+            Self::Whole(scope) => WholeQuery::new(scope.clone()).basis(),
+            Self::Received(scope, name) => Question::received(scope, name).basis(),
+        }
+    }
+
+    // None while a scope is to be forgotten first, which counts as an answer that moves.
+    fn answer(&self, host: &MemoryHost<'_>) -> Option<String> {
+        let answer = match self {
+            Self::Called(call) => host.query(call).map(Canonical::into_string),
+            Self::Binding => host.read(&BindingQuery).map(|binding| format!("{binding:?}")),
+            Self::Whole(scope) => {
+                let is_whole = host.read(&WholeQuery::new(scope.clone()));
+                is_whole.map(|is_whole| is_whole.to_string())
+            }
+            Self::Received(scope, name) => {
+                let received = host.read(&Question::received(scope, name));
+                received.map(|received| format!("{received:?}"))
+            }
+        };
+
+        match answer {
+            Ok(answer) => Some(answer),
+            Err(HostError::Forgets(_)) => None,
+            Err(error) => panic!("{error}"),
+        }
+    }
+}
+
 impl AskingHost<'_> {
-    // Every query over what a store holds that a product may show: of each scope whole, of each of its types, of each record drawn there, and of the rows and the notices.
-    fn questions(&self, host: &MemoryHost<'_>) -> Vec<StepCall> {
+    // Every query over what a store holds that a product may show: whose it is, of each scope whole, of each of its types, of each record drawn there, and of the rows and the notices.
+    fn questions(&self, host: &MemoryHost<'_>) -> Vec<Question> {
         let registry = self.replica.registry();
         let device = host.query(&StepCall::device()).unwrap();
         let device = Json::parse(device.as_str().as_bytes()).unwrap();
         let kinds = [ViewKind::Drawn, ViewKind::Stored];
 
         let probe = ScopeRef::new("self/probe").unwrap();
-        let mut questions = vec![
+        let mut calls = vec![
             StepCall::notices("probe"),
             StepCall::device_rows(&probe, &["rack"]),
             StepCall::device_rows_of_kind(&probe, "rack"),
             StepCall::device_rows_of_kind(&probe, "picture"),
         ];
 
-        for scope in Shown::scopes(&device) {
-            questions.push(StepCall::queued_commands(&scope));
-            questions.push(StepCall::pending_records(&scope));
-            questions.push(StepCall::undo_offers(&scope));
-            questions.extend(kinds.map(|kind| StepCall::view(&scope, kind)));
+        let scopes = Shown::scopes(&device);
+        let known = Shown::active_replica(&device).and_then(|replica| replica.get("known"));
+        let known = known.and_then(Json::as_object).map(Object::members).unwrap_or_default();
+        let known = known.iter().map(|(scope, _)| ScopeRef::new(scope).unwrap());
+        let mut questions: Vec<Question> =
+            known.chain(scopes.clone()).map(Question::Whole).collect();
+        questions.push(Question::Binding);
+
+        for scope in scopes {
+            calls.push(StepCall::queued_commands(&scope));
+            calls.push(StepCall::pending_records(&scope));
+            calls.push(StepCall::undo_offers(&scope));
+            calls.extend(kinds.map(|kind| StepCall::view(&scope, kind)));
+            questions.push(Question::Received(scope.clone(), None));
 
             // A scope that is to be forgotten shows nothing yet.
             let view = match host.query(&StepCall::view(&scope, ViewKind::Drawn)) {
@@ -104,32 +192,34 @@ impl AskingHost<'_> {
                 .collect();
             for name in &names {
                 let name = std::slice::from_ref(name);
-                questions.extend(kinds.map(|kind| StepCall::named_records(&scope, kind, name)));
-                questions.push(StepCall::records(&scope, name));
-                questions.push(StepCall::spent(&scope, name));
-                questions.push(StepCall::unsent_writes(&scope, name));
+                calls.extend(kinds.map(|kind| StepCall::named_records(&scope, kind, name)));
+                calls.push(StepCall::records(&scope, name));
+                calls.push(StepCall::spent(&scope, name));
+                calls.push(StepCall::unsent_writes(&scope, name));
+
+                let name = RecordName::decode_each_once(&Json::Array(name.into())).unwrap();
+                questions.push(Question::Received(scope.clone(), name.into_iter().next()));
             }
 
             let kind_of_scope = registry.scope_kind(&scope);
             let types = registry.types().iter();
             for type_decl in types.filter(|declared| Some(declared.scope()) == kind_of_scope) {
                 let type_name = type_decl.name();
-                questions
-                    .extend(kinds.map(|kind| StepCall::typed_records(&scope, kind, type_name)));
+                calls.extend(kinds.map(|kind| StepCall::typed_records(&scope, kind, type_name)));
                 if type_decl.cap().is_some() {
-                    questions.push(StepCall::room(&scope, type_name));
+                    calls.push(StepCall::room(&scope, type_name));
                 }
 
                 for field in type_decl.fields() {
                     if field.orders_records() {
-                        questions.push(StepCall::last_place(&scope, type_name, field.name()));
+                        calls.push(StepCall::last_place(&scope, type_name, field.name()));
                     }
                     if !field.names_records() {
                         continue;
                     }
                     for name in &names {
                         let id = name.as_array().and_then(|name| name.get(1)).unwrap();
-                        questions.extend(kinds.map(|kind| {
+                        calls.extend(kinds.map(|kind| {
                             StepCall::referring(&scope, kind, type_name, field.name(), id)
                         }));
                     }
@@ -137,51 +227,60 @@ impl AskingHost<'_> {
             }
         }
 
+        questions.extend(calls.into_iter().map(Box::new).map(Question::Called));
         questions
+    }
+
+    // One turn, and every question before it and after it.
+    fn turn(&mut self, call: &StepCall, keyed_through: Option<Key>) -> Result<Decided, HostError> {
+        let before = MemoryHost::reopened(self.replica, self.host.store().clone());
+        let decided = self.host.decide_step(call, keyed_through)?;
+
+        // A seed is the proof's own, and its host reads the store anew.
+        if call.name() == "seedDevice" {
+            return Ok(decided);
+        }
+
+        let asked = self.questions(&before).into_iter().chain(self.questions(&self.host));
+        let mut seen = BTreeSet::new();
+        for question in asked {
+            if !seen.insert((question.name(), question.asked())) {
+                continue;
+            }
+
+            let touched = question.basis(self.replica.registry()).is_touched_by(&decided);
+            let moved = question.answer(&before) != question.answer(&self.host);
+            assert!(
+                touched || !moved,
+                "{} moved an answer it does not touch: {} {}",
+                call.name(),
+                question.name(),
+                question.asked(),
+            );
+
+            if moved {
+                *self.found.moved.borrow_mut().entry(question.name()).or_default() += 1;
+            }
+            if !touched {
+                self.found.untouched.set(self.found.untouched.get() + 1);
+            }
+        }
+
+        Ok(decided)
     }
 }
 
 impl StepHost for AskingHost<'_> {
     fn request(&mut self, call: &StepCall) -> Result<Canonical, HostError> {
-        let before = MemoryHost::reopened(self.replica, self.host.store().clone());
-        let decided = self.host.decide_step(call, None)?;
+        let mut decided = self.turn(call, None)?;
+        while let Some(keyed_through) = decided.next().keyed_through().cloned() {
+            decided = self.turn(call, Some(keyed_through))?;
+        }
 
-        // A seed is the proof's own, and its host reads the store anew.
-        if call.name() != "seedDevice" {
-            let asked = self.questions(&before).into_iter().chain(self.questions(&self.host));
-            let mut seen = BTreeSet::new();
-            for question in asked {
-                let args = Canonical::new(question.args()).into_string();
-                if !seen.insert((question.name(), args.clone())) {
-                    continue;
-                }
-
-                let given = Given::new(None, None, None, None);
-                let registry = self.replica.registry();
-                let query =
-                    Query::decode(registry, question.name(), question.args(), given).unwrap();
-                let touched = query.basis().is_touched_by(&decided);
-                // An answer that waited for a scope to be forgotten counts as one that moved.
-                let answered = |host: &MemoryHost<'_>| match host.query(&question) {
-                    Ok(answer) => Some(answer),
-                    Err(HostError::Forgets(_)) => None,
-                    Err(error) => panic!("{error}"),
-                };
-                let moved = answered(&before) != answered(&self.host);
-                assert!(
-                    touched || !moved,
-                    "{} moved an answer it does not touch: {} {args}",
-                    call.name(),
-                    question.name(),
-                );
-
-                if moved {
-                    *self.found.moved.borrow_mut().entry(question.name()).or_default() += 1;
-                }
-                if !touched {
-                    self.found.untouched.set(self.found.untouched.get() + 1);
-                }
-            }
+        let mut turns = 1;
+        while decided.next().again() && call.goes_on_after(turns) {
+            decided = self.turn(&call.next_turn(), None)?;
+            turns += 1;
         }
 
         let answer = decided.answer().map(DecidedAnswer::canonical);
@@ -217,29 +316,32 @@ fn over_every_step_of_the_corpus_an_answer_that_moved_was_made_from_what_the_ste
 
     LEDGER.step(&corpus, &hosts).unwrap();
 
-    // `spent` moves with a pull, which no step the runner runs yet is.
+    // Nothing moves what `spent` answers of a record that is drawn.
     let moved = found.moved.borrow();
     assert_eq!(
         moved.keys().copied().collect::<Vec<_>>(),
         [
+            "binding",
             "deviceRows",
             "lastPlace",
             "notices",
             "pendingRecords",
             "queuedCommands",
+            "received",
             "records",
             "referring",
             "room",
             "undoOffers",
             "unsentWrites",
             "view",
+            "whole",
         ]
     );
     // Not every answer is asked again at every step, or the proof would hold of any basis at all.
     assert!(found.untouched.get() > 1_000);
 }
 
-// No step the runner runs yet moves a record without an entry, as a page pulled does, or signs anybody in. So what each query says is written down too.
+// No step moves every answer, and one may say it was made from more than it was. So what each query says is written down too.
 #[test]
 fn each_query_says_all_it_was_made_from() {
     let registry = load_probe_registry().unwrap();
@@ -290,6 +392,15 @@ fn each_query_says_all_it_was_made_from() {
     let spent = said(StepCall::spent(&own, named));
     assert_eq!(records, made_from(vec![one_card.clone(), queue.clone()]));
     assert_eq!(spent, made_from(vec![one_card]));
+
+    // What a server gave, whose the replica is and whether a scope is here stand on no entry, so one that is only sent or answered moves none of them.
+    let received = Question::Received(own.clone(), None).basis(&registry);
+    let binding = Question::Binding.basis(&registry);
+    let whole = Question::Whole(own.clone()).basis(&registry);
+    let arrival = BasisPart::Arrival(own.clone());
+    assert_eq!(received, made_from(vec![BasisPart::Scope(own.clone())]));
+    assert_eq!(binding, made_from(vec![BasisPart::Binding]));
+    assert_eq!(whole, made_from(vec![BasisPart::Binding, arrival]));
 
     let unsent_writes = said(StepCall::unsent_writes(&own, named));
     let queued_commands = said(StepCall::queued_commands(&own));

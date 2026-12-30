@@ -14,7 +14,6 @@ import works.windmill.core.FinishedWorkout as StoredFinished
 import works.windmill.core.Headline as StoredHeadline
 import works.windmill.core.HeldGym
 import works.windmill.core.HeldHistory
-import works.windmill.core.Library
 import works.windmill.core.LogPage as StoredPage
 import works.windmill.core.LogRow as StoredRow
 import works.windmill.core.MovementRecord as StoredRecord
@@ -75,7 +74,6 @@ class StoredLog(
 }
 
 fun libraryWeights(): WeightLimits {
-    Library.load()
     val limits = bodyWeightLimits()
 
     return WeightLimits(limits.leastKg.toInt(), limits.mostKg.toInt(), limits.decimals.toInt())

@@ -113,7 +113,7 @@ impl RoadmapAct for ApplyProposal {
             return Ok(settled);
         }
 
-        let standing = StandingReading::new(Extent::Around(tree)).with_stamps().with_every_step();
+        let standing = StandingReading::new(Extent::Around(tree)).with_stamps();
         let roadmaps = standing.standing(&mut reading)?;
         let landing = reading.note(tree)?;
         let made = reading.made_note(tree)?;

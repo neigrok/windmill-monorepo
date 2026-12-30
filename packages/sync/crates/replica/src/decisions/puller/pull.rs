@@ -175,8 +175,8 @@ impl Pull {
         let puller = puller.sent(out, &awaiting);
         let puller = if waits { puller.taken(mono) } else { puller };
         let (instance, said) = instance.with_puller(puller).with_doubts(doubts).in_step(mono);
-        let decided = Decided::new().with_change(work.change());
-        let decided = decided.with_answer(DecidedAnswer::Pull(body)).with_instance(instance);
+        let decided = work.decided().with_answer(DecidedAnswer::Pull(body));
+        let decided = decided.with_instance(instance);
         Ok(decided.with_next(Next::new().with_said(said)))
     }
 

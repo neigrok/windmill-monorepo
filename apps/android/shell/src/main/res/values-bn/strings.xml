@@ -23,8 +23,18 @@
     <string name="ai_talk">Talk</string>
     <string name="ai_talk_shares">আপনার কণ্ঠ, আপনি বলার সাথে সাথে</string>
     <string name="all_stays_in_account">আপনার সব কাজ আপনার অ্যাকাউন্টেই থাকবে, শুধু এই ফোন থেকে সরে যাবে।</string>
+    <string name="already_on_windmill">আগে থেকেই Windmill-এ আছেন?</string>
+    <string name="already_on_windmill_words">এই Apple ID দিয়ে এখনো কোনো Windmill অ্যাকাউন্ট খোলে না। আপনার অ্যাকাউন্ট থাকলে তার ইমেইল নিশ্চিত করুন, তাহলে Apple দিয়েও সেটি খুলবে।</string>
     <string name="appearance">চেহারা</string>
     <string name="apple">Apple</string>
+    <string name="apple_added">Apple যোগ হয়েছে</string>
+    <string name="apple_in_use">Apple ID আগে থেকেই ব্যবহৃত</string>
+    <string name="apple_in_use_words">এটি অন্য একটি Windmill অ্যাকাউন্ট খোলে, যার নিজস্ব ডেটা আছে। Windmill অ্যাকাউন্ট একসঙ্গে মেশায় না। আগে সেখান থেকে Apple সরান।</string>
+    <string name="apple_needs_browser">Apple দিয়ে চালিয়ে যেতে ব্রাউজার লাগে। ইমেইল ব্যবহার করুন।</string>
+    <string name="apple_not_finished">Apple দিয়ে চালিয়ে যাওয়া যায়নি। আবার চেষ্টা করুন, অথবা ইমেইল ব্যবহার করুন।</string>
+    <string name="apple_now_opens">এখন Apple দিয়ে %1$s খোলে।</string>
+    <string name="apple_opens_this_account">Apple এই একই অ্যাকাউন্ট খুলবে।</string>
+    <string name="apple_ran_out">Apple-এর সাইন-ইন 15 মিনিট থাকে, আর এটির মেয়াদ শেষ হয়ে গেছে। কিছুই তৈরি হয়নি।</string>
     <string name="backed_up">ব্যাকআপ হয়েছে</string>
     <string name="bringing_it_back">ফিরিয়ে আনা হচ্ছে</string>
     <string name="broken_pages">আপনার জার্নালের পাতাগুলো খোলা গেল না</string>
@@ -43,9 +53,12 @@
     <string name="code_refused">কোডটি কাজ করেনি। অঙ্কগুলো দেখে নিন, অথবা নতুন একটি পাঠান।</string>
     <string name="code_sent_to">পাঠানো হয়েছে: %1$s</string>
     <string name="codes_in_a_row">পরপর বেশ কয়েকটা কোড চাওয়া হয়ে গেছে। আগে স্প্যাম ফোল্ডারটা দেখুন, অথবা 10 মিনিট পরে আবার চেষ্টা করুন।</string>
+    <string name="continue_with_apple">Apple দিয়ে চালিয়ে যান</string>
+    <string name="continue_with_apple_again">আবার Apple দিয়ে চালিয়ে যান</string>
     <string name="continue_with_email">ইমেইল দিয়ে চালিয়ে যান</string>
     <string name="continue_with_google">Google দিয়ে চালিয়ে যান</string>
     <string name="could_not_sign_out">সাইন আউট করা যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="create_account">অ্যাকাউন্ট তৈরি করুন</string>
     <string name="dark">ডার্ক</string>
     <string name="dawn">ভোরে একজন ভারোত্তোলক মেঝে থেকে বারবেল তুলছেন।</string>
     <string name="deep_night">চাঁদের নিচে মোমবাতির আলোয় একজন টেবিলে বসে লিখছেন।</string>
@@ -135,6 +148,8 @@
     <string name="map_what_you_learn_words">একটি লক্ষ্যকে ধাপের গাছ হিসেবে রোপণ করুন। প্রতিটি ধাপ শেষ করলে পরেরটি খুলে যায়, আর আপনি দেখেন গাছটি বেড়ে উঠছে।</string>
     <string name="new_here">নতুন? এতে আপনার অ্যাকাউন্টও তৈরি হয়ে যায়।</string>
     <string name="next">পরবর্তী</string>
+    <string name="no_account_at_email">এই ইমেইলে কোনো অ্যাকাউন্ট নেই</string>
+    <string name="no_account_at_email_words">%1$s দিয়ে কোনো Windmill অ্যাকাউন্ট খোলে না। যে ঠিকানা দিয়ে সাইন আপ করেছিলেন সেটি চেষ্টা করুন, অথবা Apple দিয়ে একটি তৈরি করুন।</string>
     <string name="not_backed_up_yet">এখনো ব্যাকআপ হয়নি</string>
     <string name="not_signed_in">সাইন ইন করা নেই</string>
     <string name="nothing_opens_policy">এখানে কোনো অ্যাপ এই লিংক খোলে না।</string>
@@ -181,6 +196,7 @@
     <string name="system">সিস্টেম</string>
     <string name="three_ways">বেড়ে ওঠার তিনটি পথ।</string>
     <string name="three_ways_words">স্কিল ট্রি, জার্নাল আর ওয়ার্কআউট লগ, এক ছাদের নিচে। অ্যাকাউন্ট ছাড়াও শুরু করতে পারেন।</string>
+    <string name="try_another_email">অন্য ইমেইল চেষ্টা করুন</string>
     <string name="turn_on">চালু করুন</string>
     <string name="turn_on_coach">Coach চালু করবেন?</string>
     <string name="turn_on_echoes">প্রতিধ্বনি চালু করবেন?</string>
@@ -194,7 +210,9 @@
     <string name="update_required">আপডেট প্রয়োজন</string>
     <string name="update_to_sign_in">সাইন ইন করতে Windmill আপডেট করুন। আপনার কাজ এই ফোনে সেভ করা আছে।</string>
     <string name="update_to_sync">সিঙ্ক চালিয়ে যেতে Windmill আপডেট করুন। আপনার কাজ এই ফোনে সেভ করা আছে।</string>
+    <string name="use_my_account">আমার অ্যাকাউন্ট ব্যবহার করুন</string>
     <string name="we_send_a_code">আমরা একটি ছয় অঙ্কের কোড পাঠাব।</string>
+    <string name="we_send_a_code_to_confirm">এটি আপনার কি না নিশ্চিত করতে আমরা একটি কোড পাঠাব।</string>
     <string name="where_to_start">কোথা থেকে শুরু করবেন?</string>
     <string name="where_to_start_words">আপনার রোডম্যাপ, জার্নাল আর ট্রেনিং, কোনো অ্যাকাউন্ট ছাড়াই।</string>
     <plurals name="workouts_back">
@@ -203,4 +221,5 @@
     </plurals>
     <string name="works_with_ai_service">এটি আমাদের ব্যবহৃত একটি এআই পরিষেবার সাথে কাজ করে। বাকি সবকিছু এটি ছাড়াই চলে।</string>
     <string name="you">আপনি</string>
+    <string name="your_windmill_email">আপনার Windmill ইমেইল</string>
 </resources>

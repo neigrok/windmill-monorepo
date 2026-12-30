@@ -265,10 +265,8 @@ access under the monthly cap. Grants change only through Fund, Close and Reopen:
 A grant stored before `0004_grant_requested_start_and_legs.sql` can hold a later start than its paid
 period's, and a period refused then as an overlap holds no grant. The paid hours before such a
 start, and the refused period, are not in force until the backend's Fund of that period arrives: a
-replay of such a grant takes the start sent, and the refused period's Fund answers `ok`. The backend
-owes every running period's grant once more at its first deploy that carries the step, which its
-migrate log reports as `period_grants: N grants of running periods owed to the AI service again`,
-and its daily re-check sends each running period's grant again within 24 h. Each Fund that records
+replay of such a grant takes the start sent, and the refused period's Fund answers `ok`. The accounts
+service's daily re-check sends each running period's grant again within 24 h. Each Fund that records
 such a grant's start answers `replay` and logs `grant.fund` with `recorded_start`. Count the
 subscription grants of running periods whose start is still unrecorded, read-only:
 

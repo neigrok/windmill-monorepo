@@ -79,6 +79,81 @@ impl ProviderAddress {
     }
 }
 
+// Which of our identifiers at Apple a person signed in under.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppleClient {
+    // The iPhone app's own.
+    App,
+    // The one Apple's page in a browser goes by.
+    Browser,
+}
+
+impl AppleClient {
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "app" => Some(Self::App),
+            "browser" => Some(Self::Browser),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::App => "app",
+            Self::Browser => "browser",
+        }
+    }
+}
+
+// Apple's refresh token, which Apple forgets only when it is asked under the identifier it was given to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppleToken {
+    pub client: AppleClient,
+    pub sealed: SealedSecret,
+}
+
+// The newest token under each identifier. A newer one of the same replaces it, and one of the other ends nothing of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AppleTokens {
+    app: Option<SealedSecret>,
+    browser: Option<SealedSecret>,
+}
+
+impl AppleTokens {
+    pub fn new(token: Option<AppleToken>) -> Self {
+        match token {
+            None => Self::default(),
+            Some(AppleToken {
+                client: AppleClient::App,
+                sealed,
+            }) => Self::stored(Some(sealed), None),
+            Some(AppleToken {
+                client: AppleClient::Browser,
+                sealed,
+            }) => Self::stored(None, Some(sealed)),
+        }
+    }
+
+    pub fn stored(app: Option<SealedSecret>, browser: Option<SealedSecret>) -> Self {
+        Self { app, browser }
+    }
+
+    pub fn app(&self) -> Option<&SealedSecret> {
+        self.app.as_ref()
+    }
+
+    pub fn browser(&self) -> Option<&SealedSecret> {
+        self.browser.as_ref()
+    }
+
+    pub fn or(self, older: Self) -> Self {
+        Self {
+            app: self.app.or(older.app),
+            browser: self.browser.or(older.browser),
+        }
+    }
+}
+
 // A provider's word on who a person is, once it was checked. The address may be left out, and the name comes once.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Identity {
@@ -86,18 +161,19 @@ pub struct Identity {
     pub subject: Subject,
     pub address: Option<ProviderAddress>,
     pub name: Option<DisplayName>,
-    pub refresh_token: Option<SealedSecret>,
+    pub refresh_token: Option<AppleToken>,
 }
 
 impl Identity {
     // The door this identity opens the account by: the one that stands, or a new one at the address the provider named.
     pub fn door_to(&self, account: AccountId, standing: Option<Door>) -> Result<Door, DoorRefused> {
+        let brought = AppleTokens::new(self.refresh_token.clone());
         if let Some(door) = standing {
             if door.account != account {
                 return Err(DoorRefused::OpensAnother);
             }
             return Ok(Door {
-                refresh_token: self.refresh_token.clone().or(door.refresh_token),
+                refresh_tokens: brought.or(door.refresh_tokens),
                 ..door
             });
         }
@@ -108,7 +184,7 @@ impl Identity {
             subject: self.subject.clone(),
             account,
             address,
-            refresh_token: self.refresh_token.clone(),
+            refresh_tokens: brought,
             version: Version::NEW,
         })
     }
@@ -139,7 +215,7 @@ pub struct Door {
     subject: Subject,
     account: AccountId,
     address: ProviderAddress,
-    refresh_token: Option<SealedSecret>,
+    refresh_tokens: AppleTokens,
     version: Version,
 }
 
@@ -149,7 +225,7 @@ impl Door {
         subject: Subject,
         account: AccountId,
         address: ProviderAddress,
-        refresh_token: Option<SealedSecret>,
+        refresh_tokens: AppleTokens,
         version: Version,
     ) -> Self {
         Self {
@@ -157,7 +233,7 @@ impl Door {
             subject,
             account,
             address,
-            refresh_token,
+            refresh_tokens,
             version,
         }
     }
@@ -178,8 +254,8 @@ impl Door {
         &self.address
     }
 
-    pub fn refresh_token(&self) -> Option<&SealedSecret> {
-        self.refresh_token.as_ref()
+    pub fn refresh_tokens(&self) -> &AppleTokens {
+        &self.refresh_tokens
     }
 
     pub fn version(&self) -> Version {
@@ -187,9 +263,9 @@ impl Door {
     }
 
     // A token the door has already is the newer one.
-    pub fn or_refresh_token(self, token: Option<SealedSecret>) -> Self {
+    pub fn or_refresh_tokens(self, tokens: AppleTokens) -> Self {
         Self {
-            refresh_token: self.refresh_token.or(token),
+            refresh_tokens: self.refresh_tokens.or(tokens),
             ..self
         }
     }
@@ -201,10 +277,13 @@ mod tests {
 
     use super::*;
 
-    fn token(name: &str) -> SealedSecret {
-        SealedSecret {
-            key_id: "big-key".to_owned(),
-            sealed: name.to_owned(),
+    fn token(client: AppleClient, name: &str) -> AppleToken {
+        AppleToken {
+            client,
+            sealed: SealedSecret {
+                key_id: "big-key".to_owned(),
+                sealed: name.to_owned(),
+            },
         }
     }
 
@@ -218,7 +297,7 @@ mod tests {
             subject: Subject::parse("john-apple").unwrap(),
             address: Some(ProviderAddress::new(email, false)),
             name: None,
-            refresh_token: Some(token("first")),
+            refresh_token: Some(token(AppleClient::App, "first")),
         };
         let tokenless = Identity {
             address: None,
@@ -226,17 +305,30 @@ mod tests {
             ..first.clone()
         };
         let renewed = Identity {
-            refresh_token: Some(token("second")),
+            refresh_token: Some(token(AppleClient::App, "second")),
+            ..tokenless.clone()
+        };
+        let from_browser = Identity {
+            refresh_token: Some(token(AppleClient::Browser, "third")),
             ..tokenless.clone()
         };
 
         let door = first.door_to(john, None).unwrap();
         let kept = tokenless.door_to(john, Some(door.clone())).unwrap();
         let replaced = renewed.door_to(john, Some(door.clone())).unwrap();
+        let with_both = from_browser.door_to(john, Some(replaced.clone())).unwrap();
 
         assert!(door.address().is_relay());
         assert_eq!(kept, door);
-        assert_eq!(replaced.refresh_token(), Some(&token("second")));
+        let sealed = |name: &str| Some(token(AppleClient::App, name).sealed);
+        assert_eq!(
+            *replaced.refresh_tokens(),
+            AppleTokens::stored(sealed("second"), None)
+        );
+        assert_eq!(
+            *with_both.refresh_tokens(),
+            AppleTokens::stored(sealed("second"), sealed("third"))
+        );
         assert_eq!(
             first.door_to(jane, Some(door)),
             Err(DoorRefused::OpensAnother)

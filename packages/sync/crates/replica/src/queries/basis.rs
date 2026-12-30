@@ -3,13 +3,17 @@ use std::collections::BTreeSet;
 use sync_core::id::ScopeRef;
 
 use crate::model::references::RecordName;
-use crate::outcome::Decided;
+use crate::outcome::{Decided, StoreChange};
 
 // One part of what a replica shows, as a decision's change names what moved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BasisPart {
     // Everything, with what the instance holds and no change names.
     Store,
+    // Whose the active replica is: its id, and the account it is bound to.
+    Binding,
+    // Whether all of a scope is here.
+    Arrival(ScopeRef),
     Scope(ScopeRef),
     Type(ScopeRef, Box<str>),
     Records(ScopeRef, BTreeSet<RecordName>),
@@ -45,9 +49,8 @@ impl Basis {
             return !self.parts.is_empty();
         }
 
-        let Some(change) = decided.change() else {
-            return self.parts.contains(&BasisPart::Store);
-        };
+        let nothing = StoreChange::new();
+        let change = decided.change().unwrap_or(&nothing);
         let moved = |scope: &ScopeRef| {
             let records = change.records().iter().find(|(moved, _)| moved == scope);
             records.map(|(_, records)| records)
@@ -56,6 +59,8 @@ impl Basis {
 
         self.parts.iter().any(|part| match part {
             BasisPart::Store => true,
+            BasisPart::Binding => decided.binds_active_replica(),
+            BasisPart::Arrival(scope) => decided.arrived().contains(scope) || replaced(scope),
             BasisPart::Scope(scope) | BasisPart::Type(scope, _) | BasisPart::Records(scope, _)
                 if replaced(scope) =>
             {
@@ -82,7 +87,7 @@ mod tests {
     use sync_core::id::{RecordId, ReplicaId};
 
     use super::*;
-    use crate::outcome::{Event, StoreChange};
+    use crate::outcome::{DecidedAnswer, Event, SignedIn};
 
     #[test]
     fn an_answer_is_touched_by_what_it_was_made_from_and_by_no_neighbour_of_it() {
@@ -91,6 +96,8 @@ mod tests {
         let keys = |key: &str| Some(BTreeSet::from([Box::from(key)]));
         let parts = [
             BasisPart::Store,
+            BasisPart::Binding,
+            BasisPart::Arrival(scope("self/probe")),
             BasisPart::Scope(scope("self/probe")),
             BasisPart::Scope(scope("tree/b_0000000a")),
             BasisPart::Type(scope("self/probe"), "card".into()),
@@ -103,32 +110,40 @@ mod tests {
             BasisPart::Queue,
             BasisPart::Notices,
         ];
-        let touched = |decided: &Decided| -> Vec<bool> {
+        let touched = |decided: Decided| -> Vec<usize> {
             let bases = parts.iter().map(|part| Basis::default().with(part.clone()));
-            bases.map(|basis| basis.is_touched_by(decided)).collect()
+            let touched = bases.enumerate().filter(|(_, basis)| basis.is_touched_by(&decided));
+            touched.map(|(place, _)| place).collect()
         };
 
-        let replica = |id: &str| ReplicaId::new(id).unwrap();
-        let moved = StoreChange::new()
+        let one_card_and_one_row = StoreChange::new()
             .with_record(&scope("self/probe"), &card("card0001"))
             .with_row("probe", "rack");
-        let nothing_named = touched(&Decided::new());
-        let one_card_and_one_row = touched(&Decided::new().with_change(moved));
-        let another_replica =
-            touched(
-                &Decided::new().with_events(vec![Event::ActiveReplicaChanged {
-                    previous: replica("rp_00000000000000000000000000000001"),
-                    replica: replica("rp_00000000000000000000000000000002"),
-                }]),
-            );
+        let whole_scope = StoreChange::new().with_scope(&scope("self/probe"));
+        let signed_in = DecidedAnswer::SignedIn(SignedIn::complete(Vec::new()));
+        let replica = |id: &str| ReplicaId::new(id).unwrap();
+        let another_replica = Event::ActiveReplicaChanged {
+            previous: replica("rp_00000000000000000000000000000001"),
+            replica: replica("rp_00000000000000000000000000000002"),
+        };
 
-        assert_eq!(nothing_named, [[true].as_slice(), &[false; 11]].concat());
+        assert_eq!(touched(Decided::new()), [0]);
         assert_eq!(
-            one_card_and_one_row,
-            [
-                true, true, false, true, false, true, false, true, true, false, false, false
-            ]
+            touched(Decided::new().with_change(one_card_and_one_row)),
+            [0, 3, 5, 7, 9, 10]
         );
-        assert_eq!(another_replica, [true; 12]);
+        assert_eq!(
+            touched(Decided::new().with_change(whole_scope)),
+            [0, 2, 3, 5, 6, 7, 8]
+        );
+        assert_eq!(touched(Decided::new().with_answer(signed_in)), [0, 1]);
+        assert_eq!(
+            touched(Decided::new().with_arrived(vec![scope("self/probe")])),
+            [0, 2]
+        );
+        assert_eq!(
+            touched(Decided::new().with_events(vec![another_replica])),
+            (0..parts.len()).collect::<Vec<_>>()
+        );
     }
 }

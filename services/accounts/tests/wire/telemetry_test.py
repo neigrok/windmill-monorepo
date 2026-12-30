@@ -5,6 +5,14 @@ from world import WireTest, now
 
 # The rows are read as the analytics service reads them: by the columns of `events`.
 class TelemetryTest(WireTest):
+    settings = lambda outside: {"AMPLITUDE_API_KEY": "test-analytics-key", "AMPLITUDE_HOST": outside}
+
+    # What product analytics were told of one name, each time it was told.
+    def told(self, name):
+        batches = [json.loads(body) for method, path, bearer, body in self.outside.taken() if path == "/2/httpapi"]
+        self.assertTrue(all(batch["api_key"] == "test-analytics-key" for batch in batches))
+        return [event for batch in batches for event in batch["events"] if event["event_type"] == name]
+
     def stored(self, session_key):
         rows = self.sql("select json_agg(json_build_array(name, props, user_id) order by id) from events "
                         f"where session_key = '{session_key}'")
@@ -53,3 +61,36 @@ class TelemetryTest(WireTest):
                          "A test message|jane.doe@example.com|settings")
         self.assertEqual(self.ask("POST", "/v1/feedback", {"message": " "}).said,
                          (400, {"error": "message must be 1-2000 characters"}))
+
+    def test_product_analytics_hear_of_a_batch_by_ids_that_a_second_sending_repeats(self):
+        john = self.person()
+        at = now()
+        batch = {"sessionKey": "test-told", "platform": "ios", "events": [
+            {"name": "told_event", "clientMs": at, "props": {"action": "start"}, "id": "tap-1"},
+            {"name": "told_event", "clientMs": at}]}
+
+        self.assertEqual(self.ask("POST", "/v1/events", batch, bearer=john.session).said, (202, {"accepted": 2}))
+
+        self.wait(lambda: self.told("told_event"), "the batch is told")
+        told = {"device_id": "test-told", "user_id": john.account, "event_type": "told_event", "time": at, "platform": "iOS"}
+        self.assertEqual(self.told("told_event"), [
+            {**told, "event_properties": {"action": "start", "platform": "ios"}, "insert_id": "test-told:tap-1"},
+            {**told, "event_properties": {"platform": "ios"}, "insert_id": f"test-told::{at}:told_event:1"}])
+
+    def test_an_event_of_the_services_own_is_told_until_it_is_heard(self):
+        john = self.person()
+        self.sql("insert into events (ts, client_ms, session_key, user_id, name, props, server_key) values "
+                 f"(now() - interval '2 minutes', 1000, null, '{john.account}', 'subscription_renewed', '{{}}', 'renewal-1'), "
+                 "(now() - interval '1 minute', 2000, 'subscription-1', null, 'subscription_expired', '{}', 'expiry-1')")
+        self.outside.play = lambda method, path, body: 400 if "renewal-1" in body else None
+
+        forwarded = "select server_key, forwarded_at is not null, forward_attempts > 0, next_forward_at is not null from events "
+        self.wait(lambda: self.sql(forwarded + "where server_key = 'expiry-1' and forwarded_at is not null"), "one is heard", 60)
+
+        self.assertEqual(self.sql(forwarded + "where server_key = 'renewal-1'"), "renewal-1|f|t|t")
+        self.assertEqual(self.told("subscription_renewed"), [
+            {"user_id": john.account, "event_type": "subscription_renewed", "time": 1000, "event_properties": {},
+             "insert_id": "renewal-1"}])
+        self.assertEqual(self.told("subscription_expired"), [
+            {"device_id": "subscription-1", "event_type": "subscription_expired", "time": 2000, "event_properties": {},
+             "insert_id": "subscription-1:expiry-1"}])
