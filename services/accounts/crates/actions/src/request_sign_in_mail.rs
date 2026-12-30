@@ -3,6 +3,7 @@ use std::sync::Arc;
 use domain::account::Email;
 use domain::batch::Batch;
 use domain::mail::{Letter, Postman, Undelivered};
+use domain::owed_call::ProductDoors;
 use domain::sign_in::{ForkSource, Reviewer};
 
 use crate::action::{Action, ActionError, AttemptError, Workbench};
@@ -27,17 +28,24 @@ pub enum MailOutcome {
     Undelivered(Undelivered),
 }
 
-pub struct RequestSignInMail<P> {
+pub struct RequestSignInMail<P, D> {
     workbench: Workbench,
     postman: Arc<P>,
+    doors: Arc<D>,
     reviewer: Option<Reviewer>,
 }
 
-impl<P: Postman> RequestSignInMail<P> {
-    pub fn new(workbench: Workbench, postman: Arc<P>, reviewer: Option<Reviewer>) -> Self {
+impl<P: Postman, D: ProductDoors> RequestSignInMail<P, D> {
+    pub fn new(
+        workbench: Workbench,
+        postman: Arc<P>,
+        doors: Arc<D>,
+        reviewer: Option<Reviewer>,
+    ) -> Self {
         Self {
             workbench,
             postman,
+            doors,
             reviewer,
         }
     }
@@ -50,6 +58,14 @@ impl<P: Postman> RequestSignInMail<P> {
             Kept::TooMany => return Ok(MailOutcome::TooManyMails),
         };
 
+        // A roadmap that is described late or never is mailed as a plain link.
+        let letter = match (letter, &request.fork_source) {
+            (Letter::Link(link), Some(source)) => match self.doors.describe(source).await {
+                Some(description) => Letter::ForkLink(link, description),
+                None => Letter::Link(link),
+            },
+            (letter, _) => letter,
+        };
         match self.postman.deliver(&request.email, &letter).await {
             Ok(()) => Ok(MailOutcome::Sent),
             Err(undelivered) => Ok(MailOutcome::Undelivered(undelivered)),
@@ -64,7 +80,7 @@ pub enum Kept {
     TooMany,
 }
 
-impl<P: Postman> Action for RequestSignInMail<P> {
+impl<P: Postman, D: ProductDoors> Action for RequestSignInMail<P, D> {
     type Input = SignInMailRequest;
     type Outcome = Kept;
 

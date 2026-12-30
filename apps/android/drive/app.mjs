@@ -345,7 +345,7 @@ async function standInWideWindow() {
 
 rmSync(pictures, { recursive: true, force: true });
 mkdirSync(pictures, { recursive: true });
-installProbe(asked);
+await installProbe(asked);
 phone(`pm clear ${APP}`);
 phone('logcat -b crash -c');
 

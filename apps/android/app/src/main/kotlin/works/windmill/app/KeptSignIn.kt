@@ -21,6 +21,7 @@ import works.windmill.app.account.Reached
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
 import works.windmill.app.account.Whose
+import works.windmill.app.account.offer
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.core.AccountAction
 import works.windmill.core.AccountProgress
@@ -35,14 +36,20 @@ import works.windmill.shell.AccountPage
 import works.windmill.shell.AddressPage
 import works.windmill.shell.AiServicesDoor
 import works.windmill.shell.Appearance
+import works.windmill.shell.AppleAddedPage
+import works.windmill.shell.AppleAnswers
+import works.windmill.shell.AppleQuestion
+import works.windmill.shell.AppleQuestionSheet
 import works.windmill.shell.BrokenStoreQuestion
 import works.windmill.shell.CodePage
-import works.windmill.shell.GoogleInUse
+import works.windmill.shell.CodeUse
 import works.windmill.shell.JoinQuestion
 import works.windmill.shell.Leaving
 import works.windmill.shell.Owner
 import works.windmill.shell.Paused
+import works.windmill.shell.ProviderInUse
 import works.windmill.shell.RemoveQuestion
+import works.windmill.shell.SignInDoors
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignOutQuestion
 import works.windmill.shell.SignInSheet
@@ -62,6 +69,7 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
     LaunchedEffect(signIn.reached) {
         when (val reached = signIn.reached) {
             is Reached.Code -> pages.open(Page.EmailCode(reached.address))
+            Reached.Question -> pages.leaveSignIn()
             Reached.End -> {
                 pages.leaveSignIn()
                 if (account.standsBeforeItsEnd != null) pages.open(Page.You)
@@ -75,9 +83,10 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
     if (signIn.isOffering) Viewed(signIn, offered)
     SignInSheet(
         signIn.offer,
-        signIn.isOffering,
+        // Apple's question takes its place for as long as it stands. One that rises by itself after a death waits for the answer about a newer app.
+        signIn.isOffering && signIn.appleQuestion == null && !signIn.update.stands,
         signIn.isOffline,
-        onEmail = {
+        signIn.doors(signIn.offer) {
             signIn.choose(offered, AccountAction.EMAIL)
             signIn.lowerOffer()
             pages.open(Page.EmailAddress)
@@ -89,6 +98,8 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
         address = account.person?.email.orEmpty(),
     )
 
+    KeptAppleQuestion(signIn, pages)
+
     // They stand over whatever page is there, so a question that was cut short is asked again.
     if (!signIn.update.stands) {
         (account.progress as? AccountProgress.Asks)?.let { KeptJoinQuestion(signIn, it) }
@@ -98,9 +109,83 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
     if (account.standsBeforeItsEnd == SignInStand.NewerAppAlone) LaunchedEffect(Unit) { signIn.update.noticeAtSignIn() }
 }
 
+// The walk to Apple's page may have begun in a process that died, and then the offer it began on rises again. The question stands over it, and goes down for the pages that prove an account.
+@Composable
+private fun KeptAppleQuestion(signIn: SignInKeeper, pages: Pages) {
+    val offer = signIn.apple?.wish?.offer
+    LaunchedEffect(offer) { if (offer != null && !signIn.isOffering && !pages.showsDoors(signIn)) signIn.offer(offer) }
+
+    val isProving = when (pages.all.last()) {
+        Page.EmailAddress, is Page.EmailCode -> true
+        Page.Introduction,
+        Page.WhereToStart,
+        Page.BringingBack,
+        is Page.InRoom,
+        Page.You,
+        Page.AboutWindmill,
+        Page.Account,
+        Page.AiServices,
+        -> false
+    }
+    val question = signIn.appleQuestion
+    val isOpen = question != null && !isProving && !signIn.update.stands
+    // The sheet still says it while it goes down.
+    val last = remember { arrayOfNulls<AppleQuestion>(1) }
+    if (isOpen) last[0] = question
+    val said = last[0] ?: return
+
+    val screen = when (said) {
+        AppleQuestion.Whose -> AccountScreen.APPLE_QUESTION
+        is AppleQuestion.NoAccount -> AccountScreen.APPLE_NO_ACCOUNT
+        AppleQuestion.Again -> AccountScreen.APPLE_EXPIRED
+    }
+    if (isOpen) Viewed(signIn, screen)
+    AppleQuestionSheet(
+        said,
+        isOpen,
+        isCreating = signIn.apple?.isUnderWay == true,
+        signIn.appleRefusal,
+        AppleAnswers(
+            onOwnAccount = {
+                signIn.choose(screen, if (said == AppleQuestion.Whose) AccountAction.USE_ACCOUNT else AccountAction.CHANGE_EMAIL)
+                pages.open(Page.EmailAddress)
+            },
+            onNewAccount = {
+                signIn.choose(screen, AccountAction.CREATE_ACCOUNT)
+                signIn.apple?.createAccount()
+            },
+            onApple = { signIn.continueWithApple(signIn.apple?.ended?.wish?.offer ?: signIn.offer) },
+            onEmail = {
+                signIn.choose(screen, AccountAction.EMAIL)
+                signIn.leaveApple()
+                signIn.lowerOffer()
+                pages.open(Page.EmailAddress)
+            },
+        ),
+        onClose = {
+            signIn.choose(screen, AccountAction.CLOSE)
+            signIn.leaveApple()
+        },
+    )
+}
+
+// The doors stand on You itself while nobody is signed in, and need no sheet there.
+private fun Pages.showsDoors(signIn: SignInKeeper): Boolean = all.last() == Page.You && signIn.account.whose !is Whose.Persons
+
+// Whoever goes by email is done with Apple's page.
+private fun SignInKeeper.doors(offered: SignInOffer, onEmail: () -> Unit) = SignInDoors(
+    onEmail = {
+        leaveApple()
+        onEmail()
+    },
+    onApple = apple?.let { { continueWithApple(offered) } },
+    isFinishing = apple?.isUnderWay == true,
+    refusal = appleRefusal,
+)
+
 // Whether a question or a sheet of the way in waits for its person already.
 val SignInKeeper.asks: Boolean
-    get() = isOffering || account.stores.asked != null || when (account.progress) {
+    get() = isOffering || appleQuestion != null || account.stores.asked != null || when (account.progress) {
         is AccountProgress.Asks, is AccountProgress.AsksToLeave -> true
         is AccountProgress.Rests,
         is AccountProgress.Waits,
@@ -147,22 +232,33 @@ private fun KeptJoinQuestion(signIn: SignInKeeper, asks: AccountProgress.Asks) {
 
 @Composable
 fun KeptAddressPage(signIn: SignInKeeper, pages: Pages) {
-    Viewed(signIn, AccountScreen.ADDRESS)
+    val use = signIn.codeUse
+    val screen = when (use) {
+        CodeUse.SignIn -> AccountScreen.ADDRESS
+        CodeUse.AppleAccount -> AccountScreen.APPLE_ADDRESS
+    }
+    Viewed(signIn, screen)
 
     AddressPage(
         isSending = signIn.isUnderWay,
         signIn.refusal,
         onSend = signIn::send,
         onBack = {
-            signIn.choose(AccountScreen.ADDRESS, AccountAction.BACK)
+            signIn.choose(screen, AccountAction.BACK)
             pages.back()
         },
         known = signIn.account.person?.email.orEmpty(),
+        use,
     )
 }
 
 @Composable
 fun KeptCodePage(address: String, signIn: SignInKeeper, pages: Pages) {
+    signIn.receipt?.let {
+        Viewed(signIn, AccountScreen.APPLE_ADDED)
+        AppleAddedPage(it.address, it.code)
+        return
+    }
     Viewed(signIn, AccountScreen.CODE)
 
     CodePage(
@@ -230,7 +326,7 @@ fun KeptYou(
             )
             // One sign-in is brought to its end before another begins.
             Whose.Phones, null -> Owner.Phone(
-                onEmail = {
+                doors = signIn.doors(SignInOffer.PickUp) {
                     signIn.choose(AccountScreen.YOU, AccountAction.EMAIL)
                     pages.open(Page.EmailAddress)
                 }.takeIf { stand == null },
@@ -285,19 +381,22 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages, methods: SignInMethodsKeeper
             methods.open(person.account)
             onDispose(methods::leave)
         }
+        LaunchedEffect(methods.apple?.stand, methods.apple?.ended) { methods.hearApple() }
     }
+    val opens = methods?.methods
 
     AccountPage(
         SignInWays(
-            email = methods?.methods?.email ?: person.email,
-            google = methods?.methods?.google,
-            apple = methods?.methods?.apple,
-            isUnderWay = methods?.isUnderWay == true,
+            email = opens?.email ?: person.email,
+            google = opens?.google,
+            apple = opens?.apple,
+            isUnderWay = methods?.isUnderWay == true || methods?.apple?.isUnderWay == true,
             isOffline = signIn.isOffline,
             refusal = methods?.refusal,
             onRemove = { methods?.askToRemove(it) },
-            // It is offered once the account has said that it is missing.
-            onAddGoogle = methods?.let { kept -> kept::addGoogle.takeIf { kept.google != null && kept.methods?.google == null && kept.methods != null } },
+            // Each is offered once the account has said that it is missing.
+            onAddGoogle = methods?.let { kept -> kept::addGoogle.takeIf { kept.google != null && opens != null && opens.google == null } },
+            onAddApple = methods?.let { kept -> kept::addApple.takeIf { kept.apple != null && opens != null && opens.apple == null } },
         ).takeIf { !person.isPaused },
         leaving = when {
             isLeaving -> Leaving.UnderWay
@@ -333,7 +432,7 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages, methods: SignInMethodsKeeper
     )
 }
 
-// The question before a provider goes, and why Google could not be added.
+// The question before a provider goes, and why one could not be added.
 @Composable
 private fun KeptMethodQuestions(signIn: SignInKeeper, methods: SignInMethodsKeeper, person: Person) {
     methods.removing?.let { provider ->
@@ -356,9 +455,9 @@ private fun KeptMethodQuestions(signIn: SignInKeeper, methods: SignInMethodsKeep
         )
     }
 
-    if (methods.isGoogleInUse) {
+    methods.inUse?.let {
         Viewed(signIn, AccountScreen.METHOD_IN_USE)
-        GoogleInUse(onClose = methods::leaveGoogleInUse)
+        ProviderInUse(it, onClose = methods::leaveInUse)
     }
 }
 

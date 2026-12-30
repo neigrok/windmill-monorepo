@@ -10,14 +10,12 @@ import sys
 # .env lines the deploy workflow renders (README.md, "What a deploy replaces").
 RECIPE = ".github/workflows/backend.yml"
 UNITS = {
-    # The server and its migration, one image, and the embedder. backend/Dockerfile copies the whole contract and nothing
-    # of deploy/ or its tests.
+    # The server, which is the accounts service, and the embedder. Of the contract its Dockerfile copies nothing.
     "BACKEND_INPUTS": {
-        "backend/": True,
-        "backend/deploy/": False,
-        "backend/test/deploy/": False,
+        "services/accounts/": True,
         "services/embedder/": True,
-        "packages/api-contract/": True,
+        "packages/sync/": True,
+        "packages/service/": True,
         RECIPE: True,
     },
     "SUBSCRIPTIONS_INPUTS": {"services/subscriptions/": True, RECIPE: True},

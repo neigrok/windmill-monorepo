@@ -162,7 +162,7 @@ impl ProviderError {
         })
     }
 
-    async fn word(answer: Response) -> &'static str {
+    pub async fn word(answer: Response) -> &'static str {
         let body: Value = answer.json().await.unwrap_or_default();
         let named = body.get("error").and_then(Value::as_str);
         let word = Self::WORDS.into_iter().find(|word| named == Some(*word));

@@ -11,9 +11,7 @@ class LibraryTest {
     // with nothing to keep them apart.
     @Test
     fun `a first call gets its answer while another thread brings the library in`() {
-        val ends = List(3) { TwoFirstCalls.end() }
-
-        assertEquals(List(3) { "both came back" }, ends)
+        repeat(12) { assertEquals("both came back", TwoFirstCalls.end()) }
     }
 }
 

@@ -16,6 +16,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -61,6 +63,15 @@ sealed interface Whose {
     data class Persons(val person: Person) : Whose
 }
 
+// Whose place at the services it is that a request is made from.
+interface Seat {
+    // Whoever is signed in, paused or not, as far as that is known now.
+    val account: String?
+
+    // Returns once it is certain, and the phone could read what it keeps. Where it cannot just now, whoever asks waits for the next try.
+    suspend fun untilSettled()
+}
+
 // Carries a change of account from one standstill to the next, does for the library what only the phone can, and shows where it waits for the person. It decides nothing.
 class AccountKeeper(
     private val phone: PhoneDevice,
@@ -73,13 +84,17 @@ class AccountKeeper(
     // It is known whose the phone is, and nothing of the account is under way.
     private val rested: () -> Unit,
     private val scope: CoroutineScope,
-) {
+) : Seat {
     private val lane = phone.Lane()
     private val doors = AccountDoors(network, tell)
     private val ending = Mutex()
     private var carrying: Job? = null
     private var leaving: Leaving? = null
     private var isSigningIn = false
+    private var signInDoor = SignInDoor.EMAIL
+
+    // Whether the stores and the file of the credentials have said who is here, with no change of account under way.
+    private val isSettled = MutableStateFlow(false)
 
     // Where the change of account came to rest, and none while it is under way.
     var progress by mutableStateOf<AccountProgress?>(null)
@@ -121,11 +136,18 @@ class AccountKeeper(
         }
     }
 
+    override val account: String? get() = (whose as? Whose.Persons)?.person?.account
+
+    override suspend fun untilSettled() {
+        isSettled.first { it }
+    }
+
     // It returns where the sign-in came to rest. The credential is on the disk before any store hears of the account. Where it cannot be written nobody signs in, and the session is ended again.
-    suspend fun signIn(session: Session): Boolean {
+    suspend fun signIn(session: Session, door: SignInDoor = SignInDoor.EMAIL): Boolean {
+        signInDoor = door
         if (!vault.keep(session)) {
             tell(AppEvent.ClientError(ClientOperation.KEEP_SESSION))
-            tell(AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.FAILED))
+            tell(AppEvent.AuthSignedIn(signInDoor, SignInOutcome.FAILED))
             scope.launch { doors.end(session.credential) }
             return false
         }
@@ -145,7 +167,7 @@ class AccountKeeper(
 
     // Whoever is on their way in is the last whose credential was saved. Where it is gone already nothing holds the sign-in up.
     fun turnAway() {
-        if (isSigningIn) tell(AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.CANCELLED))
+        if (isSigningIn) tell(AppEvent.AuthSignedIn(signInDoor, SignInOutcome.CANCELLED))
         isSigningIn = false
 
         carry { device, kept ->
@@ -202,6 +224,11 @@ class AccountKeeper(
         carry { device, kept -> device.resumeAccount(kept) }
     }
 
+    // What the phone could not read the last time may be readable now. A sign-in that this holds up waits for its person's own word.
+    fun lookAgain() {
+        if (progress != null && !isSettled.value && !isJoining) goOnAsBefore()
+    }
+
     // Of all the sessions that the server is still to end. Asked as one ends, and as the network or the person comes back.
     fun endSessions() {
         scope.launch {
@@ -218,6 +245,7 @@ class AccountKeeper(
     private fun carry(isKnown: CompletableDeferred<Unit>? = null, said: (Device, List<String>) -> AccountTurn): Job {
         val carried = carrying
         progress = null
+        isSettled.value = false
 
         return scope.launch {
             try {
@@ -235,7 +263,9 @@ class AccountKeeper(
                 val before = whose
                 whose = whose()
                 if (before is Whose.Persons && whose == Whose.Phones) hasLeft = true
-                if (whose != null) isJoining = whose == Whose.Phones && vault.sessions().orEmpty().isNotEmpty()
+                val sessions = vault.sessions()
+                if (whose != null) isJoining = whose == Whose.Phones && sessions.orEmpty().isNotEmpty()
+                isSettled.value = whose != null && sessions != null
                 progress = reached
                 lastRest = reached
                 told(reached)
@@ -271,7 +301,7 @@ class AccountKeeper(
     // A sign-in is told once it is whole, and what holds up either change as it stands.
     private fun told(reached: AccountProgress) = when (reached) {
         is AccountProgress.Rests -> {
-            if (isSigningIn) tell(AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.OK))
+            if (isSigningIn) tell(AppEvent.AuthSignedIn(signInDoor, SignInOutcome.OK))
             isSigningIn = false
             rested()
         }
@@ -284,7 +314,7 @@ class AccountKeeper(
             isSigningIn = false
         }
         is AccountProgress.Waits, is AccountProgress.Taken -> {
-            if (isSigningIn) tell(AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.FAILED))
+            if (isSigningIn) tell(AppEvent.AuthSignedIn(signInDoor, SignInOutcome.FAILED))
             isSigningIn = false
         }
         is AccountProgress.Asks,

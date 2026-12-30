@@ -16,7 +16,7 @@ use storage::errors::{OptimisticLockingError, SaveError};
 use url::Url;
 use uuid::Uuid;
 
-// A database of its own beside the one ACCOUNTS_TEST_DATABASE_URL names, with the deployed schema, dropped even if the test fails.
+// A database of its own beside the one ACCOUNTS_TEST_DATABASE_URL names, made by the service's own migrations, dropped even if the test fails.
 pub async fn with_accounts(test: impl AsyncFnOnce(Database, PgConnection)) {
     let maintenance = env::var("ACCOUNTS_TEST_DATABASE_URL").unwrap();
     let name = format!("accounts_test_{}", Uuid::new_v4().simple());
@@ -26,10 +26,7 @@ pub async fn with_accounts(test: impl AsyncFnOnce(Database, PgConnection)) {
     let mut url = Url::parse(&maintenance).unwrap();
     url.set_path(&name);
     let outcome = AssertUnwindSafe(async {
-        let mut connection = PgConnection::connect(url.as_str()).await.unwrap();
-        let schema = include_str!("../../../../../../backend/db/schema.sql");
-        connection.execute(AssertSqlSafe(schema)).await.unwrap();
-
+        let connection = PgConnection::connect(url.as_str()).await.unwrap();
         let options: PgConnectOptions = url.as_str().parse().unwrap();
         let database = Database::open(options, 4).await.unwrap();
         database.migrate().await.unwrap();
