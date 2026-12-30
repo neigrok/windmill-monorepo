@@ -230,6 +230,44 @@ fn a_proposal_stands_under_its_answer_by_the_names_a_person_knows() {
 }
 
 #[test]
+fn what_an_answer_made_stands_under_it_alone_and_leads_nowhere_once_its_roadmap_is_deleted() {
+    let folder = Folder::new("room_made");
+    let phone = Phone::new(folder.path());
+    phone.make();
+    phone.thread("big-talk", r#""title":"Big talk""#);
+    let written = r#"[
+        {"treeId":"TREE","nodeId":"first","label":"Big task","change":"a_change_of_a_newer_app"},
+        {"treeId":"TREE","nodeId":"first","label":"Big task","change":"completed"},
+        {"treeId":"TREE","nodeId":"next","label":"Next task","change":"changed"}]"#;
+    let written = written.replace("TREE", Phone::TREE);
+    let wrote = format!(r#""role":"coach","state":"completed","text":"So.","receipts":{written}"#);
+    phone.said("big-talk", "big-answer", 1000, &wrote);
+    let said = r#""role":"coach","state":"completed","text":"So.""#;
+    phone.said("big-talk", "next-answer", 2000, said);
+
+    let undone = r#"[{"op":"create","t":"coachWriteFate","id":"big-fate","f":{"messageId":"big-answer","receipt":1,"fate":"undone"}}]"#;
+    phone.write(3000, "self/roadmap", undone);
+    let proposal = r#"[{"op":"create","t":"coachProposal","id":"big-proposal","f":{"treeId":"TREE","threadId":"big-talk","messageId":"big-answer","base":[],"changes":[{"op":"rename","nodeId":"first","label":"Bigger task"}],"state":"pending"}}]"#;
+    phone.write(3000, "self/roadmap", &proposal.replace("TREE", Phone::TREE));
+
+    let made = || {
+        let conversation = phone.conversation("big-talk");
+        let answers = [answer(&conversation, 0), answer(&conversation, 1)];
+        answers.map(|answer| (receipts(&answer), answer.proposals().len()))
+    };
+    let mut told = vec![
+        "Big task: Completed, undone".to_owned(),
+        "Next task: Changed".to_owned(),
+    ];
+    assert_eq!(made(), [(told.clone(), 1), (vec![], 0)]);
+
+    let deleted = format!(r#"[{{"op":"delete","t":"tree","id":"{}"}}]"#, Phone::TREE);
+    phone.write(4000, "self/roadmap", &deleted);
+    told[1].push_str(", gone");
+    assert_eq!(made(), [(told, 1), (vec![], 0)]);
+}
+
+#[test]
 fn a_conversation_is_read_in_windows_in_the_order_it_was_said() {
     let folder = Folder::new("room_order");
     let phone = Phone::new(folder.path());
@@ -428,6 +466,10 @@ fn what_an_answer_read_is_each_thing_once_by_the_names_of_now() {
 
     let wrote = r#"[{"ability":"set_progress","treeId":"TREE","outcome":"ok"}]"#;
     assert_eq!(says("answer-wrote", wrote), None);
+    let refused =
+        r#"[{"ability":"get_nodes","treeId":"TREE","outcome":"unknown-step","nodeIds":["next"]}]"#;
+    assert_eq!(says("answer-refused", refused), None);
+    assert_eq!(phone.answer_rows("answer-refused"), Some(vec![]));
     assert_eq!(phone.answer_rows("nobody-said-it"), None);
 }
 
