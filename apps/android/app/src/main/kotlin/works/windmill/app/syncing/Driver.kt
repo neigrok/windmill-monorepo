@@ -13,6 +13,7 @@ import works.windmill.core.Device
 import works.windmill.core.Heard
 import works.windmill.core.LaneName
 import works.windmill.core.Order
+import works.windmill.core.Speaker
 import works.windmill.core.SyncRequest
 import works.windmill.core.SyncSocket
 import works.windmill.core.Turn
@@ -113,10 +114,13 @@ class Driver(
     }
 
     private suspend fun answer(lane: LaneName, request: SyncRequest): Heard.Received? {
-        val credential = when (val holding = sessions.holding(request.account)) {
-            is Holding.Kept -> holding.credential
-            Holding.Nothing -> return refused(lane, request)
-            Holding.Unknown -> return null
+        val credential = when (val speaker = request.speaker) {
+            Speaker.Nobody -> null
+            is Speaker.Account -> when (val holding = sessions.holding(speaker.id)) {
+                is Holding.Kept -> holding.credential
+                Holding.Nothing -> return refused(lane, request)
+                Holding.Unknown -> return null
+            }
         }
         val addressed = ServiceRequest(
             request.path,

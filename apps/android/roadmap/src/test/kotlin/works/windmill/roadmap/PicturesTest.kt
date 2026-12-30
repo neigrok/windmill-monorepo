@@ -36,6 +36,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -49,12 +50,14 @@ import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
 import works.windmill.pictures.onAndroid
 import works.windmill.pictures.waitFor
+import works.windmill.pictures.waitUntilSo
 import works.windmill.roadmap.coach.CoachFake
 import works.windmill.roadmap.coach.CoachPicturesTest
 import works.windmill.roadmap.kept.AsideChange
 import works.windmill.roadmap.kept.AsideDeed
 import works.windmill.roadmap.kept.AsideGroup
 import works.windmill.roadmap.kept.AsideReason
+import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Belongings
 import works.windmill.roadmap.kept.Beside
 import works.windmill.roadmap.kept.Counts
@@ -64,6 +67,7 @@ import works.windmill.roadmap.kept.FakeFolder
 import works.windmill.roadmap.kept.FakePlan
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
+import works.windmill.roadmap.kept.ForkEnd
 import works.windmill.roadmap.kept.GuideAbove
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Kind
@@ -80,6 +84,7 @@ import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.RoadmapFake
 import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.SharedRoadmap
 import works.windmill.roadmap.kept.Sharing
 import works.windmill.roadmap.kept.StepLink
 import works.windmill.roadmap.kept.StepState
@@ -270,6 +275,7 @@ class PicturesTest {
         "Create" to "Erstellen",
         "New roadmap" to "Neue Roadmap",
         "A copied plan" to "Ein kopierter Plan",
+        "A copied link" to "Ein kopierter Link",
         "Paste steps" to "Schritte einfügen",
         "Add next step" to "Nächsten Schritt hinzufügen",
         "Delete step" to "Schritt löschen",
@@ -289,6 +295,9 @@ class PicturesTest {
         "Roadmap details" to "রোডম্যাপের বিবরণ",
         "All roadmaps…" to "সব রোডম্যাপ…",
         "Add next step" to "পরের ধাপ যোগ করুন",
+        "Edit" to "এডিট করুন",
+        "Roadmap" to "রোডম্যাপ",
+        "A copied link" to "কপি করা লিংক",
         "Opens" to "খোলে",
         "Activity" to "কার্যকলাপ",
         "Share" to "শেয়ার করুন",
@@ -479,6 +488,16 @@ class PicturesTest {
             picture("attach", "none-other", day, listOf(house)) { attach(permit) } +
             picture("attach", "refused", day, nested) { attach(permit); refuse(Refusal.Other) { tap(spanish.title) } } +
 
+            everywhere("pasted", nested) { pasteLink() } +
+            picture("pasted", "bengali", bengali, nested) { pasteLink() } +
+            picture("pasted", "german-text-200", germanAndLarge, nested) { pasteLink() } +
+            picture("pasted", "signed-out", day, nested, seat = SharingSeat()) { pasteLink() } +
+            picture("pasted", "forking", day, nested) { store.shared.held = CompletableDeferred(); pasteLink(); tap("Fork roadmap") } +
+            picture("pasted", "not-forked", night, nested) { store.shared.end = ForkEnd.Unknown; pasteLink(); tap("Fork roadmap") } +
+            picture("pasted", "on-its-way", day, nested) { pasteLink(SharedRoadmap.OnItsWay(Awaits.Answers)) } +
+            picture("pasted", "nowhere", day, nested) { pasteLink(SharedRoadmap.Missing) } +
+            picture("pasted", "nowhere-german-text-200", germanAndLarge, nested) { pasteLink(SharedRoadmap.Missing) } +
+
             overlaidEverywhere("step-details", listOf(furnished)) { openDetails() } +
             overlaid("step-details", "kind", onItsSide, listOf(furnished)) { openDetails(); tap("Kind") } +
             picture("step-details", "requires", day, listOf(furnished)) { openRequires() } +
@@ -583,6 +602,17 @@ class PicturesTest {
         tap("Roadmap")
     }
 
+    // The address of a roadmap that somebody else has, or had.
+    private fun ComposeUiTest.pasteLink(found: SharedRoadmap = SharedRoadmap.Readable("Learn to sail around the world")) {
+        store.shared.known["sail"] = found
+        attach(permit)
+        copy("https://windmill.works/t/sail")
+        onNode(hasScrollToNodeAction()).performScrollToNode(said("A copied link"))
+        tap("A copied link")
+        waitUntilSo { store.shared.lookedAt.isNotEmpty() }
+        waitForIdle()
+    }
+
     private fun step(id: String, title: String, hue: Hue, seat: Pair<Float, Float>, nameAt: NameSide, vararg after: String) =
         FakeStep(id, title, hue = hue, after = after.toSet(), seat = seat, nameAt = nameAt)
 
@@ -595,8 +625,9 @@ class PicturesTest {
         phone: Phone,
         shown: List<FakeRoadmap> = roadmaps,
         aside: List<AsideGroup> = if (shown.isEmpty()) emptyList() else setAside,
+        seat: SharingSeat = SharingSeat(isSignedIn = true),
         lead: ComposeUiTest.() -> Unit,
-    ) = listOf(Picture(folder, name, phone, lead = lead) { Room(shown, aside) })
+    ) = listOf(Picture(folder, name, phone, lead = lead) { Room(shown, aside, seat) })
 
     // A window over the page is a layer, and one over that window the second.
     private fun overlaid(
@@ -991,6 +1022,9 @@ class PicturesTest {
 
     @Test
     fun `the roadmaps that a step may open`() = pictures.assertUnchanged("attach")
+
+    @Test
+    fun `somebody else's roadmap by its link`() = pictures.assertUnchanged("pasted")
 
     @Test
     fun `a step's details`() = pictures.assertUnchanged("step-details")

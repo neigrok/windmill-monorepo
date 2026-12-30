@@ -721,4 +721,15 @@
     <string name="link_opens_online_with_subtrees">Este enlace se abrirá cuando el cambio llegue a Windmill, en cuanto vuelvas a tener conexión. Entonces, cualquiera que lo tenga podrá ver y copiar esta hoja de ruta, subárboles incluidos, y podrá aparecer en la galería pública.</string>
     <string name="link_opens_until_heard">El enlace seguirá abriéndose hasta que el cambio llegue a Windmill.</string>
     <string name="link_opens_until_online">El enlace seguirá abriéndose hasta que el cambio llegue a Windmill, cuando vuelvas a tener conexión.</string>
+    <string name="a_copied_link">Un enlace copiado</string>
+    <string name="pasted_link">Enlace pegado</string>
+    <string name="someone_elses_readable">De otra persona · puedes leerla</string>
+    <string name="fork_it_first">¿La hoja de ruta es de otra persona? Cópiala primero: la copia es tuya.</string>
+    <string name="no_roadmap_at_address">En esa dirección no hay ninguna hoja de ruta que puedas leer.</string>
+    <string name="sign_in_to_open">Inicia sesión para abrir esta hoja de ruta.</string>
+    <string name="fork_roadmap">Copiar hoja de ruta</string>
+    <string name="sign_in_to_fork">Inicia sesión para copiar</string>
+    <string name="forking">Copiando…</string>
+    <string name="forking_needs_connection">Para copiar hace falta conexión.</string>
+    <string name="not_forked">No se pudo copiar esta hoja de ruta. Vuelve a intentarlo.</string>
 </resources>

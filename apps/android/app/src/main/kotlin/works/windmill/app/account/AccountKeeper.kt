@@ -24,8 +24,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import works.windmill.app.BrokenStores
 import works.windmill.app.PhoneDevice
+import works.windmill.app.ServiceCalls
 import works.windmill.app.syncing.Shown
-import works.windmill.core.AccountDoorCall
 import works.windmill.core.AccountProgress
 import works.windmill.core.AccountTurn
 import works.windmill.core.AccountWaiting
@@ -34,6 +34,7 @@ import works.windmill.core.AppEvent
 import works.windmill.core.ClientOperation
 import works.windmill.core.DeletionStep
 import works.windmill.core.Device
+import works.windmill.core.DoorCall
 import works.windmill.core.FirstHello
 import works.windmill.core.HelloAnswer
 import works.windmill.core.JoinChoice
@@ -96,6 +97,7 @@ class AccountKeeper(
 ) : Seat {
     private val lane = phone.Lane()
     private val doors = AccountDoors(network, tell)
+    private val calls = ServiceCalls(network, tell)
     private val ending = Mutex()
     private var carrying: Job? = null
     private var leaving: Leaving? = null
@@ -429,7 +431,7 @@ class AccountKeeper(
     }
 
     private suspend fun greet(hellos: List<FirstHello>, longest: Duration): AccountProgress {
-        val account = hellos.first().request.account
+        val account = hellos.first().account
         val credential = when (val holding = vault.holding(account)) {
             is Holding.Kept -> holding.credential
             // It was refused and let go of, and a sign-in that no credential is left for ends there.
@@ -458,7 +460,7 @@ class AccountKeeper(
     }
 
     // One call of a deletion, with the session of its account where the phone keeps one. Nothing takes it back once it is sent, and the server may say only once that the account is closed. So the answer is heard whoever stops waiting, though the phone cannot read just then what it keeps.
-    private suspend fun close(call: AccountDoorCall, account: String): AccountProgress = withContext(NonCancellable) {
+    private suspend fun close(call: DoorCall, account: String): AccountProgress = withContext(NonCancellable) {
         val credential = when (val holding = vault.holding(account)) {
             is Holding.Kept -> holding.credential
             // The library asks without a session where the phone keeps none.
@@ -466,7 +468,7 @@ class AccountKeeper(
             Holding.Unknown -> return@withContext AccountProgress.Failed
         }
 
-        doors.carry(call, credential) { status, body ->
+        calls.carry(call, credential) { status, body ->
             var failure: ApiFailure? = null
             val reached = say(vault.sessions().orEmpty()) { device, kept ->
                 device.hearClosing(status, body, kept).also { failure = it.failure }.accountTurn

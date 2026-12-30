@@ -189,6 +189,7 @@
     <string name="set_broken_aside">Sisihkan</string>
     <string name="sign_in">Masuk</string>
     <string name="sign_in_to_share_roadmap">Masuk untuk membagikan roadmap ini.</string>
+    <string name="sign_in_to_fork_roadmap">Masuk untuk menyalin roadmap ini.</string>
     <string name="sign_in_again">Masuk lagi</string>
     <string name="sign_in_needs_connection">Masuk memerlukan koneksi.</string>
     <string name="sign_in_needs_connection_pages">Masuk memerlukan koneksi. Halamanmu tersimpan di ponsel ini.</string>

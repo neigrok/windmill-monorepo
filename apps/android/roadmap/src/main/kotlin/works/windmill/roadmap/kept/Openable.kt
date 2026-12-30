@@ -5,6 +5,9 @@ interface Openable {
     // Those that no folded one hides. Where words are looked for, those that go by them, each under the ones above it.
     suspend fun rows(words: String, unfolded: Set<String>): List<OpenableRow>
 
+    // One of the person's own by its id, whatever it is folded under.
+    suspend fun row(roadmap: String): OpenableRow?
+
     // The roadmaps that one stands under, the outermost first.
     suspend fun above(roadmap: String): List<String>
 }

@@ -211,6 +211,7 @@
     <string name="set_broken_aside">Deixar de lado</string>
     <string name="sign_in">Entrar</string>
     <string name="sign_in_to_share_roadmap">Entre para compartilhar este roteiro.</string>
+    <string name="sign_in_to_fork_roadmap">Entre para fazer uma cópia deste roteiro.</string>
     <string name="sign_in_again">Entrar de novo</string>
     <string name="sign_in_needs_connection">Para entrar, é preciso conexão.</string>
     <string name="sign_in_needs_connection_pages">Para entrar, é preciso conexão. Suas páginas estão salvas neste celular.</string>

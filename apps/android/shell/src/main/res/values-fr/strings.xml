@@ -211,6 +211,7 @@
     <string name="set_broken_aside">Mettre de côté</string>
     <string name="sign_in">Se connecter</string>
     <string name="sign_in_to_share_roadmap">Connecte-toi pour partager ce parcours.</string>
+    <string name="sign_in_to_fork_roadmap">Connecte-toi pour dupliquer ce parcours.</string>
     <string name="sign_in_again">Se reconnecter</string>
     <string name="sign_in_needs_connection">La connexion au compte nécessite Internet.</string>
     <string name="sign_in_needs_connection_pages">La connexion au compte nécessite Internet. Tes pages sont enregistrées sur ce téléphone.</string>

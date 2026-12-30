@@ -38,6 +38,7 @@ enum class SignInOffer(@DrawableRes internal val symbol: Int?, @StringRes intern
     KeepLog(Design.drawable.cloud_upload, R.string.keep_your_log, R.string.keep_your_log_words),
     PickUp(Design.drawable.person_check, R.string.pick_up, R.string.pick_up_words),
     ShareRoadmap(symbol = null, R.string.sign_in_to_share_roadmap, words = null),
+    ForkRoadmap(symbol = null, R.string.sign_in_to_fork_roadmap, words = null),
     Again(symbol = null, R.string.sign_in_again, words = null),
 }
 

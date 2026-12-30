@@ -721,4 +721,15 @@
     <string name="link_opens_online_with_subtrees">Este link abre assim que a alteração chegar ao Windmill, quando você estiver on-line de novo. Depois disso, quem tiver o link pode ver e fazer uma cópia deste roteiro, com as subárvores, e ele pode aparecer na galeria pública.</string>
     <string name="link_opens_until_heard">O link continua abrindo até a alteração chegar ao Windmill.</string>
     <string name="link_opens_until_online">O link continua abrindo até a alteração chegar ao Windmill, quando você estiver on-line de novo.</string>
+    <string name="a_copied_link">Um link copiado</string>
+    <string name="pasted_link">Link colado</string>
+    <string name="someone_elses_readable">De outra pessoa · você pode ver</string>
+    <string name="fork_it_first">Roteiro de outra pessoa? Faça uma cópia primeiro — a cópia é sua.</string>
+    <string name="no_roadmap_at_address">Não há nenhum roteiro que você possa ver nesse endereço.</string>
+    <string name="sign_in_to_open">Entre para abrir este roteiro.</string>
+    <string name="fork_roadmap">Copiar roteiro</string>
+    <string name="sign_in_to_fork">Entrar para copiar</string>
+    <string name="forking">Copiando…</string>
+    <string name="forking_needs_connection">Para fazer uma cópia, é preciso conexão.</string>
+    <string name="not_forked">Não foi possível copiar este roteiro. Tente de novo.</string>
 </resources>

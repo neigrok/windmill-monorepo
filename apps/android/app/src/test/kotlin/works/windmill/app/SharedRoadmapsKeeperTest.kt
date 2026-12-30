@@ -1,0 +1,162 @@
+package works.windmill.app
+
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.rules.Timeout
+import works.windmill.app.syncing.Driver
+import works.windmill.app.syncing.PlainNetwork
+import works.windmill.app.syncing.ServicesOnLoopback
+import works.windmill.app.syncing.Sessions
+import works.windmill.core.ApiFailure
+import works.windmill.core.ApiOperation
+import works.windmill.core.AppEvent
+import works.windmill.core.Heard
+import works.windmill.core.LaneName
+import works.windmill.roadmap.kept.ForkEnd
+import works.windmill.roadmap.kept.NewRoadmap
+import works.windmill.roadmap.kept.RoadmapChange
+import works.windmill.roadmap.kept.SharedRoadmap
+import works.windmill.system.Credential
+import works.windmill.system.Holding
+import works.windmill.system.Network
+import works.windmill.system.Seal
+import works.windmill.system.ServiceAnswer
+import works.windmill.system.ServiceRequest
+import works.windmill.system.ServiceSocket
+import works.windmill.system.Session
+import works.windmill.system.SessionVault
+
+class SharedRoadmapsKeeperTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    @get:Rule
+    val limit: Timeout = Timeout.builder().withTimeout(2, TimeUnit.MINUTES).withLookingForStuckThread(true).build()
+
+    private object NoSeal : Seal {
+        override fun close(bytes: ByteArray) = bytes
+
+        override fun open(closed: ByteArray) = closed
+    }
+
+    // Hears who asks for what.
+    private class HeardNetwork(private val network: Network) : Network by network {
+        val speakers = mutableSetOf<String?>()
+
+        override suspend fun send(request: ServiceRequest): ServiceAnswer? {
+            speakers += request.credential?.token
+            return network.send(request)
+        }
+    }
+
+    // Answers each call as it is told to.
+    private class PlayedForks(private vararg val answers: ServiceAnswer?) : Network {
+        val asked = mutableListOf<String>()
+
+        override suspend fun send(request: ServiceRequest): ServiceAnswer? {
+            asked += "${request.method} ${request.path} ${request.credential?.token} ${request.body}"
+            return answers[asked.size - 1]
+        }
+
+        override suspend fun open(path: String, credential: Credential): ServiceSocket? = null
+    }
+
+    private fun vault() = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
+
+    private suspend fun CoroutineScope.shares(phone: PhoneDevice, title: String): Pair<RoadmapKeeper, String> {
+        val keeper = RoadmapKeeper(StoredRoadmap(phone), NobodyShares, this)
+        keeper.look()
+        withTimeout(30_000) {
+            while (keeper.roadmap == null) delay(20)
+        }
+
+        val id = checkNotNull(keeper.newRoadmapId())
+        keeper.create(NewRoadmap(id, title, plan = null))
+        keeper.change(id, RoadmapChange.Share(isPublic = true))
+        return keeper to id
+    }
+
+    @Test
+    fun `what somebody shares is here for as long as it is looked at, and whoever is signed out asks for it with no credential`() = runBlocking {
+        val johns = folder.newFolder("johns")
+        ServicesOnLoopback(listOf(johns)).use { services ->
+            val johnsPhone = phoneDevice(johns)
+            val sessions = Sessions { account -> Holding.Kept(Credential("session of $account")) }
+            val john = Driver(johnsPhone, PlainNetwork(services.origin, lostAnswers = 0), sessions, { }, this)
+            john.start()
+            john.hear(Heard.InFront)
+            val (shared, id) = shares(johnsPhone, "Big roadmap")
+            val phone = phoneDevice(folder.newFolder("nobodys"))
+            val network = HeardNetwork(PlainNetwork(services.origin, lostAnswers = 0))
+            val keeper = SharedRoadmapsKeeper(phone, ServiceCalls(network, { }), vault(), account = { null })
+            val driver = Driver(phone, network, sessions, { if (it == LaneName.ROADMAP) keeper.readAgain() }, this)
+            driver.start()
+            driver.hear(Heard.InFront)
+
+            assertEquals(id, keeper.addressed("https://windmill.works/t/$id"))
+            val seen = mutableListOf<SharedRoadmap>()
+            val looking = launch { keeper.seen(id).collect(seen::add) }
+            // It asks once more each time that somebody comes back, as after a while in which it was not shared yet.
+            suspend fun waitFor(title: String) = withTimeout(30_000) {
+                while (seen.lastOrNull() != SharedRoadmap.Readable(title)) {
+                    driver.hear(Heard.InFront)
+                    delay(200)
+                }
+            }
+            waitFor("Big roadmap")
+            shared.change(id, RoadmapChange.Rename("Small roadmap"))
+            waitFor("Small roadmap")
+            assertEquals(setOf<String?>(null), network.speakers)
+
+            // Nobody looks any more.
+            looking.cancelAndJoin()
+            assertEquals(works.windmill.core.SharedRoadmap.Missing, phone.lane(LaneName.ROADMAP).ask { it.sharedRoadmap(id) }.roadmap)
+        }
+        coroutineContext.job.cancelChildren()
+    }
+
+    @Test
+    fun `a copy is asked for under its own name by whoever is signed in, and one made under another name counts and is told of`() =
+        runBlocking {
+            val source = "t_0000000000000001"
+            val copy = "t_0000000000000002"
+            fun made(id: String) = ServiceAnswer(201, """{"data":{"id":"$id"}}""".toByteArray())
+            val network = PlayedForks(null, made(copy), made("t_0000000000000003"), ServiceAnswer(401, ByteArray(0)))
+            val told = mutableListOf<AppEvent>()
+            val vault = vault()
+            vault.keep(Session("John Doe", Credential("John's session")))
+            var account: String? = null
+            val keeper = SharedRoadmapsKeeper(phoneDevice(folder.root), ServiceCalls(network, told::add), vault) { account }
+
+            assertEquals(ForkEnd.SignedOut, keeper.fork(source, copy))
+            assertEquals(emptyList<String>(), network.asked)
+
+            account = "John Doe"
+            val ends = List(4) { keeper.fork(source, copy) }
+            assertEquals(listOf(ForkEnd.Unknown, ForkEnd.Made(copy), ForkEnd.Made("t_0000000000000003"), ForkEnd.SignedOut), ends)
+
+            val call = """POST /v1/trees/$source/fork John's session {"id":"$copy","requestId":"$copy"}"""
+            assertEquals(List(4) { call }, network.asked)
+            val failures = told.map { it as AppEvent.ApiRequestFailed }.map { Triple(it.operation, it.failure, it.status?.toInt()) }
+            assertEquals(
+                listOf(
+                    Triple(ApiOperation.FORK_ROADMAP, ApiFailure.TRANSPORT, null),
+                    Triple(ApiOperation.FORK_ROADMAP, ApiFailure.DECODE, 201),
+                    Triple(ApiOperation.FORK_ROADMAP, ApiFailure.HTTP, 401),
+                ),
+                failures,
+            )
+        }
+}

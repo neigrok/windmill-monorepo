@@ -257,6 +257,11 @@
     }
   },
   {
+    "android": "A copied link",
+    "iphone": "A Copied Link",
+    "why": "Android writes a row like a sentence."
+  },
+  {
     "android": "A copied plan",
     "iphone": "A Copied Plan",
     "why": "Android writes a row like a sentence."
@@ -410,6 +415,16 @@
     "android": "%lld set aside",
     "iphone": "%lld Set Aside",
     "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Fork roadmap",
+    "iphone": "Fork Roadmap",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Sign in to fork",
+    "iphone": "Sign In to Fork",
+    "why": "Android writes what a button does like a sentence."
   },
   {
     "android": "Share link",

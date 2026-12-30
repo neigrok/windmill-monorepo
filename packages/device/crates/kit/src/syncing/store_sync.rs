@@ -151,7 +151,7 @@ impl StoreSync {
         Ok(())
     }
 
-    // An engine that opened the store follows nothing yet, and may hold what was open where a process died. It says whether there was anything to do.
+    // An engine that opened the store follows nothing yet, and may hold what was open where a process died. It says whether anything of that was dropped.
     fn follow_again(&mut self, engine: &LoggedEngine) -> Result<bool, CallError<TurnError>> {
         if self.is_followed {
             return Ok(false);
@@ -161,10 +161,12 @@ impl StoreSync {
             engine.decide(AskedRequest::Subscribe(scope.clone()))?;
         }
         let reconciled = engine.decide(AskedRequest::Reconcile)?;
+        let dropped = Stepped::default().with_turn(reconciled.decided());
+        let has_dropped = dropped.has_changed();
 
-        self.owed = mem::take(&mut self.owed).with_turn(reconciled.decided());
+        self.owed = mem::take(&mut self.owed).followed_by(dropped);
         self.is_followed = true;
-        Ok(true)
+        Ok(has_dropped)
     }
 
     // Whoever signs in again may be the same, and the replica cannot tell the old credential from the new one: only this can.

@@ -25,6 +25,7 @@ import works.windmill.app.phoneDevice
 import works.windmill.core.Heard
 import works.windmill.core.LaneName
 import works.windmill.core.Order
+import works.windmill.core.Speaker
 import works.windmill.core.SyncRequest
 import works.windmill.core.SyncSocket
 import works.windmill.core.Turn
@@ -314,5 +315,5 @@ class DriverTest {
         Turn(changed = emptyList(), more = emptyList(), orders = orders.toList(), reports = emptyList())
 
     private fun hello(ask: ULong) =
-        SyncRequest(ask, "/gym/v1/sync/hello", "John Doe", schema = 17u, body = null, longestAnswer = 100u)
+        SyncRequest(ask, "/gym/v1/sync/hello", Speaker.Account("John Doe"), schema = 17u, body = null, longestAnswer = 100u)
 }

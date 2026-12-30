@@ -793,4 +793,15 @@
     <string name="link_opens_online_with_subtrees">Ссылка заработает, когда изменение дойдёт до Windmill, — как только снова появится связь. После этого любой, у кого она есть, сможет посмотреть карту вместе с поддеревьями и скопировать её себе, а сама карта может появиться в публичной галерее.</string>
     <string name="link_opens_until_heard">Ссылка продолжит открываться, пока изменение не дойдёт до Windmill.</string>
     <string name="link_opens_until_online">Ссылка продолжит открываться, пока изменение не дойдёт до Windmill — когда снова появится связь.</string>
+    <string name="a_copied_link">Скопированная ссылка</string>
+    <string name="pasted_link">Вставленная ссылка</string>
+    <string name="someone_elses_readable">Чужая · можно только читать</string>
+    <string name="fork_it_first">Чужая карта? Сначала скопируй её себе — копия будет твоей.</string>
+    <string name="no_roadmap_at_address">По этому адресу нет карты, доступной тебе.</string>
+    <string name="sign_in_to_open">Войди, чтобы открыть эту карту.</string>
+    <string name="fork_roadmap">Скопировать карту себе</string>
+    <string name="sign_in_to_fork">Войти, чтобы скопировать</string>
+    <string name="forking">Копируем…</string>
+    <string name="forking_needs_connection">Чтобы скопировать, нужна связь.</string>
+    <string name="not_forked">Не удалось скопировать карту себе. Попробуй ещё раз.</string>
 </resources>

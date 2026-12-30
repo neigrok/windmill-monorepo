@@ -2,24 +2,44 @@
 // room that nobody has used yet leads to a first roadmap; a step is added to it and looked at on the Graph, which opens its
 // page; a note is written there, which the end of the app does not take, and is saved; the step is ticked off; after
 // another end of the app the roadmap opens again with all of it, and its activity tells of the step; to share it leads to an
-// account; and a step of a second roadmap opens it, and Back leads out again after Android has ended the app inside.
+// account; and a step of a second roadmap opens it, and Back leads out again after Android has ended the app inside. A link to
+// somebody else's roadmap, pasted where that step chooses, shows whose it is, and a copy of it takes an account.
 //
 //   node drive/roadmap.mjs [--abi arm64-v8a] [--built]
 //
 // Pictures of what it saw lie in build/drive afterwards. It clears what the app has kept on the phone.
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, installProbe, keyboardIsUp, open, OPTIONS, phone, picture, pictures, say, screen, within } from './phone.mjs';
+import {
+  adb,
+  allHolds,
+  APP,
+  installProbe,
+  keyboardIsUp,
+  open,
+  OPTIONS,
+  phone,
+  picture,
+  pictures,
+  say,
+  screen,
+  within,
+} from './phone.mjs';
+import { Services, SERVICES_PORT } from './services.mjs';
 
 const ROADMAP = 'Big plan';
 const STEP = 'Small task';
 const NOTE = 'Ask the neighbor';
 const OUTER = 'Whole house';
 const OPENER = 'All of it';
+
+// What the roadmaps' service answers to whoever has no account and asks for a roadmap that somebody shows, as it once did.
+const SHARED = JSON.parse(readFileSync(join(import.meta.dirname, 'shared-roadmap.json'), 'utf8'));
+const SHARED_ID = SHARED.pages[0].scope.replace('tree/', '');
 
 const { values: asked } = parseArgs({ options: OPTIONS });
 
@@ -28,6 +48,14 @@ const shows = async (words) => (await within(10_000, () => find(words))) !== nul
 const holds = async (words) => (await within(10_000, () => screen().some((part) => part.said.includes(words)))) !== null;
 const type = (words) => phone(`input text '${words.replaceAll(' ', '%s')}'`);
 const openApp = () => open(`${APP}/.MainActivity`);
+
+const askedBy = [];
+const services = new Services(null, (method, address, body, headers) => {
+  if (`${method} ${address}` !== 'POST /roadmap/v1/sync/pull' || !body.includes(SHARED_ID)) return null;
+
+  askedBy.push(headers.authorization ?? 'nobody');
+  return { status: 200, told: SHARED };
+});
 
 let taken = 0;
 async function keepPicture(name) {
@@ -192,6 +220,24 @@ async function askToShare() {
   say(await holds('1 of 2 done'), 'and then to the Board');
 }
 
+// Nobody is signed in on this phone. The page of the journal's own drive has the clipboard, and goes to it as it is opened again.
+async function pasteLink() {
+  const copy = () => open(`${APP}/.probe.JournalActivity`, `--es copies https://windmill.works/t/${SHARED_ID}`);
+  await copy();
+  await copy();
+  phone('input keyevent BACK');
+
+  await tap('A copied link');
+  say((await holds('Original roadmap')) && (await holds('Someone else’s')), 'a pasted link shows somebody else\'s roadmap');
+  say(askedBy.length > 0 && askedBy.every((who) => who === 'nobody'), 'which was asked for with no credential');
+  await keepPicture('pasted-link');
+
+  await tap('Sign in to fork');
+  say(await shows('Sign in to fork this roadmap.'), 'and a copy of it takes an account');
+  phone('input keyevent BACK');
+  say(await holds('Original roadmap'), 'from where Back leads to it again');
+}
+
 // The roadmap that is opened knows nothing of it. The step that opens it is done once it is, and says how far it has come.
 async function goInside() {
   console.log('\nA roadmap inside another');
@@ -214,6 +260,7 @@ async function goInside() {
   await tap('Roadmap');
   say((await shows(OUTER)) && (await shows('This roadmap')), 'the roadmaps that a step may open are listed, and its own says why it is not one');
   await keepPicture('attach');
+  await pasteLink();
   await tap(ROADMAP);
   await shows('Details');
   phone('input keyevent BACK');
@@ -241,6 +288,8 @@ async function goInside() {
 
 mkdirSync(pictures, { recursive: true });
 await installProbe(asked);
+await services.listen();
+adb('reverse', `tcp:${SERVICES_PORT}`, `tcp:${SERVICES_PORT}`);
 phone(`pm clear ${APP}`);
 phone('logcat -b crash -c');
 
@@ -256,6 +305,9 @@ try {
   await goInside();
 } catch (error) {
   say(false, error.message);
+} finally {
+  adb('reverse', '--remove', `tcp:${SERVICES_PORT}`);
+  services.close();
 }
 
 const crashes = phone('logcat -b crash -d -v raw');

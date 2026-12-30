@@ -38,6 +38,7 @@ import works.windmill.core.TurnOver
 import works.windmill.core.maxPageBytes
 import works.windmill.journal.LookingBack
 import works.windmill.roadmap.SharingSeat
+import works.windmill.roadmap.SharingWish
 import works.windmill.shell.SignInOffer
 import works.windmill.system.BrowserTab
 import works.windmill.system.CredentialManagerSheet
@@ -130,7 +131,8 @@ open class WindmillApplication(
         phone::now,
         scope,
     )
-    val roadmap: RoadmapKeeper = RoadmapKeeper(StoredRoadmap(phone), scope, roadmapTalks, ::sharingSeat)
+    private val sharedRoadmaps = SharedRoadmapsKeeper(phone, ServiceCalls(network, events::tell), vault) { account.person?.account }
+    val roadmap: RoadmapKeeper = RoadmapKeeper(StoredRoadmap(phone), sharedRoadmaps, scope, roadmapTalks, ::sharingSeat)
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
     private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, echoes, events, scope)
@@ -208,17 +210,18 @@ open class WindmillApplication(
         )
     }
 
-    // Whoever signs in to share a roadmap goes on with it once they are back on its page. Out on another one they do not.
-    private fun sharingSeat(): SharingSeat {
-        val person = account.person
-        val offer = if (person == null) SignInOffer.ShareRoadmap else SignInOffer.Again
+    private fun sharingSeat(): SharingSeat =
+        SharingSeat(isSignedIn = account.person?.isPaused == false, signIn.isOffline, signIn.coversPage, ::offerSharing)
 
-        return SharingSeat(
-            isSignedIn = person?.isPaused == false,
-            signIn.isOffline,
-            signIn.coversPage,
-            onSignIn = { signIn.offer(offer, onStrayed = { roadmap.roadmap?.work?.endSharing() }) },
-        )
+    // Whoever signs in to share a roadmap goes on with it once they are back on its page. Out on another one they do not.
+    private fun offerSharing(wish: SharingWish) {
+        val first = when (wish) {
+            SharingWish.Share -> SignInOffer.ShareRoadmap
+            SharingWish.Fork -> SignInOffer.ForkRoadmap
+        }
+        val offer = if (account.person == null) first else SignInOffer.Again
+
+        signIn.offer(offer, onStrayed = { roadmap.roadmap?.work?.endSharing() })
     }
 
     private fun networkIsBack() {
@@ -249,6 +252,7 @@ open class WindmillApplication(
             LaneName.GYM -> gym.readAgain()
             LaneName.ROADMAP -> {
                 roadmap.readAgain()
+                sharedRoadmaps.readAgain()
                 roadmapTalks.readAgain()
             }
         }

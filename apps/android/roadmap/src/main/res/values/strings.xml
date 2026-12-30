@@ -650,4 +650,15 @@
     <string name="link_opens_online_with_subtrees">This link opens once the change reaches Windmill, when you’re online again. Then anyone with it can view and fork this roadmap, subtrees included, and it can appear in the public gallery.</string>
     <string name="link_opens_until_heard">The link keeps opening until the change reaches Windmill.</string>
     <string name="link_opens_until_online">The link keeps opening until the change reaches Windmill, when you’re online again.</string>
+    <string name="a_copied_link">A copied link</string>
+    <string name="pasted_link">Pasted link</string>
+    <string name="someone_elses_readable">Someone else’s · you can read it</string>
+    <string name="fork_it_first">Someone else’s roadmap? Fork it first — the copy is yours.</string>
+    <string name="no_roadmap_at_address">No roadmap you can read is at that address.</string>
+    <string name="sign_in_to_open">Sign in to open this roadmap.</string>
+    <string name="fork_roadmap">Fork roadmap</string>
+    <string name="sign_in_to_fork">Sign in to fork</string>
+    <string name="forking">Forking…</string>
+    <string name="forking_needs_connection">Forking needs a connection.</string>
+    <string name="not_forked">Couldn’t fork this roadmap. Try again.</string>
 </resources>

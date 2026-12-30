@@ -23,6 +23,7 @@ import works.windmill.design.rows.RowWords
 import works.windmill.design.theme.Space
 import works.windmill.design.words.number
 import works.windmill.roadmap.R
+import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.StepList
 import works.windmill.roadmap.board.openedLine
 import works.windmill.roadmap.colour
@@ -30,8 +31,6 @@ import works.windmill.roadmap.kept.LinkedSide
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.PlacedStep
-import works.windmill.roadmap.kept.RoadmapWork
-import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepPage
 import works.windmill.roadmap.kindName
@@ -65,15 +64,14 @@ internal fun StepListPage(
     list: StepList,
     step: ListedStep,
     roadmap: OpenRoadmap,
-    work: RoadmapWork,
-    roadmaps: Roadmaps,
+    room: Roadmap,
     onBack: () -> Unit,
     snackbar: @Composable () -> Unit,
 ) = when (list) {
     StepList.Requires -> LinkedSteps(step, LinkedSide.Requires, roadmap, onBack, snackbar)
     StepList.Opens -> LinkedSteps(step, LinkedSide.Opens, roadmap, onBack, snackbar)
-    StepList.Links -> StepLinks(step, roadmap, work, onBack, snackbar)
-    StepList.Roadmap -> AttachRoadmap(step, roadmap, roadmaps, onBack, snackbar)
+    StepList.Links -> StepLinks(step, roadmap, room.work, onBack, snackbar)
+    StepList.Roadmap -> AttachRoadmap(step, roadmap, room, onBack, snackbar)
 }
 
 @Composable

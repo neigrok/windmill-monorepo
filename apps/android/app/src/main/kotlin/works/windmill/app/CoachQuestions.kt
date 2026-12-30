@@ -5,16 +5,16 @@ import works.windmill.coach.AskedPicture
 import works.windmill.coach.FieldKey
 import works.windmill.coach.KeptPicture
 import works.windmill.coach.field.QuestionField
-import works.windmill.core.AccountDoorCall
 import works.windmill.core.CoachTurn
 import works.windmill.core.Device
+import works.windmill.core.DoorCall
 
 // What a person has to say to a product's Coach, or about it.
 interface CoachQuestions {
     suspend fun question(field: FieldKey): QuestionMoment?
 
     // The call that reports an answer with its question and what the person adds. None where it is not here.
-    suspend fun report(report: AnswerReport): AccountDoorCall?
+    suspend fun report(report: AnswerReport): DoorCall?
 }
 
 // What was typed and chosen in a field when it was opened.

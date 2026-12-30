@@ -11,10 +11,10 @@ import works.windmill.coach.KeptPicture
 import works.windmill.coach.Message
 import works.windmill.coach.SentPicture
 import works.windmill.coach.Standing
-import works.windmill.core.AccountDoorCall
 import works.windmill.core.BegunCoach
 import works.windmill.core.CoachTurn
 import works.windmill.core.Device
+import works.windmill.core.DoorCall
 import works.windmill.core.HeldRoadmapConversation
 import works.windmill.core.HeldRoadmapConversations
 import works.windmill.core.HeldRoadmapQuestion
@@ -119,7 +119,7 @@ class StoredRoadmapCoach(private val phone: PhoneDevice) : RoadmapCoachStore {
         }
     }
 
-    override suspend fun report(report: AnswerReport): AccountDoorCall? =
+    override suspend fun report(report: AnswerReport): DoorCall? =
         held(report.conversation)?.let { held -> lane.ask { held.report(report.answer, wellFormed(report.words)) } }
 
     override suspend fun question(field: FieldKey): QuestionMoment? {

@@ -649,4 +649,15 @@
     <string name="link_opens_online_with_subtrees">আপনি আবার অনলাইনে এসে পরিবর্তনটি Windmill-এ পৌঁছালে এই লিংকটি খুলবে। তখন লিংক থাকলে যে কেউ এই রোডম্যাপ দেখতে ও কপি নিতে পারবে, ভেতরের রোডম্যাপগুলোসহ, আর এটি পাবলিক গ্যালারিতে দেখা যেতে পারে।</string>
     <string name="link_opens_until_heard">পরিবর্তনটি Windmill-এ না পৌঁছানো পর্যন্ত লিংকটি খুলতে থাকবে।</string>
     <string name="link_opens_until_online">আপনি আবার অনলাইনে এসে পরিবর্তনটি Windmill-এ না পৌঁছানো পর্যন্ত লিংকটি খুলতে থাকবে।</string>
+    <string name="a_copied_link">কপি করা লিংক</string>
+    <string name="pasted_link">পেস্ট করা লিংক</string>
+    <string name="someone_elses_readable">অন্য কারও · আপনি পড়তে পারেন</string>
+    <string name="fork_it_first">অন্য কারও রোডম্যাপ? আগে কপি নিন — কপিটি আপনার।</string>
+    <string name="no_roadmap_at_address">ওই ঠিকানায় আপনার পড়ার মতো কোনো রোডম্যাপ নেই।</string>
+    <string name="sign_in_to_open">এই রোডম্যাপ খুলতে সাইন ইন করুন।</string>
+    <string name="fork_roadmap">রোডম্যাপের কপি নিন</string>
+    <string name="sign_in_to_fork">কপি নিতে সাইন ইন করুন</string>
+    <string name="forking">কপি নেওয়া হচ্ছে…</string>
+    <string name="forking_needs_connection">কপি নিতে ইন্টারনেট সংযোগ লাগে।</string>
+    <string name="not_forked">এই রোডম্যাপের কপি নেওয়া যায়নি। আবার চেষ্টা করুন।</string>
 </resources>

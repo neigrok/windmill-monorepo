@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 // the `Roadmaps` that follow from it, all but their list.
 interface RoadmapStore {
     val limits: Limits
+    val shared: SharedRoadmaps
 
     // Ids for what is still to be made, or none where the store cannot say. What is made twice under one id is made once,
     // and answered alike, so a tap can be repeated after an answer was lost.

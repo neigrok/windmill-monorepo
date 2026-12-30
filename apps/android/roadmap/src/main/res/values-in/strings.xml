@@ -577,4 +577,15 @@
     <string name="link_opens_online_with_subtrees">Tautan ini bisa dibuka setelah perubahan ini sampai ke Windmill, saat kamu online lagi. Setelah itu, siapa pun yang punya tautan ini bisa melihat dan menyalin roadmap ini, termasuk sub-pohonnya, dan roadmap ini bisa muncul di galeri publik.</string>
     <string name="link_opens_until_heard">Tautan tetap bisa dibuka sampai perubahan ini sampai ke Windmill.</string>
     <string name="link_opens_until_online">Tautan tetap bisa dibuka sampai perubahan ini sampai ke Windmill, saat kamu online lagi.</string>
+    <string name="a_copied_link">Tautan yang disalin</string>
+    <string name="pasted_link">Tautan yang ditempel</string>
+    <string name="someone_elses_readable">Milik orang lain · kamu bisa membacanya</string>
+    <string name="fork_it_first">Roadmap milik orang lain? Salin dulu — salinannya milikmu.</string>
+    <string name="no_roadmap_at_address">Tidak ada roadmap yang bisa kamu baca di alamat itu.</string>
+    <string name="sign_in_to_open">Masuk untuk membuka roadmap ini.</string>
+    <string name="fork_roadmap">Salin roadmap</string>
+    <string name="sign_in_to_fork">Masuk untuk menyalin</string>
+    <string name="forking">Menyalin…</string>
+    <string name="forking_needs_connection">Menyalin memerlukan koneksi.</string>
+    <string name="not_forked">Roadmap ini tidak bisa disalin. Coba lagi.</string>
 </resources>

@@ -44,7 +44,7 @@ class RoadmapGraphTest {
         val start = DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo")
         val device = PhoneDevice({ Device(start) }) { throw AssertionError("${it.call} failed") }
 
-        return RoadmapKeeper(StoredRoadmap(device), this).also { keeper ->
+        return RoadmapKeeper(StoredRoadmap(device), NobodyShares, this).also { keeper ->
             keeper.look()
             coroutineContext.job.children.forEach { it.join() }
         }

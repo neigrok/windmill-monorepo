@@ -200,6 +200,7 @@
     <string name="set_broken_aside">সরিয়ে রাখুন</string>
     <string name="sign_in">সাইন ইন করুন</string>
     <string name="sign_in_to_share_roadmap">এই রোডম্যাপ শেয়ার করতে সাইন ইন করুন।</string>
+    <string name="sign_in_to_fork_roadmap">এই রোডম্যাপের কপি নিতে সাইন ইন করুন।</string>
     <string name="sign_in_again">আবার সাইন ইন করুন</string>
     <string name="sign_in_needs_connection">সাইন ইন করতে ইন্টারনেট সংযোগ লাগে।</string>
     <string name="sign_in_needs_connection_pages">সাইন ইন করতে ইন্টারনেট সংযোগ লাগে। আপনার পাতাগুলো এই ফোনে সেভ করা আছে।</string>

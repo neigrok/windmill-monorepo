@@ -222,6 +222,7 @@
     <string name="set_broken_aside">Убрать в сторону</string>
     <string name="sign_in">Войти</string>
     <string name="sign_in_to_share_roadmap">Войди, чтобы поделиться этой картой.</string>
+    <string name="sign_in_to_fork_roadmap">Войди, чтобы скопировать эту карту себе.</string>
     <string name="sign_in_again">Войти снова</string>
     <string name="sign_in_needs_connection">Для входа нужна связь.</string>
     <string name="sign_in_needs_connection_pages">Для входа нужна связь. Твои страницы сохранены на этом телефоне.</string>

@@ -411,6 +411,7 @@ val SignInOffer.wish: AppleWish
         SignInOffer.KeepLog -> AppleWish.KEEP_LOG
         SignInOffer.PickUp -> AppleWish.PICK_UP
         SignInOffer.ShareRoadmap -> AppleWish.SHARE_ROADMAP
+        SignInOffer.ForkRoadmap -> AppleWish.FORK_ROADMAP
         SignInOffer.Again -> AppleWish.SIGN_IN_AGAIN
     }
 
@@ -421,6 +422,7 @@ val AppleWish.offer: SignInOffer?
         AppleWish.KEEP_LOG -> SignInOffer.KeepLog
         AppleWish.PICK_UP -> SignInOffer.PickUp
         AppleWish.SHARE_ROADMAP -> SignInOffer.ShareRoadmap
+        AppleWish.FORK_ROADMAP -> SignInOffer.ForkRoadmap
         AppleWish.SIGN_IN_AGAIN -> SignInOffer.Again
         AppleWish.ADD -> null
     }

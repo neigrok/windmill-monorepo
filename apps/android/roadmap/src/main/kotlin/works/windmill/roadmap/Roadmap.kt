@@ -23,8 +23,11 @@ class SharingSeat(
     val isOffline: Boolean = false,
     // A sign-in lies over the room, or a question that it ends with.
     val isCovered: Boolean = false,
-    val onSignIn: () -> Unit = {},
+    val onSignIn: (SharingWish) -> Unit = {},
 )
+
+// What a person needs an account for.
+enum class SharingWish { Share, Fork }
 
 // Stands on each page that shows the list or goes by it, which is read anew there after every change to the roadmaps. No other
 // page pays for that.

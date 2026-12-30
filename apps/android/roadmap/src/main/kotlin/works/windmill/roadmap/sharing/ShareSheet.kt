@@ -40,6 +40,7 @@ import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.SharingSeat
+import works.windmill.roadmap.SharingWish
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.Sharing
@@ -85,7 +86,11 @@ internal fun ShareSheet(opened: OpenRoadmap?, room: Roadmap, onCopy: (String) ->
                 }
             }
             if (!seat.isSignedIn) {
-                Button(stringResource(R.string.share_sign_in), seat.onSignIn, Modifier.fillMaxWidth().padding(Space.close))
+                Button(
+                    stringResource(R.string.share_sign_in),
+                    { seat.onSignIn(SharingWish.Share) },
+                    Modifier.fillMaxWidth().padding(Space.close),
+                )
             }
         }
     }

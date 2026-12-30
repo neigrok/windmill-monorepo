@@ -11,10 +11,10 @@ import works.windmill.coach.KeptPicture
 import works.windmill.coach.Message
 import works.windmill.coach.SentPicture
 import works.windmill.coach.Standing
-import works.windmill.core.AccountDoorCall
 import works.windmill.core.BegunCoach
 import works.windmill.core.CoachTurn
 import works.windmill.core.Device
+import works.windmill.core.DoorCall
 import works.windmill.core.GymAbility
 import works.windmill.core.GymAnswerStanding
 import works.windmill.core.GymChange
@@ -95,7 +95,7 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
         return read.conversations?.let { held -> lane.ask { ReadConversations(held) } }
     }
 
-    override suspend fun report(report: AnswerReport): AccountDoorCall? {
+    override suspend fun report(report: AnswerReport): DoorCall? {
         val read = lane.ask { it.gymConversation(report.conversation) }
         phone.tell(read.turn)
 

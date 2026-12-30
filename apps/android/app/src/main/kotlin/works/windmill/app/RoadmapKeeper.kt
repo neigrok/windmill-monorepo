@@ -33,6 +33,7 @@ import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.RoadmapStore
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.Roadmaps
+import works.windmill.roadmap.kept.SharedRoadmaps
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepPage
 import works.windmill.roadmap.kept.StepWords
@@ -175,6 +176,7 @@ sealed interface RoadmapEnd<out T> {
 // and the list once it is looked at, since that reads every roadmap there is.
 class RoadmapKeeper(
     private val shelf: RoadmapShelf,
+    override val shared: SharedRoadmaps,
     private val scope: CoroutineScope,
     private val coach: Coach? = null,
     private val sharing: () -> SharingSeat = { SharingSeat() },

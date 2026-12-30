@@ -200,6 +200,7 @@
     <string name="set_broken_aside">Beiseitelegen</string>
     <string name="sign_in">Anmelden</string>
     <string name="sign_in_to_share_roadmap">Melde dich an, um diese Roadmap zu teilen.</string>
+    <string name="sign_in_to_fork_roadmap">Melde dich an, um diese Roadmap zu kopieren.</string>
     <string name="sign_in_again">Erneut anmelden</string>
     <string name="sign_in_needs_connection">Zur Anmeldung braucht es eine Verbindung.</string>
     <string name="sign_in_needs_connection_pages">Zur Anmeldung braucht es eine Verbindung. Deine Seiten sind auf diesem Smartphone gespeichert.</string>

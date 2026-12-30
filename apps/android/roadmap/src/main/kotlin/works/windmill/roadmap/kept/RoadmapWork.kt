@@ -47,6 +47,10 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
     // The plan that was read last.
     private var reading: ReadPlan? = null
 
+    // The copy that was asked for last.
+    var fork by mutableStateOf<Fork?>(null)
+        private set
+
     // Rows that are lit, since they have just been unlocked or made.
     var lit by mutableStateOf<Set<String>>(emptySet())
         private set
@@ -127,6 +131,23 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
             val file = roadmap.exported(shownName)
             if (file == null || !write(file.text)) refuse(Refusal.NotExported)
         }
+    }
+
+    // Of somebody else's roadmap, under the name that the copy is to have.
+    fun fork(roadmap: String, copyId: String) {
+        val asked = Fork(copyId)
+        if (fork == asked) return
+
+        fork = asked
+        scope.launch {
+            val end = store.shared.fork(roadmap, copyId)
+            if (fork == asked) fork = asked.copy(end = end)
+        }
+    }
+
+    // Nobody waits for what came of it any more.
+    fun leaveFork() {
+        fork = null
     }
 
     // None for a step that has not been touched.
