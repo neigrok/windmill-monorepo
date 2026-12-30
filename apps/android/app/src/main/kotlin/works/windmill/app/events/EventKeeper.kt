@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import works.windmill.app.PhoneDevice
 import works.windmill.core.AppBuild
@@ -52,22 +53,17 @@ class EventKeeper(
         scope.launch { post() }
     }
 
-    // Every batch that may go now, one after another.
-    suspend fun post() {
-        if (!posting.tryLock()) return
-        try {
-            while (true) {
-                val next = lane.ask { it.nextEvents() }
-                phone.tell(next.turn)
-                val batch = next.batch ?: return
+    // Every batch that may go now, one after another. A round that is still under way, even one that was called off, ends first.
+    suspend fun post() = posting.withLock {
+        while (true) {
+            val next = lane.ask { it.nextEvents() }
+            phone.tell(next.turn)
+            val batch = next.batch ?: break
 
-                batch.use { waiting ->
-                    val answer = sent(waiting)
-                    phone.tell(lane.ask { it.hearEvents(waiting, answer?.status?.toUShort(), answer?.body ?: ByteArray(0)) })
-                }
+            batch.use { waiting ->
+                val answer = sent(waiting)
+                phone.tell(lane.ask { it.hearEvents(waiting, answer?.status?.toUShort(), answer?.body ?: ByteArray(0)) })
             }
-        } finally {
-            posting.unlock()
         }
     }
 

@@ -1,14 +1,18 @@
 package works.windmill.app.events
 
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import works.windmill.app.PhoneDevice
 import works.windmill.app.phoneDevice
+import works.windmill.app.storesIn
 import works.windmill.core.AppBuild
 import works.windmill.core.AppEvent
 import works.windmill.core.HelloAnswer
@@ -88,6 +92,27 @@ class EventKeeperTest {
 
         events.post()
         assertEquals(listOf(50, 10), intake.taken.map { it.split(", ").size })
+    }
+
+    @Test
+    fun `what happened goes as the app is left, also while its stores still open`() = runBlocking {
+        val intake = Intake()
+        val storesOpen = CountDownLatch(1)
+        val opening = {
+            storesOpen.await(30, TimeUnit.SECONDS)
+            storesIn(folder.root)
+        }
+        val events = EventKeeper(PhoneDevice(opening) { throw AssertionError(it.call) }, intake, vault, build, this)
+
+        events.tell(AppEvent.AuthCodeRequested)
+        events.begin()
+        yield()
+        events.end()
+        yield()
+        storesOpen.countDown()
+
+        coroutineContext.job.children.forEach { it.join() }
+        assertEquals(listOf("/v1/events by null: auth_code_requested"), intake.taken)
     }
 
     @Test
