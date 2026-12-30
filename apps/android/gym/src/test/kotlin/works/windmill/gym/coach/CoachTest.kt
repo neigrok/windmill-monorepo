@@ -60,7 +60,6 @@ import works.windmill.coach.ComesTo
 import works.windmill.coach.ConversationRow
 import works.windmill.coach.Message
 import works.windmill.coach.Read
-import works.windmill.coach.ReportTrouble
 import works.windmill.coach.Standing
 import works.windmill.coach.TalkFake
 import works.windmill.coach.TalkWork
@@ -69,6 +68,7 @@ import works.windmill.coach.field.pictureBytes
 import works.windmill.coach.question
 import works.windmill.coach.read
 import works.windmill.coach.told
+import works.windmill.design.over.ReportTrouble
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym

@@ -66,9 +66,9 @@ private sealed interface CoverPlace {
 private class Leads(val to: RoadmapLink?)
 
 // What stands at an address of the site: the room itself where the roadmap is the person's own, and else somebody's roadmap
-// to look at. One that is no roadmap's says so.
+// to look at. One that is no roadmap's says so. Whoever is done with it goes by `onLeave` to what they came from.
 @Composable
-fun LinkedRoadmap(address: String, room: Roadmap?, onClose: () -> Unit) {
+fun LinkedRoadmap(address: String, room: Roadmap?, onClose: () -> Unit, onLeave: () -> Unit = onClose) {
     val lead = @Composable { CloseButton(onClose) }
     val leads by produceState<Leads?>(null, address, room == null) {
         if (room != null) value = Leads(room.work.store.shared.addressed(address))
@@ -78,11 +78,11 @@ fun LinkedRoadmap(address: String, room: Roadmap?, onClose: () -> Unit) {
     if (room == null || known == null) return CoverPage(lead) { LoadingPage() }
     if (known.to == null) return CoverPage(lead) { CannotOpen(onSignIn = null) }
 
-    LinkedRoadmap(known.to, room, lead)
+    LinkedRoadmap(known.to, room, lead, onLeave)
 }
 
 @Composable
-private fun LinkedRoadmap(link: RoadmapLink, room: Roadmap, lead: @Composable () -> Unit) {
+private fun LinkedRoadmap(link: RoadmapLink, room: Roadmap, lead: @Composable () -> Unit, onLeave: () -> Unit) {
     // Once it was the person's own it is not somebody else's again, even if they delete it there.
     var kept by rememberSaveable { mutableStateOf<String?>(null) }
     val own = kept ?: room.roadmaps.root(link.roadmap)
@@ -103,11 +103,23 @@ private fun LinkedRoadmap(link: RoadmapLink, room: Roadmap, lead: @Composable ()
         return CoverPage(lead) { LoadingPage() }
     }
 
-    Cover(link, room, lead, onOwn = { kept = it })
+    val snacks = remember { SnackbarHostState() }
+    val blocking = blocking(link.roadmap, room, rememberTelling(snacks), onLeave)
+    if (blocking.stands) return CoverPage(lead, snacks) { BlockedPage(blocking) }
+
+    BlockQuestion(blocking)
+    Cover(link, room, blocking, lead, snacks, onOwn = { kept = it })
 }
 
 @Composable
-private fun Cover(link: RoadmapLink, room: Roadmap, lead: @Composable () -> Unit, onOwn: (roadmap: String) -> Unit) {
+private fun Cover(
+    link: RoadmapLink,
+    room: Roadmap,
+    blocking: Blocking,
+    lead: @Composable () -> Unit,
+    snacks: SnackbarHostState,
+    onOwn: (roadmap: String) -> Unit,
+) {
     val shared = room.work.store.shared
     val pages = rememberSaveable(saver = RoadmapPages.Saver) { RoadmapPages(OpenPages(link.roadmap, isGraph = true)) }
     val open = pages.open
@@ -121,11 +133,16 @@ private fun Cover(link: RoadmapLink, room: Roadmap, lead: @Composable () -> Unit
     LaunchedEffect(opening, open.query) { opening?.let { reading.read(it, open.query) } }
     reading.FollowingMap(open.isGraph)
 
-    val snacks = remember { SnackbarHostState() }
     val door = forkDoor(link.roadmap, room, rememberTelling(snacks), onOwn)
+    var isReporting by rememberSaveable { mutableStateOf(false) }
+    ReportQuestion(link.roadmap, room, isReporting, onClose = { isReporting = false }, snacks)
+
+    // As somebody is blocked the service closes their roadmap, which may come here before its answer does.
     val roadmap = when (val stands = reading.opening) {
         is Opening.Read -> stands.roadmap
-        else -> return CoverPage(lead) { NotOpen(stands, room, reading::tryAgain) }
+        else -> return CoverPage(lead, snacks) {
+            if (blocking.isUnderWay) LoadingPage() else NotOpen(link.roadmap, stands, room, reading::tryAgain, blocking.onHeard)
+        }
     }
 
     var isStepFollowed by rememberSaveable { mutableStateOf(link.step == null) }
@@ -135,7 +152,10 @@ private fun Cover(link: RoadmapLink, room: Roadmap, lead: @Composable () -> Unit
         if (roadmap.page(step) != null) pages.visit(step)
     }
 
-    CoverPages(roadmap, reading, ReadersStepActs(door.takeUnless { roadmap.isSubtree }, pages), pages, room, lead, snacks)
+    val acts = ReadersStepActs(door.takeUnless { roadmap.isSubtree }, pages)
+    // Until all of the person's own are known, this may be one of them.
+    val objections = Objections(onReport = { isReporting = true }, blocking.onAsk).takeIf { room.roadmaps.awaits == null }
+    CoverPages(roadmap, reading, acts, objections, pages, room, lead, snacks)
 }
 
 @Composable
@@ -143,6 +163,7 @@ private fun CoverPages(
     roadmap: OpenRoadmap,
     reading: BoardReading,
     acts: ReadersStepActs,
+    objections: Objections?,
     pages: RoadmapPages,
     room: Roadmap,
     lead: @Composable () -> Unit,
@@ -150,7 +171,7 @@ private fun CoverPages(
 ) {
     val open = pages.open
     val snackbar = @Composable { SnackbarPlace(snacks) }
-    val noLink = stringResource(R.string.nothing_opens_link)
+    val noLink = stringResource(Design.string.nothing_opens_link)
     val tell = rememberTelling(snacks)
 
     PageStack(
@@ -162,7 +183,7 @@ private fun CoverPages(
         onBack = { if (open.trail.isNotEmpty()) pages.leaveStep() else pages.closeGroup() },
     ) { place ->
         when (place) {
-            CoverPlace.Views -> CoverBoard(roadmap, reading, acts, pages, room.clock, lead, snackbar)
+            CoverPlace.Views -> CoverBoard(roadmap, reading, acts, objections, pages, room.clock, lead, snackbar)
             is CoverPlace.Group -> CoverGroup(place.group, roadmap, reading, acts, pages, room.clock, snackbar)
             is CoverPlace.Step -> ReadStepPage(place.step, roadmap, acts, pages, onNothingOpens = { tell(noLink) }, snackbar)
         }
@@ -195,12 +216,15 @@ private fun forkDoor(roadmap: String, room: Roadmap, tell: (String) -> Unit, onO
 }
 
 @Composable
-private fun CoverPage(lead: @Composable () -> Unit, content: @Composable () -> Unit) =
-    RoomPage(bar = { TopBar(lead = lead) }) { inside -> Middle(inside) { content() } }
+private fun CoverPage(
+    lead: @Composable () -> Unit,
+    snacks: SnackbarHostState = remember { SnackbarHostState() },
+    content: @Composable () -> Unit,
+) = RoomPage(bar = { TopBar(lead = lead) }, snackbar = { SnackbarPlace(snacks) }) { inside -> Middle(inside) { content() } }
 
 // Whoever is signed out may have one that is their own alone.
 @Composable
-private fun NotOpen(opening: Opening?, room: Roadmap, onTryAgain: () -> Unit) {
+private fun NotOpen(roadmap: String, opening: Opening?, room: Roadmap, onTryAgain: () -> Unit, onBlocked: () -> Unit) {
     val seat = room.sharing
     val signIn = { seat.onSignIn(SharingWish.Open) }.takeIf { !seat.isSignedIn }
 
@@ -212,8 +236,20 @@ private fun NotOpen(opening: Opening?, room: Roadmap, onTryAgain: () -> Unit) {
             Awaits.Update -> CannotOpen(onSignIn = null, words = R.string.update_to_continue)
         }
         Opening.Unread -> Unread(onTryAgain)
-        Opening.Gone -> CannotOpen(signIn)
+        Opening.Gone -> if (seat.isSignedIn) Closed(roadmap, room, onBlocked) else CannotOpen(signIn)
     }
+}
+
+// It is closed to this account, which may have blocked the person who made it.
+@Composable
+private fun Closed(roadmap: String, room: Roadmap, onBlocked: () -> Unit) {
+    val shared = room.work.store.shared
+    var isHeard by remember { mutableStateOf(false) }
+
+    LaunchedEffect(roadmap) {
+        if (shared.isBlocked(roadmap)) onBlocked() else isHeard = true
+    }
+    if (isHeard) CannotOpen(onSignIn = null) else LoadingPage()
 }
 
 @Composable

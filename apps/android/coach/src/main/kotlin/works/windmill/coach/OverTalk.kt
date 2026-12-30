@@ -4,13 +4,17 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import works.windmill.coach.R
-import works.windmill.coach.answer.words
+import works.windmill.design.R as Design
+import works.windmill.design.over.ReportDialog
+import works.windmill.design.over.ReportTrouble
+
+// So much that a long question and these words leave room for the answer.
+private const val MOST_LETTERS = 2_000
 
 // The question before an answer is reported, and what one must know of that and of a deleted conversation afterwards.
 @Composable
@@ -56,7 +60,10 @@ private fun ReportQuestion(place: TalkPlace<*>) {
         val words = rememberTextFieldState()
 
         ReportDialog(
+            stringResource(R.string.report_this_answer),
+            stringResource(R.string.what_a_report_holds),
             words,
+            MOST_LETTERS,
             report.trouble,
             place.work.isReporting,
             onSend = { place.work.report(AnswerReport(conversation, report.answer, words.text.toString()), onReport) },
@@ -68,6 +75,6 @@ private fun ReportQuestion(place: TalkPlace<*>) {
 // Where its question still stands, that says itself what went wrong.
 @Composable
 private fun TalkWork.Outcome.Reported.told(isOpen: Boolean): String? = when (trouble) {
-    null -> stringResource(R.string.report_taken)
+    null -> stringResource(Design.string.report_taken)
     ReportTrouble.NoConnection, ReportTrouble.NotTaken -> stringResource(trouble.words).takeIf { !isOpen }
 }

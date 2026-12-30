@@ -63,17 +63,12 @@
     <string name="question_is_kept">Pertanyaanmu disimpan di sini.</string>
     <string name="question_not_kept">Drafmu tidak bisa disimpan. Coba lagi.</string>
     <string name="question_not_read">Drafmu tidak bisa dibaca.</string>
-    <string name="question_too_long">Terlalu panjang %1$s karakter. Batasnya %2$s.</string>
     <string name="reject">Tolak</string>
     <string name="remove_photo">Hapus foto</string>
     <string name="report_answer">Laporkan jawaban</string>
-    <string name="report_needs_a_connection">Untuk melapor perlu koneksi.</string>
-    <string name="report_not_sent">Laporanmu tidak bisa dikirim. Coba lagi.</string>
-    <string name="report_taken">Terima kasih. Windmill sudah menerima laporanmu.</string>
     <string name="report_this_answer">Laporkan jawaban ini</string>
     <string name="review">Tinjau</string>
     <string name="select_text">Pilih teks</string>
-    <string name="send">Kirim</string>
     <string name="send_to_coach">Tanya Coach</string>
     <string name="stop_response">Hentikan jawaban</string>
     <string name="stopped">Dihentikan</string>
@@ -86,5 +81,4 @@
     <string name="view_chat">Lihat obrolan</string>
     <string name="what_a_report_holds">Windmill menerima pertanyaanmu, jawaban ini, dan yang kamu tulis di sini.</string>
     <string name="what_coach_read">Yang dibaca Coach</string>
-    <string name="what_is_wrong">Apa yang salah? (opsional)</string>
 </resources>

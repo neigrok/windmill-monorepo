@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod acts;
+pub mod blocked_people;
 pub mod board;
 #[cfg(test)]
 mod cases;
@@ -28,6 +29,7 @@ pub mod read_plan;
 pub mod reading;
 pub mod removal;
 pub mod roadmap_names;
+pub mod roadmap_report;
 pub mod roadmaps;
 pub mod set_aside;
 pub mod sharing;

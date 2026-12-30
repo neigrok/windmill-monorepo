@@ -3,6 +3,8 @@ package works.windmill.app.outside
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
@@ -22,8 +24,12 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 import works.windmill.app.MainActivity
+import works.windmill.app.Page
+import works.windmill.app.Pages
 import works.windmill.app.PlayedApplication
+import works.windmill.app.Windmill
 import works.windmill.app.pageField
+import works.windmill.app.remembersNothing
 import works.windmill.app.shows
 import works.windmill.app.syncing.PlainNetwork
 import works.windmill.app.syncing.ServicesOnLoopback
@@ -162,6 +168,28 @@ class LinksTest {
         phone.pause().stop().restart().resume()
         waitUntilSo { phone.tonight() == "Rain all day." }
         assertEquals(false, shows(closed))
+        phone.close()
+    }
+
+    // As after somebody was blocked there.
+    @Test
+    fun `whoever is done with a link's page is led to where they came from, be it another app or a page of this one`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val pages = Pages(Page.You)
+        var leave = {}
+        phone.get().setContent { Windmill(pages, remembersNothing(), {}, {}, {}, ofLink = { _, _, onLeave -> leave = onLeave }) }
+
+        for (isFromOtherApp in listOf(false, true)) {
+            runOnIdle { pages.open(Page.OfLink("https://windmill.works/t/t_0123456789abcdef", isFromOtherApp)) }
+            waitForIdle()
+            runOnIdle { leave() }
+            waitForIdle()
+            assertEquals(isFromOtherApp, shadowOf(phone.get()).isTaskMovedToBack)
+        }
+
+        phone.pause().stop()
+        waitForIdle()
+        assertEquals(listOf<Page>(Page.You), pages.all.toList())
         phone.close()
     }
 

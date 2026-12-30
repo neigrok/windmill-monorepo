@@ -8,10 +8,12 @@ import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -41,6 +43,7 @@ import works.windmill.core.StoreOnPhone
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.design.words.rememberDates
 import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
@@ -137,8 +140,38 @@ class PicturesTest {
             chargedTwice("night", Phone(412, 839, night = true)) +
             chargedTwice("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
             chargedTwice("bn", Phone(360, 724, language = "bn")) +
-            plans(),
+            plans() +
+            blocked("day", Phone(412, 839), isWhole = true) +
+            blocked("night", Phone(412, 839, night = true)) +
+            blocked("bn", Phone(360, 724, language = "bn")) +
+            blocked("text-200", Phone(360, 724, language = "de", textScale = 2f)),
     )
+
+    // The people whom somebody blocked, and the way to them.
+    private fun blocked(folder: String, phone: Phone, isWhole: Boolean = false): List<Picture> {
+        val today = LocalDate.of(2030, 6, 15)
+        val john = Owner.Person("John", "john@example.com", isBackedUp = true, onAccount = {})
+        fun page(people: List<BlockedPerson>, leaving: Set<String> = emptySet()): @Composable () -> Unit = {
+            val known = BlockedPeople.Known(people, people.size, leaving, onUnblock = {}, onMore = {})
+            BlockedPeoplePage(known, rememberDates(today), remember { SnackbarHostState() }, onBack = {})
+        }
+        fun shown(name: String, content: @Composable () -> Unit) = Picture("blocked-$folder", name, phone) { Shell(content) }
+
+        val people = listOf(
+            BlockedPerson("big", "Big roadmap", today),
+            BlockedPerson("hidden", title = null, today.minusDays(1)),
+            BlockedPerson("small", "Small roadmap with a name that goes on for longer than a line", LocalDate.of(2029, 12, 31)),
+        )
+        val everywhere = listOf(shown("people", page(people, leaving = setOf("small"))))
+        if (!isWhole) return everywhere
+
+        return everywhere + listOf(
+            shown("you") {
+                YouPage(Appearance.System, {}, {}, {}, john, blocked = BlockedDoor(count = 3, onOpen = {}))
+            },
+            shown("nobody", page(emptyList())),
+        )
+    }
 
     // The second page of the introduction has the most to say, and the first one Windmill's name.
     private fun wayIn(folder: String, phone: Phone, pages: IntRange = 1..2): List<Picture> =
@@ -588,6 +621,18 @@ class PicturesTest {
     fun `the plan looks as in its pictures`() = pictures.assertUnchanged("plan")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 6,1 MB`() =
-        pictures.assertComplete(heaviest = 6_100_000)
+    fun `blocked people look as in their pictures by day`() = pictures.assertUnchanged("blocked-day")
+
+    @Test
+    fun `blocked people look as in their pictures by night`() = pictures.assertUnchanged("blocked-night")
+
+    @Test
+    fun `blocked people look as in their pictures in Bengali`() = pictures.assertUnchanged("blocked-bn")
+
+    @Test
+    fun `blocked people look as in their pictures in German at the largest text`() = pictures.assertUnchanged("blocked-text-200")
+
+    @Test
+    fun `there is a picture of each and of nothing else, and together they weigh less than 6,3 MB`() =
+        pictures.assertComplete(heaviest = 6_300_000)
 }

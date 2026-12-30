@@ -133,7 +133,7 @@ impl ProviderRefusal {
     }
 }
 
-// Whether a report of an answer was taken.
+// Whether a report was taken, whatever it is of.
 pub fn hear_report(answer: ServiceAnswer<'_>) -> Result<(), CallFault> {
     match answer.status() {
         Some(202) => Ok(()),

@@ -56,6 +56,7 @@ import works.windmill.roadmap.kept.AsideDeed
 import works.windmill.roadmap.kept.AsideGroup
 import works.windmill.roadmap.kept.AsideReason
 import works.windmill.roadmap.kept.Awaits
+import works.windmill.roadmap.kept.BlockEnd
 import works.windmill.roadmap.kept.Belongings
 import works.windmill.roadmap.kept.Beside
 import works.windmill.roadmap.kept.Counts
@@ -266,6 +267,9 @@ class PicturesTest {
     private val permit = "Ask for the permit"
     private val copied = "# Learn to sail"
     private val inGerman = mapOf(
+        "Report roadmap" to "Roadmap melden",
+        "Block this person" to "Diese Person blockieren",
+        "Block" to "Blockieren",
         "Select" to "Auswählen",
         "Find a step" to "Schritt finden",
         "All roadmaps…" to "Alle Roadmaps…",
@@ -292,6 +296,9 @@ class PicturesTest {
         "Opens" to "Schaltet frei",
     )
     private val inBengali = mapOf(
+        "Report roadmap" to "রোডম্যাপটা রিপোর্ট করুন",
+        "Block this person" to "এই ব্যক্তিকে ব্লক করুন",
+        "Block" to "ব্লক করুন",
         "Move to folder" to "ফোল্ডারে সরান",
         "Roadmap details" to "রোডম্যাপের বিবরণ",
         "All roadmaps…" to "সব রোডম্যাপ…",
@@ -517,6 +524,20 @@ class PicturesTest {
             linked("closed-bengali", bengali, null, seat = SharingSeat()) +
             linked("closed-german-text-200", germanAndLarge, null, seat = SharingSeat()) +
 
+            objected("report", day) { tap("Report roadmap") } +
+            objected("report-bengali", bengali) { tap("Report roadmap") } +
+            objected("report-german-text-200", germanAndLarge) { tap("Report roadmap"); type("Hier wird geschummelt.") } +
+            objected("question", day) { tap("Block this person") } +
+            objected("question-night", night) { tap("Block this person") } +
+            objected("question-bengali", bengali) { tap("Block this person") } +
+            objected("question-german-text-200", germanAndLarge) { tap("Block this person") } +
+            objected("blocking", day) { store.shared.held = CompletableDeferred(); tap("Block this person"); tap("Block") } +
+            objected("not-blocked", day, layers = 0) { store.shared.blockEnd = BlockEnd.NotDone; tap("Block this person"); tap("Block") } +
+            objected("blocked", day, layers = 0) { tap("Block this person"); tap("Block") } +
+            objected("blocked-night", night, layers = 0) { tap("Block this person"); tap("Block") } +
+            objected("blocked-bengali", bengali, layers = 0) { tap("Block this person"); tap("Block") } +
+            objected("blocked-german-text-200", germanAndLarge, layers = 0) { tap("Block this person"); tap("Block") } +
+
             overlaidEverywhere("step-details", listOf(furnished)) { openDetails() } +
             overlaid("step-details", "kind", onItsSide, listOf(furnished)) { openDetails(); tap("Kind") } +
             picture("step-details", "requires", day, listOf(furnished)) { openRequires() } +
@@ -668,6 +689,20 @@ class PicturesTest {
         seat: SharingSeat = SharingSeat(isSignedIn = true),
         lead: ComposeUiTest.() -> Unit = {},
     ) = listOf(Picture("cover", name, phone, layers = if (name == "menu") 1 else 0, lead = lead) { Linked(roadmap, step, seat) })
+
+    // What a reader has against a roadmap, or against the person who made it.
+    private fun objected(name: String, phone: Phone, layers: Int = 1, lead: ComposeUiTest.() -> Unit) = listOf(
+        Picture(
+            "objections",
+            name,
+            phone,
+            layers = layers,
+            lead = {
+                tap(shared.title)
+                lead()
+            },
+        ) { Linked(shared, step = null, SharingSeat(isSignedIn = true)) },
+    )
 
     private fun everywhere(folder: String, shown: List<FakeRoadmap> = roadmaps, lead: ComposeUiTest.() -> Unit) =
         everyPhone.flatMap { (name, phone) -> picture(folder, name, phone, shown, lead = lead) }
@@ -1074,6 +1109,9 @@ class PicturesTest {
     fun `what a link opens`() = pictures.assertUnchanged("cover")
 
     @Test
+    fun `a roadmap is reported, and the person who made it is blocked`() = pictures.assertUnchanged("objections")
+
+    @Test
     fun `a step's details`() = pictures.assertUnchanged("step-details")
 
     @Test
@@ -1105,5 +1143,5 @@ class PicturesTest {
 
     @Test
     fun `every picture is taken and none is left over`() =
-        Pictures(all + CoachPicturesTest().all).assertComplete(heaviest = 11_200_000)
+        Pictures(all + CoachPicturesTest().all).assertComplete(heaviest = 11_500_000)
 }

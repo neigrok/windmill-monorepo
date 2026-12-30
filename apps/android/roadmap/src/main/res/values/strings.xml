@@ -330,7 +330,6 @@
     <string name="new_subtask">New subtask</string>
     <string name="none">None</string>
     <string name="step_note">Note</string>
-    <string name="nothing_opens_link">No app here opens this link.</string>
     <string name="only_you">Only you</string>
     <string name="opened">Opened %1$s</string>
     <plurals name="opened_steps">
@@ -665,4 +664,15 @@
     <string name="forking">Forking…</string>
     <string name="forking_needs_connection">Forking needs a connection.</string>
     <string name="not_forked">Couldn’t fork this roadmap. Try again.</string>
+    <string name="report_roadmap">Report roadmap</string>
+    <string name="report_this_roadmap">Report this roadmap</string>
+    <string name="what_a_roadmap_report_holds">Windmill gets this roadmap and what you write here.</string>
+    <string name="block">Block</string>
+    <string name="block_this_person">Block this person</string>
+    <string name="block_question">Block this person?</string>
+    <string name="what_blocking_does">Roadmaps they share won’t open for you anymore. A copy you made stays yours.</string>
+    <string name="you_blocked_this_person">You blocked this person</string>
+    <string name="unblock_to_open">Unblock them to open this roadmap.</string>
+    <string name="not_blocked">Couldn’t block this person. Try again.</string>
+    <string name="no_room_to_block">You’ve blocked as many people as you can. Unblock someone first.</string>
 </resources>

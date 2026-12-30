@@ -204,7 +204,6 @@
     <string name="not_backed_up_yet">Pas encore sauvegardé</string>
     <string name="not_signed_in">Pas de compte connecté</string>
     <string name="nothing_is_charged">Ce compte a Windmill One sans abonnement. Rien n’est prélevé.</string>
-    <string name="nothing_opens_policy">Aucune app ici n’ouvre ce lien.</string>
     <string name="ok">OK</string>
     <string name="on_all_devices">Sur tous tes appareils</string>
     <string name="on_all_devices_words">Connecte-toi où tu veux, et Windmill One est actif.</string>
@@ -322,4 +321,10 @@
     <string name="you">Profil</string>
     <string name="you_pay_twice">Tu paies deux fois</string>
     <string name="your_windmill_email">Ton e-mail Windmill</string>
+    <string name="sign_in_to_block_person">Connecte-toi pour bloquer cette personne.</string>
+    <string name="signing_in_agrees_to_terms">En te connectant, tu acceptes les conditions.</string>
+    <string name="blocked_people">Personnes bloquées</string>
+    <string name="who_blocked_people_are">Tu as bloqué les personnes qui ont fait ces parcours.</string>
+    <string name="roadmap_not_public_now">Un parcours qui n’est pas public en ce moment</string>
+    <string name="nobody_is_blocked">Personne n’est bloqué</string>
 </resources>

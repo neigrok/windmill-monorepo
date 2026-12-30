@@ -376,7 +376,6 @@
     <string name="new_subtask">Nouvelle sous-tâche</string>
     <string name="none">Aucun</string>
     <string name="step_note">Note</string>
-    <string name="nothing_opens_link">Aucune app ici n’ouvre ce lien.</string>
     <string name="only_you">Toi uniquement</string>
     <string name="opened">A débloqué %1$s</string>
     <plurals name="opened_steps">
@@ -736,4 +735,15 @@
     <string name="forking">Duplication…</string>
     <string name="forking_needs_connection">Dupliquer nécessite une connexion.</string>
     <string name="not_forked">Impossible de dupliquer ce parcours. Réessaie.</string>
+    <string name="report_roadmap">Signaler le parcours</string>
+    <string name="report_this_roadmap">Signaler ce parcours</string>
+    <string name="what_a_roadmap_report_holds">Windmill reçoit ce parcours et ce que tu écris ici.</string>
+    <string name="block">Bloquer</string>
+    <string name="block_this_person">Bloquer cette personne</string>
+    <string name="block_question">Bloquer cette personne ?</string>
+    <string name="what_blocking_does">Les parcours qu’elle partage ne s’ouvriront plus chez toi. Une copie que tu as faite reste à toi.</string>
+    <string name="you_blocked_this_person">Tu as bloqué cette personne</string>
+    <string name="unblock_to_open">Débloque-la pour ouvrir ce parcours.</string>
+    <string name="not_blocked">Impossible de bloquer cette personne. Réessaie.</string>
+    <string name="no_room_to_block">Tu ne peux pas bloquer plus de monde. Débloque d’abord quelqu’un.</string>
 </resources>

@@ -67,8 +67,8 @@ class MainActivity : ComponentActivity() {
                     KeptRoadmap(app.roadmap, app.account, menu)
                     KeptCoachAsk(app.roadmapCoach, app.aiAnswers)
                 },
-                ofLink = { address, onClose ->
-                    KeptRoadmap(app.roadmap, app.account, menu = { CloseButton(onClose) }) { LinkedRoadmap(address, it, onClose) }
+                ofLink = { address, onClose, onLeave ->
+                    KeptRoadmap(app.roadmap, app.account, menu = { CloseButton(onClose) }) { LinkedRoadmap(address, it, onClose, onLeave) }
                     KeptCoachAsk(app.roadmapCoach, app.aiAnswers)
                 },
                 way,
@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
                 app.signInMethods,
                 app.deletion,
                 app.plans,
+                app.blockedPeople,
                 app::followLeaving,
             )
         }

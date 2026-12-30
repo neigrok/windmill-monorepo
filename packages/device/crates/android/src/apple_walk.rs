@@ -142,6 +142,7 @@ pub enum AppleWishIo {
     ShareRoadmap,
     ForkRoadmap,
     OpenRoadmap,
+    BlockPerson,
     SignInAgain,
     // A second door to the account that is signed in.
     Add,
@@ -157,6 +158,7 @@ impl From<AppleWishIo> for AppleWish {
             AppleWishIo::ShareRoadmap => AppleWish::ShareRoadmap,
             AppleWishIo::ForkRoadmap => AppleWish::ForkRoadmap,
             AppleWishIo::OpenRoadmap => AppleWish::OpenRoadmap,
+            AppleWishIo::BlockPerson => AppleWish::BlockPerson,
             AppleWishIo::SignInAgain => AppleWish::SignInAgain,
             AppleWishIo::Add => AppleWish::Add,
         }
@@ -173,6 +175,7 @@ impl From<AppleWish> for AppleWishIo {
             AppleWish::ShareRoadmap => AppleWishIo::ShareRoadmap,
             AppleWish::ForkRoadmap => AppleWishIo::ForkRoadmap,
             AppleWish::OpenRoadmap => AppleWishIo::OpenRoadmap,
+            AppleWish::BlockPerson => AppleWishIo::BlockPerson,
             AppleWish::SignInAgain => AppleWishIo::SignInAgain,
             AppleWish::Add => AppleWishIo::Add,
         }

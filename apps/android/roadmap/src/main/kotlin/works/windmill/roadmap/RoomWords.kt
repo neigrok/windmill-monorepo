@@ -11,6 +11,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import java.time.Clock
 import java.time.LocalDate
+import works.windmill.design.R as Design
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.design.words.Dates
 import works.windmill.design.words.number
@@ -86,7 +87,7 @@ internal fun refusalWords(why: Refusal): String = when (why) {
     Refusal.IsThisRoadmap -> stringResource(R.string.is_this_roadmap)
     Refusal.HoldsThisRoadmap -> stringResource(R.string.holds_this_roadmap)
     Refusal.OpensThisRoadmap -> stringResource(R.string.opens_this_roadmap)
-    Refusal.NothingOpens -> stringResource(R.string.nothing_opens_link)
+    Refusal.NothingOpens -> stringResource(Design.string.nothing_opens_link)
     Refusal.NotExported -> stringResource(R.string.file_not_saved)
     Refusal.KindIsWorn -> stringResource(R.string.worn_kinds_stay)
     is Refusal.FolderNameTaken -> stringResource(R.string.folder_name_taken, why.holder)

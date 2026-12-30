@@ -8,7 +8,10 @@ import org.junit.Assert.assertEquals
 import org.junit.rules.TemporaryFolder
 import works.windmill.core.Device
 import works.windmill.core.DeviceStart
+import works.windmill.design.over.ReportTrouble
 import works.windmill.roadmap.kept.Awaits
+import works.windmill.roadmap.kept.Block
+import works.windmill.roadmap.kept.BlockEnd
 import works.windmill.roadmap.kept.Board
 import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.Ended
@@ -22,6 +25,7 @@ import works.windmill.roadmap.kept.Plan
 import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.RoadmapLink
+import works.windmill.roadmap.kept.RoadmapReport
 import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.SharedRoadmaps
 import works.windmill.roadmap.kept.StepChange
@@ -147,6 +151,14 @@ internal object NobodyShares : SharedRoadmaps {
     override fun seenWithProgress(roadmap: String) = flowOf(Opening.Gone)
 
     override suspend fun fork(roadmap: String, copyId: String) = ForkEnd.Refused
+
+    override suspend fun put(block: Block) = BlockEnd.NotDone
+
+    override suspend fun isBlocked(roadmap: String) = false
+
+    override val reportLetters = 0
+
+    override suspend fun report(report: RoadmapReport) = ReportTrouble.NotTaken
 }
 
 internal val RoadmapKeeper.roadmaps: Roadmaps get() = checkNotNull(roadmap).roadmaps

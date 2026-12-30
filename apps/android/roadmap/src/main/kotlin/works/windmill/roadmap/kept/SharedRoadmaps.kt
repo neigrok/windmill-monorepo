@@ -1,6 +1,7 @@
 package works.windmill.roadmap.kept
 
 import kotlinx.coroutines.flow.Flow
+import works.windmill.design.over.ReportTrouble
 
 // The roadmaps that somebody else shows to whoever has their links. None of them is ever among a person's own.
 interface SharedRoadmaps {
@@ -15,6 +16,19 @@ interface SharedRoadmaps {
 
     // Has the service make a copy, which is the person's own, under a name from `RoadmapStore.newRoadmapId`.
     suspend fun fork(roadmap: String, copyId: String): ForkEnd
+
+    // From then on the account opens nothing that the person shows who made the roadmap, or all of it again.
+    suspend fun put(block: Block): BlockEnd
+
+    // Whether the account blocked somebody by this very roadmap. Of another one of theirs nobody is told, and where the
+    // service says nothing, it did not.
+    suspend fun isBlocked(roadmap: String): Boolean
+
+    // How many letters a person may add to a report.
+    val reportLetters: Int
+
+    // Tells Windmill about a roadmap, without saying who does. None where it came through.
+    suspend fun report(report: RoadmapReport): ReportTrouble?
 }
 
 // A roadmap's address, and the step of it that it names.
@@ -36,3 +50,22 @@ sealed interface ForkEnd {
 
 // A copy that was asked for, and what came of it. None as long as nothing has.
 data class Fork(val copyId: String, val end: ForkEnd? = null)
+
+// The person who made a roadmap is to be blocked, or no longer.
+data class Block(val roadmap: String, val isBlocked: Boolean)
+
+enum class BlockEnd {
+    Done,
+
+    // Only its person can go on, by signing in once more.
+    SignedOut,
+
+    // The account has blocked as many as it can.
+    NoRoom,
+    NoConnection,
+
+    // The service said no, or something that is no answer. Everything is as it was.
+    NotDone,
+}
+
+data class RoadmapReport(val roadmap: String, val words: String)

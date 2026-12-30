@@ -49,7 +49,7 @@ fun Windmill(
     journal: @Composable (menu: @Composable () -> Unit) -> Unit,
     gym: @Composable (menu: @Composable () -> Unit) -> Unit,
     roadmap: @Composable (menu: @Composable () -> Unit) -> Unit,
-    ofLink: @Composable (address: String, onClose: () -> Unit) -> Unit = { _, _ -> },
+    ofLink: @Composable (address: String, onClose: () -> Unit, onLeave: () -> Unit) -> Unit = { _, _, _ -> },
     way: Way? = null,
     onLinkOpen: () -> Unit = {},
     signIn: SignInKeeper? = null,
@@ -57,6 +57,7 @@ fun Windmill(
     signInMethods: SignInMethodsKeeper? = null,
     deletion: DeletionKeeper? = null,
     plans: PlanKeeper? = null,
+    blocked: BlockedPeopleKeeper? = null,
     onLeft: () -> Unit = {},
 ) {
     val appearance = remembered.appearance
@@ -119,12 +120,11 @@ fun Windmill(
                         )
                         is Page.OfLink -> {
                             val close = { pages.close(page) }
-                            if (page.isFromOtherApp) BackToOtherApp(onGone = close)
-                            ofLink(page.address, close)
+                            ofLink(page.address, close, if (page.isFromOtherApp) wayToOtherApp(onGone = close) else close)
                         }
                         Page.You ->
                             if (signIn != null) {
-                                KeptYou(signIn, pages, appearance, remembered::choose, aiAnswers, plans)
+                                KeptYou(signIn, pages, appearance, remembered::choose, aiAnswers, plans, blocked)
                             } else {
                                 YouPage(
                                     appearance,
@@ -138,6 +138,7 @@ fun Windmill(
                             KeptAccount(kept, pages, signInMethods, onDelete = deletion?.let { { pages.open(Page.DeleteAccount) } })
                         }
                         Page.Plan -> if (account != null && plans != null) KeptPlan(plans, account, pages)
+                        Page.BlockedPeople -> if (account != null && blocked != null) KeptBlockedPeople(blocked, account, pages)
                         Page.DeleteAccount -> if (signIn != null && deletion != null && plans != null) KeptDeletion(signIn, deletion, plans, pages)
                         Page.AccountDeleted -> account?.let { KeptAccountDeleted(it, pages) }
                         Page.AiServices -> if (account != null && aiAnswers != null) KeptAiServices(aiAnswers, account, pages)
@@ -157,17 +158,21 @@ fun Windmill(
     }
 }
 
-// Back leaves for the app that lies behind this one, and what was looked at is closed once nobody sees it.
+// Back leads to the app that lies behind this one, as whatever else is done with the page. What was looked at is closed
+// once nobody sees it.
 @Composable
-private fun BackToOtherApp(onGone: () -> Unit) {
+private fun wayToOtherApp(onGone: () -> Unit): () -> Unit {
     val activity = requireNotNull(LocalActivity.current)
     var isLeaving by remember { mutableStateOf(false) }
 
-    BackHandler {
+    val leave = {
         isLeaving = activity.moveTaskToBack(true)
         if (!isLeaving) onGone()
     }
+    BackHandler(onBack = leave)
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (isLeaving) onGone() }
+
+    return leave
 }
 
 // Whoever is signed in, or on their way, is not asked to sign in again.
@@ -189,6 +194,7 @@ private val Page.palette: Palette
         Page.Account,
         Page.Plan,
         Page.AiServices,
+        Page.BlockedPeople,
         Page.DeleteAccount,
         Page.AccountDeleted,
         Page.EmailAddress,

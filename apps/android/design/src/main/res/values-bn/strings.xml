@@ -9,7 +9,17 @@
     <string name="dismiss">সরিয়ে দিন</string>
     <string name="keep_it">রাখুন</string>
     <string name="only_here">শুধু এই ফোনে</string>
+    <string name="nothing_opens_link">এখানে কোনো অ্যাপ এই লিংক খোলে না।</string>
+    <string name="not_unblocked">এই ব্যক্তিকে আনব্লক করা যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="report_needs_a_connection">রিপোর্ট করতে ইন্টারনেট লাগবে।</string>
+    <string name="report_not_sent">আপনার রিপোর্ট পাঠানো যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="report_taken">ধন্যবাদ। Windmill আপনার রিপোর্ট পেয়েছে।</string>
+    <string name="send">পাঠান</string>
     <string name="today">আজ</string>
+    <string name="this_needs_a_connection">এর জন্য ইন্টারনেট লাগবে।</string>
+    <string name="too_long">%1$s অক্ষর বেশি লম্বা। সীমা %2$s।</string>
     <string name="try_again">আবার চেষ্টা করুন</string>
+    <string name="unblock">আনব্লক করুন</string>
+    <string name="what_is_wrong">কী সমস্যা? (না লিখলেও চলে)</string>
     <string name="yesterday">গতকাল</string>
 </resources>

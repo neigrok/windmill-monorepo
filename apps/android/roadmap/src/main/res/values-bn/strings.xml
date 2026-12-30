@@ -330,7 +330,6 @@
     <string name="new_subtask">নতুন সাবটাস্ক</string>
     <string name="none">কোনোটি নয়</string>
     <string name="step_note">নোট</string>
-    <string name="nothing_opens_link">এখানে কোনো অ্যাপ এই লিংক খোলে না।</string>
     <string name="only_you">শুধু আপনি</string>
     <string name="opened">আনলক করেছে: %1$s</string>
     <plurals name="opened_steps">
@@ -664,4 +663,15 @@
     <string name="forking">কপি নেওয়া হচ্ছে…</string>
     <string name="forking_needs_connection">কপি নিতে ইন্টারনেট সংযোগ লাগে।</string>
     <string name="not_forked">এই রোডম্যাপের কপি নেওয়া যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="report_roadmap">রোডম্যাপটা রিপোর্ট করুন</string>
+    <string name="report_this_roadmap">এই রোডম্যাপটা রিপোর্ট করুন</string>
+    <string name="what_a_roadmap_report_holds">এই রোডম্যাপ আর এখানে যা লিখবেন, Windmill তা পাবে।</string>
+    <string name="block">ব্লক করুন</string>
+    <string name="block_this_person">এই ব্যক্তিকে ব্লক করুন</string>
+    <string name="block_question">এই ব্যক্তিকে ব্লক করবেন?</string>
+    <string name="what_blocking_does">উনি যেসব রোডম্যাপ শেয়ার করেন, সেগুলো আপনার কাছে আর খুলবে না। আপনার নেওয়া কপি আপনারই থাকবে।</string>
+    <string name="you_blocked_this_person">আপনি এই ব্যক্তিকে ব্লক করেছেন</string>
+    <string name="unblock_to_open">এই রোডম্যাপ খুলতে তাঁকে আনব্লক করুন।</string>
+    <string name="not_blocked">এই ব্যক্তিকে ব্লক করা যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="no_room_to_block">যতজনকে ব্লক করা যায়, আপনি ততজনকেই করেছেন। আগে কাউকে আনব্লক করুন।</string>
 </resources>

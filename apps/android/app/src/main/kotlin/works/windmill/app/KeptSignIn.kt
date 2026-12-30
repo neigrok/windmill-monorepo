@@ -41,6 +41,7 @@ import works.windmill.shell.AppleAddedPage
 import works.windmill.shell.AppleAnswers
 import works.windmill.shell.AppleQuestion
 import works.windmill.shell.AppleQuestionSheet
+import works.windmill.shell.BlockedDoor
 import works.windmill.shell.BrokenStoreQuestion
 import works.windmill.shell.CodePage
 import works.windmill.shell.CodeUse
@@ -82,8 +83,13 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
     }
 
     val offered = when (signIn.offer) {
-        SignInOffer.Talk, SignInOffer.ShareRoadmap, SignInOffer.ForkRoadmap, SignInOffer.OpenRoadmap, SignInOffer.Again ->
-            AccountScreen.ROOM_SIGN_IN
+        SignInOffer.Talk,
+        SignInOffer.ShareRoadmap,
+        SignInOffer.ForkRoadmap,
+        SignInOffer.OpenRoadmap,
+        SignInOffer.BlockPerson,
+        SignInOffer.Again,
+        -> AccountScreen.ROOM_SIGN_IN
         SignInOffer.KeepPages, SignInOffer.KeepLog, SignInOffer.PickUp -> AccountScreen.KEEP
     }
     if (signIn.isOffering) Viewed(signIn, offered)
@@ -306,6 +312,7 @@ fun KeptYou(
     onAppearance: (Appearance) -> Unit,
     aiAnswers: AiAnswersKeeper? = null,
     plans: PlanKeeper? = null,
+    blocked: BlockedPeopleKeeper? = null,
 ) {
     val account = signIn.account
     val payer = account.person?.takeUnless { it.isPaused }
@@ -321,7 +328,14 @@ fun KeptYou(
             onStopOrDispose { reading.cancel() }
         }
     }
+    if (blocked != null && payer != null) {
+        LifecycleStartEffect(blocked, payer) {
+            val reading = lifecycleScope.launch { blocked.read(payer) }
+            onStopOrDispose { reading.cancel() }
+        }
+    }
 
+    val blockedCount = payer?.let { blocked?.known(it) }?.count?.toInt() ?: 0
     YouPage(
         appearance,
         onAppearance,
@@ -368,6 +382,8 @@ fun KeptYou(
         },
         aiServices = aiAnswers?.let { AiServicesDoor(it.answers) { pages.open(Page.AiServices) } },
         plan = if (plans != null && payer != null) PlanDoor(plans.known(payer)) { pages.open(Page.Plan) } else null,
+        // It stands only where it is known to lead to somebody.
+        blocked = BlockedDoor(blockedCount) { pages.open(Page.BlockedPeople) }.takeIf { blockedCount > 0 },
     )
 }
 

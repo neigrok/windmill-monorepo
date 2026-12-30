@@ -15,6 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.rules.Timeout
+import works.windmill.app.account.AccountDoors
 import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.PlainNetwork
 import works.windmill.app.syncing.ServicesOnLoopback
@@ -24,12 +25,16 @@ import works.windmill.core.ApiOperation
 import works.windmill.core.AppEvent
 import works.windmill.core.Heard
 import works.windmill.core.LaneName
+import works.windmill.design.over.ReportTrouble
+import works.windmill.roadmap.kept.Block
+import works.windmill.roadmap.kept.BlockEnd
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.ForkEnd
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.RoadmapLink
+import works.windmill.roadmap.kept.RoadmapReport
 import works.windmill.system.Credential
 import works.windmill.system.Holding
 import works.windmill.system.Network
@@ -69,6 +74,12 @@ class SharedRoadmapsKeeperTest {
 
     private fun vault() = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
 
+    private fun asks(network: Network, vault: SessionVault, tell: (AppEvent) -> Unit, account: () -> String?): SharedRoadmapsKeeper {
+        val phone = phoneDevice(folder.root)
+
+        return SharedRoadmapsKeeper(phone, StoredRoadmap(phone), network, AccountDoors(network, tell), vault, tell, account)
+    }
+
     private suspend fun CoroutineScope.shares(phone: PhoneDevice, title: String): Pair<RoadmapKeeper, String> {
         val keeper = RoadmapKeeper(StoredRoadmap(phone), NobodyShares, this)
         keeper.look()
@@ -96,7 +107,7 @@ class SharedRoadmapsKeeperTest {
             val phone = phoneDevice(folder.newFolder("nobodys"))
             val done = """{"marks":[{"node":"$step","status":"complete","at":"1000:0:sharer"}],"subtrees":[]}"""
             val network = HeardNetwork(PlainNetwork(services.origin, lostAnswers = 0), progress = done)
-            val keeper = SharedRoadmapsKeeper(phone, StoredRoadmap(phone), network, vault(), { }, account = { null })
+            val keeper = SharedRoadmapsKeeper(phone, StoredRoadmap(phone), network, AccountDoors(network) { }, vault(), { }, account = { null })
             val driver = Driver(phone, network, sessions, { if (it == LaneName.ROADMAP) keeper.readAgain() }, this)
             driver.start()
             driver.hear(Heard.InFront)
@@ -147,7 +158,7 @@ class SharedRoadmapsKeeperTest {
             val vault = vault()
             vault.keep(Session("John Doe", Credential("John's session")))
             var account: String? = null
-            val keeper = phoneDevice(folder.root).let { SharedRoadmapsKeeper(it, StoredRoadmap(it), network, vault, told::add) { account } }
+            val keeper = asks(network, vault, told::add) { account }
 
             assertEquals(ForkEnd.SignedOut, keeper.fork(source, copy))
             assertEquals(emptyList<String>(), network.asked)
@@ -168,4 +179,59 @@ class SharedRoadmapsKeeperTest {
                 failures,
             )
         }
+
+    // The service's answers as it was agreed that it gives them. Until it has these doors it says 404 and nothing more.
+    @Test
+    fun `somebody is blocked by a roadmap of theirs only where the service says that it is done`() = runBlocking {
+        fun said(status: Int, body: String = "") = ServiceAnswer(status, body.toByteArray())
+        val tree = "t_0000000000000001"
+        val limit = said(409, """{"code":"block-limit","error":"too many blocks"}""")
+        val network = PlayedAnswers(said(204), said(404), limit, said(401), null, said(204), said(404))
+        val told = mutableListOf<AppEvent>()
+        val vault = vault()
+        vault.keep(Session("John Doe", Credential("John's session")))
+        var account: String? = null
+        val keeper = asks(network, vault, told::add) { account }
+
+        assertEquals(BlockEnd.SignedOut, keeper.put(Block(tree, isBlocked = true)))
+        assertEquals(emptyList<String>(), network.asked)
+
+        account = "John Doe"
+        val blocked = List(5) { keeper.put(Block(tree, isBlocked = true)) }
+        val unblocked = List(2) { keeper.put(Block(tree, isBlocked = false)) }
+        assertEquals(listOf(BlockEnd.Done, BlockEnd.NotDone, BlockEnd.NoRoom, BlockEnd.SignedOut, BlockEnd.NoConnection), blocked)
+        assertEquals(listOf(BlockEnd.Done, BlockEnd.NotDone), unblocked)
+
+        val put = "PUT /v1/trees/$tree/block John's session "
+        val delete = "DELETE /v1/trees/$tree/block John's session null"
+        assertEquals(List(5) { put } + List(2) { delete }, network.asked)
+        val failures = told.map { it as AppEvent.ApiRequestFailed }.map { it.operation to it.status?.toInt() }
+        val ofBlocks = listOf(404, 409, 401, null).map { ApiOperation.BLOCK_PERSON to it }
+        assertEquals(ofBlocks + (ApiOperation.UNBLOCK_PERSON to 404), failures)
+    }
+
+    @Test
+    fun `it is asked whether a roadmap was blocked by, and a report goes without saying whose it is`() = runBlocking {
+        fun said(status: Int, body: String = "") = ServiceAnswer(status, body.toByteArray())
+        val tree = "t_0000000000000001"
+        val answers = arrayOf(said(200, """{"blocked": true}"""), said(200, """{"blocked": false}"""), said(404), said(202), said(429), null)
+        val network = PlayedAnswers(*answers)
+        val vault = vault()
+        vault.keep(Session("John Doe", Credential("John's session")))
+        var account: String? = null
+        val keeper = asks(network, vault, tell = { }) { account }
+
+        assertEquals(false, keeper.isBlocked(tree))
+        account = "John Doe"
+        assertEquals(listOf(true, false, false), List(3) { keeper.isBlocked(tree) })
+
+        val report = RoadmapReport(tree, "It copies mine.")
+        assertEquals(listOf(null, ReportTrouble.NotTaken, ReportTrouble.NoConnection), List(3) { keeper.report(report) })
+        val tooLong = RoadmapReport(tree, "a".repeat(keeper.reportLetters + 1))
+        assertEquals(ReportTrouble.NotTaken, keeper.report(tooLong))
+
+        val question = "GET /v1/trees/$tree/block John's session null"
+        val body = """{"context":"roadmap-report","message":"What is wrong:\nIt copies mine.\n\nRoadmap:\n$tree"}"""
+        assertEquals(List(3) { question } + List(3) { "POST /v1/feedback null $body" }, network.asked)
+    }
 }

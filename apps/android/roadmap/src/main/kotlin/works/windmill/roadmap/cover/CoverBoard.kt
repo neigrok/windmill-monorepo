@@ -58,6 +58,7 @@ internal fun CoverBoard(
     roadmap: OpenRoadmap,
     reading: BoardReading,
     acts: StepActs,
+    objections: Objections?,
     pages: RoadmapPages,
     clock: Clock,
     lead: @Composable () -> Unit,
@@ -66,7 +67,7 @@ internal fun CoverBoard(
     val open = pages.open
     val finding = open.finding
     val hasSteps = roadmap.counts.total > 0
-    val bar = @Composable { CoverBar(roadmap, open.isGraph, acts, pages, lead) }
+    val bar = @Composable { CoverBar(roadmap, open.isGraph, acts, objections, pages, lead) }
 
     if (open.isGraph && hasSteps) {
         GraphPage(reading.map.drawn, open, acts, pages, bar, plus = {}, snackbar)
@@ -111,7 +112,14 @@ internal fun CoverBoard(
 }
 
 @Composable
-private fun CoverBar(roadmap: OpenRoadmap, isGraph: Boolean, acts: StepActs, pages: RoadmapPages, lead: @Composable () -> Unit) {
+private fun CoverBar(
+    roadmap: OpenRoadmap,
+    isGraph: Boolean,
+    acts: StepActs,
+    objections: Objections?,
+    pages: RoadmapPages,
+    lead: @Composable () -> Unit,
+) {
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
     val hasSteps = roadmap.counts.total > 0
     val title = roadmapTitle(roadmap.title)
@@ -141,6 +149,26 @@ private fun CoverBar(roadmap: OpenRoadmap, isGraph: Boolean, acts: StepActs, pag
                             context.handOn(link, title)
                         },
                         symbol = Design.drawable.share,
+                    )
+                }
+
+                if (objections != null) {
+                    MenuDivider()
+                    MenuItem(
+                        stringResource(R.string.report_roadmap),
+                        onClick = {
+                            isMenuOpen = false
+                            objections.onReport()
+                        },
+                        symbol = Design.drawable.flag,
+                    )
+                    MenuItem(
+                        stringResource(R.string.block_this_person),
+                        onClick = {
+                            isMenuOpen = false
+                            objections.onBlock()
+                        },
+                        symbol = Design.drawable.block,
                     )
                 }
             }

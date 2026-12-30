@@ -49,7 +49,6 @@ import works.windmill.coach.AnswerReport
 import works.windmill.coach.CoachRefusal
 import works.windmill.coach.FieldKey
 import works.windmill.coach.Message
-import works.windmill.coach.ReportTrouble
 import works.windmill.coach.field.TypedQuestion
 import works.windmill.core.AccountProgress
 import works.windmill.core.AiFeature
@@ -57,6 +56,7 @@ import works.windmill.core.LeaveAnswer
 import works.windmill.core.PassUse
 import works.windmill.core.ProbeCoach
 import works.windmill.core.StoreOnPhone
+import works.windmill.design.over.ReportTrouble
 import works.windmill.gym.GymWay
 import works.windmill.gym.coach.GymPart
 import works.windmill.gym.workout.Lift

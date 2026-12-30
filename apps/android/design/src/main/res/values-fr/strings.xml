@@ -9,7 +9,17 @@
     <string name="dismiss">Fermer</string>
     <string name="keep_it">Garder</string>
     <string name="only_here">Uniquement sur ce téléphone</string>
+    <string name="nothing_opens_link">Aucune app ici n’ouvre ce lien.</string>
+    <string name="not_unblocked">Impossible de débloquer cette personne. Réessaie.</string>
+    <string name="report_needs_a_connection">Il faut une connexion pour signaler.</string>
+    <string name="report_not_sent">Impossible d’envoyer ton signalement. Réessaie.</string>
+    <string name="report_taken">Merci. Windmill a bien reçu ton signalement.</string>
+    <string name="send">Envoyer</string>
     <string name="today">Aujourd’hui</string>
+    <string name="this_needs_a_connection">Il faut une connexion pour ça.</string>
+    <string name="too_long">Trop long de %1$s caractères. La limite est de %2$s.</string>
     <string name="try_again">Réessayer</string>
+    <string name="unblock">Débloquer</string>
+    <string name="what_is_wrong">Qu’est-ce qui ne va pas ? (facultatif)</string>
     <string name="yesterday">Hier</string>
 </resources>

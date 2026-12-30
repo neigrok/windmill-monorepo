@@ -724,6 +724,12 @@ product's too (`written_plan`).
   so, so a door of the service tells it, by `answers.json`. Until it is heard the steps stand as they were planted.
 - **ForkCall** (`fork_call.rs`) has the service copy it. The phone names the copy before it asks, and the request by it: so
   asked for once more after an answer was lost, it is made once, and the phone derives no id by the service's rules.
+- **PersonBlock** (`blocked_people.rs`): the person who made a roadmap is blocked, or no longer. Nobody is told who that is,
+  so the roadmap names them, and only a `BlockEnd::Done` changed anything. **BlockedPeople** are those of an account, by the
+  roadmaps they were blocked by, so many at a time. The store holds none of it: what a blocked person shows is refused by the
+  service, as something private is.
+- **RoadmapReport** (`roadmap_report.rs`): what a person tells us of somebody else's roadmap, short enough in every script for
+  the service to take it.
 - **StepDrafts** (`step/draft.rs`): what was typed on the pages of a roadmap's steps and not saved, in the device row
   `stepDrafts:<roadmap>`. It lies there and not with Android's saved state, which has a limit, and not in `phone.db`, which
   another transaction writes: a save lets go of the words in the same gesture that writes them, and a delete can say that

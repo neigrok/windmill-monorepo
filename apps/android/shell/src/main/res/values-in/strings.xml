@@ -184,7 +184,6 @@
     <string name="not_backed_up_yet">Belum dicadangkan</string>
     <string name="not_signed_in">Belum masuk</string>
     <string name="nothing_is_charged">Akun ini punya Windmill One tanpa langganan. Tidak ada yang ditagih.</string>
-    <string name="nothing_opens_policy">Tidak ada aplikasi di sini yang membuka tautan ini.</string>
     <string name="ok">OK</string>
     <string name="on_all_devices">Di semua perangkatmu</string>
     <string name="on_all_devices_words">Masuk di mana saja, dan Windmill One sudah aktif.</string>
@@ -294,4 +293,10 @@
     <string name="you">Kamu</string>
     <string name="you_pay_twice">Kamu membayar dua kali</string>
     <string name="your_windmill_email">Email Windmill-mu</string>
+    <string name="sign_in_to_block_person">Masuk untuk memblokir orang ini.</string>
+    <string name="signing_in_agrees_to_terms">Dengan masuk, kamu menyetujui Ketentuan.</string>
+    <string name="blocked_people">Orang yang diblokir</string>
+    <string name="who_blocked_people_are">Kamu memblokir orang yang membuat roadmap ini.</string>
+    <string name="roadmap_not_public_now">Roadmap yang sekarang tidak publik</string>
+    <string name="nobody_is_blocked">Tidak ada yang diblokir</string>
 </resources>

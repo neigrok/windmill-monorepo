@@ -254,6 +254,15 @@ class AccountDoorsTest(provider_exchange_test.ProviderExchangeTest):
         said = "|coach-answer|t|The phone cut it here.]"
         self.assertEqual(kept, f"{account}{said}\nnobody{said}")
 
+    def test_the_longest_report_of_a_roadmap_is_taken_and_says_which_one_it_is_of(self):
+        self.addCleanup(self.sql, "delete from feedback where context = 'roadmap-report'")
+
+        self.assertEqual(self.phone("report-roadmap"), ([("POST", "/v1/feedback", 202)], "Ok(())"))
+        kept = self.sql(
+            "select coalesce(user_id::text, 'nobody'), split_part(message, E'\\n', 5) from feedback where context = 'roadmap-report'"
+        )
+        self.assertEqual(kept, "nobody|t_0000000000000001")
+
 
 # The service's own cases are judged where the service is.
 def load_tests(loader, _tests, _pattern):

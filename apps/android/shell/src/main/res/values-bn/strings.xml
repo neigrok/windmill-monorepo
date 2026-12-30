@@ -194,7 +194,6 @@
     <string name="not_backed_up_yet">এখনো ব্যাকআপ হয়নি</string>
     <string name="not_signed_in">সাইন ইন করা নেই</string>
     <string name="nothing_is_charged">এই অ্যাকাউন্টে সাবস্ক্রিপশন ছাড়াই Windmill One আছে। কোনো চার্জ করা হয় না।</string>
-    <string name="nothing_opens_policy">এখানে কোনো অ্যাপ এই লিংক খোলে না।</string>
     <string name="ok">ঠিক আছে</string>
     <string name="on_all_devices">আপনার সব ডিভাইসে</string>
     <string name="on_all_devices_words">যেখানেই সাইন ইন করুন, Windmill One চালু থাকে।</string>
@@ -308,4 +307,10 @@
     <string name="you">আপনি</string>
     <string name="you_pay_twice">আপনি দুবার টাকা দিচ্ছেন</string>
     <string name="your_windmill_email">আপনার Windmill ইমেইল</string>
+    <string name="sign_in_to_block_person">এই ব্যক্তিকে ব্লক করতে সাইন ইন করুন।</string>
+    <string name="signing_in_agrees_to_terms">সাইন ইন করলে আপনি শর্তাবলি মেনে নিচ্ছেন।</string>
+    <string name="blocked_people">ব্লক করা ব্যক্তি</string>
+    <string name="who_blocked_people_are">এই রোডম্যাপগুলো যাঁরা বানিয়েছেন, আপনি তাঁদের ব্লক করেছেন।</string>
+    <string name="roadmap_not_public_now">একটি রোডম্যাপ, যা এখন পাবলিক নয়</string>
+    <string name="nobody_is_blocked">কাউকে ব্লক করা নেই</string>
 </resources>

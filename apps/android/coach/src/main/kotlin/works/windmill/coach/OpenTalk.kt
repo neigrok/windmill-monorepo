@@ -1,6 +1,7 @@
 package works.windmill.coach
 
 import kotlinx.serialization.Serializable
+import works.windmill.design.over.ReportTrouble
 
 // So many messages are shown at first, and so many more each time that a reader comes near the oldest of them.
 private const val MESSAGES_AT_ONCE = 16

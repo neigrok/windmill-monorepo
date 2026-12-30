@@ -4,7 +4,8 @@
 // another end of the app the roadmap opens again with all of it, and its activity tells of the step; to share it leads to an
 // account; and a step of a second roadmap opens it, and Back leads out again after Android has ended the app inside. A link to
 // somebody else's roadmap, pasted where that step chooses, shows whose it is, and a copy of it takes an account. The same link
-// in another app opens that roadmap to look at, or one step of it, and Back leads to the other app again.
+// in another app opens that roadmap to look at, or one step of it, and Back leads to the other app again. There anybody
+// reports the roadmap, and an account blocks the person who made it.
 //
 //   node drive/roadmap.mjs [--abi arm64-v8a] [--built]
 //
@@ -329,6 +330,7 @@ async function followLinks() {
   say(await holds('1 of 3 done'), 'and says how far they are');
   say(askedBy.length > 0 && askedBy.every((who) => who === 'nobody'), 'which was asked for with no credential');
   await keepPicture('by-link');
+  await object();
   phone('input keyevent BACK');
   say((await within(10_000, () => !windowInFront().includes(APP))) !== null, 'Back leads to where the link was');
   await openApp();
@@ -343,6 +345,26 @@ async function followLinks() {
   say(await shows('Sign in to fork this roadmap.'), 'of which a copy takes an account');
   phone('input keyevent BACK');
   say((await within(10_000, isOnStep)) !== null, 'from where Back leads to the step again');
+}
+
+// The line that thanks for the report passes, so the service is asked what it got.
+async function object() {
+  await tap('Original roadmap');
+  await tap('Report roadmap');
+  say(await holds('Windmill gets this roadmap'), 'a report says what it sends');
+  await tap('Send');
+  const isReported = () => services.reports.length === 1 && !find('Report this roadmap');
+  say((await within(10_000, isReported)) !== null, 'and leaves without an account');
+  const [{ context, message }] = services.reports;
+  say(`${context} ${message}` === `roadmap-report Roadmap:\n${SHARED_ID}`, 'with the roadmap and nothing else');
+
+  await tap('Original roadmap');
+  await tap('Block this person');
+  say(await shows('Sign in to block this person.'), 'to block whoever made it takes an account');
+  say(await holds('you agree to the Terms'), 'and the way in names the terms');
+  await keepPicture('sign-in-to-block');
+  phone('input keyevent BACK');
+  say(await shows('Show Board'), 'from where Back leads to the roadmap again');
 }
 
 mkdirSync(pictures, { recursive: true });

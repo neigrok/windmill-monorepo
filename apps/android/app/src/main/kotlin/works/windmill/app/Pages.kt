@@ -58,6 +58,10 @@ sealed interface Page {
     data object AiServices : Page
 
     @Serializable
+    @SerialName("blocked-people")
+    data object BlockedPeople : Page
+
+    @Serializable
     @SerialName("delete-account")
     data object DeleteAccount : Page
 
@@ -91,6 +95,7 @@ val Page.isOfSignIn: Boolean
         Page.Account,
         Page.Plan,
         Page.AiServices,
+        Page.BlockedPeople,
         Page.DeleteAccount,
         Page.AccountDeleted,
         -> false

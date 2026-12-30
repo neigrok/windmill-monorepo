@@ -284,7 +284,6 @@
     <string name="new_subtask">Subtugas baru</string>
     <string name="none">Tidak ada</string>
     <string name="step_note">Catatan</string>
-    <string name="nothing_opens_link">Tidak ada aplikasi di sini yang membuka tautan ini.</string>
     <string name="only_you">Hanya kamu</string>
     <string name="opened">Telah membuka %1$s</string>
     <plurals name="opened_steps">
@@ -592,4 +591,15 @@
     <string name="forking">Menyalin…</string>
     <string name="forking_needs_connection">Menyalin memerlukan koneksi.</string>
     <string name="not_forked">Roadmap ini tidak bisa disalin. Coba lagi.</string>
+    <string name="report_roadmap">Laporkan roadmap</string>
+    <string name="report_this_roadmap">Laporkan roadmap ini</string>
+    <string name="what_a_roadmap_report_holds">Windmill menerima roadmap ini dan yang kamu tulis di sini.</string>
+    <string name="block">Blokir</string>
+    <string name="block_this_person">Blokir orang ini</string>
+    <string name="block_question">Blokir orang ini?</string>
+    <string name="what_blocking_does">Roadmap yang dibagikannya tidak akan terbuka lagi untukmu. Salinan yang kamu buat tetap milikmu.</string>
+    <string name="you_blocked_this_person">Kamu memblokir orang ini</string>
+    <string name="unblock_to_open">Buka blokirnya untuk membuka roadmap ini.</string>
+    <string name="not_blocked">Orang ini tidak bisa diblokir. Coba lagi.</string>
+    <string name="no_room_to_block">Kamu sudah memblokir sebanyak yang bisa. Buka blokir seseorang dulu.</string>
 </resources>

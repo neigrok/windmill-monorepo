@@ -1,6 +1,7 @@
 package works.windmill.roadmap.kept
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -11,6 +12,7 @@ import java.time.ZoneOffset.UTC
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import works.windmill.design.over.ReportTrouble
 
 // A step that waits for those of `after`.
 data class FakeStep(
@@ -493,7 +495,7 @@ class RoadmapFake(
             lookedAt += roadmap
             followed += roadmap
             try {
-                emitAll(snapshotFlow { opening(known[roadmap]) })
+                emitAll(snapshotFlow { opening(known[roadmap].takeUnless { roadmap in blocked }) })
             } finally {
                 lookedAt -= roadmap
             }
@@ -506,6 +508,32 @@ class RoadmapFake(
             val came = end ?: ForkEnd.Made(copyId)
             asked += Fork(copyId, came)
             return came
+        }
+
+        // The roadmaps that somebody was blocked by, and what the service answers where it does not do what it is asked.
+        val blocked = mutableStateListOf<String>()
+        var blockEnd: BlockEnd? = null
+
+        override suspend fun put(block: Block): BlockEnd {
+            held?.await()
+            blockEnd?.let { return it }
+
+            if (block.isBlocked) blocked += block.roadmap else blocked -= block.roadmap
+            return BlockEnd.Done
+        }
+
+        override suspend fun isBlocked(roadmap: String) = roadmap in blocked
+
+        // What Windmill was told, and why the next report does not come through.
+        val reports = mutableListOf<RoadmapReport>()
+        var trouble: ReportTrouble? = null
+
+        override val reportLetters = 600
+
+        override suspend fun report(report: RoadmapReport): ReportTrouble? {
+            held?.await()
+            if (trouble == null) reports += report
+            return trouble
         }
     }
 

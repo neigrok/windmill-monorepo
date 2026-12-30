@@ -9,7 +9,17 @@
     <string name="dismiss">Tutup</string>
     <string name="keep_it">Simpan</string>
     <string name="only_here">Hanya di ponsel ini</string>
+    <string name="nothing_opens_link">Tidak ada aplikasi di sini yang membuka tautan ini.</string>
+    <string name="not_unblocked">Blokir orang ini tidak bisa dibuka. Coba lagi.</string>
+    <string name="report_needs_a_connection">Untuk melapor perlu koneksi.</string>
+    <string name="report_not_sent">Laporanmu tidak bisa dikirim. Coba lagi.</string>
+    <string name="report_taken">Terima kasih. Windmill sudah menerima laporanmu.</string>
+    <string name="send">Kirim</string>
     <string name="today">Hari ini</string>
+    <string name="this_needs_a_connection">Ini perlu koneksi.</string>
+    <string name="too_long">Terlalu panjang %1$s karakter. Batasnya %2$s.</string>
     <string name="try_again">Coba lagi</string>
+    <string name="unblock">Buka blokir</string>
+    <string name="what_is_wrong">Apa yang salah? (opsional)</string>
     <string name="yesterday">Kemarin</string>
 </resources>

@@ -27,7 +27,7 @@ class SharingSeat(
 )
 
 // What a person needs an account for.
-enum class SharingWish { Share, Fork, Open }
+enum class SharingWish { Share, Fork, Open, Block }
 
 // Stands on each page that shows the list or goes by it, which is read anew there after every change to the roadmaps. No other
 // page pays for that.

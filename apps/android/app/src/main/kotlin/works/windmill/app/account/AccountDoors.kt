@@ -23,10 +23,11 @@ import works.windmill.core.ProviderRefusal
 import works.windmill.core.SignInDoor
 import works.windmill.core.SignInMethods
 import works.windmill.core.SignInOutcome
-import works.windmill.core.hearAnswerReport
 import works.windmill.core.hearMethodRemoval
 import works.windmill.core.hearSignInMethods
 import works.windmill.core.hearSubscription
+import works.windmill.core.reportFailure
+import works.windmill.design.over.ReportTrouble
 import works.windmill.system.Credential
 import works.windmill.system.GoogleAnswer
 import works.windmill.system.Network
@@ -124,8 +125,14 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
     }
 
     // Why a report did not come through, and none where it did. It may go without a session.
-    suspend fun report(call: DoorCall, session: Credential?): ApiFailure? = calls.carry(call, session) { status, _ ->
-        hearAnswerReport(status).let { it to it }
+    suspend fun report(call: DoorCall, session: Credential?): ReportTrouble? = calls.carry(call, session) { status, _ ->
+        val failure = reportFailure(status)
+        val trouble = when (failure) {
+            null -> null
+            ApiFailure.TRANSPORT -> ReportTrouble.NoConnection
+            ApiFailure.HTTP, ApiFailure.DECODE -> ReportTrouble.NotTaken
+        }
+        trouble to failure
     }
 
     // The way through Google's door, as the library leads it. With a session it adds the door to its account, and without one it opens a session.

@@ -171,7 +171,8 @@ open class WindmillApplication(
         scope,
     )
     private val storedRoadmap = StoredRoadmap(phone)
-    val sharedRoadmaps = SharedRoadmapsKeeper(phone, storedRoadmap, network, vault, events::tell) { account.person?.account }
+    val sharedRoadmaps = SharedRoadmapsKeeper(phone, storedRoadmap, network, doors, vault, events::tell) { account.person?.account }
+    val blockedPeople = BlockedPeopleKeeper(network, vault, sharedRoadmaps, events::tell, scope)
     val roadmap: RoadmapKeeper = RoadmapKeeper(storedRoadmap, sharedRoadmaps, scope, roadmapTalks, ::sharingSeat)
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
@@ -228,6 +229,7 @@ open class WindmillApplication(
         gym.forgetQuestions()
         roadmapTalks.work.forgetQuestions()
         plans.forget()
+        blockedPeople.forget()
     }
 
     // Whoever closes this offer is not made it again.
@@ -280,6 +282,7 @@ open class WindmillApplication(
             SharingWish.Share -> SignInOffer.ShareRoadmap
             SharingWish.Fork -> SignInOffer.ForkRoadmap
             SharingWish.Open -> SignInOffer.OpenRoadmap
+            SharingWish.Block -> SignInOffer.BlockPerson
         }
         val offer = if (account.person == null) first else SignInOffer.Again
 
