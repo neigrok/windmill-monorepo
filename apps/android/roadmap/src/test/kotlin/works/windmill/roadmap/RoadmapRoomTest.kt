@@ -526,6 +526,33 @@ class RoadmapRoomTest {
     }
 
     @Test
+    fun `a link that is still being typed for a new step is set aside with it, and what was let go is not`() = inRoom {
+        does("Open roadmap", "Small tasks")
+        tapSymbol("New step")
+        type("New task", "Name this step")
+        tap("Lands in Up next")
+        tap("Links")
+        tap("New link")
+        type("https://example.com/shop", "New link")
+        tapSymbol("Save")
+
+        does("Rename", "example.com")
+        type("Store", "Title")
+        goBack()
+        tap("New link")
+        type("https://exam", "New link")
+        store.change { roadmaps -> roadmaps.filter { it.id != "small" } }
+        waitForIdle()
+
+        tap("Big roadmap")
+        tap("1 set aside")
+        tapSymbol("More")
+        tap("Copy")
+        val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
+        assertEquals("New task\n\nhttps://example.com/shop\n\nhttps://exam", clipboard.primaryClip?.getItemAt(0)?.text.toString())
+    }
+
+    @Test
     fun `roadmaps that led to the open one are deleted on another device, which closes nothing, and Back leads past them`() {
         val toBig = FakeStep("way", "Big tasks", opens = OpenedRoadmap("big", counts = Counts(0, 4)))
         val home = FakeRoadmap("home", "Home roadmap", listOf(toBig))

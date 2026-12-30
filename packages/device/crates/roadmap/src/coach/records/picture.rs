@@ -16,6 +16,10 @@ impl MessagePictures {
         MessagePictures(listed.flat_map(|listed| SentPicture::listed(&listed)).collect())
     }
 
+    pub fn listed(&self) -> &[SentPicture] {
+        &self.0
+    }
+
     pub fn ids(&self) -> BTreeSet<String> {
         self.0.iter().map(|picture| picture.id().to_owned()).collect()
     }

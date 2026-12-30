@@ -267,13 +267,14 @@ class WindmillApplicationTest {
         app.scope.launch { answer = coach.talks.conversation(begun)?.window(0, 2)?.last()?.id }
         waitUntilSo { answer != null }
 
-        fun report(words: String, person: Person? = null): ReportTrouble? {
+        fun report(words: String, person: Person? = null, of: String? = answer): ReportTrouble? {
             val seat = CoachSeat(person, isChanging = false, onSignIn = {}, onUpdate = {})
-            val sent = app.scope.async { checkNotNull(app.gymCoach.calls(seat).onReport)(AnswerReport(begun, checkNotNull(answer), words)) }
+            val sent = app.scope.async { checkNotNull(app.gymCoach.calls(seat).onReport)(AnswerReport(begun, checkNotNull(of), words)) }
             waitUntilSo { sent.isCompleted }
             return sent.getCompleted()
         }
         assertEquals(null, report("It adds up wrong."))
+        assertEquals(ReportTrouble.NotTaken, report("", of = "an answer that is gone"))
         app.services.ofReport = 503
         assertEquals(ReportTrouble.NotTaken, report(""))
         app.services.ofReport = null

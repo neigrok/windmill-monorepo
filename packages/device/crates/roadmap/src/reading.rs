@@ -442,6 +442,23 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         Ok(steps?)
     }
 
+    // A roadmap of these steps and kinds alone, for a caller that asks what they are called.
+    pub fn named_in(
+        &mut self,
+        tree: TreeId,
+        steps: &[StepId],
+        kinds: &[KindId],
+    ) -> Result<Roadmap, ReadingError> {
+        let steps = self.named_steps(tree, steps)?;
+        let mut named = Vec::new();
+        for kind in kinds {
+            named.extend(self.kind(tree, kind)?.drawn().cloned());
+        }
+
+        let roadmap = Roadmap::new(tree, None, steps, vec![], named, vec![], vec![]);
+        Ok(roadmap.map_err(Unreadable::from)?)
+    }
+
     // Those of the steps named that somebody else deleted, of which the phone keeps only that they were.
     pub fn spent(
         &mut self,

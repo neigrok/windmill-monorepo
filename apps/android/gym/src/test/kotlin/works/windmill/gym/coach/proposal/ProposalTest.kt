@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.AndroidComposeUiTest
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -39,6 +41,7 @@ import works.windmill.gym.coach.ChangeKind
 import works.windmill.gym.coach.ChangedValue
 import works.windmill.gym.coach.CoachRig
 import works.windmill.gym.coach.DecisionRefusal
+import works.windmill.gym.coach.Made
 import works.windmill.gym.coach.NotApplied
 import works.windmill.gym.coach.Note
 import works.windmill.gym.coach.NoteDraft
@@ -203,6 +206,39 @@ class ProposalTest {
             mainClock.advanceTimeBy(500)
             onAllNodesWithText("Applied · Legs").assertCountEquals(2)
             assertEquals(listOf("Applied · Legs"), announced())
+        }
+    }
+
+    @Test
+    fun `a decision is said at the foot where its card only begins to show, or its conversation has been left`() {
+        val begins = CoachRig(listOf(heavy))
+        inTalk(begins) {
+            val long = (1..40).joinToString("\n\n") { "Part $it" }
+            begins.talks.tell("big", answer("a1", long, "2030-06-15T10:00:10", made = listOf(Made.OfProposal(heavy))))
+            waitForIdle()
+            val talk = onAllNodes(hasScrollToIndexAction()).onLast()
+            val shown = talk.fetchSemanticsNode()
+            val above = shown.children.last().boundsInRoot.top - (shown.boundsInRoot.bottom - 32)
+            talk.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, above) }
+            waitForIdle()
+
+            begins.asks.decide(heavy, Verdict.Apply)
+            mainClock.advanceTimeBy(500)
+            onAllNodesWithText("Applied · Legs").assertCountEquals(2)
+        }
+
+        val left = CoachRig(listOf(heavy))
+        inTalk(left) {
+            runBlocking { left.talks.slowly.lock() }
+            tap("Reject")
+            onAllNodesWithContentDescription("History").onLast().performClick()
+            waitForIdle()
+            onAllNodesWithContentDescription("New chat").onLast().performClick()
+            waitForIdle()
+
+            left.talks.slowly.unlock()
+            mainClock.advanceTimeBy(500)
+            assertShows("Rejected · Legs")
         }
     }
 

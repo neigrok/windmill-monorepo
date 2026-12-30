@@ -3,6 +3,7 @@ use sync_core::json::{Json, ObjectBuilder};
 
 use crate::coach::coach_write::CoachWrite;
 use crate::coach::input::CallInput;
+use crate::coach::proposals::propose::ProposeRoadmapChange;
 use crate::coach::reads::find_nodes::FindNodes;
 use crate::coach::reads::get_diagnostics::GetDiagnostics;
 use crate::coach::reads::get_nodes::GetNodes;
@@ -124,6 +125,33 @@ impl WriteAbility {
             WriteAbility::SetProgress | WriteAbility::UpdateNode | WriteAbility::Connect => {
                 result.object()
             }
+        }
+    }
+}
+
+// All that Coach can do over a person's roadmaps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoadmapAbility {
+    Read(ReadAbility),
+    Write(WriteAbility),
+    Propose,
+}
+
+impl RoadmapAbility {
+    // None of one that this build has not.
+    pub fn named(name: &str) -> Option<RoadmapAbility> {
+        let reads = ReadAbility::all().into_iter().map(RoadmapAbility::Read);
+        let writes = WriteAbility::all().into_iter().map(RoadmapAbility::Write);
+        let mut abilities = reads.chain(writes).chain([RoadmapAbility::Propose]);
+
+        abilities.find(|ability| ability.name() == name)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            RoadmapAbility::Read(read) => read.name(),
+            RoadmapAbility::Write(write) => write.name(),
+            RoadmapAbility::Propose => ProposeRoadmapChange::NAME,
         }
     }
 }
