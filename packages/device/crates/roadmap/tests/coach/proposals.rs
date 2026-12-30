@@ -252,11 +252,8 @@ fn an_apply_killed_between_its_commits_is_whole_after_the_next_start() {
         );
         let applying = phone.row(&format!("applying:{}", id.as_str()));
         assert_eq!(applying, None, "{commits}");
-        assert_eq!(
-            phone.proposal(&id).replaced().is_some(),
-            is_applied,
-            "{commits}"
-        );
+        let replaced = phone.row(&format!("replaced:{}", id.as_str()));
+        assert_eq!(replaced.is_some(), is_applied, "{commits}");
     }
 }
 
