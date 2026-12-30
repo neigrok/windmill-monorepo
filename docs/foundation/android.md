@@ -845,13 +845,26 @@ of §11.3, on the release build.
 |---|---|---|
 | The library for one processor, stripped, in the release | 7.4 MB; passing it stops the work for a look. 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
-| From a tap on the icon to the last room drawn | 1 s | step 9 |
+| From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
 | The Board of 5,000 steps: first drawn, and after a mark | 300 ms, 50 ms | step 14 |
 | The Graph of 5,000 steps: first seated, once each time it is opened | none yet; 73 ms on an M-series Mac, and 78 to 83 ms since the library is built small | step 20 |
 | A call of Coach's over 5,000 steps: its list of roadmaps, and 100 changes proposed, reviewed or applied | 1 s each; 0.15 s and 0.2 s on an M-series Mac | step 28 |
 | Frames late while scrolling the Board, the log or an answer that arrives | 1 in 100 | steps 13, 14, 27 |
 | Memory after an hour of use | no growth between the second and the tenth pass through the rooms | step 20 |
+
+Two open points, both *estimated* from an M-series Mac at eight times its time. That is what a cheap phone of the
+Snapdragon 680 takes by published single-core figures (Geekbench 6: 416, against 3,125 for an M3 Pro). A phone has to
+confirm them.
+
+- **The first reading of the gym as the app starts.** Beside 300 workouts of 20 sets a process reads the gym for the
+  first time in 0.3 to 0.5 s, and in 0.9 to 1.7 s for somebody signed out, of whose year nothing was ever sent. That is
+  a large part of the second above, and is to be looked at before the closed test opens (step 35).
+- **A very long conversation with the gym's Coach.** While an answer grows, its conversation is kept and drawn once a
+  second. The aim is that 2,000 messages cost at most twice what 200 do, and 16 ms at 200. Signed in, 200 messages take
+  12 ms and 2,000 take 28 ms: no earlier message is read again, but all are gone through. Hardly anybody has such a
+  conversation, and none of it is on the screen's thread, so it is left. `long_conversation.rs` in
+  `packages/device/crates/testing` measures it.
 
 What the linker does for its size stands in `apps/android/core`. Each figure is of one build of the library as the app
 builds it, 7,363,128 bytes before, on 2026-12-29:
@@ -915,14 +928,16 @@ worst by the fewest cycles of a run.
 
 Since 2026-12-29 it is also built without what no store asks for: its JSON (45 KB), its dates (15 KB), a cache shared
 between connections (10 KB), databases handed over as bytes (6 KB) and its outdated calls (2 KB), as SQLite compiled
-alone for a phone tells it. Two more reserves lie there:
+alone for a phone tells it. One more reserve lies there, and one that was measured and refused:
 
 - **Its virtual tables, 71 KB** by the same measure. A store reads its settings through them (`pragma_…`) as it opens,
   which plain `PRAGMA` calls can do, and a test finds a photo's pages by `dbstat`, which it would have to find in the
   file itself. SQLite warns that not every part can be left out of the source it hands out ready-made, since its parser
   is made beforehand. So this is trusted once the whole corpus and the tests of the killed process and the failing disk
   have run over it.
-- **SQLite at `z`, about 106 KB** of the whole library. What it costs in speed is not measured.
+- **SQLite at `z` is refused.** It takes about 106 KB less of the whole library, and more than 1.05 of the processor's
+  cycles in four of six programs: 1.10 for the Board of 5,000 steps, 1.07 for fifty roadmaps in one and for a proposal
+  of 100 changes, 1.06 for Coach's reads. A year of the gym takes 1.02. A push and a pull were not measured.
 
 The budget was 7 MB until step 18, whose driver brings the whole of the sync client into the app:
 
