@@ -9,6 +9,7 @@ use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;
 
 use crate::activity::PgActivity;
+use crate::blocks::PgBlocks;
 use crate::forks::PgForks;
 use crate::listings::PgListings;
 use crate::refreshes::PgRefreshes;
@@ -18,6 +19,7 @@ pub struct PgBatchWriter {
     activity: PgActivity,
     forks: PgForks,
     listings: PgListings,
+    blocks: PgBlocks,
     refreshes: PgRefreshes,
 }
 
@@ -26,12 +28,14 @@ impl PgBatchWriter {
         activity: PgActivity,
         forks: PgForks,
         listings: PgListings,
+        blocks: PgBlocks,
         refreshes: PgRefreshes,
     ) -> PgBatchWriter {
         PgBatchWriter {
             activity,
             forks,
             listings,
+            blocks,
             refreshes,
         }
     }
@@ -42,11 +46,12 @@ impl PgBatchWriter {
             PgActivity::new(),
             PgForks::new(),
             PgListings::new(),
+            PgBlocks::new(),
             PgRefreshes::new(),
         )
     }
 
-    // Every table's rows but the refreshes': activity, forks and listings, then what purges and erasures take.
+    // Every table's rows but the refreshes': activity, forks, listings and blocks, then what purges and erasures take.
     pub async fn write_rows(
         &self,
         connection: &mut PgConnection,
@@ -78,6 +83,9 @@ impl PgBatchWriter {
         self.listings.remove(connection, &removed_listings).await?;
         self.listings.put(connection, &put_listings).await?;
 
+        self.blocks.remove(connection, batch.unblocked()).await?;
+        self.blocks.put(connection, batch.blocks()).await?;
+
         let purged: Vec<TreeId> = batch.purged().iter().copied().collect();
         if !purged.is_empty() {
             self.activity.purge(connection, &purged).await?;
@@ -88,6 +96,7 @@ impl PgBatchWriter {
 
         let erased: Vec<&AccountId> = batch.erased().iter().collect();
         self.listings.erase(connection, &erased).await?;
+        self.blocks.erase(connection, &erased).await?;
 
         Ok(())
     }
@@ -99,6 +108,7 @@ impl PgBatchWriter {
     ) -> Result<BTreeMap<&'static str, u64>, StoreFault> {
         Ok(BTreeMap::from([
             ("roadmap.activity", self.activity.count(connection).await?),
+            ("roadmap.blocks", self.blocks.count(connection).await?),
             ("roadmap.forks", self.forks.count(connection).await?),
             ("roadmap.listings", self.listings.count(connection).await?),
             ("roadmap.refreshes", self.refreshes.count(connection).await?),

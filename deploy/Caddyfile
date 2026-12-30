@@ -178,7 +178,7 @@
 			lb_try_duration 10s
 		}
 	}
-	@roadmap path /roadmap/v1/* /v1/trees/* /v1/gallery /t/* /gallery /og/*
+	@roadmap path /roadmap/v1/* /v1/trees/* /v1/blocks /v1/gallery /t/* /gallery /og/*
 	handle @roadmap {
 		reverse_proxy roadmap:8086 {
 			request_buffers 2100KiB

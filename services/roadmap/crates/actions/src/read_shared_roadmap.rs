@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use binding::codec::RecordCodec;
+use binding::stored_headings::StoredHeadings;
 use binding::stored_neighbourhood::StoredNeighbourhood;
-use binding::stored_sources::StoredSources;
 use binding::stored_tree::StoredTree;
 use domain::ids::TreeId;
 use domain::reads::neighbourhood::Reach;
@@ -49,10 +49,10 @@ impl<S: Store, F> ReadSharedRoadmap<S, F> {
             StoredNeighbourhood::find(&self.codec, &mut read, owner, tree, Reach::Tree).await?;
         let forks = self.forks.count_by_source(&mut read, tree).await?;
         let forked_from: BTreeSet<TreeId> = stored.head().forked_from().into_iter().collect();
-        let sources = StoredSources::find(&self.codec, &mut read, &forked_from).await?;
+        let sources = StoredHeadings::find(&self.codec, &mut read, &forked_from).await?;
         drop(read);
 
-        let sources = sources.into_sources();
+        let sources = sources.into_headings();
         let Some(shared) = SharedRoadmap::new(neighbourhood.account(), tree, forks, &sources)
         else {
             return Err(ReadFailure::NoSuchTree(tree));

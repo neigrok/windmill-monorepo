@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use binding::codec::RecordCodec;
-use binding::stored_sources::StoredSources;
+use binding::stored_headings::StoredHeadings;
 use domain::gallery::{Asker, Fork, Gallery, GalleryAsk};
 use domain::reads::reader::Reader;
 use domain::repositories::{ForkRepository, ListingRepository};
@@ -52,8 +52,10 @@ impl<S: Store, L, F> ReadGallery<S, L, F> {
         L: ListingRepository<R, Fault = StoreFault>,
         F: ForkRepository<R, Fault = StoreFault>,
     {
-        let count = self.listings.count_public(read).await?;
-        let listed = self.listings.find_public_after(read, asked.cursor(), asked.listed()).await?;
+        let hidden = reader.hidden_owners();
+        let count = self.listings.count_public(read, &hidden).await?;
+        let listed =
+            self.listings.find_public_after(read, asked.cursor(), asked.listed(), &hidden).await?;
 
         let forked = match reader.account() {
             None => BTreeSet::new(),
@@ -63,11 +65,11 @@ impl<S: Store, L, F> ReadGallery<S, L, F> {
             }
         };
 
-        let asker = Asker::new(reader.account().cloned(), forked);
+        let asker = Asker::new(reader.clone(), forked);
         let gallery = Gallery::new(listed, asked.limit(), count, asker);
 
-        let sources = StoredSources::find(&self.codec, read, &gallery.forked_from()).await?;
+        let sources = StoredHeadings::find(&self.codec, read, &gallery.forked_from()).await?;
 
-        Ok(gallery.with_sources(sources.into_sources()))
+        Ok(gallery.with_sources(sources.into_headings()))
     }
 }

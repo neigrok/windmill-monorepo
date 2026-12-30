@@ -1,0 +1,103 @@
+{
+  "world": {
+    "now": 1800000000000,
+    "roadmaps": [
+      {"id": "t_0000000000000001", "owner": "john", "title": "Learn to sail", "visibility": "public"},
+      {"id": "t_0000000000000002", "owner": "john", "title": "Learn to cook", "visibility": "public"},
+      {"id": "t_0000000000000003", "owner": "john", "title": "Secret plan", "visibility": "private"},
+      {"id": "t_0000000000000004", "owner": "bob", "title": "Learn to ski", "visibility": "public"},
+      {"id": "t_0000000000000005", "owner": "jane", "title": "My own plan", "visibility": "public"}
+    ],
+    "blocksHeld": {"jill": 1000}
+  },
+  "session": [
+    {
+      "name": "nobody signed in may ask of blocks",
+      "requests": [
+        {"method": "GET", "path": "/v1/blocks", "status": 401, "body": {"code": "unauthenticated", "error": "sign in to see your blocks"}},
+        {"method": "GET", "path": "/v1/trees/t_0000000000000001/block", "status": 401, "body": {"code": "unauthenticated", "error": "sign in to see your blocks"}},
+        {"method": "PUT", "path": "/v1/trees/t_0000000000000001/block", "status": 401, "body": {"code": "unauthenticated", "error": "sign in to block"}},
+        {"method": "DELETE", "path": "/v1/trees/t_0000000000000001/block", "status": 401, "body": {"code": "unauthenticated", "error": "sign in to unblock"}}
+      ]
+    },
+    {
+      "name": "one's own roadmap, a private one of another and one nobody holds are pressed as none, and none is blocked",
+      "caller": "jane",
+      "requests": [
+        {"method": "PUT", "path": "/v1/trees/t_0000000000000005/block", "status": 404, "body": {"code": "no-such-tree", "error": "no tree t_0000000000000005 the caller may read"}},
+        {"method": "PUT", "path": "/v1/trees/t_0000000000000003/block", "status": 404, "body": {"code": "no-such-tree", "error": "no tree t_0000000000000003 the caller may read"}},
+        {"method": "PUT", "path": "/v1/trees/t_00000000000000ff/block", "status": 404, "body": {"code": "no-such-tree", "error": "no tree t_00000000000000ff the caller may read"}},
+        {"method": "GET", "path": "/v1/trees/t_00000000000000ff/block", "status": 200, "body": {"blocked": false}},
+        {"method": "GET", "path": "/v1/blocks", "status": 200, "body": {"blocks": [], "count": 0}}
+      ]
+    },
+    {
+      "name": "a press blocks the owner by that roadmap, and pressed there again it changes nothing",
+      "caller": "jane",
+      "requests": [
+        {"method": "PUT", "path": "/v1/trees/t_0000000000000001/block", "status": 204},
+        {"method": "PUT", "path": "/v1/trees/t_0000000000000001/block", "at": 1800000060000, "status": 204},
+        {"method": "GET", "path": "/v1/trees/t_0000000000000001/block", "status": 200, "body": {"blocked": true}},
+        {"method": "GET", "path": "/v1/blocks", "status": 200, "body": {"blocks": [{"treeId": "t_0000000000000001", "blockedAt": 1800000000000, "title": "Learn to sail"}], "count": 1}}
+      ]
+    },
+    {
+      "name": "every roadmap of the owner is then to the reader as one nobody holds, and which are his is not told",
+      "caller": "jane",
+      "requests": [
+        {"method": "GET", "path": "/v1/trees/t_0000000000000001/progress", "status": 404, "body": {"code": "no-such-tree", "error": "no tree t_0000000000000001 the caller may read"}},
+        {"method": "GET", "path": "/v1/trees/t_0000000000000002/progress", "status": 404, "body": {"code": "no-such-tree", "error": "no tree t_0000000000000002 the caller may read"}},
+        {"method": "GET", "path": "/v1/trees/t_0000000000000002/activity", "status": 404, "body": {"code": "no-such-tree", "error": "no tree t_0000000000000002 the caller may read"}},
+        {"method": "POST", "path": "/v1/trees/t_0000000000000002/fork", "send": {"requestId": "fork-1"}, "status": 404, "body": {"code": "no-such-tree", "error": "no tree t_0000000000000002 the caller may read"}},
+        {"method": "PUT", "path": "/v1/trees/t_0000000000000002/block", "status": 404, "body": {"code": "no-such-tree", "error": "no tree t_0000000000000002 the caller may read"}},
+        {"method": "GET", "path": "/v1/trees/t_0000000000000002/block", "status": 200, "body": {"blocked": false}},
+        {"method": "DELETE", "path": "/v1/trees/t_0000000000000002/block", "status": 204},
+        {"method": "GET", "path": "/v1/trees/t_0000000000000001/block", "status": 200, "body": {"blocked": true}}
+      ]
+    },
+    {
+      "name": "nobody else is shown less, the blocked owner included, and he is not told",
+      "caller": "bob",
+      "requests": [
+        {"method": "GET", "path": "/v1/trees/t_0000000000000001/progress", "status": 200, "body": {"marks": [], "subtrees": []}},
+        {"method": "GET", "path": "/v1/trees/t_0000000000000001/block", "status": 200, "body": {"blocked": false}},
+        {"method": "GET", "path": "/v1/blocks", "status": 200, "body": {"blocks": [], "count": 0}}
+      ]
+    },
+    {
+      "name": "the list is newest first and paged by offset and limit",
+      "caller": "jane",
+      "requests": [
+        {"method": "PUT", "path": "/v1/trees/t_0000000000000004/block", "at": 1800000120000, "status": 204},
+        {"method": "GET", "path": "/v1/blocks", "status": 200, "body": {"blocks": [{"treeId": "t_0000000000000004", "blockedAt": 1800000120000, "title": "Learn to ski"}, {"treeId": "t_0000000000000001", "blockedAt": 1800000000000, "title": "Learn to sail"}], "count": 2}},
+        {"method": "GET", "path": "/v1/blocks?offset=1&limit=1", "status": 200, "body": {"blocks": [{"treeId": "t_0000000000000001", "blockedAt": 1800000000000, "title": "Learn to sail"}], "count": 2}},
+        {"method": "GET", "path": "/v1/blocks?offset=2", "status": 200, "body": {"blocks": [], "count": 2}},
+        {"method": "GET", "path": "/v1/blocks?limit=101", "status": 400, "body": {"code": "bad-limit", "error": "limit must be a number between 1 and 100; got 101"}},
+        {"method": "GET", "path": "/v1/blocks?offset=-1", "status": 400, "body": {"code": "bad-offset", "error": "offset must be how many blocks to skip, 0 or more; got -1"}}
+      ]
+    },
+    {
+      "name": "a pressed roadmap closed by its owner is listed without its title, pressed again as the block that stands, and unblocked",
+      "caller": "jane",
+      "turned": {"t_0000000000000001": "private"},
+      "requests": [
+        {"method": "GET", "path": "/v1/blocks?offset=1", "status": 200, "body": {"blocks": [{"treeId": "t_0000000000000001", "blockedAt": 1800000000000}], "count": 2}},
+        {"method": "PUT", "path": "/v1/trees/t_0000000000000001/block", "status": 204},
+        {"method": "GET", "path": "/v1/trees/t_0000000000000001/block", "status": 200, "body": {"blocked": true}},
+        {"method": "DELETE", "path": "/v1/trees/t_0000000000000001/block", "status": 204},
+        {"method": "DELETE", "path": "/v1/trees/t_0000000000000001/block", "status": 204},
+        {"method": "GET", "path": "/v1/trees/t_0000000000000001/block", "status": 200, "body": {"blocked": false}},
+        {"method": "GET", "path": "/v1/trees/t_0000000000000002/progress", "status": 200, "body": {"marks": [], "subtrees": []}},
+        {"method": "GET", "path": "/v1/trees/t_0000000000000001/progress", "status": 404, "body": {"code": "no-such-tree", "error": "no tree t_0000000000000001 the caller may read"}}
+      ]
+    },
+    {
+      "name": "an account that holds as many blocks as one may is refused one more until it takes one back",
+      "caller": "jill",
+      "requests": [
+        {"method": "PUT", "path": "/v1/trees/t_0000000000000004/block", "status": 409, "body": {"code": "block-limit", "error": "an account holds 1000 blocks at most: take one back to press another"}},
+        {"method": "GET", "path": "/v1/trees/t_0000000000000004/block", "status": 200, "body": {"blocked": false}}
+      ]
+    }
+  ]
+}

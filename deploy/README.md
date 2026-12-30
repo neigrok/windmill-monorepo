@@ -557,7 +557,7 @@ accounts, sessions and credentials, and a product service asks it whose each cre
 
 | | Its paths, in the Caddyfile's `product_doors` on both hosts | Public listener | Internal listener | Limit |
 | --- | --- | --- | --- | --- |
-| `roadmap` | `/roadmap/v1/*`, `/v1/trees/*`, `/v1/gallery`, `/t/*`, `/gallery`, `/og/*` | 8086 | `roadmap-internal:8087` | 768 MiB |
+| `roadmap` | `/roadmap/v1/*`, `/v1/trees/*`, `/v1/blocks`, `/v1/gallery`, `/t/*`, `/gallery`, `/og/*` | 8086 | `roadmap-internal:8087` | 768 MiB |
 | `gym` | `/gym/v1/*` | 8088 | `gym-internal:8089` | 512 MiB |
 | `journal` | `/journal/v1/*` | 8090 | `journal-internal:8091` | 512 MiB |
 

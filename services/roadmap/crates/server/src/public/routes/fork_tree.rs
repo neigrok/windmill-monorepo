@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use domain::ids::{AccountId, RequestId, TreeId};
 use domain::plans::fork::ForkRequest;
-use domain::plans::planned::Grant;
+use domain::plans::planned::{Caller, Grant};
 use domain::values::TreeTitle;
 use rest::fork_tree::ForkOut;
 use serde::Deserialize;
@@ -100,9 +100,9 @@ pub async fn fork_tree<C: ServerCalls>(
 
     let answered: Result<Response, ApiError> = async {
         let Some(admitted) = routes.admission().admit(headers).await? else {
-            return Err(SentError::SignedOut.into());
+            return Err(SentError::SignedOut { to: "fork" }.into());
         };
-        let caller = AccountId::new(admitted.account().as_str());
+        let account = AccountId::new(admitted.account().as_str());
 
         let client = Client::Account(admitted.account().clone());
         let held = routes.fork_bodies().read(client, &mut body).await?;
@@ -113,7 +113,9 @@ pub async fn fork_tree<C: ServerCalls>(
 
         let request = sent.request(headers)?;
         let asked = sent.asked(source)?;
-        let forked = routes.fork().run(&caller, &Grant::all(), &request, &asked).await?;
+        let blocks = routes.blocks().find().run(&account).await?;
+        let caller = Caller::new(account, &Grant::all()).with_blocks(blocks);
+        let forked = routes.fork().run(&caller, &request, &asked).await?;
 
         Ok((StatusCode::CREATED, Json(ForkOut::from(forked))).into_response())
     }

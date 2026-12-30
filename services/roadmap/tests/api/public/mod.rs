@@ -1,3 +1,4 @@
+mod blocks;
 mod cors;
 mod fork_tree;
 mod gallery;

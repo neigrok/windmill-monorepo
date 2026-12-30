@@ -5,8 +5,10 @@ use crate::account::{Account, Counts};
 use crate::errors::AskError;
 use crate::ids::{AccountId, TreeId};
 use crate::reads::graph::FollowGraph;
+use crate::reads::heading::Heading;
 use crate::reads::legend::Legend;
 use crate::reads::progress::Progress;
+use crate::reads::reader::Reader;
 use crate::records::{Hue, Life, LifeChange, Mark, Meta, Touched, Tree, Visibility};
 use crate::time::EpochMillis;
 use crate::values::PageLimit;
@@ -281,41 +283,22 @@ impl ForkChange {
     }
 }
 
-pub struct Source {
-    tree: Tree,
-    meta: Meta,
-}
-
-impl Source {
-    pub fn new(tree: Tree, meta: Meta) -> Source {
-        Source { tree, meta }
-    }
-
-    pub fn id(&self) -> TreeId {
-        self.tree.id()
-    }
-
-    pub fn named_title(&self) -> Option<&str> {
-        let alive_root = self.tree.present() && self.tree.parent().is_none();
-        let public = self.meta.reach() == Visibility::Public;
-        let titled = !self.meta.title().is_empty();
-
-        (alive_root && public && titled).then(|| self.meta.title())
-    }
-}
-
 pub struct Asker {
-    account: Option<AccountId>,
+    reader: Reader,
     forked: BTreeSet<TreeId>,
 }
 
 impl Asker {
-    pub fn new(account: Option<AccountId>, forked: BTreeSet<TreeId>) -> Asker {
-        Asker { account, forked }
+    pub fn new(reader: Reader, forked: BTreeSet<TreeId>) -> Asker {
+        Asker { reader, forked }
+    }
+
+    pub fn reader(&self) -> &Reader {
+        &self.reader
     }
 
     pub fn owns(&self, listing: &Listing) -> bool {
-        self.account.as_ref() == Some(listing.owner())
+        self.reader.owns(listing.owner())
     }
 
     pub fn forked(&self, listing: &Listing) -> bool {
@@ -471,7 +454,7 @@ pub struct Gallery {
     page: Vec<Listing>,
     more: bool,
     count: usize,
-    sources: BTreeMap<TreeId, Source>,
+    sources: BTreeMap<TreeId, Heading>,
     asker: Asker,
 }
 
@@ -495,9 +478,9 @@ impl Gallery {
         self.page.iter().filter_map(Listing::source).collect()
     }
 
-    pub fn with_sources(self, sources: Vec<Source>) -> Gallery {
+    pub fn with_sources(self, sources: Vec<Heading>) -> Gallery {
         Gallery {
-            sources: sources.into_iter().map(|source| (source.id(), source)).collect(),
+            sources: sources.into_iter().map(|source| (source.tree(), source)).collect(),
             ..self
         }
     }
@@ -522,7 +505,7 @@ impl Gallery {
                 let source_title = listing
                     .source()
                     .and_then(|source| self.sources.get(&source))
-                    .and_then(Source::named_title);
+                    .and_then(|source| source.source_title(self.asker.reader()));
                 GalleryEntry::new(
                     listing,
                     self.asker.owns(listing),
@@ -536,6 +519,7 @@ impl Gallery {
 
 #[cfg(test)]
 mod tests {
+    use crate::blocks::{Block, Blocks};
     use crate::ids::{FracKey, StepId};
     use crate::records::{Branch, Edge, MarkStatus, Parent, Step};
     use crate::roadmap::Roadmap;
@@ -781,7 +765,7 @@ mod tests {
     }
 
     #[test]
-    fn a_page_keeps_its_limit_adds_what_depends_on_the_asker_and_names_only_alive_public_titled_roots()
+    fn a_page_keeps_its_limit_adds_what_depends_on_the_asker_and_names_only_alive_public_titled_roots_he_may_read()
      {
         let listed = vec![
             listing(7, "Jane Roe", ranking(5, 3000), None),
@@ -790,23 +774,53 @@ mod tests {
             listing(9, "John Doe", ranking(0, 1000), Some(6)),
             listing(10, "John Doe", ranking(0, 1000), Some(3)),
             listing(11, "John Doe", ranking(0, 1000), Some(12)),
+            listing(12, "John Doe", ranking(0, 1000), Some(14)),
             listing(13, "John Doe", ranking(0, 500), None),
         ];
-        let six = PageLimit::new(Some("6"), 60, 60).unwrap();
+        let seven = PageLimit::new(Some("7"), 60, 60).unwrap();
         let public = |title: &str| Meta::new(title.to_owned()).with_reach(Visibility::Public);
         let under_house_plan = Some(Parent::new(id(1), StepId::new("Alpha").unwrap()));
+        let alpha = step("Alpha", Hue::Sky).with_label("Alpha".to_owned());
+        let janes = || AccountId::new("Jane Roe");
         let sources = vec![
-            Source::new(Tree::new(id(1), None), public("House plan")),
-            Source::new(Tree::new(id(4), None), Meta::new("Secret plan".to_owned())),
-            Source::new(
+            Heading::new(janes(), Tree::new(id(1), None), public("House plan")),
+            Heading::new(
+                janes(),
+                Tree::new(id(4), None),
+                Meta::new("Secret plan".to_owned()),
+            ),
+            Heading::new(
+                janes(),
                 Tree::new(id(6), None).with_present(false),
                 public("Gone plan"),
             ),
-            Source::new(Tree::new(id(3), under_house_plan), public("Sub plan")),
-            Source::new(Tree::new(id(12), None), public("")),
+            Heading::new(
+                janes(),
+                Tree::new(id(3), under_house_plan),
+                public("Sub plan"),
+            )
+            .with_holder(alpha),
+            Heading::new(janes(), Tree::new(id(12), None), public("")),
+            Heading::new(
+                AccountId::new("Tim Low"),
+                Tree::new(id(14), None),
+                public("Hidden plan"),
+            ),
         ];
-        let johns_eyes = || Asker::new(Some(AccountId::new("John Doe")), BTreeSet::from([id(7)]));
-        let gallery = Gallery::new(listed, six, 7, johns_eyes());
+        let johns_eyes = || {
+            let john = AccountId::new("John Doe");
+            let tims = Block::new(
+                john.clone(),
+                AccountId::new("Tim Low"),
+                id(15),
+                EpochMillis::new(1_000),
+            );
+            Asker::new(
+                Reader::new(john, Blocks::new(vec![tims])),
+                BTreeSet::from([id(7)]),
+            )
+        };
+        let gallery = Gallery::new(listed, seven, 8, johns_eyes());
         let forked_from = gallery.forked_from();
         let gallery = gallery.with_sources(sources);
         let one = PageLimit::new(Some("1"), 60, 60).unwrap();
@@ -828,12 +842,12 @@ mod tests {
 
         assert_eq!(
             forked_from,
-            BTreeSet::from([id(1), id(3), id(4), id(6), id(12)])
+            BTreeSet::from([id(1), id(3), id(4), id(6), id(12), id(14)])
         );
-        assert_eq!(gallery.count(), 7);
+        assert_eq!(gallery.count(), 8);
         assert_eq!(
             gallery.next_cursor().map(RankCursor::text),
-            Some("0.1000.t_000000000000000b".to_owned())
+            Some("0.1000.t_000000000000000c".to_owned())
         );
         assert_eq!(last_page.next_cursor(), None);
         assert_eq!(
@@ -845,6 +859,7 @@ mod tests {
                 (id(9), true, false, None),
                 (id(10), true, false, None),
                 (id(11), true, false, None),
+                (id(12), true, false, None),
             ]
         );
     }

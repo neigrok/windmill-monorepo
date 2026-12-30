@@ -6,7 +6,7 @@ use actions::errors::{ForkFailure, ReadFailure};
 use actions::fork_tree::ForkTree;
 use domain::ids::{AccountId, RequestId, TreeId};
 use domain::plans::fork::{ForkDescription, ForkRequest, Forked};
-use domain::plans::planned::Grant;
+use domain::plans::planned::{Caller, Grant};
 use sync_server::ports::store::Store;
 
 // What the sign-up fork doors ask: the actions in the service, a fake in the doors' tests.
@@ -47,7 +47,7 @@ impl<S: Store + 'static, C: ServerCalls + 'static> SignupForks for ActionForks<S
         };
 
         let asked = ForkRequest::new(source);
-        let grants = [Grant::Write];
-        self.fork.run(account, &grants, &request, &asked).await
+        let caller = Caller::new(account.clone(), &[Grant::Write]);
+        self.fork.run(&caller, &request, &asked).await
     }
 }

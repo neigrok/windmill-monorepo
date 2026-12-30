@@ -39,6 +39,7 @@ use domain::reads::head::Around;
 use domain::records::{Hue, Life};
 use domain::values::{GuideText, KindLabel, TreeTitle};
 use sqlx::postgres::PgPoolOptions;
+use storage::blocks::PgBlocks;
 use sync_conformance::families::cut_store::{Cut, Cuts};
 use sync_conformance::postgres::InPostgres;
 use sync_core::clock::EpochMs;
@@ -410,7 +411,7 @@ impl ServerCalls for Unreached {
 
 // What an account's owner reads back of his roadmaps once the edits landed.
 struct Readback {
-    reads: StoreReads<PgStore>,
+    reads: StoreReads<PgStore, PgBlocks>,
     owner: Caller,
 }
 
@@ -424,7 +425,7 @@ impl Readback {
         ));
 
         Self {
-            reads: StoreReads::new(store, Arc::clone(binding.codec())),
+            reads: StoreReads::new(store, Arc::clone(binding.codec()), PgBlocks::new()),
             owner: Caller::new(AccountId::new(owner), &[Grant::Read]),
         }
     }

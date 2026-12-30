@@ -15,5 +15,10 @@ pub const MIGRATOR: Migrator = Migrator::new(
             "listings_public",
             include_str!("../../../migrations/0002_listings_public.sql"),
         ),
+        Migration::new(
+            3,
+            "blocks",
+            include_str!("../../../migrations/0003_blocks.sql"),
+        ),
     ],
 );

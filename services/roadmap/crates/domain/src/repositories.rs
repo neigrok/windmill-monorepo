@@ -1,6 +1,8 @@
+use std::collections::BTreeSet;
 use std::future::Future;
 
 use crate::batch::{Batch, VersionedBatch};
+use crate::blocks::Block;
 use crate::deeds::ActivityRow;
 use crate::errors::BatchError;
 use crate::gallery::{Fork, Listing, RankCursor};
@@ -57,18 +59,39 @@ pub trait ForkRepository<H>: Send + Sync {
 pub trait ListingRepository<H>: Send + Sync {
     type Fault: Send;
 
+    // How many listings are public, those of the owners hidden left out.
     fn count_public(
         &self,
         handle: &mut H,
+        hidden: &[&AccountId],
     ) -> impl Future<Output = Result<usize, Self::Fault>> + Send;
 
-    // Up to `limit` public listings in `Listing::rank` order, past the cursor's rank where one is given.
+    // Up to `limit` of them in `Listing::rank` order, past the cursor's rank where one is given.
     fn find_public_after(
         &self,
         handle: &mut H,
         after: Option<RankCursor>,
         limit: usize,
+        hidden: &[&AccountId],
     ) -> impl Future<Output = Result<Vec<Listing>, Self::Fault>> + Send;
+}
+
+pub trait BlockRepository<H>: Send + Sync {
+    type Fault: Send;
+
+    fn find_by_reader(
+        &self,
+        handle: &mut H,
+        reader: &AccountId,
+    ) -> impl Future<Output = Result<Vec<Block>, Self::Fault>> + Send;
+
+    // Those of the owners named whom the reader blocked.
+    fn find_blocked(
+        &self,
+        handle: &mut H,
+        reader: &AccountId,
+        owners: &BTreeSet<AccountId>,
+    ) -> impl Future<Output = Result<BTreeSet<AccountId>, Self::Fault>> + Send;
 }
 
 pub trait RefreshRepository<H>: Send + Sync {

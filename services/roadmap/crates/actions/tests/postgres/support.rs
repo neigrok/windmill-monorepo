@@ -10,6 +10,7 @@ use binding::calls::built::{BuiltAdmits, BuiltCall, CallAnswer};
 use binding::calls::planned::{CallProgress, PlannedAdmits, PlannedCall, PlannedRefusal};
 use binding::codec::RecordCodec;
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
+use binding::hidden_owners::BlockedOwners;
 use binding::rules::RoadmapRules;
 use domain::ids::{AccountId, RequestId, TreeId};
 use domain::time::EpochMillis;
@@ -17,6 +18,7 @@ use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use storage::activity::PgActivity;
 use storage::batch::PgBatchWriter;
+use storage::blocks::PgBlocks;
 use storage::forks::PgForks;
 use storage::refreshes::PgRefreshes;
 use storage::schema::MIGRATOR;
@@ -39,7 +41,7 @@ use sync_server::admission::gates::Gates;
 use sync_server::engine::{Engine as SyncEngine, EngineClock, ServedStore};
 use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::clock::Clock;
-use sync_server::ports::product::{Binding, NothingElsewhere};
+use sync_server::ports::product::Binding;
 use sync_server::ports::store::{ReadTransaction, Store};
 use sync_server::runtimes::InlineRuntime;
 use sync_server::threads::CallPlace;
@@ -52,7 +54,7 @@ impl
         RoadmapRules,
         RoadmapCommands,
         RoadmapInverses,
-        NothingElsewhere,
+        BlockedOwners<PgBlocks>,
         RoadmapProjection<PgActivity, PgForks, PgBatchWriter>,
     > for ProjectedAdmission
 {
@@ -65,7 +67,7 @@ impl
             RoadmapRules,
             RoadmapCommands,
             RoadmapInverses,
-            NothingElsewhere,
+            BlockedOwners<PgBlocks>,
             RoadmapProjection<PgActivity, PgForks, PgBatchWriter>,
         >,
         StateError,
@@ -80,7 +82,7 @@ impl
             PgBatchWriter::tables(),
         );
 
-        binding.into_binding(projection).map_err(|error| {
+        binding.into_binding(BlockedOwners::new(PgBlocks::new()), projection).map_err(|error| {
             StateError::new("registry", StateFault::Product(error.to_string().into()))
         })
     }
@@ -224,7 +226,7 @@ pub type Engine<'c> = CorpusEngine<
     RoadmapRules,
     RoadmapCommands,
     RoadmapInverses,
-    NothingElsewhere,
+    BlockedOwners<PgBlocks>,
     Projection,
     KeptSection,
 >;
@@ -391,7 +393,7 @@ pub type EngineBeside = SyncEngine<
     RoadmapRules,
     RoadmapCommands,
     RoadmapInverses,
-    NothingElsewhere,
+    BlockedOwners<PgBlocks>,
     Projection,
     InlineRuntime,
 >;

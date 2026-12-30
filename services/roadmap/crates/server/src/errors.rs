@@ -3,10 +3,10 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
-use actions::errors::{CallFailure, ForkFailure, GalleryFailure, ReadFailure};
+use actions::errors::{BlockFailure, CallFailure, ForkFailure, GalleryFailure, ReadFailure};
 use axum::http::StatusCode;
 use binding::errors::{BindError, CallRefusal, StoredAccountError};
-use domain::errors::{AskError, ForkError, IdError as DomainIdError, TextError};
+use domain::errors::{AskError, BlockError, ForkError, IdError as DomainIdError, TextError};
 use domain::ids::TreeId;
 use domain::records::Parent;
 use service_shell::errors::{InternalError, StartError as HostError, UnreadBody};
@@ -328,7 +328,7 @@ pub enum SentError {
     KeyNotText,
     RequestsDiffer { body: String, header: String },
     NoRequest,
-    SignedOut,
+    SignedOut { to: &'static str },
     ContentType { sent: Option<String> },
 }
 
@@ -347,7 +347,7 @@ impl SentError {
             | Self::CopyTitle(_)
             | Self::KeyNotText
             | Self::NoRequest
-            | Self::SignedOut
+            | Self::SignedOut { .. }
             | Self::ContentType { .. } => self.to_string(),
         }
     }
@@ -382,7 +382,7 @@ impl fmt::Display for SentError {
                 formatter,
                 "send a requestId in the body or an Idempotency-Key header: a fork is made once for each request id"
             ),
-            Self::SignedOut => write!(formatter, "sign in to fork"),
+            Self::SignedOut { to } => write!(formatter, "sign in to {to}"),
             Self::ContentType { sent: None } => write!(
                 formatter,
                 "a fork is sent as JSON, with Content-Type: application/json; got no Content-Type"
@@ -480,7 +480,7 @@ impl From<SentError> for ApiError {
             | SentError::KeyNotText
             | SentError::RequestsDiffer { .. }
             | SentError::NoRequest => (StatusCode::BAD_REQUEST, "bad-request-id"),
-            SentError::SignedOut => (StatusCode::UNAUTHORIZED, "unauthenticated"),
+            SentError::SignedOut { .. } => (StatusCode::UNAUTHORIZED, "unauthenticated"),
             SentError::ContentType { .. } => {
                 (StatusCode::UNSUPPORTED_MEDIA_TYPE, "bad-content-type")
             }
@@ -499,6 +499,7 @@ impl From<AskError> for ApiError {
     fn from(error: AskError) -> Self {
         let code = match &error {
             AskError::Limit { .. } => "bad-limit",
+            AskError::Offset { .. } => "bad-offset",
             AskError::Since { .. } => "bad-since",
             AskError::Cursor { .. } => "bad-cursor",
         };
@@ -528,6 +529,32 @@ impl From<ReadFailure> for ApiError {
         };
 
         Self::from(failure)
+    }
+}
+
+impl From<StoreFault> for ApiError {
+    fn from(fault: StoreFault) -> Self {
+        let failure = match fault {
+            StoreFault::Transient(_) => Failure::busy(&fault),
+            StoreFault::Fault(_) => Failure::fault(&fault),
+        };
+
+        Self::from(failure)
+    }
+}
+
+impl From<BlockFailure> for ApiError {
+    fn from(failure: BlockFailure) -> Self {
+        match failure {
+            BlockFailure::Store(fault) => Self::from(fault),
+            BlockFailure::Account(error) => Self::from(ReadFailure::from(error)),
+            BlockFailure::Refused(refusal @ BlockError::NoSuchTree { .. }) => Self::from(
+                Failure::refused(StatusCode::NOT_FOUND, "no-such-tree", &refusal),
+            ),
+            BlockFailure::Refused(refusal @ BlockError::Limit { .. }) => Self::from(
+                Failure::refused(StatusCode::CONFLICT, "block-limit", &refusal),
+            ),
+        }
     }
 }
 

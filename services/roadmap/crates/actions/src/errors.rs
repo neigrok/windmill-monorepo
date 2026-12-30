@@ -6,7 +6,7 @@ use binding::calls::planned::{
     AdmitPart, AdmitScope, CallPlan, LandedAdmits, PlannedFailure, PlannedRefusal,
 };
 use binding::errors::{CallRefusal, StoredAccountError, StoredRefusal};
-use domain::errors::{ForkError, PlanError, RefreshError};
+use domain::errors::{BlockError, ForkError, PlanError, RefreshError};
 use domain::ids::{AccountId, RequestId, StepId, TreeId, TreeSeq};
 use domain::intent::MetaRegister;
 use sync_server::errors::{CallError, EngineRefusal, StoreFault};
@@ -112,6 +112,44 @@ impl From<StoreFault> for ReadFailure {
 impl From<StoredAccountError> for ReadFailure {
     fn from(error: StoredAccountError) -> Self {
         ReadFailure::Account(error)
+    }
+}
+
+// Why an account's blocks were not read or changed: the store or the stored roadmaps failed it, or the press is refused.
+#[derive(Debug)]
+pub enum BlockFailure {
+    Store(StoreFault),
+    Account(StoredAccountError),
+    Refused(BlockError),
+}
+
+impl fmt::Display for BlockFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BlockFailure::Store(fault) => write!(formatter, "{fault}"),
+            BlockFailure::Account(error) => write!(formatter, "{error}"),
+            BlockFailure::Refused(refusal) => write!(formatter, "{refusal}"),
+        }
+    }
+}
+
+impl Error for BlockFailure {}
+
+impl From<StoreFault> for BlockFailure {
+    fn from(fault: StoreFault) -> Self {
+        BlockFailure::Store(fault)
+    }
+}
+
+impl From<StoredAccountError> for BlockFailure {
+    fn from(error: StoredAccountError) -> Self {
+        BlockFailure::Account(error)
+    }
+}
+
+impl From<BlockError> for BlockFailure {
+    fn from(refusal: BlockError) -> Self {
+        BlockFailure::Refused(refusal)
     }
 }
 

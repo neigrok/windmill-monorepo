@@ -1,6 +1,7 @@
 pub mod account;
 pub mod addresses;
 pub mod batch;
+pub mod blocks;
 pub mod branches;
 pub mod changes;
 pub mod coach;

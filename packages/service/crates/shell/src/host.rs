@@ -233,6 +233,11 @@ where
         &self.engine
     }
 
+    // Every live socket of the service, whose followers hear what the engine publishes.
+    pub fn hub(&self) -> &Arc<LiveHub> {
+        &self.hub
+    }
+
     // The service's own reads and writes beside the engine's, over the doors' connections.
     pub fn store(&self) -> Arc<PgStore> {
         Arc::new(self.store.with_registry(Arc::clone(self.store.registry())))

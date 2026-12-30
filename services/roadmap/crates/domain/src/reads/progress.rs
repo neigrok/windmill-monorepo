@@ -176,6 +176,7 @@ impl ShownProgress {
 
 #[cfg(test)]
 mod tests {
+    use crate::blocks::Blocks;
     use crate::ids::{AccountId, FracKey};
     use crate::records::{MarkStatus, Meta, Parent, Tree, Visibility};
     use crate::time::{RecordStamp, Stamp};
@@ -392,7 +393,7 @@ mod tests {
             (marks, subtrees)
         };
 
-        let (owners_marks, owners_subtrees) = shown(Reader::Account(john));
+        let (owners_marks, owners_subtrees) = shown(Reader::new(john, Blocks::default()));
         let (readers_marks, readers_subtrees) = shown(Reader::Anonymous);
 
         assert_eq!(
@@ -453,7 +454,7 @@ mod tests {
         )
         .unwrap();
 
-        let stranger = Reader::Account(AccountId::new("Jane Doe"));
+        let stranger = Reader::new(AccountId::new("Jane Doe"), Blocks::default());
 
         assert_eq!(ShownProgress::new(&account, home, &stranger), None);
         assert_eq!(ShownProgress::new(&account, home, &Reader::Anonymous), None);

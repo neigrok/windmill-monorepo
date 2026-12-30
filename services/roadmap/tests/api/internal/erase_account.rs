@@ -78,11 +78,14 @@ async fn an_account_erased_twice_has_its_sockets_closed_and_leaves_no_row_of_it(
             answered.extend(results.iter().map(|result| result["s"].as_str().unwrap().to_owned()));
         }
 
-        // No door writes forks or requests yet, and roadmap declares no serial: each is written as one would be.
+        // Forks, blocks and requests written as their doors would, and a serial, which roadmap declares none of.
         let written = [
             "insert into roadmap.forks (fork, source, owner) values
                ('t_0000000000000001', 't_0000000000000003', 'u-john-doe'),
                ('t_0000000000000002', 't_0000000000000001', 'u-jane-doe')",
+            "insert into roadmap.blocks (reader, owner, tree, at) values
+               ('u-john-doe', 'u-jane-doe', 't_0000000000000003', 1000),
+               ('u-jane-doe', 'u-john-doe', 't_0000000000000001', 1000)",
             "insert into sync.requests (account, request_id, digest, state, started_at, parts, parts_hash)
              select account, 'Big request', sha256('null'), 'running', 1000, '[]', sha256('[]')
              from (values ('u-john-doe'), ('u-jane-doe')) as accounts (account)",
@@ -136,6 +139,7 @@ async fn an_account_erased_twice_has_its_sockets_closed_and_leaves_no_row_of_it(
                 "roadmap.activity",
                 vec!["t_0000000000000002 1", "t_0000000000000002 2", "t_0000000000000003 1", "t_0000000000000003 2"],
             ),
+            ("roadmap.blocks", vec![]),
             ("roadmap.forks", vec!["t_0000000000000002"]),
             ("roadmap.listings", vec!["t_0000000000000002", "t_0000000000000003"]),
             ("roadmap.refreshes", vec!["t_0000000000000002", "t_0000000000000003"]),
@@ -191,6 +195,7 @@ async fn an_account_erased_twice_has_its_sockets_closed_and_leaves_no_row_of_it(
             tables_of_john,
             [
                 "roadmap.activity",
+                "roadmap.blocks",
                 "roadmap.forks",
                 "roadmap.listings",
                 "roadmap.refreshes",

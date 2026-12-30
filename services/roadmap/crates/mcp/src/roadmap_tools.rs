@@ -185,7 +185,10 @@ impl<R: Reads, W: Edits> Tools for RoadmapTools<R, W> {
         let account = AccountId::new(caller.account().as_str());
         let grants: Vec<Grant> =
             Grant::all().into_iter().filter(|grant| caller.holds(grant.scope())).collect();
-        let caller = Caller::new(account, &grants);
+        let blocks = self.reads.find_blocks(&account).await;
+        let blocks =
+            blocks.map_err(|failure| CallFailure::read(tool, failure).into_refusal(tool))?;
+        let caller = Caller::new(account, &grants).with_blocks(blocks);
 
         let budget = match tool {
             Tool::GetNodes => Some(GetNodes::BYTE_BUDGET),
@@ -408,6 +411,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use domain::account::Account;
+    use domain::blocks::Blocks;
     use domain::ids::{AccountId, FracKey, StepId, TreeId, TreeSeq};
     use domain::plans::create_subtree::NewSubtree;
     use domain::plans::create_tree::{NewTree, TreeCreated};
@@ -475,6 +479,10 @@ mod tests {
     }
 
     impl Reads for BigRoadmap {
+        async fn find_blocks(&self, _account: &AccountId) -> Result<Blocks, ReadFailure> {
+            Ok(Blocks::default())
+        }
+
         async fn read_tree(
             &self,
             caller: &Caller,

@@ -12,12 +12,14 @@ use crate::support::with_postgres;
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn the_gallery_seeks_public_listings_page_by_page_in_rank_order_through_ties() {
+async fn the_gallery_seeks_public_listings_page_by_page_in_rank_order_through_ties_and_leaves_hidden_owners_out()
+ {
     with_postgres("gallery_order", async |_, tables| {
         let listing = |tree: u64, title: &str, forks: usize, updated_at: u64, reach: Visibility| {
+            let owner = if tree < 6 { "John Doe" } else { "Jane Doe" };
             Listing::new(
                 TreeId::derived(tree),
-                AccountId::new("John Doe"),
+                AccountId::new(owner),
                 Cover::new(title.to_owned(), Counts::new(1, 3), Some(Hue::Sky)),
                 Ranking::new(forks, EpochMillis::new(updated_at)),
                 None,
@@ -37,19 +39,31 @@ async fn the_gallery_seeks_public_listings_page_by_page_in_rank_order_through_ti
             ),
             listing(5, "Private plan", 50, 3000, Visibility::Private),
             listing(6, "Recent plan", 10, 3000, Visibility::Public),
+            listing(7, "Jane's private plan", 10, 3000, Visibility::Private),
         ];
         let listings_repo = PgListings::new();
         let mut connection = tables.acquire().await.unwrap();
         listings_repo.put(&mut connection, &listings.iter().collect::<Vec<_>>()).await.unwrap();
 
-        let first_page = listings_repo.find_public_after(&mut *connection, None, 1).await.unwrap();
+        let first_page =
+            listings_repo.find_public_after(&mut *connection, None, 1, &[]).await.unwrap();
         let first_cursor = first_page.last().map(RankCursor::from);
         let after_twin_tie =
-            listings_repo.find_public_after(&mut *connection, first_cursor, 2).await.unwrap();
+            listings_repo.find_public_after(&mut *connection, first_cursor, 2, &[]).await.unwrap();
         let twin_cursor = after_twin_tie.last().map(RankCursor::from);
         let last_page =
-            listings_repo.find_public_after(&mut *connection, twin_cursor, 3).await.unwrap();
-        let count = listings_repo.count_public(&mut *connection).await.unwrap();
+            listings_repo.find_public_after(&mut *connection, twin_cursor, 3, &[]).await.unwrap();
+        let count = listings_repo.count_public(&mut *connection, &[]).await.unwrap();
+
+        let jane = AccountId::new("Jane Doe");
+        let without_jane =
+            listings_repo.find_public_after(&mut *connection, None, 9, &[&jane]).await.unwrap();
+        let without_jane_past = listings_repo
+            .find_public_after(&mut *connection, first_cursor, 9, &[&jane])
+            .await
+            .unwrap();
+        let count_without_jane =
+            listings_repo.count_public(&mut *connection, &[&jane]).await.unwrap();
 
         let mut ranked: Vec<&Listing> =
             listings.iter().filter(|listing| listing.reach() == Visibility::Public).collect();
@@ -75,6 +89,24 @@ async fn the_gallery_seeks_public_listings_page_by_page_in_rank_order_through_ti
         assert_eq!(paged_titles, ranked_titles);
         assert_eq!(first_page[0], listings[2]);
         assert_eq!(count, 5);
+
+        let titles = |listed: &[Listing]| -> Vec<String> {
+            listed.iter().map(|listing| listing.cover().title().to_owned()).collect()
+        };
+        assert_eq!(
+            titles(&without_jane),
+            [
+                "Fresh popular plan",
+                "Twin of fresh popular plan",
+                "Popular plan",
+                "Quiet plan"
+            ]
+        );
+        assert_eq!(
+            titles(&without_jane_past),
+            ["Twin of fresh popular plan", "Popular plan", "Quiet plan"]
+        );
+        assert_eq!(count_without_jane, 4);
     })
     .await;
 }
@@ -101,25 +133,25 @@ async fn a_gallery_page_reads_the_index_from_its_cursor_on_and_the_count_reads_i
         .unwrap();
 
         let listings_repo = PgListings::new();
-        let deep = listings_repo.find_public_after(&mut *connection, None, 4000).await.unwrap();
+        let deep = listings_repo.find_public_after(&mut *connection, None, 4000, &[]).await.unwrap();
         let cursor = deep.last().map(RankCursor::from).unwrap();
         let statements = [
-            format!("prepare first_page(bigint) as {}", PgListings::FIRST_PUBLIC_PAGE),
-            format!("prepare page_past(bigint, bigint, text, bigint) as {}", PgListings::PUBLIC_PAGE_PAST),
-            format!("prepare public_count as {}", PgListings::PUBLIC_COUNT),
+            format!("prepare first_page(bigint, text[]) as {}", PgListings::FIRST_PUBLIC_PAGE),
+            format!("prepare page_past(bigint, bigint, text, bigint, text[]) as {}", PgListings::PUBLIC_PAGE_PAST),
+            format!("prepare public_count(text[]) as {}", PgListings::PUBLIC_COUNT),
         ];
         for statement in statements {
             sqlx::query(sqlx::AssertSqlSafe(statement)).execute(&mut *connection).await.unwrap();
         }
         let executions = [
-            "first_page(61)".to_owned(),
+            "first_page(61, '{u901}')".to_owned(),
             format!(
-                "page_past({}, {}, '{}', 61)",
+                "page_past({}, {}, '{}', 61, '{{u901}}')",
                 cursor.ranking().forks(),
                 cursor.ranking().updated_at().millis(),
                 cursor.tree().text()
             ),
-            "public_count".to_owned(),
+            "public_count('{u901}')".to_owned(),
         ];
         let plans = async |connection: &mut sqlx::PgConnection, mode: &str| {
             let set = format!("set plan_cache_mode = {mode}");

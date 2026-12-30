@@ -11,13 +11,15 @@ use domain::addresses::AppOrigin;
 use mcp::roadmap_tools::RoadmapTools;
 use service_shell::clock::OsEntropy;
 use service_shell::errors::StartError;
+use storage::blocks::PgBlocks;
 use sync_postgres::store::PgStore;
 
 use crate::engine_calls::{EngineCalls, ServedCalls};
 use crate::service::RoadmapHost;
 
 // The roadmap's tools as the service serves them: reads over its store, edits as the engine's calls.
-pub type ServedTools = RoadmapTools<StoreReads<PgStore>, StoreEdits<PgStore, ServedCalls>>;
+pub type ServedTools =
+    RoadmapTools<StoreReads<PgStore, PgBlocks>, StoreEdits<PgStore, ServedCalls>>;
 
 pub fn served_tools(
     host: &RoadmapHost<'_>,
@@ -35,7 +37,7 @@ pub fn served_tools(
     // Foundings and plantings run under their own ceiling, as forks do; ids sent with no requestId are the host's.
     let planting_ceiling = host.ceiling();
 
-    let reads = StoreReads::new(Arc::clone(&store), Arc::clone(codec));
+    let reads = StoreReads::new(Arc::clone(&store), Arc::clone(codec), PgBlocks::new());
     let edits = StoreEdits::new(
         EditTree::new(Arc::clone(&store), calls()?, Arc::clone(codec)),
         EditAccount::new(
@@ -79,6 +81,7 @@ mod tests {
     use binding::errors::{CodecError, StoredAccountError};
     use domain::account::Account;
     use domain::addresses::AppOrigin;
+    use domain::blocks::Blocks;
     use domain::ids::{AccountId, FracKey, StepId, TreeId, TreeSeq};
     use domain::plans::create_subtree::NewSubtree;
     use domain::plans::create_tree::{NewTree, TreeCreated};
@@ -187,6 +190,10 @@ mod tests {
     struct SecretReads;
 
     impl Reads for SecretReads {
+        async fn find_blocks(&self, _account: &AccountId) -> Result<Blocks, ReadFailure> {
+            Ok(Blocks::default())
+        }
+
         async fn read_tree(
             &self,
             caller: &Caller,

@@ -31,6 +31,7 @@ use domain::reads::head::Around;
 use domain::records::{EdgeKey, Hue, Life, MarkStatus};
 use domain::values::StepLabel;
 use sqlx::postgres::PgPoolOptions;
+use storage::blocks::PgBlocks;
 use sync_conformance::postgres::InPostgres;
 use sync_core::clock::EpochMs;
 use sync_core::id::AccountId as EngineAccount;
@@ -283,7 +284,7 @@ impl Stood {
             PgPoolOptions::new().max_connections(1),
             Arc::clone(binding.registry()),
         ));
-        let reads = StoreReads::new(store, Arc::clone(binding.codec()));
+        let reads = StoreReads::new(store, Arc::clone(binding.codec()), PgBlocks::new());
         let ann = Caller::new(AccountId::new("A"), &[Grant::Read]);
         let read = reads.read_tree(&ann, tree("t_0000000000000001"), Around::Tree).await.unwrap();
 
@@ -441,7 +442,7 @@ async fn standing_pointers(stores: &InPostgres) -> Vec<String> {
         PgPoolOptions::new().max_connections(1),
         Arc::clone(binding.registry()),
     ));
-    let reads = StoreReads::new(store, Arc::clone(binding.codec()));
+    let reads = StoreReads::new(store, Arc::clone(binding.codec()), PgBlocks::new());
     let ann = Caller::new(AccountId::new("A"), &[Grant::Read]);
     let read = reads.read_tree(&ann, tree("t_0000000000000001"), Around::Tree).await.unwrap();
 
@@ -467,7 +468,7 @@ async fn standing_trees(stores: &InPostgres) -> BTreeSet<String> {
         PgPoolOptions::new().max_connections(1),
         Arc::clone(binding.registry()),
     ));
-    let reads = StoreReads::new(store, Arc::clone(binding.codec()));
+    let reads = StoreReads::new(store, Arc::clone(binding.codec()), PgBlocks::new());
     let ann = Caller::new(AccountId::new("A"), &[Grant::Read]);
 
     let mut standing = BTreeSet::new();
@@ -491,7 +492,7 @@ async fn completed_by(stores: &InPostgres, account: &str) -> Vec<String> {
         PgPoolOptions::new().max_connections(1),
         Arc::clone(binding.registry()),
     ));
-    let reads = StoreReads::new(store, Arc::clone(binding.codec()));
+    let reads = StoreReads::new(store, Arc::clone(binding.codec()), PgBlocks::new());
     let reader = Caller::new(AccountId::new(account), &[Grant::Read]);
     let read = reads.read_tree(&reader, tree("t_0000000000000001"), Around::Tree).await.unwrap();
 

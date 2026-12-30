@@ -8,6 +8,7 @@ use actions::read_shared_roadmap::ReadSharedRoadmap;
 use binding::binding::RoadmapBinding;
 use binding::codec::RecordCodec;
 use domain::account::Counts;
+use domain::blocks::Blocks;
 use domain::deeds::{ActivityRow, Deed, Deeds};
 use domain::gallery::{Cover, Fork, Gallery, GalleryAsk, Listing, Ranking};
 use domain::ids::{AccountId, StepId, TreeId, TreeSeq};
@@ -171,8 +172,8 @@ async fn progress_shows_the_owner_his_marks_and_anyone_else_a_step_complete_wher
     with_postgres("app_progress", async |stores, _, _| {
         let (store, codec) = seeded(stores).await;
         let progress = ReadProgress::new(Arc::clone(&store), codec);
-        let ann = Reader::Account(AccountId::new("A"));
-        let bob = Reader::Account(AccountId::new("B"));
+        let ann = Reader::new(AccountId::new("A"), Blocks::default());
+        let bob = Reader::new(AccountId::new("B"), Blocks::default());
 
         stores.relay().take();
         let private = progress.run(&bob, TreeId::derived(0xfff)).await;
@@ -269,7 +270,7 @@ async fn activity_tells_the_latest_rows_after_since_by_the_roadmap_as_it_stands_
         let paged = activity.run(&Reader::Anonymous, TreeId::derived(1), latest_two).await.unwrap();
         let all = activity.run(&Reader::Anonymous, TreeId::derived(1), whole).await.unwrap();
         let closed = activity.run(&Reader::Anonymous, TreeId::derived(0xfff), whole).await;
-        let owners = activity.run(&Reader::Account(AccountId::new("A")), TreeId::derived(0xfff), whole).await.unwrap();
+        let owners = activity.run(&Reader::new(AccountId::new("A"), Blocks::default()), TreeId::derived(0xfff), whole).await.unwrap();
 
         let told = |events: &[domain::reads::activity::ActivityEvent]| -> Vec<(u64, String, String, String)> {
             events
@@ -337,7 +338,7 @@ async fn the_gallery_walks_by_cursor_in_rank_order_naming_sources_and_what_the_a
         PgForks::new().put(&mut connection, &[&fork]).await.unwrap();
         drop(connection);
 
-        let bob = Reader::Account(AccountId::new("B"));
+        let bob = Reader::new(AccountId::new("B"), Blocks::default());
         let one = |cursor: Option<&str>| GalleryAsk::new(Some("1"), cursor).unwrap();
         let mut walked = Vec::new();
         let mut cursor: Option<String> = None;
@@ -466,7 +467,7 @@ async fn a_signed_in_stranger_is_shown_a_public_roadmap_as_anyone_is() {
     with_postgres("app_stranger", async |stores, _, _| {
         let (store, codec) = seeded(stores).await;
         let progress = ReadProgress::new(Arc::clone(&store), codec);
-        let bob = Reader::Account(AccountId::new("B"));
+        let bob = Reader::new(AccountId::new("B"), Blocks::default());
 
         let strangers = progress.run(&bob, TreeId::derived(1)).await.unwrap();
         let anyones = progress.run(&Reader::Anonymous, TreeId::derived(1)).await.unwrap();

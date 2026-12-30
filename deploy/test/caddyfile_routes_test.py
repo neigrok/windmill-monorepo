@@ -203,9 +203,9 @@ class CaddyfileRoutesTest(unittest.TestCase):
         self.product_stand_in("roadmap", 8086, 8087)
         (self.web / "roadmap").mkdir()
         (self.web / "roadmap/index.html").write_text("the landing\n")
-        roadmaps = ("/v1/trees/t_1/progress", "/v1/gallery", "/t/t_1", "/gallery", "/og/t_1.png",
-                    "/roadmap/v1/sync/hello")
-        others = ("/v1/trees", "/v1/gallery/more", "/t", "/gallery.html", "/roadmap", "/roadmap/", "/roadmap/v1", "/roadmap/mcp",
+        roadmaps = ("/v1/trees/t_1/progress", "/v1/trees/t_1/block", "/v1/blocks", "/v1/gallery", "/t/t_1", "/gallery",
+                    "/og/t_1.png", "/roadmap/v1/sync/hello")
+        others = ("/v1/trees", "/v1/blocks/more", "/v1/gallery/more", "/t", "/gallery.html", "/roadmap", "/roadmap/", "/roadmap/v1", "/roadmap/mcp",
                   "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server",
                   "/internal/accounts/a")
         port = self.edge("0.0.0.0/0 ::/0")

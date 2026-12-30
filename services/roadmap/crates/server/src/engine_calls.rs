@@ -7,6 +7,7 @@ use binding::calls::built::{BuiltAdmits, BuiltCall, CallAnswer};
 use binding::calls::planned::{CallProgress, PlannedAdmits, PlannedCall, PlannedRefusal};
 use binding::codec::RecordCodec;
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
+use binding::hidden_owners::BlockedOwners;
 use binding::rules::RoadmapRules;
 use domain::ids::{AccountId, RequestId};
 use service_shell::engine::calls::ToolCalls;
@@ -15,9 +16,9 @@ use service_shell::errors::Unturned;
 use service_shell::host::HostEngine;
 use storage::activity::PgActivity;
 use storage::batch::PgBatchWriter;
+use storage::blocks::PgBlocks;
 use storage::forks::PgForks;
 use sync_core::id::AccountId as EngineAccount;
-use sync_server::ports::product::NothingElsewhere;
 use sync_server::threads::CallPlace;
 
 // The engine's calls over the service's store and the roadmap's binding, as the service composes them.
@@ -26,7 +27,7 @@ pub type ServedCalls = EngineCalls<
         RoadmapRules,
         RoadmapCommands,
         RoadmapInverses,
-        NothingElsewhere,
+        BlockedOwners<PgBlocks>,
         RoadmapProjection<PgActivity, PgForks, PgBatchWriter>,
     >,
 >;
