@@ -51,7 +51,7 @@ class BoardReading {
         private set
 
     val map = GraphReading()
-    val chat = ChatReading()
+    internal val chat = ChatReading()
 
     var tries by mutableIntStateOf(0)
         private set

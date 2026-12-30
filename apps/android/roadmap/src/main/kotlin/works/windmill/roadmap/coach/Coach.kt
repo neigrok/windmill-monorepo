@@ -55,7 +55,7 @@ interface Coach {
 data class EndedAnswer(val about: FieldKey?, val conversation: String?, val hasAnswer: Boolean)
 
 // The way to Coach from one roadmap. Its words say what goes on behind it, and it leads to that first.
-internal class CoachDoor(private val coach: Coach, private val pages: RoadmapPages, private val roadmap: String) {
+class CoachDoor(private val coach: Coach, private val pages: RoadmapPages, private val roadmap: String) {
     // About a step, or about the whole roadmap.
     fun ask(step: String?) = pages.askCoach(FieldKey(roadmap, step))
 

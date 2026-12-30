@@ -40,6 +40,7 @@ import works.windmill.coach.Standing
 import works.windmill.coach.TalkFake
 import works.windmill.coach.TalkWork
 import works.windmill.coach.field.pictureBytes
+import works.windmill.coach.moment
 import works.windmill.coach.question
 import works.windmill.coach.read
 import works.windmill.coach.told
@@ -98,24 +99,25 @@ class CoachPicturesTest {
         2. Add load in even steps, [as here](https://example.com).
     """.trimIndent()
     private val photo = hasContentDescription("Photo") or hasContentDescription("Foto") or hasContentDescription("ছবি")
+    private val said = moment("2030-06-15T10:00:10")
     private val asked = question("q1", "How do I plan my week?", "2030-06-15T10:00:00", "big-photo")
     private val planned = answer("a1", plan, "2030-06-15T10:00:10", read = ReadLine.Workouts(count = 12, weeks = 4))
     private val again = question("q2", "And after that?", "2030-06-15T10:10:00")
 
     private val steps = listOf(
         GymStep(Ability.ListRoutines, StepDetail.Routines(listOf("Legs", "Arms"))),
-        GymStep(Ability.ListWorkouts, StepDetail.Workouts(12, 4, planned.at.minusSeconds(28L * 86_400)..planned.at)),
+        GymStep(Ability.ListWorkouts, StepDetail.Workouts(12, 4, said.minusSeconds(28L * 86_400)..said)),
         GymStep(Ability.ListNotes, StepDetail.Notes(2)),
         GymStep(Ability.MakeRoutine, StepDetail.OfMade(listOf(Made.OfRoutine(legs)))),
     )
 
     private val rows = listOf(
-        ConversationRow("big", "How do I plan my week?", planned.at, ComesTo.Made(CameTo.Routines(2))),
-        ConversationRow("answering", "What should I lift today?", planned.at.minusSeconds(3600), ComesTo.Answering),
-        ConversationRow("draft", "A long question that does not fit into one line of a phone", planned.at.minusSeconds(86_400), ComesTo.Draft),
-        ConversationRow("stopped", "", planned.at.minusSeconds(5L * 86_400), ComesTo.Stopped),
-        ConversationRow("interrupted", "Is a deload due?", planned.at.minusSeconds(40L * 86_400), ComesTo.Interrupted),
-        ConversationRow("words", "Small question", planned.at.minusSeconds(300L * 86_400), ComesTo.Words),
+        ConversationRow("big", "How do I plan my week?", said, ComesTo.Made(CameTo.Routines(2))),
+        ConversationRow("answering", "What should I lift today?", said.minusSeconds(3600), ComesTo.Answering),
+        ConversationRow("draft", "A long question that does not fit into one line of a phone", said.minusSeconds(86_400), ComesTo.Draft),
+        ConversationRow("stopped", "", said.minusSeconds(5L * 86_400), ComesTo.Stopped),
+        ConversationRow("interrupted", "Is a deload due?", said.minusSeconds(40L * 86_400), ComesTo.Interrupted),
+        ConversationRow("words", "Small question", said.minusSeconds(300L * 86_400), ComesTo.Words),
     )
 
     // An act of the field that cannot be taken is drawn half faded, and machines round such a colour differently.

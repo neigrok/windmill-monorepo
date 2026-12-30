@@ -48,6 +48,7 @@ import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
 import works.windmill.pictures.waitFor
 import works.windmill.roadmap.coach.CoachFake
+import works.windmill.roadmap.coach.CoachPicturesTest
 import works.windmill.roadmap.kept.AsideChange
 import works.windmill.roadmap.kept.AsideDeed
 import works.windmill.roadmap.kept.AsideGroup
@@ -299,7 +300,7 @@ class PicturesTest {
         "side" to onItsSide,
     )
 
-    private val pictures = Pictures(
+    private val all =
         everywhere("board") { } +
             picture("board", "bengali", bengali) { } +
             picture("board", "wide", wide) { } +
@@ -522,8 +523,8 @@ class PicturesTest {
             picture("folder-guide", "written", night, filed) { writeGuideOfFolder() } +
             picture("folder-guide", "gone", day, filed) { writeGuideOfFolder(); loseFolders() } +
             picture("folder-guide", "gone-night", night, filed) { writeGuideOfFolder(); loseFolders() } +
-            picture("folder-guide", "gone-german-text-200", germanAndLarge, filed) { writeGuideOfFolder(); loseFolders() },
-    )
+            picture("folder-guide", "gone-german-text-200", germanAndLarge, filed) { writeGuideOfFolder(); loseFolders() }
+    private val pictures = Pictures(all)
 
     private fun ComposeUiTest.goInside() {
         tap("Plan the garden")
@@ -953,5 +954,6 @@ class PicturesTest {
     fun `the questions before a deletion`() = pictures.assertUnchanged("deletion")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 8_500_000)
+    fun `every picture is taken and none is left over`() =
+        Pictures(all + CoachPicturesTest().all).assertComplete(heaviest = 9_700_000)
 }
