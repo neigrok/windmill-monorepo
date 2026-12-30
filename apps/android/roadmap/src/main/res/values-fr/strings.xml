@@ -461,7 +461,7 @@
     <string name="opens_this_roadmap">Ouvre ce parcours</string>
     <string name="stays_and_is_ordinary">%1$s reste. Cette étape redevient ordinaire.</string>
     <string name="access_ended">L’accès en modification a pris fin.</string>
-    <string name="copy_change">Copier</string>
+    <string name="copy_words">Copier</string>
     <string name="deleted_elsewhere">Le parcours a été supprimé ailleurs.</string>
     <string name="discard_change">Abandonner</string>
     <string name="discard_all">Tout abandonner</string>
@@ -502,4 +502,24 @@
     <string name="no_folder">Aucun dossier</string>
     <string name="no_roadmaps_here_yet">Aucun parcours ici pour l’instant</string>
     <string name="rename_folder">Renommer le dossier</string>
+    <plurals name="also_removes_steps_elsewhere">
+        <item quantity="one">Ça supprime aussi %1$s étape ailleurs qui y mène.</item>
+        <item quantity="many">Ça supprime aussi %1$s d’étapes ailleurs qui y mènent.</item>
+        <item quantity="other">Ça supprime aussi %1$s étapes ailleurs qui y mènent.</item>
+    </plurals>
+    <string name="delete_folder">Supprimer le dossier</string>
+    <string name="delete_folder_only">Supprimer seulement le dossier</string>
+    <plurals name="delete_roadmaps_too">
+        <item quantity="one">Supprimer aussi %1$s parcours</item>
+        <item quantity="many">Supprimer aussi %1$s de parcours</item>
+        <item quantity="other">Supprimer aussi %1$s parcours</item>
+    </plurals>
+    <string name="folder_gone_copy_words">Le dossier a été supprimé ailleurs. Copie ton texte pour le garder.</string>
+    <string name="folder_guide_readers">Il est lu en premier dans chaque parcours d’ici. Il n’y a que toi et tes agents qui pouvez le lire.</string>
+    <string name="its_guide_goes">Son guide est supprimé avec lui.</string>
+    <plurals name="keep_roadmaps_or_not">
+        <item quantity="one">Garde son %1$s parcours, ou supprime-le aussi.</item>
+        <item quantity="many">Garde ses %1$s de parcours, ou supprime-les aussi.</item>
+        <item quantity="other">Garde ses %1$s parcours, ou supprime-les aussi.</item>
+    </plurals>
 </resources>

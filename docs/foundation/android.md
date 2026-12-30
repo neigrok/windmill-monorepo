@@ -741,10 +741,12 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
   Before it leaves it also loses its message, request, user, extras, every breadcrumb and the text of every exception,
   since each can hold a person's words; an exception's type and its stack stay. Screenshots, the view hierarchy, replay,
   logs and traces are off. A test reads a caught report for all of this, so the privacy page can say of Android what it
-  says of iOS. Events go through `POST /v1/events` as `android`, with the iPhone's names and values, queued in
-  `phone.db`. An event names a failure by a word we wrote, never by a class's name, which the shrinker changes. Rust's
-  reports are a closed list of names, codes and counts. Every step of §12 ships with its events and its failures; there
-  is no later step for telemetry. [ANDROID_OBSERVABILITY.md](../ANDROID_OBSERVABILITY.md), beside the iPhone's, lists them.
+  says of iOS. A crash whose report meets a net that does not answer is told by a later start: Sentry's library would
+  delete it after 15 seconds, so the app lets a connection fail sooner. Events go through `POST /v1/events` as
+  `android`, with the iPhone's names and values, queued in `phone.db`. An event names a failure by a word we wrote,
+  never by a class's name, which the shrinker changes. Rust's reports are a closed list of names, codes and counts.
+  Every step of §12 ships with its events and its failures; there is no later step for telemetry.
+  [ANDROID_OBSERVABILITY.md](../ANDROID_OBSERVABILITY.md), beside the iPhone's, lists them.
 - **D-23 The words are the iPhone's, in eight languages from the first screen.** Each Kotlin module holds its own
   strings. A script fills them from the iPhone's catalog, and it stops at a sentence the iPhone does not say, unless
   `words.json` holds it with its reason: it names Google, a gesture, or *phone*. A language needs one too where the
@@ -1314,7 +1316,10 @@ Everything else is this step's, in four requests:
 3. *Moving* a roadmap, from the list and from its details, and a new folder made around it. Folders of one name are settled
    by the keeper of the list, once the whole list is here: a reading only says that there are twins and never writes. A try
    that fails is not repeated while the app lives, and nobody is told, since the list shows them as one either way.
-4. *Deleting* a folder, and its guide.
+4. *Deleting* a folder, and its guide. What a person was asked about is what goes: a roadmap that came into the folder since
+   then stays, and is in none. A folder that holds neither a roadmap nor a guide goes at once. A folder's guide is joined
+   with what another device wrote meanwhile, as a roadmap's own is, and words over the guide of a folder that was deleted
+   elsewhere can be copied until the person lets go of them.
 
 Its boards are the iPhone's approved ones of folders (RM-115 on, in `docs/design/android/screens.md`), carried over to
 Android's own parts, with pictures before the merge. It lands before the closed test (36): a person's folders would

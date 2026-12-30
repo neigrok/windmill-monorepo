@@ -36,7 +36,6 @@ import works.windmill.roadmap.board.GroupPage
 import works.windmill.roadmap.board.Middle
 import works.windmill.roadmap.board.OnItsWay
 import works.windmill.roadmap.deleting.DeletionQuestion
-import works.windmill.roadmap.details.GuidePage
 import works.windmill.roadmap.details.KindPage
 import works.windmill.roadmap.details.KindsPage
 import works.windmill.roadmap.details.RoadmapDetails
@@ -44,6 +43,9 @@ import works.windmill.roadmap.folders.FolderNameDialog
 import works.windmill.roadmap.folders.FolderPage
 import works.windmill.roadmap.folders.FoldersInSight
 import works.windmill.roadmap.folders.MoveSheet
+import works.windmill.roadmap.guides.FolderGuide
+import works.windmill.roadmap.guides.GuidePage
+import works.windmill.roadmap.guides.RoadmapGuide
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.Listing
@@ -99,6 +101,8 @@ private sealed interface RoomPlace {
 
     data object Folder : RoomPlace
 
+    data object GuideOfFolder : RoomPlace
+
     data object SetAside : RoomPlace
 
     data object NewRoadmap : RoomPlace
@@ -148,7 +152,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
 
     AnswersOf(work, pages, tell)
     DeletionQuestion(work)
-    FoldersInSight(roadmap.roadmaps, pages, tell)
+    FoldersInSight(roadmap.roadmaps, work, pages, tell)
     MoveSheet(roadmap.roadmaps, work, pages)
     open.list?.naming?.let { FolderNameDialog(it, work, pages) }
 
@@ -189,6 +193,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             if (open.about?.kind != null) add(RoomPlace.Kind)
             if (open.list != null) add(RoomPlace.AllRoadmaps)
             if (open.list?.folder != null) add(RoomPlace.Folder)
+            if (open.list?.guide != null) add(RoomPlace.GuideOfFolder)
             if (open.isSetAsideOpen) add(RoomPlace.SetAside)
             if (open.roadmap != null) add(RoomPlace.NewRoadmap)
         },
@@ -196,6 +201,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             when {
                 open.roadmap != null -> pages.closeRoadmap()
                 open.isSetAsideOpen -> pages.closeSetAside()
+                open.list?.guide != null -> pages.closeFolderGuide()
                 open.list?.folder != null -> pages.closeFolder()
                 open.list != null -> pages.closeList()
                 open.about?.kind != null -> pages.closeKind()
@@ -249,7 +255,9 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 RoadmapDetails(opened, now, work, pages, onPaste = { frame.onPaste(opened.id) }, snackbar)
             }
 
-            RoomPlace.Guide -> AboutOpen(shown, about) { opened, now -> GuidePage(opened, now, work, pages, snackbar) }
+            RoomPlace.Guide -> AboutOpen(shown, about) { opened, now ->
+                GuidePage(RoadmapGuide(opened, now, work, pages), work.store.limits.guide, snackbar)
+            }
 
             RoomPlace.Kinds -> AboutOpen(shown, about) { opened, now -> KindsPage(opened, now, work, pages, snackbar) }
 
@@ -266,6 +274,12 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 ListInSight(roadmap)
                 val seen = open.list?.folder
                 FolderPage(seen, roadmap.roadmaps, stack.keys.firstOrNull(), work, pages, onNew = { nameRoadmap(seen) }, snackbar)
+            }
+
+            RoomPlace.GuideOfFolder -> whileOpen(open.list?.guide)?.let { seen ->
+                ListInSight(roadmap)
+                val stands = whileOpen(remember(roadmap.roadmaps, seen.folder) { roadmap.roadmaps.guide(seen.folder) })
+                GuidePage(FolderGuide(seen, stands, work, pages), work.store.limits.guide, snackbar)
             }
 
             RoomPlace.SetAside -> {
@@ -415,6 +429,7 @@ private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> 
                     pages.forgetStep(gone.step)
                 }
                 is Deletion.OfSteps -> pages.closeChoice()
+                is Deletion.OfFolder -> gone.roadmaps.forEach(pages::forget)
             }
 
             RoadmapWork.Answer.Recoloured -> pages.closeChoice()

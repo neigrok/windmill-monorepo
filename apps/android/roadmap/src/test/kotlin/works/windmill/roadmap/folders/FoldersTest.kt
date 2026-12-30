@@ -317,6 +317,88 @@ class FoldersTest {
     }
 
     @Test
+    fun `a folder is deleted with the roadmaps that were asked about, and one that came since is in none`() = inList {
+        store.openersElsewhere = 3
+        tap("Loose roadmap")
+        store.change { roadmaps -> roadmaps.map { if (it.id == "loose") it.copy(folder = "work") else it } }
+        waitForIdle()
+        tap("Loose roadmap")
+        tap("All roadmaps…")
+        openFolder("Work, 3 roadmaps")
+        tapSymbol("Open the menu")
+        tap("Delete folder")
+        onNodeWithText("Delete Work?").assertIsDisplayed()
+        val cost = "Keep its 3 roadmaps, or delete them too. That also removes 3 steps elsewhere that lead there. You can’t undo this."
+        onNodeWithText(cost).assertIsDisplayed()
+
+        val late = FakeRoadmap("late", "Late roadmap", listOf(FakeStep("step", "Task")), folder = "work")
+        store.change { roadmaps -> roadmaps + late }
+        waitForIdle()
+        onNodeWithText(cost).assertIsDisplayed()
+        tap("Delete 3 roadmaps too")
+        assertEquals(listOf("Health, 0 roadmaps", "Late roadmap | 0 of 1 done"), rows())
+
+        // The one that was open went too.
+        goBack()
+        onNodeWithText("Task").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a folder that is deleted alone leaves its roadmaps in none, and one that holds nothing goes at once`() = inList {
+        does(act = "Delete folder", folder("Health, 0 roadmaps"))
+        assertEquals(listOf("Work, 2 roadmaps", "Loose roadmap | 0 of 1 done"), rows())
+
+        does(act = "Delete folder", folder("Work, 2 roadmaps"))
+        tap("Cancel")
+        assertEquals(listOf("Work, 2 roadmaps", "Loose roadmap | 0 of 1 done"), rows())
+
+        does(act = "Delete folder", folder("Work, 2 roadmaps"))
+        tap("Delete folder only")
+        assertEquals(listOf("Loose roadmap | 0 of 1 done", "Big roadmap | 0 of 1 done", "Still syncing"), rows())
+    }
+
+    @Test
+    fun `a guide that goes too is told, with roadmaps and without, and so is what was not deleted`() {
+        val guided = folders.map { it.copy(guide = "Sleep first.") }
+        store = RoadmapFake(roadmaps.take(2), folders = guided)
+
+        inList {
+            store.writes = false
+            does(act = "Delete folder", folder("Health, 0 roadmaps"))
+            onNodeWithText("That wasn’t saved. Try again.").assertIsDisplayed()
+
+            store.writes = true
+            does(act = "Delete folder", folder("Health, 0 roadmaps"))
+            onNodeWithText("Its guide goes with it. You can’t undo this.").assertIsDisplayed()
+            onNodeWithText("Delete folder only").assertDoesNotExist()
+            tap("Delete folder")
+            assertEquals(listOf("Work, 1 roadmap", "Loose roadmap | 0 of 1 done"), rows())
+
+            does(act = "Delete folder", folder("Work, 1 roadmap"))
+            onNodeWithText("Its guide goes with it. Keep its 1 roadmap, or delete it too. You can’t undo this.").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `a question goes on with the twin of its folder, and closes once that is deleted elsewhere`() = inList {
+        does(act = "Delete folder", folder("Work, 2 roadmaps"))
+        store.changeFolders { folders -> folders.filter { it.id != "work" } + FakeFolder("elder", "Work") }
+        waitForIdle()
+        onNodeWithText("Delete Work?").assertIsDisplayed()
+        tap("Delete folder only")
+        assertEquals(listOf(FakeFolder("health", "Health")), store.moment.kept.folders)
+
+        val guided = FakeFolder("health", "Health", guide = "Sleep first.")
+        store.changeFolders { listOf(guided) }
+        waitForIdle()
+        does(act = "Delete folder", folder("Health, 0 roadmaps"))
+        store.changeFolders { emptyList() }
+        waitForIdle()
+        onNodeWithText("Delete Health?").assertDoesNotExist()
+        onNodeWithText("The folder was deleted elsewhere.").assertIsDisplayed()
+    }
+
+    @Test
     fun `with folders and no roadmap the empty room leads to them`() {
         store = RoadmapFake(emptyList(), folders = folders)
 

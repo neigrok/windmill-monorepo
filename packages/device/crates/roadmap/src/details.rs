@@ -54,7 +54,10 @@ impl RoadmapDetails {
         let above = guides.farthest_first().iter().enumerate();
         let above = above.filter(|(_, guide)| guide.source() != GuideSource::Roadmap(tree));
         let mut above: Vec<(usize, &Guide<'_>)> = above.collect();
-        above.sort_by_key(|&(place, _)| Reverse(place));
+        above.sort_by_key(|&(place, guide)| match guide.source() {
+            GuideSource::Folder(_) => (0, Reverse(place)),
+            GuideSource::Roadmap(_) => (1, Reverse(place)),
+        });
 
         let legend = Legend::new(roadmap);
         let kinds = legend.shown().into_iter();
@@ -91,7 +94,7 @@ impl RoadmapDetails {
         &self.guide
     }
 
-    // The nearest first.
+    // The one of its folder first, which each roadmap there reads before all others, and then the nearest.
     pub fn guides_above(&self) -> &[GuideAbove] {
         &self.guides_above
     }
@@ -131,15 +134,18 @@ mod tests {
         TreeId::new(&format!("t_000000000000000{id}")).unwrap()
     }
 
-    fn details(account_of: Vec<Roadmap>) -> Vec<RoadmapDetails> {
+    // Each roadmap is owned by a step of the one before it, and the first one is in the folder.
+    fn details(account_of: Vec<Roadmap>, folder: Option<Folder>) -> Vec<RoadmapDetails> {
         let step = StepId::new("Big task").unwrap();
         let trees = (0..account_of.len()).map(|id| {
             let parent = id.checked_sub(1).map(|above| Parent::new(tree(above), step.clone()));
-            Tree::new(tree(id), parent)
+            let filed = folder.as_ref().map(Folder::id).filter(|_| parent.is_none());
+            Tree::new(tree(id), parent).with_folder(filed)
         });
         let trees: Vec<Tree> = trees.collect();
         let ids: Vec<TreeId> = trees.iter().map(Tree::id).collect();
         let account = Account::new(AccountId::new("John Doe"), trees, account_of).unwrap();
+        let account = account.with_folders(Folders::new(folder.into_iter().collect()).unwrap());
 
         ids.into_iter().map(|id| RoadmapDetails::new(&account, id).unwrap()).collect()
     }
@@ -165,24 +171,30 @@ mod tests {
     }
 
     #[test]
-    fn the_guides_above_a_roadmap_are_told_the_nearest_first_and_its_own_apart() {
-        let details = details(vec![
+    fn the_guides_above_a_roadmap_begin_with_its_folders_and_the_nearest_and_its_own_is_apart() {
+        let born = RecordStamp::Minted(Stamp::new(1, 0, "r_aaaaaaaaaaaa"));
+        let folder = Folder::new(FolderId::derived(1), born, FolderName::new("Work"));
+        let folder = folder.with_guide("The folder's.".to_owned());
+        let roadmaps = vec![
             guided(0, "Original roadmap", "The farthest.", Some(1)),
             guided(1, "Second roadmap", "The nearest.", Some(2)),
             guided(2, "Third roadmap", "Its own.", None),
-        ]);
+        ];
+        let details = details(roadmaps, Some(folder));
 
         let [first, _, third] = &details[..] else {
             panic!("three roadmaps have details");
         };
         assert!(!first.is_owned_by_step());
-        assert_eq!(first.guides_above(), []);
+        let above = first.guides_above().iter().map(GuideAbove::title);
+        assert_eq!(above.collect::<Vec<_>>(), ["Work"]);
         assert!(third.is_owned_by_step());
         assert_eq!(third.guide(), "Its own.");
         let above = third.guides_above().iter().map(|guide| (guide.title(), guide.text()));
         assert_eq!(
             above.collect::<Vec<_>>(),
             [
+                ("Work", "The folder's."),
                 ("Step of Original roadmap", "The nearest."),
                 ("Original roadmap", "The farthest."),
             ]
@@ -242,7 +254,7 @@ mod tests {
                 vec![],
                 vec![],
             );
-            details(vec![made.unwrap()]).remove(0)
+            details(vec![made.unwrap()], None).remove(0)
         };
 
         let some = kinds(&[Hue::Sky, Hue::Olive]);

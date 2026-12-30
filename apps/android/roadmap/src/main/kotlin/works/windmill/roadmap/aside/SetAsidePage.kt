@@ -146,7 +146,7 @@ private fun ChangeMenu(change: AsideChange, onDiscard: () -> Unit) {
 
         Menu(isOpen, onDismiss = { isOpen = false }, atEnd = true) {
             MenuItem(
-                stringResource(R.string.copy_change),
+                stringResource(R.string.copy_words),
                 onClick = {
                     isOpen = false
                     scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", change.words))) }

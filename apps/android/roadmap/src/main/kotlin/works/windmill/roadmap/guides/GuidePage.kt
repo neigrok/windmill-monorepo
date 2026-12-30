@@ -1,6 +1,8 @@
-package works.windmill.roadmap.details
+package works.windmill.roadmap.guides
 
+import android.content.ClipData
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -14,19 +16,24 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.IconButton
+import works.windmill.design.acts.IconButtonStyle
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.TopBar
@@ -37,15 +44,10 @@ import works.windmill.design.rows.SectionHead
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
-import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.board.Middle
 import works.windmill.roadmap.counted
 import works.windmill.roadmap.kept.EditedText
-import works.windmill.roadmap.kept.OpenRoadmap
-import works.windmill.roadmap.kept.RoadmapAbout
-import works.windmill.roadmap.kept.RoadmapChange
-import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.Typed
 import works.windmill.roadmap.roadmapTitle
 import works.windmill.roadmap.steps.EndOfWriting
@@ -55,30 +57,32 @@ import works.windmill.roadmap.steps.OpenField
 private const val COUNTED_WITHIN = 500
 private const val TAKEN_TIMES = 4
 
-// What a person works toward, for whoever reads the roadmap: its own guide, and after it those of the roadmaps above.
+// What a person works toward, for whoever reads the roadmap: its own guide, and after it that of its folder and those of the
+// roadmaps above. A folder's stands alone.
 @Composable
-internal fun GuidePage(roadmap: OpenRoadmap, about: RoadmapAbout, work: RoadmapWork, pages: RoadmapPages, snackbar: @Composable () -> Unit) {
-    val draft = pages.open.about?.guide
-    if (draft != null) return GuideEditor(draft, roadmap, about, work, pages, snackbar)
+internal fun GuidePage(guide: ShownGuide, longest: Int, snackbar: @Composable () -> Unit) {
+    val draft = guide.draft
+    if (draft != null) return GuideEditor(draft, guide, longest, snackbar)
 
-    val write = { pages.writeGuide(Typed(about.guide, about.guide)) }
-    val title = if (about.above.isEmpty()) R.string.guide else R.string.guides
+    val write = { guide.write(Typed(guide.text, guide.text)) }
+    val title = if (guide.above.isEmpty()) R.string.guide else R.string.guides
     RoomPage(
         bar = {
-            TopBar(stringResource(title), lead = { BackButton(pages::closeAboutPage) }) {
-                if (about.guide.isNotBlank()) IconButton(Design.drawable.edit, stringResource(R.string.edit_guide), write)
+            TopBar(stringResource(title), lead = { BackButton(guide::close) }) {
+                if (guide.text.isNotBlank()) IconButton(Design.drawable.edit, stringResource(R.string.edit_guide), write)
             }
         },
         snackbar = snackbar,
     ) { inside ->
-        if (about.guide.isBlank() && about.above.isEmpty()) return@RoomPage Middle(inside) { NoGuide(onAdd = write) }
+        if (guide.text.isBlank() && guide.above.isEmpty()) return@RoomPage Middle(inside) { NoGuide(onAdd = write) }
 
         SelectionContainer(Modifier.padding(inside)) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = Space.group)) {
-                if (about.guide.isBlank()) NoGuide(onAdd = write) else GuideText(about.guide)
-                for (guide in about.above) {
-                    SectionHead(stringResource(R.string.from_above, roadmapTitle(guide.title)), voice = HeadVoice.Quiet)
-                    GuideText(guide.text, isQuiet = true)
+                if (guide.text.isBlank()) NoGuide(onAdd = write) else GuideText(guide.text)
+                guide.readers?.let { Readers(it) }
+                for (above in guide.above) {
+                    SectionHead(stringResource(R.string.from_above, roadmapTitle(above.title)), voice = HeadVoice.Quiet)
+                    GuideText(above.text, isQuiet = true)
                 }
             }
         }
@@ -102,34 +106,37 @@ private fun GuideText(words: String, isQuiet: Boolean = false) {
     )
 }
 
+// Beneath a guide that is read as beneath one that is written, so that nothing moves between the two.
+@Composable
+private fun Readers(@StringRes says: Int) {
+    Text(
+        stringResource(says),
+        Modifier.padding(start = Space.side, top = Space.side, end = Space.side),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
 // The guide is saved whole by the tick. Until then it lies with the pages, which Android keeps for an app that it ends.
 @Composable
-private fun GuideEditor(
-    draft: Typed,
-    roadmap: OpenRoadmap,
-    about: RoadmapAbout,
-    work: RoadmapWork,
-    pages: RoadmapPages,
-    snackbar: @Composable () -> Unit,
-) {
+private fun GuideEditor(draft: Typed, guide: ShownGuide, longest: Int, snackbar: @Composable () -> Unit) {
     val words = remember { EditedText().apply { write(draft) } }
     val focus = remember { FocusRequester() }
-    val longest = work.store.limits.guide
     var isSaving by remember { mutableStateOf(false) }
     var asks by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { focus.requestFocus() }
-    LaunchedEffect(about.guide) { words.follow(about.guide) }
-    LaunchedEffect(Unit) { snapshotFlow { Typed(words.text, words.over) }.collect(pages::writeGuide) }
+    LaunchedEffect(guide.text) { words.follow(guide.text) }
+    LaunchedEffect(Unit) { snapshotFlow { Typed(words.text, words.over) }.collect(guide::write) }
 
-    val length = words.text.codePointCount(0, words.text.length)
-    val isChanged = words.typed != null && (words.text.isNotBlank() || words.over.isNotBlank())
-    val leave = { if (isChanged) asks = true else pages.closeGuideDraft() }
+    val typed = Typed(words.text, words.over)
+    val length = typed.text.codePointCount(0, typed.text.length)
+    val leave = { if (typed.isChange) asks = true else guide.closeDraft() }
     val save = {
         isSaving = true
-        work.change(roadmap.id, RoadmapChange.WriteGuide(Typed(words.text, words.over))) { isMade ->
+        guide.save(typed) { isMade ->
             isSaving = false
-            if (isMade) pages.closeGuideDraft()
+            if (isMade) guide.closeDraft()
         }
     }
     BackHandler(onBack = leave)
@@ -138,8 +145,12 @@ private fun GuideEditor(
         bar = { TopBar(stringResource(R.string.guide)) },
         foot = {
             Foot {
-                EndOfWriting(leave, save, isReady = isChanged && length <= longest && !isSaving) {
-                    if (length >= longest - COUNTED_WITHIN) Count(longest - length)
+                val gone = guide.goneSays
+                val copy: (@Composable () -> Unit)? = if (gone == null) null else ({ CopyWords(typed.text) })
+
+                gone?.let { Gone(it) }
+                EndOfWriting(leave, save, isReady = typed.isChange && length <= longest && !isSaving, instead = copy) {
+                    if (gone == null && length >= longest - COUNTED_WITHIN) Count(longest - length)
                 }
             }
         },
@@ -153,17 +164,42 @@ private fun GuideEditor(
                 longest * TAKEN_TIMES,
                 Modifier.padding(horizontal = Space.side).focusRequester(focus),
             )
+            guide.readers?.let { Readers(it) }
         }
     }
 
     if (asks) {
         Dialog(
             title = stringResource(R.string.discard_draft_question),
-            yes = Answer(stringResource(R.string.discard_draft), destroys = true, act = pages::closeGuideDraft),
+            yes = Answer(stringResource(R.string.discard_draft), destroys = true, act = guide::closeDraft),
             onNo = { asks = false },
             no = stringResource(Design.string.cancel),
         )
     }
+}
+
+// TalkBack says it as soon as it is so.
+@Composable
+private fun Gone(@StringRes says: Int) {
+    Text(
+        stringResource(says),
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.onSurface,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
+@Composable
+private fun CopyWords(words: String) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+
+    IconButton(
+        Design.drawable.content_copy,
+        stringResource(R.string.copy_words),
+        onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", words))) } },
+        style = IconButtonStyle.Main,
+    )
 }
 
 // What is left, or how much is over, which TalkBack says as soon as it is.

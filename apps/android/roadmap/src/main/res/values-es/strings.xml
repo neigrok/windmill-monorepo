@@ -461,7 +461,7 @@
     <string name="opens_this_roadmap">Abre esta hoja de ruta</string>
     <string name="stays_and_is_ordinary">%1$s se queda. Este paso pasa a ser normal.</string>
     <string name="access_ended">Se terminó el acceso para editar.</string>
-    <string name="copy_change">Copiar</string>
+    <string name="copy_words">Copiar</string>
     <string name="deleted_elsewhere">La hoja de ruta se eliminó en otro lugar.</string>
     <string name="discard_change">Descartar</string>
     <string name="discard_all">Descartar todo</string>
@@ -502,4 +502,24 @@
     <string name="no_folder">Sin carpeta</string>
     <string name="no_roadmaps_here_yet">Aún no hay hojas de ruta aquí</string>
     <string name="rename_folder">Cambiar nombre de la carpeta</string>
+    <plurals name="also_removes_steps_elsewhere">
+        <item quantity="one">Eso también elimina %1$s paso de otras hojas de ruta que lleva ahí.</item>
+        <item quantity="many">Eso también elimina %1$s de pasos de otras hojas de ruta que llevan ahí.</item>
+        <item quantity="other">Eso también elimina %1$s pasos de otras hojas de ruta que llevan ahí.</item>
+    </plurals>
+    <string name="delete_folder">Eliminar carpeta</string>
+    <string name="delete_folder_only">Eliminar solo la carpeta</string>
+    <plurals name="delete_roadmaps_too">
+        <item quantity="one">Eliminar también %1$s hoja de ruta</item>
+        <item quantity="many">Eliminar también %1$s de hojas de ruta</item>
+        <item quantity="other">Eliminar también %1$s hojas de ruta</item>
+    </plurals>
+    <string name="folder_gone_copy_words">La carpeta se eliminó en otro lugar. Copia tu texto para no perderlo.</string>
+    <string name="folder_guide_readers">Se lee primero en cada hoja de ruta de aquí. Solo tú y tus agentes pueden leerla.</string>
+    <string name="its_guide_goes">Su guía también se elimina.</string>
+    <plurals name="keep_roadmaps_or_not">
+        <item quantity="one">Quédate con su %1$s hoja de ruta o elimínala también.</item>
+        <item quantity="many">Quédate con sus %1$s de hojas de ruta o elimínalas también.</item>
+        <item quantity="other">Quédate con sus %1$s hojas de ruta o elimínalas también.</item>
+    </plurals>
 </resources>

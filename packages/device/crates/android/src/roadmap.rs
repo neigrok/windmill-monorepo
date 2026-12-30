@@ -14,7 +14,7 @@ use device_roadmap::chosen_steps::ChosenSteps;
 use device_roadmap::errors::{Refusal, WordsError};
 use device_roadmap::found_line::FoundLine;
 use device_roadmap::list::{Listing, RoadmapList};
-use device_roadmap::losses::{Openers, OwnedRoadmap, StepLosses};
+use device_roadmap::losses::{Openers, OwnedRoadmap, RoadmapLosses, StepLosses};
 use device_roadmap::open::{Asked, LegendRow, NewStepLanding, OpenRoadmap};
 use device_roadmap::opened_roadmap::OpenedRoadmap;
 use device_roadmap::read_plan::{LandingStep, PastedSteps, PlanCounts, ReadPlan};
@@ -163,10 +163,7 @@ impl Device {
         let (losses, turn) = self.0.roadmap_losses(tree);
 
         RoadmapLossesReadOut {
-            losses: losses.map(|losses| RoadmapLossesOut {
-                openers: losses.openers().map(OpenersOut::from),
-                loses_words: losses.loses_words(),
-            }),
+            losses: losses.as_ref().map(RoadmapLossesOut::from),
             turn: TurnOut::from(&turn),
         }
     }
@@ -1145,6 +1142,15 @@ pub struct RoadmapLossesOut {
     pub openers: Option<OpenersOut>,
     // Something typed on a step's page of it was never saved.
     pub loses_words: bool,
+}
+
+impl From<&RoadmapLosses> for RoadmapLossesOut {
+    fn from(losses: &RoadmapLosses) -> Self {
+        RoadmapLossesOut {
+            openers: losses.openers().map(OpenersOut::from),
+            loses_words: losses.loses_words(),
+        }
+    }
 }
 
 // The steps elsewhere that open a roadmap which goes. They stay, and have nothing to open.

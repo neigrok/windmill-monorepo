@@ -23,14 +23,16 @@ use device_roadmap::acts::move_step::MoveStep;
 use device_roadmap::acts::recolor_steps::RecolorSteps;
 use device_roadmap::acts::rename_roadmap::RenameRoadmap;
 use device_roadmap::acts::settle_folders::SettleFolders;
+use device_roadmap::acts::write_folder_guide::WriteFolderGuide;
 use device_roadmap::errors::{Refusal, Unreadable, WordsError};
 use device_roadmap::graph::{RoadmapGraph, Unseated};
 use device_roadmap::list::RoadmapList;
-use device_roadmap::losses::{RoadmapLosses, StepLosses};
+use device_roadmap::losses::{FolderLosses, RoadmapLosses, StepLosses};
 use device_roadmap::open::{Asked, OpenRoadmap};
 use device_roadmap::openable::OpenableRoadmaps;
 use device_roadmap::read_plan::{PastedSteps, ReadPlan};
 use device_roadmap::roadmaps::Roadmaps;
+use device_roadmap::step::draft::Typed;
 use device_roadmap::step::new_step::NewStep;
 use device_roadmap::step::page::StepPage;
 use device_roadmap::words::StepWords;
@@ -251,7 +253,24 @@ impl Device {
     // What goes with a roadmap beside its own steps.
     pub fn roadmap_losses(&self, tree: TreeId) -> (Option<RoadmapLosses>, Turn) {
         self.roadmap.read(CallName::new("roadmap.losses"), |roadmaps| {
-            Ok(roadmaps.roadmap_losses(tree)?.into_parts().0.ok())
+            Ok(roadmaps.roadmap_losses(vec![tree])?.into_parts().0.ok())
+        })
+    }
+
+    // What goes with a folder, as the person saw it. None of one that was not listed.
+    pub fn folder_losses(
+        &self,
+        list: &Held<RoadmapList>,
+        folder: FolderId,
+    ) -> (Option<FolderLosses>, Turn) {
+        self.roadmap.read(CallName::new("roadmap.folder_losses"), |roadmaps| {
+            let mut listed = list.shown().folders().iter();
+            let Some(listed) = listed.find(|listed| listed.id() == folder) else {
+                return Ok(None);
+            };
+
+            let losses = roadmaps.roadmap_losses(listed.roadmaps().to_vec())?.into_parts().0;
+            Ok(losses.ok().map(|losses| FolderLosses::new(listed, losses)))
         })
     }
 
@@ -337,15 +356,12 @@ impl Device {
         &self,
         list: &Held<RoadmapList>,
         folder: FolderId,
-        typed_guide: &str,
+        typed: Typed,
     ) -> Answer<Refusal> {
         self.roadmap.act(
             CallName::new("roadmap.write_folder_guide"),
             self.roadmap_plan(list),
-            || {
-                let guide = GuideText::new(typed_guide).map_err(Refusal::Guide)?;
-                Ok(ChangeFolder::new(folder, None, Some(guide)))
-            },
+            || Ok(WriteFolderGuide::new(folder, typed)),
         )
     }
 

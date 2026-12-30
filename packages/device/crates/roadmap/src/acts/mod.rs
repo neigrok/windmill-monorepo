@@ -36,5 +36,6 @@ pub mod save_beside;
 pub mod save_step;
 pub mod scope_parts;
 pub mod settle_folders;
+pub mod write_folder_guide;
 pub mod write_guide;
 pub mod write_left;
