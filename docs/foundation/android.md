@@ -1204,19 +1204,23 @@ is set for what is built and for what is being built:
 
 Rounded up to the next 50 KB that is 7.9 MB. Activity (step 23) took 11 KB, by which it is raised.
 
+The call of Talk (step 30) took 120 where 100 were put aside, by which it is raised again: its rules are 47 KB, the desk that
+looks into a press and gives the orders 22, the calls and types for Kotlin 12.5, and all the rest 38, most of it unwind tables
+and constants. That is a lot of small rules, each there once.
+
 **A step that comes raises the limit by its own part, in the request that brings it, and says why where it takes more.** So
 growth that nobody planned still stops the work. The parts, each by what a like step took:
 
 | Still to come | KB | Like |
 |---|---|---|
 | The rest of sharing and links (step 23) | 89 | the folders, 98 |
-| Talk (step 30), whose call and pass are there already | 100 | the folders |
+| The rest of Talk (step 30), its room and its microphone, which are nearly all Kotlin: a guess | 5 | nothing yet |
 | Workouts the account has not taken (step 24) | 30 | the end of an account below its page, 31 |
 | The plan, seen (step 31) | 30 | the same |
 | The sale (step 33) | 30 | the same |
 
-That is 279 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
-all of it in, the library is forecast at about 8.2 MB.
+That is 184 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
+all of it in, the library is forecast at about 8.25 MB.
 
 ## §12 The build order
 
