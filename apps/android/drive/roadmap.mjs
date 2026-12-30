@@ -49,12 +49,23 @@ const holds = async (words) => (await within(10_000, () => screen().some((part) 
 const type = (words) => phone(`input text '${words.replaceAll(' ', '%s')}'`);
 const openApp = () => open(`${APP}/.MainActivity`);
 
+// A phone that has just started asks for nothing before the service has said which one it is.
+function told(asked, body, headers) {
+  if (asked === 'GET /roadmap/v1/sync/hello') {
+    const schema = Number(headers['sync-schema']);
+    return { as: null, epoch: SHARED.epoch, minSchema: 1, registry: 'roadmap', schema, serverTime: Date.now() };
+  }
+
+  return asked === 'POST /roadmap/v1/sync/pull' && body.includes(SHARED_ID) ? SHARED : null;
+}
+
 const askedBy = [];
 const services = new Services(null, (method, address, body, headers) => {
-  if (`${method} ${address}` !== 'POST /roadmap/v1/sync/pull' || !body.includes(SHARED_ID)) return null;
+  const answer = told(`${method} ${address}`, body, headers);
+  if (answer === null) return null;
 
   askedBy.push(headers.authorization ?? 'nobody');
-  return { status: 200, told: SHARED };
+  return { status: 200, told: answer };
 });
 
 let taken = 0;
