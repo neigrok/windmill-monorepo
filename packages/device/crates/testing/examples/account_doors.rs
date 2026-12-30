@@ -150,7 +150,7 @@ fn close(mut closing: Closing, heard: &mut Lines<StdinLock<'static>>) -> String 
 }
 
 fn signed_in(session: &OpenedSession) -> String {
-    let account = session.account.as_str();
+    let account = session.person.account().as_str();
     let credential = session.credential.as_str();
     format!("signed in {account} {credential}")
 }

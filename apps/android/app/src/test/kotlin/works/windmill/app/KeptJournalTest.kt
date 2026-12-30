@@ -31,6 +31,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.OpenedSession
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.journal.LookingBack
 import works.windmill.pictures.waitUntilSo
@@ -40,7 +41,6 @@ import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
 import works.windmill.system.ServiceSocket
-import works.windmill.system.Session
 import works.windmill.system.SessionVault
 
 // The journal over the app's own files, and the question that it opens with.
@@ -70,7 +70,7 @@ class KeptJournalTest {
         override fun open(closed: ByteArray) = closed
     }
 
-    private val john = Session("John Doe", Credential("one"), name = "John", email = "john@example.com")
+    private val john = OpenedSession("John Doe", Credential("one"), name = "John", email = "john@example.com")
 
     private inner class App(val scope: CoroutineScope) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()

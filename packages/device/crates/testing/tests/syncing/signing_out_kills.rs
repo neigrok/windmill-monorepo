@@ -49,7 +49,7 @@ impl Process {
         let roadmap = Roadmaps::new(&place, presence).unwrap();
         let journal = Journal::new(&place, presence).unwrap();
         let gym = Gym::new(&place, presence).unwrap();
-        let phone = PhoneFile::new(&place.made_store("phone").unwrap()).unwrap();
+        let phone = PhoneFile::new(&place).unwrap();
         let beside = vec![journal.store(), gym.store()];
         let stores = PhoneStores::new("1.0.0", &place, &phone, roadmap.store(), beside);
 
@@ -299,7 +299,7 @@ fn nothing_is_held_any_more_once_somebody_asks_to_leave() {
     let roadmap = Roadmaps::new(&place, presence).unwrap();
     let journal = Journal::new(&place, presence).unwrap();
     let gym = Gym::new(&place, presence).unwrap();
-    let phone = PhoneFile::new(&place.made_store("phone").unwrap()).unwrap();
+    let phone = PhoneFile::new(&place).unwrap();
     let beside = vec![journal.store(), gym.store()];
     let stores = PhoneStores::new("1.0.0", &place, &phone, roadmap.store(), beside);
 

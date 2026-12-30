@@ -71,7 +71,6 @@ import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
 import works.windmill.system.ServiceSocket
-import works.windmill.system.Session
 import works.windmill.system.SessionVault
 
 // The way out for good as a person goes it, over the app's own stores. The products' services do not answer.
@@ -84,6 +83,7 @@ class DeletionTest {
     // What the account's own doors say to a deletion, to whoever asks for the account, and to whoever asks for their plan.
     private class Server : Network {
         val asked = mutableListOf<Method>()
+        val sessions = mutableListOf<Credential?>()
         var closes: suspend () -> ServiceAnswer? = { null }
         var shows: suspend () -> ServiceAnswer? = { null }
         var plan: suspend (Credential?) -> ServiceAnswer? = { NO_PLAN }
@@ -93,6 +93,7 @@ class DeletionTest {
             if (request.path != "/v1/me") return null
 
             asked += request.method
+            sessions += request.credential
             return if (request.method == Method.DELETE) closes() else shows()
         }
 
@@ -147,7 +148,7 @@ class DeletionTest {
         val app = App()
         app.scope.launch {
             app.account.resume()
-            app.account.signIn(Session("John Doe", Credential("session of John Doe"), name = "John", email = "john@example.com"))
+            app.account.signIn(OpenedSession("John Doe", Credential("session of John Doe"), name = "John", email = "john@example.com"))
         }
         waitUntilSo { app.account.whose is Whose.Persons && app.account.progress == AccountProgress.Rests }
 
@@ -164,12 +165,14 @@ class DeletionTest {
         kept: Page,
         isKeyInReach: Boolean = true,
         shown: CompletableDeferred<ServiceAnswer?> = CompletableDeferred(value = null),
+        closed: ServiceAnswer? = null,
         uses: ComposeUiTest.(App, Pages) -> Unit,
     ) {
         before.ends()
         val app = App()
         app.seal.isInReach = isKeyInReach
         app.server.shows = { shown.await() }
+        app.server.closes = { closed }
         app.scope.launch { app.account.resume() }
         waitUntilSo { if (shown.isCompleted) app.account.progress != null else app.server.asked.isNotEmpty() }
 
@@ -330,7 +333,7 @@ class DeletionTest {
         waitFor(hasText("Couldn’t load your plan. Any subscription keeps charging until you cancel."))
 
         app.isTaken = true
-        app.scope.launch { app.account.signIn(Session("John Doe", Credential("another session"), name = "John", email = "john@example.com")) }
+        app.scope.launch { app.account.signIn(OpenedSession("John Doe", Credential("another session"), name = "John", email = "john@example.com")) }
         waitFor(hasText("windmill.works keeps charging until you cancel."))
     }
 
@@ -404,6 +407,32 @@ class DeletionTest {
             deletesAccount()
             waitFor(hasText("Your account is deleted"))
             assertEquals(listOf(Method.GET, Method.DELETE), next.server.asked)
+        }
+    }
+
+    // Android copies the stores and no credential, and the phone they came from had asked for the deletion.
+    @Test
+    fun `a phone set up from one that was deleting the account asks once without a session, and says what it hears`() {
+        val gone = "Sign in before Feb 14 to bring it back."
+        val unclear = "It’s not clear whether your account was deleted. Sign in again to check. If it was, that brings it back."
+
+        for ((closed, said) in listOf(CLOSED to gone, ServiceAnswer(401, ByteArray(0)) to unclear)) {
+            played { app, _ ->
+                openPage()
+                deletesAccount()
+                waitFor(hasText("Couldn’t delete your account. Check your connection and try again."))
+
+                File(folder.root, "left_out").deleteRecursively()
+                File(folder.root, "sessions").delete()
+                startsAnew(app, Page.DeleteAccount, closed = closed) { next, _ ->
+                    waitFor(hasText(said))
+                    next.account.goOnAsBefore()
+                    waitUntilSo { next.account.progress != null }
+                    assertEquals(listOf(Method.DELETE to null), next.server.asked zip next.server.sessions)
+                    assertEquals(if (closed == CLOSED) null else "john@example.com", next.account.person?.email)
+                }
+            }
+            folder.root.listFiles().orEmpty().forEach { it.deleteRecursively() }
         }
     }
 

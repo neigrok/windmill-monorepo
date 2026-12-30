@@ -63,7 +63,7 @@ impl Process<'_> {
         let roadmap = Roadmaps::new(&place, presence).unwrap();
         let journal = Journal::new(&place, presence).unwrap();
         let gym = Gym::new(&place, presence).unwrap();
-        let phone = PhoneFile::new(&place.made_store("phone").unwrap()).unwrap();
+        let phone = PhoneFile::new(&place).unwrap();
         let beside = vec![journal.store(), gym.store()];
         let stores = PhoneStores::new("1.0.0", &place, &phone, roadmap.store(), beside);
 
@@ -76,7 +76,7 @@ impl Process<'_> {
                 self.services.accounts.lets_in("John Doe");
                 credentials.retain(|kept| *kept != john);
                 credentials.push(john.clone());
-                desk.begin(john.clone());
+                desk.begin(WholePhone::person(john.clone()));
             }
         }
 
@@ -97,7 +97,11 @@ impl Process<'_> {
                 None => {}
                 Some(Standstill::Calls { account, call }) => {
                     assert_eq!(phone.closing(), Ok(KeptClosing::Asked(account.clone())));
-                    on_its_way = Some(self.services.accounts.answer(&account, &call));
+                    on_its_way = Some(self.services.accounts.answer(
+                        &account,
+                        &call,
+                        credentials.contains(&account),
+                    ));
                 }
                 Some(Standstill::Greets(hellos)) => {
                     let answers = hellos.iter().map(|hello| {
@@ -169,7 +173,7 @@ fn holds(bytes: &[u8], words: &str) -> bool {
 }
 
 // The files on the phone that hold any of the words.
-fn files_with(folder: &Path, words: &[&str]) -> Vec<String> {
+pub fn files_with(folder: &Path, words: &[&str]) -> Vec<String> {
     let mut found = vec![];
     for entry in fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
@@ -211,13 +215,14 @@ fn johns_phone(folder: &Folder, services: &Services) -> [[String; 3]; 2] {
     let aside = folder.path().join("set_aside/journal-1");
     fs::create_dir_all(&aside).unwrap();
     fs::write(aside.join("journal.db"), "Original entity").unwrap();
-    let file = PhoneFile::new(&folder.path().join("stores/phone/phone.db")).unwrap();
+    let file = PhoneFile::new(&DataPlace::new(folder.path(), folder.path())).unwrap();
     for [_, journal, gym] in [&janes, &johns] {
         file.decline_keep(journal).unwrap();
         file.keep_coach_setup_answered(gym).unwrap();
     }
     for words in [
         "John Doe",
+        "john.doe@example.com",
         "2026-01-02",
         "Small routine",
         "Original entity",
@@ -229,7 +234,7 @@ fn johns_phone(folder: &Folder, services: &Services) -> [[String; 3]; 2] {
 }
 
 fn kept_closing(folder: &Folder) -> KeptClosing {
-    PhoneFile::new(&folder.path().join("stores/phone/phone.db")).unwrap().closing().unwrap()
+    PhoneFile::new(&DataPlace::new(folder.path(), folder.path())).unwrap().closing().unwrap()
 }
 
 // Nothing of John's is anywhere on the phone, and all of Jane's stands.
@@ -238,6 +243,7 @@ fn assert_that_john_is_gone(folder: &Folder, handles: &[[String; 3]; 2], after: 
     let [_, of_journal, of_gym] = johns;
     let his = [
         "John Doe",
+        "john.doe@example.com",
         "2026-01-02",
         "Small routine",
         "Original entity",
@@ -247,7 +253,7 @@ fn assert_that_john_is_gone(folder: &Folder, handles: &[[String; 3]; 2], after: 
     assert_eq!(files_with(folder.path(), &his), [""; 0], "{after}");
     assert!(!folder.path().join("set_aside").exists(), "{after}");
 
-    let file = PhoneFile::new(&folder.path().join("stores/phone/phone.db")).unwrap();
+    let file = PhoneFile::new(&DataPlace::new(folder.path(), folder.path())).unwrap();
     assert_eq!(file.closing(), Ok(KeptClosing::Nothing), "{after}");
     assert_eq!(file.is_keep_declined(&janes[1]), Ok(true), "{after}");
     assert_eq!(file.is_coach_setup_answered(&janes[2]), Ok(true), "{after}");
@@ -288,7 +294,7 @@ fn a_deletion_that_dies_after_any_step_takes_the_account_whole_or_touches_nothin
                 services.accounts.erases_what_it_closed();
             }
             let second = process(Word::Resumes, 100).run(&mut credentials);
-            let file = PhoneFile::new(&folder.path().join("stores/phone/phone.db")).unwrap();
+            let file = PhoneFile::new(&DataPlace::new(folder.path(), folder.path())).unwrap();
             assert_eq!(rows(&folder, Some(&handles[0])), janes, "{after}");
             let is_closed = services.accounts.is_closed("John Doe");
             if is_known || (is_closed && !is_erased) {
@@ -327,6 +333,68 @@ fn a_deletion_that_dies_after_any_step_takes_the_account_whole_or_touches_nothin
     }
 }
 
+// Another phone is set up from this one after each step in turn, and has no session of John's. Whatever the old one had come to, there too the account goes whole, or nothing of it is touched until somebody knows what came of the deletion.
+#[test]
+fn a_phone_copied_after_any_step_of_a_deletion_takes_the_account_whole_or_touches_nothing_of_it() {
+    let mut deaths = 0;
+    let mut ends = vec![];
+
+    loop {
+        let after = format!("after {deaths} steps");
+        let folder = Folder::new(&format!("closing_copied_{deaths}"));
+        let services = Services::new();
+        let handles = johns_phone(&folder, &services);
+        let first = Process {
+            folder: &folder,
+            services: &services,
+            word: Word::Deletes,
+            steps: deaths,
+        };
+        let first = first.run(&mut vec![AccountId::new("John Doe").unwrap()]);
+
+        // The stores are named anew as they open there, before anything is told apart in them.
+        let copy = folder.copied(&format!("closing_copied_{deaths}_new"));
+        self::handles(&copy);
+        let janes = rows(&copy, Some(&handles[0]));
+        assert!(janes.iter().all(|kept| !kept.is_empty()), "{after}");
+        let all = rows(&copy, None);
+        let on_the_copy = Process {
+            folder: &copy,
+            services: &services,
+            word: Word::Resumes,
+            steps: 100,
+        };
+        let asked = kept_closing(&copy);
+        let ended = on_the_copy.run(&mut vec![]);
+
+        assert_eq!(rows(&copy, Some(&handles[0])), janes, "{after}");
+        if services.accounts.is_closed("John Doe") {
+            assert_eq!(ended.rests, Some(Standstill::Rests), "{after}");
+            assert_that_john_is_gone(&copy, &handles, &after);
+            ends.push("gone");
+        } else if asked == KeptClosing::Nothing {
+            assert_eq!(ended.rests, Some(Standstill::Rests), "{after}");
+            assert_eq!(rows(&copy, None), all, "{after}");
+            ends.push("not asked for");
+        } else {
+            let unconfirmed = Standstill::NotClosed(NotClosed::Unconfirmed);
+            assert_eq!(ended.rests, Some(unconfirmed), "{after}");
+            assert_eq!(rows(&copy, None), all, "{after}");
+            assert_eq!(kept_closing(&copy), asked, "{after}");
+            ends.push("not confirmed");
+        }
+
+        if first.rests.is_some() {
+            break;
+        }
+        deaths += 1;
+    }
+
+    ends.dedup();
+    assert_eq!(ends, ["not asked for", "not confirmed", "gone"]);
+    assert!(deaths > 14, "it was copied after {deaths} steps alone");
+}
+
 // Whoever signs in brings the account back at its service. What stood here goes first, and only then anything comes from there: whenever the process dies, nothing that came is deleted, and the account opens whole.
 #[test]
 fn a_sign_in_to_the_same_account_before_all_is_deleted_loses_nothing_of_what_it_brings_back() {
@@ -362,7 +430,7 @@ fn a_sign_in_to_the_same_account_before_all_is_deleted_loses_nothing_of_what_it_
             Some(Standstill::Rests),
             "after {deaths} steps"
         );
-        let file = PhoneFile::new(&folder.path().join("stores/phone/phone.db")).unwrap();
+        let file = PhoneFile::new(&DataPlace::new(folder.path(), folder.path())).unwrap();
         assert_eq!(file.closing(), Ok(KeptClosing::Nothing));
         assert!(!services.accounts.is_closed("John Doe"));
 

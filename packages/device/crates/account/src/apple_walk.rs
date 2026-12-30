@@ -665,7 +665,7 @@ mod tests {
             r#"keeps {"beganAt":1000000000000,"ticket":"a-ticket","tried":1,"verifier":"V","wish":"keep-log"}"#.to_owned(),
             "AsksWhose { refusal: None }".to_owned(),
             r#"sends /v1/auth/apple/create {"appleTicket":"a-ticket"}"#.to_owned(),
-            r#"Over(SignedIn(OpenedSession { account: AccountId("John Doe"), credential: Secret, name: "John", email: "john@example.com" }))"#.to_owned(),
+            r#"Over(SignedIn(OpenedSession { person: Person, credential: Secret }))"#.to_owned(),
         ];
         assert_eq!(told.join("\n"), expected.join("\n"));
     }

@@ -58,7 +58,10 @@ fun interface OutsideApp {
 }
 
 // Who is signed in, as the screens name them. One who is paused signs in again before anything of theirs goes on.
-data class Person(val account: String, val name: String, val email: String, val isPaused: Boolean)
+data class Person(val account: String, val name: String, val email: String, val isPaused: Boolean) {
+    // The name and the address are for their own pages alone.
+    override fun toString() = "Person"
+}
 
 // Whose the rooms are.
 sealed interface Whose {
@@ -97,6 +100,9 @@ class AccountKeeper(
     private var carrying: Job? = null
     private var leaving: Leaving? = null
     private var isSigningIn = false
+
+    // Whoever is on their way in since this process, for as long as it may have to be begun again.
+    private var opened: OpenedSession? = null
     private var signInDoor = SignInDoor.EMAIL
 
     // Whether the stores and the file of the credentials have said who is here, with no change of account under way.
@@ -160,9 +166,9 @@ class AccountKeeper(
     }
 
     // It returns where the sign-in came to rest. The credential is on the disk before any store hears of the account. Where it cannot be written nobody signs in, and the session is ended again.
-    suspend fun signIn(session: Session, door: SignInDoor = SignInDoor.EMAIL): Boolean {
+    suspend fun signIn(session: OpenedSession, door: SignInDoor = SignInDoor.EMAIL): Boolean {
         signInDoor = door
-        if (!vault.keep(session)) {
+        if (!vault.keep(Session(session.account, session.credential))) {
             tell(AppEvent.ClientError(ClientOperation.KEEP_SESSION))
             tell(AppEvent.AuthSignedIn(signInDoor, SignInOutcome.FAILED))
             scope.launch { doors.end(session.credential) }
@@ -171,9 +177,12 @@ class AccountKeeper(
 
         isSigningIn = true
         isJoining = true
-        carry { device, kept -> device.beginSignIn(session.account, kept) }.join()
+        opened = session
+        begin(session).join()
         return true
     }
+
+    private fun begin(session: OpenedSession) = carry { device, kept -> device.beginSignIn(session.account, session.name, session.email, kept) }
 
     fun answer(choice: JoinChoice) {
         val asked = (progress as? AccountProgress.Asks)?.asked.orEmpty()
@@ -226,11 +235,9 @@ class AccountKeeper(
 
     // Whatever is shut is tried first, and may be broken for good. A sign-in that a shut store held up is one that no store heard of, so whoever is on their way in begins again.
     fun tryAgain() = stores.tryAgain((lastRest as? AccountProgress.Shut)?.stores.orEmpty()) {
-        if (!isJoining) return@tryAgain goOnAsBefore()
+        val held = opened.takeIf { isJoining } ?: return@tryAgain goOnAsBefore()
 
-        carry { device, kept ->
-            kept.lastOrNull()?.let { account -> device.beginSignIn(account, kept) } ?: device.resumeAccount(kept)
-        }
+        begin(held)
     }
 
     fun followLeaving() {
@@ -306,6 +313,7 @@ class AccountKeeper(
 
                 val sessions = vault.sessions()
                 if (whose != null) isJoining = whose == Whose.Phones && sessions.orEmpty().isNotEmpty()
+                if (!isJoining) opened = null
                 isSettled.value = whose != null && sessions != null
                 progress = reached
                 lastRest = reached
@@ -321,20 +329,11 @@ class AccountKeeper(
         }.also { carrying = it }
     }
 
-    // Whoever is here already goes by the name they had, where their session is gone or cannot be read just now.
-    private suspend fun whose(): Whose? {
-        val (account, isPaused) = when (val found = signedIn()) {
-            null -> return null
-            SignedIn.Nobody -> return Whose.Phones
-            is SignedIn.Account -> found.account to false
-            is SignedIn.Paused -> found.account to true
-        }
-        val session = vault.sessions()?.find { it.account == account }
-        val known = (whose as? Whose.Persons)?.person?.takeIf { it.account == account }
-        val name = session?.name ?: known?.name
-        val email = session?.email ?: known?.email
-
-        return Whose.Persons(Person(account, name.orEmpty(), email.orEmpty(), isPaused))
+    private suspend fun whose(): Whose? = when (val found = signedIn()) {
+        null -> null
+        SignedIn.Nobody -> Whose.Phones
+        is SignedIn.Account -> Whose.Persons(Person(found.account, found.name, found.email, isPaused = false))
+        is SignedIn.Paused -> Whose.Persons(Person(found.account, found.name, found.email, isPaused = true))
     }
 
     private suspend fun closedUntil(): Long? {
@@ -458,9 +457,14 @@ class AccountKeeper(
         return TimedAnswer(answer.status.toUShort(), answer.body, sentAt, phone.moment())
     }
 
-    // One call of a deletion. Nothing takes it back once it is sent, and the server may say only once that the account is closed. So the answer is heard whoever stops waiting, though the phone cannot read just then what it keeps.
+    // One call of a deletion, with the session of its account where the phone keeps one. Nothing takes it back once it is sent, and the server may say only once that the account is closed. So the answer is heard whoever stops waiting, though the phone cannot read just then what it keeps.
     private suspend fun close(call: AccountDoorCall, account: String): AccountProgress = withContext(NonCancellable) {
-        val credential = (vault.holding(account) as? Holding.Kept)?.credential ?: return@withContext AccountProgress.Failed
+        val credential = when (val holding = vault.holding(account)) {
+            is Holding.Kept -> holding.credential
+            // The library asks without a session where the phone keeps none.
+            Holding.Nothing -> null
+            Holding.Unknown -> return@withContext AccountProgress.Failed
+        }
 
         doors.carry(call, credential) { status, body ->
             var failure: ApiFailure? = null
