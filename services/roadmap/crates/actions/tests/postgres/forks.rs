@@ -15,7 +15,7 @@ use binding::stored_account::{AccountRead, StoredAccount};
 use domain::errors::{Capacity, CopyId, ForkError};
 use domain::ids::{AccountId, Entropy, IdSeed, RequestId, StepId, TreeId, TreeSeq};
 use domain::plans::fork::{ForkRequest, Forked, SourceHeads};
-use domain::plans::planned::Grant;
+use domain::plans::planned::{Caller, Grant};
 use domain::records::Parent;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -27,7 +27,7 @@ use sync_core::json::Json;
 use sync_postgres::store::PgStore;
 use sync_server::errors::{RuleError, StoreFault, TransientCause};
 use sync_server::ports::call::{Built, CallAdmits, FixedIntent, InOrder, Initial, IntentBuilder};
-use sync_server::ports::product::Locked;
+use sync_server::ports::product::{CallNote, Locked};
 use sync_server::ports::store::{ReadTransaction, Store};
 use sync_server::threads::{CallCeiling, CallPlace};
 
@@ -45,7 +45,7 @@ struct RacedCalls<'e, 'c> {
 impl ServerCalls for RacedCalls<'_, '_> {
     async fn call<C: BuiltCall + 'static>(
         &self,
-        caller: &AccountId,
+        caller: &Caller,
         request: Option<&RequestId>,
         call: Arc<C>,
         place: Arc<CallPlace>,
@@ -69,21 +69,21 @@ struct CutCalls<'e, 'c> {
 impl ServerCalls for CutCalls<'_, '_> {
     async fn call<C: BuiltCall + 'static>(
         &self,
-        caller: &AccountId,
+        caller: &Caller,
         request: Option<&RequestId>,
         call: Arc<C>,
         _place: Arc<CallPlace>,
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
-        let caller = EngineAccount::new(caller.as_str()).unwrap();
+        let account = EngineAccount::new(caller.account().as_str()).unwrap();
         let admits = CutAdmits {
-            admits: BuiltAdmits::new(self.calls.codec(), &*call),
+            admits: BuiltAdmits::new(self.calls.codec(), &*call, caller.agent()),
             cut_at: self.cut_at,
         };
         let request = request.map(RequestId::as_str);
         let args = call.args();
 
         let called =
-            self.calls.engine().engine().call(&caller, request, call.tool(), &args, &admits);
+            self.calls.engine().engine().call(&account, request, call.tool(), &args, &admits);
         let admitted = called.await.map_err(CallFailure::Call)?;
         Ok(admits.admits.answer(&admitted))
     }
@@ -96,6 +96,10 @@ struct CutAdmits<'c, C> {
 
 impl<'c, T, C: BuiltCall> CallAdmits<T> for CutAdmits<'c, C> {
     type Builder = Cut<<BuiltAdmits<'c, C> as CallAdmits<T>>::Builder>;
+
+    fn note(&self) -> Option<&CallNote> {
+        CallAdmits::<T>::note(&self.admits)
+    }
 
     fn first(&self) -> Self::Builder {
         Cut::Before(CallAdmits::<T>::first(&self.admits))
@@ -147,7 +151,7 @@ struct HeldCalls<'e, 'c, 'h> {
 impl ServerCalls for HeldCalls<'_, '_, '_> {
     async fn call<C: BuiltCall + 'static>(
         &self,
-        caller: &AccountId,
+        caller: &Caller,
         request: Option<&RequestId>,
         call: Arc<C>,
         place: Arc<CallPlace>,
@@ -1006,8 +1010,15 @@ async fn a_sleeper_waking_after_a_resend_stored_the_deaths_of_its_copies_ends_so
 
         let sleeper = held.lock().unwrap().take().unwrap();
         let place = Arc::new(CallCeiling::new(8)).take().unwrap();
-        let woke =
-            EngineCalls::new(&engine).call(&bob, Some(&request), sleeper, place).await.unwrap();
+        let woke = EngineCalls::new(&engine)
+            .call(
+                &Caller::new(bob.clone(), &[]),
+                Some(&request),
+                sleeper,
+                place,
+            )
+            .await
+            .unwrap();
 
         let forks = fork_tree(stores, EngineCalls::new(&engine));
         let resent = forks.run(&bob, &[Grant::Write], &request, &fork).await;

@@ -5,6 +5,7 @@ use domain::addresses::AppOrigin;
 use domain::ids::AccountId;
 use domain::plans::planned::{Caller, Grant};
 use domain::reads::head::Around;
+use domain::values::AgentName;
 use serde_json::{Value, json};
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::{
@@ -185,7 +186,8 @@ impl<R: Reads, W: Edits> Tools for RoadmapTools<R, W> {
         let account = AccountId::new(caller.account().as_str());
         let grants: Vec<Grant> =
             Grant::all().into_iter().filter(|grant| caller.holds(grant.scope())).collect();
-        let caller = Caller::new(account, &grants);
+        let agent = AgentName::new(caller.agent().as_str());
+        let caller = Caller::new(account, &grants).with_agent(Some(agent));
 
         let budget = match tool {
             Tool::GetNodes => Some(GetNodes::BYTE_BUDGET),

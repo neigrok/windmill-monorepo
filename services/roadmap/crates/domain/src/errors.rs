@@ -299,6 +299,9 @@ pub enum ActivityError {
         gesture: Option<GestureId>,
         later: Option<GestureId>,
     },
+    OtherAgent {
+        tree: TreeId,
+    },
 }
 
 impl fmt::Display for ActivityError {
@@ -322,6 +325,11 @@ impl fmt::Display for ActivityError {
                     named(later)
                 )
             }
+            ActivityError::OtherAgent { tree } => write!(
+                formatter,
+                "an activity row of {} folds only what the same agent did, or the person as they did themselves",
+                tree.text()
+            ),
         }
     }
 }
