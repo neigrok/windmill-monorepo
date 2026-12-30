@@ -151,7 +151,7 @@ private fun PagesAlike(pager: PagerState, onSkip: (() -> Unit)?, modifier: Modif
 
     SubcomposeLayout(modifier) { constraints ->
         val width = constraints.maxWidth.toDp()
-        val column = minOf(width - Space.group * 2, WordsWidth)
+        val column = (width - Space.group * 2).coerceIn(0.dp, WordsWidth)
         val longest = subcompose(Part.Words) {
             IntroductionPage.entries.forEach { Words(it, centred = true, Modifier.clearAndSetSemantics { }) }
         }

@@ -78,7 +78,7 @@ fun WhereToStart(onRoom: (Room) -> Unit, onSignIn: (() -> Unit)? = null, keptWor
             if (onSignIn != null) Foot { Button(stringResource(R.string.sign_in), onSignIn, Modifier.fillMaxWidth()) }
         }.map { it.measure(free) }
 
-        val overSignIn = constraints.maxHeight - signIn.sumOf { it.height }
+        val overSignIn = (constraints.maxHeight - signIn.sumOf { it.height }).coerceAtLeast(0)
         val overNote = overSignIn - note.sumOf { it.height }
         val shape = WindowsShape(
             width = constraints.maxWidth.toDp(),
