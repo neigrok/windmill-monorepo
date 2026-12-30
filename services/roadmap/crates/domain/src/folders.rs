@@ -5,28 +5,19 @@ use crate::ids::FolderId;
 use crate::intent::RecordWrites;
 use crate::records::Life;
 use crate::time::RecordStamp;
-use crate::values::BoundedText;
+use crate::values::{BoundedText, NameKey};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FolderName {
     text: String,
-    key: String,
+    key: NameKey,
 }
 
 impl FolderName {
-    pub const BLANKS: [char; 25] = [
-        '\u{0009}', '\u{000A}', '\u{000B}', '\u{000C}', '\u{000D}', '\u{0020}', '\u{00A0}',
-        '\u{1680}', '\u{2000}', '\u{2001}', '\u{2002}', '\u{2003}', '\u{2004}', '\u{2005}',
-        '\u{2006}', '\u{2007}', '\u{2008}', '\u{2009}', '\u{200A}', '\u{2028}', '\u{2029}',
-        '\u{202F}', '\u{205F}', '\u{3000}', '\u{FEFF}',
-    ];
-
     pub fn new(text: &str) -> FolderName {
-        let key = text.trim_matches(&FolderName::BLANKS[..]).to_ascii_lowercase();
-
         FolderName {
             text: text.to_owned(),
-            key,
+            key: NameKey::new(text),
         }
     }
 
@@ -34,12 +25,12 @@ impl FolderName {
         &self.text
     }
 
-    pub fn key(&self) -> &str {
+    pub fn key(&self) -> &NameKey {
         &self.key
     }
 
     pub fn is_blank(&self) -> bool {
-        self.key.is_empty()
+        self.key.is_blank()
     }
 
     pub fn collides(&self, other: &FolderName) -> bool {
@@ -56,7 +47,7 @@ impl SentFolderName {
     pub const MAX_CHARS: usize = 200;
 
     pub fn new(text: &str) -> Result<SentFolderName, TextError> {
-        let trimmed = text.trim_matches(&FolderName::BLANKS[..]);
+        let trimmed = text.trim_matches(&NameKey::BLANKS[..]);
         if trimmed.is_empty() {
             return Err(TextError::Blank);
         }
@@ -184,7 +175,7 @@ impl Folders {
         born_first
             .sort_by(|first, second| (first.born(), first.id()).cmp(&(second.born(), second.id())));
 
-        let mut eldest_by_key: BTreeMap<&str, FolderId> = BTreeMap::new();
+        let mut eldest_by_key: BTreeMap<&NameKey, FolderId> = BTreeMap::new();
         let mut eldest_twins = BTreeMap::new();
         for folder in born_first {
             let eldest = *eldest_by_key.entry(folder.name().key()).or_insert(folder.id());

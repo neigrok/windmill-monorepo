@@ -46,11 +46,12 @@ I/O, the one crate `check-dependencies.sh` allows it.
   `revive` reads of it: a create is another op of the engine's, so the rule never sees one.
 - **Changes** (`changes.rs`): what the rules append, one `Change` per thing said, and `Changes`, which says each
   once so outcomes merge in order.
-- **Folders** (`folders.rs`): `Folder`; `FolderName`, the name as written with its key (trimmed of JavaScript's
-  blanks, ASCII case folded); `SentFolderName`, a sent name trimmed and bounded, the only name a plan takes, which
-  refuses itself when it collides with another folder; and `Folders`, every folder held with each alive twin read
-  as the first born, its `group` (the eldest and its twins), its count against `MAX_FOLDERS`, and `with_writes`,
-  the folders after a gesture, twinned again only when the gesture writes a folder.
+- **Folders** (`folders.rs`): `Folder`; `FolderName`, the name as written with its `NameKey` (`values.rs`: trimmed of
+  JavaScript's blanks, ASCII case folded, and what an agent's kinds are matched by too); `SentFolderName`, a sent name
+  trimmed and bounded, the only name a plan takes, which refuses itself when it collides with another folder; and
+  `Folders`, every folder held with each alive twin read as the first born, its `group` (the eldest and its twins),
+  its count against `MAX_FOLDERS`, and `with_writes`, the folders after a gesture, twinned again only when the gesture
+  writes a folder.
 - **Coach** (`coach.rs`): `CoachThread`, `CoachMessage`, `CoachProposal` and `CoachWriteFate`, and `Coach`, which
   groups them once by what names them: a conversation's messages and proposals, a message's write fates, and the
   conversations and proposals about a roadmap.
@@ -96,6 +97,11 @@ I/O, the one crate `check-dependencies.sh` allows it.
   an owner's top-level roadmaps from their dates; `share`'s `SharedRoadmap` is what a roadmap's share page tells
   anyone with its link (its title, present steps, forks and `Lineage`, the source named only as `Source` names it),
   none where that reader may not read it or it does not stand.
+- **Agents** (`agents.rs`): what of an account's work an agent could start on (roadmap-agents.md, *What a step's state
+  means* and *Which steps are ready*). `ServedKinds` is one folder and the kinds served in it by name; `StepStandings`
+  reads the graph and the legend of every standing roadmap once, answers a step's `StepStanding` to an agent, the
+  first of its six that holds, and lists the `workable` steps of the folder in order. It knows no agent and no hold,
+  and nothing calls it yet.
 - **Branches** (`branches.rs`): the owner's tree records, held and read as branches: where a subtree hangs, its
   root, the alive subtrees under a roadmap and under a step (each seat mapped to its live trees), and how deep a
   subtree sits; `with_writes` lands a gesture's tree writes and indexes them again. The account holds one, and the
