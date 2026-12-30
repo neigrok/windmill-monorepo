@@ -1587,7 +1587,8 @@ included), its `seq` and its scope digest all come from one snapshot:
      seq.
 5. **Head.** A rows page carries the scope's `seq` and scope digest (§6.12) as the snapshot holds
    them, so they describe exactly the state its rows come from.
-6. **Header.** A `tree:<T>` page carries `header = {owner: {name}}`.
+6. **Header.** A `tree:<T>` page carries `header = {owner: {name}}`: the owner's display name to that
+   owner, and an empty name to every other reader, signed in or not.
 
 Before a scope is pulled, each `beforePull` command of its scope (§2.4) runs in its own admission,
 with the server origin of the scope's owner (`server(owner)`), and commits before the pull's

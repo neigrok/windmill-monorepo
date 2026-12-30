@@ -191,8 +191,13 @@ impl<'a, S: Store, C: Credentials, B: BeforePull> Pull<'a, S, C, B> {
             }
             Resume::Live(_) => None,
         };
+
+        // A tree names its owner to that owner alone, so for every other reader no name is read.
         let owner = match target.kind() {
-            ScopeKind::Tree => Some(snapshot.find_accounts(slice::from_ref(head.owner())).await?),
+            ScopeKind::Tree if reader.owns(head) => {
+                Some(snapshot.find_accounts(slice::from_ref(head.owner())).await?)
+            }
+            ScopeKind::Tree => Some(Vec::new()),
             ScopeKind::Product(_) | ScopeKind::Overlay => None,
         };
 

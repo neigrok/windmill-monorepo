@@ -259,7 +259,7 @@ impl RowsPage {
         }
     }
 
-    // A boot ends live at its asOf once exhausted, a live page inside a seq at a key; `owner` is '' when absent.
+    // A boot ends live at its asOf once exhausted, a live page inside a seq at a key; an owner not given is ''.
     pub fn new(
         registry: &Registry,
         epoch: &Epoch,

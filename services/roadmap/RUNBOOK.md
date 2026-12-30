@@ -220,9 +220,9 @@ curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Conten
   -d '{"source": "<tree>", "account": "<account>"}' http://127.0.0.1:8087/internal/signup-forks
 ```
 
-- `PUT` keeps the name a tree page's header shows, `204`; `410` for an erased account, `400` for an `order` of 0. A
-  name whose `order` is below the kept one's is dropped, `204`, and leaves a `WARN` line naming both orders: the
-  platform sent it before the name kept, or its sequence went back
+- `PUT` keeps the name a tree page's header shows its owner, and nobody else, `204`; `410` for an erased account,
+  `400` for an `order` of 0. A name whose `order` is below the kept one's is dropped, `204`, and leaves a `WARN` line
+  naming both orders: the platform sent it before the name kept, or its sequence went back
   ([a step after a restore](../accounts/RUNBOOK.md#after-a-restore) sets it past the kept orders).
 - `DELETE` erases the account for good, the library's rows and roadmap's own (activity, forks, listings, refreshes)
   in the same commits, closes its live sockets, and answers `204`, again for an account already erased. One erasure

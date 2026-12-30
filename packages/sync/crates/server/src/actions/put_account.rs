@@ -15,7 +15,7 @@ pub enum Named {
 }
 
 impl<S: Store, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt> {
-    // The owner name tree pages show, kept unless the platform sent a later one first; an erased account is named no more.
+    // The name a tree page shows its owner, kept unless the platform sent a later one first; an erased account is named no more.
     pub async fn put_account(
         &self,
         id: &AccountId,

@@ -9427,7 +9427,7 @@
     }
   },
   {
-    "name": "a public tree is readable by another account, with the header",
+    "name": "a public tree is readable by another account, with a header that does not name its owner",
     "input": {
       "state": {
         "epoch": "ep-1",
@@ -9733,7 +9733,7 @@
               "total": 3,
               "header": {
                 "owner": {
-                  "name": "Ann"
+                  "name": ""
                 }
               }
             }
@@ -12089,7 +12089,7 @@
               "total": 3,
               "header": {
                 "owner": {
-                  "name": "Ann"
+                  "name": ""
                 }
               }
             }
@@ -14835,7 +14835,7 @@
               "total": 3,
               "header": {
                 "owner": {
-                  "name": "Ann"
+                  "name": ""
                 }
               }
             },

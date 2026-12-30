@@ -58,7 +58,9 @@ struct Feed {
     let rows = access == .absent ? [] : state.feedRows(of: key).sorted { ($0.seq, $0.key) < ($1.seq, $1.key) }
     var page: JSON.Object = ["scope": .string(requested), "kind": "rows", "seq": JSON(seq), "digest": .string((record?.digest ?? .zero).hex)]
     if case .tree = key.kind, let owner = record?.owner {
-      page["header"] = ["owner": ["name": .string(state.accounts[AccountKey(owner)] ?? "")]]
+      // A tree names its owner to that owner alone.
+      let name = owner.isSameID(as: account) ? state.accounts[AccountKey(owner)] ?? "" : ""
+      page["header"] = ["owner": ["name": .string(name)]]
     }
     // Step 2; an absent scope answers, past the same cursor checks, an empty live page at seq 0.
     let body: Page

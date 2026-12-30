@@ -505,7 +505,7 @@ impl ExpectedEpoch {
     }
 }
 
-// An owner's display name, which a tree page's header shows, and the order the platform named it in.
+// An owner's display name, which a tree page's header shows that owner alone, and the order the platform named it in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Account {
     id: AccountId,

@@ -211,7 +211,7 @@ function serve() {
     }),
     pulled('a private tree of another account is not-found', { state: plain, account: 'B', request: request(`tree/${BOARD}`) }),
     pulled('an overlay of another account private tree is not-found', { state: plain, account: 'B', request: request(`self/overlay/${BOARD}`) }),
-    pulled('a public tree is readable by another account, with the header', { state: open, account: 'B', request: request(`tree/${BOARD}`) }),
+    pulled('a public tree is readable by another account, with a header that does not name its owner', { state: open, account: 'B', request: request(`tree/${BOARD}`) }),
     pulled('an absent overlay of a readable alive tree is an empty live page at seq 0', { state: open, account: 'B', request: request(`self/overlay/${BOARD}`) }),
     pulled('a dead tree is gone to its owner', { state: dead, account: 'A', request: request(`tree/${BOARD}`) }),
     pulled('a dead tree is not-found to another account', { state: dead, account: 'B', request: request(`tree/${BOARD}`) }),
