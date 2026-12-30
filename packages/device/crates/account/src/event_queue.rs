@@ -13,6 +13,13 @@ pub enum EventValue {
     Number(u32),
 }
 
+impl EventValue {
+    // As near as a property holds it.
+    pub fn count(count: usize) -> EventValue {
+        EventValue::Number(u32::try_from(count).unwrap_or(u32::MAX))
+    }
+}
+
 // Something that happened in the app, by its name and its properties.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Event {
@@ -87,6 +94,8 @@ pub struct EventQueue<'f> {
 impl<'f> EventQueue<'f> {
     const MOST_KEPT: usize = 500;
     const MOST_IN_A_BATCH: usize = 50;
+
+    const ALL: &'static [u8] = b"events/";
 
     const SIGNED_OUT_ID: &'static [u8] = b"events/signed_out/id";
     const SIGNED_OUT_WAITING: &'static str = "events/signed_out/waiting/";
@@ -210,8 +219,17 @@ impl<'f> EventQueue<'f> {
 
     // What leaves with a person: their id and whatever of theirs was not sent.
     pub(crate) fn forgotten_person(&self) -> Result<Vec<EntryWrite>, StoreError> {
-        let theirs = self.table.entries(EventQueue::PERSON, usize::MAX)?;
-        let keys = theirs.iter().map(|entry| entry.key().to_vec());
+        self.deleted(EventQueue::PERSON)
+    }
+
+    // What stays with the phone this file was copied from: the ids its events go under, and whatever was not sent.
+    pub(crate) fn forgotten_phone(&self) -> Result<Vec<EntryWrite>, StoreError> {
+        self.deleted(EventQueue::ALL)
+    }
+
+    fn deleted(&self, beginning: &[u8]) -> Result<Vec<EntryWrite>, StoreError> {
+        let entries = self.table.entries(beginning, usize::MAX)?;
+        let keys = entries.iter().map(|entry| entry.key().to_vec());
 
         Ok(keys.map(|key| EntryWrite::Delete { key }).collect())
     }

@@ -24,6 +24,7 @@ import works.windmill.app.NotTakenKeeper
 import works.windmill.app.NothingOutside
 import works.windmill.app.StoredGym
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.OpenedSession
 import works.windmill.app.phoneDevice
 import works.windmill.core.AccountProgress
 import works.windmill.core.Heard
@@ -43,7 +44,6 @@ import works.windmill.system.Network
 import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
-import works.windmill.system.Session
 import works.windmill.system.SessionVault
 
 // A set of John's that this phone logged while it had no network, and that came after another phone had finished the workout.
@@ -75,7 +75,7 @@ class NotTakenTest {
         val driver = Driver(phone, network, vault::holding, { }, scope)
 
         suspend fun signsIn(name: String) {
-            assertTrue(account.signIn(Session(name, Credential("session of $name"), name = "John", email = "john@example.com")))
+            assertTrue(account.signIn(OpenedSession(name, Credential("session of $name"), name = "John", email = "john@example.com")))
             assertEquals(AccountProgress.Rests, rests())
         }
 

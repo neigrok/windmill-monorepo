@@ -26,6 +26,13 @@ import works.windmill.roadmap.coach.Coach
 import works.windmill.roadmap.coach.EndedAnswer
 import works.windmill.roadmap.coach.RoadmapPart
 import works.windmill.roadmap.coach.RoadmapTalks
+import works.windmill.roadmap.coach.proposal.FoundProposal
+import works.windmill.roadmap.coach.proposal.OpenProposal
+import works.windmill.roadmap.coach.proposal.ProposalEnd
+import works.windmill.roadmap.coach.proposal.ProposalRefusal
+import works.windmill.roadmap.coach.proposal.ProposalStanding
+import works.windmill.roadmap.coach.proposal.ProposalStore
+import works.windmill.roadmap.coach.proposal.ProposalWork
 import works.windmill.roadmap.kept.Roadmaps
 
 // Where Roadmap's conversations with Coach are kept. Each reading is none where it could not be read.
@@ -37,6 +44,13 @@ interface RoadmapCoachStore : CoachQuestions {
 
     // Those about the `current` roadmap stand first. Where `only` one is asked for there are no others.
     suspend fun conversations(current: String? = null, only: String? = null): RoadmapConversations?
+
+    suspend fun proposal(conversation: String, id: String): FoundProposal?
+
+    // Of each of these the end is none where nobody knows whether it was written.
+    suspend fun apply(proposal: OpenProposal): ProposalEnd?
+
+    suspend fun reject(conversation: String, proposal: String): ProposalEnd?
 
     // A picture of a message.
     suspend fun sentPicture(id: String): SentPicture
@@ -51,14 +65,16 @@ interface RoadmapConversations : Conversations {
 }
 
 // Roadmap's Coach while the app lives. What was said is read again with each newer moment of the roadmaps, whose steps it
-// names, and with each change that the roadmaps themselves do not see.
+// names, and with each change that the roadmaps themselves do not see. What the person decides on a proposal changes both, so
+// `readBoth` is asked then.
 class RoadmapCoachKeeper(
     private val store: RoadmapCoachStore,
     private val roadmaps: () -> Roadmaps?,
     private val asked: () -> CoachCalls,
+    private val readBoth: suspend () -> Unit,
     private val now: () -> Instant,
     scope: CoroutineScope,
-) : Coach, TalkStore {
+) : Coach, TalkStore, ProposalStore {
     private var changes by mutableIntStateOf(0)
 
     override val talks: RoadmapTalks by derivedStateOf {
@@ -67,6 +83,7 @@ class RoadmapCoachKeeper(
         ReadTalks()
     }
     override val work = TalkWork(this, scope)
+    override val proposals = ProposalWork(this, scope)
     override val calls get() = asked()
 
     // For as long as the app lives, the last one last.
@@ -112,6 +129,23 @@ class RoadmapCoachKeeper(
         return isGone
     }
 
+    override suspend fun apply(conversation: String, proposal: OpenProposal) = decided(conversation, proposal.id, store.apply(proposal))
+
+    override suspend fun reject(conversation: String, proposal: String) =
+        decided(conversation, proposal, store.reject(conversation, proposal))
+
+    // Where nobody knows whether it was written, how the proposal stands says so.
+    private suspend fun decided(conversation: String, proposal: String, end: ProposalEnd?): ProposalEnd {
+        val known = end ?: when (val found = store.proposal(conversation, proposal)) {
+            is FoundProposal.Open -> found.proposal.read.standing.takeIf { it != ProposalStanding.Waiting }?.let(ProposalEnd::Stands)
+            FoundProposal.Gone -> ProposalEnd.Refused(ProposalRefusal.Gone)
+            null -> null
+        }
+        readBoth()
+
+        return known ?: ProposalEnd.NotWritten
+    }
+
     override suspend fun question(field: FieldKey): QuestionField? = store.question(field)?.let { KeptQuestion(store, field, it) }
 
     override val questionBytes get() = store.questionBytes
@@ -128,6 +162,8 @@ class RoadmapCoachKeeper(
         override suspend fun subject(conversation: String) = store.subject(conversation)
 
         override suspend fun conversations(current: String, only: String?) = store.conversations(current, only)
+
+        override suspend fun proposal(conversation: String, id: String) = store.proposal(conversation, id)
 
         override suspend fun sentPicture(id: String) = store.sentPicture(id)
     }

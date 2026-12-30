@@ -54,9 +54,9 @@ impl Process {
                     let standing = match answer.standing() {
                         AnswerStanding::Whole => "whole",
                         AnswerStanding::Interrupted => "interrupted",
-                        AnswerStanding::Working(_)
+                        AnswerStanding::Working(_) => "working",
+                        AnswerStanding::CutShort
                         | AnswerStanding::WorkingElsewhere
-                        | AnswerStanding::CutShort
                         | AnswerStanding::Declined
                         | AnswerStanding::Failed
                         | AnswerStanding::Stopped => unreachable!("no turn here ends so"),
@@ -227,4 +227,40 @@ fn a_growing_answer_changes_its_words_alone_and_the_gym_once_it_ends() {
         process.conversations(),
         [["Big task?", "whole: One two three"]]
     );
+}
+
+// Nobody is signed in, so no other device ever ends the turn that came with the copy. The phone it was copied from goes on with it.
+#[test]
+fn a_turn_that_ran_as_the_phone_was_copied_is_interrupted_on_the_copy_alone() {
+    let folder = Folder::new("gym_copied");
+    let process = Process::new(&folder);
+    go_on(&process.take_up().unwrap());
+    process.types("Big task?");
+    let turn = process.ask().unwrap();
+    let left = sent(&turn);
+    let mut events = answer(&left, &["Three"], "completed", r#"{"text":"Three"}"#);
+    let unheard = events.split_off(1);
+    turn.begin_answer(200, "text/event-stream");
+    wire::hear(&turn, &events[0]);
+
+    let new_folder = folder.copied("gym_copied_new");
+    let new = Process::new(&new_folder);
+    assert!(matches!(
+        go_on(&new.take_up().unwrap()),
+        TurnNext::Over(TurnOver::Gone)
+    ));
+    assert_eq!(new.conversations(), [["Big task?", "interrupted: "]]);
+    new.types("Small task?");
+    let asked = new.ask().unwrap();
+    assert_ne!(call(&sent(&asked)), call(&left));
+    drop((asked, new));
+
+    wire::hear(&turn, &unheard.concat());
+    go_on(&turn);
+    assert_eq!(process.conversations(), [["Big task?", "whole: Three"]]);
+
+    // The next process has nothing left to find.
+    let new = Process::new(&new_folder);
+    go_on(&new.take_up().unwrap());
+    assert_eq!(new.conversations()[1], ["Big task?", "interrupted: "]);
 }

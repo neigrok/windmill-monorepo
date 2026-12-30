@@ -11,12 +11,13 @@ import works.windmill.core.ApiOperation
 import works.windmill.core.AppEvent
 import works.windmill.core.AppleWalk
 import works.windmill.core.CallMethod
+import works.windmill.core.DoorSession
 import works.windmill.core.GoogleDoor
 import works.windmill.core.GoogleEnd
 import works.windmill.core.GoogleNext
 import works.windmill.core.GoogleWish
+import works.windmill.core.HeardSubscription
 import works.windmill.core.NoStatement
-import works.windmill.core.PlanCharge
 import works.windmill.core.Provider
 import works.windmill.core.ProviderRefusal
 import works.windmill.core.SignInDoor
@@ -32,7 +33,6 @@ import works.windmill.system.Method
 import works.windmill.system.Network
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
-import works.windmill.system.Session
 
 // Why a door did not open. The server's own sentence is English alone, so the app has the words.
 enum class DoorRefusal {
@@ -54,8 +54,13 @@ sealed interface CodeRequest {
     data class Refused(val why: DoorRefusal) : CodeRequest
 }
 
+// A session that one of the doors opened, with the name and the address its person is shown by.
+class OpenedSession(val account: String, val credential: Credential, val name: String, val email: String) {
+    constructor(opened: DoorSession) : this(opened.account(), Credential(opened.credential()), opened.name(), opened.email())
+}
+
 sealed interface CodeAnswer {
-    class SignedIn(val session: Session) : CodeAnswer
+    class SignedIn(val session: OpenedSession) : CodeAnswer
 
     data class Refused(val why: DoorRefusal) : CodeAnswer
 }
@@ -112,9 +117,9 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
         carry(call, session) { status, _ -> hearMethodRemoval(status).let { it.refusal to it.failure } }
     }
 
-    // What goes on being charged once the account of the session is deleted, and none where the server does not say.
-    suspend fun plan(session: Credential): PlanCharge? = AccountDoorCall.readsSubscription().use { call ->
-        carry(call, session) { status, body -> hearSubscription(status, body).let { it.charge to it.failure } }
+    // What the account of the session holds of Windmill One, or why nobody can say.
+    suspend fun plan(session: Credential): HeardSubscription = AccountDoorCall.readsSubscription().use { call ->
+        carry(call, session) { status, body -> hearSubscription(status, body).let { it to it.failure } }
     }
 
     // Why a report did not come through, and none where it did. It may go without a session.
@@ -184,12 +189,12 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
     private fun TimeSource.Monotonic.ValueTimeMark.took(): UInt = elapsedNow().inWholeMilliseconds.toUInt()
 
     // None where a page of the network's stands in the server's place.
-    private fun session(answer: ServiceAnswer): Session? = try {
+    private fun session(answer: ServiceAnswer): OpenedSession? = try {
         val opened = JSONObject(answer.body.decodeToString())
         val user = opened.getJSONObject("user")
         val shown = { name: String -> if (user.isNull(name)) "" else user.getString(name) }
 
-        Session(user.getString("id"), Credential(opened.getString("session")), shown("name"), shown("email"))
+        OpenedSession(user.getString("id"), Credential(opened.getString("session")), shown("name"), shown("email"))
             .takeIf { it.account.isNotEmpty() && it.credential.token.isNotEmpty() }
     } catch (_: JSONException) {
         null

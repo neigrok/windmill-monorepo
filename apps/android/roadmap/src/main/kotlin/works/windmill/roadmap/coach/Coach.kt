@@ -29,6 +29,7 @@ import works.windmill.design.acts.RoundDoor
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoadmapPages
+import works.windmill.roadmap.coach.proposal.ProposalWork
 import works.windmill.roadmap.isPhone
 import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.Roadmaps
@@ -41,6 +42,7 @@ import works.windmill.roadmap.stepTitle
 interface Coach {
     val talks: RoadmapTalks
     val work: TalkWork
+    val proposals: ProposalWork
     val calls: CoachCalls
 
     // The answer that ended last without anybody looking.

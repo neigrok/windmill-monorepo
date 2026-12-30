@@ -22,6 +22,7 @@ use crate::coach_turn::{CoachDesk, PhoneConnection};
 use crate::door::Door;
 use crate::entry::Entry;
 use crate::report::{CallName, Cause, Report};
+use crate::talk::desk::TalkDesk;
 use crate::turn::{Lane, Turn};
 
 // What only the phone knows as its app starts.
@@ -68,6 +69,8 @@ pub struct Device {
     pub(crate) passes: Arc<Mutex<PassDesk>>,
     // Locked after the account, and before any store.
     pub(crate) coach: Mutex<CoachDesk>,
+    // As Coach is.
+    pub(crate) talk: Mutex<TalkDesk>,
     pub(crate) connection: Arc<PhoneConnection>,
     pub(crate) clock: PhoneClock,
     pub(crate) entry: Entry,
@@ -77,6 +80,9 @@ pub struct Device {
 }
 
 impl Device {
+    // Where the links lead that others are given and that Coach is told of.
+    pub const APP_ORIGIN: &'static str = "https://windmill.works";
+
     // Opens no store, so nothing of a person's can keep it from being made.
     pub fn new(place: &DataPlace, start: &DeviceStart) -> Device {
         let entry = Entry::new();
@@ -99,6 +105,7 @@ impl Device {
             ai: Mutex::new(AiExchange::new()),
             passes: Arc::new(Mutex::new(PassDesk::new())),
             coach: Mutex::new(CoachDesk::default()),
+            talk: Mutex::new(TalkDesk::default()),
             connection: Arc::new(PhoneConnection::new()),
             clock: PhoneClock::new(&start.boot),
             entry,
@@ -170,6 +177,15 @@ impl Device {
     // The next step of a lane that has more to do.
     pub fn step(&self, lane: Lane) -> Turn {
         self.sync(lane, None)
+    }
+
+    // Ends the answers of Coach that a device left running and nobody will finish. Asked again and again while somebody looks at the app: an answer grows old by itself.
+    pub fn end_abandoned_turns(&self, lane: Lane) -> Turn {
+        match lane {
+            Lane::Journal => Turn::default(),
+            Lane::Gym => self.end_abandoned_gym_turns(),
+            Lane::Roadmap => self.end_abandoned_roadmap_turns(),
+        }
     }
 
     fn sync(&self, lane: Lane, heard: Option<Heard>) -> Turn {

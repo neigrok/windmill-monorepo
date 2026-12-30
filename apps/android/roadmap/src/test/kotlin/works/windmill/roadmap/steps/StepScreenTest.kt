@@ -427,7 +427,7 @@ class StepScreenTest {
         tapSymbol("Open the menu")
         tap("History")
 
-        for (words in listOf("Today", "Completed", "12:00 PM", "Earlier", "Added", "Yesterday")) {
+        for (words in listOf("Today", "Completed", "12:00 PM", "Yesterday", "Added", "9:41 AM")) {
             onNodeWithText(words).assertIsDisplayed()
         }
         goBack()

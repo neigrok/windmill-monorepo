@@ -58,6 +58,7 @@ import works.windmill.coach.AwaitedAnswer
 import works.windmill.coach.CoachCalls
 import works.windmill.coach.ComesTo
 import works.windmill.coach.ConversationRow
+import works.windmill.coach.Message
 import works.windmill.coach.Read
 import works.windmill.coach.ReportTrouble
 import works.windmill.coach.Standing
@@ -464,6 +465,53 @@ class CoachTest {
 
         tapSymbol("History")
         assertGone("Big talk")
+    }
+
+    @Test
+    fun `a conversation that has not arrived stays open until it is known to be gone`() = inTalk {
+        val stillArriving = "Your full training history needs a connection to finish syncing."
+        talks.isWhole = false
+        runBlocking { talks.delete("big") }
+        waitForIdle()
+        assertShows(stillArriving)
+
+        talks.isWhole = true
+        waitForIdle()
+        assertGone(stillArriving)
+        assertShows("Coach")
+    }
+
+    @Test
+    fun `under an answer stand its proposals, how many are gone, and then its routines`() {
+        val heavier = proposal("heavier")
+        val made = listOf(Made.OfRoutine(legs), Made.GoneProposal, Made.OfProposal(heavier), Made.GoneProposal)
+
+        assertEquals(
+            listOf(GymPart.Proposed(heavier), GymPart.GoneProposals(2), GymPart.Routines(listOf(legs))),
+            GymPart.all(made),
+        )
+        assertEquals(listOf(GymPart.Routines(listOf(legs))), GymPart.all(made.take(1)))
+    }
+
+    @Test
+    fun `where routines lie is said under the last answer of a conversation alone`() {
+        val made = listOf(Made.OfRoutine(legs))
+        val talk = OnThisPhone(
+            TalkFake(
+                "Big talk",
+                listOf(
+                    question("q1", "Big question", "2030-06-15T10:00:00"),
+                    answer("a1", "Big answer", "2030-06-15T10:00:10", made = made),
+                    question("q2", "Small question", "2030-06-15T10:20:00"),
+                    answer("a2", "Small answer", "2030-06-15T10:20:10", made = made),
+                ),
+            ),
+        )
+
+        val saysWhere = listOf(0 to 2, 0 to 4).map { (first, size) ->
+            talk.window(first, size).orEmpty().filter { it is Message.Answer && GymPart.OnlyHere in it.parts }.map { it.id }
+        }
+        assertEquals(listOf(emptyList(), listOf("a2")), saysWhere)
     }
 
     @Test

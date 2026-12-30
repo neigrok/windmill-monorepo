@@ -4,6 +4,7 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 
 use device_account::ai_answers::AiFeature;
+use device_account::person::Person;
 use device_account::phone_file::PhoneFile;
 use device_ai::doors::DoorFault;
 use device_ai::passes::{PassNumber, PassSeat};
@@ -15,6 +16,7 @@ use device_app::report::{CallName, Cause, Report};
 use device_app::service_line::SentCall;
 use device_app::turn::Lane;
 use device_coach::end::TurnOver;
+use device_kit::day::EpochMillis;
 use device_kit::store::DataPlace;
 use device_kit::syncing::orders::Heard;
 use sync_core::id::AccountId;
@@ -177,7 +179,8 @@ fn a_change_of_account_ends_the_turn_before_it_goes_on() {
     }
     assert_eq!(process.product.held().told(), r#"running "One ""#);
 
-    let (progress, turned) = process.device.begin_sign_in(john(), &[john()]);
+    let person = Person::new(john(), "John", "john@example.com");
+    let (progress, turned) = process.device.begin_sign_in(person, &[john()]);
     assert!(matches!(progress, Progress::Stands(_)));
     assert!(turned.changed().contains(&Lane::Roadmap));
     assert_eq!(process.product.held().told(), r#"interrupted "One ""#);
@@ -215,7 +218,7 @@ fn a_sign_out_that_was_answered_before_a_kill_ends_the_turn_that_the_next_proces
     Process::new(&folder).sending();
 
     let place = DataPlace::new(&folder.0, &folder.0);
-    let phone = PhoneFile::new(&place.made_store("phone").unwrap()).unwrap();
+    let phone = PhoneFile::new(&place).unwrap();
     let answered = AnsweredSignOut::new(john(), SignOutAnswer::Keep, vec![]);
     phone.keep_answered_sign_out(&answered).unwrap();
     drop(phone);
@@ -230,6 +233,47 @@ fn a_sign_out_that_was_answered_before_a_kill_ends_the_turn_that_the_next_proces
         TurnNext::Over(TurnOver::Recorded(_))
     ));
     assert_eq!(process.product.held().told(), r#"interrupted """#);
+}
+
+#[test]
+fn a_deletion_of_the_account_ends_the_turn_before_its_service_is_asked() {
+    let folder = Folder::new("deletion");
+    let process = Process::new(&folder);
+    let (turn, _) = process.sending();
+
+    process.device.begin_closing(john(), &[john()]);
+
+    assert!(matches!(
+        turn.next().0,
+        TurnNext::Over(TurnOver::Recorded(_))
+    ));
+    assert_eq!(process.product.held().told(), r#"interrupted """#);
+}
+
+#[test]
+fn a_deletion_that_a_process_left_ends_the_turn_that_the_next_one_took_up() {
+    for is_confirmed in [false, true] {
+        let folder = Folder::new(&format!("left_deletion_{is_confirmed}"));
+        Process::new(&folder).sending();
+
+        let phone = PhoneFile::new(&DataPlace::new(&folder.0, &folder.0)).unwrap();
+        match is_confirmed {
+            true => phone.keep_closed(&john(), EpochMillis::new(1_000)).unwrap(),
+            false => phone.keep_asked_closing(&john()).unwrap(),
+        }
+        drop(phone);
+
+        let process = Process::new(&folder);
+        let turn = process.take_up().unwrap();
+        go_on(&turn);
+        process.device.resume_account(&[john()]);
+
+        assert!(matches!(
+            turn.next().0,
+            TurnNext::Over(TurnOver::Recorded(_))
+        ));
+        assert_eq!(process.product.held().told(), r#"interrupted """#);
+    }
 }
 
 #[test]

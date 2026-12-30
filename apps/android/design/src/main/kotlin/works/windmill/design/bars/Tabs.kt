@@ -21,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -32,7 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import works.windmill.design.theme.RESTING
 import works.windmill.design.theme.Space
-import works.windmill.design.theme.scaled
+import works.windmill.design.theme.fitting
 import works.windmill.design.theme.widest
 
 // One of a room's few places. Its symbol is filled while one is there.
@@ -98,16 +97,15 @@ fun TabRail(
     }
 }
 
-// Each has an equal part of the window. A name breaks at a space alone, and where large text leaves no room for the
-// longest word, all of them grow a little less, though never under what they are without it.
+// Each has an equal part of the window. A name breaks at a space alone, and all of them are as large as the longest word
+// has room for.
 @Composable
 private fun barNames(tabs: List<Tab>): TextStyle {
     val style = MaterialTheme.typography.labelMedium
     val longestWord = widest(tabs.flatMap { it.name.split(' ') }, style)
     val place = LocalWindowInfo.current.containerDpSize.width / tabs.size - Space.close
-    val least = minOf(1f, 1 / LocalDensity.current.fontScale)
 
-    return style.scaled((place / longestWord).coerceIn(least, 1f))
+    return style.fitting(place, longestWord)
 }
 
 private val ItemWidth = 96.dp

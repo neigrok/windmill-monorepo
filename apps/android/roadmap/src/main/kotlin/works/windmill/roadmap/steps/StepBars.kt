@@ -32,7 +32,7 @@ import works.windmill.roadmap.kept.StepState
 
 // All that is done to the step from its page, but for what its foot does.
 @Composable
-internal fun StepMenu(page: StepPage, acts: StepActs, onHistory: () -> Unit) {
+internal fun StepMenu(page: StepPage, acts: StepActs, onHistory: () -> Unit, onCopy: (String) -> Unit) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     val row = page.step.row
     val pick = { act: () -> Unit ->
@@ -56,6 +56,7 @@ internal fun StepMenu(page: StepPage, acts: StepActs, onHistory: () -> Unit) {
             MenuItem(stringResource(R.string.edit_details), onClick = { pick { acts.edit(row.id) } }, Design.drawable.tune)
             MenuItem(stringResource(R.string.open_in_graph), { pick { acts.openInGraph(row.id) } }, Design.drawable.graph_3)
             MenuItem(stringResource(R.string.history), onClick = { pick(onHistory) }, Design.drawable.history)
+            page.link?.let { MenuItem(stringResource(R.string.copy_link), onClick = { pick { onCopy(it) } }, Design.drawable.link) }
 
             if (row.canBeDeleted) {
                 MenuDivider()

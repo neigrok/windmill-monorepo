@@ -1,17 +1,22 @@
 use device_coach::changes::Changes;
 use device_coach::end::AbandonedTurn;
+use device_kit::acts::Held;
 use device_kit::draft::{Draft, RecordWrite};
 use product_gym::coach::MessageState;
 use product_gym::ids::MessageId;
 use product_gym::time::EpochMillis;
 use sync_core::id::RecordId;
 use sync_core::json::Json;
-use sync_replica_sqlite::function::WritingDesk;
+use sync_replica::clock::ClockReading;
+use sync_replica::queries::binding::BindingQuery;
+use sync_replica::queries::freshness::Freshness;
+use sync_replica_sqlite::errors::TurnError;
+use sync_replica_sqlite::function::{LentStore, ReadingFunction, WritingDesk};
 
 use crate::coach::records::act::{CoachAct, Decision};
 use crate::coach::records::coach_reading::CoachReading;
 use crate::coach::records::turn_message::TurnMessage;
-use crate::errors::ReadError;
+use crate::errors::{ReadError, Unreadable};
 use crate::records::GymScope;
 
 // Ends a turn that some phone left running and nobody has written to for long, by the server's clock. It makes known whether it did.
@@ -43,6 +48,40 @@ impl InterruptStaleTurn {
         let id = RecordId::named(self.message.as_str());
         let update = RecordWrite::update(GymScope::MESSAGE, id).with_value("state", interrupted);
         Decision::new(true, Draft::new().with(update))
+    }
+}
+
+// What would end each answer that some device is still writing, at a moment of this phone's. None while the server does not tell of the gym as it changes, for then nobody here knows what its clock reads.
+#[derive(Clone)]
+pub struct ReadRunningAnswers {
+    moment: ClockReading,
+}
+
+impl ReadRunningAnswers {
+    pub fn new(moment: ClockReading) -> ReadRunningAnswers {
+        ReadRunningAnswers { moment }
+    }
+
+    fn ends(&self, store: &mut LentStore<'_, '_>) -> Result<Vec<InterruptStaleTurn>, ReadError> {
+        let mut reading = CoachReading::new(store)?;
+        let server_now = match reading.freshness(&self.moment)? {
+            Freshness::Live { server_now } => EpochMillis::new(server_now),
+            Freshness::Unknown => return Ok(Vec::new()),
+        };
+
+        let answers = reading.running_answers()?.into_iter();
+        Ok(answers.map(|answer| InterruptStaleTurn::new(answer, server_now)).collect())
+    }
+}
+
+impl ReadingFunction for ReadRunningAnswers {
+    type Answer = Result<Held<Vec<InterruptStaleTurn>>, Unreadable>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+        let binding = store.read(&BindingQuery)?;
+        let ends = self.ends(store);
+
+        ReadError::answered(ends.map(|ends| Held::new(binding, ends)))
     }
 }
 

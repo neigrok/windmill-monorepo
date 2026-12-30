@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import works.windmill.app.ArrivalKeeper
 import works.windmill.app.Page
 import works.windmill.app.UpdateKeeper
+import works.windmill.app.isOfSignIn
 import works.windmill.core.AccountProgress
 import works.windmill.core.AccountWaiting
 import works.windmill.core.AppEvent
@@ -29,7 +30,6 @@ import works.windmill.shell.CODE_DIGITS
 import works.windmill.shell.CodeUse
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInRefusal
-import works.windmill.system.Session
 
 // Where the way in has led, for the pages to follow.
 sealed interface Reached {
@@ -62,9 +62,14 @@ class SignInKeeper(
     private var counting: Job? = null
     private var onDeclined: () -> Unit = {}
 
+    // The page that the offer was made on, and what follows where its person comes out on another one.
+    private var offeredOn: Page? = null
+    private var onStrayed: () -> Unit = {}
+
     // The page the person is on and how many they came to before it, the code as it stands in its field, and the last one
     // of it that the server was asked about.
-    private var standing: Page? = null
+    var standing by mutableStateOf<Page?>(null)
+        private set
     private var visits = 0
     private var typed = ""
     private var asked: String? = null
@@ -141,9 +146,11 @@ class SignInKeeper(
         apple?.hearNetwork()
     }
 
-    fun offer(offered: SignInOffer, onDeclined: () -> Unit = {}) {
+    fun offer(offered: SignInOffer, onDeclined: () -> Unit = {}, onStrayed: () -> Unit = {}) {
         offer = offered
+        offeredOn = standing
         this.onDeclined = onDeclined
+        this.onStrayed = onStrayed
         isOffering = true
     }
 
@@ -177,12 +184,12 @@ class SignInKeeper(
     }
 
     // Google's door opened the account of the session.
-    suspend fun signInByGoogle(session: Session) {
+    suspend fun signInByGoogle(session: OpenedSession) {
         unkept = signIn(session, SignInDoor.GOOGLE)
     }
 
     // Apple's door opened the account of the session, for whoever made it or proved it by a code.
-    suspend fun signInByApple(session: Session) {
+    suspend fun signInByApple(session: OpenedSession) {
         receipt = proving
         unkept = signIn(session, SignInDoor.APPLE)
         if (unkept != null) receipt = null
@@ -198,6 +205,7 @@ class SignInKeeper(
         typed = ""
         asked = null
         if (page is Page.EmailCode) receipt = null
+        if (page != offeredOn && !page.isOfSignIn) onStrayed()
     }
 
     fun send(address: String) {
@@ -322,7 +330,7 @@ class SignInKeeper(
         return why.told
     }
 
-    private suspend fun signIn(session: Session, door: SignInDoor): SignInRefusal? {
+    private suspend fun signIn(session: OpenedSession, door: SignInDoor): SignInRefusal? {
         if (!account.signIn(session, door)) return SignInRefusal.NotKept
 
         // Whoever is paused holds the phone's work, so another account ends here again.
@@ -402,6 +410,7 @@ val SignInOffer.wish: AppleWish
         SignInOffer.KeepPages -> AppleWish.KEEP_PAGES
         SignInOffer.KeepLog -> AppleWish.KEEP_LOG
         SignInOffer.PickUp -> AppleWish.PICK_UP
+        SignInOffer.ShareRoadmap -> AppleWish.SHARE_ROADMAP
         SignInOffer.Again -> AppleWish.SIGN_IN_AGAIN
     }
 
@@ -411,6 +420,7 @@ val AppleWish.offer: SignInOffer?
         AppleWish.KEEP_PAGES -> SignInOffer.KeepPages
         AppleWish.KEEP_LOG -> SignInOffer.KeepLog
         AppleWish.PICK_UP -> SignInOffer.PickUp
+        AppleWish.SHARE_ROADMAP -> SignInOffer.ShareRoadmap
         AppleWish.SIGN_IN_AGAIN -> SignInOffer.Again
         AppleWish.ADD -> null
     }

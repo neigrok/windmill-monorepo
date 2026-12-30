@@ -1,5 +1,6 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::{env, fs, process};
@@ -43,6 +44,15 @@ impl Folder {
         let folder = env::temp_dir().join(format!("syncing_{test}_{}", process::id()));
         fs::create_dir_all(&folder).unwrap();
         Folder(folder)
+    }
+
+    // Another phone's folder, with all that Android copies of this one: the stores, as they lie on the disk, and nothing beside them.
+    pub fn copied(&self, test: &str) -> Folder {
+        let other = Folder::new(test);
+        let stores = self.0.join("stores");
+        let copied = Command::new("cp").arg("-R").arg(stores).arg(&other.0).status();
+        assert!(copied.unwrap().success());
+        other
     }
 
     pub fn open(&self) -> ProductStore {

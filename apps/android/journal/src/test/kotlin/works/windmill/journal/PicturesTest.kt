@@ -191,19 +191,19 @@ class PicturesTest {
         Picture("first-open", name, phone) { FirstOpen(comesLater) }
 
     private fun menu(name: String, phone: Phone) =
-        Picture("menu", name, phone, sameEverywhere = false, lead = { openMenu() }) { AtRest(tonight, nights) }
+        Picture("menu", name, phone, layers = 1, lead = { openMenu() }) { AtRest(tonight, nights) }
 
     private fun copied(name: String, phone: Phone) =
-        Picture("copied", name, phone, sameEverywhere = false, lead = { copyOnAndroid12() }) { AtRest(tonight, nights) }
+        Picture("copied", name, phone, layers = 1, lead = { copyOnAndroid12() }) { AtRest(tonight, nights) }
 
     private fun question(name: String, phone: Phone) =
-        Picture("question", name, phone, sameEverywhere = false, lead = { askToDelete() }) { AtRest(tonight, nights) }
+        Picture("question", name, phone, layers = 1, lead = { askToDelete() }) { AtRest(tonight, nights) }
 
     private fun notDeleted(name: String, phone: Phone) = Picture(
         "not-deleted",
         name,
         phone,
-        sameEverywhere = false,
+        layers = 1,
         lead = {
             askToDelete()
             onAllNodes(hasAnyAncestor(isDialog()) and hasClickAction())
@@ -253,7 +253,7 @@ class PicturesTest {
         "echoes",
         name,
         phone,
-        sameEverywhere = false,
+        layers = 1,
         lead = {
             openEchoes()
             if (isFull) onRoot().performTouchInput { swipeUp(startY = centerY + 20, endY = 100f) }
@@ -278,7 +278,7 @@ class PicturesTest {
         "walk",
         name,
         phone,
-        sameEverywhere = !isHeld,
+        layers = if (isHeld) 1 else 0,
         lead = {
             openEchoes()
             onNodeWithText(parser.words).performSemanticsAction(SemanticsActions.OnClick)

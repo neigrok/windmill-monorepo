@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
@@ -39,6 +41,9 @@ import androidx.compose.ui.test.swipeLeft
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -107,8 +112,9 @@ class RoadmapDetailsTest {
 
     private fun inDetails(steps: AndroidComposeUiTest<ComponentActivity>.(StateRestorationTester) -> Unit) =
         runAndroidComposeUiTest<ComponentActivity> {
+            val clock = Clock.fixed(Instant.parse("2030-01-31T12:00:00Z"), ZoneOffset.UTC)
             val restoration = StateRestorationTester(this)
-            restoration.setContent { WindmillTheme(Palette.Roadmap) { RoadmapRoom(menu = {}, Roadmap(store.moment, work)) } }
+            restoration.setContent { WindmillTheme(Palette.Roadmap) { RoadmapRoom(menu = {}, Roadmap(store.moment, work, clock = clock)) } }
             waitForIdle()
             tap("Big roadmap")
             tap("Roadmap details")
@@ -129,6 +135,87 @@ class RoadmapDetailsTest {
 
     private fun say(change: (RoadmapAbout) -> RoadmapAbout) =
         store.change { roadmaps -> roadmaps.map { it.copy(about = change(it.about)) } }
+
+    // The heads and the rows of the page of what happened, from the top down, as TalkBack says them.
+    private fun AndroidComposeUiTest<ComponentActivity>.told(): List<String> =
+        onAllNodes(hasAnyAncestor(hasScrollToIndexAction()) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes()
+            .sortedBy { it.boundsInRoot.top }
+            .map { row ->
+                val symbol = row.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+                (symbol + row.config[SemanticsProperties.Text].map { it.text }).joinToString(", ")
+            }
+
+    @Test
+    fun `the activity tells of each step by the day, and a row leads to its step and past the details on the way back`() = inDetails {
+        store.change("big") {
+            listOf(
+                FakeStep("one", "First task", addedAt = Instant.parse("2029-12-01T08:00:00Z"), doneAt = Instant.parse("2030-01-31T09:12:00Z")),
+                FakeStep("two", null, addedAt = Instant.parse("2030-01-02T08:00:00Z"), doneAt = Instant.parse("2030-01-30T18:20:00Z")),
+            )
+        }
+        waitForIdle()
+
+        tap("Activity")
+        assertEquals(
+            listOf(
+                "Today",
+                "Completed, First task, 9:12 AM",
+                "Yesterday",
+                "Completed, Untitled step, 6:20 PM",
+                "Earlier",
+                "Added, Untitled step, Jan 2",
+                "Added, First task, Dec 1, 2029",
+            ),
+            told(),
+        )
+
+        onAllNodesWithText("Untitled step").onLast().performClick()
+        waitForIdle()
+        onNodeWithContentDescription("Open the menu").assertIsDisplayed()
+        goBack()
+        onNodeWithText("2 of 2 done").assertIsDisplayed()
+    }
+
+    @Test
+    fun `steps added together share a row, which stays unfolded as one more comes to them`() = inDetails { restoration ->
+        val together = List(4) { FakeStep("$it", "Task $it", addedAt = Instant.parse("2030-01-31T08:02:00Z")) }
+        store.change("big") { together }
+        waitForIdle()
+
+        tap("Activity")
+        assertEquals(listOf("Today", "Added, 4 steps, 8:02 AM"), told())
+        tap("4 steps")
+        val unfolded = listOf(
+            "Today",
+            "Added, 4 steps, 8:02 AM",
+            "Added, Task 3, 8:02 AM",
+            "Added, Task 2, 8:02 AM",
+            "Added, Task 1, 8:02 AM",
+            "Added, Task 0, 8:02 AM",
+        )
+        assertEquals(unfolded, told())
+
+        restoration.emulateSaveAndRestore()
+        waitForIdle()
+        assertEquals(unfolded, told())
+
+        store.change("big") { it + FakeStep("4", "Task 4", addedAt = Instant.parse("2030-01-31T08:02:00Z")) }
+        waitForIdle()
+        assertEquals("Added, 5 steps, 8:02 AM", told()[1])
+        assertEquals(7, told().size)
+        tap("5 steps")
+        assertEquals(listOf("Today", "Added, 5 steps, 8:02 AM"), told())
+    }
+
+    @Test
+    fun `where nothing happened yet the page says what will show there, and goes back to the details`() = inDetails {
+        tap("Activity")
+        onNodeWithText("No activity yet").assertIsDisplayed()
+        onNodeWithText("Steps you add and complete show here.").assertIsDisplayed()
+
+        goBack()
+        onNodeWithText("Delete roadmap").assertIsDisplayed()
+    }
 
     @Test
     fun `a name is written as its field is left, and one that is blank or refused gives way to the old one`() = inDetails {

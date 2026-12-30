@@ -67,12 +67,6 @@ impl RoadmapGraph {
     // A step follows through one that is gone, as it does on the Board.
     fn steps(follows: &FollowGraph<'_>) -> Vec<Step> {
         let steps = follows.steps().iter().map(|step| {
-            let born = match step.born() {
-                RecordStamp::Unstamped => Stamp::new(0, 0, ""),
-                RecordStamp::Minted(stamp) => {
-                    Stamp::new(stamp.ms(), u64::from(stamp.counter()), stamp.actor())
-                }
-            };
             let followed = follows.followed(step.id()).into_iter();
             let followed = followed.map(|followed| StepId::new(followed.step().id().as_str()));
 
@@ -80,13 +74,22 @@ impl RoadmapGraph {
                 StepId::new(step.id().as_str()),
                 step.label(),
                 step.ord().map_or("", |ord| ord.as_str()),
-                born,
+                RoadmapGraph::stamp(step.born()),
                 step.color().name(),
                 followed.collect(),
             )
         });
 
         steps.collect()
+    }
+
+    pub(crate) fn stamp(born: &RecordStamp) -> Stamp {
+        match born {
+            RecordStamp::Unstamped => Stamp::new(0, 0, ""),
+            RecordStamp::Minted(stamp) => {
+                Stamp::new(stamp.ms(), u64::from(stamp.counter()), stamp.actor())
+            }
+        }
     }
 
     pub fn picture(&self) -> &Picture {

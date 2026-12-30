@@ -6,6 +6,7 @@ use device_account::account_call::AccountAnswer;
 use device_account::account_desk::{FirstHello, Standstill};
 use device_account::arrival::{ArrivalStep, Arriving};
 use device_account::closing::NotClosed;
+use device_account::person::Person;
 use device_account::phone_stores::SignedIn;
 use device_account::questions::{CountedWork, DeletionQuestion, UnsentCount};
 use device_account::welcome::Waiting;
@@ -29,12 +30,19 @@ use crate::turn::TurnOut;
 // Every call names the accounts whose credential the phone keeps, and carries the one change of account as far as it goes without the phone.
 #[uniffi::export]
 impl Device {
-    // The credential of the account was just saved.
-    pub fn begin_sign_in(&self, account: String, credentials: Vec<String>) -> AccountTurnOut {
+    // The credential of the account was just saved. The name and the address are what the person's own pages show.
+    pub fn begin_sign_in(
+        &self,
+        account: String,
+        name: &str,
+        email: &str,
+        credentials: Vec<String>,
+    ) -> AccountTurnOut {
         let call = CallName::new("account.begin_sign_in");
 
         AccountTurnOut::for_account(call, &account, |account| {
-            self.0.begin_sign_in(account, &known(&credentials))
+            let person = Person::new(account, name, email);
+            self.0.begin_sign_in(person, &known(&credentials))
         })
     }
 
@@ -339,27 +347,37 @@ pub struct SignedInTurnOut {
     pub turn: TurnOut,
 }
 
-// Who is signed in on the phone.
-#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+// Who is signed in on the phone, by the name and the address that their own pages show.
+#[derive(uniffi::Enum)]
 #[uniffi(name = "SignedIn")]
 pub enum SignedInOut {
     Nobody,
-    Account { account: String },
+    Account {
+        account: String,
+        name: String,
+        email: String,
+    },
     // The account signs in again before anything of it goes on.
-    Paused { account: String },
+    Paused {
+        account: String,
+        name: String,
+        email: String,
+    },
 }
 
 impl From<SignedIn> for SignedInOut {
     fn from(signed_in: SignedIn) -> Self {
-        let name = |account: AccountId| account.as_str().to_owned();
-
         match signed_in {
             SignedIn::Nobody => SignedInOut::Nobody,
-            SignedIn::Account(account) => SignedInOut::Account {
-                account: name(account),
+            SignedIn::Account(person) => SignedInOut::Account {
+                account: person.account().as_str().to_owned(),
+                name: person.name().to_owned(),
+                email: person.email().to_owned(),
             },
-            SignedIn::Paused(account) => SignedInOut::Paused {
-                account: name(account),
+            SignedIn::Paused(person) => SignedInOut::Paused {
+                account: person.account().as_str().to_owned(),
+                name: person.name().to_owned(),
+                email: person.email().to_owned(),
             },
         }
     }
@@ -705,7 +723,8 @@ mod tests {
         let device = folder.device();
         let credentials = vec!["John Doe".to_owned()];
 
-        let begun = device.begin_sign_in("John Doe".to_owned(), credentials.clone());
+        let john = "John Doe".to_owned();
+        let begun = device.begin_sign_in(john, "John", "john@example.com", credentials.clone());
         let doors = [
             (LaneIo::Roadmap, "/roadmap/v1/sync/hello"),
             (LaneIo::Journal, "/journal/v1/sync/hello"),
@@ -735,7 +754,7 @@ mod tests {
         let folder = Folder::new("unnamed");
         let device = folder.device();
 
-        let begun = device.begin_sign_in("John/Doe".to_owned(), vec![]);
+        let begun = device.begin_sign_in("John/Doe".to_owned(), "", "", vec![]);
         assert_eq!(begun.progress, ProgressOut::Failed);
         assert_eq!(begun.turn.reports.len(), 1);
         assert_eq!(begun.turn.reports[0].call, "account.begin_sign_in");

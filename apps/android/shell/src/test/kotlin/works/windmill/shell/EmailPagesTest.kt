@@ -1,12 +1,15 @@
 package works.windmill.shell
 
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -17,13 +20,19 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.runAndroidComposeUiTest
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.swipeDown
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.pictures.Phone
+import works.windmill.pictures.assertFieldInSightOverKeyboard
 
 @RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalTestApi::class)
@@ -41,6 +50,53 @@ class EmailPagesTest {
         onNode(hasSetTextAction()).performTextReplacement(" john@example.com ")
         onNodeWithText("Send code").assertIsEnabled().performClick()
         assertEquals(listOf("john@example.com"), sent)
+    }
+
+    // On the smallest phone the keyboard leaves less than the form is high.
+    @Test
+    fun `the button stands whole over the keyboard, and over it the address and why a try failed`() {
+        for (textScale in listOf(1f, 2f)) {
+            var refusal by mutableStateOf<SignInRefusal?>(null)
+            Phone(320, 640, textScale = textScale).hold()
+            runAndroidComposeUiTest<ComponentActivity> {
+                setContent {
+                    WindmillTheme(Palette.Shell) { AddressPage(isSending = false, refusal, onSend = {}, onBack = {}, known = "john@example.com") }
+                }
+                assertFieldInSightOverKeyboard(height = 260)
+
+                val field = onNode(hasSetTextAction()).fetchSemanticsNode()
+                val button = onNodeWithText("Send code").fetchSemanticsNode()
+                assertEquals(button.size.height.toFloat(), button.boundsInRoot.height)
+                assertEquals(640f - 260 - 16, button.boundsInRoot.bottom)
+                assertTrue(field.boundsInRoot.bottom <= button.boundsInRoot.top)
+
+                refusal = SignInRefusal.TooManyCodes
+                waitForIdle()
+                val why = onNodeWithText("That’s a few codes in a row", substring = true).fetchSemanticsNode()
+                assertEquals(why.size.height.toFloat(), why.boundsInRoot.height)
+                assertTrue(why.boundsInRoot.bottom <= button.boundsInRoot.top)
+            }
+        }
+    }
+
+    @Test
+    fun `what has gone up on a phone's side is reached by scrolling back`() {
+        Phone(712, 320).hold()
+        runAndroidComposeUiTest<ComponentActivity> {
+            setContent {
+                WindmillTheme(Palette.Shell) { AddressPage(isSending = false, refusal = null, onSend = {}, onBack = {}) }
+            }
+            waitForIdle()
+
+            val form = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            val goneUp = { form.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() }
+            assertTrue(goneUp() > 0)
+
+            form.performTouchInput { swipeDown() }
+            waitForIdle()
+            assertEquals(0f, goneUp())
+            onNodeWithText("Sign in with email").assertIsDisplayed()
+        }
     }
 
     @Test

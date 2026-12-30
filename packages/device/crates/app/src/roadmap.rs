@@ -2,10 +2,12 @@ use std::collections::BTreeSet;
 
 use device_account::phone_file::PhoneFile;
 use device_graph::layout::engine::LayoutName;
+use device_graph::picture::Picture;
 use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::watch::{Observed, Watch};
+use device_roadmap::activity::ActivityDay;
 use device_roadmap::acts::act::RoadmapAct;
 use device_roadmap::acts::change_folder::ChangeFolder;
 use device_roadmap::acts::create_folder::CreateFolder;
@@ -23,8 +25,11 @@ use device_roadmap::acts::mint_id::{MintRoadmapId, MintStepId};
 use device_roadmap::acts::move_step::MoveStep;
 use device_roadmap::acts::recolor_steps::RecolorSteps;
 use device_roadmap::acts::rename_roadmap::RenameRoadmap;
+use device_roadmap::acts::set_visibility::SetVisibility;
 use device_roadmap::acts::settle_folders::SettleFolders;
 use device_roadmap::acts::write_folder_guide::WriteFolderGuide;
+use device_roadmap::coach::proposals::readings::OpenProposal;
+use device_roadmap::coach::proposals::review_graph::ReviewGraph;
 use device_roadmap::errors::{Refusal, Unreadable, WordsError};
 use device_roadmap::graph::{RoadmapGraph, Unseated};
 use device_roadmap::list::RoadmapList;
@@ -40,7 +45,7 @@ use device_roadmap::words::StepWords;
 use product_roadmap::errors::TextError;
 use product_roadmap::folders::SentFolderName;
 use product_roadmap::ids::{FolderId, StepId, TreeId};
-use product_roadmap::records::Hue;
+use product_roadmap::records::{Hue, Visibility};
 use product_roadmap::values::{GuideText, TreeTitle};
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
@@ -200,22 +205,60 @@ impl Device {
         earlier: Option<&RoadmapGraph>,
     ) -> (Option<RoadmapGraph>, Turn) {
         let call = CallName::new("roadmap.graph");
-        let failed = |word| Turn::default().with_report(Report::new(call, Cause::word(word)));
-
-        let graph = match self.entry.run(call, || open.shown().graph(earlier)) {
-            Ok(Ok(graph)) => graph,
-            Ok(Err(Unseated::Circle)) => return (None, failed("graph.circle")),
-            Ok(Err(Unseated::Unfit)) => return (None, failed("graph.unfit")),
-            Err(report) => return (None, Turn::default().with_report(report)),
+        let graph = match self.seated(call, || open.shown().graph(earlier)) {
+            Ok(graph) => graph,
+            Err(turn) => return (None, turn),
         };
 
         let keeps_seats =
             earlier.is_some_and(|earlier| graph.picture().is_seated_as(earlier.picture()));
-        let turn = match graph.picture().layout() {
-            LayoutName::Radial if !keeps_seats => failed("graph.fallback"),
-            LayoutName::Radial | LayoutName::Bubble => Turn::default(),
+        let turn = if keeps_seats {
+            Turn::default()
+        } else {
+            Device::told_layout(call, graph.picture())
         };
         (Some(graph), turn)
+    }
+
+    // The Graph of what a proposal would do, or has done. None where its roadmap is not here, or where the steps cannot be seated.
+    pub fn roadmap_review_graph(&self, open: &Held<OpenProposal>) -> (Option<ReviewGraph>, Turn) {
+        let steps = open.shown().steps();
+        if steps.is_empty() {
+            return (None, Turn::default());
+        }
+
+        let call = CallName::new("roadmap.review_graph");
+        match self.seated(call, || ReviewGraph::new(steps)) {
+            Ok(graph) => {
+                let turn = Device::told_layout(call, graph.picture());
+                (Some(graph), turn)
+            }
+            Err(turn) => (None, turn),
+        }
+    }
+
+    fn seated<G>(
+        &self,
+        call: CallName,
+        seat: impl FnOnce() -> Result<G, Unseated>,
+    ) -> Result<G, Turn> {
+        let failed = |word| Turn::default().with_report(Report::new(call, Cause::word(word)));
+
+        match self.entry.run(call, seat) {
+            Ok(Ok(graph)) => Ok(graph),
+            Ok(Err(Unseated::Circle)) => Err(failed("graph.circle")),
+            Ok(Err(Unseated::Unfit)) => Err(failed("graph.unfit")),
+            Err(report) => Err(Turn::default().with_report(report)),
+        }
+    }
+
+    fn told_layout(call: CallName, picture: &Picture) -> Turn {
+        match picture.layout() {
+            LayoutName::Bubble => Turn::default(),
+            LayoutName::Radial => {
+                Turn::default().with_report(Report::new(call, Cause::word("graph.fallback")))
+            }
+        }
     }
 
     // What goes with some steps, to be told before their delete is asked.
@@ -254,6 +297,24 @@ impl Device {
 
         self.roadmap.read(CallName::new("roadmap.openable"), |roadmaps| {
             Ok(roadmaps.openable(tree)?.into_parts().0.ok())
+        })
+    }
+
+    // What happened in a roadmap, or to one step of it, by the calendar of the zone the phone is in. None where nobody can say what day it is.
+    pub fn roadmap_activity(
+        &self,
+        open: &Held<OpenRoadmap>,
+        step: Option<&StepId>,
+        zone: &str,
+    ) -> (Option<Vec<ActivityDay>>, Turn) {
+        let (today, turn) = self.today(zone);
+        let Some(today) = today else {
+            return (None, turn);
+        };
+
+        let activity = open.shown().activity(step);
+        self.in_zone(CallName::new("roadmap.activity"), zone, |zone| {
+            activity.days(today, &zone)
         })
     }
 
@@ -434,6 +495,19 @@ impl Device {
         )
     }
 
+    // Whether everybody who has its link can see it, or its owner alone.
+    pub fn set_visibility(
+        &self,
+        open: &Held<OpenRoadmap>,
+        visibility: Visibility,
+    ) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.set_visibility"),
+            self.roadmap_plan(open),
+            || Ok(SetVisibility::new(open.shown().tree(), visibility)),
+        )
+    }
+
     pub fn create_step(
         &self,
         open: &Held<OpenRoadmap>,
@@ -543,8 +617,10 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::{env, fs, process};
 
+    use device_roadmap::activity::MomentKind;
     use device_roadmap::board::BoardQuery;
     use device_roadmap::step::draft::{DraftLine, LineTarget, Saving, StepDraft, Typed};
+    use product_roadmap::addresses::AppOrigin;
     use product_roadmap::reads::graph::StepState;
 
     use super::*;
@@ -690,6 +766,22 @@ mod tests {
         assert_eq!(available, ["Big task", "New task", "Small task"]);
         assert_eq!(after.shown().row(&id).map(|row| row.hue()), Some(Hue::Plum));
 
+        let link = |step: Option<&StepId>| {
+            let open = phone.open(tree);
+            open.shown().link(step, &AppOrigin::new(Device::APP_ORIGIN))
+        };
+        assert_eq!(link(None), None);
+        assert_eq!(
+            phone.device.set_visibility(&after, Visibility::Public),
+            written()
+        );
+        let address = format!("https://windmill.works/t/{}", tree.text());
+        assert_eq!(link(None), Some(address.clone()));
+        assert_eq!(
+            link(Some(&id)),
+            Some(format!("{address}#?step={}", id.as_str()))
+        );
+
         let again =
             phone.device.create_roadmap(&phone.list(), tree, &ReadPlan::new(""), "Another", None);
         assert_eq!(again, refused(Refusal::TakenRoadmap(tree)));
@@ -700,6 +792,64 @@ mod tests {
         let gone = phone.device.open_roadmap(tree).0.unwrap();
         assert!(matches!(gone.answer(), Asked::Missing));
         assert!(phone.list().shown().listings().is_empty());
+    }
+
+    #[test]
+    fn a_roadmap_and_a_step_tell_what_happened_to_them_by_a_zone_that_is_known() {
+        let phone = Phone::new("activity");
+        let tree = phone.plant(
+            "",
+            "# Original roadmap\n\n- Big task\n- Small task\n- Last task\n",
+        );
+        let open = phone.open(tree);
+        let mut rows = open.shown().rows().iter();
+        let first = rows.find(|row| row.label() == "Original roadmap").unwrap().step().clone();
+        let complete = StepMark::Complete {
+            out_of_order: false,
+        };
+        assert_eq!(
+            phone.device.mark_step(&open, first.clone(), complete),
+            written()
+        );
+        let open = phone.open(tree);
+
+        // Which of the steps of one paste is told first goes by their ids, and those are random.
+        let told = |step: Option<&StepId>| -> Vec<Vec<(MomentKind, String)>> {
+            let (days, turn) = phone.device.roadmap_activity(&open, step, "Europe/Berlin");
+            assert_eq!(turn.reports(), []);
+            let days = days.unwrap();
+            let rows = days.iter().flat_map(ActivityDay::rows).map(|moments| {
+                let moments = moments.iter();
+                let mut said: Vec<(MomentKind, String)> = moments
+                    .map(|moment| (moment.kind(), moment.row().label().to_owned()))
+                    .collect();
+                said.sort();
+                said
+            });
+            rows.collect()
+        };
+        let completed = (MomentKind::Completed, "Original roadmap".to_owned());
+        let added = |name: &str| (MomentKind::Added, name.to_owned());
+        assert_eq!(
+            told(None),
+            [
+                vec![completed.clone()],
+                vec![
+                    added("Big task"),
+                    added("Last task"),
+                    added("Original roadmap"),
+                    added("Small task"),
+                ],
+            ]
+        );
+        assert_eq!(
+            told(Some(&first)),
+            [vec![completed], vec![added("Original roadmap")]]
+        );
+
+        let (days, turn) = phone.device.roadmap_activity(&open, None, "Nowhere/Town");
+        assert_eq!(days, None);
+        assert_eq!(turn.reports().len(), 1);
     }
 
     #[test]

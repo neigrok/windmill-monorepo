@@ -69,9 +69,9 @@ class EventKeeperTest {
     }
 
     private suspend fun signIn(phone: PhoneDevice) {
-        vault.keep(Session("John Doe", Credential("first-token"), name = "John", email = "john@example.com"))
+        vault.keep(Session("John Doe", Credential("first-token")))
         phone.Lane().ask { device ->
-            device.beginSignIn("John Doe", listOf("John Doe"))
+            device.beginSignIn("John Doe", "John", "john@example.com", listOf("John Doe"))
             device.hearFirstHellos("John Doe", LaneName.entries.map { HelloAnswer(it, answer = null) }, listOf("John Doe"))
         }
     }
@@ -80,10 +80,10 @@ class EventKeeperTest {
     fun `what was done signed out goes without a credential, and a person's with their own`() {
         val intake = Intake()
         val phone = phoneDevice(folder.root)
-        process(phone, intake, AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS))
+        process(phone, intake, AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS, isNewPhone = false))
 
         runBlocking { signIn(phone) }
-        process(phoneDevice(folder.root), intake, AppEvent.AuthRestore(RestoreOutcome.SIGNED_IN))
+        process(phoneDevice(folder.root), intake, AppEvent.AuthRestore(RestoreOutcome.SIGNED_IN, isNewPhone = false))
         val expected = listOf("/v1/events by null: auth_restore", "/v1/events by first-token: auth_restore")
         assertEquals(expected, intake.taken)
     }
@@ -129,7 +129,7 @@ class EventKeeperTest {
         events.begin()
         intake.isAsked.join()
 
-        events.tell(AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS))
+        events.tell(AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS, isNewPhone = false))
         events.end()
         yield()
         hasRead.complete()
@@ -158,7 +158,7 @@ class EventKeeperTest {
         }
 
         val intake = Intake()
-        process(phone, intake, AppEvent.AuthRestore(RestoreOutcome.PAUSED))
+        process(phone, intake, AppEvent.AuthRestore(RestoreOutcome.PAUSED, isNewPhone = false))
         assertEquals(emptyList<String>(), intake.taken)
     }
 }

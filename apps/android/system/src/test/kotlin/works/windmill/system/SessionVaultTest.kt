@@ -36,9 +36,9 @@ class SessionVaultTest {
 
     private fun vault(seal: Seal) = SessionVault({ file }, seal, faults::add)
 
-    private fun session(account: String, token: String) = Session(account, Credential(token), name = "John", email = "john@example.com")
+    private fun session(account: String, token: String) = Session(account, Credential(token))
 
-    private suspend fun SessionVault.held() = sessions()?.map { "${it.account} ${it.credential.token} ${it.name} ${it.email}" }
+    private suspend fun SessionVault.held() = sessions()?.map { "${it.account} ${it.credential.token}" }
 
     @Test
     fun `the next process finds what was kept, and the file says none of it`() = runBlocking {
@@ -46,7 +46,7 @@ class SessionVaultTest {
         assertTrue(vault(seal).keep(session("John Doe", "first-token")))
 
         val vault = vault(seal)
-        assertEquals(listOf("John Doe first-token John john@example.com"), vault.held())
+        assertEquals(listOf("John Doe first-token"), vault.held())
         assertEquals("first-token", (vault.holding("John Doe") as Holding.Kept).credential.token)
         assertEquals(Holding.Nothing, vault.holding("Jane Doe"))
         val text = file.readBytes().toString(Charsets.ISO_8859_1)
@@ -115,7 +115,7 @@ class SessionVaultTest {
         vault.keep(Attempt("the fourth attempt"))
         vault.forgetAttempt()
         assertNull(vault(seal).attempt())
-        assertEquals(listOf("John Doe first-token John john@example.com"), vault(seal).held())
+        assertEquals(listOf("John Doe first-token"), vault(seal).held())
     }
 
     @Test
@@ -146,7 +146,7 @@ class SessionVaultTest {
         assertEquals(listOf(VaultFault.Lost), faults)
 
         assertTrue(vault.keep(session("John Doe", "second-token")))
-        assertEquals(listOf("John Doe second-token John john@example.com"), vault(seal).held())
+        assertEquals(listOf("John Doe second-token"), vault(seal).held())
 
         // Nor is one of a later build read, though it begins as ours does.
         val later = checkNotNull(seal.open(file.readBytes())).also { it[0] = 100 }
@@ -166,7 +166,7 @@ class SessionVaultTest {
         assertFalse(vault.keep(session("Jane Doe", "other-token")))
 
         seal.isInReach = true
-        assertEquals(listOf("John Doe first-token John john@example.com"), vault.held())
+        assertEquals(listOf("John Doe first-token"), vault.held())
         assertEquals(setOf(VaultFault.Shut), faults.toSet())
     }
 
@@ -178,7 +178,7 @@ class SessionVaultTest {
 
         File(file.path + ".next").mkdir()
         assertFalse(vault.end("John Doe"))
-        assertEquals(listOf("John Doe first-token John john@example.com"), vault.held())
+        assertEquals(listOf("John Doe first-token"), vault.held())
         assertEquals(listOf(VaultFault.NotWritten), faults)
     }
 }

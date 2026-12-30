@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    What Android takes along to a new phone, from Android 12 on: the four stores with their logs and nothing else
+    (android.md §7.2). A cloud copy is made only where nobody but its person can open it.
+    There is a third way, from Android to an iPhone. An app has part in it only once it names its iPhone app here, and we name none.
+-->
+<data-extraction-rules>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <include
+            domain="file"
+            path="stores" />
+    </cloud-backup>
+    <device-transfer>
+        <include
+            domain="file"
+            path="stores" />
+    </device-transfer>
+</data-extraction-rules>

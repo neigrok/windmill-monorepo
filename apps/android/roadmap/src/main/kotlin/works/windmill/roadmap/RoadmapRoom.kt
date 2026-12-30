@@ -30,6 +30,8 @@ import works.windmill.design.over.rememberCopy
 import works.windmill.design.pages.PageStack
 import works.windmill.design.pages.whileOpen
 import works.windmill.design.state.StatePage
+import works.windmill.roadmap.activity.RoadmapActivity
+import works.windmill.roadmap.activity.StepHistory
 import works.windmill.roadmap.aside.SetAsidePage
 import works.windmill.roadmap.board.BoardFrame
 import works.windmill.roadmap.board.BoardPage
@@ -42,6 +44,7 @@ import works.windmill.roadmap.coach.ChatHistory
 import works.windmill.roadmap.coach.ChatPage
 import works.windmill.roadmap.coach.ChatPhoto
 import works.windmill.roadmap.coach.ChatPlace
+import works.windmill.roadmap.coach.ChatReview
 import works.windmill.roadmap.coach.OpenCoach
 import works.windmill.roadmap.coach.OverChats
 import works.windmill.roadmap.deleting.DeletionQuestion
@@ -72,13 +75,13 @@ import works.windmill.roadmap.lists.NewRoadmapPage
 import works.windmill.roadmap.lists.RoadmapDraft
 import works.windmill.roadmap.lists.RoadmapListPage
 import works.windmill.roadmap.lists.copiedText
+import works.windmill.roadmap.sharing.ShareSheet
 import works.windmill.roadmap.steps.DraftedStep
 import works.windmill.roadmap.steps.NewStepSheet
 import works.windmill.roadmap.steps.PasteStepsSheet
 import works.windmill.roadmap.steps.PastedText
 import works.windmill.roadmap.steps.StandingStep
 import works.windmill.roadmap.steps.StepDetails
-import works.windmill.roadmap.steps.StepHistory
 import works.windmill.roadmap.steps.StepListPage
 import works.windmill.roadmap.steps.StepScreen
 
@@ -98,6 +101,8 @@ private sealed interface RoomPlace {
 
     data class CoachPhoto(val roadmap: String) : RoomPlace
 
+    data class CoachReview(val roadmap: String) : RoomPlace
+
     data class History(val roadmap: String, val step: String) : RoomPlace
 
     data class Beside(val roadmap: String, val step: String, val list: StepList) : RoomPlace
@@ -112,6 +117,8 @@ private sealed interface RoomPlace {
     data object Kinds : RoomPlace
 
     data object Kind : RoomPlace
+
+    data object Activity : RoomPlace
 
     data object AllRoadmaps : RoomPlace
 
@@ -175,6 +182,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
     DeletionQuestion(work)
     FoldersInSight(roadmap.roadmaps, work, pages, tell)
     MoveSheet(roadmap.roadmaps, work, pages)
+    ShareSheet(shown, roadmap, copy)
     open.list?.naming?.let { FolderNameDialog(it, work, pages) }
     chats?.let { OverChats(open.coach, it) }
 
@@ -207,6 +215,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                     add(RoomPlace.Coach(id))
                     if (coach.talk.isHistory) add(RoomPlace.CoachHistory(id))
                     if (coach.talk.photo != null) add(RoomPlace.CoachPhoto(id))
+                    if (coach.review != null) add(RoomPlace.CoachReview(id))
                 }
                 for (step in of.stepsOnTop) add(RoomPlace.Step(id, step))
                 if (of.isHistoryOpen) add(RoomPlace.History(id, of.trail.last()))
@@ -217,6 +226,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             if (open.about?.page == AboutPage.Guide || open.lostGuide != null) add(RoomPlace.Guide)
             if (open.about?.page == AboutPage.Kinds) add(RoomPlace.Kinds)
             if (open.about?.kind != null) add(RoomPlace.Kind)
+            if (open.about?.page == AboutPage.Activity) add(RoomPlace.Activity)
             if (open.list != null) add(RoomPlace.AllRoadmaps)
             if (open.list?.folder != null) add(RoomPlace.Folder)
             if (open.list?.guide != null) add(RoomPlace.GuideOfFolder)
@@ -258,7 +268,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 GroupPage(place.group, reading, roadmap, pages, snackbar)
             }
 
-            is RoomPlace.Step -> whileOpen(opened(place.roadmap))?.let { StepScreen(place.step, it, roadmap, pages, snackbar) }
+            is RoomPlace.Step -> whileOpen(opened(place.roadmap))?.let { StepScreen(place.step, it, roadmap, pages, copy, snackbar) }
 
             is RoomPlace.Coach -> InChat(place.roadmap, pages, chats) { chat, of ->
                 val reading = remember { readings.getOrPut(place.roadmap, ::BoardReading) }
@@ -271,6 +281,11 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             }
 
             is RoomPlace.CoachPhoto -> InChat(place.roadmap, pages, chats) { chat, of -> ChatPhoto(chat, of) }
+
+            is RoomPlace.CoachReview -> InChat(place.roadmap, pages, chats) { chat, of ->
+                ListInSight(roadmap)
+                ChatReview(chat, of)
+            }
 
             is RoomPlace.History -> whileOpen(opened(place.roadmap))?.let { StepHistory(place.step, it, roadmap.clock, pages::closeHistory) }
 
@@ -306,6 +321,14 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
 
             RoomPlace.Kind -> AboutOpen(shown, about) { opened, now ->
                 whileOpen(open.about?.kind?.let(now::kind))?.let { KindPage(it, opened, now, work, pages, snackbar) }
+            }
+
+            RoomPlace.Activity -> whileOpen(shown)?.let {
+                val openStep = { step: String ->
+                    pages.closeAbout()
+                    pages.visit(step)
+                }
+                RoadmapActivity(it, roadmap.clock, openStep, pages::closeAboutPage)
             }
 
             RoomPlace.AllRoadmaps -> {

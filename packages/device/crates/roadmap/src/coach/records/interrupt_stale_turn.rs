@@ -1,17 +1,21 @@
 use device_coach::end::AbandonedTurn;
+use device_kit::acts::Held;
 use device_kit::draft::{Draft, RecordWrite};
 use product_roadmap::coach::MessageState;
 use product_roadmap::ids::{MessageId, ReplicaId};
 use product_roadmap::time::EpochMillis;
 use sync_core::id::RecordId;
 use sync_core::json::Json;
-use sync_replica_sqlite::function::WritingDesk;
+use sync_replica::clock::ClockReading;
+use sync_replica::queries::freshness::Freshness;
+use sync_replica_sqlite::errors::TurnError;
+use sync_replica_sqlite::function::{LentStore, ReadingFunction, WritingDesk};
 
 use crate::acts::act::{Decision, RoadmapAct};
 use crate::coach::records::coach_reading::CoachReading;
 use crate::coach::records::turn_message::TurnMessage;
 use crate::drawn::{DrawnRecord, RoadmapScope};
-use crate::errors::ActError;
+use crate::errors::{ActError, ReadingError, Unreadable};
 use crate::reading::RoadmapReading;
 
 // Ends a turn that some device left running and nobody has written to for long, by the server's clock. It makes known whether it did.
@@ -43,6 +47,45 @@ impl InterruptStaleTurn {
         let update = RecordWrite::update(DrawnRecord::MESSAGE, id);
         let draft = Draft::new().with(update.with_value("state", interrupted));
         Decision::new(true, Some((RoadmapScope::Account, draft)))
+    }
+}
+
+// What would end each answer that some device is still writing, at a moment of this phone's. None while the server does not tell of the person's own scope as it changes, for then nobody here knows what its clock reads.
+#[derive(Clone)]
+pub struct ReadRunningAnswers {
+    moment: ClockReading,
+}
+
+impl ReadRunningAnswers {
+    pub fn new(moment: ClockReading) -> ReadRunningAnswers {
+        ReadRunningAnswers { moment }
+    }
+
+    fn ends(
+        &self,
+        reading: &mut RoadmapReading<'_, '_, '_>,
+    ) -> Result<Vec<InterruptStaleTurn>, ReadingError> {
+        let mut reading = CoachReading::new(reading);
+        let server_now = match reading.freshness(&self.moment)? {
+            Freshness::Live { server_now } => EpochMillis::new(server_now),
+            Freshness::Unknown => return Ok(Vec::new()),
+        };
+
+        let answers = reading.running_answers()?.into_iter();
+        Ok(answers.map(|answer| InterruptStaleTurn::new(answer, server_now)).collect())
+    }
+}
+
+impl ReadingFunction for ReadRunningAnswers {
+    type Answer = Result<Held<Vec<InterruptStaleTurn>>, Unreadable>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+        let ends = RoadmapReading::new(store).and_then(|mut reading| {
+            let ends = self.ends(&mut reading)?;
+            Ok(Held::new(reading.binding().cloned(), ends))
+        });
+
+        ReadingError::answered(ends)
     }
 }
 

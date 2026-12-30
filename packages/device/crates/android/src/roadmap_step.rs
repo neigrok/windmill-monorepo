@@ -203,8 +203,6 @@ pub struct NewStepPageReadOut {
 pub struct StepPageOut {
     pub step: BoardStepOut,
     pub description: String,
-    // Epoch milliseconds, where the phone knows it.
-    pub created_at: Option<u64>,
     // The links the step itself carries, for all who see it.
     pub links: Vec<StepLinkOut>,
     pub takes_links: bool,
@@ -236,7 +234,6 @@ impl From<&StepPage> for StepPageOut {
         StepPageOut {
             step: BoardStepOut::new(row, None),
             description: row.description().to_owned(),
-            created_at: row.created_at().map(|at| at.millis()),
             links: page.links().iter().map(StepLinkOut::from).collect(),
             takes_links: page.links().len() < Links::MAX_LINKS,
             requires: linked(page.requires()),

@@ -30,9 +30,10 @@ import works.windmill.app.CoachSeat
 import works.windmill.app.PhoneDevice
 import works.windmill.app.QuestionEnd
 import works.windmill.app.QuestionMoment
-import works.windmill.app.StoredCoach
+import works.windmill.app.StoredGymCoach
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.OpenedSession
 import works.windmill.app.account.Person
 import works.windmill.app.phoneDevice
 import works.windmill.coach.AnswerReport
@@ -52,7 +53,6 @@ import works.windmill.core.ProbeCoach
 import works.windmill.core.Report
 import works.windmill.system.Credential
 import works.windmill.system.Seal
-import works.windmill.system.Session
 import works.windmill.system.SessionVault
 
 class CoachTurnsTest {
@@ -60,7 +60,7 @@ class CoachTurnsTest {
     val folder = TemporaryFolder()
 
     @get:Rule
-    val limit: Timeout = Timeout.builder().withTimeout(2, TimeUnit.MINUTES).withLookingForStuckThread(true).build()
+    val limit: Timeout = Timeout.builder().withTimeout(1, TimeUnit.MINUTES).withLookingForStuckThread(true).build()
 
     private object NoSeal : Seal {
         override fun close(bytes: ByteArray) = bytes
@@ -82,12 +82,12 @@ class CoachTurnsTest {
         private val vault = SessionVault({ File(root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
         private val answers = AiAnswersKeeper(phone, lane, server, vault, { }, own)
         private val passes = AiPasses(phone, lane, server, vault, { }, own)
-        private val storedCoach = StoredCoach(phone)
-        private val coaches = listOf(ProductCoach { device, whose -> coach(whose).takeUp(device, whose) }, ProductCoach(storedCoach::takeUp), third)
+        private val storedGymCoach = StoredGymCoach(phone)
+        private val coaches = listOf(ProductCoach { device, whose -> coach(whose).takeUp(device, whose) }, ProductCoach(storedGymCoach::takeUp), third)
         val turns = CoachTurns(phone, lane, server, passes, { coaches }, this, { changes += 1 }, { _, _, _ -> overs += 1 }, own)
         private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, own), { }, ::rests, own)
         private val doors = AccountDoors(server) { }
-        val gym = CoachCallsKeeper(LaneName.GYM, storedCoach, turns, answers, doors, vault, own)
+        val gym = CoachCallsKeeper(LaneName.GYM, storedGymCoach, turns, answers, doors, vault, own)
         val roadmap = CoachCallsKeeper(LaneName.ROADMAP, TypedInRoadmap(), turns, answers, doors, vault, own)
         val stays = mutableListOf<String>()
 
@@ -143,7 +143,7 @@ class CoachTurnsTest {
 
         suspend fun sends(keeper: CoachCallsKeeper, whose: String? = null) = checkNotNull(calls(keeper, whose).onSend)(FieldKey(), null)
 
-        suspend fun typesInGym(question: String) = checkNotNull(storedCoach.question(FieldKey())).keep(question, picture = null)
+        suspend fun typesInGym(question: String) = checkNotNull(storedGymCoach.question(FieldKey())).keep(question, picture = null)
 
         // What `types` has kept, as the field of a chat in Roadmap.
         private inner class TypedInRoadmap : CoachQuestions {
@@ -166,7 +166,7 @@ class CoachTurnsTest {
         }
 
         suspend fun signsIn(name: String) {
-            assertTrue(account.signIn(Session(name, Credential(name), name = "", email = "john@example.com")))
+            assertTrue(account.signIn(OpenedSession(name, Credential(name), name = "", email = "john@example.com")))
             until { account.progress is AccountProgress.Rests }
         }
 
@@ -528,6 +528,19 @@ class CoachTurnsTest {
         assertEquals(true, app.asks("Big task"))
         app.turns.finish()
         assertEquals(listOf("Big task", "Done", "completed"), app.chat())
+        app.dies()
+    }
+
+    @Test
+    fun `a question that never waits for the service holds up none that is sent beside it`() = runBlocking {
+        val app = Process(folder.root, PlayedAiService(), this, phoneDevice(folder.root) { })
+        app.turnsCoachOn()
+        app.types("Big task")
+        app.refusesWrites(true)
+
+        val sent = List(2) { async { app.sends() } }.awaitAll()
+        app.turns.finish()
+        assertEquals(listOf(true, true) to emptyList<String>(), sent to app.stays)
         app.dies()
     }
 

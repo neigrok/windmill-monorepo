@@ -1,8 +1,8 @@
 // Grows a roadmap on a phone as a person does, in the app itself, and says where it stands otherwise than it should: a
 // room that nobody has used yet leads to a first roadmap; a step is added to it and looked at on the Graph, which opens its
 // page; a note is written there, which the end of the app does not take, and is saved; the step is ticked off; after
-// another end of the app the roadmap opens again with all of it; and a step of a second roadmap opens it, and Back leads out
-// again after Android has ended the app inside.
+// another end of the app the roadmap opens again with all of it, and its activity tells of the step; to share it leads to an
+// account; and a step of a second roadmap opens it, and Back leads out again after Android has ended the app inside.
 //
 //   node drive/roadmap.mjs [--abi arm64-v8a] [--built]
 //
@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, installProbe, open, OPTIONS, phone, picture, pictures, say, screen, within } from './phone.mjs';
+import { allHolds, APP, installProbe, keyboardIsUp, open, OPTIONS, phone, picture, pictures, say, screen, within } from './phone.mjs';
 
 const ROADMAP = 'Big plan';
 const STEP = 'Small task';
@@ -116,6 +116,7 @@ async function writeNote() {
 
   await tap('New subtask');
   await name(NOTE);
+  say(keyboardIsUp() && (await shows('Back')), 'the bar of the page stays while the keyboard is up');
   await tap('Make this a note');
   say((await shows(NOTE)) && (await shows('Save')), 'what is written becomes the note of the step');
   await sleep(3_000);
@@ -153,14 +154,48 @@ async function openAgain() {
   await keepPicture('done');
 }
 
+// Its first step has the roadmap's name, and stands under the title.
+function tapTitle() {
+  const title = screen().filter((part) => part.said === ROADMAP).sort((one, other) => one.y - other.y)[0];
+  phone(`input tap ${title.x} ${title.y}`);
+}
+
+async function lookBack() {
+  console.log('\nWhat happened');
+  phone('input keyevent BACK');
+  await holds('1 of 2 done');
+  tapTitle();
+  await tap('Roadmap details');
+  await tap('Activity');
+  say((await shows('Completed')) && (await shows(STEP)), 'the activity tells that the step was done');
+  await keepPicture('activity');
+
+  await tap(STEP);
+  say(await shows('New subtask'), 'and leads to its page');
+  phone('input keyevent BACK');
+  say(await holds('1 of 2 done'), 'from where Back leads to the Board');
+}
+
+// Nobody is signed in on this phone.
+async function askToShare() {
+  console.log('\nSharing');
+  tapTitle();
+  await tap('Share');
+  say((await shows('Public link')) && (await shows('Sign in to share a roadmap.')), 'sharing says that it takes an account');
+  await keepPicture('share');
+
+  await tap('Sign in');
+  say(await shows('Sign in to share this roadmap.'), 'and leads to one');
+  phone('input keyevent BACK');
+  say(await shows('Public link'), 'from where Back leads to the sheet again');
+  phone('input keyevent BACK');
+  say(await holds('1 of 2 done'), 'and then to the Board');
+}
+
 // The roadmap that is opened knows nothing of it. The step that opens it is done once it is, and says how far it has come.
 async function goInside() {
   console.log('\nA roadmap inside another');
-  phone('input keyevent BACK');
-  await holds('1 of 2 done');
-  // Its first step has the roadmap's name, and stands under the title.
-  const title = screen().filter((part) => part.said === ROADMAP).sort((one, other) => one.y - other.y)[0];
-  phone(`input tap ${title.x} ${title.y}`);
+  tapTitle();
   await tap('All roadmaps…');
   await tap('New roadmap');
   await shows('Name your roadmap');
@@ -216,6 +251,8 @@ try {
   await writeNote();
   await completeStep();
   await openAgain();
+  await lookBack();
+  await askToShare();
   await goInside();
 } catch (error) {
   say(false, error.message);

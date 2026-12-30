@@ -13,22 +13,14 @@ import works.windmill.core.DeletionQuestion
 import works.windmill.core.DeletionStep
 import works.windmill.core.Device
 import works.windmill.core.NotClosed
-import works.windmill.core.PlanCharge as ToldCharge
-import works.windmill.core.Shop as ToldShop
 import works.windmill.shell.DeletionRefusal
-import works.windmill.shell.PlanCharge
-import works.windmill.shell.Shop
-import works.windmill.system.Holding
-import works.windmill.system.SessionVault
 
-// The page on which a person deletes their account: whose it is, who goes on charging them, what goes with it, the last
-// question, and why it did not go. The deletion itself is the account's, and goes on though nobody looks.
+// The page on which a person deletes their account: whose it is, what goes with it, the last question,
+// and why it did not go. The deletion itself is the account's, and goes on though nobody looks.
 @Stable
 class DeletionKeeper(
     private val phone: PhoneDevice,
     private val account: AccountKeeper,
-    private val doors: AccountDoors,
-    private val vault: SessionVault,
     private val tell: (AppEvent) -> Unit,
 ) {
     private val lane = phone.Lane()
@@ -40,12 +32,6 @@ class DeletionKeeper(
 
     // None before the phone has counted it, and where a store does not say.
     var question by mutableStateOf<DeletionQuestion?>(null)
-        private set
-
-    // Whose plan the page shows.
-    private var planAccount: String? = null
-
-    var plan by mutableStateOf<PlanCharge>(PlanCharge.Loading)
         private set
 
     private var isAsked by mutableStateOf(false)
@@ -107,17 +93,6 @@ class DeletionKeeper(
         question = counted.question
     }
 
-    // Whoever comes to the page, or back to it from where they cancelled, reads how their plan stands now. What stood there
-    // before stands until the account answers.
-    suspend fun readPlan(payer: Person) {
-        if (isUnderWay) return
-
-        if (payer.account != planAccount) plan = PlanCharge.Loading
-        planAccount = payer.account
-        val session = (vault.holding(payer.account) as? Holding.Kept)?.credential
-        plan = session?.let { doors.plan(it) }?.shown ?: PlanCharge.Unknown
-    }
-
     fun ask() {
         if (!isUnderWay) isAsked = true
     }
@@ -153,17 +128,3 @@ class DeletionKeeper(
         if (account.lastRest != AccountProgress.Rests) account.goOnAsBefore()
     }
 }
-
-private val ToldCharge.shown: PlanCharge
-    get() = when (this) {
-        ToldCharge.Nothing -> PlanCharge.Nothing
-        is ToldCharge.GoesOn -> PlanCharge.GoesOn(shops.map { it.shown })
-        is ToldCharge.RunsOut -> PlanCharge.RunsOut(shop.shown)
-    }
-
-private val ToldShop.shown: Shop
-    get() = when (this) {
-        ToldShop.GOOGLE_PLAY -> Shop.GooglePlay
-        ToldShop.APP_STORE -> Shop.Apple
-        ToldShop.WEB -> Shop.Web
-    }

@@ -303,6 +303,7 @@
     </plurals>
     <string name="words_not_saved">Tidak bisa menyimpan. Tulisanmu masih di sini.</string>
     <string name="add_guide">Tambah panduan</string>
+    <string name="activity">Aktivitas</string>
     <string name="add_kind">Tambah jenis</string>
     <plurals name="characters_left">
         <item quantity="other">%1$s tersisa</item>
@@ -328,10 +329,12 @@
     <string name="in_use_by">Dipakai oleh %1$s</string>
     <string name="kinds">Jenis</string>
     <string name="newest_first">Terbaru dulu</string>
+    <string name="no_activity_yet">Belum ada aktivitas</string>
     <string name="no_guide_yet">Belum ada panduan</string>
     <string name="oldest_first">Terlama dulu</string>
     <string name="order">Urutan</string>
     <string name="roadmap_order">Urutan roadmap</string>
+    <string name="steps_show_here">Langkah yang kamu tambahkan dan selesaikan muncul di sini.</string>
     <string name="stop_editing">Selesai</string>
     <string name="up_to_six_kinds">Roadmap memiliki hingga enam jenis.</string>
     <string name="what_belongs_here">Apa yang masuk ke sini?</string>
@@ -481,4 +484,97 @@
     <string name="whats_next">Apa berikutnya?</string>
     <string name="writing_a_proposal">Menulis usulan…</string>
     <string name="your_progress">Progresmu</string>
+    <string name="adds_kind">Tambah jenis %1$s</string>
+    <string name="adds_step">Tambah %1$s</string>
+    <plurals name="and_others">
+        <item quantity="other">dan %1$s lagi</item>
+    </plurals>
+    <string name="becomes">Menjadi</string>
+    <string name="changed">Diubah</string>
+    <string name="changes">Perubahan</string>
+    <plurals name="changes_applied">
+        <item quantity="other">%1$s perubahan diterapkan</item>
+    </plurals>
+    <string name="changes_links_of">Ubah tautan %1$s</string>
+    <string name="description_rewritten">Deskripsi ditulis ulang</string>
+    <string name="done_mark_goes">Tanda Selesai-mu hilang</string>
+    <string name="follows_both">%1$s mengikuti keduanya</string>
+    <string name="follows_new_step">%1$s mengikuti langkah baru</string>
+    <string name="follows_no_step">Tanpa prasyarat</string>
+    <plurals name="follows_several">
+        <item quantity="other">%1$s mengikuti %2$s langkah</item>
+    </plurals>
+    <string name="follows_step">%1$s mengikuti %2$s</string>
+    <string name="follows_steps">Mengikuti %1$s</string>
+    <string name="is_marked_done">Ditandai selesai</string>
+    <string name="is_marked_not_done">Ditandai belum selesai</string>
+    <string name="kind_changed">Jenis diubah</string>
+    <string name="kind_recolored">Warna jenis diganti</string>
+    <string name="kind_renamed">Nama jenis diganti</string>
+    <string name="last_change_waits">Perubahan terakhirmu belum tersimpan. Terapkan lagi sebentar lagi.</string>
+    <string name="link_from">Hubungan dari %1$s</string>
+    <string name="link_loses_nothing">Menghapus hubungan ini tidak menghilangkan progres apa pun.</string>
+    <string name="links_lose_nothing">Menghapus hubungan-hubungan ini tidak menghilangkan progres apa pun.</string>
+    <string name="links_were_changed">Tautan diubah</string>
+    <string name="marks_done">Tandai %1$s selesai</string>
+    <string name="marks_not_done">Tandai %1$s belum selesai</string>
+    <string name="merges_step">Gabungkan %1$s ke %2$s</string>
+    <string name="moves_step">Pindahkan %1$s ke %2$s</string>
+    <string name="newer_suggestion">Saran yang lebih baru menggantikan saran ini. Tidak ada yang diterapkan.</string>
+    <string name="no_longer_follows">%1$s tidak lagi mengikuti %2$s</string>
+    <plurals name="no_longer_follows_several">
+        <item quantity="other">%1$s tidak lagi mengikuti %2$s langkah</item>
+    </plurals>
+    <string name="not_kept">Tidak disimpan: %2$s milik %1$s.</string>
+    <string name="progress">Progres</string>
+    <string name="recolors">Ganti warna %1$s</string>
+    <string name="remove_step">Hapus langkah</string>
+    <string name="removed">Dihapus</string>
+    <string name="removes">Menghapus</string>
+    <string name="removes_step">Hapus %1$s</string>
+    <string name="renames_kind">Ganti nama jenis %1$s menjadi %2$s</string>
+    <string name="renames_kind_to">Ganti nama jenis menjadi %1$s</string>
+    <string name="renames_step">Ganti nama %1$s menjadi %2$s</string>
+    <string name="renames_step_to">Ganti nama langkah menjadi %1$s</string>
+    <string name="requires_changed">Prasyarat diubah</string>
+    <string name="rewrites_description">Tulis ulang deskripsi %1$s</string>
+    <string name="roadmap_arriving">Roadmap kamu masih dimuat di ponsel ini. Terapkan lagi sebentar lagi.</string>
+    <string name="roadmap_changed_since">Roadmap ini sudah berubah sejak saat itu. Tidak ada yang diterapkan.</string>
+    <string name="roadmap_deleted_elsewhere">Roadmap ini dihapus di tempat lain. Tidak ada yang diterapkan.</string>
+    <plurals name="split_into">
+        <item quantity="other">Dipecah menjadi %1$s langkah</item>
+    </plurals>
+    <plurals name="splits_step">
+        <item quantity="other">Pecah %1$s menjadi %2$s langkah</item>
+    </plurals>
+    <string name="step_deleted_since">%1$s dihapus setelah saran ini. Minta saran baru ke Coach.</string>
+    <string name="steps_deleted_since">%1$s dihapus setelah saran ini.</string>
+    <string name="takes_in">Menyerap</string>
+    <string name="takes_in_step">Menyerap %1$s</string>
+    <string name="unlocks_nothing">%1$s tidak membuka apa pun.</string>
+    <string name="unlocks_one_step">%1$s membuka 1 langkah.</string>
+    <plurals name="unlocks_several">
+        <item quantity="other">%1$s membuka %2$s langkah.</item>
+    </plurals>
+    <string name="was">Sebelumnya</string>
+    <string name="was_renamed">Nama diganti</string>
+    <string name="words_before">Sebelum</string>
+    <string name="words_now">Sekarang</string>
+    <string name="would_read">Roadmap ini akan menjadi %1$s dari %2$s selesai.</string>
+    <string name="share">Bagikan</string>
+    <string name="public_link">Tautan publik</string>
+    <string name="share_link">Bagikan tautan</string>
+    <string name="copy_link">Salin tautan</string>
+    <string name="share_sign_in">Masuk</string>
+    <string name="sign_in_to_share">Masuk untuk membagikan roadmap.</string>
+    <string name="sharing_needs_connection">Berbagi memerlukan koneksi.</string>
+    <string name="only_you_can_view">Hanya kamu yang bisa melihat roadmap ini.</string>
+    <string name="anyone_can_view">Siapa pun yang punya tautan ini bisa melihat dan menyalin roadmap ini, dan roadmap ini bisa muncul di galeri publik.</string>
+    <string name="anyone_can_view_with_subtrees">Siapa pun yang punya tautan ini bisa melihat dan menyalin roadmap ini, termasuk sub-pohonnya, dan roadmap ini bisa muncul di galeri publik.</string>
+    <string name="link_opens_soon">Tautan ini bisa dibuka setelah perubahan ini sampai ke Windmill. Setelah itu, siapa pun yang punya tautan ini bisa melihat dan menyalin roadmap ini, dan roadmap ini bisa muncul di galeri publik.</string>
+    <string name="link_opens_soon_with_subtrees">Tautan ini bisa dibuka setelah perubahan ini sampai ke Windmill. Setelah itu, siapa pun yang punya tautan ini bisa melihat dan menyalin roadmap ini, termasuk sub-pohonnya, dan roadmap ini bisa muncul di galeri publik.</string>
+    <string name="link_opens_online">Tautan ini bisa dibuka setelah perubahan ini sampai ke Windmill, saat kamu online lagi. Setelah itu, siapa pun yang punya tautan ini bisa melihat dan menyalin roadmap ini, dan roadmap ini bisa muncul di galeri publik.</string>
+    <string name="link_opens_online_with_subtrees">Tautan ini bisa dibuka setelah perubahan ini sampai ke Windmill, saat kamu online lagi. Setelah itu, siapa pun yang punya tautan ini bisa melihat dan menyalin roadmap ini, termasuk sub-pohonnya, dan roadmap ini bisa muncul di galeri publik.</string>
+    <string name="link_opens_until_heard">Tautan tetap bisa dibuka sampai perubahan ini sampai ke Windmill.</string>
+    <string name="link_opens_until_online">Tautan tetap bisa dibuka sampai perubahan ini sampai ke Windmill, saat kamu online lagi.</string>
 </resources>

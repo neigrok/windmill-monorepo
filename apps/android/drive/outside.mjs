@@ -187,8 +187,7 @@ async function firstStart() {
   say(await waitsFor(1), 'the notification tells the first set');
 
   const { record } = card();
-  const isSilent = /mSound=\s*(null|,|$)/m.test(record) || record.includes('sound=null');
-  console.log(`         ${isSilent ? 'without' : 'it is not told whether without'} a sound; ${/flags=\S+/.exec(record)?.[0]}`);
+  say(/mSound=\s*(null|,|$)/m.test(record) || record.includes('sound=null'), `without a sound: ${/flags=\S+/.exec(record)?.[0]}`);
 }
 
 async function logWithoutTheApp() {
@@ -296,6 +295,23 @@ const unlock = async () => {
 const allowOnLockScreen = (isWhole) =>
   phone(`settings put secure lock_screen_show_notifications 1; settings put secure lock_screen_allow_private_notifications ${isWhole ? 1 : 0}`);
 
+// What a locked phone that hides what is sensitive may show, by Android's own record of the card: its public face, and that
+// alone while the card is private. Android 11 writes only that there is such a face, and OutsideTest holds its words.
+function sayWhatStrangersMayRead() {
+  const { record } = card() ?? {};
+  const visibility = / vis=(\w+)/.exec(record)?.[1];
+  if (visibility === undefined) return say(false, `the record of the card could not be read: ${record?.slice(0, 300)}`);
+  const hasFace = / publicVersion=Notification\(/.test(record);
+  say(visibility === 'PRIVATE' && hasFace, `the card is ${visibility}, ${hasFace ? 'with' : 'without'} a public face`);
+  if (sdk < 34) return;
+
+  const told = /publicNotification=\n([^]*?)\n {6}stats=/.exec(record)?.[1];
+  if (told === undefined) return say(false, `the record of the public face could not be read: ${record.slice(0, 300)}`);
+  const [title, text] = ['title', 'text'].map((name) => new RegExp(`android\\.${name}=\\w+ \\((.*)\\)`).exec(told)?.[1]);
+  const isOfTheSet = /kg ×|Back Squat|Set \d|Log set/.test(told);
+  say(title === ROUTINE && text === undefined && !isOfTheSet, `strangers may read "${title}" and ${text === undefined ? 'no text' : `"${text}"`}${isOfTheSet ? ', and of the set' : ''}`);
+}
+
 async function onLockedPhone() {
   console.log('\nOn a locked phone');
   if (!isEmulator()) {
@@ -328,9 +344,7 @@ async function onLockedPhone() {
   await lock();
   await sleep(2_000);
   await walk.keepPicture('locked-hiding');
-  const said = screenAtRest()?.map(({ said: words }) => words);
-  if (said) say(!said.some((words) => words.includes('kg ×') || words === 'Log set'), 'one that hides says nothing of a set');
-  console.log(`         ${said ? `it says: ${said.join(' | ')}` : 'the clock kept it from being read, so its picture tells'}`);
+  sayWhatStrangersMayRead();
 
   // The tile showed a set until now, so the first tap only draws it as this phone wants it.
   const before = card()?.text;
@@ -377,12 +391,10 @@ async function shortcuts() {
     await sleep(1_000);
   }
   await walk.keepPicture('launcher');
-  if (!isMenuOpen()) {
-    console.log('         the menu of its icon could not be opened, so it is not seen');
-    return false;
-  }
+  const isOpen = Boolean(isMenuOpen());
+  say(isOpen, 'a long press on the icon shows Write tonight and Open workout');
+  if (!isOpen) return false;
 
-  say(true, 'a long press on the icon shows Write tonight and Open workout');
   await walk.tap('Write tonight');
   await walk.leaveEchoesOff();
   say((await within(WAIT, keyboardIsUp)) !== null, 'Write tonight leads to the journal, and the keyboard comes by itself');

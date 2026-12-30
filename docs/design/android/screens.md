@@ -24,7 +24,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 
 | File | Same | Android's way | Android only | Later | Not at all | Rows |
 |---|---:|---:|---:|---:|---:|---:|
-| Shell | 57 | 32 | 3 | 2 | 3 | 97 |
+| Shell | 52 | 37 | 3 | 2 | 3 | 97 |
 | Roadmap | 86 | 25 | 1 | 2 | 7 | 121 |
 | Gym | 56 | 23 | 4 | 2 | 4 | 89 |
 | Journal | 25 | 6 | 2 | 2 | 2 | 37 |
@@ -66,8 +66,13 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
     buttons stand under one another, and a bar's name and its second line may take two lines each. Answers that stand
     under one another in a dialog end at its right edge, and so does each line of one that breaks. A count that does not
     fit stands alone as its number. The labels of the bar at the foot stay whole and break only at a space: where the
-    longest word has no room for that, all of them grow a little less. The rail widens with them. With the keyboard up a
-    sheet ends under the status bar and scrolls inside, its button in sight.
+    longest word has no room for that, all of them grow a little less. The rail widens with them. Two choices side by
+    side do the same, each in one line, and so does the name of a row. A page's title stands beside the acts where it is
+    whole there in at most two lines, though it may grow a little less for that, and on an upright phone otherwise on a
+    line of its own under them, at its full size, in two lines at most and in one on the workout. On a phone on its side
+    height is what lacks, so there it stays beside the acts and is cut at its end.
+    What sets a value in a form goes under its name where the longest word of the name has no room beside it. With the
+    keyboard up a sheet ends under the status bar and scrolls inside, its button in sight.
 12. The sample phone speaks English (United States): "Nov 3", "6:20 PM".
 13. **Contrast**: 4.5 to 1 for words, and 3 to 1 for words from 24 sp, or from 19 sp in bold, and for a sign that says
     something. So a few of our colours do not stand on every ground, whatever a screen would like. The number behind each
@@ -149,7 +154,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 | SH-32 | You, signed out and offline | out | 39d, [a proposal](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=834-12717) | `You/YouSheet.swift` (`signInNote`) | **Android's way** | The doors rest, *Sign-in needs a connection.* under them. |
 | SH-33 | You, syncing paused | in, paused | [S.4](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=895-16051) | `You/YouSheet.swift` | **Android's way** |  |
 | SH-34 | You, update needed | both | [S.6](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=895-16208) | `You/YouSheet.swift` (`getUpdate`) | **Android's way** | *Get the update* goes to the app’s own page in Google Play. |
-| SH-35 | Windmill One's row in every state | in | [S.13](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=896-16709) | `WindmillOne/WindmillOneRow.swift` | **Same** |  |
+| SH-35 | Windmill One's row in every state | in | [S.13](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=896-16709) | `WindmillOne/WindmillOneRow.swift` | **Android's way** | Without Windmill One the row says *Plan · Free*, and on the iPhone it offers Windmill One. It does so here once it can be bought here (step 33). A payment that did not go through and paying twice have a symbol beside their line, since colour alone may not carry it. |
 | SH-36 | You at the largest text, and on a narrow phone | both | [S.14](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=896-16943), [S.15](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=896-17441) | `You/YouRows.swift` | **Same** | Draw at 320 dp and at 200 % text. |
 | SH-37 | Account | in | [S.7](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=895-16283) | `You/AccountScreen.swift` | **Android's way** | *Email*, *Google* and *Apple* under How you sign in, each with its address, or as its door while the account does not have it, then *Sign out* and *Delete account*. |
 | SH-38 | Remove Google?, Remove Apple? | in | [24c](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=72-8635) | `You/AccountScreen.swift` | **Same** | The iPhone's words, with the door's name. |
@@ -216,16 +221,16 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 | SH-79 | Cancelled; failed | in | [31h](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=307-7455), [31i](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=307-7498) | `WindmillOne/WindmillOneScreen.swift` | **Same** |  |
 | SH-80 | Restore: checking, nothing found, couldn't reach the store | in | [32a](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=308-8141), [32b](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=308-8223), [32d](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=757-9722), [32e](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=757-9803) | `WindmillOne/WindmillOneScreen.swift` | **Not at all** | Reading what Google Play holds is quiet and happens by itself. |
 | SH-81 | What Google Play holds belongs to another Windmill account; or does not turn it on | in | [32c](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=308-8295), [32f](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=757-9880) | `WindmillOne/WindmillOneScreen.swift` | **Android's way** | The same two answers, met on opening the page instead of after *Restore*. |
-| SH-82 | The plan: active, renewal slack, cancelled and still on | in | [33a](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=309-6993), [33a′](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=316-7973), [33b](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=309-7062) | `WindmillOne/WindmillOneState.swift` | **Same** | Draw one paid by Google Play and one paid elsewhere. |
+| SH-82 | The plan: active, renewal slack, cancelled and still on | in | [33a](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=309-6993), [33a′](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=316-7973), [33b](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=309-7062) | `WindmillOne/WindmillOneState.swift` | **Same** | Draw one paid by Google Play and one paid elsewhere. The numbers stand in rows of their own, each with its name before it. |
 | SH-83 | The plan: payment problem still on, on hold, paused | in | [33c](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=309-7122), [33d](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=309-7174), [33e](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=309-7226) | `WindmillOne/WindmillOneState.swift` | **Same** | *Paused* is Google Play's own state; it is met here first. |
-| SH-84 | The plan: ended, ended by a failed payment, refunded | in | [33f](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=309-7276), [33k](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=755-26312), [33g](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=309-7312) | `WindmillOne/WindmillOneState.swift` | **Same** |  |
-| SH-85 | The plan: loading, couldn't load, held without a subscription, test purchase | in | [33o](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=755-26530), [33h](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=309-7348), [33i](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=671-8358), [33l](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=755-26355) | `WindmillOne/WindmillOneState.swift` | **Same** |  |
+| SH-84 | The plan: ended, ended by a failed payment, refunded | in | [33f](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=309-7276), [33k](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=755-26312), [33g](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=309-7312) | `WindmillOne/WindmillOneState.swift` | **Android's way** | The page is called *Plan* and leaves out what Windmill One gives, for as long as nothing can be bought here (step 33). |
+| SH-85 | The plan: loading, couldn't load, held without a subscription, test purchase | in | [33o](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=755-26530), [33h](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=309-7348), [33i](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=671-8358), [33l](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=755-26355) | `WindmillOne/WindmillOneState.swift` | **Android's way** | An answer that only a newer app can read is told apart from none at all: *Update Windmill to see your plan*, with no button, since trying again would not help. *Loading* and *couldn't load* are called *Plan*. |
 | SH-86 | The plan: paying twice | in | [33j](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=671-8486) | `WindmillOne/WindmillOneScreen.swift` | **Same** |  |
 | SH-87 | The plan: purchase received, still adding; couldn't add it | in | [33m](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=755-26438), [33n](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=755-26483) | `WindmillOne/WindmillOneState.swift` | **Same** |  |
 | SH-88 | Manage subscription, then back on the page | in | [34a](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=310-7361), [34b](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=310-7435) | `WindmillOne/StoreKitActions.swift` | **Android's way** | *Manage subscription* opens Google Play at this subscription. |
 | SH-89 | Request a refund | in | [34c](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=310-7508) | `WindmillOne/StoreKitActions.swift` | **Android's way** | Google Play has no refund sheet for an app to raise. The row opens Google Play's page for it. |
 | SH-90 | The store's own message on a failed payment | in | [34d](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=310-7582) | `WindmillOne/StoreKitActions.swift` | **Android's way** | Google Play draws a short message at the foot. One board with it. |
-| SH-91 | A plan bought on the iPhone or the web, seen on Android | in | [33a](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=309-6993) | `WindmillOne/WindmillOneState.swift` | **Same** | Says where it is billed, and that it is managed there. |
+| SH-91 | A plan bought on the iPhone or the web, seen on Android | in | [33a](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=309-6993) | `WindmillOne/WindmillOneState.swift` | **Same** | Says which shop bills it and that it is managed there, without a link to that shop. One bought on the web is said to be managed where it was bought, with no address, and is looked at once more with the sale (step 33). |
 
 ### 10 · Outside the app, and Android's own
 
@@ -235,7 +240,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 | SH-93 | Night three: the nudge offer, and the system's question | both | [18](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2106), [19](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2145) | not built | **Later** | The iPhone does not have it either. |
 | SH-94 | The app's language | both | — | — | **Android's way** | The system's own page for the app's language, where the phone has one; the phone's language where it has none. No row of ours. |
 | SH-95 | Wide windows: You and its pages, the introduction and Where to start? | both | — | — | **Android only** | Draw at 840 dp: a foldable open and a tablet. One column of at most 592 dp in the middle, as in every room; nothing is stretched, and nothing stands beside it. You has no tabs, so it has no rail. |
-| SH-96 | A new phone set up from the old one: signed in without a question | in | — | — | **Android only** | Google Play asks this of every app with an account from April 2027. Nothing of its own to draw: the first open lands on SH-21, and the introduction is skipped. |
+| SH-96 | A new phone set up from the old one: signed in without a question | in | — | — | **Android only** | Google Play asks this of every app with an account from April 2027. Nothing of its own to draw: the first open lands on SH-21, and the introduction is skipped. Until the key is there, and wherever it did not come over, it opens paused (SH-25, SH-33) with all that was on the old one. |
 
 ## Roadmap
 

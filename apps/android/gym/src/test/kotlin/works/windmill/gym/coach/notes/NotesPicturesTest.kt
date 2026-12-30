@@ -45,14 +45,14 @@ class NotesPicturesTest {
         notes("wide", wide),
         notes("none", day, emptyList()),
         notes("ten", night, List(10) { "Note ${it + 1}\nSomething small." }),
-        notes("dragged", day, sameEverywhere = false) {
+        notes("dragged", day, layers = 1) {
             onNode(knee).performTouchInput {
                 down(Offset(right - 20f, centerY))
                 repeat(10) { moveBy(Offset(0f, 5f)) }
             }
         },
-        notes("menu", day, sameEverywhere = false) { act(knee, SemanticsActions.OnLongClick) },
-        notes("question", night, sameEverywhere = false) {
+        notes("menu", day, layers = 1) { act(knee, SemanticsActions.OnLongClick) },
+        notes("question", night, layers = 1) {
             act(knee, SemanticsActions.OnLongClick)
             act(hasText("Delete note"))
         },
@@ -69,7 +69,7 @@ class NotesPicturesTest {
             type("Sore knee\n" + "small ".repeat(20))
         },
         notes("open-new", day, emptyList()) { act(hasText("What I am training for")) },
-        notes("open-discard", night, sameEverywhere = false) {
+        notes("open-discard", night, layers = 1) {
             act(knee)
             type("Good knee")
             act(hasContentDescription("Close"))
@@ -81,7 +81,7 @@ class NotesPicturesTest {
         name: String,
         phone: Phone,
         texts: List<String> = some,
-        sameEverywhere: Boolean = true,
+        layers: Int = 0,
         lead: ComposeUiTest.() -> Unit = {},
     ): Picture {
         val rig = CoachRig(emptyList())
@@ -92,7 +92,7 @@ class NotesPicturesTest {
             act(hasContentDescription("Notes") or hasContentDescription("Notizen") or hasContentDescription("নোট"))
             lead()
         }
-        return Picture("notes", name, phone, sameEverywhere = sameEverywhere, lead = open) { rig.Room() }
+        return Picture("notes", name, phone, layers = layers, lead = open) { rig.Room() }
     }
 
     private fun ComposeUiTest.act(

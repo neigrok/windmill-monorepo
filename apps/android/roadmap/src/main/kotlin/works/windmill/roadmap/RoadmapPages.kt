@@ -55,7 +55,7 @@ data class OpenAbout(
     val guide: Typed? = null,
 )
 
-enum class AboutPage { Guide, Kinds }
+enum class AboutPage { Guide, Kinds, Activity }
 
 // All roadmaps: the words that one is looked for by, the folder whose page stands over them, the guide of one, the roadmap
 // that a folder is chosen for, and a folder's name while it is typed. A folder is held as it was last seen.
@@ -131,7 +131,7 @@ data class OpenPages(
     // The steps whose pages lie over Coach, or over the roadmap where Coach is not open.
     val stepsOnTop: List<String> get() = trail.drop(coach?.over ?: 0)
 
-    val isChatInSight get() = coach?.talk?.isUnderPage == false && stepsOnTop.isEmpty()
+    val isChatInSight get() = coach?.isUnderPage == false && stepsOnTop.isEmpty()
 
     // A roadmap that leads here is not gone into again, since Back goes there.
     fun leadsHere(roadmap: String) = way.any { it.shown == roadmap }
@@ -331,10 +331,18 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
         open = open.copy(coach = open.coach?.copy(only = only))
     }
 
+    fun openReview(proposal: String) {
+        open = open.copy(coach = open.coach?.copy(review = proposal))
+    }
+
     // One page of Coach's at a time, from the top.
     fun leaveChat() {
         val coach = open.coach ?: return
-        if (coach.talk.isUnderPage) show(coach.copy(talk = coach.talk.back())) else open = open.copy(coach = null)
+        when {
+            coach.review != null -> open = open.copy(coach = coach.copy(review = null))
+            coach.talk.isUnderPage -> show(coach.copy(talk = coach.talk.back()))
+            else -> open = open.copy(coach = null)
+        }
     }
 
     private fun known(conversation: String?) = open.chats.entries.find { it.value == conversation }?.key

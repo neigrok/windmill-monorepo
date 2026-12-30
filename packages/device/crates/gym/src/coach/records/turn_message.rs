@@ -62,6 +62,15 @@ impl TurnMessage {
         }
     }
 
+    // Whether another replica began the turn, and it runs as far as is known here.
+    pub fn runs_elsewhere(&self) -> bool {
+        self.answer().is_ok_and(|answer| {
+            let message = answer.message();
+            message.state() == MessageState::Running
+                && message.replica() != Some(self.replica.as_str())
+        })
+    }
+
     pub fn running_calls(&self) -> Result<TurnCalls, RecordRefusal> {
         let calls = self.running()?.calls();
 

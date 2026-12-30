@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.roadmap.colour
 import works.windmill.roadmap.kept.Hue
@@ -20,6 +21,9 @@ internal data class MapColours(
     val ink: Color,
     val quietInk: Color,
     val accent: Color,
+    // The ground of a step that a proposal adds, and what lies over one that it removes.
+    val softAccent: Color,
+    val veil: Color,
     val link: Color,
     val litLink: Color,
     val kinds: List<Color>,
@@ -38,6 +42,8 @@ internal fun mapColours(): MapColours {
             ink = scheme.onSurface,
             quietInk = scheme.onSurfaceVariant,
             accent = scheme.primary,
+            softAccent = scheme.primaryContainer.compositeOver(scheme.surface),
+            veil = scheme.surface.copy(alpha = 0.6f),
             link = if (dark) Color(0xFF5F5E5C) else Color(0xFF9E8C6B),
             litLink = if (dark) Color(0xFFAAA8A2) else Color(0xFF845230),
             kinds = kinds,

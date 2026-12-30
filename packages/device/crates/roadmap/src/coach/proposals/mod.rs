@@ -14,6 +14,7 @@ pub mod reduced;
 pub mod reject_proposal;
 pub mod replaced_words;
 pub mod review;
+pub mod review_graph;
 pub mod review_proposal;
 pub mod review_row;
 pub mod review_rows;

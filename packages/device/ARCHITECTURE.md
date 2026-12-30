@@ -14,7 +14,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_ai` | one call to the AI service: what is asked, when again and when no more, and the wire: the request, and its answer read as it comes; and the passes it goes under |
 | `device_coach` | a Coach turn, for any product |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
-| `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones and their echoes, the first open |
+| `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones and their echoes, the first open; and the rules of Talk |
 | `device_gym` | the gym's routines, movements, the workout under way, the log and the weigh-ins as a phone keeps them, and what its Coach may read and write of them |
 | `device_roadmap` | the roadmaps as a phone draws them: the person's list, one roadmap's Board, and what is done to them there |
 | `device_testing` | for tests alone: the three services in memory, by their own rules, and a phone whose clock, network and death a test decides |
@@ -98,6 +98,19 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 - **Coach's turns in the roadmaps** (`roadmap_turn.rs`): `RoadmapTurn` as a `CoachProduct`, and its two beginnings. What a
   question is about, and whether Coach may write there, is read of the store as it is asked: a roadmap that is not on the
   person's own list is only read.
+- **Talk** (`talk/`): a press looked into, its take, the live connection, and the last words of a take that was cut off.
+  - **TalkDesk** (`desk.rs`) takes one `TalkHeard` a call, whatever happened, and answers a `TalkTold`: `TalkOrder`s to be
+    carried out in their order, what the room shows, and when it wants to be woken. It steps the journal's `Takes` and makes
+    the saves they ask for. After a panic the next desk begins with everything let go of.
+  - **TalkCheck** (`check.rs`): the two reads a press waits for, the plan at the account's service and what is left at the AI
+    service, and after every one of them whether the microphone may be asked for.
+  - **LiveDoor** (`door.rs`): one session. A sound is given out once the one before it has left the phone, so what still waits
+    can be taken back. What a sound or a word is made of is never printed.
+  - **Errands** (`errands.rs`) numbers each request, and an answer to a number that nobody waits for is not heard.
+  - **TalkPhone** (`phone.rs`) is what the desk asks of the phone: its clocks, who is signed in, today's page, the mark of a
+    take. `PhoneAtTalk` answers it from the stores. The lock on Talk is taken before those of the stores, after the account's.
+  - `was_let_in`: whoever was let in at the last check is heard from the touch on, and nothing they say leaves the phone
+    before the service listens. It is kept in `phone.db` and goes with its person.
 - **The roadmaps' calls** (`roadmap.rs`): the list, one roadmap, what a delete takes with it, and the acts. The ids of a new
   roadmap and a new step are handed out before the act that uses them, so what is asked twice under one id is made once,
   and the second time refused as taken. The roadmap last open is kept in `phone.db`, and is no roadmap's own. Both readings
@@ -266,10 +279,18 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   an answer of Coach's goes through the same doors, with a session or without one.
 - **SignInMethods** (`sign_in_methods.rs`): how the account is opened, read from its own answer, and what came of taking a
   provider away. One that is not there is gone, as was asked.
-- **PlanCharge** (`plan_charge.rs`): what becomes of a person's payments for Windmill One once their account is deleted,
-  read from what the account says of its plan: nothing, the shops that go on charging, or the one that charges no more
-  since the person has cancelled. A plan that cannot be read whole, as one from a shop that this build does not know, is
-  not guessed at. It is held to every example of `packages/api-contract/subscriptions/subscription.json`.
+- **Plan** (`plan.rs`): what the account holds of Windmill One, from whichever shop, read from its service's one answer. It
+  is held to every example of `packages/api-contract/subscriptions/subscription.json`, and is asked three things:
+  - `has_windmill_one`: whether what Windmill One gives is on. Talk asks it anew at each press.
+  - `standing`: what the person reads of it, at a moment that the caller passes. `others` says the same of each further
+    purchase, `is_paid_twice` whether two of them take money, and `waits_for_payment` whether a period has begun that no
+    shop has said is paid. AI then runs on the free allowance, where the AI service says so too.
+  - `charge`: what becomes of the payments once the account is deleted: nothing, the shops that go on charging, or the one
+    that charges no more since the person has cancelled.
+
+  A shop or a state that this build does not know is no fault of the answer's. Whether Windmill One is on is known all the
+  same, the standing is `NewerAppAlone`, and an unknown shop leaves the charge open, since it may charge too. An answer in
+  a wrong form is no plan, and `AccountAnswer::needs_newer_app` tells it apart from one that may come yet.
 - **GoogleDoor** (`google_door.rs`): the way through Google's door, a step at a time: a nonce of the account service's,
   Google's sheet with it, and the statement, which the service takes once. A nonce that has run out begins the way again,
   once. Whoever adds the door stays who they are: a session in place of `attached` is an answer nobody can read. Its calls
@@ -341,11 +362,16 @@ with no network in it: a caller carries out an `Ask` and gives back what came of
   what breaks the wire's rules is `Unreadable`. What came before stands. One event holds 2,000,000 bytes at most and a
   refusal 64 KB, so a line that never ends is given up there. The shared cases are
   `packages/api-contract/ai/wire/fixtures.json`, and a test names each part of them that is not claimed.
-- **Allowance** (`wire/allowance.rs`): what an answer or a refusal says is left.
+- **Allowance** (`wire/allowance.rs`): what an answer or a refusal says is left, or the service's answer to whoever asks for
+  that alone (`heard`): how much of how much, and whether Windmill One pays for it. An `Amount` counts in billionths of a
+  dollar, as the wire writes it.
+- **LiveMessage, LiveResult and LiveCode** (`live.rs`): what the live door says while it listens, what asking for the words of
+  a call that was cut off is answered with, and why one ended. A code outside the list has no name here.
 - **PassDesk** (`passes.rs`): the one pass the phone holds, in memory alone and for one `PassUse`: who asks, for which use, at
   which version. It serves while a minute of it is left, counted from before it was asked for. A pass has a number, so two
   calls whose pass expired name the same one and share the next. One that was on its way while the desk forgot goes to its
-  own caller and is not kept.
+  own caller and is not kept. A pass states the plan of the moment it was signed, so what is left of a person's AI is
+  asked for under a new one (`forget_pass`).
 - **InstallationCredential and Binding** (`installation.rs`): what stands for the phone where nobody is signed in, and
   telling the backend whose it is. The phone keeps the credential for good: one that the backend knows no more is not
   replaced.
@@ -397,7 +423,7 @@ of those it is given.
   run. **HeldDay** (`held.rs`): the day as the store holds it in the write's own turn, which makes the draft. Signed out
   there is no server to join two edits, so the phone joins them and writes the day whole in the place of its earlier
   saves. Both answer the contract's `page-actions.json`.
-- **PageAct** (`acts.rs`): a page saved or deleted, and its `JournalOutcome`.
+- **PageAct** (`acts.rs`): a page saved or deleted or spoken on, and its `JournalOutcome`.
 - **RefusedSave** (`refused.rs`): a save that the account did not take, for one with another device's words in it was longer
   than a page may be. No record holds its words, so the room shows the page with them joined in, by the shared text merge and
   whatever its length, and says on which days it does (`Room::refused_days`). The next save of that day writes the page whole over
@@ -416,6 +442,27 @@ of those it is given.
   that did not do what was asked makes none, and what was known stands.
 - **EchoCall** (`echo_call.rs`): the calls to that service: every page read or one, an echo followed or found useful, a page's
   echoes dismissed.
+
+**Talk** (`talk/`) is [journal-talk.md](../../docs/foundation/journal-talk.md) §5 as rules without a microphone, a connection
+or a store. They answer the contract's `journal/talk`, all of it: `pauses.json` beside `PauseRule`, `saves.json` beside
+`HeldDay`, and every story in `tests/takes`.
+
+- **Takes** (`takes.rs`): what the room has of Talk: the `Take` that a press began, the `TakeRecovery` of one that nobody
+  waits on any more, and the Undo that an ended one leaves. Its `step` is the one way to any of them. It is given one
+  `TakeInput`, its moment and the `HeldPage`, and answers a `TakeStep`: what to send, the `TakeOrder`s to carry out, the saves
+  to make in their order, the page to show and when to wake. Whoever drives it decides nothing.
+- **Take** (`take.rs`): one use of Talk from its press until its last words are saved, over its `Session`s (`session.rs`): a
+  lost connection begins another one, and the frames captured meanwhile are kept for it. A phone that is left sends
+  nothing more, not even what it had captured (INV-3), which a test holds at every step of every story.
+- **PauseRule** (`pause_rule.rs`): after which frame the service is to settle what it heard.
+- **Passage** (`passage.rs`): the words of a take on its page, after the text that was there before it: the page as it is
+  saved, and the page as it is shown with the words that are not settled.
+- **TakeMark** (`mark.rs`): the phone's own row beside the page: which calls the take made and how long the words of each are
+  on it, so that a recovery puts a call's whole text in the place of what was heard of it.
+- **SpokenSave** (`spoken_save.rs`): the one write of both, the page and the mark in one gesture. A recovery's and an Undo's
+  are made only while the page is the one they were decided over.
+- **StepDesk and SaveLedger** (`desk.rs`): what the parts share in one step. The ledger keeps what each save changed in what they
+  believe, so where the store did not take one the next step gives it back (`TakeInput::Unsaved`).
 
 ## `device_gym`
 
@@ -651,13 +698,20 @@ product's too (`written_plan`).
   as the written plan that a new roadmap can be made of. A guide that changed meanwhile is joined, as a step's long texts
   are. The library takes no command that writes in its own scope (`roadmap.recolourKind`), so a recolored kind and the
   steps that wear it are plain writes of one gesture, and a step that the phone has not received keeps its hue.
+- **Activity** (`activity.rs`): each step as it was added and as it was completed, as far as the phone holds a time for it,
+  by `activity.json`. The rows of the Board are all it reads, so a step has one time on every page. It lays them out by the
+  days of the phone's zone, and gives many steps that were added within a minute one row. A step's History is the same of
+  that step alone.
+- **RoadmapSharing** (`sharing.rs`): whether everybody who has its link can see a roadmap, and whether the account was heard
+  to hold that already, which its `reach` says. One that a step opens is seen by whoever sees the roadmap of that step, so
+  `SetVisibility` refuses it. A step's link is the roadmap's with the step in it (`product_roadmap`'s `AppOrigin`).
 - **StepDrafts** (`step/draft.rs`): what was typed on the pages of a roadmap's steps and not saved, in the device row
   `stepDrafts:<roadmap>`. It lies there and not with Android's saved state, which has a limit, and not in `phone.db`, which
   another transaction writes: a save lets go of the words in the same gesture that writes them, and a delete can say that
   it takes some along. Each text is kept with the one it was typed over. A long text that changed meanwhile is joined with
   what is typed; a line has no room for both, so the save is refused and says what stands now. Lines that failed while the next was typed wait in the same row. A step's texts and its card
   are two scopes, so a save is two gestures, and each lets go of the words it wrote alone.
-- **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: a roadmap made, renamed and deleted; steps made,
+- **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: a roadmap made, renamed, shown to others and deleted; steps made,
   pasted, marked, changed, moved, recolored and deleted, by `progress-actions.json`, `steps-actions.json` and
   `roadmaps-actions.json`. An act reads what it needs and decides in one turn; its `decision` is of values alone, which is
   what the cases ask. The tests name what they leave out of each file, and why. Several steps are recolored or deleted in
@@ -708,7 +762,11 @@ product's too (`written_plan`).
   alike. `ReducedProposal` is what they come to, in the parts an Apply writes. `ReplacedWords` is the phone's row of what an
   Apply took the place of. `OpenProposal` is one as a person reads it: its review while it waits, or the `ProposalRefusal`
   that an Apply would meet, and its record once it is applied. `ReviewRow` is all it does to one step or kind, and
-  `RowHeadline` what is said of that first.
+  `RowHeadline` what is said of that first. **ReviewGraph** (`review_graph.rs`) is the same as a map: the roadmap with
+  what the proposal adds seated in it and what it takes still there, each step and link with its `ReviewMark`. Where the
+  links that go and those that come make a circle together, only the links that go and stand on that circle are left
+  out, and the row names them. A circle that stands without them has no picture. One that is applied or cannot be applied
+  is drawn over the roadmap as it stands.
 - **RoadmapTurn** (`roadmap_turn.rs`): both traits of `device_coach` over the phone's store, for one turn. **TurnStore**
   (`turn_store.rs`) holds each write to the person whose turn it is, and keeps what went wrong as a `TurnFault`, which holds
   no word of theirs or of the model's. A write whose end is not known is asked again only where the act finds its own work.
@@ -755,7 +813,9 @@ under it, says so as an `Addition`, and room is kept for both. A `Place` is only
 
 **Seating is dear and a mark is not.** A `Picture` shares its shape, the seats and the links, with the one it was made
 from by `with_done`, so a mark seats nothing anew. A new name or another kind does, since a seat is chosen by both. On a
-Mac 5,000 steps are seated in some 70 ms, and after a mark the next picture is there in 4.
+Mac 5,000 steps are seated in some 70 ms, and after a mark the next picture is there in 4. The picture
+of a proposal, `with_proposed`, is seated with what it adds in it, so a step that stands may have another seat there than
+on the room's own Graph. Then each new step is set beside those it is linked to, and that moves no other.
 
 ## `device_testing`
 
@@ -826,7 +886,7 @@ the load changes (`load_steps`).
 | `device_graph` | nothing |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
 | `device_gym` | `device_ai`, `device_coach`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
-| `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
+| `device_journal` | `device_ai`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
 | `device_roadmap` | `device_ai`, `device_coach`, `device_graph`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
 | `device_android` | `device_account`, `device_ai`, `device_app`, `device_coach`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_core`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`; its tests, `sync_replica_sqlite` |
 

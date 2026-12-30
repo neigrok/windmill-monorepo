@@ -1,0 +1,1637 @@
+use std::mem;
+
+use device_ai::doors::DoorFault;
+use device_ai::ids::CallId;
+use device_ai::live::{LiveCode, LiveMessage, LiveResult};
+use device_ai::passes::PassNumber;
+use device_ai::refusals::CallRefusal;
+use device_ai::wire::allowance::Allowance;
+use device_ai::wire::live::LiveReader;
+use device_ai::wire::request::CallRequest;
+use device_ai::wire::whole_answer::{AnswerFault, WholeAnswer};
+use device_journal::talk::clock::TakeClock;
+use device_journal::talk::pause_rule::Energy;
+use device_journal::talk::sound::HeldSound;
+use device_journal::talk::step::{SentFrame, StepMoment, TakeInput, TakeOrder, TakeStep};
+use device_journal::talk::take::EndCause;
+use device_journal::talk::takes::Takes;
+use device_kit::day::EpochMillis;
+use sync_core::id::AccountId;
+use sync_replica::clock::ClockReading;
+
+use crate::report::CallName;
+use crate::talk::answers::{AllowanceAnswer, CheckRefusal};
+use crate::talk::check::{CheckTold, TalkCheck};
+use crate::talk::door::LiveDoor;
+use crate::talk::errands::Errands;
+use crate::talk::figures::{TalkFigures, Touch};
+use crate::talk::orders::{
+    LineLoss, MicrophoneStop, RequestNumber, TalkHeard, TalkOrder, TalkShown, TalkTold,
+};
+use crate::talk::phone::{PageRead, TalkPhone};
+use crate::talk::refusal::TalkRefusal;
+
+// The words of a call that was cut off, which are on their way.
+#[derive(Debug)]
+struct AwaitedWords {
+    number: RequestNumber,
+    call: CallId,
+    // The service let the pass of the first try expire.
+    has_new_pass: bool,
+}
+
+// Talk on this phone: a press and its check, the take that comes of it, its live door, and the recovery of one that was cut off. Everything that happens is one call, which is carried out whole: the journal's rules take their step, its saves are made, and what is left to do goes out as orders.
+#[derive(Debug, Default)]
+pub struct TalkDesk {
+    takes: Takes,
+    // Where the phone was as it was heard last.
+    zone: String,
+    check: Option<TalkCheck>,
+    // Whose take or recovery it is.
+    account: Option<AccountId>,
+    // Of a take while it runs.
+    clock: Option<TakeClock>,
+    door: Option<LiveDoor>,
+    // What cost the last door its connection, until the next one opens.
+    bridged_by: Option<&'static str>,
+    // The sessions that said here that they listen.
+    started: Vec<CallId>,
+    awaited: Vec<AwaitedWords>,
+    // Of the calls whose words were gone when they were asked for first.
+    gone_once: Vec<CallId>,
+    sound: HeldSound,
+    // As it was read last, for a step whose own read fails.
+    page: Option<PageRead>,
+    wakes_at: Option<u64>,
+    // What the service said is left, with its last message.
+    allowance: Option<Allowance>,
+    shown: TalkShown,
+    figures: TalkFigures,
+    errands: Errands,
+}
+
+impl TalkDesk {
+    const CHECKING: CallName = CallName::new("talk.check");
+    const OPENING: CallName = CallName::new("talk.open");
+    const SENDING: CallName = CallName::new("talk.send");
+    const RECOVERING: CallName = CallName::new("talk.recover");
+
+    // One where nothing is under way, after another that may have left anything. No answer to the other is heard here.
+    pub fn after(other: TalkDesk) -> TalkDesk {
+        TalkDesk {
+            errands: Errands::after(&other.errands),
+            figures: other.figures,
+            ..TalkDesk::default()
+        }
+    }
+
+    pub fn figures(&mut self) -> &mut TalkFigures {
+        &mut self.figures
+    }
+
+    pub fn hear(&mut self, heard: TalkHeard<'_>, zone: &str, phone: &dyn TalkPhone) -> TalkTold {
+        zone.clone_into(&mut self.zone);
+
+        match heard {
+            TalkHeard::Pressed {
+                is_microphone_allowed,
+            } => self.press(is_microphone_allowed, phone),
+            TalkHeard::Held => self.figures.hold(Touch::Hold),
+            TalkHeard::Locked => self.figures.hold(Touch::Lock),
+            TalkHeard::Ended => self.end(phone),
+            TalkHeard::LeftFront => self.leave_front(phone),
+            TalkHeard::MicrophoneAnswered { is_allowed } => {
+                self.hear_permission(is_allowed, phone);
+            }
+            TalkHeard::MicrophoneStopped(stop) => self.stop_microphone(stop, phone),
+            TalkHeard::Frame(sound) => self.capture(sound, phone),
+            TalkHeard::NoPass { number, fault } => self.hear_no_pass(number, fault, phone),
+            TalkHeard::Read {
+                number,
+                pass,
+                answer,
+            } => self.hear_read(number, pass, answer, phone),
+            TalkHeard::PlanRead { number, answer } => {
+                if let Some(check) = &mut self.check {
+                    check.hear_plan(number, answer);
+                }
+                self.go_on_checking(phone);
+            }
+            TalkHeard::Unopened {
+                number,
+                pass,
+                status,
+            } => self.hear_unopened(number, pass, status, phone),
+            TalkHeard::Said { number, text } => self.hear_said(number, text, phone),
+            TalkHeard::Sent(number) => {
+                if let Some(door) = self.door.as_mut().filter(|door| door.number() == number) {
+                    door.hear_sent();
+                }
+            }
+            TalkHeard::Lost { number, loss } => {
+                if self.door.as_ref().is_some_and(|door| door.number() == number) {
+                    self.lose_door(loss, phone);
+                }
+            }
+            TalkHeard::RoomOpened => self.recover(phone),
+            TalkHeard::Woke => self.wake(phone),
+        }
+
+        self.tell(phone.now().mono())
+    }
+
+    // What is to be done now, and when something is due next.
+    pub fn tell(&mut self, now: u64) -> TalkTold {
+        if let Some(leaves) = self.door.as_mut().and_then(|door| door.next(now)) {
+            self.errands.order(leaves);
+        }
+
+        let check = self.check.as_ref().and_then(|check| check.wakes_at(now));
+        let door = self.door.as_ref().and_then(LiveDoor::given_up_at);
+        let wakes_at = [check, door, self.wakes_at].into_iter().flatten().min();
+
+        self.shown.is_checking = self.check.is_some();
+        TalkTold {
+            orders: self.errands.take(),
+            wakes_after: wakes_at.map(|at| at.saturating_sub(now)),
+            shown: self.shown.clone(),
+            is_under_way: self.is_running() || self.is_recovering(),
+            has_events: self.figures.has_events(),
+        }
+    }
+
+    fn is_running(&self) -> bool {
+        self.takes.take().is_some_and(|take| !take.has_ended())
+    }
+
+    fn is_recovering(&self) -> bool {
+        self.takes.recovery().is_some_and(|recovery| recovery.is_reading())
+    }
+
+    // A press while another is looked into shares its answer, and one while a take still runs is none.
+    fn press(&mut self, is_microphone_allowed: bool, phone: &dyn TalkPhone) {
+        if self.check.is_some() || self.is_running() {
+            return;
+        }
+
+        let now = phone.now().mono();
+        self.figures.press(now);
+        self.shown.refusal = None;
+        // A pass says what its person had as it was signed, and they may have bought Windmill One since.
+        phone.forget_pass();
+
+        let Some(account) = phone.signed_in().served_account().cloned() else {
+            return self.refuse(CheckRefusal::new(TalkRefusal::SignedOut), phone);
+        };
+        if !phone.is_connected() {
+            return self.refuse(CheckRefusal::new(TalkRefusal::Offline), phone);
+        }
+
+        let opens_quick =
+            is_microphone_allowed && phone.is_turned_on(&account) && phone.was_let_in(&account);
+        if opens_quick && !self.listen(&account, phone) {
+            return;
+        }
+        self.check = Some(TalkCheck::new(account, now, is_microphone_allowed));
+        self.go_on_checking(phone);
+    }
+
+    // Whoever Talk took last listens from the touch on, and what they say waits here for the check. False where no take came of it.
+    fn listen(&mut self, account: &AccountId, phone: &dyn TalkPhone) -> bool {
+        self.account = Some(account.clone());
+        self.figures.listen_at_once();
+        if !self.step(TakeInput::Listen, phone) {
+            self.refuse(CheckRefusal::new(TalkRefusal::Busy), phone);
+        }
+
+        self.is_running()
+    }
+
+    fn go_on_checking(&mut self, phone: &dyn TalkPhone) {
+        if let Some(check) = &mut self.check {
+            let told = check.go_on(&mut self.errands, phone);
+            self.heed_check(told, phone);
+        }
+    }
+
+    fn hear_permission(&mut self, is_allowed: bool, phone: &dyn TalkPhone) {
+        if let Some(check) = &self.check {
+            let told = check.hear_permission(is_allowed, phone);
+            self.heed_check(told, phone);
+        }
+    }
+
+    fn heed_check(&mut self, told: CheckTold, phone: &dyn TalkPhone) {
+        match told {
+            CheckTold::Waits => {}
+            CheckTold::Passed => self.begin(phone),
+            CheckTold::Refused(refusal) => self.refuse(refusal, phone),
+        }
+    }
+
+    // Lets the check go, with whatever it still waits for.
+    fn drop_check(&mut self) {
+        if let Some(check) = self.check.take() {
+            check.let_go(&mut self.errands);
+        }
+    }
+
+    // A take that listens already drops what it heard.
+    fn refuse(&mut self, refusal: CheckRefusal, phone: &dyn TalkPhone) {
+        self.drop_check();
+        if refusal.is_reported {
+            phone.report(TalkDesk::CHECKING, refusal.code.unwrap_or("plan_unread"));
+        }
+
+        self.figures.refuse(refusal.why, refusal.code, "before");
+        self.shown.refusal = Some(refusal.why);
+        if self.is_running() {
+            self.step(TakeInput::Checked { may_begin: false }, phone);
+        }
+    }
+
+    fn begin(&mut self, phone: &dyn TalkPhone) {
+        self.account = self.check.take().map(|check| check.account().clone());
+        if self.is_running() {
+            self.step(TakeInput::Checked { may_begin: true }, phone);
+            return;
+        }
+
+        if !self.step(TakeInput::Press, phone) {
+            self.refuse(CheckRefusal::new(TalkRefusal::Busy), phone);
+        }
+    }
+
+    fn end(&mut self, phone: &dyn TalkPhone) {
+        if self.is_running() {
+            self.step(TakeInput::End, phone);
+            return;
+        }
+
+        if self.check.is_some() {
+            self.drop_check();
+            self.figures.cancel();
+        }
+    }
+
+    // What was heard and has not left the phone stays here, and nothing is heard after it.
+    fn leave_front(&mut self, phone: &dyn TalkPhone) {
+        self.drop_check();
+        if let Some(door) = &mut self.door {
+            door.take_back();
+        }
+
+        if self.is_running() {
+            self.step(TakeInput::LeftFront, phone);
+        }
+    }
+
+    fn stop_microphone(&mut self, stop: MicrophoneStop, phone: &dyn TalkPhone) {
+        if !self.is_running() {
+            return;
+        }
+
+        self.figures.stop_microphone(stop);
+        let input = match stop {
+            MicrophoneStop::Taken | MicrophoneStop::Gone => TakeInput::MicrophoneTaken,
+            MicrophoneStop::Failed => TakeInput::CaptureFailed,
+        };
+        self.step(input, phone);
+    }
+
+    // Sound in 16 bits a sample, the lower byte first, as the service hears it.
+    fn capture(&mut self, sound: Vec<u8>, phone: &dyn TalkPhone) {
+        let take = self.takes.take().filter(|take| take.is_microphone_open());
+        let Some(number) = take.map(|take| take.captured() + 1) else {
+            return;
+        };
+
+        let (samples, _) = sound.as_chunks::<2>();
+        let samples: Vec<i16> = samples.iter().copied().map(i16::from_le_bytes).collect();
+        self.sound.hold(number, sound);
+        self.step(TakeInput::Frames(vec![Energy::measured(&samples)]), phone);
+    }
+
+    fn awaits_allowance(&self, number: RequestNumber) -> bool {
+        self.check.as_ref().is_some_and(|check| check.awaits_allowance(number))
+    }
+
+    fn hear_no_pass(&mut self, number: RequestNumber, fault: DoorFault, phone: &dyn TalkPhone) {
+        if self.awaits_allowance(number) {
+            return self.hear_allowance(AllowanceAnswer::without_pass(fault), None, phone);
+        }
+        if let Some(words) = self.take_awaited(number) {
+            return self.hear_result(words.call, LiveResult::Unread, phone);
+        }
+
+        let code = match fault {
+            DoorFault::Refused(refusal) => LiveCode::NoPass(refusal),
+            DoorFault::Lost => LiveCode::Offline,
+        };
+        if let Some(door) = self.door.take_if(|door| door.number() == number) {
+            let call = door.call().clone();
+            self.step(TakeInput::Unopened { call, code }, phone);
+        }
+    }
+
+    fn take_awaited(&mut self, number: RequestNumber) -> Option<AwaitedWords> {
+        let place = self.awaited.iter().position(|words| words.number == number)?;
+
+        Some(self.awaited.remove(place))
+    }
+
+    // An allowance, or the words of a call that was cut off. A pass that has expired is renewed once.
+    fn hear_read(
+        &mut self,
+        number: RequestNumber,
+        pass: PassNumber,
+        answer: Option<(u16, &[u8])>,
+        phone: &dyn TalkPhone,
+    ) {
+        let whole = answer.map(|(status, body)| WholeAnswer::new(status, body));
+        if self.awaits_allowance(number) {
+            let told = whole.map_or(Err(AnswerFault::Lost), WholeAnswer::allowance);
+            let answer = told.map_or_else(AllowanceAnswer::Failed, AllowanceAnswer::Told);
+            return self.hear_allowance(answer, Some(pass), phone);
+        }
+        let Some(words) = self.take_awaited(number) else {
+            return;
+        };
+
+        let result = match whole.map_or(Err(AnswerFault::Lost), WholeAnswer::live_result) {
+            Ok(result) => result,
+            Err(AnswerFault::Refused(CallRefusal::PassExpired)) if !words.has_new_pass => {
+                return self.read_words(words.call, Some(pass));
+            }
+            Err(fault) => {
+                let unread = CheckRefusal::unread(AllowanceAnswer::Failed(fault));
+                let defect = unread.filter(|refusal| refusal.is_reported);
+                if let Some(code) = defect.and_then(|refusal| refusal.code) {
+                    phone.report(TalkDesk::RECOVERING, code);
+                }
+                LiveResult::Unread
+            }
+        };
+        self.hear_result(words.call, result, phone);
+    }
+
+    fn hear_allowance(
+        &mut self,
+        answer: AllowanceAnswer,
+        pass: Option<PassNumber>,
+        phone: &dyn TalkPhone,
+    ) {
+        if let Some(check) = &mut self.check {
+            check.hear_allowance(answer, pass, &mut self.errands);
+        }
+
+        self.go_on_checking(phone);
+    }
+
+    // Words that are gone, or of a call that nobody knows, are a defect where the call was heard here to listen. Gone ones are asked for twice.
+    fn hear_result(&mut self, call: CallId, result: LiveResult, phone: &dyn TalkPhone) {
+        let missing = match result {
+            LiveResult::Unknown => Some("call_unknown"),
+            LiveResult::Gone if self.gone_once.contains(&call) => Some("result_gone"),
+            LiveResult::Gone => {
+                self.gone_once.push(call.clone());
+                None
+            }
+            LiveResult::Words(_) | LiveResult::Open | LiveResult::Unread => None,
+        };
+        if let Some(code) = missing {
+            if self.is_recovering() {
+                self.figures.miss_words();
+            }
+            if self.started.contains(&call) {
+                self.started.retain(|started| *started != call);
+                phone.report(TalkDesk::RECOVERING, code);
+            }
+        }
+
+        self.step(TakeInput::Result { call, result }, phone);
+    }
+
+    // The service answered the way to its live door with a status alone, or with nothing.
+    fn hear_unopened(
+        &mut self,
+        number: RequestNumber,
+        pass: PassNumber,
+        status: Option<u16>,
+        phone: &dyn TalkPhone,
+    ) {
+        let Some(mut door) = self.door.take_if(|door| door.number() == number) else {
+            return;
+        };
+        if status == Some(401)
+            && !door.has_new_pass()
+            && let Some(account) = &self.account
+        {
+            let again = self.errands.open_door(account, door.call(), Some(pass));
+            door.ask_again(again);
+            self.door = Some(door);
+            return;
+        }
+
+        let code = match status {
+            None => LiveCode::Offline,
+            Some(400) => LiveCode::Refused(CallRefusal::InvalidRequest),
+            Some(429 | 500..=599) => LiveCode::Refused(CallRefusal::Busy),
+            Some(_) => LiveCode::Unreadable,
+        };
+        match status {
+            None => {}
+            Some(0..=401) => phone.report(TalkDesk::OPENING, code.code()),
+            Some(status) => {
+                let took = phone.now().mono().saturating_sub(door.asked_at());
+                self.figures.miss_door(status, took);
+            }
+        }
+        let call = door.call().clone();
+        self.step(TakeInput::Unopened { call, code }, phone);
+    }
+
+    fn hear_said(&mut self, number: RequestNumber, text: &str, phone: &dyn TalkPhone) {
+        let Some(door) = self.door.as_mut().filter(|door| door.number() == number) else {
+            return;
+        };
+        let call = door.call().clone();
+        let message = door.reader.hear(text);
+        let is_over = !door.reader.has_started();
+        self.allowance = door.reader.allowance().or(self.allowance);
+        if is_over {
+            self.close_door();
+        }
+
+        let input = match message {
+            Some(message) => {
+                match &message {
+                    LiveMessage::Started => self.started.push(call.clone()),
+                    LiveMessage::Failed { code, .. } => self.bridged_by = Some(code.code()),
+                    LiveMessage::Text { .. }
+                    | LiveMessage::Turn { .. }
+                    | LiveMessage::Ended { .. } => {}
+                }
+                TakeInput::Heard { call, message }
+            }
+            None => {
+                phone.report(TalkDesk::OPENING, LiveCode::Unreadable.code());
+                TakeInput::Unreadable(call)
+            }
+        };
+        self.step(input, phone);
+    }
+
+    // A connection that goes together with the phone's own network is told apart, since nobody else is to blame.
+    fn lose_door(&mut self, loss: LineLoss, phone: &dyn TalkPhone) {
+        let cause = match loss {
+            LineLoss::Closed => "closed",
+            LineLoss::Unanswered => "ping",
+            LineLoss::Broken => "transport",
+        };
+
+        match phone.is_connected() {
+            true => self.give_up_door(cause, phone),
+            false => self.give_up_door("offline", phone),
+        }
+    }
+
+    fn give_up_door(&mut self, cause: &'static str, phone: &dyn TalkPhone) {
+        let Some(door) = self.door.take() else {
+            return;
+        };
+
+        self.errands.let_go(door.number());
+        self.bridged_by = Some(cause);
+        self.step(TakeInput::Lost(door.call().clone()), phone);
+    }
+
+    fn close_door(&mut self) {
+        if let Some(door) = self.door.take() {
+            self.errands.let_go(door.number());
+        }
+    }
+
+    // A take that was cut off, by an end of the app or by a connection that never came back, gets the words that its service still holds.
+    fn recover(&mut self, phone: &dyn TalkPhone) {
+        if self.check.is_some() || self.is_running() || self.is_recovering() {
+            return;
+        }
+
+        let at = i64::try_from(phone.now().wall()).unwrap_or(i64::MAX);
+        let page = phone.read_page(EpochMillis::new(at), &self.zone);
+        let mark = page.as_ref().and_then(|page| page.held.shown().mark());
+        let Some(sessions) = mark.map(|mark| mark.sessions().len()) else {
+            return;
+        };
+
+        let signed_in = phone.signed_in();
+        let Some(account) = signed_in.account() else {
+            return;
+        };
+        if !phone.has_caught_up() {
+            return self.figures.wait_to_recover("scope");
+        }
+        if signed_in.served_account().is_none() {
+            return self.figures.wait_to_recover("session");
+        }
+
+        self.account = Some(account.clone());
+        self.figures.begin_recovery(sessions);
+        self.step(TakeInput::Recover, phone);
+    }
+
+    // Whatever is due by now, and a phone whose clock or zone was set.
+    fn wake(&mut self, phone: &dyn TalkPhone) {
+        let given_up_at = self.door.as_ref().and_then(LiveDoor::given_up_at);
+        if given_up_at.is_some_and(|at| at <= phone.now().mono()) {
+            self.give_up_door("backlog", phone);
+        }
+        self.go_on_checking(phone);
+
+        if self.is_running() || self.is_recovering() || self.takes.offers_undo() {
+            self.step(TakeInput::Wake, phone);
+        }
+    }
+
+    // By the take's own clock while it runs, and by the phone's else.
+    fn read_clock(&mut self, now: &ClockReading) -> EpochMillis {
+        match &mut self.clock {
+            Some(clock) => clock.read(now),
+            None => TakeClock::new(now).read(now),
+        }
+    }
+
+    // One step of the journal's rules, carried out whole. False where it was not taken, since the page could not be read.
+    fn step(&mut self, input: TakeInput, phone: &dyn TalkPhone) -> bool {
+        let now = phone.now();
+        let was_recovering = self.is_recovering();
+        let at = self.read_clock(&now);
+        let read = phone.read_page(at, &self.zone);
+        if read.is_none() {
+            self.figures.miss_page();
+        }
+        let input = match read.is_none() {
+            true => TalkDesk::without_page(input),
+            false => input,
+        };
+
+        // A press goes by the page as it is now. Where nobody can read it, everything stays as it was.
+        let is_press = matches!(input, TakeInput::Press | TakeInput::Listen);
+        let known = self.page.take_if(|_| !is_press);
+        let Some(page) = read.or(known) else {
+            return false;
+        };
+        if is_press {
+            self.clock = Some(TakeClock::new(&now));
+            self.bridged_by = None;
+            self.started.clear();
+            self.gone_once.clear();
+            self.allowance = None;
+        }
+
+        let moment = StepMoment::new(at, page.offset_seconds);
+        let held = page.held.shown().clone();
+        let step = self.takes.step(input, moment, held, &mut *phone.calls());
+        let has_saved = self.save(&step, &page, was_recovering, phone);
+        self.page = Some(page);
+        self.send(step.sent(), phone);
+        self.carry_out(step.orders(), at, now.mono());
+
+        self.wakes_at = step.wake_at().map(|wake_at| {
+            let left = u64::try_from(wake_at.millis() - at.millis()).unwrap_or_default();
+            now.mono() + left
+        });
+        self.shown.phase = step.phase();
+        self.shown.page = step.page().cloned();
+        if !has_saved {
+            self.step(TakeInput::Unsaved, phone);
+        }
+
+        self.settle(was_recovering, now.mono(), phone);
+        true
+    }
+
+    // Words that came for a page that nobody could read are written nowhere, and asked for again.
+    fn without_page(input: TakeInput) -> TakeInput {
+        let TakeInput::Result { call, .. } = input else {
+            return input;
+        };
+
+        TakeInput::Result {
+            call,
+            result: LiveResult::Unread,
+        }
+    }
+
+    // In their order, until one is not taken. False where one was not.
+    fn save(
+        &mut self,
+        step: &TakeStep,
+        page: &PageRead,
+        is_recovering: bool,
+        phone: &dyn TalkPhone,
+    ) -> bool {
+        for save in step.saves() {
+            if !phone.save(page.held.binding().cloned(), save.clone()) {
+                return false;
+            }
+            if is_recovering && save.typed().is_some() {
+                self.figures.write_recovered();
+            }
+        }
+        true
+    }
+
+    fn send(&mut self, sent: &[SentFrame], phone: &dyn TalkPhone) {
+        let Some(door) = &mut self.door else {
+            return;
+        };
+
+        for frame in sent {
+            match frame {
+                SentFrame::Audio { first, last } => {
+                    let sounds = self.sound.take(*first, *last);
+                    if (sounds.len() as u64) < last - first + 1 {
+                        phone.report(TalkDesk::SENDING, "sound_missing");
+                    }
+                    for sound in sounds {
+                        door.send_sound(sound);
+                    }
+                }
+                SentFrame::Commit => door.send_word(LiveReader::COMMIT),
+                SentFrame::End => door.send_word(LiveReader::END),
+            }
+        }
+    }
+
+    fn carry_out(&mut self, orders: &[TakeOrder], at: EpochMillis, now: u64) {
+        for order in orders {
+            match order {
+                TakeOrder::OpenMicrophone => self.errands.order(TalkOrder::OpenMicrophone),
+                TakeOrder::CloseMicrophone => {
+                    self.errands.order(TalkOrder::CloseMicrophone);
+                    if let Some(take) = self.takes.take() {
+                        self.figures.close_microphone(take.pressed_at(), at);
+                    }
+                }
+                TakeOrder::CloseDoor(call) => {
+                    if self.door.as_ref().is_some_and(|door| door.call() == call) {
+                        self.close_door();
+                    }
+                }
+                TakeOrder::OpenDoor(call) => {
+                    self.close_door();
+                    if let Some(cause) = self.bridged_by.take() {
+                        self.figures.bridge(cause);
+                    }
+
+                    if let Some(account) = &self.account {
+                        let number = self.errands.open_door(account, call, None);
+                        self.door = Some(LiveDoor::new(number, call.clone(), now));
+                    }
+                }
+                TakeOrder::ReadResult(call) => self.read_words(call.clone(), None),
+            }
+        }
+    }
+
+    // What a step ended is let go of and told. A take that ended with its mark standing is recovered at once.
+    fn settle(&mut self, was_recovering: bool, now: u64, phone: &dyn TalkPhone) {
+        if was_recovering && !self.is_recovering() {
+            self.tell_recovery();
+        }
+
+        // The clock is there until its take was seen to end, once.
+        let Some(take) = self.takes.take().filter(|_| self.clock.is_some()) else {
+            return;
+        };
+        if take.has_started() {
+            self.figures.start(now);
+        }
+        if self.is_running() {
+            return;
+        }
+
+        self.clock = None;
+        self.sound.let_go();
+        self.close_door();
+        self.tell_end(phone);
+        if !self.is_recovering() {
+            self.let_words_go();
+        }
+        self.recover(phone);
+    }
+
+    // Why it ended, where a person is told that: the code it ended with, or that nobody answered in time. A check that refused it has said so already.
+    fn tell_end(&mut self, phone: &dyn TalkPhone) {
+        let awaits_journal = self.check.as_ref().is_some_and(TalkCheck::awaits_journal);
+        self.drop_check();
+        let Some(take) = self.takes.take() else {
+            return;
+        };
+        let Some(end) = take.ended() else {
+            return;
+        };
+
+        self.figures.end(end);
+        if self.shown.refusal.is_some() {
+            return;
+        }
+
+        let told = end.code().and_then(|code| TalkRefusal::at_end(code, self.allowance));
+        self.shown.refusal = told;
+        if end.cause() == EndCause::Refused {
+            let unnamed = match end.code() {
+                Some(_) => TalkRefusal::Defect,
+                None if awaits_journal => TalkRefusal::Offline,
+                None => TalkRefusal::Busy,
+            };
+            let phase = if take.has_sessions() {
+                "during"
+            } else {
+                "before"
+            };
+
+            let why = told.unwrap_or(unnamed);
+            self.figures.refuse(why, end.code().map(LiveCode::code), phase);
+            self.shown.refusal = Some(why);
+        }
+        if let Some(account) = &self.account
+            && told.is_some_and(TalkRefusal::is_unpaid)
+        {
+            phone.keep_let_in(account, false);
+        }
+    }
+
+    // Nobody waits any more for the words that were asked for last.
+    fn let_words_go(&mut self) {
+        for unanswered in self.awaited.drain(..) {
+            self.errands.let_go(unanswered.number);
+        }
+    }
+
+    fn tell_recovery(&mut self) {
+        self.let_words_go();
+
+        if let Some(end) = self.takes.recovery().and_then(|recovery| recovery.ended()) {
+            self.figures.end_recovery(end.cause(), end.answered());
+        }
+    }
+
+    fn read_words(&mut self, call: CallId, expired: Option<PassNumber>) {
+        let Some(account) = &self.account else {
+            return;
+        };
+
+        let request = CallRequest::answer(&call, None);
+        let number = self.errands.read(account, request.path(), expired);
+        self.awaited.push(AwaitedWords {
+            number,
+            call,
+            has_new_pass: expired.is_some(),
+        });
+    }
+
+    // The phone is about to be another person's. What was said until now is theirs and saved, and everything is let go of. A mark that stands is found when they come back.
+    pub fn change_seat(&mut self, phone: &dyn TalkPhone) {
+        if self.is_recovering() {
+            let answered = self.takes.recovery().map_or(0, |recovery| recovery.answered());
+            self.figures.end_recovery_with_seat(answered);
+        }
+
+        if self.is_running() {
+            let at = self.read_clock(&phone.now());
+            let known = self.page.take();
+            if let Some(page) = phone.read_page(at, &self.zone).or(known) {
+                let moment = StepMoment::new(at, page.offset_seconds);
+                let held = page.held.shown().clone();
+                let step = self.takes.step(TakeInput::End, moment, held, &mut *phone.calls());
+                self.save(&step, &page, false, phone);
+            }
+            self.figures.end_with_seat();
+        }
+
+        let left = mem::take(self);
+        *self = TalkDesk::after(left);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+
+    use device_account::event_queue::{Event, EventValue};
+    use device_account::person::Person;
+    use device_account::phone_stores::SignedIn;
+    use device_ai::ids::CallIds;
+    use device_journal::talk::spoken_save::{HeldPage, SpokenSave};
+    use device_kit::acts::Held;
+    use product_journal::day::Day;
+    use product_journal::page::Page;
+    use sync_core::jcs::Canonical;
+    use sync_core::json::Json;
+    use sync_replica::model::replica_meta::Binding;
+
+    use super::*;
+    use crate::talk::answers::PlanAnswer;
+
+    struct CountedCallIds(u128);
+
+    impl CallIds for CountedCallIds {
+        fn mint(&mut self) -> Option<CallId> {
+            Some(CallId::drawn(self.0))
+        }
+    }
+
+    // A phone with one page, whose person has Windmill One and turned Talk on.
+    struct PlayedPhone {
+        now: Cell<u64>,
+        signed_in: RefCell<SignedIn>,
+        is_connected: Cell<bool>,
+        is_turned_on: Cell<bool>,
+        let_in: Cell<bool>,
+        has_caught_up: Cell<bool>,
+        has_page: Cell<bool>,
+        takes_saves: Cell<bool>,
+        page: RefCell<HeldPage>,
+        // What another hand writes just before the next save, which is not taken then.
+        written_over: RefCell<Option<HeldPage>>,
+        calls: Cell<u128>,
+        reports: RefCell<Vec<String>>,
+    }
+
+    impl PlayedPhone {
+        fn new(text: &str) -> PlayedPhone {
+            let day = Day::new("2027-01-15").unwrap();
+            let page = match text {
+                "" => Page::empty(day),
+                text => Page::empty(day).with_body(text.to_owned()).unwrap(),
+            };
+
+            PlayedPhone {
+                now: Cell::new(1_000),
+                signed_in: RefCell::new(SignedIn::Account(PlayedPhone::john())),
+                is_connected: Cell::new(true),
+                is_turned_on: Cell::new(true),
+                let_in: Cell::new(false),
+                has_caught_up: Cell::new(true),
+                has_page: Cell::new(true),
+                takes_saves: Cell::new(true),
+                page: RefCell::new(HeldPage::new(page, None, false)),
+                written_over: RefCell::default(),
+                calls: Cell::new(0),
+                reports: RefCell::default(),
+            }
+        }
+
+        fn john() -> Person {
+            let account = AccountId::new("first-account").unwrap();
+            Person::new(account, "John Doe", "john.doe@example.com")
+        }
+
+        fn text(&self) -> String {
+            self.page.borrow().text().to_owned()
+        }
+
+        fn has_mark(&self) -> bool {
+            self.page.borrow().mark().is_some()
+        }
+    }
+
+    impl TalkPhone for PlayedPhone {
+        fn now(&self) -> ClockReading {
+            ClockReading::new(1_800_000_000_000 + self.now.get(), self.now.get(), "first")
+        }
+
+        fn calls(&self) -> Box<dyn CallIds> {
+            self.calls.set(self.calls.get() + 1);
+            Box::new(CountedCallIds(self.calls.get()))
+        }
+
+        fn is_connected(&self) -> bool {
+            self.is_connected.get()
+        }
+
+        fn signed_in(&self) -> SignedIn {
+            self.signed_in.borrow().clone()
+        }
+
+        fn is_turned_on(&self, _: &AccountId) -> bool {
+            self.is_turned_on.get()
+        }
+
+        fn was_let_in(&self, _: &AccountId) -> bool {
+            self.let_in.get()
+        }
+
+        fn keep_let_in(&self, _: &AccountId, is_let_in: bool) {
+            self.let_in.set(is_let_in);
+        }
+
+        fn has_caught_up(&self) -> bool {
+            self.has_caught_up.get()
+        }
+
+        fn read_page(&self, _: EpochMillis, _: &str) -> Option<PageRead> {
+            self.has_page.get().then(|| PageRead {
+                held: Held::new(None, self.page.borrow().clone()),
+                offset_seconds: 0,
+            })
+        }
+
+        fn save(&self, _: Option<Binding>, save: SpokenSave) -> bool {
+            if let Some(other) = self.written_over.take() {
+                self.page.replace(other);
+                return false;
+            }
+            if self.takes_saves.get() {
+                let saved = self.page.borrow().after(&save);
+                self.page.replace(saved);
+            }
+            self.takes_saves.get()
+        }
+
+        fn forget_pass(&self) {}
+
+        fn report(&self, _: CallName, word: &'static str) {
+            self.reports.borrow_mut().push(word.to_owned());
+        }
+    }
+
+    // How a take is stopped.
+    enum Way {
+        Heard(TalkHeard<'static>),
+        // The phone goes to somebody else.
+        Seat,
+        // The phone goes on with an empty desk.
+        Panic,
+    }
+
+    // Talk on a played phone, whose keeper has nothing done that a test does not say.
+    struct Play {
+        desk: TalkDesk,
+        phone: PlayedPhone,
+        // Everything it was told to do, as it is printed.
+        orders: Vec<String>,
+        sounds: Vec<u8>,
+        shown: TalkShown,
+        wakes_after: Option<u64>,
+        door: RequestNumber,
+        call: Option<String>,
+    }
+
+    impl Play {
+        const LOUD: i16 = 1_000;
+
+        fn new(text: &str) -> Play {
+            Play {
+                desk: TalkDesk::default(),
+                phone: PlayedPhone::new(text),
+                orders: Vec::new(),
+                sounds: Vec::new(),
+                shown: TalkShown::default(),
+                wakes_after: None,
+                door: RequestNumber::new(0),
+                call: None,
+            }
+        }
+
+        // What there is to do now, as it is printed.
+        fn hear(&mut self, heard: TalkHeard<'_>) -> Vec<String> {
+            let told = self.desk.hear(heard, "Etc/UTC", &self.phone);
+            self.shown = told.shown;
+            self.wakes_after = told.wakes_after;
+
+            for order in &told.orders {
+                match order {
+                    TalkOrder::OpenDoor(request) => {
+                        self.door = request.number();
+                        self.call = request.path().split('/').nth(3).map(str::to_owned);
+                    }
+                    TalkOrder::SendSound { sound, .. } => self.sounds.push(sound[0]),
+                    TalkOrder::AskMicrophone
+                    | TalkOrder::OpenMicrophone
+                    | TalkOrder::CloseMicrophone
+                    | TalkOrder::ReadPlan { .. }
+                    | TalkOrder::Read(_)
+                    | TalkOrder::SendWord { .. }
+                    | TalkOrder::LetGo(_)
+                    | TalkOrder::LetGoOfAll => {}
+                }
+            }
+            let printed: Vec<String> =
+                told.orders.iter().map(|order| format!("{order:?}")).collect();
+            self.orders.extend(printed.clone());
+            printed
+        }
+
+        fn wait(&mut self, millis: u64) -> Vec<String> {
+            self.phone.now.set(self.phone.now.get() + millis);
+            self.hear(TalkHeard::Woke)
+        }
+
+        fn wire(member: &str, name: &str) -> String {
+            let wire = include_str!("../../../../../api-contract/ai/wire/fixtures.json");
+            let wire = Json::parse(wire.as_bytes()).unwrap();
+            let told = wire.get(member).unwrap().get(name).unwrap();
+            Canonical::new(told).into_string()
+        }
+
+        fn press(&mut self) -> Vec<String> {
+            self.hear(TalkHeard::Pressed {
+                is_microphone_allowed: true,
+            })
+        }
+
+        // Of the two reads that a press asked for, by their numbers.
+        fn let_in(&mut self, plan: u64, allowance: u64) -> Vec<String> {
+            let body = Play::wire("allowances", "one_owner");
+            self.hear(TalkHeard::Read {
+                number: RequestNumber::new(allowance),
+                pass: PassNumber::new(1),
+                answer: Some((200, body.as_bytes())),
+            });
+
+            self.hear(TalkHeard::PlanRead {
+                number: RequestNumber::new(plan),
+                answer: PlanAnswer::WindmillOne,
+            })
+        }
+
+        fn say(&mut self, text: &str) -> Vec<String> {
+            let number = self.door;
+            self.hear(TalkHeard::Said { number, text })
+        }
+
+        fn start(&mut self) -> Vec<String> {
+            let call = self.call.clone().unwrap();
+            self.say(&format!(
+                r#"{{"type":"started","callId":"{call}","remainingSeconds":600}}"#
+            ))
+        }
+
+        // A tenth of a second in which somebody speaks, whose first byte tells it from the others.
+        fn speak(&mut self, mark: u8) -> Vec<String> {
+            self.phone.now.set(self.phone.now.get() + 100);
+            let mut sound = Play::LOUD.to_le_bytes().repeat(Energy::FRAME_SAMPLES);
+            sound[0] = mark;
+            self.hear(TalkHeard::Frame(sound))
+        }
+
+        fn sent(&mut self) -> Vec<String> {
+            self.hear(TalkHeard::Sent(self.door))
+        }
+
+        fn stop(&mut self, way: Way) -> Vec<String> {
+            match way {
+                Way::Heard(heard) => return self.hear(heard),
+                Way::Seat => self.desk.change_seat(&self.phone),
+                Way::Panic => self.desk = TalkDesk::after(mem::take(&mut self.desk)),
+            }
+
+            self.hear(TalkHeard::Woke)
+        }
+
+        fn listening(text: &str) -> Play {
+            let mut play = Play::new(text);
+            play.press();
+            play.let_in(1, 2);
+            play.start();
+            play
+        }
+
+        fn events(&mut self) -> Vec<Event> {
+            self.desk.figures().take_events()
+        }
+    }
+
+    fn label(name: &'static str, value: &'static str) -> (&'static str, EventValue) {
+        (name, EventValue::Label(value))
+    }
+
+    fn number(name: &'static str, value: u32) -> (&'static str, EventValue) {
+        (name, EventValue::Number(value))
+    }
+
+    #[test]
+    fn a_person_presses_speaks_and_reads_their_words_on_the_page() {
+        let mut play = Play::new("Big task");
+        assert_eq!(play.press(), ["ReadPlan(1)", "Read(2)"]);
+        assert!(play.shown.is_checking);
+        assert_eq!(play.let_in(1, 2), ["OpenDoor(3)"]);
+        assert_eq!(play.start(), ["OpenMicrophone"]);
+
+        assert_eq!(play.speak(1), ["SendSound(3, 4800 bytes)"]);
+        assert_eq!(play.sent(), Vec::<String>::new());
+        play.say(r#"{"type":"text","turn":1,"delta":"Hel"}"#);
+        play.say(r#"{"type":"turn","turn":1,"text":"Hello"}"#);
+        let shown = play.shown.page.clone().unwrap();
+        assert_eq!(shown.text().as_str(), "Big task\n\nHello");
+        assert_eq!(play.phone.text(), "Big task\n\nHello");
+
+        let end = ["CloseMicrophone", r#"SendWord(3, {"type":"end"})"#];
+        assert_eq!(play.hear(TalkHeard::Ended), end);
+        play.sent();
+        let over = play.say(&Play::wire("liveTerminals", "completed"));
+
+        assert_eq!(over, ["LetGo(3)"]);
+        assert_eq!(play.phone.text(), "Big task\n\nHello");
+        assert!(!play.phone.has_mark());
+        assert_eq!(play.shown.refusal, None);
+        assert_eq!(play.phone.reports.take(), Vec::<String>::new());
+        assert_eq!(
+            play.events(),
+            [
+                Event::new(
+                    "journal_talk_started",
+                    vec![label("open", "slow"), label("wait", "0-0.5")]
+                ),
+                Event::new(
+                    "journal_talk_ended",
+                    vec![
+                        label("pressed", "tap"),
+                        label("open", "slow"),
+                        label("cause", "person"),
+                        number("bridges", 0),
+                        number("reads_failed", 0),
+                        label("seconds", "0-10"),
+                        number("turns", 1),
+                        number("commits", 0),
+                    ]
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn nothing_asks_for_the_microphone_before_every_other_check_has_passed() {
+        let microphone = |play: &Play| {
+            let orders = play.orders.iter();
+            orders.filter(|order| order.ends_with("Microphone")).cloned().collect::<Vec<_>>()
+        };
+        let press = |play: &mut Play| {
+            play.hear(TalkHeard::Pressed {
+                is_microphone_allowed: false,
+            })
+        };
+
+        let mut signed_out = Play::new("");
+        signed_out.phone.signed_in.replace(SignedIn::Nobody);
+        press(&mut signed_out);
+        assert_eq!(signed_out.shown.refusal, Some(TalkRefusal::SignedOut));
+
+        let mut offline = Play::new("");
+        offline.phone.is_connected.set(false);
+        press(&mut offline);
+        assert_eq!(offline.shown.refusal, Some(TalkRefusal::Offline));
+
+        let mut without_pages = Play::new("");
+        without_pages.phone.has_caught_up.set(false);
+        press(&mut without_pages);
+        assert_eq!(without_pages.wait(14_999), Vec::<String>::new());
+        assert!(without_pages.shown.is_checking);
+        without_pages.wait(1);
+        assert_eq!(without_pages.shown.refusal, Some(TalkRefusal::Offline));
+
+        let mut turned_off = Play::new("");
+        turned_off.phone.is_turned_on.set(false);
+        press(&mut turned_off);
+        turned_off.let_in(1, 2);
+        assert_eq!(turned_off.shown.refusal, Some(TalkRefusal::NotTurnedOn));
+
+        let mut unanswered = Play::new("");
+        press(&mut unanswered);
+        unanswered.hear(TalkHeard::PlanRead {
+            number: RequestNumber::new(1),
+            answer: PlanAnswer::WindmillOne,
+        });
+        assert_eq!(unanswered.wait(9_999), Vec::<String>::new());
+        assert_eq!(unanswered.wait(1), ["LetGo(2)"]);
+        assert_eq!(unanswered.shown.refusal, Some(TalkRefusal::Busy));
+
+        let refused = [signed_out, offline, without_pages, turned_off, unanswered];
+        let asked: Vec<String> = refused.iter().flat_map(microphone).collect();
+        assert_eq!(asked, Vec::<String>::new());
+
+        let mut allowed = Play::new("");
+        press(&mut allowed);
+        assert_eq!(microphone(&allowed), Vec::<String>::new());
+        assert_eq!(allowed.let_in(1, 2), ["AskMicrophone"]);
+        let answered = allowed.hear(TalkHeard::MicrophoneAnswered { is_allowed: true });
+        assert_eq!(answered, ["OpenDoor(3)"]);
+        assert_eq!(allowed.start(), ["OpenMicrophone"]);
+
+        let mut denied = Play::new("");
+        press(&mut denied);
+        denied.let_in(1, 2);
+        let answered = denied.hear(TalkHeard::MicrophoneAnswered { is_allowed: false });
+        assert_eq!(answered, Vec::<String>::new());
+        assert_eq!(denied.shown.refusal, Some(TalkRefusal::Microphone));
+    }
+
+    // INV-3 of journal-talk.md. Whoever leaves the app, or the phone, takes back what waits; what they said before another end still goes.
+    #[test]
+    fn once_a_take_is_stopped_nothing_that_is_heard_leaves_and_the_microphone_is_closed() {
+        let ways = [
+            Way::Heard(TalkHeard::Ended),
+            Way::Heard(TalkHeard::LeftFront),
+            Way::Heard(TalkHeard::MicrophoneStopped(MicrophoneStop::Taken)),
+            Way::Heard(TalkHeard::MicrophoneStopped(MicrophoneStop::Gone)),
+            Way::Heard(TalkHeard::MicrophoneStopped(MicrophoneStop::Failed)),
+            Way::Seat,
+            Way::Panic,
+        ];
+
+        for (place, way) in ways.into_iter().enumerate() {
+            let mut play = Play::listening("");
+            for mark in 1..=3 {
+                play.speak(mark);
+            }
+            assert_eq!(play.sounds, [1], "{place}");
+
+            let orders = play.stop(way);
+            let is_closed = ["CloseMicrophone", "LetGoOfAll"].contains(&&*orders[0]);
+            assert!(is_closed, "{place}: {orders:?}");
+
+            let heard_later: Vec<String> = (4..=30)
+                .flat_map(|mark| [play.speak(mark), play.sent()])
+                .flatten()
+                .filter(|order| {
+                    !order.starts_with("SendSound(3") && !order.starts_with("SendWord(3")
+                })
+                .collect();
+            let spoken_before: &[u8] = match place {
+                1 | 5 | 6 => &[1],
+                _ => &[1, 2, 3],
+            };
+            assert_eq!(play.sounds, spoken_before, "{place}");
+            assert_eq!(heard_later, Vec::<String>::new(), "{place}");
+        }
+    }
+
+    #[test]
+    fn a_connection_that_takes_nothing_for_two_seconds_is_bridged_and_what_was_said_goes_on_the_next()
+     {
+        let mut play = Play::listening("");
+        for mark in 1..=20 {
+            play.speak(mark);
+        }
+        assert_eq!(play.sounds, [1]);
+        assert_eq!(play.wakes_after, Some(100));
+
+        // One that is slow, and not dead, goes on with the next.
+        play.sent();
+        assert_eq!(
+            (play.sounds.as_slice(), play.wakes_after),
+            (&[1, 2][..], Some(2_000))
+        );
+        for mark in 21..=39 {
+            play.speak(mark);
+        }
+        assert_eq!(play.sounds, [1, 2]);
+
+        let bridged = play.speak(40);
+        assert_eq!(bridged, Vec::<String>::new());
+        assert_eq!(play.wait(0), ["LetGo(3)", "OpenDoor(4)", "Read(5)"]);
+        play.speak(41);
+        assert_eq!(play.start(), ["SendSound(4, 4800 bytes)"]);
+        for _ in 0..60 {
+            play.sent();
+        }
+
+        let after_the_bridge = play.sounds.split_off(2);
+        assert_eq!(after_the_bridge.last(), Some(&41));
+        assert!(after_the_bridge.is_sorted());
+        play.hear(TalkHeard::LeftFront);
+        let ended = play.wait(15_000);
+        assert_eq!(ended, ["LetGo(4)", "LetGo(5)", "Read(6)", "Read(7)"]);
+        let told = format!("{:?}", play.events());
+        assert!(told.contains(r#"("bridge_1", Label("backlog"))"#), "{told}");
+    }
+
+    #[test]
+    fn whoever_was_let_in_last_is_heard_from_the_touch_on_and_nothing_leaves_before_the_service_listens()
+     {
+        let mut play = Play::new("");
+        play.phone.let_in.set(true);
+        assert_eq!(play.press(), ["OpenMicrophone", "ReadPlan(1)", "Read(2)"]);
+        play.speak(1);
+        play.speak(2);
+
+        assert_eq!(play.let_in(1, 2), ["OpenDoor(3)"]);
+        play.speak(3);
+        assert_eq!(play.sounds, Vec::<u8>::new());
+        play.start();
+        for _ in 0..3 {
+            play.sent();
+        }
+        assert_eq!(play.sounds, [1, 2, 3]);
+
+        // The next check finds no Windmill One any more, so what was heard goes and the press after it waits.
+        let mut refused = Play::new("");
+        refused.phone.let_in.set(true);
+        refused.press();
+        refused.speak(1);
+        refused.hear(TalkHeard::PlanRead {
+            number: RequestNumber::new(1),
+            answer: PlanAnswer::NoWindmillOne,
+        });
+        let body = Play::wire("allowances", "free");
+        let answered = refused.hear(TalkHeard::Read {
+            number: RequestNumber::new(2),
+            pass: PassNumber::new(1),
+            answer: Some((200, body.as_bytes())),
+        });
+        assert_eq!(answered, ["CloseMicrophone"]);
+        assert_eq!(refused.shown.refusal, Some(TalkRefusal::NoWindmillOne));
+        assert_eq!(refused.sounds, Vec::<u8>::new());
+        assert_eq!(refused.press(), ["ReadPlan(3)", "Read(4)"]);
+        assert_eq!(
+            refused.events(),
+            [
+                Event::new(
+                    "journal_talk_refused",
+                    vec![
+                        label("reason", "noWindmillOne"),
+                        label("phase", "before"),
+                        label("open", "quick"),
+                    ]
+                ),
+                Event::new(
+                    "journal_talk_ended",
+                    vec![
+                        label("pressed", "tap"),
+                        label("open", "quick"),
+                        label("cause", "refused"),
+                        number("bridges", 0),
+                        number("reads_failed", 0),
+                        label("seconds", "0-10"),
+                        number("turns", 0),
+                        number("commits", 0),
+                    ]
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_pass_that_has_expired_is_renewed_once_at_each_door() {
+        let expired = br#"{"code":"pass_expired","allowance":null}"#;
+        let read = |play: &mut Play, number: u64| {
+            play.hear(TalkHeard::Read {
+                number: RequestNumber::new(number),
+                pass: PassNumber::new(1),
+                answer: Some((401, expired)),
+            })
+        };
+        let unopened = |play: &mut Play| {
+            let number = play.door;
+            play.hear(TalkHeard::Unopened {
+                number,
+                pass: PassNumber::new(1),
+                status: Some(401),
+            })
+        };
+
+        let mut play = Play::new("");
+        play.press();
+        assert_eq!(read(&mut play, 2), ["Read(3)"]);
+        assert_eq!(play.let_in(1, 3), ["OpenDoor(4)"]);
+        assert_eq!(unopened(&mut play), ["OpenDoor(5)"]);
+        assert_eq!(unopened(&mut play), Vec::<String>::new());
+        assert_eq!(play.shown.refusal, Some(TalkRefusal::Defect));
+        assert_eq!(play.phone.reports.take(), ["invalid-answer"]);
+        assert!(!play.phone.has_mark());
+
+        let mut twice = Play::new("");
+        twice.press();
+        read(&mut twice, 2);
+        read(&mut twice, 3);
+        twice.hear(TalkHeard::PlanRead {
+            number: RequestNumber::new(1),
+            answer: PlanAnswer::WindmillOne,
+        });
+        assert_eq!(twice.shown.refusal, Some(TalkRefusal::Defect));
+        assert_eq!(twice.phone.reports.take(), ["pass_expired"]);
+    }
+
+    #[test]
+    fn a_take_that_was_cut_off_gets_its_words_once_the_pages_are_here_and_its_person_is_in() {
+        let mut play = Play::listening("Big task");
+        play.speak(1);
+        let phone = play.phone;
+        let mut again = Play::new("");
+        again.phone = phone;
+
+        again.phone.has_caught_up.set(false);
+        assert_eq!(again.hear(TalkHeard::RoomOpened), Vec::<String>::new());
+        again.hear(TalkHeard::RoomOpened);
+        again.phone.has_caught_up.set(true);
+        again.phone.signed_in.replace(SignedIn::Paused(PlayedPhone::john()));
+        assert_eq!(again.hear(TalkHeard::RoomOpened), Vec::<String>::new());
+        again.phone.signed_in.replace(SignedIn::Account(PlayedPhone::john()));
+        assert_eq!(again.hear(TalkHeard::RoomOpened), ["Read(1)"]);
+
+        let words = Play::wire("liveTerminals", "completed");
+        again.hear(TalkHeard::Read {
+            number: RequestNumber::new(1),
+            pass: PassNumber::new(1),
+            answer: Some((200, words.as_bytes())),
+        });
+        assert_eq!(again.phone.text(), "Big task\n\nHello");
+        assert!(!again.phone.has_mark());
+        assert_eq!(
+            again.events(),
+            [
+                Event::new(
+                    "journal_talk_recovery_waiting",
+                    vec![label("reason", "scope")]
+                ),
+                Event::new(
+                    "journal_talk_recovery_waiting",
+                    vec![label("reason", "session")]
+                ),
+                Event::new(
+                    "journal_talk_recovered",
+                    vec![
+                        label("cause", "recovered"),
+                        number("sessions", 1),
+                        number("answered", 1),
+                        number("gone", 0),
+                        number("written", 1),
+                    ]
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_press_that_finds_no_page_leaves_a_recovery_reading_to_its_end() {
+        let mut play = Play::listening("Big task");
+        play.speak(1);
+        play.stop(Way::Panic);
+        play.events();
+        assert_eq!(play.hear(TalkHeard::RoomOpened), ["Read(4)"]);
+        play.hear(TalkHeard::Read {
+            number: RequestNumber::new(4),
+            pass: PassNumber::new(1),
+            answer: None,
+        });
+        assert_eq!(play.wakes_after, Some(5_000));
+
+        play.phone.has_page.set(false);
+        play.press();
+        assert_eq!(play.shown.refusal, Some(TalkRefusal::Busy));
+        assert_eq!(play.wakes_after, Some(5_000));
+        assert_eq!(play.wait(5_000), ["Read(5)"]);
+        assert_eq!(play.wakes_after, Some(594_900));
+
+        play.phone.has_page.set(true);
+        let words = Play::wire("liveTerminals", "completed");
+        play.hear(TalkHeard::Read {
+            number: RequestNumber::new(5),
+            pass: PassNumber::new(1),
+            answer: Some((200, words.as_bytes())),
+        });
+        assert_eq!(play.phone.text(), "Big task\n\nHello");
+        assert_eq!(
+            play.events(),
+            [
+                Event::new(
+                    "journal_talk_refused",
+                    vec![
+                        label("reason", "busy"),
+                        label("phase", "before"),
+                        label("open", "quick"),
+                    ]
+                ),
+                Event::new(
+                    "journal_talk_recovered",
+                    vec![
+                        label("cause", "recovered"),
+                        number("sessions", 1),
+                        number("answered", 1),
+                        number("gone", 0),
+                        number("written", 1),
+                    ]
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_press_that_finds_no_page_tells_no_second_end_of_the_take_before_it() {
+        let mut play = Play::listening("");
+        play.say(r#"{"type":"turn","turn":1,"text":"Hello"}"#);
+        play.hear(TalkHeard::Ended);
+        play.say(&Play::wire("liveTerminals", "completed"));
+        play.events();
+
+        play.phone.let_in.set(false);
+        play.phone.has_page.set(false);
+        play.press();
+        play.let_in(4, 5);
+        assert_eq!(play.shown.refusal, Some(TalkRefusal::Busy));
+        play.phone.has_page.set(true);
+        play.wait(1_000);
+
+        assert_eq!(
+            play.events(),
+            [Event::new(
+                "journal_talk_refused",
+                vec![
+                    label("reason", "busy"),
+                    label("phase", "before"),
+                    label("open", "slow"),
+                ]
+            )]
+        );
+    }
+
+    #[test]
+    fn a_recovery_whose_page_another_hand_wrote_over_is_told_once() {
+        let mut play = Play::listening("Big task");
+        play.speak(1);
+        play.hear(TalkHeard::Lost {
+            number: play.door,
+            loss: LineLoss::Broken,
+        });
+        play.start();
+        play.stop(Way::Panic);
+        play.events();
+        assert_eq!(play.hear(TalkHeard::RoomOpened), ["Read(6)", "Read(7)"]);
+
+        let page = Page::empty(Day::new("2027-01-15").unwrap());
+        let page = page.with_body("Small task".to_owned()).unwrap();
+        play.phone.written_over.replace(Some(HeldPage::new(page, None, false)));
+        let words = Play::wire("liveTerminals", "completed");
+        play.hear(TalkHeard::Read {
+            number: RequestNumber::new(6),
+            pass: PassNumber::new(1),
+            answer: Some((200, words.as_bytes())),
+        });
+
+        assert_eq!(play.phone.text(), "Small task");
+        assert_eq!(
+            play.events(),
+            [Event::new(
+                "journal_talk_recovered",
+                vec![
+                    label("cause", "dropped"),
+                    number("sessions", 2),
+                    number("answered", 0),
+                    number("gone", 0),
+                    number("written", 0),
+                ]
+            )]
+        );
+    }
+
+    #[test]
+    fn whoever_leaves_keeps_what_they_said_and_no_answer_of_theirs_is_heard_by_the_next() {
+        let mut play = Play::listening("");
+        play.speak(1);
+        play.say(r#"{"type":"turn","turn":1,"text":"Big task"}"#);
+        play.say(r#"{"type":"text","turn":2,"delta":"Small task"}"#);
+
+        play.desk.change_seat(&play.phone);
+        assert_eq!(play.phone.text(), "Big task");
+        assert!(play.phone.has_mark());
+
+        let late = play.say(r#"{"type":"turn","turn":2,"text":"Small task"}"#);
+        assert_eq!(late, ["LetGoOfAll"]);
+        assert_eq!(play.phone.text(), "Big task");
+        assert_eq!(play.shown, TalkShown::default());
+        let told = format!("{:?}", play.events());
+        assert!(told.contains(r#"("cause", Label("seat"))"#), "{told}");
+    }
+
+    #[test]
+    fn neither_a_sound_nor_a_word_is_in_what_is_printed_reported_or_told() {
+        let mut play = Play::new("Original entity");
+        play.phone.let_in.set(true);
+        play.press();
+        play.speak(77);
+        play.let_in(1, 2);
+        play.start();
+        play.speak(78);
+        play.say(r#"{"type":"turn","turn":1,"text":"Big task"}"#);
+        play.say(r#"{"type":"text","turn":2,"delta":"Small task"}"#);
+        play.say(r#"{"type":"Small task"}"#);
+
+        let printed = [
+            format!("{:?}", play.desk),
+            format!("{:?}", play.shown),
+            format!("{:?}", play.orders),
+            format!("{:?}", play.phone.reports),
+            format!("{:?}", play.events()),
+        ]
+        .concat();
+        let leaks = ["Original", "Big", "Small", "77", "78", "232, 3", "John"];
+        let leaked: Vec<&str> = leaks.into_iter().filter(|leak| printed.contains(leak)).collect();
+        assert_eq!(leaked, Vec::<&str>::new());
+        assert_eq!(play.phone.reports.take(), ["invalid-answer"]);
+        assert_eq!(play.phone.text(), "Original entity\n\nBig task Small task");
+    }
+}

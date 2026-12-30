@@ -92,4 +92,9 @@ impl Device {
     pub fn step(&self, lane: LaneIo) -> TurnOut {
         TurnOut::from(&self.0.step(lane.into()))
     }
+
+    // Ends the answers of Coach in a lane that a device left running and nobody will finish.
+    pub fn end_abandoned_turns(&self, lane: LaneIo) -> TurnOut {
+        TurnOut::from(&self.0.end_abandoned_turns(lane.into()))
+    }
 }

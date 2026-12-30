@@ -1,11 +1,12 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use product_roadmap::ids::{FracKey, KindId, StepId, TreeId};
 use product_roadmap::records::{Hue, Kind, Life};
+use product_roadmap::time::RecordStamp;
 use sync_core::json::Json;
 
 use crate::coach::proposals::fold::ProposalFold;
-use crate::coach::proposals::review_row::ReviewRow;
+use crate::coach::proposals::review_row::{NamedStep, ReviewRow};
 use crate::coach::proposals::review_rows::{FoldedPair, ReviewRows};
 use crate::coach::refusal::CoachRefusal;
 use crate::coach::standing::StandingRoadmaps;
@@ -38,6 +39,8 @@ pub struct ReviewStep {
     label: String,
     color: Hue,
     ord: Option<FracKey>,
+    born: RecordStamp,
+    is_there: bool,
     mark: ReviewMark,
     fields: Vec<&'static str>,
     is_done: bool,
@@ -91,11 +94,60 @@ impl ReviewStep {
             label: shown.label().to_owned(),
             color: shown.color(),
             ord: shown.ord().cloned(),
+            born: was.map_or(RecordStamp::Unstamped, |was| was.born().clone()),
+            is_there: was.is_some(),
             mark,
             fields,
             is_done: if now.is_some() { is_done } else { was_done },
             follows: follows.chain(let_go).collect(),
         })
+    }
+
+    // The steps of a roadmap as they stand, by what the rows of an applied proposal have done to them.
+    pub fn standing(now: &StandingRoadmap<'_>, rows: &[ReviewRow]) -> Vec<ReviewStep> {
+        let rows: BTreeMap<&StepId, &ReviewRow> =
+            rows.iter().filter_map(|row| Some((row.touched().step()?, row))).collect();
+        let parts = rows.values().flat_map(|row| row.parts()).map(NamedStep::id);
+        let added = rows.iter().filter(|(_, row)| row.is_added()).map(|(step, _)| *step);
+        let made: BTreeSet<&StepId> = parts.chain(added).collect();
+
+        let steps = now.roadmap().steps().iter().filter(|step| step.present());
+        let steps = steps.map(|step| {
+            let id = step.id();
+            let row = rows.get(id);
+            let came = |followed: &StepId| {
+                let requires = row.is_some_and(|row| {
+                    row.requires().iter().any(|required| required.id() == followed)
+                });
+                requires || made.contains(id) || made.contains(followed)
+            };
+            let follows = ReviewRows::followed(now, id).into_iter().map(|followed| {
+                let mark = if came(&followed) {
+                    ReviewMark::Added
+                } else {
+                    ReviewMark::Kept
+                };
+                (followed, mark)
+            });
+
+            ReviewStep {
+                id: id.clone(),
+                label: step.label().to_owned(),
+                color: step.color(),
+                ord: step.ord().cloned(),
+                born: step.born().clone(),
+                is_there: true,
+                mark: match (made.contains(id), row) {
+                    (true, _) => ReviewMark::Added,
+                    (false, Some(_)) => ReviewMark::Changed,
+                    (false, None) => ReviewMark::Kept,
+                },
+                fields: Vec::new(),
+                is_done: ReviewRows::is_done(now, id),
+                follows: follows.collect(),
+            }
+        });
+        steps.collect()
     }
 
     pub fn id(&self) -> &StepId {
@@ -112,6 +164,15 @@ impl ReviewStep {
 
     pub fn ord(&self) -> Option<&FracKey> {
         self.ord.as_ref()
+    }
+
+    pub fn born(&self) -> &RecordStamp {
+        &self.born
+    }
+
+    // Whether the roadmap has it by now, which it does not have what is only proposed.
+    pub fn is_there(&self) -> bool {
+        self.is_there
     }
 
     pub fn mark(&self) -> ReviewMark {

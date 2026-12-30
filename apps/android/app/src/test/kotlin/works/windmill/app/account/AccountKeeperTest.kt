@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -57,8 +58,6 @@ import works.windmill.core.SignInOutcome
 import works.windmill.core.StoreOnPhone
 import works.windmill.core.UnsentCount
 import works.windmill.shell.DeletionRefusal
-import works.windmill.shell.PlanCharge
-import works.windmill.shell.Shop
 import works.windmill.system.Credential
 import works.windmill.system.Method
 import works.windmill.system.Network
@@ -86,11 +85,7 @@ class AccountKeeperTest {
         val asked = mutableListOf<String>()
         var answers: suspend (Method) -> ServiceAnswer? = { null }
 
-        // What it says of the plan of whoever's session asks.
-        var plan: suspend (Credential?) -> ServiceAnswer? = { null }
-
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
-            if (request.path == "/v1/subscription") return plan(request.credential)
             if (request.path == "/v1/me") {
                 asked += "${request.method} ${request.body.orEmpty()} by ${request.credential?.token}"
                 return answers(request.method)
@@ -149,14 +144,15 @@ class AccountKeeperTest {
         network: Network,
         private val scope: CoroutineScope,
         seal: Seal = NoSeal,
-        val phone: PhoneDevice = phoneDevice(folder.root),
+        root: File = folder.root,
+        val phone: PhoneDevice = phoneDevice(root),
     ) {
         val cleared = mutableListOf<LaneName>()
         val told = mutableListOf<AppEvent>()
         val readAgain = mutableSetOf<LaneName>()
         var timesRested = 0
         var asItClears: suspend () -> Unit = { }
-        val vault = SessionVault({ File(folder.root, "sessions") }, seal) { if (seal === NoSeal) throw AssertionError(it.word) }
+        val vault = SessionVault({ File(root, "sessions") }, seal) { if (seal === NoSeal) throw AssertionError(it.word) }
         val account = AccountKeeper(phone, network, vault, ::clears, readAgain::add, BrokenStores(phone, { }, scope), told::add, { timesRested++ }, scope)
         val driver = Driver(phone, network, vault::holding, { }, scope)
 
@@ -481,7 +477,7 @@ class AccountKeeperTest {
         val app = App(server, this)
         app.starts()
         app.writes("Big task")
-        val refused = Session("John Doe", Credential("nobody's"), name = "John", email = "john@example.com")
+        val refused = OpenedSession("John Doe", Credential("nobody's"), name = "John", email = "john@example.com")
         assertTrue(app.account.signIn(refused))
         assertEquals(AccountProgress.Waits(AccountWaiting.CREDENTIAL), app.rests())
         assertEquals(emptyList<Session>(), app.vault.sessions())
@@ -561,7 +557,7 @@ class AccountKeeperTest {
         app.rests()
 
         val moments = listOf(
-            AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS),
+            AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS, isNewPhone = false),
             AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.OK),
             AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.CANCELLED),
             AppEvent.RoomAdoptionAnswered(LaneName.JOURNAL, isAdded = true),
@@ -573,7 +569,29 @@ class AccountKeeperTest {
         val next = App(server, this)
         next.starts()
         until { next.told.isNotEmpty() }
-        assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.SIGNED_IN)), next.told)
+        assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.SIGNED_IN, isNewPhone = false)), next.told)
+    }
+
+    @Test
+    fun `the first start on a phone that was set up from another one says so, and the next one does not`() = played { _, server ->
+        val old = App(server, this)
+        old.starts()
+        old.signsIn("John Doe")
+        old.rests()
+        coroutineContext.job.children.forEach { it.cancelAndJoin() }
+
+        val copied = folder.newFolder("new phone")
+        File(folder.root, "backed_up/stores").copyRecursively(File(copied, "backed_up/stores"))
+        val new = App(server, this, root = copied)
+        new.starts()
+        until { new.told.isNotEmpty() }
+        assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.PAUSED, isNewPhone = true)), new.told)
+        coroutineContext.job.children.forEach { it.cancelAndJoin() }
+
+        val next = App(server, this, root = copied)
+        next.starts()
+        until { next.told.isNotEmpty() }
+        assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.PAUSED, isNewPhone = false)), next.told)
     }
 
     @Test
@@ -583,13 +601,13 @@ class AccountKeeperTest {
         app.writes("Big task")
         server.isThere = false
         app.signsIn("John Doe")
-        val failed = listOf(AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS), AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.FAILED))
+        val failed = listOf(AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS, isNewPhone = false), AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.FAILED))
         assertEquals(failed, app.told)
 
         server.isThere = true
         val next = App(server, this)
         next.starts()
-        assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.SIGNED_IN)), next.told)
+        assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.SIGNED_IN, isNewPhone = false)), next.told)
     }
 
     @Test
@@ -608,6 +626,10 @@ class AccountKeeperTest {
         app.starts()
         app.signsIn("John Doe")
 
+        // Whose account it is stands on their pages, and in nothing that is printed.
+        assertEquals("john@example.com", app.account.person?.email)
+        assertFalse("john@example.com" in "${app.told} ${app.account.whose}")
+
         val sheet = app.leaves("John Doe")
         app.rests()
         seal.isInReach = false
@@ -615,7 +637,7 @@ class AccountKeeperTest {
         assertEquals(AccountProgress.Failed, app.rests())
         until { sheet.isCompleted }
         val moments = listOf(
-            AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS),
+            AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS, isNewPhone = false),
             AppEvent.AuthSignedIn(SignInDoor.EMAIL, SignInOutcome.OK),
             AppEvent.AuthSignOutRefused,
         )
@@ -756,7 +778,7 @@ class AccountKeeperTest {
         val next = App(server, this, seal)
         next.starts()
         next.rests()
-        val deletion = DeletionKeeper(next.phone, next.account, AccountDoors(server, next.told::add), next.vault, next.told::add)
+        val deletion = DeletionKeeper(next.phone, next.account, next.told::add)
         deletion.standOn(Page.DeleteAccount)
         assertEquals(null, deletion.refusal)
         deletion.delete()
@@ -772,31 +794,6 @@ class AccountKeeperTest {
 
         val steps = next.told.filterIsInstance<AppEvent.AccountDelete>().map { it.step }
         assertEquals(listOf(DeletionStep.SHOWN, DeletionStep.FAILED), steps)
-    }
-
-    @Test
-    fun `nobody reads the plan of whoever was here before them`() = played { _, server ->
-        val app = App(server, this)
-        app.starts()
-        app.signsIn("John Doe")
-        val deletion = DeletionKeeper(app.phone, app.account, AccountDoors(server, app.told::add), app.vault, app.told::add)
-        server.plan = { ServiceAnswer(200, """{"governing":{"store":"paddle","state":"active","autoRenew":true},"others":[]}""".toByteArray()) }
-        deletion.readPlan(checkNotNull(app.account.person))
-        assertEquals(PlanCharge.GoesOn(listOf(Shop.Web)), deletion.plan)
-
-        app.leaves("John Doe")
-        app.rests()
-        app.account.answer(LeaveAnswer.KEEP)
-        app.rests()
-        app.signsIn("Jane Doe")
-        val answer = CompletableDeferred<ServiceAnswer>()
-        server.plan = { session -> answer.await().takeIf { session?.token == "session of Jane Doe" } }
-        val reading = launch { deletion.readPlan(checkNotNull(app.account.person)) }
-        until { deletion.plan == PlanCharge.Loading }
-
-        answer.complete(ServiceAnswer(200, """{"governing":null,"others":[]}""".toByteArray()))
-        reading.join()
-        assertEquals(PlanCharge.Nothing, deletion.plan)
     }
 
     @Test
@@ -842,6 +839,6 @@ class AccountKeeperTest {
         val NOTHING_WAITS = listOf(LaneName.ROADMAP, LaneName.JOURNAL, LaneName.GYM)
             .map { UnsentCount(it, changes = 0uL, refused = 0uL, drafts = 0uL) }
 
-        fun session(account: String) = Session(account, Credential("session of $account"), name = "John", email = "john@example.com")
+        fun session(account: String) = OpenedSession(account, Credential("session of $account"), name = "John", email = "john@example.com")
     }
 }

@@ -6,7 +6,7 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
 use crate::coach::proposals::held_proposal::{ApplyingRow, HeldProposal, ProposalRefusal};
 use crate::coach::proposals::replaced_words::ReplacedWords;
-use crate::coach::proposals::review::ProposalReview;
+use crate::coach::proposals::review::{ProposalReview, ReviewStep};
 use crate::coach::proposals::review_row::{NamedStep, ReviewRow};
 use crate::coach::proposals::review_rows::ReviewRows;
 use crate::coach::records::coach_reading::CoachReading;
@@ -24,6 +24,8 @@ pub struct OpenProposal {
     is_unfinished: bool,
     review: Option<Result<ProposalReview, ProposalRefusal>>,
     recorded: Vec<ReviewRow>,
+    // None where a review has them.
+    standing: Vec<ReviewStep>,
     deleted: Vec<NamedStep>,
     replaced: Option<ReplacedWords>,
 }
@@ -59,6 +61,14 @@ impl OpenProposal {
     // What it asks for by its record alone, which a decided one is shown by.
     pub fn recorded(&self) -> &[ReviewRow] {
         &self.recorded
+    }
+
+    // The steps of its roadmap as a picture shows them: before and after it at once where it can be applied, and else as they stand, what it has made of them marked once it is applied. None where the roadmap is not here.
+    pub fn steps(&self) -> &[ReviewStep] {
+        match &self.review {
+            Some(Ok(review)) => review.steps(),
+            Some(Err(_)) | None => &self.standing,
+        }
     }
 
     // The steps it names that were deleted since.
@@ -108,9 +118,9 @@ impl ReadProposal {
             | ProposalState::Replaced
             | ProposalState::Applied => None,
         };
-        let standing = review.as_ref().and_then(|review| review.as_ref().ok());
+        let folded = review.as_ref().and_then(|review| review.as_ref().ok());
         let replaced = match (
-            standing,
+            folded,
             roadmaps.account().roadmap(tree),
             roadmaps.copy(tree),
         ) {
@@ -127,6 +137,12 @@ impl ReadProposal {
             let applied = |row: ReviewRow| row.applied(replaced.as_ref(), roadmap);
             recorded = recorded.into_iter().map(applied).collect();
         }
+
+        let made: &[ReviewRow] = if is_record { &recorded } else { &[] };
+        let standing = match (folded, &opened) {
+            (None, Ok(opened)) => ReviewStep::standing(opened, made),
+            (Some(_), _) | (None, Err(_)) => Vec::new(),
+        };
         let open = OpenProposal {
             id: held.id().clone(),
             tree,
@@ -135,6 +151,7 @@ impl ReadProposal {
             is_unfinished,
             review,
             recorded,
+            standing,
             deleted: opened.map(|opened| rows.deleted(&opened)).unwrap_or_default(),
             replaced: replaced.filter(|replaced| !replaced.is_empty()),
         };

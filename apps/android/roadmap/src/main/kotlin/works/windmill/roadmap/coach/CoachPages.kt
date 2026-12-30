@@ -18,7 +18,12 @@ data class OpenCoach(
 
     // The roadmap whose conversations the history shows alone.
     val only: String? = null,
-)
+
+    // The proposal of the conversation whose review stands over it, or the record of one that is applied.
+    val review: String? = null,
+) {
+    val isUnderPage get() = review != null || talk.isUnderPage
+}
 
 // The conversation in sight, from the side of a page that may be on its way out.
 internal class ChatPages(private val pages: RoadmapPages, open: OpenCoach?) : TalkPages {

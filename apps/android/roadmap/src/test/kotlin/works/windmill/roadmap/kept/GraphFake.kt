@@ -75,6 +75,20 @@ class FakeGraph(
     }
 }
 
+// What a proposal does to a roadmap: each step that it does not leave as it is, and each link, as it stands with the proposal.
+suspend fun proposedGraph(
+    roadmap: FakeRoadmap,
+    steps: Map<String, Mark>,
+    links: Map<Pair<String, String>, Mark> = emptyMap(),
+): ProposedGraph {
+    val opening = RoadmapFake(listOf(roadmap)).moment.open(roadmap.id) as Opening.Read
+    val graph = checkNotNull(opening.roadmap.graph(earlier = null))
+    val ids = roadmap.steps.map { it.id }
+    val linked = graph.seats.from.zip(graph.seats.to) { from, to -> ids[from] to ids[to] }
+
+    return ProposedGraph(graph, Marks(ids.map { steps[it] ?: Mark.Stays }, linked.map { links[it] ?: Mark.Stays }))
+}
+
 fun fakeSeats(steps: List<FakeStep>): Seats {
     val places = steps.withIndex().associate { (at, step) -> step.id to at }
     val depths = IntArray(steps.size)

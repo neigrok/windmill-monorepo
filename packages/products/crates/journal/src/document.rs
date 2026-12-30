@@ -49,7 +49,16 @@ impl Document {
     }
 
     pub fn has_writing(&self) -> bool {
-        !self.body.trim_matches(Document::WHITESPACE).is_empty()
+        Document::is_writing(&self.body)
+    }
+
+    // Whether a text has a character that is not whitespace.
+    pub fn is_writing(text: &str) -> bool {
+        !text.trim_matches(Document::WHITESPACE).is_empty()
+    }
+
+    pub fn without_trailing_whitespace(text: &str) -> &str {
+        text.trim_end_matches(Document::WHITESPACE)
     }
 }
 

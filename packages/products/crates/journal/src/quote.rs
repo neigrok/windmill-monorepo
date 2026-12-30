@@ -105,6 +105,14 @@ mod tests {
     }
 
     #[test]
+    fn one_place_may_begin_where_the_one_before_it_ends() {
+        let page = Document::new("BigBig task".to_owned(), Source::Typed);
+        let places = [0, 1].map(|at| Quote::new("Big".to_owned(), Some(at)).find_in(&page));
+
+        assert_eq!(places, [Some(0..3), Some(3..6)]);
+    }
+
+    #[test]
     fn a_quote_is_printed_without_a_word_of_it() {
         let quote = Quote::new("Big task".to_owned(), Some(2));
 

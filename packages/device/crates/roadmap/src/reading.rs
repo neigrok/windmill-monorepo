@@ -307,9 +307,7 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         store: &'s mut LentStore<'l, 't>,
     ) -> Result<RoadmapReading<'s, 'l, 't>, ReadingError> {
         let binding = store.read(&BindingQuery)?;
-        let is_signed_in = binding
-            .as_ref()
-            .is_some_and(|binding| *binding != Binding::new(binding.handle().clone(), None));
+        let is_signed_in = binding.as_ref().is_some_and(|binding| binding.account().is_some());
 
         Ok(RoadmapReading {
             store,
@@ -320,6 +318,10 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
 
     pub fn binding(&self) -> Option<&Binding> {
         self.binding.as_ref()
+    }
+
+    pub fn is_signed_in(&self) -> bool {
+        self.is_signed_in
     }
 
     pub fn store(&mut self) -> &mut LentStore<'l, 't> {

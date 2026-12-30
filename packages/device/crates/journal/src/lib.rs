@@ -8,3 +8,4 @@ pub mod held;
 pub mod journal;
 pub mod refused;
 pub mod room;
+pub mod talk;

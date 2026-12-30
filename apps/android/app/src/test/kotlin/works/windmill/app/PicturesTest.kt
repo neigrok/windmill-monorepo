@@ -94,7 +94,7 @@ class PicturesTest {
                 folder,
                 "menu-${room.name.lowercase()}",
                 phone,
-                sameEverywhere = false,
+                layers = 1,
                 lead = { press(hasContentDescription(words(room.title))) },
             ) {
                 Windmill(Pages(Page.InRoom(room)), remembersNothing(), journal = { JournalRoom(it) }, gym = { GymRoom(it) }, roadmap = { RoadmapRoom(it) })
@@ -103,7 +103,7 @@ class PicturesTest {
         val log = Picture(folder, "gym-the-log", phone, lead = { press(hasText(words(Gym.string.the_log))) }) {
             Windmill(Pages(Page.InRoom(Room.Gym)), remembersNothing(), journal = { JournalRoom(it) }, gym = { GymRoom(it) }, roadmap = { RoadmapRoom(it) })
         }
-        val you = Picture(folder, "you", phone, sameEverywhere = false, lead = { openChoices() }) { You() }
+        val you = Picture(folder, "you", phone, layers = 1, lead = { openChoices() }) { You() }
 
         return menus + log + you
     }

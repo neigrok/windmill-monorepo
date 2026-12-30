@@ -3,6 +3,7 @@ use std::sync::PoisonError;
 use device_account::account_call::{AccountAnswer, CallFault};
 use device_account::account_desk::{AccountDesk, Standstill};
 use device_account::arrival::{ArrivalStep, Arriving};
+use device_account::person::Person;
 use device_account::phone_file::PhoneFile;
 use device_account::phone_stores::{PhoneStores, SignedIn};
 use device_account::questions::DeletionQuestion;
@@ -18,6 +19,7 @@ use crate::device::Device;
 use crate::door::Unanswered;
 use crate::report::{CallName, Cause, Report};
 use crate::store_on_phone::StoreOnPhone;
+use crate::talk::phone_at_talk::PhoneAtTalk;
 use crate::turn::{Lane, Turn};
 
 // How far a change of account came.
@@ -32,9 +34,9 @@ pub enum Progress {
 
 impl Device {
     // A person signs in, whose credential the phone has just saved. The credentials are the accounts whose own the phone keeps.
-    pub fn begin_sign_in(&self, account: AccountId, credentials: &[AccountId]) -> (Progress, Turn) {
+    pub fn begin_sign_in(&self, person: Person, credentials: &[AccountId]) -> (Progress, Turn) {
         let call = CallName::new("account.begin_sign_in");
-        self.change_account(call, credentials, |desk, _| desk.begin(account))
+        self.change_account(call, credentials, |desk, _| desk.begin(person))
     }
 
     // What a process before this one, or a service out of reach, left undone. Whatever waits for an answer is asked again.
@@ -197,7 +199,7 @@ impl Device {
         (looked.flatten(), turn)
     }
 
-    fn read_stores<T>(
+    pub(crate) fn read_stores<T>(
         &self,
         call: CallName,
         read: impl FnOnce(&PhoneStores<'_>) -> Result<T, StoreError>,
@@ -275,12 +277,18 @@ impl Device {
             );
             say(&mut desk, &stores);
 
-            // Whatever Coach still wrote for whoever leaves is written first, so it goes out with the rest of theirs.
+            // Whatever Coach and Talk still wrote for whoever leaves is written first, so it goes out with the rest of theirs.
             let ended = match desk.changes_hands(&stores, credentials) {
                 Ok(false) => Turn::default(),
                 Ok(true) | Err(_) => {
                     let mut coach = self.coach.lock().unwrap_or_else(PoisonError::into_inner);
-                    coach.change_seat()
+                    let ended = coach.change_seat();
+                    drop(coach);
+
+                    let phone = PhoneAtTalk::new(self);
+                    let mut talk = self.talk.lock().unwrap_or_else(PoisonError::into_inner);
+                    talk.change_seat(&phone);
+                    ended.followed_by(phone.into_turn())
                 }
             };
             let went_on = desk.go_on(&stores, credentials);

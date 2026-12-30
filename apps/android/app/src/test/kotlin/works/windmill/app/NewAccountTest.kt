@@ -20,6 +20,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import works.windmill.app.syncing.PlainNetwork
 import works.windmill.app.syncing.ServicesOnLoopback
+import works.windmill.app.talk.NobodyListens
 import works.windmill.journal.Writing.FirstOpen
 import works.windmill.pictures.waitFor
 import works.windmill.pictures.waitUntilSo
@@ -107,7 +108,7 @@ class NewAccountTest {
 }
 
 class NewAccountApplication(val services: SlowServices = SlowServices()) :
-    WindmillApplication(services, services, NoSeal, zoneTables = "/usr/share/zoneinfo") {
+    WindmillApplication(services, services, NobodyListens, NoSeal, zoneTables = "/usr/share/zoneinfo") {
 
     // They sign anybody in, and keep back what the account holds until they may answer.
     class SlowServices : Network, StreamingNetwork {

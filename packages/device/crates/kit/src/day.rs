@@ -17,6 +17,10 @@ impl EpochMillis {
     pub fn millis(self) -> i64 {
         self.0
     }
+
+    pub fn plus_millis(self, millis: i64) -> EpochMillis {
+        EpochMillis(self.0.saturating_add(millis))
+    }
 }
 
 // A day of the Gregorian calendar as the person's own clock shows it, in the years 1 to 9999.

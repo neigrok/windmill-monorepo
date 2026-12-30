@@ -12,6 +12,8 @@ use device_kit::acts::Held;
 use device_kit::watch::{Observed, Watch};
 use device_roadmap::board::BoardQuery;
 use device_roadmap::coach::proposals::held_proposal::ProposalRefusal;
+use device_roadmap::coach::proposals::review::ReviewMark;
+use device_roadmap::coach::proposals::review_graph::ReviewGraph;
 use device_roadmap::coach::records::chat_drafts::Chat;
 use device_roadmap::coach::room::conversation::{RoomConversation, RoomMessage};
 use device_roadmap::list::RoadmapList;
@@ -269,6 +271,14 @@ fn a_growing_answer_leaves_the_roadmaps_as_they_were_read_and_a_mark_of_coachs_d
     assert!(planner.is_outdated(&listed));
 }
 
+// The steps that a review does something to, by their names: they stand in the order of their ids, which are drawn at random.
+fn marked(graph: &ReviewGraph) -> Vec<(&str, ReviewMark)> {
+    let steps = graph.picture().roadmap().steps().iter().zip(graph.steps());
+    let marked = steps.filter(|(_, mark)| **mark != ReviewMark::Kept);
+
+    marked.map(|(step, mark)| (step.label(), *mark)).collect()
+}
+
 #[test]
 fn what_coach_proposes_is_applied_from_the_review_the_person_opened() {
     let folder = Folder::new("roadmap_proposal");
@@ -306,6 +316,11 @@ fn what_coach_proposes_is_applied_from_the_review_the_person_opened() {
     assert_eq!(open.shown().state(), ProposalState::Pending);
     assert_eq!(planner.steps()[0].0, "Original roadmap");
 
+    let (graph, turn) = device.roadmap_review_graph(&open);
+    let graph = graph.unwrap();
+    assert_eq!(turn, Turn::default());
+    assert_eq!(marked(&graph), [("Bigger task", ReviewMark::Changed)]);
+
     assert_eq!(
         device.apply_proposal(&open),
         Answer::new(
@@ -318,6 +333,8 @@ fn what_coach_proposes_is_applied_from_the_review_the_person_opened() {
     assert_eq!(device.reject_proposal(&conversation, id.clone()), still);
     let applied = device.open_proposal(&conversation, id.clone()).0.unwrap().unwrap();
     assert_eq!(applied.shown().state(), ProposalState::Applied);
+    let record = device.roadmap_review_graph(&applied).0.unwrap();
+    assert_eq!(marked(&record), [("Bigger task", ReviewMark::Changed)]);
 
     let list = device.roadmap_conversations(Some(planner.tree), None).0.unwrap();
     let thread = list.shown().window(0, 1)[0].row().thread().id().clone();
@@ -328,4 +345,41 @@ fn what_coach_proposes_is_applied_from_the_review_the_person_opened() {
     assert!(device.open_proposal(&conversation, id.clone()).0.unwrap().is_none());
     let gone = End::Refused(ProposalRefusal::Gone(id));
     assert_eq!(device.apply_proposal(&open).end(), &gone);
+}
+
+// Nobody is signed in, so no other device ever ends the turn that came with the copy. The phone it was copied from goes on with it.
+#[test]
+fn a_turn_that_ran_as_the_phone_was_copied_is_interrupted_on_the_copy_alone() {
+    let folder = Folder::new("roadmap_copied");
+    let planner = Planner::new(&folder);
+    go_on(&planner.take_up().unwrap());
+    planner.types("Big task?");
+    let turn = planner.ask(None).unwrap();
+    let left = sent(&turn);
+    let thread = turn.conversation().unwrap();
+    let mut events = answer(&left, &["Three"], "completed", r#"{"text":"Three"}"#);
+    let unheard = events.split_off(1);
+    turn.begin_answer(200, "text/event-stream");
+    wire::hear(&turn, &events[0]);
+
+    let new_folder = folder.copied("roadmap_copied_new");
+    let new = Planner::new(&new_folder);
+    assert!(matches!(
+        go_on(&new.take_up().unwrap()),
+        TurnNext::Over(TurnOver::Gone)
+    ));
+    assert_eq!(new.said(&thread), ["Big task?", "Interrupted: "]);
+    new.types("Small task?");
+    let asked = new.ask(None).unwrap();
+    assert_ne!(call(&sent(&asked)), call(&left));
+    drop((asked, new));
+
+    wire::hear(&turn, &unheard.concat());
+    go_on(&turn);
+    assert_eq!(planner.said(&thread), ["Big task?", "Whole: Three"]);
+
+    // The next process has nothing left to find.
+    let new = Planner::new(&new_folder);
+    go_on(&new.take_up().unwrap());
+    assert_eq!(new.said(&thread), ["Big task?", "Interrupted: "]);
 }

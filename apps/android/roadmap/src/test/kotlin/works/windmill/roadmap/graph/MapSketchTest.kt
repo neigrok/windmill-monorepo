@@ -4,11 +4,13 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.RenderNode
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas as ComposeCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -33,10 +35,12 @@ import works.windmill.roadmap.kept.FakeStep
 import works.windmill.roadmap.kept.Graph
 import works.windmill.roadmap.kept.GraphCanvas
 import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.Mark
 import works.windmill.roadmap.kept.NameSide
 import works.windmill.roadmap.kept.NamesMoment
 import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.RoadmapFake
+import works.windmill.roadmap.kept.proposedGraph
 
 @RunWith(RobolectricTestRunner::class)
 class MapSketchTest {
@@ -47,6 +51,8 @@ class MapSketchTest {
         ink = Color.Black,
         quietInk = Color.Gray,
         accent = Color.Red,
+        softAccent = Color.Magenta,
+        veil = Color.White,
         link = Color.Gray,
         litLink = Color.Blue,
         kinds = Hue.entries.map { Color.Green },
@@ -95,6 +101,37 @@ class MapSketchTest {
         assertEquals("the lit link", Color.Blue, at(200, middle))
         assertEquals("the ring of the chosen one", Color.Black, at(200 + 24, middle + 100))
         assertEquals("nothing beside it", Color.Transparent, at(200 + 30, middle + 100))
+    }
+
+    @Test
+    fun `what a proposal brings is dashed in the accent, and what it takes lies behind a veil`() {
+        val steps = listOf(
+            FakeStep("one", seat = 0f to 0f, doneAt = Instant.EPOCH),
+            FakeStep("changed", seat = -100f to 0f),
+            FakeStep("gone", seat = 100f to 0f),
+            FakeStep("new", seat = 0f to 200f, after = setOf("one")),
+        )
+        val drawnFor = runBlocking {
+            val marks = mapOf("changed" to Mark.Changes, "gone" to Mark.Goes, "new" to Mark.Comes)
+            proposedGraph(FakeRoadmap("big", "Big roadmap", steps), marks, mapOf(("one" to "new") to Mark.Comes))
+        }
+        val (map, marks) = drawnFor.map to drawnFor.marks
+        val nothing = ColorDrawable(Color.Transparent.toArgb())
+        val sketch = MarkSketch(map.seats, marks, colours, MarkSymbols(nothing, nothing, nothing), density = 1f)
+        val stage = Stage(canvas, map.framing(canvas), map.seats.bounds)
+        val drawn = pixels { MapSketch(map, colours, density = 1f, sketch).draw(it, stage, Camera(0.0, 100.0, 1.0), chosen = null) }
+        val at = { across: Int, down: Int -> Color(drawn[down * 400 + across]) }
+
+        val top = canvas.middleDown.toInt() - 100
+        val bottom = top + 200
+        assertEquals("a new step", Color.Magenta, at(200 + 10, bottom))
+        assertEquals("one that stays", Color.Green, at(200 + 20, top))
+        assertEquals("one that changes", listOf(Color.Green, Color.Red), listOf(at(100 + 20, top), at(100 + 21, top - 21)))
+        assertEquals("one that goes", listOf(Color.White, Color.Gray), listOf(at(300 + 20, top), at(300 + 21, top - 21)))
+
+        val link = (top + 40..bottom - 40).map { at(200, it) }.toSet()
+        val seen = listOf(Color.Red, Color.Transparent, Color.Blue).map { it in link }
+        assertEquals("dashes, and nothing between them", listOf(true, true, false), seen)
     }
 
     @Test

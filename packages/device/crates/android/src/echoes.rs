@@ -230,6 +230,51 @@ mod tests {
     }
 
     #[test]
+    fn each_call_crosses_as_itself_and_only_what_a_person_did_is_posted() {
+        let page = || "2026-10-04".to_owned();
+        let earlier = || "2026-09-30".to_owned();
+        let calls = [
+            read_all(),
+            EchoCallIn::ReadPage { day: page() },
+            EchoCallIn::Open {
+                page: page(),
+                earlier: earlier(),
+            },
+            EchoCallIn::MarkUseful {
+                page: page(),
+                earlier: earlier(),
+            },
+            EchoCallIn::Dismiss { page: page() },
+        ];
+
+        let requests = calls.map(|call| {
+            let request = echo_request(call).unwrap();
+            let method = match request.method {
+                CallMethodOut::Get => "GET",
+                CallMethodOut::Post => "POST",
+                CallMethodOut::Delete => "DELETE",
+            };
+            let is_mark = matches!(request.operation, ApiOperation::MarkEchoes);
+            (format!("{method} {}", request.path), is_mark)
+        });
+
+        let expected = [
+            ("GET /journal/v1/echoes?to=2026-10-04", false),
+            (
+                "GET /journal/v1/echoes?from=2026-10-04&to=2026-10-04",
+                false,
+            ),
+            ("POST /journal/v1/echoes/2026-10-04/2026-09-30/opened", true),
+            ("POST /journal/v1/echoes/2026-10-04/2026-09-30/useful", true),
+            ("POST /journal/v1/echoes/2026-10-04/dismiss", true),
+        ];
+        assert_eq!(
+            requests,
+            expected.map(|(line, is_mark)| (line.to_owned(), is_mark))
+        );
+    }
+
+    #[test]
     fn a_call_that_failed_says_how_and_leaves_what_was_known() {
         let none = journal(&[]).no_echoes().unwrap().unwrap();
         let heard = |status: Option<u16>, body: &str| {

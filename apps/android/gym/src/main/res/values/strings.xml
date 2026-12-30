@@ -17,7 +17,6 @@
     <string name="already_answered_not_applied">This suggestion was already answered. Not applied.</string>
     <string name="applied_removal">Applied · %1$s · routine removed</string>
     <string name="applied_what">Applied · %1$s</string>
-    <string name="apply">Apply</string>
     <string name="ask_about_training">Ask about your training</string>
     <string name="barbell">Barbell</string>
     <string name="best_in_twelve_weeks">Best in 12 weeks: %1$s, from %2$s.</string>
@@ -292,7 +291,6 @@
     <string name="planned_as">Planned %1$s</string>
     <string name="proposal">Proposal</string>
     <string name="proposal_already_answered">This proposal has already been answered.</string>
-    <string name="proposal_gone">That proposal is gone</string>
     <string name="proposal_is_gone">That proposal is gone.</string>
     <string name="proposal_out_of_date">This suggestion is out of date. Nothing was applied.</string>
     <string name="proposal_was_replaced">A newer suggestion replaced this one. Nothing was applied.</string>
@@ -319,7 +317,6 @@
     <string name="record_still_syncing">Still syncing</string>
     <string name="records">Records</string>
     <string name="refused_by_the_log">Refused by the log — fix the workout, then retry.</string>
-    <string name="reject">Reject</string>
     <string name="rejected_what">Rejected · %1$s</string>
     <string name="remove">Remove</string>
     <string name="remove_a_routine">Remove a routine</string>
@@ -346,7 +343,6 @@
     <string name="rest_of">rest %1$s</string>
     <string name="rest_target">Rest target %1$s</string>
     <string name="retry">Retry</string>
-    <string name="review">Review</string>
     <string name="room_for">There is room for %1$s. Remove one before adding another.</string>
     <string name="routine">Routine</string>
     <string name="routine_changed_after">%1$s changed after this suggestion. Nothing was applied.</string>

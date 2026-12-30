@@ -352,6 +352,7 @@
     </plurals>
     <string name="words_not_saved">সেভ করা যায়নি। আপনার লেখা এখানেই আছে।</string>
     <string name="add_guide">গাইড যোগ করুন</string>
+    <string name="activity">কার্যকলাপ</string>
     <string name="add_kind">ধরন যোগ করুন</string>
     <plurals name="characters_left">
         <item quantity="one">%1$s বাকি</item>
@@ -380,10 +381,12 @@
     <string name="in_use_by">ব্যবহার করছে: %1$s</string>
     <string name="kinds">ধরন</string>
     <string name="newest_first">নতুন আগে</string>
+    <string name="no_activity_yet">এখনো কোনো কার্যকলাপ নেই</string>
     <string name="no_guide_yet">এখনো কোনো গাইড নেই</string>
     <string name="oldest_first">পুরোনো আগে</string>
     <string name="order">ক্রম</string>
     <string name="roadmap_order">রোডম্যাপের ক্রম</string>
+    <string name="steps_show_here">আপনার যোগ করা ও সম্পন্ন করা ধাপ এখানে দেখা যায়।</string>
     <string name="stop_editing">হয়ে গেছে</string>
     <string name="up_to_six_kinds">একটি রোডম্যাপে সর্বোচ্চ ছয়টি ধরন থাকতে পারে।</string>
     <string name="what_belongs_here">এখানে কী থাকবে?</string>
@@ -546,4 +549,104 @@
     <string name="whats_next">এরপর কী?</string>
     <string name="writing_a_proposal">একটি প্রস্তাব লেখা হচ্ছে…</string>
     <string name="your_progress">আপনার অগ্রগতি</string>
+    <string name="adds_kind">%1$s ধরনটি যোগ করুন</string>
+    <string name="adds_step">%1$s যোগ করুন</string>
+    <plurals name="and_others">
+        <item quantity="one">আর %1$sটি</item>
+        <item quantity="other">আর %1$sটি</item>
+    </plurals>
+    <string name="becomes">হবে</string>
+    <string name="changed">বদলেছে</string>
+    <string name="changes">পরিবর্তন</string>
+    <plurals name="changes_applied">
+        <item quantity="one">%1$sটি পরিবর্তন প্রয়োগ হয়েছে</item>
+        <item quantity="other">%1$sটি পরিবর্তন প্রয়োগ হয়েছে</item>
+    </plurals>
+    <string name="changes_links_of">লিংক বদলান: %1$s</string>
+    <string name="description_rewritten">বিবরণ নতুন করে লেখা</string>
+    <string name="done_mark_goes">আপনার সম্পন্ন চিহ্নটি সরে যাবে</string>
+    <string name="follows_both">%1$s: দুটিই পূর্বশর্ত</string>
+    <string name="follows_new_step">%1$s: নতুন ধাপটি পূর্বশর্ত</string>
+    <string name="follows_no_step">কোনো পূর্বশর্ত নেই</string>
+    <plurals name="follows_several">
+        <item quantity="one">%1$s: %2$sটি ধাপ পূর্বশর্ত</item>
+        <item quantity="other">%1$s: %2$sটি ধাপ পূর্বশর্ত</item>
+    </plurals>
+    <string name="follows_step">%1$s: পূর্বশর্ত %2$s</string>
+    <string name="follows_steps">পূর্বশর্ত: %1$s</string>
+    <string name="is_marked_done">সম্পন্ন চিহ্নিত</string>
+    <string name="is_marked_not_done">অসম্পন্ন চিহ্নিত</string>
+    <string name="kind_changed">ধরন বদলেছে</string>
+    <string name="kind_recolored">ধরনের রং বদলেছে</string>
+    <string name="kind_renamed">ধরনের নাম বদলেছে</string>
+    <string name="last_change_waits">আপনার শেষ পরিবর্তন এখনো সেভ হয়নি। একটু পরে আবার প্রয়োগ করুন।</string>
+    <string name="link_from">লিংক: %1$s থেকে</string>
+    <string name="link_loses_nothing">এই লিংক সরালে কোনো অগ্রগতি হারায় না।</string>
+    <string name="links_lose_nothing">এই লিংকগুলো সরালে কোনো অগ্রগতি হারায় না।</string>
+    <string name="links_were_changed">লিংক বদলেছে</string>
+    <string name="marks_done">%1$s সম্পন্ন করুন</string>
+    <string name="marks_not_done">%1$s: সম্পন্ন চিহ্ন সরান</string>
+    <string name="merges_step">মেশান: %1$s → %2$s</string>
+    <string name="moves_step">ধরন বদলান: %1$s → %2$s</string>
+    <string name="newer_suggestion">নতুন একটি প্রস্তাব এটির জায়গা নিয়েছে। কিছুই প্রয়োগ হয়নি।</string>
+    <string name="no_longer_follows">%1$s: %2$s আর পূর্বশর্ত নয়</string>
+    <plurals name="no_longer_follows_several">
+        <item quantity="one">%1$s: %2$sটি ধাপ আর পূর্বশর্ত নয়</item>
+        <item quantity="other">%1$s: %2$sটি ধাপ আর পূর্বশর্ত নয়</item>
+    </plurals>
+    <string name="not_kept">থাকবে না: %1$s-এর %2$s।</string>
+    <string name="progress">অগ্রগতি</string>
+    <string name="recolors">রং বদলান: %1$s</string>
+    <string name="remove_step">ধাপ সরান</string>
+    <string name="removed">সরানো হয়েছে</string>
+    <string name="removes">সরায়</string>
+    <string name="removes_step">%1$s সরান</string>
+    <string name="renames_kind">%1$s ধরনের নাম বদলে %2$s করুন</string>
+    <string name="renames_kind_to">একটি ধরনের নাম বদলে %1$s করুন</string>
+    <string name="renames_step">নাম বদলান: %1$s → %2$s</string>
+    <string name="renames_step_to">একটি ধাপের নাম বদলে %1$s করুন</string>
+    <string name="requires_changed">পূর্বশর্ত বদলেছে</string>
+    <string name="rewrites_description">বিবরণ নতুন করে লিখুন: %1$s</string>
+    <string name="roadmap_arriving">আপনার রোডম্যাপ এখনো এই ফোনে আসছে। একটু পরে আবার প্রয়োগ করুন।</string>
+    <string name="roadmap_changed_since">এর মধ্যে রোডম্যাপটি বদলেছে। কিছুই প্রয়োগ হয়নি।</string>
+    <string name="roadmap_deleted_elsewhere">রোডম্যাপটি অন্য কোথাও মুছে ফেলা হয়েছে। কিছুই প্রয়োগ হয়নি।</string>
+    <plurals name="split_into">
+        <item quantity="one">%1$sটি ধাপে ভাগ</item>
+        <item quantity="other">%1$sটি ধাপে ভাগ</item>
+    </plurals>
+    <plurals name="splits_step">
+        <item quantity="one">%1$s ভাগ করুন %2$sটি ধাপে</item>
+        <item quantity="other">%1$s ভাগ করুন %2$sটি ধাপে</item>
+    </plurals>
+    <string name="step_deleted_since">এই প্রস্তাবের পরে %1$s মুছে ফেলা হয়েছে। Coach-এর কাছে নতুন প্রস্তাব চান।</string>
+    <string name="steps_deleted_since">এই প্রস্তাবের পরে %1$s মুছে ফেলা হয়েছে।</string>
+    <string name="takes_in">যুক্ত করে</string>
+    <string name="takes_in_step">যুক্ত হচ্ছে: %1$s</string>
+    <string name="unlocks_nothing">%1$s সম্পন্ন হলে কিছুই আনলক হয় না।</string>
+    <string name="unlocks_one_step">%1$s সম্পন্ন হলে 1টি ধাপ আনলক হয়।</string>
+    <plurals name="unlocks_several">
+        <item quantity="one">%1$s সম্পন্ন হলে %2$sটি ধাপ আনলক হয়।</item>
+        <item quantity="other">%1$s সম্পন্ন হলে %2$sটি ধাপ আনলক হয়।</item>
+    </plurals>
+    <string name="was">আগে ছিল</string>
+    <string name="was_renamed">নাম বদলেছে</string>
+    <string name="words_before">আগে</string>
+    <string name="words_now">এখন</string>
+    <string name="would_read">রোডম্যাপে দেখাবে %2$sটির মধ্যে %1$sটি সম্পন্ন।</string>
+    <string name="share">শেয়ার করুন</string>
+    <string name="public_link">পাবলিক লিংক</string>
+    <string name="share_link">লিংক শেয়ার করুন</string>
+    <string name="copy_link">লিংক কপি করুন</string>
+    <string name="share_sign_in">সাইন ইন করুন</string>
+    <string name="sign_in_to_share">রোডম্যাপ শেয়ার করতে সাইন ইন করুন।</string>
+    <string name="sharing_needs_connection">শেয়ার করতে ইন্টারনেট সংযোগ লাগে।</string>
+    <string name="only_you_can_view">শুধু আপনি এই রোডম্যাপ দেখতে পারেন।</string>
+    <string name="anyone_can_view">এই লিংক থাকলে যে কেউ এই রোডম্যাপ দেখতে ও কপি নিতে পারে, আর এটি পাবলিক গ্যালারিতে দেখা যেতে পারে।</string>
+    <string name="anyone_can_view_with_subtrees">এই লিংক থাকলে যে কেউ এই রোডম্যাপ দেখতে ও কপি নিতে পারে, ভেতরের রোডম্যাপগুলোসহ, আর এটি পাবলিক গ্যালারিতে দেখা যেতে পারে।</string>
+    <string name="link_opens_soon">পরিবর্তনটি Windmill-এ পৌঁছালে এই লিংকটি খুলবে। তখন লিংক থাকলে যে কেউ এই রোডম্যাপ দেখতে ও কপি নিতে পারবে, আর এটি পাবলিক গ্যালারিতে দেখা যেতে পারে।</string>
+    <string name="link_opens_soon_with_subtrees">পরিবর্তনটি Windmill-এ পৌঁছালে এই লিংকটি খুলবে। তখন লিংক থাকলে যে কেউ এই রোডম্যাপ দেখতে ও কপি নিতে পারবে, ভেতরের রোডম্যাপগুলোসহ, আর এটি পাবলিক গ্যালারিতে দেখা যেতে পারে।</string>
+    <string name="link_opens_online">আপনি আবার অনলাইনে এসে পরিবর্তনটি Windmill-এ পৌঁছালে এই লিংকটি খুলবে। তখন লিংক থাকলে যে কেউ এই রোডম্যাপ দেখতে ও কপি নিতে পারবে, আর এটি পাবলিক গ্যালারিতে দেখা যেতে পারে।</string>
+    <string name="link_opens_online_with_subtrees">আপনি আবার অনলাইনে এসে পরিবর্তনটি Windmill-এ পৌঁছালে এই লিংকটি খুলবে। তখন লিংক থাকলে যে কেউ এই রোডম্যাপ দেখতে ও কপি নিতে পারবে, ভেতরের রোডম্যাপগুলোসহ, আর এটি পাবলিক গ্যালারিতে দেখা যেতে পারে।</string>
+    <string name="link_opens_until_heard">পরিবর্তনটি Windmill-এ না পৌঁছানো পর্যন্ত লিংকটি খুলতে থাকবে।</string>
+    <string name="link_opens_until_online">আপনি আবার অনলাইনে এসে পরিবর্তনটি Windmill-এ না পৌঁছানো পর্যন্ত লিংকটি খুলতে থাকবে।</string>
 </resources>

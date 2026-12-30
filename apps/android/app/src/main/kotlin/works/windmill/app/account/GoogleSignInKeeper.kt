@@ -14,14 +14,13 @@ import works.windmill.core.SignInOutcome
 import works.windmill.system.Credential
 import works.windmill.system.GoogleAnswer
 import works.windmill.system.GoogleSheet
-import works.windmill.system.Session
 
 // Signs a person in by the account they choose on Google's sheet. It stays in the app, so a process that dies on the way leaves nothing to take up.
 @Stable
 class GoogleSignInKeeper(
     private val doors: AccountDoors,
     private val sheet: GoogleSheet,
-    private val signIn: suspend (Session) -> Unit,
+    private val signIn: suspend (OpenedSession) -> Unit,
     private val onNewerAppAlone: () -> Unit,
     private val tell: (AppEvent) -> Unit,
     private val scope: CoroutineScope,
@@ -67,7 +66,7 @@ class GoogleSignInKeeper(
     private suspend fun hear(begun: Try, end: GoogleEnd) = when (end) {
         is GoogleEnd.SignedIn -> {
             begun.isOpen = true
-            end.session.use { signIn(Session(it.account(), Credential(it.credential()), it.name(), it.email())) }
+            end.session.use { signIn(OpenedSession(it)) }
         }
         GoogleEnd.Closed -> tell(AppEvent.AuthSignedIn(SignInDoor.GOOGLE, SignInOutcome.CANCELLED))
         is GoogleEnd.Refused -> refuse(end.why)

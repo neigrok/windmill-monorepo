@@ -332,6 +332,7 @@ dependencies = [
 name = "device_journal"
 version = "0.0.0"
 dependencies = [
+ "device_ai",
  "device_kit",
  "product_journal",
  "serde_json",

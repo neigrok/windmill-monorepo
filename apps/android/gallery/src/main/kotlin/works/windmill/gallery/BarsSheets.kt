@@ -37,7 +37,7 @@ import works.windmill.design.theme.Space
 internal val barsSheets = listOf(
     Sheet("Top bar") { TopBars() },
     Sheet("Foot") { Feet() },
-    Sheet("Fade", sameEverywhere = false) { Faded() },
+    Sheet("Fade", layers = 1) { Faded() },
     Sheet("Tabs") { Tabs() },
 )
 

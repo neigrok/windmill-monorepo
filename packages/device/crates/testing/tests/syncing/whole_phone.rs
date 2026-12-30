@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use device_account::account_call::{AccountAnswer, AccountCall, CallMethod};
 use device_account::account_desk::{FirstHello, Standstill};
+use device_account::person::Person;
 use device_app::account::Progress;
 use device_app::device::{Device, DeviceStart};
 use device_app::gym::TypedRoutine;
@@ -24,7 +25,7 @@ use device_journal::journal::Journal;
 use device_kit::acts::Held;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::syncing::awaits::Awaits;
-use device_kit::syncing::orders::{AskId, Heard, Order, Request};
+use device_kit::syncing::orders::{AskId, Heard, Order, Request, Socket, SocketId};
 use device_roadmap::acts::mark_step::StepMark;
 use device_roadmap::open::{Asked, OpenRoadmap};
 use device_roadmap::read_plan::ReadPlan;
@@ -36,6 +37,7 @@ use product_journal::day::Day;
 use product_roadmap::ids::FolderId;
 use sync_core::id::AccountId;
 use sync_replica::account_change::change::SignOutAnswer;
+use sync_replica::clock::ClockReading;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
 use sync_replica::instance::presence::Presence;
 use sync_replica::sender::server_answer::ServerAnswer;
@@ -50,23 +52,30 @@ pub struct Accounts {
     closed: RefCell<BTreeSet<String>>,
     // The accounts whose last session has ended. A sign-in opens another, and brings a closed account back.
     ended: RefCell<BTreeSet<String>>,
-    // It knows a session that closed its account, and tells it so again.
-    pub remembers: Cell<bool>,
+    // Those whose thirty days are over. It says no more of one than of an account it never had.
+    erased: RefCell<BTreeSet<String>>,
     // What it was asked, by its doors.
     pub asked: RefCell<Vec<&'static str>>,
 }
 
 impl Accounts {
-    // What it answers to a call with the session that the phone has of the account.
-    pub fn answer(&self, account: &AccountId, call: &AccountCall) -> (u16, Vec<u8>) {
+    // What it answers to a call with the session that the phone has of the account, or with none.
+    pub fn answer(
+        &self,
+        account: &AccountId,
+        call: &AccountCall,
+        has_session: bool,
+    ) -> (u16, Vec<u8>) {
         let account = account.as_str();
-        let is_ended = self.ended.borrow().contains(account);
-        let is_closed = self.closed.borrow().contains(account);
+        let is_ended = !has_session || self.ended.borrow().contains(account);
+        let is_erased = self.erased.borrow().contains(account);
+        let is_closing = self.closed.borrow().contains(account) && !is_erased;
         let closed = br#"{"closesMs":1802592000000,"closingOn":"2027-02-14T08:00:00Z"}"#;
 
         let is_deletion = call.method() == CallMethod::Delete;
         self.asked.borrow_mut().push(if is_deletion { "delete" } else { "read" });
-        if is_ended && !(is_deletion && is_closed && self.remembers.get()) {
+        // The session that closed the account ended with it, so a closing one is answered alike to whoever asks.
+        if is_ended && !(is_deletion && is_closing) {
             return (401, br#"{"error":"unauthenticated"}"#.to_vec());
         }
         if !is_deletion {
@@ -82,6 +91,10 @@ impl Accounts {
 
     pub fn is_closed(&self, account: &str) -> bool {
         self.closed.borrow().contains(account)
+    }
+
+    pub fn erases_what_it_closed(&self) {
+        self.erased.borrow_mut().extend(self.closed.borrow().iter().cloned());
     }
 
     // The account signed out elsewhere, or everywhere.
@@ -109,6 +122,8 @@ pub struct Services {
     journal: Rc<dyn Service>,
     gym: Rc<dyn Service>,
     roadmap: Rc<dyn Service>,
+    // How much later it is with them than on the phones, whose clocks no test turns.
+    ahead: Cell<Duration>,
 }
 
 impl Services {
@@ -118,7 +133,17 @@ impl Services {
             journal: Rc::from(service::journal()),
             gym: Rc::from(service::gym()),
             roadmap: Rc::from(service::roadmap()),
+            ahead: Cell::default(),
         }
+    }
+
+    // Time that goes by for a phone which is not there yet: its clock is wrong by that much.
+    pub fn go_on(&self, time: Duration) {
+        self.ahead.set(self.ahead.get() + time);
+    }
+
+    fn now(&self, phone: &ClockReading) -> u64 {
+        phone.wall() + u64::try_from(self.ahead.get().as_millis()).unwrap()
     }
 
     pub fn behind(&self, lane: Lane) -> &Rc<dyn Service> {
@@ -174,6 +199,8 @@ pub struct WholePhone<'s> {
     pub seen: Vec<String>,
     // A look may write, and its turn is followed like any other: only a test about what is seen asks for it.
     is_watched: bool,
+    // Its sockets by the numbers the services gave them, where the services tell it of changes as they are made.
+    sockets: Option<BTreeMap<(&'static str, u64), u64>>,
     // What it goes on showing of the roadmaps, to be compared after every turn with what stands.
     pub kept: Option<KeptReadings>,
     reports: Vec<Report>,
@@ -220,6 +247,7 @@ impl<'s> WholePhone<'s> {
             outgrown_by: None,
             seen: vec![],
             is_watched: false,
+            sockets: None,
             kept: None,
             reports: vec![],
         }
@@ -227,6 +255,11 @@ impl<'s> WholePhone<'s> {
 
     pub fn watched(mut self) -> WholePhone<'s> {
         self.is_watched = true;
+        self
+    }
+
+    pub fn listening(mut self) -> WholePhone<'s> {
+        self.sockets = Some(BTreeMap::new());
         self
     }
 
@@ -241,6 +274,14 @@ impl<'s> WholePhone<'s> {
         store.change_account(sign_in).unwrap();
     }
 
+    // Whoever has the account, as their own pages show them.
+    pub fn person(account: AccountId) -> Person {
+        let name = account.as_str().to_owned();
+        let email = format!("{}@example.com", name.to_lowercase().replace(' ', "."));
+
+        Person::new(account, &name, &email)
+    }
+
     // Signs in, and does all of it that asks nothing of the person.
     pub fn signs_in(&mut self, account: &str) -> Progress {
         let account = AccountId::new(account).unwrap();
@@ -248,7 +289,8 @@ impl<'s> WholePhone<'s> {
         self.credentials.retain(|kept| *kept != account);
         self.credentials.push(account.clone());
 
-        let begun = self.device.begin_sign_in(account, &self.credentials);
+        let person = WholePhone::person(account);
+        let begun = self.device.begin_sign_in(person, &self.credentials);
         self.settle(begun)
     }
 
@@ -295,6 +337,13 @@ impl<'s> WholePhone<'s> {
             assert!(taken < 100, "it stands still for the same again and again");
             self.follow(turn);
             (progress, turn) = match progress {
+                // A sign-in that no credential is left for ends there.
+                Progress::Stands(Standstill::Greets(hellos))
+                    if !self.credentials.contains(hellos[0].request().account()) =>
+                {
+                    let account = hellos[0].request().account().clone();
+                    self.device.cancel_sign_in(account, &self.credentials)
+                }
                 Progress::Stands(Standstill::Greets(hellos)) => {
                     let account = hellos[0].request().account().clone();
                     let answers: Vec<_> = hellos.iter().map(|hello| self.greet(hello)).collect();
@@ -317,8 +366,9 @@ impl<'s> WholePhone<'s> {
                     self.device.clear_showings(Lane::serving(&product), &self.credentials)
                 }
                 Progress::Stands(Standstill::Calls { account, call }) => {
+                    let has_session = self.credentials.contains(&account);
                     let answer = (self.reach != Reach::Unreached)
-                        .then(|| self.services.accounts.answer(&account, &call));
+                        .then(|| self.services.accounts.answer(&account, &call, has_session));
                     let answer = answer.filter(|_| self.reach == Reach::Answers);
                     let answer = answer.as_ref().map(|(status, body)| (*status, body.as_slice()));
                     let (progress, turn, _) =
@@ -346,7 +396,8 @@ impl<'s> WholePhone<'s> {
         }
 
         let sent_at = self.device.moment();
-        let (status, body) = self.services.behind(lane).answer(hello.request(), sent_at.wall());
+        let (status, body) =
+            self.services.behind(lane).answer(hello.request(), self.services.now(&sent_at));
         let answer = ServerAnswer::new(status, &body, sent_at, self.device.moment());
         (lane, Some(answer))
     }
@@ -401,12 +452,9 @@ impl<'s> WholePhone<'s> {
                         self.waiting.push(lane);
                     }
                     Order::GiveUp(ask) => self.out.retain(|out| *out != (lane, *ask)),
-                    Order::WakeAfter(_)
-                    | Order::Rest
-                    // Nobody opens its sockets: each store waits for word of its own.
-                    | Order::OpenLive(_)
-                    | Order::SendLive { .. }
-                    | Order::CloseLive(_) => {}
+                    Order::OpenLive(socket) => turns.extend(self.connect(lane, socket)),
+                    Order::SendLive { socket, text } => turns.extend(self.say(lane, *socket, text)),
+                    Order::WakeAfter(_) | Order::Rest | Order::CloseLive(_) => {}
                 }
             }
             for lane in turn.more() {
@@ -429,7 +477,7 @@ impl<'s> WholePhone<'s> {
         } else if self.outgrown_by == Some(lane) {
             (426, br#"{"error":"upgrade-required"}"#.to_vec())
         } else {
-            self.services.behind(lane).answer(request, sent_at.wall())
+            self.services.behind(lane).answer(request, self.services.now(&sent_at))
         };
         let came_at = self.device.moment();
         let (heard, turn) =
@@ -441,6 +489,31 @@ impl<'s> WholePhone<'s> {
             return Turn::default();
         }
         self.device.hear(lane, heard)
+    }
+
+    // One that does not listen is told nothing: each of its stores waits for word of its own.
+    fn connect(&mut self, lane: Lane, socket: &Socket) -> Option<Turn> {
+        let sockets = self.sockets.as_mut()?;
+        let service = self.services.behind(lane).live().unwrap();
+
+        let server_now = self.services.now(&self.device.moment());
+        let number = service.open(socket, server_now).unwrap();
+        sockets.insert((lane.product(), socket.id().number()), number);
+        Some(self.device.hear(lane, Heard::LiveOpened(socket.id())))
+    }
+
+    fn say(&mut self, lane: Lane, socket: SocketId, text: &str) -> Vec<Turn> {
+        let sockets = self.sockets.as_ref().unwrap();
+        let number = sockets[&(lane.product(), socket.number())];
+        let service = self.services.behind(lane).live().unwrap();
+
+        service.hear(number, text);
+        let said = service.says(number).unwrap().into_iter();
+        let said = said.map(|text| Heard::LiveMessage {
+            socket,
+            bytes: text.into_bytes(),
+        });
+        said.map(|heard| self.device.hear(lane, heard)).collect()
     }
 
     fn look(&mut self) -> Turn {
@@ -511,8 +584,12 @@ impl<'s> WholePhone<'s> {
     }
 
     pub fn writes_page(&mut self, day: &str) {
+        self.writes_over(day, "", "Big task");
+    }
+
+    pub fn writes_over(&mut self, day: &str, typed_over: &str, words: &str) {
         let room = self.device.journal_room().0.unwrap();
-        let typed = TypedPage::new(Day::new(day).unwrap(), "Big task", "");
+        let typed = TypedPage::new(Day::new(day).unwrap(), words, typed_over);
         let answer = self.device.save_page(&room, typed);
         assert_eq!(answer.end(), &End::Done(()));
         self.follow(answer.turn().clone());
@@ -546,6 +623,19 @@ impl<'s> WholePhone<'s> {
         let answer = self.device.save_routine(&gym, typed.edited());
         assert_eq!(answer.end(), &End::Done(()));
         self.follow(answer.turn().clone());
+    }
+
+    // It is sent once its person leaves the app, who could undo it until then.
+    pub fn deletes_routine(&mut self, name: &str) {
+        let gym = self.gym();
+        let routines = gym.shown().program().routines().all();
+        let routine = routines.iter().find(|held| held.name().as_str() == name).unwrap();
+        let answer = self.device.delete_routine(&gym, routine.id().clone());
+        assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+
+        let left = self.device.hear(Lane::Gym, Heard::Behind);
+        self.follow(left);
     }
 
     // Without a line it is no routine.

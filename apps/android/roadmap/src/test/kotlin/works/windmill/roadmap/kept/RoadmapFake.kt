@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset.UTC
 import kotlinx.coroutines.CompletableDeferred
 
 // A step that waits for those of `after`.
@@ -37,6 +39,7 @@ data class FakeRoadmap(
     val under: String? = null,
     // The id of the folder that it is in.
     val folder: String? = null,
+    val sharing: Sharing = Sharing(),
 )
 
 data class FakeFolder(val id: String, val name: String, val guide: String = "")
@@ -382,6 +385,7 @@ class RoadmapFake(
     private fun FakeRoadmap.changed(change: RoadmapChange): FakeRoadmap = when (change) {
         is RoadmapChange.Rename -> copy(title = change.title)
         is RoadmapChange.File -> copy(folder = change.folder)
+        is RoadmapChange.Share -> copy(sharing = sharing.copy(link = "https://windmill.works/t/$id".takeIf { change.isPublic }))
         is RoadmapChange.WriteGuide -> copy(about = about.copy(guide = change.words.text))
         is RoadmapChange.MakeKind -> copy(about = about.of(about.kinds + LegendKind("kind ${++made}", Kind(change.hue, null), isRemovable = true)))
         is RoadmapChange.NameKind -> changed(change.kind) { it.copy(kind = it.kind.copy(name = change.name.ifBlank { null })) }
@@ -476,6 +480,7 @@ class RoadmapFake(
         override val kinds = Hue.entries.map(::kind)
         override val kindsInUse = kinds.filter { kind -> roadmap.steps.any { it.hue == kind.hue } }
         override val takesSteps = roadmap.steps.size < 5_000
+        override val sharing = roadmap.sharing.takeIf { roadmap.under == null }
 
         fun step(id: String) = byId.getValue(id)
 
@@ -533,13 +538,13 @@ class RoadmapFake(
             return StepPage(
                 placed(step),
                 step.description,
-                step.addedAt,
                 step.links,
                 requires = requires.sortedBy { it.state == StepState.Done },
                 opens = followers[id].orEmpty().map(::placed),
                 relocks = if (step.doneAt == null) 0 else followers[id].orEmpty().count { it.doneAt == null && toGo.getValue(it.id) == 0 },
                 setAside = step.setAside,
                 beside = step.beside,
+                link = roadmap.sharing.link?.let { "$it#?step=$id" },
                 unsaved = drafts[id] ?: StepWords(),
             )
         }
@@ -551,6 +556,22 @@ class RoadmapFake(
                 else -> StepState.UpNext
             }
             return PlacedStep(row(step, ""), state)
+        }
+
+        // More than three steps that were added at one moment share a row.
+        override suspend fun activity(step: String?): List<ActivityDay> {
+            val steps = roadmap.steps.reversed().filter { step == null || it.id == step }
+            val completed = steps.filter { it.doneAt != null }.map { StepMoment(it.id, it.title, it.hue, isCompletion = true, it.doneAt!!) }
+            val added = steps.filter { it.addedAt != null }.map { StepMoment(it.id, it.title, it.hue, isCompletion = false, it.addedAt!!) }
+
+            val rows = completed.map(::listOf) + added.groupBy(StepMoment::at).values.flatMap { if (it.size > 3) listOf(it) else it.map(::listOf) }
+            val days = rows.sortedByDescending { it.first().at }.groupBy { LocalDate.ofInstant(it.first().at, UTC) }
+            val today = LocalDate.ofInstant(now, UTC)
+            return listOf(
+                ActivityDay(DayName.Today, days[today].orEmpty()),
+                ActivityDay(DayName.Yesterday, days[today.minusDays(1)].orEmpty()),
+                ActivityDay(DayName.Earlier, days.filterKeys { it < today.minusDays(1) }.values.flatten()),
+            ).filter { it.rows.isNotEmpty() }
         }
 
         override suspend fun about(): RoadmapAbout {

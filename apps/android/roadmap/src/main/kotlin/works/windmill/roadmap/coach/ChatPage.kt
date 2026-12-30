@@ -39,6 +39,8 @@ import works.windmill.design.over.MenuChoice
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.RoomPage
+import works.windmill.roadmap.coach.proposal.ProposalActs
+import works.windmill.roadmap.coach.proposal.ProposalCard
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.listing
@@ -50,8 +52,8 @@ internal class ChatPlace(
     val pages: RoadmapPages,
     val roadmaps: Roadmaps,
     private val sources: PhotoSources,
-    private val inSight: PartsInSight<RoadmapPart>,
-    private val snacks: SnackbarHostState,
+    val inSight: PartsInSight<RoadmapPart>,
+    val snacks: SnackbarHostState,
     val snackbar: @Composable () -> Unit,
 ) {
     // Made where it is drawn, for only that is to be drawn again as an answer grows.
@@ -151,6 +153,12 @@ internal fun ChatPage(roadmap: String, open: OpenCoach, reading: ChatReading, pl
                         val leads = receipt.isThere && receipt.roadmap == roadmap
                         ReceiptLine(receipt, onStep = { pages.visit(receipt.step) }.takeIf { leads })
                     }
+                    is RoadmapPart.Proposed -> {
+                        val work = place.coach.proposals
+                        val id = part.proposal.id
+                        val reject = { open.talk.conversation?.let { work.reject(it, id) } ?: Unit }
+                        ProposalCard(part.proposal, ProposalActs(work.underWay != null, onOpen = { pages.openReview(id) }, onReject = reject))
+                    }
                 }
             }
         }
@@ -159,7 +167,10 @@ internal fun ChatPage(roadmap: String, open: OpenCoach, reading: ChatReading, pl
 
 // What a person is asked and told of the conversations, whichever page is on top.
 @Composable
-internal fun OverChats(open: OpenCoach?, place: ChatPlace) = OverTalk(place.talk(open))
+internal fun OverChats(open: OpenCoach?, place: ChatPlace) {
+    OverTalk(place.talk(open))
+    AnsweredProposals(open, place)
+}
 
 // What the history shows: all of it with what is said about the open roadmap first, or that about one roadmap alone.
 private data class Shown(val current: String, val only: String?)

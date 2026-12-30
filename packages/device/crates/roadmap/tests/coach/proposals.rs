@@ -349,6 +349,23 @@ fn a_roadmap_whose_delete_can_be_undone_is_gone_for_coach_and_for_what_it_propos
     assert_eq!(applied(&phone, 22_000, &id), gone);
 }
 
+// As it stands where another device deleted the roadmap before it knew of the proposal.
+#[test]
+fn a_proposal_that_outlives_its_roadmap_keeps_its_words_and_has_no_steps_to_draw() {
+    let (asked, id) = proposed("outlives", rename());
+    let phone = &asked.phone;
+    assert_eq!(phone.proposal(&id).steps().len(), 2);
+
+    let deleted = format!(r#"[{{"op":"delete","t":"tree","id":"{}"}}]"#, Phone::TREE);
+    phone.write(20_000, "self/roadmap", &deleted);
+
+    let open = phone.proposal(&id);
+    let gone = ProposalRefusal::GoneRoadmap(Phone::tree());
+    assert_eq!(open.review().and_then(Result::err), Some(&gone));
+    assert_eq!(open.recorded().len(), 1);
+    assert_eq!(open.steps().len(), 0);
+}
+
 #[test]
 fn a_deleted_roadmap_takes_along_what_coach_and_the_phone_keep_about_it_and_nothing_else() {
     let (mut asked, id) = proposed("taken_along", every_part());

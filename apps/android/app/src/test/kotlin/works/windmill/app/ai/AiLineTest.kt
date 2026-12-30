@@ -24,6 +24,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.rules.Timeout
 import works.windmill.app.BrokenStores
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.OpenedSession
 import works.windmill.app.phoneDevice
 import works.windmill.core.AccountProgress
 import works.windmill.core.AiFeature
@@ -34,7 +35,6 @@ import works.windmill.core.LeaveAnswer
 import works.windmill.core.PassUse
 import works.windmill.system.Credential
 import works.windmill.system.Seal
-import works.windmill.system.Session
 import works.windmill.system.SessionVault
 
 class AiLineTest {
@@ -86,7 +86,7 @@ class AiLineTest {
         }
 
         suspend fun signsIn(name: String) {
-            assertTrue(account.signIn(Session(name, Credential(name), name = "", email = "john@example.com")))
+            assertTrue(account.signIn(OpenedSession(name, Credential(name), name = "", email = "john@example.com")))
             settles()
         }
 

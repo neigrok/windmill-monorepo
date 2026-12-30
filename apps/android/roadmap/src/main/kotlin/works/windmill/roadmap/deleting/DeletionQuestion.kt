@@ -1,10 +1,8 @@
 package works.windmill.roadmap.deleting
 
-import android.icu.text.ListFormatter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -18,6 +16,7 @@ import works.windmill.roadmap.kept.Belongings
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Openers
 import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.listed
 import works.windmill.roadmap.roadmapTitle
 import works.windmill.roadmap.stepTitle
 
@@ -68,7 +67,7 @@ internal fun DeletionQuestion(work: RoadmapWork) {
 @Composable
 private fun cost(deletion: Deletion): String {
     val goes = when (deletion) {
-        is Deletion.OfStep -> listOf(belongings(deletion.belongings))
+        is Deletion.OfStep -> listOf(deletion.belongings.goes())
         is Deletion.OfSteps -> listOf(roadmaps(deletion))
         is Deletion.OfRoadmap -> listOf(deletion.openers?.let { "${alsoRemoved(it)}." })
         is Deletion.OfFolder -> {
@@ -90,24 +89,23 @@ private fun cost(deletion: Deletion): String {
     return (goes + words + left + stringResource(Design.string.cannot_undo_this)).filterNotNull().joinToString(" ")
 }
 
+// That all of it goes, in one sentence.
 @Composable
-private fun belongings(own: Belongings): String? {
-    val subtree = own.subtree
+internal fun Belongings.goes(): String? = listed()?.let { stringResource(if (count == 1) R.string.it_goes else R.string.they_go, it) }
+
+@Composable
+internal fun Belongings.listed(): String? {
     val things = listOfNotNull(
         when {
             subtree == null || subtree.steps == 0 -> null
             subtree.steps == null -> stringResource(R.string.subtree)
             else -> counted(R.plurals.count_of_steps, subtree.steps)
         },
-        if (own.hasNote) stringResource(R.string.its_note) else null,
-        if (own.subtasks > 0) counted(R.plurals.count_of_subtasks, own.subtasks) else null,
-        if (own.links > 0) counted(R.plurals.count_of_links, own.links) else null,
+        if (hasNote) stringResource(R.string.its_note) else null,
+        if (subtasks > 0) counted(R.plurals.count_of_subtasks, subtasks) else null,
+        if (links > 0) counted(R.plurals.count_of_links, links) else null,
     )
-    if (things.isEmpty()) return null
-
-    val listed = ListFormatter.getInstance(LocalConfiguration.current.locales[0]).format(things)
-    val isOne = things.size == 1 && (subtree?.steps ?: 1) == 1 && own.subtasks <= 1 && own.links <= 1
-    return stringResource(if (isOne) R.string.it_goes else R.string.they_go, listed)
+    return things.takeIf { it.isNotEmpty() }?.let { listed(it) }
 }
 
 @Composable

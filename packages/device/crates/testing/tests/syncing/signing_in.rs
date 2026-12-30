@@ -1,6 +1,9 @@
 use std::fs;
 
 use device_account::account_desk::Standstill;
+use device_account::event_queue::{Event, EventSource};
+use device_account::person::Person;
+use device_account::phone_stores::SignedIn;
 use device_account::questions::{CountedWork, JoinQuestion};
 use device_account::welcome::Waiting;
 use device_app::account::Progress;
@@ -8,8 +11,10 @@ use device_app::store_on_phone::StoreOnPhone;
 use device_app::turn::Lane;
 use device_gym::coach::records::chat::Chat;
 use sync_core::id::AccountId;
+use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
 
+use crate::closing_kills::files_with;
 use crate::pages::Folder;
 use crate::whole_phone::{Services, WholePhone};
 
@@ -158,11 +163,104 @@ fn a_store_that_does_not_open_is_named_and_no_store_changes_hands() {
 
     let phone = WholePhone::new(&folder, &services);
     let account = AccountId::new("John Doe").unwrap();
-    let (progress, turn) = phone.device.begin_sign_in(account.clone(), &[account]);
+    let person = WholePhone::person(account.clone());
+    let (progress, turn) = phone.device.begin_sign_in(person, &[account]);
     assert_eq!(
         progress,
         Progress::Shut(vec![StoreOnPhone::Product(Lane::Gym)])
     );
     assert_eq!(turn.reports().len(), 1);
     assert_eq!(turn.changed(), []);
+}
+
+// The name and the address of a person stand in the phone's file alone, for as long as it is they who are signed in.
+#[test]
+fn whoever_is_signed_in_is_named_in_every_process_and_nobody_once_they_are_gone() {
+    enum Leaves {
+        Keeping,
+        Discarding,
+        Closing,
+    }
+
+    for (at, leaves) in [Leaves::Keeping, Leaves::Discarding, Leaves::Closing].iter().enumerate() {
+        let services = Services::new();
+        let folder = Folder::new(&format!("named_{at}"));
+        let person = |name: &str| WholePhone::person(AccountId::new(name).unwrap());
+        let mut phone = WholePhone::new(&folder, &services);
+        phone.signs_in("John Doe");
+        phone.writes_page("2026-01-01");
+        drop(phone);
+
+        let mut phone = WholePhone::new(&folder, &services);
+        phone.credentials.push(AccountId::new("John Doe").unwrap());
+        let john = SignedIn::Account(person("John Doe"));
+        assert_eq!(phone.device.signed_in().0, Some(john.clone()));
+        let taken = Progress::Stands(Standstill::Taken(AccountId::new("John Doe").unwrap()));
+        assert_eq!(phone.signs_in("Jane Doe"), taken);
+        assert_eq!(phone.device.signed_in().0, Some(john));
+        let stores = folder.path().join("stores");
+        let phone_files =
+            |found: Vec<String>| found.iter().all(|file| file.starts_with("phone.db"));
+        assert!(phone_files(files_with(&stores, &["john.doe@example.com"])));
+
+        phone.is_let_in = false;
+        phone.down = Some(Lane::Gym);
+        phone.makes_routine("Big day");
+        let is_done = match leaves {
+            Leaves::Keeping => {
+                phone.leaves("John Doe");
+                phone.answers_to_leave(SignOutAnswer::Keep)
+            }
+            Leaves::Discarding => {
+                phone.leaves("John Doe");
+                phone.answers_to_leave(SignOutAnswer::Discard)
+            }
+            Leaves::Closing => phone.deletes("John Doe"),
+        };
+        assert_eq!(is_done, Progress::Stands(Standstill::Rests));
+        assert_eq!(phone.device.signed_in().0, Some(SignedIn::Nobody));
+        assert_eq!(
+            files_with(folder.path(), &["john.doe@example.com"]),
+            [""; 0]
+        );
+
+        phone.is_let_in = true;
+        phone.down = None;
+        phone.signs_in("Jane Doe");
+        let jane = SignedIn::Account(person("Jane Doe"));
+        assert_eq!(phone.device.signed_in().0, Some(jane));
+        assert_eq!(
+            files_with(folder.path(), &["john.doe@example.com"]),
+            [""; 0]
+        );
+    }
+}
+
+#[test]
+fn neither_the_name_nor_the_address_of_a_person_is_printed_or_told_to_us() {
+    let services = Services::new();
+    let folder = Folder::new("unnamed");
+    let mut phone = WholePhone::new(&folder, &services);
+    let person = Person::new(
+        AccountId::new("first-account").unwrap(),
+        "John Doe",
+        "john.doe@example.com",
+    );
+    phone.credentials.push(person.account().clone());
+    let begun = phone.device.begin_sign_in(person, &phone.credentials);
+    let signed_in = phone.resumes();
+    let source = EventSource::new("1.0.0", "7", "android-1.0.0", "test");
+    phone.device.record(&Event::new("app_opened", vec![]), &source);
+
+    let events = phone.device.next_events().0.unwrap();
+    let printed = format!(
+        "{begun:?} {signed_in:?} {:?} {:?} {}",
+        phone.device.signed_in(),
+        phone.take_reports(),
+        events.body(),
+    );
+    for told in ["John", "john.doe"] {
+        assert!(!printed.contains(told), "{printed}");
+    }
+    assert!(printed.contains("Account(Person)"), "{printed}");
 }

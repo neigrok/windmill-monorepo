@@ -1,6 +1,5 @@
 package works.windmill.roadmap.kept
 
-import java.time.Instant
 import kotlinx.serialization.Serializable
 
 // A step where it stands, as the lists beside another step show it.
@@ -10,7 +9,6 @@ data class PlacedStep(val row: StepRow, val state: StepState)
 data class StepPage(
     val step: PlacedStep,
     val description: String = "",
-    val addedAt: Instant? = null,
     // The links that the step itself carries, for all who see it.
     val links: List<StepLink> = emptyList(),
     val takesLinks: Boolean = true,
@@ -23,6 +21,8 @@ data class StepPage(
     // no such mark.
     val setAside: Int? = null,
     val beside: Beside = Beside(),
+    // Where everybody can open it. None while only its owner can see its roadmap.
+    val link: String? = null,
     // What was typed here and not saved.
     val unsaved: StepWords = StepWords(),
 ) {

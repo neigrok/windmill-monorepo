@@ -43,6 +43,11 @@ class EventKeeper(
         scope.launch { phone.tell(lane.ask { it.recordTurn(turn, build) }) }
     }
 
+    // What Talk told of itself since it was asked last.
+    fun tellOfTalk() {
+        scope.launch { phone.tell(lane.ask { it.recordTalk(build) }) }
+    }
+
     fun begin() {
         inFront?.cancel()
         inFront = scope.launch {

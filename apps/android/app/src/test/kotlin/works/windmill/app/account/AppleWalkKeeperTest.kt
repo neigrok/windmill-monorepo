@@ -134,7 +134,7 @@ class AppleWalkKeeperTest {
                 if (stopsInSignIn) awaitCancellation()
                 isWriting = true
                 isWrittenAt?.join()
-                if (keepsSessions) vault.keep(it)
+                if (keepsSessions) vault.keep(Session(it.account, it.credential))
                 signedIn += "${it.account} ${it.name} ${it.email}"
             },
             onNewerAppAlone = { askedForNewerApp += 1 },
@@ -251,7 +251,7 @@ class AppleWalkKeeperTest {
     fun `where the answer to a door that was added died with the process, the account says that it is there`() = played {
         server.stopsAfter = "/v1/auth/apple/browser"
         val dying = app("John Doe")
-        dying.vault.keep(Session("John Doe", Credential("johns-token"), "John", "john@example.com"))
+        dying.vault.keep(Session("John Doe", Credential("johns-token")))
         dying.keeper.press(AppleWish.ADD)
         dying.stands(AppleStand.Away(null))
         dying.keeper.hear(link(server.code))
@@ -355,7 +355,7 @@ class AppleWalkKeeperTest {
     @Test
     fun `a link that starts the app waits until it is known who is here, and is neither dropped nor taken for nobody's`() = played {
         val dying = app("John Doe")
-        dying.vault.keep(Session("John Doe", Credential("johns-token"), "John", "john@example.com"))
+        dying.vault.keep(Session("John Doe", Credential("johns-token")))
         dying.keeper.press(AppleWish.ADD)
         dying.stands(AppleStand.Away(null))
         dying.dies()
@@ -403,7 +403,7 @@ class AppleWalkKeeperTest {
         phone.stands(AppleStand.Rests(ProviderRefusal.NO_ANSWER))
         assertEquals(emptyList<String>(), server.asked)
 
-        phone.vault.keep(Session("John Doe", Credential("johns-token"), "John", "john@example.com"))
+        phone.vault.keep(Session("John Doe", Credential("johns-token")))
         server.isThere = false
         phone.keeper.press(AppleWish.ADD)
         phone.until { server.asked.size == 1 }
@@ -430,7 +430,7 @@ class AppleWalkKeeperTest {
 
         // Signed in by email meanwhile.
         server.isThere = true
-        phone.vault.keep(Session("John Doe", Credential("johns-token"), "John", "john@example.com"))
+        phone.vault.keep(Session("John Doe", Credential("johns-token")))
         phone.account = "John Doe"
         phone.keeper.press(AppleWish.ADD)
         phone.stands(AppleStand.Away(null))

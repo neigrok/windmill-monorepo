@@ -5,6 +5,7 @@ use std::sync::Arc;
 use device_kit::acts::Held;
 use device_kit::syncing::awaits::Awaits;
 use product_roadmap::account::{Account, Counts, Opening, OpeningKind, OpeningStatus, Standing};
+use product_roadmap::addresses::AppOrigin;
 use product_roadmap::errors::Capacity;
 use product_roadmap::ids::{KindId, StepId, TreeId};
 use product_roadmap::reads::effects::Effects;
@@ -16,6 +17,7 @@ use product_roadmap::roadmap::Roadmap;
 use product_roadmap::time::{EpochMillis, RecordStamp};
 use sync_replica::model::replica_meta::Binding;
 
+use crate::activity::Activity;
 use crate::board::{Board, BoardQuery, BoardRow, Needs, Unlocks};
 use crate::details::RoadmapDetails;
 use crate::export::ExportedRoadmap;
@@ -25,6 +27,7 @@ use crate::opened_roadmap::OpenedRoadmap;
 use crate::read_plan::PastedSteps;
 use crate::roadmap_names::RoadmapNames;
 use crate::set_aside::known_names::KnownNames;
+use crate::sharing::RoadmapSharing;
 use crate::step::choices::{LinkedStep, Side, StepChoices};
 use crate::step::draft::StepDrafts;
 use crate::step::new_step::NewStep;
@@ -210,6 +213,14 @@ impl OpenRoadmap {
         &self.rows
     }
 
+    // What happened to its steps, or to one of them alone.
+    pub fn activity(&self, step: Option<&StepId>) -> Activity {
+        match step {
+            Some(step) => Activity::new(self.row(step).map(slice::from_ref).unwrap_or_default()),
+            None => Activity::new(&self.rows),
+        }
+    }
+
     // None of a step that is not there.
     pub fn page(&self, step: &StepId) -> Option<StepPage> {
         let row = self.row(step)?;
@@ -340,6 +351,21 @@ impl OpenRoadmap {
     // What the roadmap says of itself beside its steps.
     pub fn details(&self) -> Option<RoadmapDetails> {
         RoadmapDetails::new(&self.account, self.tree)
+    }
+
+    // None where the roadmap at the top was not read.
+    pub fn sharing(&self) -> Option<RoadmapSharing> {
+        RoadmapSharing::new(&self.account, self.tree)
+    }
+
+    // Where others open it, or one of its steps. None where only its owner can.
+    pub fn link(&self, step: Option<&StepId>, origin: &AppOrigin) -> Option<String> {
+        self.sharing().filter(|sharing| sharing.is_public())?;
+
+        Some(match step {
+            Some(step) => origin.step_url(self.tree, false, step),
+            None => origin.tree_url(self.tree, false),
+        })
     }
 
     // The roadmap as a file that a new one can be made of, under the name it is shown by.

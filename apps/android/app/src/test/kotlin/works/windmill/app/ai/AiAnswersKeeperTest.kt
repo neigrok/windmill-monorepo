@@ -19,6 +19,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.rules.Timeout
 import works.windmill.app.BrokenStores
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.OpenedSession
 import works.windmill.app.phoneDevice
 import works.windmill.core.AccountProgress
 import works.windmill.core.AiAnswers
@@ -37,7 +38,6 @@ import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
 import works.windmill.system.ServiceSocket
-import works.windmill.system.Session
 import works.windmill.system.SessionVault
 
 class AiAnswersKeeperTest {
@@ -88,7 +88,7 @@ class AiAnswersKeeperTest {
         private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), { }, ai::readAgain, scope)
 
         suspend fun signsIn(name: String) {
-            assertTrue(account.signIn(Session(name, Credential(name), name = "", email = "john@example.com")))
+            assertTrue(account.signIn(OpenedSession(name, Credential(name), name = "", email = "john@example.com")))
             settles()
             assertEquals(AccountProgress.Rests, account.progress)
         }

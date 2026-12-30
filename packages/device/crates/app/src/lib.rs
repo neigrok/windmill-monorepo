@@ -25,5 +25,6 @@ pub mod roadmap_turn;
 pub mod service_line;
 pub mod shell;
 pub mod store_on_phone;
+pub mod talk;
 pub mod turn;
 pub mod workout;

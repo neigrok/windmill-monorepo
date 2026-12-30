@@ -75,7 +75,7 @@ internal fun ProposalPage(id: ProposalId, read: Read<Proposals>, reader: Proposa
                 proposal != null -> WholeProposal(proposal, reader, Modifier.align(Alignment.TopStart))
                 read == Read.Waiting -> LoadingPage()
                 proposals == null -> NotRead(acts.onReadAgain)
-                proposals.isWhole -> StatePage(StateSymbol.Gone, stringResource(R.string.proposal_gone))
+                proposals.isWhole -> StatePage(StateSymbol.Gone, stringResource(OfCoach.string.proposal_gone))
                 else -> QuietLine(stringResource(R.string.history_needs_a_connection), Modifier.padding(Space.side))
             }
         }
@@ -91,10 +91,10 @@ private fun Decisions(proposal: Proposal, acts: ReviewActs) {
     }
     val reject = if (acts.underWay == null) ButtonState.Enabled else ButtonState.Disabled
 
-    val no = @Composable { Button(stringResource(R.string.reject), { acts.onReject(proposal) }, state = reject) }
+    val no = @Composable { Button(stringResource(OfCoach.string.reject), { acts.onReject(proposal) }, state = reject) }
     val yes = @Composable { modifier: Modifier ->
         Button(
-            stringResource(if (proposal.isRemoval) R.string.remove else R.string.apply),
+            stringResource(if (proposal.isRemoval) R.string.remove else OfCoach.string.apply),
             { acts.onApply(proposal) },
             modifier,
             if (proposal.isRemoval) ButtonStyle.NeutralDanger else ButtonStyle.Filled,

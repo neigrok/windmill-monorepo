@@ -1,5 +1,6 @@
 package works.windmill.roadmap
 
+import android.icu.text.ListFormatter
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
@@ -21,6 +22,10 @@ import works.windmill.roadmap.kept.Refusal
 
 @Composable
 internal fun counted(@PluralsRes sentence: Int, count: Int): String = pluralStringResource(sentence, count, number(count))
+
+// Some things in one list, as a sentence has them.
+@Composable
+internal fun listed(things: List<String>): String = ListFormatter.getInstance(LocalConfiguration.current.locales[0]).format(things)
 
 // As of the day that it is by the room's clock.
 @Composable

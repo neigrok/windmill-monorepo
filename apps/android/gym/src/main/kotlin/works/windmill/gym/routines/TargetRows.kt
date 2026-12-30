@@ -5,6 +5,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -162,12 +163,17 @@ private fun LoadRow(
     fault: String?,
 ) {
     FormRow(stringResource(R.string.load), place, fault = fault) {
-        LoadField(kg, onLoad, loading, limits, fault)
-        Text(
-            stringResource(loadUnit(loading.equipment, loading.isPair)),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Space.close, Alignment.End),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            LoadField(kg, onLoad, loading, limits, fault)
+            Text(
+                stringResource(loadUnit(loading.equipment, loading.isPair)),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
     }
 }
 

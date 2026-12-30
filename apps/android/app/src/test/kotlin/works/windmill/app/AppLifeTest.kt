@@ -5,6 +5,8 @@ import java.security.GeneralSecurityException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
@@ -12,6 +14,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
@@ -24,6 +29,7 @@ import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.AppleStand
 import works.windmill.app.account.AppleWalkEnd
 import works.windmill.app.account.AppleWalkKeeper
+import works.windmill.app.account.OpenedSession
 import works.windmill.app.account.Person
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.Whose
@@ -112,6 +118,13 @@ class AppLifeTest {
         override fun hear(heard: Heard) {
             words += checkNotNull(heard::class.simpleName)
         }
+
+        // How often they looked for an answer that nobody will finish.
+        var looks = 0
+
+        override fun endAbandonedTurns() {
+            looks += 1
+        }
     }
 
     private inner class App(scope: CoroutineScope) {
@@ -139,7 +152,7 @@ class AppLifeTest {
     private suspend fun somebodyLeft() {
         val open = SlowSeal().apply { isThere.countDown() }
         val vault = SessionVault({ File(folder.root, "sessions") }, open) { throw AssertionError(it.word) }
-        vault.keep(Session("John Doe", Credential("session of John Doe"), name = "John", email = "john@example.com"))
+        vault.keep(Session("John Doe", Credential("session of John Doe")))
         vault.end("John Doe")
     }
 
@@ -170,10 +183,37 @@ class AppLifeTest {
             app.seal.isThere.countDown()
             until { app.stores.words.size == 5 }
             assertEquals(listOf("start", "InFront", "NetworkGone", "NetworkBack", "Behind"), app.stores.words)
+            assertEquals(0, app.stores.looks)
 
+            // Only while the app is in front do they look for the answers that nobody will finish.
             app.life.comeToFront()
             assertEquals(true, app.signIn.arrivals.isInFront)
+            until { app.stores.looks == 1 }
         }
+
+    // The minutes are the test's own, so none is waited for.
+    @Test
+    fun `the answers that nobody will finish are looked for each minute in front, and never behind`() = runTest {
+        val app = App(backgroundScope)
+        app.seal.isThere.countDown()
+        app.life.start()
+        app.life.comeToFront()
+        // The stores and the credentials take the phone's own time to open.
+        val latest = System.nanoTime() + 20.seconds.inWholeNanoseconds
+        while (app.stores.looks == 0 && System.nanoTime() < latest) {
+            runCurrent()
+            Thread.sleep(1)
+        }
+        assertEquals(1, app.stores.looks)
+
+        advanceTimeBy(2.minutes)
+        runCurrent()
+        assertEquals(3, app.stores.looks)
+
+        app.life.goBehind()
+        advanceTimeBy(5.minutes)
+        assertEquals(3, app.stores.looks)
+    }
 
     // John Doe is signed in and went to Apple's page to add it, and the process died while he was there. The next one is given.
     private fun afterWalk(test: suspend (App) -> Unit) = runBlocking {
@@ -181,7 +221,7 @@ class AppLifeTest {
         dying.seal.isThere.countDown()
         dying.life.start()
         dying.account.untilSettled()
-        dying.account.signIn(Session("John Doe", Credential("first-token"), name = "John", email = "john@example.com"))
+        dying.account.signIn(OpenedSession("John Doe", Credential("first-token"), name = "John", email = "john@example.com"))
         until { dying.account.whose is Whose.Persons && dying.account.progress == AccountProgress.Rests }
         dying.apple.press(AppleWish.ADD)
         until { dying.apple.stand == AppleStand.Away(null) }
@@ -228,17 +268,18 @@ class AppLifeTest {
     }
 
     @Test
-    fun `credentials that open at the second look name whoever is signed in`() = afterWalk { app ->
+    fun `whoever is signed in is named though the credentials do not open, and nobody is uncertain once they have`() = afterWalk { app ->
         app.seal.isBroken = true
         app.seal.isThere.countDown()
         app.life.start()
         until { app.account.progress != null }
-        assertEquals(Whose.Persons(Person("John Doe", name = "", email = "", isPaused = false)), app.account.whose)
+        val john = Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false))
+        assertEquals(john, app.account.whose)
 
         app.seal.isBroken = false
         app.life.comeToFront()
         app.account.untilSettled()
-        assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
+        assertEquals(john, app.account.whose)
 
         // Nothing is read again now, so nobody is uncertain for a moment.
         app.life.comeToFront()
@@ -264,7 +305,7 @@ class AppLifeTest {
         until { app.stores.words.size == 7 }
         assertEquals(Whose.Phones, app.account.whose)
         assertEquals(listOf("start") + List(3) { listOf("InFront", "Behind") }.flatten(), app.stores.words)
-        assertEquals(false, app.account.signIn(Session("John Doe", Credential("first-token"), name = "John", email = "john@example.com")))
+        assertEquals(false, app.account.signIn(OpenedSession("John Doe", Credential("first-token"), name = "John", email = "john@example.com")))
     }
 
     @Test
@@ -277,7 +318,7 @@ class AppLifeTest {
 
         val answers = Job()
         app.server.saysNothing = answers
-        launch { app.account.signIn(Session("John Doe", Credential("first-token"), name = "John", email = "john@example.com")) }
+        launch { app.account.signIn(OpenedSession("John Doe", Credential("first-token"), name = "John", email = "john@example.com")) }
         until { app.server.asked.any { it.endsWith("/v1/sync/hello") } }
         assertEquals(null, withTimeoutOrNull(300) { app.account.untilSettled() })
 
@@ -370,7 +411,7 @@ class AppLifeTest {
         app.seal.isThere.countDown()
         app.life.start()
         app.life.untilKnown()
-        app.account.signIn(Session("John Doe", Credential("first-token"), name = "John", email = "john@example.com"))
+        app.account.signIn(OpenedSession("John Doe", Credential("first-token"), name = "John", email = "john@example.com"))
         until { app.account.whose is Whose.Persons && app.account.progress == AccountProgress.Rests }
 
         app.server.isAccountThere = false

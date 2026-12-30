@@ -106,7 +106,17 @@ pub struct Picture {
 impl Picture {
     // Seated by the layout named, or by its fallback where that refuses the roadmap. No step is done yet.
     pub fn new(roadmap: Roadmap, layout: LayoutName) -> Result<Picture, AngleTooLarge> {
-        let seating = Seating::new(&roadmap, layout)?;
+        Picture::with_proposed(roadmap, layout, &[])
+    }
+
+    // One where some steps are only proposed: they stand near what they are linked to, and not where the layout grows the roadmap.
+    pub fn with_proposed(
+        roadmap: Roadmap,
+        layout: LayoutName,
+        proposed: &[StepId],
+    ) -> Result<Picture, AngleTooLarge> {
+        let proposed = proposed.iter().filter_map(|step| roadmap.place(step)).collect();
+        let seating = Seating::new(&roadmap, layout)?.with_proposed(&roadmap, proposed)?;
         let seats = seating.seats();
 
         let mut links = Vec::new();

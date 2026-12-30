@@ -3,6 +3,7 @@ pub mod consent;
 pub mod doors;
 pub mod ids;
 pub mod installation;
+pub mod live;
 pub mod passes;
 pub mod refusals;
 pub mod service;

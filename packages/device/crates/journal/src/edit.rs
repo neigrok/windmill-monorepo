@@ -36,6 +36,18 @@ impl PageEdit {
         }
     }
 
+    // Words spoken over a page. Where none of them stay, the page keeps its answers: nobody deleted it.
+    pub fn spoken(typed: Page, typed_over: Page) -> PageEdit {
+        let is_another_body = typed.document().body() != typed_over.document().body();
+        let has_words = typed.document().has_writing() || typed_over.document().has_writing();
+
+        PageEdit {
+            typed,
+            typed_over,
+            changes_words: is_another_body && has_words,
+        }
+    }
+
     // The page as it stands, written over nothing.
     pub fn whole(page: Page) -> PageEdit {
         PageEdit {

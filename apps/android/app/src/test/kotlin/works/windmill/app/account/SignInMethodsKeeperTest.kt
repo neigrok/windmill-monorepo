@@ -97,7 +97,7 @@ class SignInMethodsKeeperTest {
         )
 
         suspend fun opens() {
-            vault.keep(Session("John Doe", Credential("first-token"), "John", "john@example.com"))
+            vault.keep(Session("John Doe", Credential("first-token")))
             keeper.open("John Doe")
             until { keeper.methods != null }
             server.asked.clear()

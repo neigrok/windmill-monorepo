@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same for Android 11, which has one list for both ways: it goes by the first line or by the second, and copies nothing where neither holds. -->
+<full-backup-content>
+    <include
+        domain="file"
+        path="stores"
+        requireFlags="clientSideEncryption" />
+    <include
+        domain="file"
+        path="stores"
+        requireFlags="deviceToDeviceTransfer" />
+</full-backup-content>

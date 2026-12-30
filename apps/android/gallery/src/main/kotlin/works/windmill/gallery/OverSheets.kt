@@ -53,7 +53,7 @@ internal val overSheets = listOf(
     Sheet("Bottom sheet of a form", window = 480.dp) { Opening("Rename") { StepForm(it) } },
     standingSheet,
     Sheet("Standing sheet let down", window = 640.dp) { Passages(SheetHeight.Down, isWalking = true) },
-    Sheet("Snackbar", sameEverywhere = false) { InColumn { PassingLines() } },
+    Sheet("Snackbar", layers = 1) { InColumn { PassingLines() } },
 )
 
 @Composable

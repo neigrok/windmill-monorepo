@@ -23,7 +23,7 @@ import works.windmill.design.rows.RowWords
 import works.windmill.design.rows.SectionHead
 
 internal val rowsSheets = listOf(
-    Sheet("Row", sameEverywhere = false) { InColumn { Rows() } },
+    Sheet("Row", layers = 1) { InColumn { Rows() } },
     Sheet("Section head") { Heads() },
 )
 

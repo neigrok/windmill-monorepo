@@ -23,13 +23,13 @@ import works.windmill.core.RoadmapStepField
 import works.windmill.roadmap.coach.Ability
 import works.windmill.roadmap.coach.ChatSubject
 import works.windmill.roadmap.coach.FormRow
-import works.windmill.roadmap.coach.ProposalStanding
 import works.windmill.roadmap.coach.Proposed
 import works.windmill.roadmap.coach.ReadField
 import works.windmill.roadmap.coach.ReadLine
 import works.windmill.roadmap.coach.Receipt
 import works.windmill.roadmap.coach.RoadmapPart
 import works.windmill.roadmap.coach.RoadmapReadStep
+import works.windmill.roadmap.coach.proposal.ProposalStanding
 
 // What the library gives, as the room is given it.
 class StoredRoadmapCoachTest {

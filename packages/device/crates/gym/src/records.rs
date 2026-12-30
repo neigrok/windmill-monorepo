@@ -473,6 +473,19 @@ impl<'r> StoredRecord<'r> {
         ))
     }
 
+    // The id of an answer that is still being written, as far as is known here. None of any other message, one this build cannot read among them.
+    pub fn running_answer(
+        id: &str,
+        stored: &StoredRecord<'_>,
+    ) -> Result<Option<MessageId>, Unreadable> {
+        let is_answer = stored.word("role") == Ok(Some(Role::Coach.name()));
+        let is_running = stored
+            .word("state")
+            .is_ok_and(|state| state.is_none_or(|state| state == MessageState::Running.name()));
+
+        Ok(MessageId::new(id).ok().filter(|_| is_answer && is_running))
+    }
+
     fn off_shape(member: &str) -> ShapeError {
         ShapeError::Member {
             path: member.to_owned(),

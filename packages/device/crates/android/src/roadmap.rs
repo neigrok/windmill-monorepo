@@ -1792,7 +1792,7 @@ mod tests {
         let mut graph = device.roadmap_graph(roadmap, None).graph.unwrap();
         println!("the Graph seated in {:?}", started.elapsed());
         let started = Instant::now();
-        let seats = graph.seats().unwrap();
+        let seats = graph.picture().unwrap().seats().unwrap();
         println!(
             "{} bytes of seats in {:?}",
             seats.seats.len(),
@@ -1828,6 +1828,10 @@ mod tests {
             let started = Instant::now();
             device.openable_roadmaps(roadmap.clone()).roadmaps.unwrap();
             println!("what a step may open in {:?}", started.elapsed());
+            let started = Instant::now();
+            let zone = "Europe/Berlin".to_owned();
+            device.roadmap_activity(roadmap.clone(), None, zone).days.unwrap();
+            println!("what happened in {:?}", started.elapsed());
             let started = Instant::now();
             device.step_losses(roadmap, vec![rows[0].id.clone()]);
             println!("what goes with a step in {:?}", started.elapsed());

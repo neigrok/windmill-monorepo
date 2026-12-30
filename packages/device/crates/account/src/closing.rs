@@ -53,7 +53,7 @@ pub enum NotClosed {
     NotNow,
     NoAnswer,
     NewerAppAlone,
-    // The session has ended, and nobody says why: the account may be closed. Signing in shows it, and brings it back.
+    // The service knows of no close, or the phone has no session to ask with: the account is open, or was erased, or may be closed. Signing in shows it, and brings a closed one back.
     Unconfirmed,
 }
 
@@ -86,6 +86,7 @@ pub enum ClosingStep {
 pub struct Closing {
     account: AccountId,
     step: ClosingStep,
+    has_session: bool,
 }
 
 impl Closing {
@@ -94,6 +95,7 @@ impl Closing {
         Closing {
             account,
             step: ClosingStep::Closes,
+            has_session: true,
         }
     }
 
@@ -102,14 +104,25 @@ impl Closing {
         Closing {
             account,
             step: ClosingStep::Looks,
+            has_session: true,
+        }
+    }
+
+    // It was asked for before, and the phone has no session left to look with. The service says so of an account that is closing to whoever asks, and closes no open one.
+    pub fn found_without_session(account: AccountId) -> Closing {
+        Closing {
+            account,
+            step: ClosingStep::Closes,
+            has_session: false,
         }
     }
 
     // The phone has no session left to ask with, which says no more of the account than one that is refused.
-    pub fn without_session(account: AccountId) -> Closing {
+    pub fn unconfirmed(account: AccountId) -> Closing {
         Closing {
             account,
             step: ClosingStep::Unknown(NotClosed::Unconfirmed),
+            has_session: false,
         }
     }
 
@@ -119,6 +132,11 @@ impl Closing {
 
     pub fn step(&self) -> ClosingStep {
         self.step
+    }
+
+    // Whether it asks with a session of the account.
+    pub fn has_session(&self) -> bool {
+        self.has_session
     }
 
     // The call it waits for, where it waits for one.
@@ -142,7 +160,7 @@ impl Closing {
         let (step, is_expected) = match self.step {
             ClosingStep::Looks => match (SignInMethods::heard(answer), why) {
                 (Ok(_), _) => (ClosingStep::Open, true),
-                // The session has ended, so asking again closes nothing that is open. A service that still knows the deletion says so.
+                // The session has ended, so asking again closes nothing that is open, and an account that is closing is answered as the first time.
                 (Err(_), NotClosed::Unconfirmed) => (ClosingStep::Closes, true),
                 (Err(_), NotClosed::NotNow | NotClosed::NoAnswer | NotClosed::NewerAppAlone) => {
                     (ClosingStep::Unknown(why), false)
@@ -151,6 +169,10 @@ impl Closing {
             // A refusal proves nothing: it may come from before the service, and after an answer that was lost.
             ClosingStep::Closes => match Closing::closed_until(answer) {
                 Some(until) => (ClosingStep::ClosedUntil(until), true),
+                // Whoever asks without a session is told so of every account that is not closing.
+                None if !self.has_session && why == NotClosed::Unconfirmed => {
+                    (ClosingStep::Unknown(why), true)
+                }
                 None => (ClosingStep::Unknown(why), false),
             },
             ClosingStep::ClosedUntil(_) | ClosingStep::Open | ClosingStep::Unknown(_) => {
@@ -285,6 +307,31 @@ mod tests {
         assert_eq!(
             heard(&found, Some((401, "{}"))),
             (ClosingStep::Closes, None)
+        );
+    }
+
+    // Every phone that was set up from another asks so where a deletion was under way, so the answer to an account that is not closing is no fault.
+    #[test]
+    fn a_deletion_asked_again_without_a_session_is_confirmed_or_stays_unknown() {
+        let found = Closing::found_without_session(john());
+        assert_eq!(found.call(), Some(AccountCall::CloseAccount(john())));
+
+        let closed = r#"{"closesMs":1800000000000,"closingOn":"2027-01-15T08:00:00Z"}"#;
+        let until = ClosingStep::ClosedUntil(EpochMillis::new(1_800_000_000_000));
+        assert_eq!(heard(&found, Some((200, closed))), (until, None));
+
+        let unknown = ClosingStep::Unknown;
+        assert_eq!(
+            heard(&found, Some((401, "{}"))),
+            (unknown(NotClosed::Unconfirmed), None)
+        );
+        assert_eq!(
+            heard(&found, Some((503, "{}"))),
+            (unknown(NotClosed::NotNow), Some(CallFault::Refused))
+        );
+        assert_eq!(
+            heard(&found, None),
+            (unknown(NotClosed::NoAnswer), Some(CallFault::NoAnswer))
         );
     }
 

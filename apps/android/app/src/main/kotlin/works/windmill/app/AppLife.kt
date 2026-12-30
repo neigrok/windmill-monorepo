@@ -1,7 +1,10 @@
 package works.windmill.app
 
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.SignInKeeper
@@ -15,6 +18,9 @@ interface Stores {
     fun start()
 
     fun hear(heard: Heard)
+
+    // Ends the answers of Coach that a phone left running and nobody will finish.
+    fun endAbandonedTurns()
 }
 
 // What the app does as it starts, comes to the front and leaves it, and as the network comes and goes. The scope runs on
@@ -30,6 +36,9 @@ class AppLife(
     private val scope: CoroutineScope,
 ) {
     private val isKnown = CompletableDeferred<Unit>()
+
+    // An answer grows old by itself, so somebody looks for one again and again while the app is in front.
+    private var looking: Job? = null
 
     // Nothing is asked of a service before the stores know whether an account is leaving. What they hear until then waits.
     fun start() {
@@ -51,9 +60,17 @@ class AppLife(
         account.lookAgain()
         account.endSessions()
         events.begin()
+        looking = scope.launch {
+            isKnown.await()
+            while (true) {
+                stores.endAbandonedTurns()
+                delay(BETWEEN_LOOKS)
+            }
+        }
     }
 
     fun goBehind() {
+        looking?.cancel()
         events.end()
         hear(Heard.Behind)
         signIn.arrivals.hearFront(isInFront = false)
@@ -83,5 +100,9 @@ class AppLife(
             isKnown.await()
             stores.hear(heard)
         }
+    }
+
+    private companion object {
+        val BETWEEN_LOOKS = 1.minutes
     }
 }
